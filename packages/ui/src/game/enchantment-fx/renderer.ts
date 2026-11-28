@@ -7,6 +7,9 @@ import {
 } from './program';
 import type { Enchantment } from '../types';
 
+const MAX_FACE_EDGE = 640;
+const MAX_FACE_PIXELS = 256 * 1024;
+
 function compile(gl: WebGL2RenderingContext, source: string, type: number) {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('Shader unavailable');
@@ -301,13 +304,15 @@ class Renderer {
       if (!ctx) return;
       face.draw = (seconds) => {
         const { canvas } = face;
+        const { clientWidth, clientHeight } = canvas;
+        // Match the display density within the shared renderer's copy budget.
         const scale = Math.min(
-          1.5,
           devicePixelRatio,
-          400 / Math.max(canvas.clientWidth, canvas.clientHeight)
+          MAX_FACE_EDGE / Math.max(clientWidth, clientHeight),
+          Math.sqrt(MAX_FACE_PIXELS / (clientWidth * clientHeight))
         );
-        const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-        const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+        const width = Math.max(1, Math.round(clientWidth * scale));
+        const height = Math.max(1, Math.round(clientHeight * scale));
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         if (this.buffer.width < width) this.buffer.width = width;

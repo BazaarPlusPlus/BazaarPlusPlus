@@ -18,6 +18,27 @@ const catalogManifest = JSON.parse(
   }>;
 };
 
+test.describe('high-density enchantments', () => {
+  test.use({ deviceScaleFactor: 2, reducedMotion: 'reduce' });
+
+  test('the large card illustration renders at display resolution', async ({
+    page
+  }) => {
+    await page.goto('/cards');
+    const card = page.getByRole('button', { name: '当铺 · 青铜 · 沉重' });
+    const canvas = card.locator('canvas');
+    await card.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        canvas.evaluate((face: HTMLCanvasElement) => [
+          face.width / face.clientWidth,
+          face.height / face.clientHeight
+        ])
+      )
+      .toEqual([2, 2]);
+  });
+});
+
 test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium and Large cards', async ({
   page
 }, testInfo) => {
