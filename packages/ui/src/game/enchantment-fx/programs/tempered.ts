@@ -8,21 +8,22 @@ vec3 effect() {
   float mask = texture(_EnchantmentMask, uv).g;
   float back = background(mask);
   vec3 art = texture(_MainTex, uv).rgb;
-  // The reference fragment binds a clamped sampler to the scrolling crystal lookup.
-  vec2 texel = 0.5 / vec2(textureSize(_TemperedCrystal, 0));
-  vec2 crystalUV = cardUV(uv) * vec2(1.35, 2.7) + vec2(0.0, 0.025 * seconds);
-  float crystal = texture(_TemperedCrystal, clamp(crystalUV, texel, 1.0 - texel)).r;
+  // Keep the crystal scale in card space and let the material repeat the texture.
+  vec2 crystalUV = uv * vec2(2.7 * aspect, 2.7)
+                 + vec2(0.5 * (1.0 - aspect), 0.025 * seconds);
+  float crystal = texture(_TemperedCrystal, crystalUV).r;
   float pulse = max(0.0, sin((0.5 * uv.x + crystal) * 3.0 + 1.4 * seconds));
   vec3 gold = vec3(1.0, 0.76, 0.18);
-  // Crisp specular glint band only — no flat yellow foreground wash.
-  art += (1.0 - back) * gold * (0.20 * pow(pulse * crystal, 1.6));
-  art += gold * (glow(mask) * _OutlineTempered * (0.40 + 0.85 * cellularLight()) + 0.32 * absorption(mask));
+  art += (1.0 - back) * gold * (0.19 * pow(pulse * crystal, 1.6));
+  float outline = glow(mask) * min(0.32 * _OutlineTempered, 1.0);
+  art += gold * (outline * (0.25 + 0.52 * cellularLight()) + 0.25 * absorption(mask));
   vec3 offset = texture(_OffsetMask, uv * _OffsetMask_ST.xy + _OffsetMask_ST.zw).rgb;
-  vec2 p = rotateUV(12.5 * (uv - offset.rg), 3.0 * (offset.b - 0.5) * seconds);
-  float width = 10.0 * sin(dot(offset, vec3(10)) + 0.60 * seconds) - 7.8;
-  vec3 triangle = textureLod(_TriangleTex, vec2(p.x / max(abs(width), 0.001), p.y) + 0.5, 0.0).rgb;
-  width = max(width, 0.0) * 0.72;
-  vec3 edge = triangle.g * vec3(1.05, 0.78, 0.46) * width * width;
-  edge += (triangle.r * width + triangle.b * width * width) * vec3(0.62, 0.42, 0.18);
-  return art + back * edge * 1.65;
+  vec2 p = rotateUV(12.5 * (uv - offset.rg) * vec2(aspect, 1.0),
+                    3.0 * (offset.b - 0.5) * seconds);
+  float flash = sin(dot(offset, vec3(10)) + 0.57 * seconds);
+  float width = smoothstep(0.84, 1.0, flash);
+  vec3 triangle = textureLod(_TriangleTex, vec2(p.x / max(width, 0.02), p.y) + 0.5, 0.0).rgb;
+  vec3 facets = triangle.g * vec3(0.75, 0.53, 0.29) * width * width;
+  facets += (triangle.r + triangle.b * width) * vec3(0.36, 0.23, 0.09) * width;
+  return art + back * facets * 0.65;
 }`;

@@ -67,6 +67,8 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
   });
   await page.goto('/fx-check/');
 
+  const shieldedGallerySize =
+    catalogManifest.cards[enchantments.indexOf('Shielded')].size;
   const cases = [
     ...enchantments.map((effect, index) => ({
       effect,
@@ -79,6 +81,15 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
             : 1
           : undefined
     })),
+    // Check the crystal scales not represented by the gallery's Shielded card.
+    ...['Small', 'Medium', 'Large']
+      .filter((size) => size !== shieldedGallerySize)
+      .map((size) => ({
+        effect: 'Shielded' as const,
+        material: catalogManifest.cards.find((card) => card.size === size)!.fx,
+        tiny: false,
+        slots: undefined
+      })),
     {
       effect: 'Tiny' as const,
       material: catalogManifest.cards[16].fx,

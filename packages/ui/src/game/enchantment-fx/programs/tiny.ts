@@ -57,14 +57,14 @@ vec3 sampleBlurred(vec2 p, float amount) {
   return acc * 0.125;
 }
 
-vec3 compositeBlocks(vec3 color, float tinyAspect) {
-  float opacity = clamp(_TinyBlocksOpacity, 0.0, 1.0) * 0.88;
+vec3 compositeBlocks(vec3 color, float tinyAspect, float itemCutout) {
+  float opacity = clamp(_TinyBlocksOpacity, 0.0, 1.0) * mix(0.72, 0.48, itemCutout);
   if (opacity <= 0.001) return color;
   float seedBase = _TinyBlocksSeed.x * 0.017 + _CrystalUOffset * 37.0 + _CrystalVOffset * 73.0;
   float speed = max(_TinyBlocksSpeed, 0.25);
   float edgeStrength = clamp(_TinyBlocksEdge * 1.0, 0.0, 1.0);
-  float faceStrength = clamp(_TinyBlocksFace * 1.55, 0.0, 1.0);
-  float glowStrength = max(_TinyBlocksGlow, 0.75) * 0.90;
+  float faceStrength = clamp(_TinyBlocksFace * 1.28, 0.0, 1.0);
+  float glowStrength = max(_TinyBlocksGlow, 0.75) * 0.76;
   float driftMax = max(_TinyBlocksDrift, 0.04) * 1.35;
   float sizeVar = clamp(_TinyBlocksSizeVariation, 0.0, 0.6);
   int count = int(clamp(round(11.0 * max(_TinyBlocksDensity, 0.72)), 8.0, 15.0));
@@ -171,8 +171,8 @@ vec3 effect() {
 
   float outerRing = (1.0 - itemCutout * cover) * clamp(maskA * 2.6, 0.0, 1.0) * (1.0 - maskA * 0.68);
   float innerRing = (1.0 - itemCutout * cover) * clamp(maskB * 2.4, 0.0, 1.0) * (1.0 - maskB * 0.68);
-  base += outerRing * waveA * tinyCyan * smoke * 0.72;
-  base += innerRing * waveB * tinyPink * smoke * 0.48;
+  base += outerRing * waveA * tinyCyan * smoke * 0.57;
+  base += innerRing * waveB * tinyPink * smoke * 0.39;
 
-  return compositeBlocks(base, tinyAspect);
+  return compositeBlocks(base, tinyAspect, itemCutout);
 }`;

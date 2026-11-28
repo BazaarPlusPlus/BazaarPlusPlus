@@ -20,17 +20,17 @@ vec3 effect() {
   float light = cellularLight();
   float stars = sparks(rotateUV(p, seconds * 0.05) * 5.0, 0.028, true)
               + sparks(rotateUV(p, 1.0 - seconds * 0.05) * 4.0, 0.01, false);
-  art += light * stars * vec3(1.40, 2.40, 0.18);
-  vec3 green = vec3(0.472706, 0.917647, 0.086275);
-  art = mix(art, green, clamp(smoke, 0.0, 0.85)) + mask * light * vec3(0.45098, 0.77647, 0.054902);
+  art += light * stars * vec3(0.88, 1.40, 0.15) * mix(0.30, 1.0, back);
+  vec3 green = vec3(0.43, 0.82, 0.10);
+  art = mix(art, green, clamp(smoke, 0.0, 0.72)) + mask * light * vec3(0.35, 0.62, 0.070);
   float rune = runeChannels(back).r;
   vec3 color = mix(vec3(0.152941, 0.135459, 0.019608), vec3(0.179641, 0.247059, 0),
                    clamp((rune - 0.026047) * 5.890439, 0.0, 1.0));
   color = mix(color, vec3(0.572969, 0.881401, 0.112848), clamp((rune - 0.195804) * 1.704836, 0.0, 1.0));
   color = mix(color, vec3(0.618228, 1, 0), max(0.0, (rune - 0.782361) * 4.594545));
-  art = mix(art, art * clamp(color, 0.0, 1.0), rune) + 1.65 * rune * color;
+  art = mix(art, art * clamp(color, 0.0, 1.0), rune) + 1.25 * rune * color;
   vec2 glintUV = cardUV(uv * 0.9 + _AbsorptionMaskMax * vec2(39, 91) + _RandomnessWiggle);
   vec3 glint = textureLod(_DazzlingGlintMap, glintUV, 0.0).rgb;
   float pulse = max(0.0, (sin(10.0 * glint.b + 0.8 * seconds) * 5.0 - 1.6) / 3.4);
-  return art + green * pulse * min(1.0, 100.0 * glint.b) * texture(_HeartTexture, glint.rg).g * 1.35;
+  return art + green * pulse * min(1.0, 100.0 * glint.b) * texture(_HeartTexture, glint.rg).g * 0.92;
 }`;
