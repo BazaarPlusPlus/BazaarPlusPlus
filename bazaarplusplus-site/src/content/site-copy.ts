@@ -475,7 +475,7 @@ const zh: LocalizedSiteCopy = {
       },
       matchups: {
         title: '对位胜率',
-        selectedHeroLabel: '当前英雄',
+        selectedHeroLabel: '当前英雄 · {hero}',
         lowSampleTag: '样本不足',
         sample: '场',
         empty: '暂无对位数据'
@@ -901,7 +901,7 @@ const en: LocalizedSiteCopy = {
       },
       matchups: {
         title: 'Matchups',
-        selectedHeroLabel: 'Selected hero',
+        selectedHeroLabel: 'Selected hero: {hero}',
         lowSampleTag: 'low sample',
         sample: 'battles',
         empty: 'No matchup data yet'
@@ -1178,6 +1178,25 @@ const en: LocalizedSiteCopy = {
 };
 
 const messages: Record<Locale, LocalizedSiteCopy> = { zh, en };
+
+const heroNames: Record<Locale, Readonly<Record<string, string>>> = {
+  zh: {
+    Vanessa: '凡妮莎',
+    Pygmalien: '皮格马利翁',
+    Dooley: '杜利',
+    Mak: '马克',
+    Jules: '朱尔斯',
+    Stelle: '斯黛拉',
+    Karnok: '卡诺克',
+    TheDragons: '双龙'
+  },
+  en: { TheDragons: 'The Dragons' }
+};
+
+export function getHeroDisplayName(hero: string, locale: Locale): string {
+  const names = heroNames[locale];
+  return Object.hasOwn(names, hero) ? names[hero] : hero;
+}
 
 export function getSiteCopy(locale: Locale): LocalizedSiteCopy {
   return messages[locale];

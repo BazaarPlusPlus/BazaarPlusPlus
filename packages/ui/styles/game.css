@@ -2,6 +2,87 @@
 @import './primitives.css';
 
 @layer components {
+  .bpp-hero-badge {
+    --hero-badge-color: var(--hero-unknown);
+    display: inline-flex;
+    height: var(--space-24);
+    min-width: 0;
+    max-inline-size: 100%;
+    align-items: center;
+    gap: var(--space-6);
+    padding: 0 var(--space-8);
+    border: 1px solid transparent;
+    border-radius: var(--r-pill);
+    color: var(--text-1);
+    background: var(--bg-hover);
+    font-size: var(--type-small);
+    font-weight: 500;
+    line-height: 1.33;
+    white-space: nowrap;
+    transition:
+      background-color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .bpp-hero-badge[data-variant='portrait'] {
+    height: var(--control-sm);
+    padding-inline-start: var(--space-4);
+  }
+  .bpp-hero-badge[data-selected] {
+    border-color: var(--accent-line);
+    background: var(--accent-subtle);
+  }
+  .bpp-hero-badge[data-variant='portrait'][data-selected] {
+    border-color: color-mix(in srgb, var(--hero-badge-color) 50%, var(--line));
+    background: color-mix(
+      in srgb,
+      var(--hero-badge-color) 13%,
+      var(--bg-panel)
+    );
+  }
+  .bpp-hero-badge-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+  }
+  .bpp-hero-badge[data-variant='portrait'] .bpp-hero-badge-mark {
+    inline-size: var(--space-24);
+    block-size: var(--space-24);
+  }
+  .bpp-hero-badge-dot {
+    inline-size: var(--space-6);
+    block-size: var(--space-6);
+    border-radius: var(--r-pill);
+    background: var(--hero-badge-color);
+  }
+  .bpp-hero-badge-icon {
+    inline-size: var(--space-16);
+    block-size: var(--space-16);
+    border-radius: var(--r-pill);
+    object-fit: cover;
+  }
+  .bpp-hero-badge[data-variant='portrait'] .bpp-hero-badge-icon {
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 0;
+    object-fit: contain;
+  }
+  .bpp-hero-badge-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bpp-hero-badge-value {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-hero-badge[data-selected] .bpp-hero-badge-value {
+    color: var(--accent);
+  }
+  .bpp-hero-badge[data-variant='portrait'][data-selected]
+    .bpp-hero-badge-value {
+    color: color-mix(in srgb, var(--hero-badge-color) 48%, var(--text-1));
+  }
+
   .bpp-tier-bronze {
     --bpp-tier: var(--tier-bronze);
   }

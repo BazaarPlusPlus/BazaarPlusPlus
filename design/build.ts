@@ -563,7 +563,7 @@ function heroMismatches(tokens: DesignTokens): string[] {
   const source = fs.readFileSync(heroesPath, 'utf8');
   const problems: string[] = [];
   for (const match of source.matchAll(
-    /(\w+): \{ shortLabel: '[A-Z]+', color: '(#[0-9a-fA-F]{6})' \}/g
+    /^ *([A-Za-z]+): '(#[0-9a-fA-F]{6})'/gm
   )) {
     const [, hero, color] = match;
     const name = `hero-${hero === 'TheDragons' ? 'dragons' : hero.toLowerCase()}`;

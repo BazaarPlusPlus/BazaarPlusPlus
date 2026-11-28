@@ -25,6 +25,12 @@ export function readJson(path: string): unknown {
   return JSON.parse(readFileSync(resolve(siteRoot, path), 'utf8'));
 }
 
+const heroArtRoot = '../bazaarplusplus-ui-docs/public/card-art';
+const { heroes } = readJson(heroArtRoot + '/index.json') as {
+  heroes: Record<string, Record<string, string>>;
+};
+const heroArtFiles = new Set(Object.values(heroes).flatMap(Object.values));
+
 const HERO_FIXTURES = {
   latest: '../bazaarplusplus-analyzer/contracts/v6/fixtures/heroes.latest.json',
   threeDay: 'e2e/fixtures/heroes-3day.json',
@@ -146,6 +152,20 @@ export async function installGoldenRoutes(
   await page.route('**/*', async (route) => {
     const url = route.request().url();
     if (new URL(url).host === 'localhost:3000') {
+      const pathname = new URL(url).pathname;
+      if (pathname === '/card-art/index.json') {
+        await route.fulfill({ json: { version: 4, cards: {}, heroes } });
+        return;
+      }
+      if (pathname.startsWith('/card-art/')) {
+        const asset = pathname.slice('/card-art/'.length);
+        if (heroArtFiles.has(asset)) {
+          await route.fulfill({ path: resolve(siteRoot, heroArtRoot, asset) });
+        } else {
+          await route.fulfill({ status: 404 });
+        }
+        return;
+      }
       await route.continue();
       return;
     }

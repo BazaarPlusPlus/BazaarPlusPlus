@@ -57,42 +57,6 @@
   border-radius: var(--r-panel);
 }
 
-.bpp-hero-badge {
-  display: inline-flex;
-  height: 24px;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
-  color: var(--text-1);
-  background: var(--bg-hover);
-  font-size: var(--type-small);
-  font-weight: 500;
-  line-height: 1.33;
-  white-space: nowrap;
-  transition:
-    background-color var(--t-fast),
-    border-color var(--t-fast);
-}
-.bpp-hero-badge.is-selected {
-  border-color: var(--accent-line);
-  background: var(--accent-subtle);
-}
-.bpp-hero-badge-dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: var(--r-pill);
-}
-.bpp-hero-badge-icon {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  border-radius: var(--r-pill);
-  object-fit: cover;
-}
 .bpp-run-hero-portrait {
   width: 44px;
   height: 44px;
@@ -102,13 +66,52 @@
   background: var(--bg-hover);
   object-fit: cover;
 }
-.bpp-hero-badge-value {
-  color: var(--text-2);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+.hero-trend-panel {
+  container: hero-trend-panel / inline-size;
 }
-.bpp-hero-badge.is-selected .bpp-hero-badge-value {
-  color: var(--accent);
+.hero-trend-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+.hero-trend-legend .bpp-hero-badge {
+  display: grid;
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--touch-target);
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-6);
+  row-gap: 0;
+  padding-block: var(--space-4);
+  padding-inline: var(--space-4) var(--space-6);
+  border-radius: var(--r-control);
+  text-align: start;
+}
+.hero-trend-legend .bpp-hero-badge-mark {
+  grid-row: span 2;
+}
+.hero-trend-legend .bpp-hero-badge-value {
+  grid-column: 2;
+  font-size: var(--type-micro);
+}
+@container hero-trend-panel (width >= 40rem) {
+  .hero-trend-legend {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container hero-trend-panel (width >= 46rem) {
+  .hero-trend-legend .bpp-hero-badge {
+    min-block-size: var(--control-md);
+    grid-template-columns: auto minmax(0, 1fr) max-content;
+  }
+  .hero-trend-legend .bpp-hero-badge-mark {
+    grid-row: auto;
+  }
+  .hero-trend-legend .bpp-hero-badge-value {
+    grid-column: auto;
+    font-size: var(--type-small);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

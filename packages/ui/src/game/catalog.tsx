@@ -478,12 +478,15 @@ function PlainHost({ open, children }: { open: boolean; children: ReactNode }) {
 export function CardCatalog({
   source,
   locale,
+  preloadLocaleText = true,
   client = defaultClient,
   dialogHost: Host = PlainHost,
   children
 }: {
   source: CardSource | null;
   locale: GameLocale;
+  /** Skip the eager localized Card Text request on surfaces that only use art. */
+  preloadLocaleText?: boolean;
   client?: CardCatalogClient;
   dialogHost?: CardDialogHost;
   children: ReactNode;
@@ -491,7 +494,11 @@ export function CardCatalog({
   const internals = internalsOf(client);
   const index = useIndex(internals, source).data;
   // Names in Chinese come from the Chinese Card Text, so it loads with the page.
-  const zhText = useCardText(internals, locale === 'zh' ? source : null, 'zh');
+  const zhText = useCardText(
+    internals,
+    preloadLocaleText && locale === 'zh' ? source : null,
+    'zh'
+  );
   const titles = zhText.cards;
   const extraTitles = zhText.names;
   const [selection, setSelection] = useState<Selection | null>(null);

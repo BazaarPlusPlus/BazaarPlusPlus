@@ -99,7 +99,7 @@
     },
     "packages/ui": {
       "name": "@bazaarplusplus/ui",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@types/node": "^26.6.6",
         "@types/react": "^19.3.0",

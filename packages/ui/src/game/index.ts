@@ -63,3 +63,4 @@ export type {
   StreamFrameLike
 } from './replay-types';
 export { fillTerm, gameTerms, type GameLocale, type GameTerms } from './terms';
+export { HeroBadge } from './HeroBadge';

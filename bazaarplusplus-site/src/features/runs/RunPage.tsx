@@ -210,7 +210,6 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
           <HeroBadge
             hero={heroName(battle.opponentHero)}
             heroKey={battle.opponentHero}
-            label="full"
           />
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
