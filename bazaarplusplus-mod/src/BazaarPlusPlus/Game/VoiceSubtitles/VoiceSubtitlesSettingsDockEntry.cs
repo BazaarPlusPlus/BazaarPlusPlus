@@ -8,83 +8,15 @@ namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
 internal static class VoiceSubtitlesSettingsDockEntry
 {
-    private static readonly LocalizedTextSet Off = new("OFF", "关闭", "關閉");
-    private static readonly LocalizedTextSet Both = new("BOTH", "双语", "雙語");
-    private static readonly LocalizedTextSet Chinese = new("ZH", "中文", "中文");
-    private static readonly LocalizedTextSet English = new("EN", "英文", "英文");
-
-    internal static CyclingSettingsDockEntry<SubtitleMode> Create() =>
-        new(
-            BppSettingsDockOrder.VoiceSubtitles,
-            "VoiceSubtitles",
-            VoiceSubtitlesSettingsMenuLabel.Resolve,
-            new[]
-            {
-                SubtitleMode.Off,
-                SubtitleMode.Both,
-                SubtitleMode.Chinese,
-                SubtitleMode.English,
-            },
-            ReadMode,
-            WriteMode,
-            mode => mode != SubtitleMode.Off,
-            ResolveStatus
-        );
-
     internal static void RegisterAll(SettingsDockEntryRegistry registry)
     {
         if (registry == null)
             throw new ArgumentNullException(nameof(registry));
 
-        registry.Register(Create());
+        registry.Register(VoiceSubtitleModeSetting.Create());
         registry.Register(VoiceSubtitlesPositionSettingsDockEntry.Create());
         registry.Register(VoiceSubtitlesEnglishFontScaleSettingsDockEntry.Create());
         registry.Register(VoiceSubtitlesChineseFontScaleSettingsDockEntry.Create());
-    }
-
-    private static SubtitleMode ReadMode(BppSettings config)
-    {
-        if (!config.EnableVoiceSubtitlesConfig.Value)
-            return SubtitleMode.Off;
-
-        return (config.VoiceSubtitlesLanguageModeConfig.Value) switch
-        {
-            SubtitleLanguageMode.ChineseOnly => SubtitleMode.Chinese,
-            SubtitleLanguageMode.EnglishOnly => SubtitleMode.English,
-            _ => SubtitleMode.Both,
-        };
-    }
-
-    private static void WriteMode(BppSettings config, SubtitleMode mode)
-    {
-        config.EnableVoiceSubtitlesConfig.Value = mode != SubtitleMode.Off;
-
-        config.VoiceSubtitlesLanguageModeConfig.Value = mode switch
-        {
-            SubtitleMode.Chinese => SubtitleLanguageMode.ChineseOnly,
-            SubtitleMode.English => SubtitleLanguageMode.EnglishOnly,
-            _ => SubtitleLanguageMode.Both,
-        };
-    }
-
-    private static string ResolveStatus(SubtitleMode mode, string languageCode)
-    {
-        var text = mode switch
-        {
-            SubtitleMode.Both => Both,
-            SubtitleMode.Chinese => Chinese,
-            SubtitleMode.English => English,
-            _ => Off,
-        };
-        return text.Resolve(languageCode, L.CurrentMode);
-    }
-
-    internal enum SubtitleMode
-    {
-        Off,
-        Both,
-        Chinese,
-        English,
     }
 }
 

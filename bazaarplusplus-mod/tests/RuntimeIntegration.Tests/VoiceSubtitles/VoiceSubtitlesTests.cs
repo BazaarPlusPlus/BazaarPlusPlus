@@ -204,6 +204,31 @@ public sealed class VoiceSubtitlesTests
     }
 
     [Fact]
+    public void Playing_sound_names_keep_numbered_takes_distinct_and_skip_ambiguous_aliases()
+    {
+        var first = new VoiceLine("002_Karnok_Idle_01", "First", "一", 2);
+        var second = new VoiceLine("001_Karnok_Idle_01", "Second", "二", 2);
+        var third = new VoiceLine("014_VanessaIdle3", "Third", "三", 2);
+        try
+        {
+            var sameRecording = new VoiceLine("077_VanessaIdle3", "Third!", "叁", 2);
+            VoiceLineCatalog.ReplaceCatalog([first, second, third, sameRecording], "test");
+            Assert.True(
+                VoiceLineCatalog.TryResolveSound("VO/001_Karnok_Idle_01.wav", out var selected)
+            );
+            Assert.Equal(second, selected);
+            Assert.True(VoiceLineCatalog.TryResolveSound("VanessaIdle3", out selected));
+            Assert.Equal(third, selected);
+            Assert.False(VoiceLineCatalog.TryResolveSound("Karnok_Idle_01", out _));
+            Assert.False(VoiceLineCatalog.TryResolveSound("VanessaIdle", out _));
+        }
+        finally
+        {
+            VoiceLineCatalog.Reset();
+        }
+    }
+
+    [Fact]
     public void Catalog_resolves_file_extension_suffix_like_bare_stem()
     {
         var catalogType = GetRequiredType("BazaarPlusPlus.Game.VoiceSubtitles.VoiceLineCatalog");
@@ -382,7 +407,7 @@ public sealed class VoiceSubtitlesTests
 
     private static string? LoadEmbeddedJson() =>
         new AssemblyResourceCatalogSource(
-            typeof(VoiceLinesCatalogFactory).Assembly,
+            typeof(VoiceSubtitlesModule).Assembly,
             VoiceLinesCatalogFactory.EmbeddedResourceName
         )
             .ReadAsync(CancellationToken.None)
@@ -535,7 +560,7 @@ public sealed class VoiceSubtitlesTests
 
     private static Type GetRequiredType(string name)
     {
-        return Assembly.Load("BazaarPlusPlus").GetType(name)
+        return typeof(VoiceLineCatalog).Assembly.GetType(name)
             ?? throw new InvalidOperationException($"Missing type {name}");
     }
 

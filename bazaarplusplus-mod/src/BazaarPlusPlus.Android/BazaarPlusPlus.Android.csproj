@@ -121,6 +121,11 @@
     />
   </ItemGroup>
 
+  <PropertyGroup>
+    <VoiceLinesOnly>true</VoiceLinesOnly>
+  </PropertyGroup>
+  <Import Project="../BazaarPlusPlus/RemoteEmbeddedData.targets" />
+
   <!-- The ten-win build catalog's and the supporter list's embedded seeds are the desktop's own
        files, linked, under the names TenWinBuildCatalogSettings.EmbeddedResourceName and
        SupporterCatalogSettings.EmbeddedResourceName (Core) own; AndroidHost.Tests pins them. -->

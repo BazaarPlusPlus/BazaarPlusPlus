@@ -360,7 +360,12 @@ internal sealed class AndroidHostRuntime
                         combatStatus.TogglePause
                     ),
                     previewSwitches,
-                    screenFill
+                    screenFill,
+                    new Game.AndroidVoiceSubtitles(
+                        shared,
+                        AndroidPaths.DataRoot(melonBase),
+                        runContext
+                    )
                 );
                 AndroidSettingsDock.Install(
                     shared,

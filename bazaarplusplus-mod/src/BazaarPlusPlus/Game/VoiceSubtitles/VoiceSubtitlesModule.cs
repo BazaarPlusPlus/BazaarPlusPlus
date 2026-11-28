@@ -1,7 +1,10 @@
 #nullable enable
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
+using BazaarPlusPlus.Host;
+using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
+using BazaarPlusPlus.ModApi.Http;
 
 namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
@@ -9,8 +12,21 @@ internal sealed class VoiceSubtitlesModule : IBppFeature
 {
     private readonly IRemoteEmbeddedCatalog<VoiceLine[]> _catalog;
 
+    private static readonly HttpClient Client = BppHttpClientFactory.Create(
+        BppPluginVersion.Current,
+        HostPlatformKey.Current,
+        "VoiceSubtitlesRepository",
+        TimeSpan.FromSeconds(10)
+    );
+
     internal VoiceSubtitlesModule(string dataRootPath)
-        : this(VoiceLinesCatalogFactory.Create(dataRootPath)) { }
+        : this(
+            VoiceLinesCatalogFactory.Create(
+                dataRootPath,
+                typeof(VoiceSubtitlesModule).Assembly,
+                Client
+            )
+        ) { }
 
     internal VoiceSubtitlesModule(IRemoteEmbeddedCatalog<VoiceLine[]> catalog)
     {

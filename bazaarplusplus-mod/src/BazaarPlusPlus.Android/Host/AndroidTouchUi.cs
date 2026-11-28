@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Android.Collection;
+using BazaarPlusPlus.Android.Game;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Android.Supporters;
@@ -29,6 +30,8 @@ internal sealed class AndroidTouchUi
     private readonly TouchLiveBuildEntry? _liveBuild;
     private readonly TouchHud _hud;
 
+    private readonly AndroidVoiceSubtitles _subtitles;
+
     private GameObject? _root;
     private AndroidNavigationMenuEntry? _historyMenu;
     private AndroidFightMenuEntry? _historyFightMenu;
@@ -42,9 +45,11 @@ internal sealed class AndroidTouchUi
         AndroidCollectionCatalog collectionCatalog,
         TouchCombatClockData? clock,
         TouchPreviewSwitches? previews,
-        TouchScreenFill? screenFill
+        TouchScreenFill? screenFill,
+        AndroidVoiceSubtitles subtitles
     )
     {
+        _subtitles = subtitles;
         _panels = panels ?? throw new ArgumentNullException(nameof(panels));
         _collectionCatalog =
             collectionCatalog ?? throw new ArgumentNullException(nameof(collectionCatalog));
@@ -116,6 +121,7 @@ internal sealed class AndroidTouchUi
 
     public void Dispose()
     {
+        _subtitles.Dispose();
         Guarded("touch_ui:dispose_collection", _collection.Dispose);
         Guarded("touch_ui:dispose_live_build", () => _liveBuild?.Dispose());
         Guarded("touch_ui:dispose_hud", _hud.Dispose);
@@ -178,5 +184,6 @@ internal sealed class AndroidTouchUi
         var keyboard = UnityEngine.InputSystem.Keyboard.current;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             _panels.TryConsumeBack("keyboard");
+        _subtitles.Tick(_root.transform);
     }
 }
