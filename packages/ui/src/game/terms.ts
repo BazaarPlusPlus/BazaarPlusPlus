@@ -22,9 +22,9 @@ export function rankLabel(
   const explicit = label?.trim();
   const raw = rank?.trim();
   if (explicit || !raw || locale !== 'zh') return explicit || raw;
-  const match = /^([a-z]+)(.*)$/i.exec(raw);
-  const localized = match && chineseRanks.get(match[1].toLowerCase());
-  return localized ? localized + match[2] : raw;
+  const prefix = /^[a-z]+/i.exec(raw)?.[0];
+  const localized = prefix && chineseRanks.get(prefix.toLowerCase());
+  return prefix && localized ? localized + raw.slice(prefix.length) : raw;
 }
 
 /** The game's words both products show: card terms and the Run replay's labels. */
