@@ -480,7 +480,7 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
     .filter({ hasText: 'Visited Ande' })
     .first();
   await expect(shop).toContainText('Hour 1');
-  await shop.locator('.bpp-visit-art').click();
+  await shop.getByRole('button', { name: /^Visited Ande/ }).click();
   await expect(page.getByRole('dialog', { name: 'Ande' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(shop).toContainText('Bought');

@@ -14,7 +14,12 @@ import type { GameCard } from './Card';
 import { CardDetail, type CardDefinition } from './CardDetail';
 import type { CardFx, FxMaterial } from './enchantment-fx/program';
 import { gameTerms, type GameLocale, type GameTerms } from './terms';
-import { cardTiers, enchantments, type CardSize } from './types';
+import {
+  cardTiers,
+  enchantments,
+  type CardSize,
+  type EncounterArtLayers
+} from './types';
 
 /**
  * Where the card catalog is read from: a directory holding `index.json` and the files it
@@ -181,6 +186,8 @@ async function json(fetcher: CardCatalogFetch, url: string) {
 const ART = /^[0-9a-f]{8,64}\.webp$/;
 const TEXTURE = /^tex-[0-9a-f]{20}\.webp$/;
 const MATERIAL = /^fx-[0-9a-f]{20}\.json$/;
+// The Lord of the Wastes portrait has hard edges on both sides.
+const FULL_BLEED_PORTRAITS = new Set(['e2ecd4d3e29b434ac3d5.webp']);
 
 export type HeroIconVariant = 'portrait' | 'emblem';
 
@@ -192,6 +199,7 @@ type Index = {
   names: Map<string, string>;
   fx: Map<string, string>;
   heroes: Map<string, HeroFiles>;
+  encounterArt: Map<string, EncounterArtLayers>;
   icons: Map<string, string>;
   text: Partial<Record<GameLocale, string>>;
 };
@@ -257,6 +265,24 @@ function files(value: unknown, pattern: RegExp) {
   return out;
 }
 
+function encounterFiles(value: unknown) {
+  const out = new Map<string, EncounterArtLayers>();
+  if (value && typeof value === 'object') {
+    for (const [id, raw] of Object.entries(value)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const { background, portrait } = raw as Record<string, unknown>;
+      if (
+        typeof background === 'string' &&
+        ART.test(background) &&
+        typeof portrait === 'string' &&
+        ART.test(portrait)
+      )
+        out.set(id.toLowerCase(), { background, portrait });
+    }
+  }
+  return out;
+}
+
 async function loadIndex(
   fetcher: CardCatalogFetch,
   source: CardSource
@@ -282,6 +308,7 @@ async function loadIndex(
     names: files(body.names, /./),
     fx: files(body.fx, MATERIAL),
     heroes: heroFiles(body.heroes),
+    encounterArt: encounterFiles(body.encounterArt),
     icons: files(body.icons, ART),
     text
   };
@@ -526,6 +553,15 @@ export function CardCatalog({
       const enchant =
         enchantments.find((value) => value === input.enchant) ?? null;
       const file = id ? index?.art.get(id.toLowerCase()) : undefined;
+      const layers = id ? index?.encounterArt.get(id.toLowerCase()) : undefined;
+      const encounterKind =
+        input.type === 'CombatEncounter'
+          ? 'monster'
+          : layers ||
+              input.type === 'EventEncounter' ||
+              input.type === 'PedestalEncounter'
+            ? 'encounter'
+            : undefined;
       const display: Display = {
         name:
           (id && name(id)) ||
@@ -545,6 +581,16 @@ export function CardCatalog({
           ? terms.enchantments[enchant]
           : (input.enchant ?? ''),
         isSkill: input.type === 'Skill' || undefined,
+        encounterKind,
+        encounterArt:
+          source && layers
+            ? {
+                background: source.base + layers.background,
+                portrait: source.base + layers.portrait,
+                fullBleed:
+                  FULL_BLEED_PORTRAITS.has(layers.portrait) || undefined
+              }
+            : undefined,
         size:
           ([1, 2, 3] as const).find((n): n is CardSize => n === input.size) ??
           null

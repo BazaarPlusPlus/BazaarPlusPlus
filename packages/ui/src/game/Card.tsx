@@ -6,7 +6,12 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react';
-import type { CardSize, CardTier, Enchantment } from './types';
+import type {
+  CardSize,
+  CardTier,
+  Enchantment,
+  EncounterArtLayers
+} from './types';
 
 import type { CardFx } from './enchantment-fx/program';
 import { FxFace } from './enchantment-fx/Face';
@@ -38,6 +43,8 @@ export type GameCard = {
   enchantLabel: string;
   /** Skills use round artwork in the detail even while Card Text is loading. */
   isSkill?: boolean;
+  encounterKind?: 'encounter' | 'monster';
+  encounterArt?: EncounterArtLayers;
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;
   onOpen?: () => void;
@@ -89,7 +96,7 @@ function Preview({
   );
 }
 
-function usePreview(preview: ReactNode | undefined) {
+export function usePreview(preview: ReactNode | undefined) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!preview) return { hover: {}, panel: null };
   const handlers = {
@@ -116,11 +123,13 @@ export function CardArt({
 }: {
   src: string | null;
   alt: string;
-  fallback: string;
+  fallback: ReactNode;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed)
-    return fallback && <span className="bpp-card-fallback">{fallback}</span>;
+    return fallback ? (
+      <span className="bpp-card-fallback">{fallback}</span>
+    ) : null;
   return (
     <img
       className="bpp-card-art"

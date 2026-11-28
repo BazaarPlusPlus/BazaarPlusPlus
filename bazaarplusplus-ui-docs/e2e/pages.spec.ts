@@ -2,7 +2,32 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import catalog from '../public/card-art/index.json';
+import { encounters } from '../src/demo-data/encounters';
 import { pages } from '../src/pages';
+
+test('an encounter with a missing portrait layer can still open its composite art', async ({
+  page
+}) => {
+  const { templateId } = encounters[0];
+  await page.route(`**/${catalog.encounterArt[templateId].portrait}`, (route) =>
+    route.abort()
+  );
+  await page.goto('/encounters?lang=en');
+  const adira = page
+    .getByRole('region', { name: 'Standalone tiles' })
+    .getByRole('button', { name: /^Adira/ });
+  const art = adira.locator('.bpp-encounter-art');
+  const composite = art.locator(`img[src$="/${catalog.cards[templateId]}"]`);
+  await expect
+    .poll(() =>
+      composite.evaluate((image: HTMLImageElement) => image.naturalWidth)
+    )
+    .toBeGreaterThan(0);
+  await expect(art.locator('.bpp-encounter-portrait')).toHaveCount(0);
+  await adira.click();
+  await expect(page.getByRole('dialog', { name: 'Adira' })).toBeVisible();
+});
+
 for (const [key, title, en] of pages) {
   test(key, async ({ page }, info) => {
     const errors: string[] = [];
@@ -20,6 +45,45 @@ for (const [key, title, en] of pages) {
           page.locator('canvas').first().getAttribute('width').then(Number)
         )
         .toBeGreaterThan(0);
+    if (key === 'encounters') {
+      const demo = page.getByRole('region', { name: '独立展示' });
+      const pyro = demo.getByRole('button', { name: /^火灵/ });
+      const art = pyro.locator('.bpp-encounter-art');
+      await expect(art).toHaveAttribute('data-layered', 'true');
+      const portrait = art.locator('.bpp-encounter-portrait');
+      await portrait.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() =>
+          portrait.evaluate((image: HTMLImageElement) => image.naturalWidth)
+        )
+        .toBeGreaterThan(0);
+      const [actor, scenery] = await Promise.all([
+        portrait.boundingBox(),
+        art.locator('.bpp-encounter-scene').boundingBox()
+      ]);
+      expect(actor!.y).toBeLessThan(scenery!.y);
+      expect(actor!.x + actor!.width / 2).toBeCloseTo(
+        scenery!.x + scenery!.width / 2,
+        1
+      );
+      await pyro.press('Enter');
+      const dialog = page.getByRole('dialog', { name: '火灵' });
+      await expect(dialog.locator('[data-layered]')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+
+      const lord = demo.getByRole('button', { name: /^废土领主/ });
+      const fullBleedPortrait = lord.locator('img[data-full-bleed]');
+      await expect(fullBleedPortrait).toBeVisible();
+      const [portraitBox, frameBox] = await Promise.all([
+        fullBleedPortrait.boundingBox(),
+        lord.locator('.bpp-encounter-scene').boundingBox()
+      ]);
+      expect(portraitBox!.x).toBeLessThan(frameBox!.x);
+      expect(portraitBox!.x + portraitBox!.width).toBeGreaterThan(
+        frameBox!.x + frameBox!.width
+      );
+    }
     if (key === 'board') {
       const loadout = page.locator('.bpp-loadout').first();
       const board = loadout.locator('.bpp-board');
@@ -164,7 +228,10 @@ for (const [key, title, en] of pages) {
       )
     ).toBe(true);
     const out = process.env.BPP_UI_DOCS_SCREENSHOTS;
-    if (out && ['overview', 'cards', 'run-replay'].includes(key)) {
+    if (
+      out &&
+      ['overview', 'cards', 'encounters', 'run-replay'].includes(key)
+    ) {
       mkdirSync(out, { recursive: true });
       await page.screenshot({
         path: join(out, key + '-' + info.project.name + '.png'),

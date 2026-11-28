@@ -1,8 +1,8 @@
 {
   "version": 4,
   "game": {
-    "buildid": null,
-    "gameData": null,
+    "buildid": "26592248",
+    "gameData": "2b4a742a9b392745e23a521afa8fc202",
     "zh": "0498f9989a91e6b7a93686f93327ada7"
   },
   "cards": {
@@ -488,6 +488,412 @@
     "fe0b67aa-9eaf-472e-bf7a-00a932919084": "5cbbcfe589d8839eb6f2.webp",
     "fe756e73-bedb-4700-901f-07ef13b3c512": "0f936e8849f9c1c82b45.webp",
     "ff8b9d41-9da2-41af-ae63-bd353c0ea71e": "bfbb8ce898cf17cd7439.webp"
+  },
+  "encounterArt": {
+    "035ace94-61e5-4343-8383-83044ea4e08e": {
+      "background": "db47d27b4c6612334aae.webp",
+      "portrait": "9b5ffea255d96a6c9adc.webp"
+    },
+    "04b60df4-91d9-4065-94e0-f9f462a3b104": {
+      "background": "4f726a05f6111f232458.webp",
+      "portrait": "ebf6e5dffffe2a7d0607.webp"
+    },
+    "0623cedd-f24b-4117-a6b8-5fc41064a00d": {
+      "background": "aaebfa1cce6be44be328.webp",
+      "portrait": "cf62e47662d9fb844fc9.webp"
+    },
+    "065f6793-8607-4f02-abfe-db6afb221ab2": {
+      "background": "218e186153fbf67fc527.webp",
+      "portrait": "318a634ca2a92f8ef3a8.webp"
+    },
+    "0c410bf1-d560-4bc3-80db-ee06e882a447": {
+      "background": "0e38849a3a601a55b962.webp",
+      "portrait": "cdb7eb087198650d2ea1.webp"
+    },
+    "10504dc3-99cf-46be-b8ac-ea0be24c7b0b": {
+      "background": "c2386e7f3e300b5800c7.webp",
+      "portrait": "c29c738423b4ccdcefe1.webp"
+    },
+    "1453be13-1d81-45ea-82a5-7d1ef35ec78b": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "146907bc-135e-4d54-bf13-f530605ee673": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "15b88e74-024e-40a3-a811-aa5810e68ca2": {
+      "background": "93bff0933f8ab307bf8d.webp",
+      "portrait": "6e71882c07171559cb42.webp"
+    },
+    "16065716-b9f7-49db-931c-55f6097ff562": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "18f8471a-3914-419a-9296-14e624e86ac6": {
+      "background": "af3970df476fd6bef2ff.webp",
+      "portrait": "5e00f3d6736cc9a77535.webp"
+    },
+    "1a21931f-6183-4251-914b-c8f83dc58a30": {
+      "background": "40b9e67c7f88ddec5862.webp",
+      "portrait": "6d086342e8d5ee190862.webp"
+    },
+    "1eabe08b-2949-407d-b22d-c6e579e0cd14": {
+      "background": "04ff99f6273ac347e9c5.webp",
+      "portrait": "26ba22a3b3b1a0058127.webp"
+    },
+    "1f72700a-fe11-4792-8a47-9e52b9387f29": {
+      "background": "a2d58dfda64d91c61270.webp",
+      "portrait": "fc37d504d245d3991346.webp"
+    },
+    "210003fa-a20d-4ad1-9ada-d5fad5bf9f89": {
+      "background": "0913cbc956190c9c40a7.webp",
+      "portrait": "dab1ff9f406d45967b31.webp"
+    },
+    "213c6a72-de3d-445c-8950-3c922f0fff46": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "224ba8a9-3781-4403-8bfc-527b4e64b8aa": {
+      "background": "9d0cec59a21a1f843e5b.webp",
+      "portrait": "731d4a97795b7e0d8700.webp"
+    },
+    "246ba7e6-f593-4a3c-a57a-c23c77b9532b": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "255ae0fa-f203-4e9f-855d-e090e6937b5b": {
+      "background": "b0a5ff3f061cc594b6c7.webp",
+      "portrait": "4c6fd87d77aeb64e8f94.webp"
+    },
+    "265d1068-e90d-49c4-8013-ed2e856ead8f": {
+      "background": "f7fed7ea5b4fe62f74dc.webp",
+      "portrait": "87b6bff22f9c12efd322.webp"
+    },
+    "2b0437f4-6977-4f84-aeb6-6545cbf5632d": {
+      "background": "346518878276e31a6b36.webp",
+      "portrait": "105d378163ef9733f858.webp"
+    },
+    "2b3bbe43-06b7-4dcd-b486-a9d9b337ace1": {
+      "background": "215f23935aba8bd4a285.webp",
+      "portrait": "e27eb30c844a4dc890cf.webp"
+    },
+    "323e2c05-f077-4774-84a5-9e89d8d1c9b9": {
+      "background": "0b50960d2f7e42cdf926.webp",
+      "portrait": "2b1273369748fb9a7510.webp"
+    },
+    "338f3c4b-9238-41d2-a0e0-0d825cded307": {
+      "background": "de502b5622740e48e6cf.webp",
+      "portrait": "c629df6f45cfa98e5a45.webp"
+    },
+    "33ff7845-b3c5-43f6-b9b9-dfbff4729ce9": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "35d68424-87ba-4d8a-8776-8d8302a425f9": {
+      "background": "b450f713719ce4b57b9f.webp",
+      "portrait": "d37fbf1b35e155d69a7a.webp"
+    },
+    "377db915-c94b-407d-b558-6f3a88101b83": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "3e80e4e9-13e6-441c-b770-a82a0297ad47": {
+      "background": "8e9932ff1525836db701.webp",
+      "portrait": "bdcaef224e16bd227b21.webp"
+    },
+    "3e871bbb-fb25-417f-8643-cb43456c3fc7": {
+      "background": "eb83628ac1a52a53bbf4.webp",
+      "portrait": "094701f0f58acbd1ac4f.webp"
+    },
+    "412fb3ec-88de-40b4-a475-10e583189d8a": {
+      "background": "31345e28afb510082e85.webp",
+      "portrait": "5ac97ffb66f0d9720b73.webp"
+    },
+    "41c5f103-2d76-4a51-ae28-ee294490b071": {
+      "background": "91bf63f91f12f91d5635.webp",
+      "portrait": "1874706286b506021903.webp"
+    },
+    "45c473f5-25bd-4c1c-8357-cfe460c58f69": {
+      "background": "2c8d326e42fb5c0fac68.webp",
+      "portrait": "f585ca9422b5b22665da.webp"
+    },
+    "492c7f84-3cb2-40bb-8a55-29355143bee2": {
+      "background": "982f9a04bac849f106a9.webp",
+      "portrait": "15e6b699fc87d7642708.webp"
+    },
+    "496e1223-e240-4347-84da-42b87cdd8eb0": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "49717d0f-71de-4291-8af6-d9c41ad3f438": {
+      "background": "68021cbfb4e388306ce9.webp",
+      "portrait": "788641fe913083b78c32.webp"
+    },
+    "4a9ccdf5-8f2b-478f-9060-2b5dc14fc0f0": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "4c3d4b9d-e5b7-469c-be91-67b213c5a975": {
+      "background": "ce9125088a79f5fdefb5.webp",
+      "portrait": "fd0c6905d7ff5cf277f1.webp"
+    },
+    "4ef60802-3b84-482a-8ba5-640534a94c64": {
+      "background": "59936611950f039802ac.webp",
+      "portrait": "1e71f11a1de16c8bfb3e.webp"
+    },
+    "51d0f501-2276-4b88-882b-6535ca6df1a8": {
+      "background": "93df488db89e541a2c5c.webp",
+      "portrait": "d01ac6a3fee1fde39e3f.webp"
+    },
+    "54b6cf27-ab0f-4a57-bb0a-83c08de10d5a": {
+      "background": "fdbd42d67808a9217bcc.webp",
+      "portrait": "6ab61b038b60c58a9106.webp"
+    },
+    "54bd46ca-2dec-4fbf-bae9-4cfff1c80043": {
+      "background": "b5035ee1476b170ccec4.webp",
+      "portrait": "6331a950d4c39e2189c3.webp"
+    },
+    "54e27892-1eb3-4b1d-9824-51f9fa0bf51a": {
+      "background": "e0897c841a1442ee7935.webp",
+      "portrait": "6b898a59a0c8ecc0705f.webp"
+    },
+    "586ebd2d-a1c2-4274-875b-c3aeb29ab1ef": {
+      "background": "b1e19072bda2b1e03057.webp",
+      "portrait": "59d95ec843bebf055903.webp"
+    },
+    "5ab62b4c-ab63-4ced-b2c2-0abec4814fc2": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "5b7c5fc4-c942-44fe-9ca8-726dc36a2ad6": {
+      "background": "5810b97c9539c812842a.webp",
+      "portrait": "52b93889403a32a4a168.webp"
+    },
+    "66245d12-d5eb-4c08-9185-6ddaf626bbd3": {
+      "background": "0e4b4ff9b9e982d65b81.webp",
+      "portrait": "b16eef5cd6722fc3246a.webp"
+    },
+    "6f5c1ce2-19c1-4df8-bc5a-242a0f5b5189": {
+      "background": "ba9622199c1553a0567e.webp",
+      "portrait": "9c29c6cb1d27ac16afe2.webp"
+    },
+    "705c0d8e-8513-49ce-82e8-81782cdac316": {
+      "background": "cbaf505a1c4ee3c880cb.webp",
+      "portrait": "9ab80ce334711f8b8bab.webp"
+    },
+    "7066e72e-40b7-4104-b521-159de457f2d0": {
+      "background": "1ad1882f88b2b8847f5b.webp",
+      "portrait": "5222025e9245360b5aee.webp"
+    },
+    "723f8e17-6885-45b4-b38f-186abb3277c8": {
+      "background": "07dd5ac45382570ddf48.webp",
+      "portrait": "92d151c5de25168ff671.webp"
+    },
+    "7718437a-cc2e-44d0-b3f1-4a370ea84fdc": {
+      "background": "eabba5a73a50db330adb.webp",
+      "portrait": "a82bbaa9bd7b6d41970f.webp"
+    },
+    "816e6ba0-8f5f-412e-9756-8e1901dd9d49": {
+      "background": "bbeda469ff9eecdba2cf.webp",
+      "portrait": "bbf0325bf9e1dc2745d1.webp"
+    },
+    "818fcd1d-4cfd-4629-b83f-8d5e753dd8f4": {
+      "background": "907668ff0b9436305a40.webp",
+      "portrait": "001de85dc24107ab17cd.webp"
+    },
+    "845d2051-cca0-4533-947a-aa290f364e0a": {
+      "background": "40b2a39cdd45ad99e07e.webp",
+      "portrait": "fdbab6dc63edb1bdf03c.webp"
+    },
+    "85db60ee-3619-4e39-bfb2-2f4ac56f172b": {
+      "background": "e373d197e520bdde19e9.webp",
+      "portrait": "6471d1dae06d14e327a5.webp"
+    },
+    "86907ad1-f67a-48db-ac30-e5afe2de237a": {
+      "background": "8d6238dbce965a9097ef.webp",
+      "portrait": "37754019c46c4e0f9d2f.webp"
+    },
+    "87c6a586-fea5-4bbd-9296-2b2883bcac24": {
+      "background": "ed27a4c3ad2fdbd42970.webp",
+      "portrait": "4ceedfb323992ea0ad5d.webp"
+    },
+    "892de564-d894-4e07-ab21-959e16e8cdf8": {
+      "background": "46113a7c4e1c0d277684.webp",
+      "portrait": "6a3d32c2c171c2db838b.webp"
+    },
+    "8b811b0f-15ba-4282-9732-6ddccb26da9f": {
+      "background": "59438bbb5bba334e1e48.webp",
+      "portrait": "421cf8b34ace92b40792.webp"
+    },
+    "8eb6cf35-27ab-4726-b9f7-05133a4b94b8": {
+      "background": "336b6e41475cbcf77709.webp",
+      "portrait": "7444d6a0f0471c83df85.webp"
+    },
+    "8f0aea10-9894-4ded-a726-72b23142589c": {
+      "background": "58e368dc46cfeea16ac7.webp",
+      "portrait": "f515dee3d20617d902b4.webp"
+    },
+    "912c8b09-3b76-4aa1-8e21-245e0dfb5046": {
+      "background": "ab4fdc7202fa5f03d463.webp",
+      "portrait": "f663deccb861f9b63603.webp"
+    },
+    "91c233ed-b88c-4ec9-b3ee-cec880a14213": {
+      "background": "9ffbf731dbaed0066e16.webp",
+      "portrait": "7d31d5273678e7ba0b0a.webp"
+    },
+    "91e59b0c-968c-4c45-9391-5104571fee28": {
+      "background": "33acd91ee6bc459b98d8.webp",
+      "portrait": "45d256d185c22eddad08.webp"
+    },
+    "922b9031-c859-479c-95c4-18234a366c63": {
+      "background": "8973828dcb9e16202425.webp",
+      "portrait": "4c32b79c65db656402bd.webp"
+    },
+    "9459a01b-edf5-432b-81cd-1fd2cacfadad": {
+      "background": "b14848b162943feb1af8.webp",
+      "portrait": "864e2f1e5d8a29e20913.webp"
+    },
+    "96349563-bfb5-46ef-8dff-dbf1ff0d4196": {
+      "background": "3972c6806a945460b70a.webp",
+      "portrait": "7559a73ff39ae8445558.webp"
+    },
+    "9fc8b5a3-f522-4999-b310-26a0fadc7708": {
+      "background": "4a4aabc08fae65045600.webp",
+      "portrait": "011d6ab223c52a7e6cdc.webp"
+    },
+    "a04b33a7-eb29-456a-9a7c-63dd8553b872": {
+      "background": "11e61c0ccdc7319003a4.webp",
+      "portrait": "c033c7ad51b876b0859c.webp"
+    },
+    "a07f89ee-2648-4f5e-9832-8a2db923a779": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "a07fbe69-c1d0-41a3-af72-d517e7706718": {
+      "background": "8fe06d8cddcfa6fc6605.webp",
+      "portrait": "22a69e4111e6c2967fac.webp"
+    },
+    "a38bfa3d-2e09-4785-a2ec-0c73dac5cc91": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "a44c3d18-8968-4956-b3a2-5cbf3b4c12c2": {
+      "background": "1c26f806e408c173d848.webp",
+      "portrait": "1e9bc5a8a91a4364435b.webp"
+    },
+    "a72c9135-0869-4243-a689-cde06ad97dd0": {
+      "background": "1fd7f412e2566964e2f7.webp",
+      "portrait": "fe8e22064773cfb5a8f6.webp"
+    },
+    "a7b60dc3-36a1-46e8-ba7e-c34f255513c8": {
+      "background": "a2c244a4c2e67756e010.webp",
+      "portrait": "47ae7ea2a51dcbc151d2.webp"
+    },
+    "a871d83c-fbe0-4b38-b004-6cc598b31239": {
+      "background": "3559ec9a8cbc1188e2ed.webp",
+      "portrait": "8a8299235c3aac407671.webp"
+    },
+    "aef5e7d8-ea0b-4e7e-8f3d-6e7ba492fa10": {
+      "background": "45cbf4fecd7c2c49997d.webp",
+      "portrait": "fd64cb3bfc8ade49c707.webp"
+    },
+    "af395a8a-f327-4ebf-96a3-58f6016976b7": {
+      "background": "7aaa7aa36f4da40ceb75.webp",
+      "portrait": "9b73afd33ff0d2da5a34.webp"
+    },
+    "b1288f12-2cf9-4473-a43e-4dd521703990": {
+      "background": "f7eca28b0b17d41cca55.webp",
+      "portrait": "0647e76ceefc0faad9c2.webp"
+    },
+    "bd0711a6-d9d9-4a47-8a18-8f991057f7dd": {
+      "background": "e09a3e58ee97bf352bc0.webp",
+      "portrait": "c56e9792309b7d00c1f5.webp"
+    },
+    "be111234-2b9f-4e30-b0d6-368c49780faa": {
+      "background": "e4057d3fa8c6ea54cf7b.webp",
+      "portrait": "8d282fd8ddca67534567.webp"
+    },
+    "bfe9db96-a189-4bdf-84e5-fc1743ff8569": {
+      "background": "1d0fcee14e7acca1d6a2.webp",
+      "portrait": "f35e867bfa3edfba472c.webp"
+    },
+    "c28b6e9c-dd6d-4bb7-97e7-14aee53e528b": {
+      "background": "2a5a2d0ac55447b1eab4.webp",
+      "portrait": "72f3bf248ddb24ee50b9.webp"
+    },
+    "c5326dd7-3e82-45c5-9a6c-81965a78bf89": {
+      "background": "4850b52ad810b1571191.webp",
+      "portrait": "a5ad926318c83e9e94c0.webp"
+    },
+    "d0276b47-be8a-4bbc-ab55-9f92b352480a": {
+      "background": "6985b2049f89c30cccd6.webp",
+      "portrait": "4db34f7ed5ef7aced410.webp"
+    },
+    "d3727a3a-3dd2-4ea7-a396-515e2c41c1b0": {
+      "background": "4a74dc0bacac39cf1724.webp",
+      "portrait": "18535eef1dd036755e12.webp"
+    },
+    "dc12f4bd-6c33-41f0-b7ad-d62a0be09a47": {
+      "background": "3caab823b7a123f3cb9f.webp",
+      "portrait": "453a1477cb6992bb5642.webp"
+    },
+    "dc665019-00a8-4ae5-b192-9068ecfc3996": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "de126a7a-a0bc-4a6f-96f0-442920104fcf": {
+      "background": "034df52ec595d64cb095.webp",
+      "portrait": "6b7ec54917c006c0cd38.webp"
+    },
+    "e2fc8bd4-b97d-485b-8bb6-5c966d336c4a": {
+      "background": "777153059e1a54f65f7b.webp",
+      "portrait": "2735f1445e4782016e47.webp"
+    },
+    "e3b894b0-a078-4b1d-8793-ac6459a8361a": {
+      "background": "2961ac72c3e9850538b0.webp",
+      "portrait": "ea26c737b7cd9b539437.webp"
+    },
+    "e51634b6-ce99-4038-97e4-b9d86bdddae0": {
+      "background": "6a0bb8c025481ff65bf2.webp",
+      "portrait": "c23cc1cf614bd6585255.webp"
+    },
+    "e7491a78-b378-479e-bb27-f1c07d75e14b": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "e82f2b78-f445-4782-b35b-7d6d4058f3be": {
+      "background": "0f5a616875815078ff0b.webp",
+      "portrait": "c1d881ef881d28f8b4c4.webp"
+    },
+    "ead0a1ed-703e-445e-ba43-9a7df5d64f54": {
+      "background": "7e268d38dcd40452f0cb.webp",
+      "portrait": "c8a64323b9bedbd10def.webp"
+    },
+    "ec81a27c-590c-43a1-a353-804a23b5e5d9": {
+      "background": "2dc7ce43d3ddbaaa62bc.webp",
+      "portrait": "f40db134fc3f83a314a5.webp"
+    },
+    "f1892cf4-3dcb-4d41-b137-d670f44a65f8": {
+      "background": "48282d5496c070af54ea.webp",
+      "portrait": "c82fe5a88d7adc159dc5.webp"
+    },
+    "f79e72dc-7f9b-4e7e-b14e-d4896fcf004f": {
+      "background": "00d0392a851cfcf4f197.webp",
+      "portrait": "ff28e7d36033bcb848a5.webp"
+    },
+    "fb57d860-8bf4-4a46-bb77-af7ccd4474dc": {
+      "background": "adf53f008e8d15f92765.webp",
+      "portrait": "88930062e1e02339484d.webp"
+    },
+    "fc59e9b3-88be-450c-b2dc-65d58a33d1d0": {
+      "background": "fdda77ae4467c10ab6c0.webp",
+      "portrait": "e2ecd4d3e29b434ac3d5.webp"
+    },
+    "fd862d85-66cd-431f-a85a-07742cbc2e1b": {
+      "background": "bfc71141d4e442e9f925.webp",
+      "portrait": "bdae1402941aec5b4e14.webp"
+    }
   },
   "names": {
     "0012231c-bc8a-4367-a652-378440652e11": "Blight Rage",

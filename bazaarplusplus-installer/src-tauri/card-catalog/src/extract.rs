@@ -361,9 +361,7 @@ fn encode_webp(rgba: &[u8], width: usize, height: usize, alpha: bool) -> Result<
     )
 }
 
-/// Center-fit an image into a transparent `size x size` square preserving aspect ratio,
-/// so CSS `object-fit: fill` never distorts non-square icons or portraits.
-fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
+fn fit_rgba(image: &Image, size: usize) -> (Vec<u8>, usize, usize) {
     let scale =
         (size as f64 / image.width.max(1) as f64).min(size as f64 / image.height.max(1) as f64);
     let out_w = (py_round(image.width as f64 * scale).max(1) as usize).min(size);
@@ -376,6 +374,12 @@ fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
         out_h,
         Filter::Lanczos,
     );
+    (scaled, out_w, out_h)
+}
+
+/// Center-fit an image into a transparent `size x size` square preserving aspect ratio.
+fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
+    let (scaled, out_w, out_h) = fit_rgba(image, size);
     if out_w == size && out_h == size {
         return scaled;
     }
@@ -388,6 +392,23 @@ fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
         canvas[dst..dst + out_w * 4].copy_from_slice(&scaled[src..src + out_w * 4]);
     }
     canvas
+}
+
+#[derive(Clone)]
+struct EncounterArt {
+    background: String,
+    portrait: String,
+}
+
+fn encounter_layers(out: &Path, bg: &Image, fg: &Image) -> Result<EncounterArt> {
+    let size = ENCOUNTER_HEIGHT;
+    let bg = encode_webp(&cover_square_rgb(bg, size), size, size, false)?;
+    let (rgba, width, height) = fit_rgba(fg, size);
+    let fg = encode_webp(&rgba, width, height, true)?;
+    Ok(EncounterArt {
+        background: crate::write_immutable(out, "", ".webp", &bg)?,
+        portrait: crate::write_immutable(out, "", ".webp", &fg)?,
+    })
 }
 
 /// Center-crop or resize an opaque background to `size x size`, returning RGBA (alpha = 255).
@@ -824,6 +845,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     }
 
     // --- Pass 2: Encounters & remaining EncounterSteps (separate Env bounds peak RSS) ---
+    let mut layers_by_art = HashMap::new();
     {
         let enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
         if !enc_bundle_paths.is_empty() {
@@ -928,40 +950,49 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                     }
                     Ok(())
                 },
-                |job: EncJob| -> ((Bucket, String), Result<String>) {
-                    match job {
-                        EncJob::Composite {
-                            key,
-                            portrait,
-                            background,
-                        } => {
-                            let res = (|| -> Result<String> {
-                                let fg = portrait.map(|r| r.decode()).transpose()?;
-                                let bg = background.map(|r| r.decode()).transpose()?;
-                                let data = composite_encounter(
-                                    fg.as_ref(),
-                                    bg.as_ref(),
-                                    ENCOUNTER_HEIGHT,
-                                )?;
-                                crate::write_immutable(out_dir, "", ".webp", &data)
-                            })();
-                            (key, res)
-                        }
-                        EncJob::Direct { key, raw, size } => {
-                            let res = (|| -> Result<String> {
-                                let img = raw.decode()?;
-                                let px = fit_square_rgba(&img, size);
-                                let data = encode_webp(&px, size, size, true)?;
-                                crate::write_immutable(out_dir, "", ".webp", &data)
-                            })();
-                            (key, res)
-                        }
+                |job: EncJob| match job {
+                    EncJob::Composite {
+                        key,
+                        portrait,
+                        background,
+                    } => {
+                        let res = (|| -> Result<_> {
+                            let fg = portrait.map(|r| r.decode()).transpose()?;
+                            let bg = background.map(|r| r.decode()).transpose()?;
+                            let data =
+                                composite_encounter(fg.as_ref(), bg.as_ref(), ENCOUNTER_HEIGHT)?;
+                            let composite = crate::write_immutable(out_dir, "", ".webp", &data)?;
+                            let layers = match (key.0, bg.as_ref(), fg.as_ref()) {
+                                (Bucket::Encounter, Some(bg), Some(fg)) => {
+                                    encounter_layers(out_dir, bg, fg)
+                                        .map_err(|error| {
+                                            eprintln!("skip encounter layers {}: {error:#}", key.1)
+                                        })
+                                        .ok()
+                                }
+                                _ => None,
+                            };
+                            Ok((composite, layers))
+                        })();
+                        (key, res)
+                    }
+                    EncJob::Direct { key, raw, size } => {
+                        let res = (|| -> Result<_> {
+                            let img = raw.decode()?;
+                            let px = fit_square_rgba(&img, size);
+                            let data = encode_webp(&px, size, size, true)?;
+                            Ok((crate::write_immutable(out_dir, "", ".webp", &data)?, None))
+                        })();
+                        (key, res)
                     }
                 },
             )?;
             for (key, result) in enc_results {
                 match result {
-                    Ok(name) => {
+                    Ok((name, layers)) => {
+                        if let Some(layers) = layers {
+                            layers_by_art.insert(key.1.clone(), layers);
+                        }
                         files_by_art.insert(key, name);
                     }
                     Err(error) => eprintln!("skip encounter art {}: {error:#}", key.1),
@@ -1187,13 +1218,19 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     }
 
     let mut cards: BTreeMap<String, String> = BTreeMap::new();
+    let mut encounter_art = BTreeMap::new();
     for (template_id, bucket, art_key) in card_arts {
         if let Some(name) = files_by_art.get(&(bucket, art_key.clone())) {
             cards.insert(template_id.clone(), name.clone());
             match bucket {
                 Bucket::Item => items.0 += 1,
                 Bucket::Skill => skills.0 += 1,
-                Bucket::Encounter => encounters.0 += 1,
+                Bucket::Encounter => {
+                    encounters.0 += 1;
+                    if let Some(layers) = layers_by_art.get(art_key) {
+                        encounter_art.insert(template_id.clone(), layers.clone());
+                    }
+                }
                 Bucket::Step => steps_count.0 += 1,
             }
         }
@@ -1221,6 +1258,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     }
     for file in icons.values() {
         all_files.insert(file.as_str());
+    }
+    for layers in encounter_art.values() {
+        all_files.extend([layers.background.as_str(), layers.portrait.as_str()]);
     }
     let complete_heroes = heroes
         .values()
@@ -1282,6 +1322,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             cards: &cards,
             heroes: &heroes,
             icons: &icons,
+            encounters: &encounter_art,
         },
         &rows,
         previous.as_ref(),
@@ -1309,6 +1350,7 @@ struct ExtractedArt<'a> {
     cards: &'a BTreeMap<String, String>,
     heroes: &'a BTreeMap<String, HeroIcons>,
     icons: &'a BTreeMap<String, String>,
+    encounters: &'a BTreeMap<String, EncounterArt>,
 }
 
 /// The published index. A TemplateId GameData no longer has keeps its earlier art and name,
@@ -1326,6 +1368,7 @@ fn card_index(
     let mut names = rows.names.clone();
     let mut merged_heroes = art.heroes.clone();
     let mut merged_icons = art.icons.clone();
+    let mut encounters = art.encounters.clone();
     let empty = Map::new();
     let prior = |key: &str| previous.and_then(|p| p[key].as_object()).unwrap_or(&empty);
     for (mapping, key) in [(&mut cards, "cards"), (&mut names, "names")] {
@@ -1357,6 +1400,28 @@ fn card_index(
             merged_icons
                 .entry(icon.clone())
                 .or_insert_with(|| v.to_owned());
+        }
+    }
+    let layer_name = |value: &Json, field: &str| {
+        let file = value.get(field)?.as_str()?;
+        let digest = file.strip_suffix(".webp")?;
+        (digest.len() == 20
+            && digest
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+        .then(|| file.to_owned())
+    };
+    for (id, value) in prior("encounterArt") {
+        if !rows.current.contains(id) && cards.contains_key(id) {
+            if let (Some(background), Some(portrait)) = (
+                layer_name(value, "background"),
+                layer_name(value, "portrait"),
+            ) {
+                encounters.entry(id.clone()).or_insert(EncounterArt {
+                    background,
+                    portrait,
+                });
+            }
         }
     }
     let object = |entries: &mut dyn Iterator<Item = (&str, String)>| {
@@ -1413,6 +1478,23 @@ fn card_index(
                 .map(|(k, v)| (k.as_str(), json_string(v, true))),
         ),
     ));
+    if !encounters.is_empty() {
+        parts.push((
+            "encounterArt",
+            object(&mut encounters.iter().map(|(id, layers)| {
+                (
+                    id.as_str(),
+                    object(
+                        &mut [
+                            ("background", json_string(&layers.background, true)),
+                            ("portrait", json_string(&layers.portrait, true)),
+                        ]
+                        .into_iter(),
+                    ),
+                )
+            })),
+        ));
+    }
     let complete_heroes: Vec<(&str, String)> = merged_heroes
         .iter()
         .filter_map(|(hero, icons)| {
@@ -1517,10 +1599,16 @@ mod tests {
     }
 
     #[test]
-    fn the_index_keeps_art_names_and_heroes_from_previous_when_missing() {
+    fn the_index_keeps_art_names_heroes_and_encounter_layers_for_retired_ids() {
+        let background = "aaaaaaaaaaaaaaaaaaaa.webp";
+        let portrait = "bbbbbbbbbbbbbbbbbbbb.webp";
         let previous = json!({
             "cards": { "old": "1.webp", "aaaa": "stale.webp" },
             "names": { "old": "Old Card", "aaaa": "Stale" },
+            "encounterArt": {
+                "old": { "background": background, "portrait": portrait },
+                "aaaa": { "background": background, "portrait": portrait }
+            },
             "heroes": {
                 "Vanessa": { "portrait": "old-p.webp", "emblem": "old-e.webp" },
                 "Retired": { "portrait": "ret-p.webp", "emblem": "ret-e.webp" }
@@ -1546,6 +1634,7 @@ mod tests {
                 cards: &cards,
                 heroes: &heroes,
                 icons: &icons,
+                encounters: &BTreeMap::new(),
             },
             &rows(
                 &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
@@ -1558,7 +1647,7 @@ mod tests {
         );
         assert_eq!(
             index,
-            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
     }
 
@@ -1574,6 +1663,7 @@ mod tests {
                 cards: &empty_cards,
                 heroes: &empty_heroes,
                 icons: &empty_icons,
+                encounters: &BTreeMap::new(),
             },
             &rows(&[], &["item", "plain-skill"]),
             Some(&previous),

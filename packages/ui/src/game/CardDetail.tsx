@@ -9,6 +9,7 @@ import {
 } from './Card';
 import { useOptionalCardCatalog } from './catalog';
 import { CardText, type CardTextLine } from './CardText';
+import { EncounterArt } from './EncounterTile';
 import {
   enchantments,
   type CardSize,
@@ -176,17 +177,21 @@ export function CardDetail({
   return (
     <article className="bpp-card-detail">
       <header className="bpp-detail-head">
-        {card.art && (
-          <div
-            className={`bpp-detail-art ${tierClass(card.tier)}`}
-            data-size={isSkill ? undefined : effectiveSize}
-            data-skill={isSkill || undefined}
-          >
-            <CardArt src={card.art} alt="" fallback="" />
-            {card.fx && card.enchant && (
-              <FxFace source={card.fx} enchant={card.enchant} />
-            )}
-          </div>
+        {card.encounterKind ? (
+          <EncounterArt encounter={card} />
+        ) : (
+          card.art && (
+            <div
+              className={`bpp-detail-art ${tierClass(card.tier)}`}
+              data-size={isSkill ? undefined : effectiveSize}
+              data-skill={isSkill || undefined}
+            >
+              <CardArt src={card.art} alt="" fallback="" />
+              {card.fx && card.enchant && (
+                <FxFace source={card.fx} enchant={card.enchant} />
+              )}
+            </div>
+          )
         )}
         <div>
           <h2 id={titleId}>{definition?.title ?? card.name}</h2>

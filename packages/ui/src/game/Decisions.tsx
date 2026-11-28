@@ -164,12 +164,27 @@ export function DecisionReplay({
       card({ ...c, name: c.templateId ? names?.(c.templateId) : null }),
     [card, names]
   );
+  const monsterCard = useMemo(
+    () => (battle: ReplayBattle | undefined) => {
+      if (!battle?.encounterId || battle.pvp === true) return undefined;
+      const id = battle.encounterId;
+      return card({
+        templateId: id,
+        type: 'CombatEncounter',
+        tier: null,
+        enchant: null,
+        name: names?.(id) ?? battle.opponentName
+      });
+    },
+    [card, names]
+  );
 
   const buildCombatView = useMemo(
     () =>
       (
         battleId: string | null,
-        battle: ReplayBattle | undefined
+        battle: ReplayBattle | undefined,
+        encounter?: GameCard
       ): MomentCombatView | null => {
         if (!battle) return null;
         const hasSnapshot =
@@ -179,8 +194,12 @@ export function DecisionReplay({
         if (!hasSnapshot) return null;
         const oppKey = battle.opponentHeroKey ?? battle.opponentHero;
         const playerKey = battle.playerHeroKey ?? battle.playerHero;
+        const opponentEncounter =
+          battle.pvp === true ? undefined : (encounter ?? monsterCard(battle));
         const metaParts = [
-          battle.pvp === false ? labels.kinds.monster : terms.pvp,
+          battle.pvp === false || opponentEncounter
+            ? labels.kinds.monster
+            : terms.pvp,
           battle.opponentHero && battle.opponentName
             ? battle.opponentHero
             : null,
@@ -194,6 +213,7 @@ export function DecisionReplay({
           opponentLabel: labels.opponent,
           opponentName: battle.opponentName ?? null,
           opponentHero: battle.opponentHero ?? null,
+          opponentEncounter,
           opponentPortrait: heroIcon(oppKey, 'portrait'),
           opponentEmblem: heroIcon(oppKey, 'emblem'),
           opponentMeta: metaParts.length ? metaParts.join(' · ') : null,
@@ -213,7 +233,7 @@ export function DecisionReplay({
           actions: battleId ? renderBattleActions?.(battleId) : undefined
         };
       },
-    [display, heroIcon, labels, renderBattleActions, terms]
+    [display, heroIcon, labels, monsterCard, renderBattleActions, terms]
   );
 
   const views = useMemo(() => {
@@ -241,19 +261,12 @@ export function DecisionReplay({
     return replay.map(({ visit, steps }) => {
       const battle = battles.get(visit.battleId ?? '');
       const encounter = visit.encounter
-        ? display(visit.encounter)
-        : battle?.encounterId
-          ? display({
-              templateId: battle.encounterId,
-              instanceId: battle.encounterId,
-              tier: null,
-              enchant: null,
-              size: null,
-              price: null,
-              type: null,
-              tag: null
-            })
-          : undefined;
+        ? display(
+            visit.kind === 'monster'
+              ? { ...visit.encounter, type: 'CombatEncounter' }
+              : visit.encounter
+          )
+        : monsterCard(battle);
       const oppKey = battle?.opponentHeroKey ?? battle?.opponentHero;
       const portraitArt =
         visit.kind === 'pvp' ? heroIcon(oppKey, 'portrait') : null;
@@ -347,7 +360,7 @@ export function DecisionReplay({
         }))
       };
     });
-  }, [replay, battles, display, heroIcon, terms, labels]);
+  }, [replay, battles, display, heroIcon, monsterCard, terms, labels]);
 
   const { dayViews, dayBattles } = useMemo(() => {
     const groups = groupVisitsByDay(replay);
@@ -536,7 +549,11 @@ export function DecisionReplay({
             : null;
         const matchedBattle = battleId ? battles.get(battleId) : undefined;
         const combat = battleId
-          ? buildCombatView(battleId, matchedBattle)
+          ? buildCombatView(
+              battleId,
+              matchedBattle,
+              visit.kind === 'monster' ? view.encounter : undefined
+            )
           : null;
         return step.moment ? (
           <MomentPanel

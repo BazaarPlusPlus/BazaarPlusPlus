@@ -28,6 +28,7 @@ const families: Record<string, string[]> = {
     'WarningIcon'
   ],
   cards: ['CardTile'],
+  encounters: ['EncounterTile'],
   board: ['Board', 'SkillStrip', 'SkillTile'],
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],

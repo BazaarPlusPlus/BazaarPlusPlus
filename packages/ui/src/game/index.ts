@@ -3,9 +3,11 @@ export {
   enchantments,
   type CardSize,
   type CardTier,
-  type Enchantment
+  type Enchantment,
+  type EncounterArtLayers
 } from './types';
 export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
+export { EncounterTile } from './EncounterTile';
 export { Board, SkillStrip } from './Board';
 export { CardText, type CardTextLine } from './CardText';
 export {

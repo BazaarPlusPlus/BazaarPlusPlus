@@ -331,6 +331,7 @@
   .bpp-card .bpp-enchant,
   .bpp-skill-tile .bpp-tier-label,
   .bpp-skill-entry .bpp-tier-label,
+  .bpp-encounter-tile .bpp-tier-label,
   .bpp-decision-card .bpp-tier-label,
   .bpp-moment .bpp-card-chip .bpp-tier-label,
   .bpp-day-summary .bpp-tier-label,
@@ -350,6 +351,168 @@
     width: 100%;
     /* Card Art is square; the game stretches it to the card's 1:2, 2:2 or 3:2 frame. */
     object-fit: fill;
+  }
+  .bpp-encounter-tile {
+    display: inline-flex;
+    gap: var(--space-12);
+    align-items: center;
+    width: fit-content;
+    max-width: 100%;
+    padding: var(--space-8) var(--space-16) var(--space-8) var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    background: var(--bg-sidebar);
+    color: var(--text-1);
+    font: inherit;
+    text-align: start;
+    vertical-align: middle;
+  }
+  .bpp-encounter-tile[data-compact] {
+    gap: var(--space-8);
+    min-block-size: var(--touch-target);
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-inner);
+    background: transparent;
+  }
+  button.bpp-encounter-tile {
+    cursor: pointer;
+  }
+  button.bpp-encounter-tile:hover:not([data-compact]) {
+    border-color: var(--line-strong);
+  }
+  button.bpp-encounter-tile:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  button.bpp-encounter-tile:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .bpp-encounter-art {
+    --bpp-encounter-rim: 3px;
+    --bpp-encounter-sill: 4px;
+    position: relative;
+    display: block;
+    flex: none;
+    width: 5.25rem;
+    aspect-ratio: 21 / 20;
+  }
+  .bpp-encounter-art[data-compact] {
+    --bpp-encounter-rim: 2px;
+    --bpp-encounter-sill: 3px;
+    width: 3rem;
+    aspect-ratio: 16 / 13;
+  }
+  .bpp-encounter-scene {
+    --bpp-encounter-metal: var(--bpp-tier, var(--line-strong));
+    --bpp-encounter-shine: color-mix(
+      in srgb,
+      var(--bpp-encounter-metal) 60%,
+      var(--text-1)
+    );
+    --bpp-encounter-shadow: color-mix(
+      in srgb,
+      var(--bpp-encounter-metal) 46%,
+      var(--bg-canvas)
+    );
+    position: absolute;
+    inset: 0;
+    border-radius: 50% 50% var(--space-2) var(--space-2) / 22% 22%
+      var(--space-2) var(--space-2);
+    background: linear-gradient(
+      148deg,
+      var(--bpp-encounter-shine) 8%,
+      var(--bpp-encounter-metal) 34%,
+      var(--bpp-encounter-shadow) 68%,
+      var(--bpp-encounter-metal) 100%
+    );
+    box-shadow: 0 2px 4px color-mix(in srgb, var(--bg-canvas) 70%, transparent);
+  }
+  .bpp-encounter-scene::before {
+    position: absolute;
+    inset: 1px;
+    border: 1px solid var(--bpp-encounter-shadow);
+    border-block-end-color: var(--bpp-encounter-shine);
+    border-radius: inherit;
+    content: '';
+    pointer-events: none;
+  }
+  .bpp-encounter-window {
+    position: absolute;
+    inset: var(--bpp-encounter-rim);
+    inset-block-end: var(--bpp-encounter-sill);
+    overflow: hidden;
+    border-radius: 50% 50% 1px 1px / 20% 20% 1px 1px;
+    background: var(--bg-selected);
+    box-shadow: 0 0 0 1px var(--bpp-encounter-shadow);
+  }
+  .bpp-encounter-window::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 1px 2px
+      color-mix(in srgb, var(--bg-canvas) 70%, transparent);
+    content: '';
+    pointer-events: none;
+  }
+  .bpp-encounter-art .bpp-card-art {
+    object-fit: cover;
+    object-position: center 35%;
+  }
+  .bpp-encounter-art .bpp-card-fallback {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--text-3);
+  }
+  .bpp-encounter-art[data-layered] .bpp-encounter-scene {
+    inset-block-start: 8%;
+  }
+  .bpp-encounter-portrait {
+    position: absolute;
+    inset-block-end: var(--bpp-encounter-sill);
+    inset-inline: -5%;
+    width: 110%;
+    max-width: none;
+    height: calc(100% - var(--bpp-encounter-sill));
+    object-fit: contain;
+    object-position: center bottom;
+    pointer-events: none;
+  }
+  .bpp-encounter-portrait[data-full-bleed] {
+    --overscan: calc(var(--bpp-encounter-rim) + 1px);
+    --crop: calc(var(--overscan) + var(--bpp-encounter-rim));
+    --opening-right: calc(100% - var(--crop));
+    --opening-bottom: calc(100% - var(--bpp-encounter-sill));
+    inset-block-end: 0;
+    inset-inline: calc(-1 * var(--overscan));
+    width: calc(100% + 2 * var(--overscan));
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    /* Let the silhouette extend beyond the rails above the arch. */
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% 25%,
+      var(--opening-right) 25%,
+      var(--opening-right) var(--opening-bottom),
+      var(--crop) var(--opening-bottom),
+      var(--crop) 25%,
+      0 25%
+    );
+  }
+  .bpp-encounter-copy {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .bpp-encounter-meta {
+    color: var(--text-3);
+    font-size: var(--type-caption);
+    font-weight: 400;
   }
   .bpp-tier-label {
     color: var(--text-2);
@@ -783,7 +946,6 @@
     font-size: var(--type-body);
   }
   .bpp-visit-head,
-  .bpp-visit-identity,
   .bpp-visit-totals,
   .bpp-decision-card {
     display: flex;
@@ -803,24 +965,6 @@
   .bpp-visit-identity {
     min-width: 0;
     text-align: start;
-  }
-  .bpp-visit-art {
-    position: relative;
-    flex: none;
-    width: var(--control-md);
-    height: var(--control-md);
-    overflow: hidden;
-    background: var(--bg-selected);
-    border-radius: var(--r-inner);
-  }
-  button.bpp-visit-art {
-    cursor: pointer;
-  }
-  .bpp-visit-hour {
-    display: block;
-    font-size: var(--type-caption);
-    font-weight: 400;
-    color: var(--text-3);
   }
   .bpp-visit-totals {
     flex-wrap: wrap;
@@ -1032,7 +1176,7 @@
     position: absolute;
     inset: 0;
   }
-  .bpp-decision-row .bpp-card-chip {
+  .bpp-decision-row :is(.bpp-card-chip, .bpp-encounter-tile) {
     position: relative;
   }
   .bpp-decision-row:has([aria-current='true']) {
@@ -1245,16 +1389,6 @@
   }
   .bpp-visit .bpp-visit-head {
     border-radius: 0;
-  }
-  .bpp-visit-meta {
-    min-width: 0;
-  }
-  .bpp-visit-art-fallback {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    color: var(--text-3);
   }
   .bpp-visit-delta {
     display: inline-flex;

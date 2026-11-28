@@ -11,6 +11,7 @@ import type { CardDefinition } from '../../packages/ui/src/game/CardDetail';
 import run from '../src/demo-data/run.json';
 import replayFixture from '../src/demo-data/replay.json';
 import { cardTiers } from '../../packages/ui/src/game/types';
+import { encounters } from '../src/demo-data/encounters';
 
 const origin = 'https://cdn.bazaarplusplus.com/card-art/';
 const dir = 'public/card-art/';
@@ -57,6 +58,7 @@ const index = JSON.parse(raw.toString()) as {
   names: Files;
   icons?: Files;
   heroes?: Record<string, { portrait?: string; emblem?: string }>;
+  encounterArt?: Record<string, { background: string; portrait: string }>;
 };
 const { fx: fxIndex, icons, heroes } = index;
 if (!fxIndex || !Object.keys(fxIndex).length)
@@ -127,7 +129,11 @@ const skills = cardTiers.flatMap((tier) => {
 });
 
 // Collect every catalog entry the shared replay can ask for, including offers.
-const catalogIds = new Set([...ids, ...skills.map((skill) => skill.id)]);
+const catalogIds = new Set([
+  ...ids,
+  ...skills.map((skill) => skill.id),
+  ...encounters.map(({ templateId }) => templateId)
+]);
 const fxIds = new Set(ids);
 function pinRefs(refs: readonly (ReplayCardRef | null)[] | null | undefined) {
   for (const ref of refs ?? []) {
@@ -156,7 +162,7 @@ for (const [, battle] of replayFixture.battles as [string, ReplayBattle][]) {
   pinRefs(battle.opponentSkills);
 }
 
-function subset(map: Files, keys: Iterable<string>) {
+function subset<T>(map: Record<string, T>, keys: Iterable<string>) {
   return Object.fromEntries(
     [...keys]
       .sort()
@@ -167,7 +173,12 @@ function subset(map: Files, keys: Iterable<string>) {
 
 const art = subset(index.cards, catalogIds);
 const fx = subset(fxIndex, fxIds);
+const encounterArt = subset(index.encounterArt ?? {}, catalogIds);
 const files = new Set([...Object.values(art), ...Object.values(icons)]);
+for (const { background, portrait } of Object.values(encounterArt)) {
+  files.add(background);
+  files.add(portrait);
+}
 for (const hero of Object.values(heroes)) {
   if (hero.portrait) files.add(hero.portrait);
   if (hero.emblem) files.add(hero.emblem);
@@ -247,6 +258,7 @@ writeFileSync(
       version: index.version,
       game: index.game,
       cards: art,
+      encounterArt,
       names: subset(index.names, catalogIds),
       fx,
       icons,

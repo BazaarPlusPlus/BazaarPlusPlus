@@ -10,7 +10,8 @@ import {
 import { Badge } from '../Badge';
 import { Button } from '../Button';
 import { Board, SkillStrip } from './Board';
-import { CardArt, CardChip, type GameCard } from './Card';
+import { CardChip, type GameCard } from './Card';
+import { EncounterTile } from './EncounterTile';
 import {
   CheckCircleIcon,
   ChevronDownIcon,
@@ -52,7 +53,7 @@ export type ReplayVisitView = {
   encounter?: GameCard;
   /** Fallback portrait image (e.g. PvP opponent hero portrait) when `encounter` has no art. */
   portraitArt?: string | null;
-  /** Icon shown inside `.bpp-visit-art` when neither encounter nor portrait art exists. */
+  /** Icon shown when neither encounter nor portrait art is available. */
   kindIcon?: ReactNode;
   outcome?: ReactNode;
   gold: Delta | null;
@@ -570,30 +571,23 @@ const Timeline = memo(function Timeline({
 
 function Visit({ visit }: { visit: ReplayVisitView }) {
   const encounter = visit.encounter;
-  const artSrc = encounter?.art ?? visit.portraitArt ?? null;
-  const clickable = Boolean(encounter?.onOpen && !visit.portraitArt);
-  const Art = clickable ? 'button' : 'span';
   return (
     <header className="bpp-visit-head">
       <h4 className="bpp-visit-identity">
-        <Art
-          type={clickable ? 'button' : undefined}
-          className="bpp-visit-art"
-          onClick={clickable ? encounter?.onOpen : undefined}
-          aria-label={clickable ? encounter?.name : undefined}
-        >
-          {artSrc ? (
-            <CardArt src={artSrc} alt="" fallback="" />
-          ) : (
-            visit.kindIcon && (
-              <span className="bpp-visit-art-fallback">{visit.kindIcon}</span>
-            )
-          )}
-        </Art>
-        <span className="bpp-visit-meta">
-          {visit.hour && <span className="bpp-visit-hour">{visit.hour}</span>}
-          <strong>{visit.title}</strong>
-        </span>
+        <EncounterTile
+          compact
+          encounter={{
+            ...encounter,
+            name: visit.title,
+            art: encounter?.art ?? visit.portraitArt ?? null,
+            tier: encounter?.tier ?? null,
+            tierLabel: encounter?.tierLabel ?? '',
+            preview: undefined,
+            onOpen: visit.portraitArt ? undefined : encounter?.onOpen
+          }}
+          meta={visit.hour}
+          fallback={visit.kindIcon}
+        />
       </h4>
       <div className="bpp-visit-totals">
         {visit.outcome}
@@ -669,13 +663,16 @@ const Step = memo(function Step({
       </button>
       <div className="bpp-decision-card">
         <div className="bpp-decision-card-main">
-          {step.card && (
-            <CardChip
-              card={step.card.card}
-              title={step.card.title}
-              placeholder
-            />
-          )}
+          {step.card &&
+            (step.card.card.encounterKind ? (
+              <EncounterTile compact encounter={step.card.card} />
+            ) : (
+              <CardChip
+                card={step.card.card}
+                title={step.card.title}
+                placeholder
+              />
+            ))}
           {step.result && <span>→ {step.result}</span>}
           {step.status && <Badge tone="warn">{step.status}</Badge>}
         </div>
@@ -693,6 +690,7 @@ export type MomentCombatView = {
   opponentLabel: string;
   opponentName: string | null;
   opponentHero: string | null;
+  opponentEncounter?: GameCard;
   opponentPortrait: string | null;
   opponentEmblem: string | null;
   opponentMeta: string | null;
@@ -765,39 +763,47 @@ export function MomentPanel({
         <div className="bpp-combat-block">
           <div className="bpp-combat-side">
             <div className="bpp-combat-head">
-              <div className="bpp-combat-identity">
-                {combat.opponentPortrait ? (
-                  <img
-                    className="bpp-hero-portrait"
-                    src={combat.opponentPortrait}
-                    alt=""
-                    decoding="async"
-                    loading="lazy"
-                  />
-                ) : (
-                  combat.opponentEmblem && (
+              {combat.opponentEncounter ? (
+                <EncounterTile
+                  compact
+                  encounter={combat.opponentEncounter}
+                  meta={combat.opponentMeta}
+                />
+              ) : (
+                <div className="bpp-combat-identity">
+                  {combat.opponentPortrait ? (
                     <img
-                      className="bpp-hero-emblem"
-                      src={combat.opponentEmblem}
+                      className="bpp-hero-portrait"
+                      src={combat.opponentPortrait}
                       alt=""
                       decoding="async"
                       loading="lazy"
                     />
-                  )
-                )}
-                <div className="bpp-combat-meta">
-                  <strong>
-                    {combat.opponentName ||
-                      combat.opponentHero ||
-                      combat.opponentLabel}
-                  </strong>
-                  {combat.opponentMeta && (
-                    <span className="bpp-combat-sub">
-                      {combat.opponentMeta}
-                    </span>
+                  ) : (
+                    combat.opponentEmblem && (
+                      <img
+                        className="bpp-hero-emblem"
+                        src={combat.opponentEmblem}
+                        alt=""
+                        decoding="async"
+                        loading="lazy"
+                      />
+                    )
                   )}
+                  <div className="bpp-combat-meta">
+                    <strong>
+                      {combat.opponentName ||
+                        combat.opponentHero ||
+                        combat.opponentLabel}
+                    </strong>
+                    {combat.opponentMeta && (
+                      <span className="bpp-combat-sub">
+                        {combat.opponentMeta}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
               {combat.outcome}
             </div>
             {(combat.opponentBoard !== null ||
@@ -864,11 +870,7 @@ export function MomentPanel({
       {!combat &&
         view.encounter &&
         !view.offer?.some((o) => o.chosen && o.id === view.encounterId) && (
-          <CardChip
-            card={view.encounter}
-            title={view.encounter.name}
-            placeholder
-          />
+          <EncounterTile compact encounter={view.encounter} />
         )}
       {view.offer !== undefined && (
         <div>
@@ -877,7 +879,11 @@ export function MomentPanel({
             {view.offer?.length === 0 && labels.empty}
             {view.offer?.map((o) => (
               <div key={o.id} data-chosen={o.chosen}>
-                <CardChip card={o.card} title={o.card.name} placeholder />
+                {o.card.encounterKind ? (
+                  <EncounterTile compact encounter={o.card} />
+                ) : (
+                  <CardChip card={o.card} title={o.card.name} placeholder />
+                )}
                 {o.price !== null && <span>{formatPrice(o.price)}</span>}
                 {o.chosen && (
                   <strong className="bpp-moment-offer-chosen">
