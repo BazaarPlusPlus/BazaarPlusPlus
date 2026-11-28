@@ -1108,6 +1108,7 @@
     color: var(--text-2);
   }
   .bpp-run-stat {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-4);
@@ -1279,6 +1280,7 @@
     min-width: 0;
     max-height: calc(var(--replay-height) * 0.55);
     overflow: auto;
+    scrollbar-gutter: stable;
     gap: var(--space-12);
     padding: var(--space-16);
     background: var(--bg-panel);
@@ -1343,14 +1345,26 @@
     }
   }
   .bpp-moment-title {
+    min-inline-size: 0;
     margin: 0;
-    font-size: var(--type-body);
+    overflow: hidden;
+    font-size: var(--type-title);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .bpp-moment-nav,
-  .bpp-moment-offers {
-    display: flex;
+  .bpp-moment-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
     gap: var(--space-8);
-    flex-wrap: wrap;
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--line);
+  }
+  .bpp-moment-nav > :first-child {
+    justify-self: start;
+  }
+  .bpp-moment-nav > :last-child {
+    justify-self: end;
   }
   .bpp-moment-totals {
     display: grid;
@@ -1359,20 +1373,109 @@
     border: 1px solid var(--line);
     border-radius: var(--r-control);
     background: var(--bg-sidebar);
+    container: bpp-moment-totals / inline-size;
   }
   .bpp-moment-totals > * + * {
     border-inline-start: 1px solid var(--line);
   }
-  .bpp-moment-offers > div {
+  .bpp-moment-totals :is(.bpp-run-stat-label, .bpp-run-stat-value) {
+    min-inline-size: 0;
+    line-height: var(--space-24);
+    white-space: nowrap;
+  }
+  .bpp-moment-totals .bpp-run-stat-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @container bpp-moment-totals (min-width: 360px) {
+    .bpp-moment-totals > .bpp-run-stat {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding-inline: var(--space-8);
+    }
+  }
+  .bpp-moment-choice {
     display: grid;
-    align-content: start;
-    padding: var(--space-6);
+    gap: var(--space-6);
+    min-inline-size: 0;
+  }
+  .bpp-moment-choice-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .bpp-moment-choice-head[data-offers] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    block-size: var(--touch-target);
+  }
+  .bpp-moment-choice-head[data-offers]
+    > :is(.bpp-encounter-tile, .bpp-decision-action) {
+    justify-self: end;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .bpp-moment-choice-head[data-offers] .bpp-encounter-copy {
+    min-inline-size: 0;
+  }
+  .bpp-moment-choice-head[data-offers] .bpp-encounter-copy strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bpp-moment-choice-head h4 {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-small);
+  }
+  .bpp-moment-offers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
     border: 1px solid var(--line);
-    border-radius: var(--r-panel);
-    max-width: 100%;
+    border-radius: var(--r-control);
+    background: var(--bg-sidebar);
+  }
+  .bpp-moment-offers > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+    align-items: center;
+    gap: var(--space-8);
+    min-block-size: var(--control-md);
+    padding: var(--space-4) var(--space-8);
+    border-radius: inherit;
+  }
+  .bpp-moment-offers > li + li {
+    border-block-start: 1px solid var(--line);
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+  .bpp-moment-offers > li:not(:last-child) {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
   .bpp-moment-offers > [data-chosen='true'] {
-    background: var(--bg-selected);
+    background: color-mix(in srgb, var(--bg-selected) 91%, var(--success));
+  }
+  .bpp-moment-offer-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    justify-self: end;
+    white-space: nowrap;
+  }
+  .bpp-moment-offer-meta .bpp-run-stat {
+    padding: 0;
+    background: transparent;
+  }
+  .bpp-moment-offer-empty {
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--type-small);
   }
   .bpp-moment-button {
     display: inline-flex;
@@ -1557,7 +1660,9 @@
     padding: var(--space-6) var(--space-4) 0;
     border-block-start: 1px solid var(--line);
   }
-  .bpp-day-summary-label {
+  .bpp-day-summary-label,
+  .bpp-run-stat-spoken,
+  .bpp-moment > .bpp-moment-heading .bpp-moment-heading-line {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1583,8 +1688,11 @@
     align-items: center;
     gap: var(--space-4);
   }
+  .bpp-day-summary-diffs,
+  .bpp-moment-offers {
+    --bpp-compact-tile-height: calc(var(--control-sm) + 2 * var(--space-2));
+  }
   .bpp-day-summary-diffs {
-    --bpp-day-tile-height: calc(var(--control-sm) + 2 * var(--space-2));
     display: flex;
     gap: var(--space-12);
     min-width: 0;
@@ -1602,7 +1710,7 @@
   .bpp-day-diff-empty {
     display: flex;
     align-items: center;
-    min-block-size: var(--bpp-day-tile-height);
+    min-block-size: var(--bpp-compact-tile-height);
     color: var(--text-3);
     font-size: var(--type-micro);
   }
@@ -1634,7 +1742,7 @@
     gap: var(--space-6);
   }
   .bpp-day-diff-cards .bpp-card[data-compact] {
-    block-size: var(--bpp-day-tile-height);
+    block-size: var(--bpp-compact-tile-height);
   }
   .bpp-day-diff-cards .bpp-card[data-compact] .bpp-card-name {
     flex-wrap: nowrap;
@@ -1643,13 +1751,15 @@
   .bpp-day-diff-cards .bpp-card-name .bpp-enchant {
     line-height: 1.25;
   }
-  .bpp-day-diff-cards .bpp-skill-entry {
-    min-height: var(--bpp-day-tile-height);
+  :is(.bpp-day-diff-cards, .bpp-moment-offers) .bpp-skill-entry {
+    min-height: var(--bpp-compact-tile-height);
     padding-block: 0;
   }
-  .bpp-day-diff-cards .bpp-skill-entry .bpp-skill-tile {
+  :is(.bpp-day-diff-cards, .bpp-moment-offers)
+    .bpp-skill-entry
+    .bpp-skill-tile {
     --bpp-skill-art-size: calc(
-      var(--bpp-day-tile-height) - 2 * var(--bpp-skill-outline-width)
+      var(--bpp-compact-tile-height) - 2 * var(--bpp-skill-outline-width)
     );
   }
   .bpp-day-diff-cards button.bpp-card:is(:hover, :focus-visible) {
@@ -1710,19 +1820,56 @@
     opacity: 0.88;
   }
 
-  .bpp-moment-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
+  .bpp-moment-heading {
+    position: relative;
+    display: grid;
+    min-inline-size: 0;
     gap: var(--space-8);
   }
-  .bpp-moment-offer-chosen {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--success);
+  .bpp-moment-context {
+    inline-size: fit-content;
+    min-block-size: var(--space-24);
+    max-inline-size: 100%;
+    margin: 0;
+    padding-inline: var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--r-inner);
+    background: var(--bg-sidebar);
+    color: var(--text-2);
     font-size: var(--type-micro);
+    line-height: calc(var(--space-24) - 2px);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bpp-moment-context:empty {
+    visibility: hidden;
+  }
+  .bpp-moment-heading-line {
+    display: grid;
+    grid-template-columns: var(--control-md) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .bpp-moment-action-icon {
+    display: grid;
+    place-items: center;
+    block-size: var(--control-md);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg-selected);
+  }
+  .bpp-moment-action-label {
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .bpp-moment-offer-chosen {
+    display: grid;
+    place-items: center;
+    inline-size: var(--space-24);
+    block-size: var(--space-24);
+    color: var(--success);
   }
   .bpp-moment-stash {
     border: 1px solid var(--line);
@@ -1763,24 +1910,53 @@
     border-block-start: 1px solid var(--line);
   }
 
-  .bpp-combat-block {
+  .bpp-combat-matchup {
     display: grid;
-    gap: var(--space-12);
-  }
-  .bpp-combat-side {
-    display: grid;
-    gap: var(--space-8);
-    padding: var(--space-12);
-    border: 1px solid var(--line);
+    min-inline-size: 0;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-control);
     background: var(--bg-sidebar);
+    container: bpp-combat-matchup / inline-size;
   }
-  .bpp-combat-head {
+  .bpp-combat-versus {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: var(--space-8);
+    padding: var(--space-8);
+  }
+  .bpp-combatant {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    min-inline-size: 0;
+  }
+  .bpp-combatant[data-side='opponent']
+    :is(.bpp-combat-identity, .bpp-encounter-tile) {
+    flex-direction: row-reverse;
+    justify-self: end;
+    text-align: end;
+  }
+  .bpp-combatant[data-side='opponent'] .bpp-combat-stats {
+    justify-content: flex-end;
+  }
+  .bpp-combat-versus-mark {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    inline-size: var(--control-sm);
+    block-size: var(--control-sm);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line-strong);
+    background: var(--bg-canvas);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    font-weight: 700;
+  }
+  .bpp-combat-actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
+    justify-content: flex-end;
+    padding: 0 var(--space-8) var(--space-8);
   }
   .bpp-combat-identity {
     display: flex;
@@ -1799,8 +1975,132 @@
     align-items: center;
     gap: var(--space-6);
   }
+  .bpp-combat-stats .bpp-run-stat {
+    padding-block: var(--space-2);
+  }
   .bpp-combat-sub {
     font-size: var(--type-micro);
     color: var(--text-3);
+  }
+  .bpp-combat-formation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-block-start: 1px solid var(--line-strong);
+  }
+  .bpp-combat-board {
+    background: var(--bg-canvas);
+  }
+  .bpp-combat-formation > section {
+    min-inline-size: 0;
+    padding: var(--space-4) var(--space-8);
+  }
+  .bpp-combat-formation > section + section {
+    border-block-start: 1px solid var(--line);
+  }
+  .bpp-combat-skills {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .bpp-combat-skills h4 {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: 1.25;
+  }
+  .bpp-combat-board .bpp-board {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .bpp-skill-strip[data-compact] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    white-space: nowrap;
+    border: 0;
+    background: transparent;
+  }
+  .bpp-skill-strip[data-compact] > li {
+    flex: none;
+  }
+  .bpp-skill-strip[data-compact] .bpp-skill-tile {
+    inline-size: var(--control-sm);
+    block-size: var(--control-sm);
+  }
+  .bpp-skill-strip[data-compact]
+    button.bpp-skill-tile:is(:hover, :focus-visible) {
+    translate: none;
+    scale: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bpp-frame) 60%, transparent);
+  }
+  .bpp-skill-strip[data-compact] .bpp-skill-toggle {
+    min-height: var(--control-sm);
+  }
+  @container bpp-combat-matchup (width < 360px) {
+    .bpp-combatant :is(.bpp-combat-identity, .bpp-encounter-tile),
+    .bpp-combatant[data-side='opponent']
+      :is(.bpp-combat-identity, .bpp-encounter-tile) {
+      flex-direction: column;
+      align-items: center;
+      justify-self: center;
+      gap: var(--space-4);
+      text-align: center;
+    }
+    .bpp-combatant .bpp-combat-meta {
+      max-inline-size: 100%;
+    }
+    .bpp-combatant .bpp-combat-sub {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bpp-combatant .bpp-combat-stats,
+    .bpp-combatant[data-side='opponent'] .bpp-combat-stats {
+      justify-content: center;
+    }
+  }
+  @container bpp-combat-matchup (width < 280px) {
+    .bpp-combat-versus,
+    .bpp-combat-formation > section {
+      padding-block: var(--space-2);
+    }
+    .bpp-combatant .bpp-hero-portrait {
+      inline-size: var(--control-sm);
+      block-size: var(--control-sm);
+    }
+    .bpp-combatant .bpp-combat-meta strong {
+      font-size: var(--type-micro);
+    }
+    .bpp-combatant .bpp-combat-stats {
+      gap: var(--space-2);
+    }
+  }
+  @container bpp-combat-matchup (min-width: 48rem) {
+    .bpp-combat-formation {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bpp-combat-formation > [data-side='player'] {
+      grid-column: 1;
+    }
+    .bpp-combat-formation > [data-side='opponent'] {
+      grid-column: 2;
+    }
+    .bpp-combat-formation > section + section {
+      border-block-start: 0;
+    }
+    .bpp-combat-board {
+      grid-row: 2;
+    }
+    .bpp-combat-board[data-side='player'] {
+      box-shadow: inset -1px 0 var(--line);
+    }
+    .bpp-combat-skills[data-side='opponent'] {
+      grid-row: 1;
+    }
+    .bpp-combat-skills[data-side='player'] {
+      grid-row: 3;
+    }
   }
 }

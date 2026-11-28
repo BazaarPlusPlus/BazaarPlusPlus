@@ -62,8 +62,9 @@ export function SkillStrip({
   cards,
   emptyLabel,
   missingLabel,
-  label
-}: Observation<Skill> & { label: string }) {
+  label,
+  compact = false
+}: Observation<Skill> & { label: string; compact?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const terms = useOptionalCardCatalog()?.terms ?? gameTerms.en;
@@ -81,12 +82,18 @@ export function SkillStrip({
   );
   const entries = ranked.map((card) => (
     <li key={card.id}>
-      <SkillTile card={card} showName />
+      <SkillTile card={card} showName={!compact} />
     </li>
   ));
   return (
-    // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops the list role with list-style: none.
-    <ul role="list" id={listId} aria-label={label} className="bpp-skill-strip">
+    <ul
+      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops the list role with list-style: none.
+      role="list"
+      id={listId}
+      aria-label={label}
+      className="bpp-skill-strip"
+      data-compact={compact || undefined}
+    >
       {entries.slice(0, visibleSkillCount)}
       {remaining > 0 && (
         <li>

@@ -213,7 +213,7 @@ export function DecisionReplay({
         const metaParts = [
           battle.pvp === false || opponentEncounter
             ? labels.kinds.monster
-            : terms.pvp,
+            : null,
           battle.opponentHero && battle.opponentName
             ? battle.opponentHero
             : null,
@@ -242,6 +242,9 @@ export function DecisionReplay({
           playerHero: battle.playerHero ?? null,
           playerPortrait: heroIcon(playerKey, 'portrait'),
           playerEmblem: heroIcon(playerKey, 'emblem'),
+          playerLevel: battle.playerLevel,
+          playerBoard: presentPlaced(battle.playerBoard, display),
+          playerSkills: presentSkills(battle.playerSkills, display),
           actions: battleId ? renderBattleActions?.(battleId) : undefined
         };
       },
@@ -251,15 +254,15 @@ export function DecisionReplay({
   const playback = useMemo(() => replay.map(playbackSteps), [replay]);
   const views = useMemo(() => {
     const verbText = { ...labels.kinds, ...labels.verbs };
-    const delta = (value: number | null, template: string) =>
-      value
-        ? {
-            positive: value > 0,
-            text: fillTerm(template, {
-              n: value > 0 ? '+' + value : '−' + -value
-            })
-          }
-        : null;
+    const delta = (value: number | null, template: string) => {
+      if (!value) return null;
+      const signed = value > 0 ? '+' + value : '−' + -value;
+      return {
+        positive: value > 0,
+        text: fillTerm(template, { n: signed }),
+        value: signed
+      };
+    };
     const resultView = (value: string | null) => {
       const enchant = enchantments.find((name) => name === value);
       const tier = cardTiers.find((name) => name === value);
@@ -326,7 +329,8 @@ export function DecisionReplay({
       const remaining = remainingCards.map((c) => ({
         id: c.instanceId,
         card: display(c),
-        price: c.price !== null ? fillTerm(labels.gold, { n: c.price }) : null
+        price: c.price !== null ? fillTerm(labels.gold, { n: c.price }) : null,
+        priceValue: c.price ?? undefined
       }));
       const remainingLabel = remaining.length
         ? fillTerm(visit.kind === 'shop' ? labels.passedOver : labels.skipped, {
@@ -361,6 +365,14 @@ export function DecisionReplay({
         remaining,
         steps: steps.map((step, index) => {
           const { result, tierUpgrade } = resultView(step.result);
+          const rerollCost = step.verb === 'rerolled' && step.status === null;
+          const amount =
+            step.amount && (rerollCost ? Math.abs(step.amount) : step.amount);
+          const amountValue = amount
+            ? amount < 0
+              ? '−' + -amount
+              : amount
+            : undefined;
           return {
             verb:
               step.verb === 'moved' && step.count > 1
@@ -375,11 +387,13 @@ export function DecisionReplay({
             tierUpgrade,
             note: soldImmediately.has(index) ? labels.soldImmediately : null,
             status: step.status && labels[step.status],
-            amount: step.amount
-              ? fillTerm(labels.gold, {
-                  n: step.amount < 0 ? '−' + -step.amount : step.amount
-                })
-              : null
+            amount:
+              amountValue === undefined
+                ? null
+                : fillTerm(rerollCost ? labels.goldCost : labels.gold, {
+                    n: amountValue
+                  }),
+            amountValue
           };
         })
       };
@@ -572,7 +586,9 @@ export function DecisionReplay({
           <MomentPanel
             formatPrice={(n) => fillTerm(labels.gold, { n })}
             labels={{ ...labels, skills: terms.skills }}
-            title={`${dayView.label} · ${labels.combat}`}
+            context={dayView.label}
+            title={labels.combat}
+            action={{ kind: 'pvp', verb: labels.combat }}
             reroll={false}
             combat={combat}
             view={{
@@ -594,9 +610,16 @@ export function DecisionReplay({
         const step = playback[v][s];
         const view = views[v];
         const row = view.steps[s];
-        const title = [view.day, view.hour, row.verb, row.card?.card.name]
-          .filter(Boolean)
-          .join(' · ');
+        const subject = row.card?.card.name;
+        const dayLabel =
+          view.day ??
+          dayViews?.find((day) => day.visitIndices.includes(v))?.label;
+        const context = [dayLabel, view.hour].filter(Boolean).join(' · ');
+        const heading = {
+          context,
+          title: subject || row.verb,
+          action: row
+        };
         const battleId =
           step.verb === 'pvp' || step.verb === 'monster'
             ? visit.battleId
@@ -609,39 +632,34 @@ export function DecisionReplay({
               visit.kind === 'monster' ? view.encounter : undefined
             )
           : null;
-        return step.moment ? (
+        return (
           <MomentPanel
             formatPrice={(n) => fillTerm(labels.gold, { n })}
             labels={{ ...labels, skills: terms.skills }}
-            title={title}
+            {...heading}
             reroll={step.verb === 'rerolled'}
             combat={combat}
-            view={presentMoment(step.moment, display)}
+            view={
+              step.moment
+                ? presentMoment(step.moment, display)
+                : combat
+                  ? {
+                      board: presentPlaced(matchedBattle?.playerBoard, display),
+                      stash: null,
+                      skills: presentSkills(
+                        matchedBattle?.playerSkills,
+                        display
+                      ),
+                      encounter: null,
+                      encounterId: null,
+                      offer: undefined,
+                      gold: null,
+                      health: null,
+                      level: matchedBattle?.playerLevel ?? null
+                    }
+                  : null
+            }
           />
-        ) : combat ? (
-          <MomentPanel
-            formatPrice={(n) => fillTerm(labels.gold, { n })}
-            labels={{ ...labels, skills: terms.skills }}
-            title={title}
-            reroll={false}
-            combat={combat}
-            view={{
-              board: presentPlaced(matchedBattle?.playerBoard, display),
-              stash: null,
-              skills: presentSkills(matchedBattle?.playerSkills, display),
-              encounter: null,
-              encounterId: null,
-              offer: undefined,
-              gold: null,
-              health: null,
-              level: matchedBattle?.playerLevel ?? null
-            }}
-          />
-        ) : (
-          <>
-            <h3 className="bpp-moment-title">{title}</h3>
-            <p>{labels.unknown}</p>
-          </>
         );
       }}
     />

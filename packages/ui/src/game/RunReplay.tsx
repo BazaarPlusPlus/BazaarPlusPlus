@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Button } from '../Button';
 import { Board, SkillStrip } from './Board';
-import { CardChip, type GameCard } from './Card';
+import { CardTile, SkillTile, type GameCard } from './Card';
 import { DayChanges, type ReplayDayDiffCard } from './DayChanges';
 import {
   BattleOutcomeBadge,
@@ -28,7 +28,8 @@ import {
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronRightIcon
+  ChevronRightIcon,
+  VerbIcon
 } from './game-icons';
 import type { CardSize } from './types';
 
@@ -99,6 +100,20 @@ function createStore(): Store {
   return store;
 }
 
+function revealReplayStep(button: HTMLElement | null, scrollPage: boolean) {
+  if (!button) return;
+  const timeline = button.closest<HTMLOListElement>('.bpp-replay-steps');
+  if (timeline && getComputedStyle(timeline).overflowY === 'auto') {
+    const row = button.getBoundingClientRect();
+    const pane = timeline.getBoundingClientRect();
+    if (row.top < pane.top) timeline.scrollTop += row.top - pane.top;
+    else if (row.bottom > pane.bottom)
+      timeline.scrollTop += row.bottom - pane.bottom;
+  } else if (scrollPage) {
+    button.scrollIntoView({ block: 'nearest' });
+  }
+}
+
 /**
  * One Run as a sequence of steps: every encounter choice, buy, sell, move and battle in
  * stream order, grouped under the visit it happened in. When `days` is supplied, renders a
@@ -127,6 +142,8 @@ export function RunReplay({
   const [store] = useState(createStore);
   const [selectedEmptyDay, setSelectedEmptyDay] = useState<number | null>(null);
   const replayRef = useRef<HTMLDivElement>(null);
+  const momentRef = useRef<HTMLElement>(null);
+  const dayStepToReveal = useRef<number | null>(null);
   const prefix = useId();
   const flat = useMemo(
     () => visits.flatMap((v, vi) => v.steps.map((_, si) => [vi, si] as const)),
@@ -150,13 +167,20 @@ export function RunReplay({
     if (!days?.length) return null;
     return days.map((day) => {
       let firstStep: number | null = null;
+      let lastPvp: number | null = null;
       let stepCount = 0;
       for (const vi of day.visitIndices) {
-        const len = visits[vi]?.steps.length ?? 0;
-        if (len > 0 && firstStep === null) firstStep = visitFirstStep[vi];
-        stepCount += len;
+        const steps = visits[vi]?.steps;
+        if (!steps?.length) continue;
+        const offset = visitFirstStep[vi];
+        firstStep ??= offset;
+        stepCount += steps.length;
+        const battle = steps.findLastIndex(
+          (step) => step.kind === 'pvp' && step.status === null
+        );
+        if (battle >= 0) lastPvp = offset + battle;
       }
-      return { day, firstStep, stepCount };
+      return { day, entryStep: lastPvp ?? firstStep, stepCount };
     });
   }, [days, visits, visitFirstStep]);
 
@@ -175,6 +199,9 @@ export function RunReplay({
     const found = dayMeta.findIndex((d) => d.day.visitIndices.includes(at[0]));
     return found >= 0 ? found : 0;
   }, [dayMeta, flat, active, selectedEmptyDay]);
+  const currentDay =
+    dayMeta && activeDayIndex >= 0 ? dayMeta[activeDayIndex] : null;
+  const showingEmptyDay = currentDay !== null && currentDay.stepCount === 0;
 
   useLayoutEffect(() => {
     const replay = replayRef.current;
@@ -214,35 +241,33 @@ export function RunReplay({
   }, []);
 
   useLayoutEffect(() => {
-    if (!store.takeMoved()) return;
+    if (momentRef.current) momentRef.current.scrollTop = 0;
+    if (showingEmptyDay) return;
+    const moved = store.takeMoved();
+    if (!moved && dayStepToReveal.current !== active) return;
+    dayStepToReveal.current = null;
     const button = document.getElementById(prefix + '-' + active);
-    if (!button) return;
-    const timeline = button.closest<HTMLOListElement>('.bpp-replay-steps');
-    if (timeline && getComputedStyle(timeline).overflowY === 'auto') {
-      const row = button.getBoundingClientRect();
-      const pane = timeline.getBoundingClientRect();
-      if (row.top < pane.top) timeline.scrollTop += row.top - pane.top;
-      else if (row.bottom > pane.bottom)
-        timeline.scrollTop += row.bottom - pane.bottom;
-    } else {
-      button.scrollIntoView({ block: 'nearest' });
-    }
-    button.focus({ preventScroll: true });
-  }, [active, prefix, store]);
+    revealReplayStep(button, moved);
+    if (moved) button?.focus({ preventScroll: true });
+  }, [active, showingEmptyDay, prefix, store]);
 
   const selectDay = (index: number) => {
     if (!dayMeta || index < 0 || index >= dayMeta.length) return;
     const target = dayMeta[index];
-    if (target.firstStep !== null) {
-      setSelectedEmptyDay(null);
-      store.set(target.firstStep, false);
-    } else {
+    if (momentRef.current) momentRef.current.scrollTop = 0;
+    if (target.entryStep === null) {
       setSelectedEmptyDay(index);
+      return;
     }
+    if (target.entryStep === active && activeDayIndex === index) {
+      revealReplayStep(document.getElementById(prefix + '-' + active), false);
+      return;
+    }
+    dayStepToReveal.current = target.entryStep;
+    setSelectedEmptyDay(null);
+    store.set(target.entryStep, false);
   };
 
-  const currentDay =
-    dayMeta && activeDayIndex >= 0 ? dayMeta[activeDayIndex] : null;
   const visibleVisitIndices = useMemo(
     () =>
       currentDay
@@ -250,7 +275,6 @@ export function RunReplay({
         : visits.map((_, index) => index),
     [currentDay, visits]
   );
-  const showingEmptyDay = currentDay !== null && currentDay.stepCount === 0;
   const at = showingEmptyDay ? undefined : flat[active];
 
   return (
@@ -308,6 +332,7 @@ export function RunReplay({
         )}
         {at ? (
           <section
+            ref={momentRef}
             id={prefix}
             aria-labelledby={prefix + '-' + active}
             className="bpp-moment"
@@ -318,6 +343,7 @@ export function RunReplay({
                 size="sm"
                 type="button"
                 disabled={active === 0}
+                icon={<ChevronLeftIcon size={14} />}
                 onClick={() => {
                   setSelectedEmptyDay(null);
                   store.set(active - 1, true);
@@ -339,6 +365,7 @@ export function RunReplay({
                 }}
               >
                 {next}
+                <ChevronRightIcon size={14} />
               </Button>
             </div>
             {render(at[0], at[1])}
@@ -346,7 +373,7 @@ export function RunReplay({
         ) : (
           showingEmptyDay &&
           renderEmptyDay && (
-            <section id={prefix} className="bpp-moment">
+            <section ref={momentRef} id={prefix} className="bpp-moment">
               {renderEmptyDay(activeDayIndex)}
             </section>
           )
@@ -599,14 +626,30 @@ export type MomentCombatView = {
   playerHero: string | null;
   playerPortrait: string | null;
   playerEmblem: string | null;
+  playerLevel?: number | null;
+  playerBoard?: Placed[] | null;
+  playerSkills?: (GameCard & { id: string })[] | null;
   actions?: ReactNode;
 };
+
+type CombatLabels = Record<
+  'board' | 'skills' | 'unknown' | 'empty' | 'level',
+  string
+> &
+  Partial<
+    Record<
+      'opponentBoard' | 'opponentSkills' | 'playerBoard' | 'playerSkills',
+      string
+    >
+  >;
 
 export function MomentPanel({
   view,
   combat,
   labels,
   title,
+  context,
+  action,
   formatPrice,
   reroll
 }: {
@@ -623,26 +666,21 @@ export function MomentPanel({
     gold: number | null;
     health: number | null;
     level: number | null;
-  };
+  } | null;
   combat?: MomentCombatView | null;
-  labels: Record<
-    | 'board'
-    | 'stash'
-    | 'skills'
-    | 'unknown'
-    | 'empty'
-    | 'pickedFrom'
-    | 'chosen'
-    | 'goldTotal'
-    | 'healthTotal'
-    | 'level'
-    | 'resultOffer',
-    string
-  > & {
-    opponentBoard?: string;
-    opponentSkills?: string;
-  };
+  labels: CombatLabels &
+    Record<
+      | 'stash'
+      | 'pickedFrom'
+      | 'chosen'
+      | 'goldTotal'
+      | 'healthTotal'
+      | 'resultOffer',
+      string
+    >;
   title: string;
+  context?: string;
+  action?: Pick<ReplayStepView, 'kind' | 'verb'>;
   formatPrice: (price: number) => string;
   reroll: boolean;
 }) {
@@ -650,204 +688,156 @@ export function MomentPanel({
     emptyLabel: labels.empty,
     missingLabel: labels.unknown
   };
+  const actionLabel = action?.verb !== title ? action?.verb : undefined;
+  const headingLabel = [context, actionLabel, title]
+    .filter(Boolean)
+    .join(' · ');
+  const heading = (
+    <div className="bpp-moment-heading">
+      <p className="bpp-moment-context" aria-hidden="true">
+        {context}
+      </p>
+      <div className="bpp-moment-heading-line">
+        <span className="bpp-moment-action-icon" aria-hidden="true">
+          <VerbIcon verb={action?.kind ?? 'other'} size={20} />
+        </span>
+        <h3
+          className="bpp-moment-title"
+          aria-label={headingLabel}
+          title={title}
+        >
+          {title}
+        </h3>
+        {actionLabel && (
+          <span className="bpp-moment-action-label" aria-hidden="true">
+            {actionLabel}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+  if (!view) {
+    return (
+      <>
+        {heading}
+        <p className="bpp-moment-offer-empty">{labels.unknown}</p>
+      </>
+    );
+  }
+
+  const encounter =
+    !combat &&
+    !view.offer?.some((offer) => offer.chosen && offer.id === view.encounterId)
+      ? view.encounter
+      : null;
+  const hasOffers = view.offer !== undefined;
+  const offerTitle = reroll ? labels.resultOffer : labels.pickedFrom;
   return (
     <>
-      <div className="bpp-moment-header">
-        <h3 className="bpp-moment-title">{title}</h3>
-        {combat?.actions}
-      </div>
-      <dl className="bpp-moment-totals">
-        <RunStat
-          kind="gold"
-          variant="detail"
-          label={labels.goldTotal}
-          value={view.gold}
-          missingLabel={labels.unknown}
-        />
-        <RunStat
-          kind="health"
-          variant="detail"
-          label={labels.healthTotal}
-          value={view.health}
-          missingLabel={labels.unknown}
-        />
-        <RunStat
-          kind="level"
-          variant="detail"
-          label={labels.level}
-          value={view.level}
-          missingLabel={labels.unknown}
-        />
-      </dl>
+      {heading}
       {combat && (
-        <div className="bpp-combat-block">
-          <div className="bpp-combat-side">
-            <div className="bpp-combat-head">
-              {combat.opponentEncounter ? (
-                <EncounterTile
-                  compact
-                  encounter={combat.opponentEncounter}
-                  meta={combat.opponentMeta}
-                />
+        <CombatMatchup
+          combat={combat}
+          labels={labels}
+          board={view.board}
+          skills={view.skills}
+          level={view.level}
+        />
+      )}
+      {(encounter || hasOffers) && (
+        <div className="bpp-moment-choice">
+          <div
+            className="bpp-moment-choice-head"
+            data-offers={hasOffers || undefined}
+          >
+            {hasOffers && <h4>{offerTitle}</h4>}
+            {encounter &&
+              (encounter.encounterKind === 'pvp' ? (
+                <DecisionAction kind="pvp" label={encounter.name} />
               ) : (
-                <div className="bpp-combat-identity">
-                  {combat.opponentPortrait ? (
-                    <img
-                      className="bpp-hero-portrait"
-                      src={combat.opponentPortrait}
-                      alt=""
-                      decoding="async"
-                      loading="lazy"
-                    />
+                <EncounterTile compact encounter={encounter} />
+              ))}
+          </div>
+          {view.offer?.length ? (
+            <ul className="bpp-moment-offers" aria-label={offerTitle}>
+              {view.offer.map(({ id, card, price, chosen }) => (
+                <li key={id} data-chosen={chosen}>
+                  {card.encounterKind === 'pvp' ? (
+                    <DecisionAction kind="pvp" label={card.name} />
+                  ) : card.encounterKind ? (
+                    <EncounterTile compact encounter={card} />
+                  ) : card.isSkill ? (
+                    <SkillTile card={card} showName />
                   ) : (
-                    combat.opponentEmblem && (
-                      <img
-                        className="bpp-hero-emblem"
-                        src={combat.opponentEmblem}
-                        alt=""
-                        decoding="async"
-                        loading="lazy"
+                    <CardTile card={card} nameLayout="beside" compact />
+                  )}
+                  <span className="bpp-moment-offer-meta">
+                    {price !== null && (
+                      <RunStat
+                        kind="gold"
+                        value={formatPrice(price)}
+                        displayValue={price}
                       />
-                    )
-                  )}
-                  <div className="bpp-combat-meta">
-                    <strong>
-                      {combat.opponentName ||
-                        combat.opponentHero ||
-                        combat.opponentLabel}
-                    </strong>
-                    {combat.opponentMeta && (
-                      <span className="bpp-combat-sub">
-                        {combat.opponentMeta}
-                      </span>
                     )}
-                  </div>
-                </div>
-              )}
-              {(combat.opponentLevel != null || combat.outcome) && (
-                <div className="bpp-combat-stats">
-                  {combat.opponentLevel != null && (
-                    <RunStat
-                      kind="level"
-                      label={labels.level}
-                      value={combat.opponentLevel}
-                    />
-                  )}
-                  {combat.outcome}
-                </div>
-              )}
-            </div>
-            {(combat.opponentBoard !== null ||
-              combat.opponentSkills !== null) && (
-              <div className="bpp-loadout">
-                {combat.opponentBoard !== null && (
-                  <div>
-                    <h4>{labels.opponentBoard ?? labels.board}</h4>
-                    <Board {...observation} cards={combat.opponentBoard} />
-                  </div>
-                )}
-                {combat.opponentSkills !== null && (
-                  <div className="bpp-loadout-skills">
-                    <h4>{labels.opponentSkills ?? labels.skills}</h4>
-                    <SkillStrip
-                      {...observation}
-                      cards={combat.opponentSkills}
-                      label={labels.opponentSkills ?? labels.skills}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          {(combat.playerHero ||
-            combat.playerName ||
-            combat.playerPortrait) && (
-            <div className="bpp-combat-head">
-              <div className="bpp-combat-identity">
-                {combat.playerPortrait ? (
-                  <img
-                    className="bpp-hero-portrait"
-                    src={combat.playerPortrait}
-                    alt=""
-                    decoding="async"
-                    loading="lazy"
-                  />
-                ) : (
-                  combat.playerEmblem && (
-                    <img
-                      className="bpp-hero-emblem"
-                      src={combat.playerEmblem}
-                      alt=""
-                      decoding="async"
-                      loading="lazy"
-                    />
-                  )
-                )}
-                <div className="bpp-combat-meta">
-                  <strong>
-                    {combat.playerName ||
-                      combat.playerHero ||
-                      combat.playerLabel}
-                  </strong>
-                  {combat.playerHero && combat.playerName && (
-                    <span className="bpp-combat-sub">{combat.playerHero}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+                    <span
+                      className="bpp-moment-offer-chosen"
+                      role={chosen ? 'img' : undefined}
+                      aria-label={chosen ? labels.chosen : undefined}
+                      aria-hidden={chosen ? undefined : true}
+                      title={chosen ? labels.chosen : undefined}
+                    >
+                      {chosen && <CheckCircleIcon size={18} />}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : hasOffers ? (
+            <p className="bpp-moment-offer-empty">
+              {view.offer === null ? labels.unknown : labels.empty}
+            </p>
+          ) : null}
         </div>
       )}
-      {!combat &&
-        view.encounter &&
-        !view.offer?.some((o) => o.chosen && o.id === view.encounterId) &&
-        (view.encounter.encounterKind === 'pvp' ? (
-          <DecisionAction kind="pvp" label={view.encounter.name} />
-        ) : (
-          <EncounterTile compact encounter={view.encounter} />
-        ))}
-      {view.offer !== undefined && (
-        <div>
-          <h4>{reroll ? labels.resultOffer : labels.pickedFrom}</h4>
-          <div className="bpp-moment-offers">
-            {view.offer?.length === 0 && labels.empty}
-            {view.offer?.map((o) => (
-              <div key={o.id} data-chosen={o.chosen}>
-                {o.card.encounterKind === 'pvp' ? (
-                  <DecisionAction kind="pvp" label={o.card.name} />
-                ) : o.card.encounterKind ? (
-                  <EncounterTile compact encounter={o.card} />
-                ) : (
-                  <CardChip card={o.card} title={o.card.name} placeholder />
-                )}
-                {o.price !== null && (
-                  <RunStat kind="gold" value={formatPrice(o.price)} />
-                )}
-                {o.chosen && (
-                  <strong className="bpp-moment-offer-chosen">
-                    <CheckCircleIcon size={12} />
-                    <span>{labels.chosen}</span>
-                  </strong>
-                )}
-              </div>
-            )) ?? labels.unknown}
-          </div>
+      {!combat && (
+        <div className="bpp-loadout">
+          <section aria-label={labels.board}>
+            <Board {...observation} cards={view.board} />
+          </section>
+          <section className="bpp-loadout-skills" aria-label={labels.skills}>
+            <SkillStrip
+              {...observation}
+              cards={view.skills}
+              label={labels.skills}
+            />
+          </section>
         </div>
       )}
-      <div className="bpp-loadout">
-        <div>
-          <h4>{labels.board}</h4>
-          <Board {...observation} cards={view.board} />
-        </div>
-        <div className="bpp-loadout-skills">
-          <h4>{labels.skills}</h4>
-          <SkillStrip
-            {...observation}
-            cards={view.skills}
-            label={labels.skills}
+      {(view.gold != null || view.health != null || view.level != null) && (
+        <dl className="bpp-moment-totals">
+          <RunStat
+            kind="gold"
+            variant="detail"
+            label={labels.goldTotal}
+            value={view.gold}
+            missingLabel={labels.unknown}
           />
-        </div>
-      </div>
+          <RunStat
+            kind="health"
+            variant="detail"
+            label={labels.healthTotal}
+            value={view.health}
+            missingLabel={labels.unknown}
+          />
+          <RunStat
+            kind="level"
+            variant="detail"
+            label={labels.level}
+            value={view.level}
+            missingLabel={labels.unknown}
+          />
+        </dl>
+      )}
       <details className="bpp-moment-stash">
         <summary className="bpp-moment-stash-summary">
           <ChevronDownIcon size={13} />
@@ -865,5 +855,183 @@ export function MomentPanel({
         </div>
       </details>
     </>
+  );
+}
+
+function CombatMatchup({
+  combat,
+  labels,
+  board,
+  skills,
+  level
+}: {
+  combat: MomentCombatView;
+  labels: CombatLabels;
+  board: Placed[] | null;
+  skills: (GameCard & { id: string })[] | null;
+  level: number | null;
+}) {
+  const observation = {
+    emptyLabel: labels.empty,
+    missingLabel: labels.unknown
+  };
+  const opponentBoardLabel = labels.opponentBoard ?? labels.board;
+  const playerBoardLabel = labels.playerBoard ?? labels.board;
+  const opponentSkillsLabel = labels.opponentSkills ?? labels.skills;
+  const playerSkillsLabel = labels.playerSkills ?? labels.skills;
+  const playerLevel = combat.playerLevel ?? level;
+  const playerSkills = combat.playerSkills ?? skills;
+
+  return (
+    <div className="bpp-combat-matchup">
+      <div className="bpp-combat-versus">
+        <div
+          className="bpp-combatant"
+          role="group"
+          aria-label={combat.playerLabel}
+          data-side="player"
+        >
+          <CombatIdentity
+            name={combat.playerName || combat.playerHero || combat.playerLabel}
+            meta={combat.playerName && combat.playerHero}
+            portrait={combat.playerPortrait}
+            emblem={combat.playerEmblem}
+          />
+          {(playerLevel != null || combat.outcome) && (
+            <div className="bpp-combat-stats">
+              {playerLevel != null && (
+                <RunStat
+                  kind="level"
+                  value={`${labels.level} ${playerLevel}`}
+                  displayValue={playerLevel}
+                />
+              )}
+              {combat.outcome}
+            </div>
+          )}
+        </div>
+        <span className="bpp-combat-versus-mark" aria-hidden="true">
+          VS
+        </span>
+        <div
+          className="bpp-combatant"
+          role="group"
+          aria-label={combat.opponentLabel}
+          data-side="opponent"
+        >
+          {combat.opponentEncounter ? (
+            <EncounterTile
+              compact
+              encounter={combat.opponentEncounter}
+              meta={combat.opponentMeta}
+            />
+          ) : (
+            <CombatIdentity
+              name={
+                combat.opponentName ||
+                combat.opponentHero ||
+                combat.opponentLabel
+              }
+              meta={combat.opponentMeta}
+              portrait={combat.opponentPortrait}
+              emblem={combat.opponentEmblem}
+            />
+          )}
+          {combat.opponentLevel != null && (
+            <div className="bpp-combat-stats">
+              <RunStat
+                kind="level"
+                value={`${labels.level} ${combat.opponentLevel}`}
+                displayValue={combat.opponentLevel}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+      {combat.actions && (
+        <div className="bpp-combat-actions">{combat.actions}</div>
+      )}
+      <div className="bpp-combat-formation">
+        {combat.opponentSkills?.length !== 0 && (
+          <section
+            className="bpp-combat-skills"
+            aria-label={opponentSkillsLabel}
+            data-side="opponent"
+          >
+            <h4>{opponentSkillsLabel}</h4>
+            <SkillStrip
+              {...observation}
+              compact
+              cards={combat.opponentSkills}
+              label={opponentSkillsLabel}
+            />
+          </section>
+        )}
+        <section
+          className="bpp-combat-board"
+          aria-label={opponentBoardLabel}
+          data-side="opponent"
+        >
+          <Board {...observation} cards={combat.opponentBoard} />
+        </section>
+        <section
+          className="bpp-combat-board"
+          aria-label={playerBoardLabel}
+          data-side="player"
+        >
+          <Board {...observation} cards={combat.playerBoard ?? board} />
+        </section>
+        {playerSkills?.length !== 0 && (
+          <section
+            className="bpp-combat-skills"
+            aria-label={playerSkillsLabel}
+            data-side="player"
+          >
+            <h4>{playerSkillsLabel}</h4>
+            <SkillStrip
+              {...observation}
+              compact
+              cards={playerSkills}
+              label={playerSkillsLabel}
+            />
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CombatIdentity({
+  name,
+  meta,
+  portrait,
+  emblem
+}: {
+  name: string;
+  meta: string | null;
+  portrait: string | null;
+  emblem: string | null;
+}) {
+  const art = portrait || emblem;
+  return (
+    <div className="bpp-combat-identity">
+      {art && (
+        <img
+          className={portrait ? 'bpp-hero-portrait' : 'bpp-hero-emblem'}
+          src={art}
+          alt=""
+          decoding="async"
+          loading="lazy"
+        />
+      )}
+      <div className="bpp-combat-meta">
+        <strong>{name}</strong>
+        {meta && (
+          <span className="bpp-combat-sub" title={meta}>
+            {meta}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

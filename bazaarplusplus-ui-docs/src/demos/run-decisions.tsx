@@ -41,7 +41,12 @@ export default function RunDecisions({ lang }: DemoProps) {
     kind,
     verb: labels.verbs[kind],
     card: subject && { card: subject, title: subject.name },
-    amount: price && fillTerm(labels.gold, { n: price }),
+    amount:
+      price &&
+      fillTerm(kind === 'rerolled' ? labels.goldCost : labels.gold, {
+        n: price
+      }),
+    amountValue: price ?? undefined,
     result: null,
     status: null
   });
@@ -90,6 +95,7 @@ export default function RunDecisions({ lang }: DemoProps) {
           <RunStat
             kind="gold"
             value={fillTerm(labels.net, { n: '−6' })}
+            displayValue="−6"
             tone="loss"
           />
           <RunStat
@@ -171,14 +177,15 @@ export default function RunDecisions({ lang }: DemoProps) {
                 title: fillTerm(labels.visited, { name: ande.name }),
                 gold: {
                   positive: false,
-                  text: fillTerm(labels.net, { n: '−6' })
+                  text: fillTerm(labels.net, { n: '−6' }),
+                  value: '−6'
                 },
                 health: null,
                 gap: null,
                 steps: [
                   decision('chose', ande),
                   decision('bought', shrimp, '2'),
-                  decision('rerolled', null, '−2'),
+                  decision('rerolled', null, '2'),
                   {
                     ...decision('bought', fish, '2'),
                     result: terms.tiers.Silver,

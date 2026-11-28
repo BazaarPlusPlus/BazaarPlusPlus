@@ -28,6 +28,61 @@ test('an encounter with a missing portrait layer can still open its composite ar
   await expect(page.getByRole('dialog', { name: 'Adira' })).toBeVisible();
 });
 
+test('the replay keeps its navigation in place and opens each step at its content', async ({
+  page
+}) => {
+  await page.goto('/run-replay');
+  const timeline = page.locator('.bpp-replay-steps');
+  const pane = page.locator('.bpp-moment');
+  const actionIcon = pane.locator('.bpp-moment-action-icon [data-icon]');
+  const position = () =>
+    pane.evaluate((element) => {
+      const paneTop = element.getBoundingClientRect().top;
+      return {
+        clientWidth: element.clientWidth,
+        rowTops: ['.bpp-moment-nav', '.bpp-moment-context'].map(
+          (selector) =>
+            element.querySelector(selector)!.getBoundingClientRect().top -
+            paneTop
+        )
+      };
+    });
+  await expect(actionIcon).toHaveAttribute('data-icon', 'start');
+  const loadout = pane.locator('.bpp-loadout');
+  await expect(loadout.getByRole('region', { name: '阵容' })).toBeVisible();
+  await expect(loadout.getByRole('region', { name: '技能' })).toBeVisible();
+  await expect(loadout.getByRole('heading')).toHaveCount(0);
+  const initial = await position();
+  async function checkStep(name: string | RegExp, icon: string) {
+    await pane.evaluate((element) => (element.scrollTop = 80));
+    await timeline
+      .getByRole('button', { name, exact: true })
+      .first()
+      .evaluate((element) => (element as HTMLButtonElement).click());
+    await expect(actionIcon).toHaveAttribute('data-icon', icon);
+    await expect
+      .poll(() => pane.evaluate((element) => element.scrollTop))
+      .toBe(0);
+    await expect.poll(position).toEqual(initial);
+  }
+  const choiceHead = pane.locator('.bpp-moment-choice-head');
+  const offerTop = () =>
+    pane.evaluate(
+      (element) =>
+        element.querySelector('.bpp-moment-offers')!.getBoundingClientRect()
+          .top - element.getBoundingClientRect().top
+    );
+  await checkStep('选择 · 安德', 'choose');
+  await expect(choiceHead.locator('.bpp-encounter-tile')).toHaveCount(0);
+  const listTop = await offerTop();
+  await checkStep('购买 · 皮皮虾', 'purchase');
+  await expect(choiceHead.locator('.bpp-encounter-tile')).toHaveCount(1);
+  await expect.poll(offerTop).toBe(listTop);
+  await checkStep('刷新', 'refresh');
+  await expect.poll(offerTop).toBe(listTop);
+  await checkStep(/Opponent 1/, 'fight');
+});
+
 test('the daily changes row keeps the replay panes in place across days', async ({
   page
 }) => {
@@ -86,14 +141,23 @@ test('wide run replay keeps the date and board visible while the decisions scrol
   const battle = decisions.getByRole('button', { name: /Opponent 1/ });
   await battle.press('ArrowUp');
   await page.keyboard.press('ArrowDown');
-  await expect(page.locator('.bpp-moment-title')).toHaveText(
+  await expect(page.locator('.bpp-moment-title')).toHaveAccessibleName(
     '第 1 天 · 第 6 小时 · PvP'
   );
   await expect(battle).toBeFocused();
   expect(await position()).toEqual(initial);
 
-  await page.getByRole('button', { name: /^第 2 天/ }).click();
-  await expect.poll(() => decisions.evaluate((el) => el.scrollTop)).toBe(0);
+  const dayTwo = page.getByRole('button', { name: /^第 2 天/ });
+  await dayTwo.click();
+  const nextBattle = decisions.getByRole('button', { name: /Opponent 2/ });
+  await expect(nextBattle).toHaveAttribute('aria-current', 'true');
+  await expect(nextBattle).toBeInViewport({ ratio: 0.9 });
+  await expect(dayTwo).toBeFocused();
+  expect(await position()).toEqual(initial);
+
+  await decisions.evaluate((el) => (el.scrollTop = 0));
+  await dayTwo.click();
+  await expect(nextBattle).toBeInViewport({ ratio: 0.9 });
 });
 
 for (const [key, title, en] of pages) {
@@ -254,6 +318,9 @@ for (const [key, title, en] of pages) {
       ).toContainText('遭遇之间');
       await dayTwo.click();
       await expect(dayTwo).toHaveAttribute('aria-current', 'true');
+      await expect(page.locator('.bpp-moment-title')).toHaveAccessibleName(
+        '第 2 天 · 第 6 小时 · PvP'
+      );
       await expect(
         page.getByRole('heading', { name: '第 2 天', exact: true })
       ).toBeVisible();
@@ -262,7 +329,7 @@ for (const [key, title, en] of pages) {
         .getByRole('button', { name: '购买 · 飞鱼', exact: true })
         .first();
       await firstFish.click();
-      await expect(page.locator('.bpp-moment-title')).toHaveText(
+      await expect(page.locator('.bpp-moment-title')).toHaveAccessibleName(
         '第 1 天 · 第 1 小时 · 购买 · 飞鱼'
       );
       await expect(page.locator('.bpp-moment-totals dd')).toHaveText([
@@ -277,6 +344,14 @@ for (const [key, title, en] of pages) {
       await expect(fourthHour.locator('.bpp-hour-visits > li')).toHaveCount(3);
       await page.getByRole('button', { name: '上一步' }).click();
       await expect(page.locator('.bpp-moment-title')).toContainText('刷新');
+      const refreshFee = page
+        .locator('.bpp-decision-row')
+        .filter({
+          has: page.getByRole('button', { name: '刷新', exact: true })
+        })
+        .first()
+        .locator('[title="花费 2 金币"] .bpp-run-stat-value');
+      await expect(refreshFee).toHaveText('2');
       await page.keyboard.press('ArrowDown');
       await expect(firstFish).toBeFocused();
       await firstFish.press('ArrowDown');
@@ -297,7 +372,7 @@ for (const [key, title, en] of pages) {
       const battle = pvpVisit.getByRole('button', { name: /Opponent 1/ });
       await battle.click();
       await expect(battle).toHaveAttribute('aria-current', 'true');
-      await expect(page.locator('.bpp-moment-title')).toHaveText(
+      await expect(page.locator('.bpp-moment-title')).toHaveAccessibleName(
         '第 1 天 · 第 6 小时 · PvP'
       );
 
@@ -308,6 +383,43 @@ for (const [key, title, en] of pages) {
       ).toHaveCount(1);
 
       await days.getByRole('button', { name: /^第 3 天/ }).click();
+      const matchup = page.locator('.bpp-combat-matchup');
+      const opponent = matchup.getByRole('group', {
+        name: '对手',
+        exact: true
+      });
+      const player = matchup.getByRole('group', { name: '我方', exact: true });
+      await expect(opponent).toContainText('Opponent 3');
+      await expect(opponent.locator('.bpp-outcome-badge')).toHaveCount(0);
+      await expect(player.locator('.bpp-outcome-badge')).toHaveText('胜');
+      const [playerHeader, opponentHeader] = await Promise.all([
+        player.boundingBox(),
+        opponent.boundingBox()
+      ]);
+      expect(playerHeader!.x).toBeLessThan(opponentHeader!.x);
+      const opponentBoard = matchup.getByRole('region', { name: '对手阵容' });
+      const playerBoard = matchup.getByRole('region', { name: '我方阵容' });
+      await expect(
+        matchup.getByRole('heading', { name: /^(对手|我方)阵容$/ })
+      ).toHaveCount(0);
+      await expect(opponentBoard.locator('.bpp-board-slot')).toHaveCount(10);
+      await expect(playerBoard.locator('.bpp-board-slot')).toHaveCount(10);
+      const [opponentSkillsBox, opponentBox, playerBox, playerSkillsBox] =
+        await Promise.all([
+          matchup.getByRole('region', { name: '对手技能' }).boundingBox(),
+          opponentBoard.locator('.bpp-board').boundingBox(),
+          playerBoard.locator('.bpp-board').boundingBox(),
+          matchup.getByRole('region', { name: '我方技能' }).boundingBox()
+        ]);
+      expect(opponentBox!.width).toBeCloseTo(playerBox!.width);
+      expect(
+        opponentSkillsBox!.y + opponentSkillsBox!.height
+      ).toBeLessThanOrEqual(opponentBox!.y);
+      expect(playerBox!.y + playerBox!.height).toBeLessThanOrEqual(
+        playerSkillsBox!.y
+      );
+      const statsBox = await page.locator('.bpp-moment-totals').boundingBox();
+      expect(playerSkillsBox!.y).toBeLessThan(statsBox!.y);
       const changes = page.locator('.bpp-day-summary-diffs');
       await expect(
         changes.locator(
@@ -365,6 +477,30 @@ for (const [key, title, en] of pages) {
       await expectDayEnchantment(8, 'fiery');
       await expectDayEnchantment(10, 'turbo');
       await expectDayEnchantment(13, 'shielded');
+      await expect(
+        page.locator(
+          '.bpp-visit-totals [title="+800 生命"] .bpp-run-stat-value'
+        )
+      ).toHaveText('+800');
+      await expect(
+        page.locator(
+          '.bpp-visit-totals [title="净 −2 金币"] .bpp-run-stat-value'
+        )
+      ).toHaveText('−2');
+      await page
+        .getByRole('button', { name: '学会 · 高伤打击', exact: true })
+        .click();
+      const offers = page.getByRole('list', { name: '选择范围' });
+      await expect(offers.locator('.bpp-skill-tile')).toHaveCount(3);
+      const chosen = offers.locator('[data-chosen="true"]');
+      await expect(chosen.locator('.bpp-skill-name')).toHaveText('高伤打击');
+      await expect(chosen.getByRole('img', { name: '已选' })).toBeVisible();
+      await expect(chosen.getByText('已选', { exact: true })).toHaveCount(0);
+      await expect(chosen.locator('.bpp-run-stat-value')).toHaveText('20');
+      await expect(chosen.locator('.bpp-run-stat')).toHaveAttribute(
+        'title',
+        '20 金币'
+      );
     }
     if (key === 'icons') {
       const gameIcons = page.getByRole('region', { name: '游戏原生图标' });

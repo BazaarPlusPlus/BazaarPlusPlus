@@ -508,9 +508,13 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   ).toBeVisible();
   await page.keyboard.press('Escape');
   // Each reroll is its own step with its own fee; the shop keeps its net gold.
+  const rerolled = shop
+    .locator('.bpp-decision-row')
+    .filter({ hasText: 'Rerolled' });
+  await expect(rerolled).toHaveCount(1);
   await expect(
-    shop.locator('.bpp-decision-row').filter({ hasText: 'Rerolled' })
-  ).toHaveCount(1);
+    rerolled.locator('[title="Cost 2 gold"] .bpp-run-stat-value')
+  ).toHaveText('2');
   await expect(shop).toContainText('net −6 gold');
   // The encounter choice that led into the shop is a step of its own.
   await expect(
@@ -553,10 +557,12 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   });
   await bought.click();
   const panel = decisions.locator('.bpp-moment');
-  await expect(panel.locator('.bpp-moment-title')).toHaveText(
+  await expect(panel.locator('.bpp-moment-title')).toHaveAccessibleName(
     'Day 1 · Hour 1 · Bought · Mantis Shrimp'
   );
-  await expect(panel).toContainText('Chosen');
+  await expect(
+    panel.getByRole('img', { name: 'Chosen', exact: true })
+  ).toBeVisible();
   await expect(panel.locator('[data-chosen=true]')).toContainText('2 gold');
   await bought.press('ArrowDown');
   await expect(

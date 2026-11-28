@@ -10,6 +10,7 @@ const icons = {
 export function RunStat({
   kind,
   value,
+  displayValue,
   label,
   missingLabel = '—',
   tone,
@@ -20,8 +21,8 @@ export function RunStat({
   missingLabel?: string;
   tone?: 'gain' | 'loss';
 } & (
-  | { variant: 'detail'; label: string }
-  | { variant?: 'inline'; label?: string }
+  | { variant: 'detail'; label: string; displayValue?: never }
+  | { variant?: 'inline'; label?: string; displayValue?: string | number }
 )) {
   const Icon = icons[kind];
   const caption = (
@@ -44,9 +45,22 @@ export function RunStat({
       </div>
     );
   return (
-    <span {...attributes}>
+    <span
+      {...attributes}
+      title={
+        displayValue === undefined ? undefined : String(value ?? missingLabel)
+      }
+    >
       <span className="bpp-run-stat-label">{caption}</span>{' '}
-      <strong className="bpp-run-stat-value">{value ?? missingLabel}</strong>
+      <strong
+        className="bpp-run-stat-value"
+        aria-hidden={displayValue === undefined ? undefined : true}
+      >
+        {displayValue ?? value ?? missingLabel}
+      </strong>
+      {displayValue !== undefined && (
+        <span className="bpp-run-stat-spoken">{value ?? missingLabel}</span>
+      )}
     </span>
   );
 }

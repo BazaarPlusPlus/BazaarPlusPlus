@@ -44,6 +44,8 @@ export type GameTerms = {
     player: string;
     opponentBoard: string;
     opponentSkills: string;
+    playerBoard: string;
+    playerSkills: string;
     added: string;
     upgraded: string;
     removed: string;
@@ -58,6 +60,7 @@ export type GameTerms = {
     noVisits: string;
     moves: string;
     gold: string;
+    goldCost: string;
     net: string;
     health: string;
     attempted: string;
@@ -173,6 +176,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       player: 'Player',
       opponentBoard: 'Opponent board',
       opponentSkills: 'Opponent skills',
+      playerBoard: 'Your board',
+      playerSkills: 'Your skills',
       added: 'New',
       upgraded: 'Upgraded',
       removed: 'Sold',
@@ -187,6 +192,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       noVisits: 'No decisions recorded for this run.',
       moves: 'Moved ×{n}',
       gold: '{n} gold',
+      goldCost: 'Cost {n} gold',
       net: 'net {n} gold',
       health: '{n} health',
       attempted: 'Not applied',
@@ -298,6 +304,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       player: '我方',
       opponentBoard: '对手阵容',
       opponentSkills: '对手技能',
+      playerBoard: '我方阵容',
+      playerSkills: '我方技能',
       added: '新增',
       upgraded: '升级',
       removed: '出售',
@@ -312,6 +320,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       noVisits: '没有记录这一局的决策。',
       moves: '移动 {n} 次',
       gold: '{n} 金币',
+      goldCost: '花费 {n} 金币',
       net: '净 {n} 金币',
       health: '{n} 生命',
       attempted: '未生效',

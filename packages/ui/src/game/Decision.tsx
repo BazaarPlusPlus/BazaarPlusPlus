@@ -24,15 +24,17 @@ export type ReplayStepView = {
   note?: string | null;
   status: string | null;
   amount: string | null;
+  amountValue?: string | number;
 };
 
 export type ReplayRemainingItem = {
   id: string;
   card: GameCard;
   price: string | null;
+  priceValue?: number;
 };
 
-type Delta = { positive: boolean; text: string };
+type Delta = { positive: boolean; text: string; value?: string };
 
 export type ReplayVisitView = {
   key: string | number;
@@ -138,7 +140,13 @@ export function DecisionRow({
         </div>
         {step.note && <span className="bpp-decision-note">→ {step.note}</span>}
       </div>
-      {step.amount && <RunStat kind="gold" value={step.amount} />}
+      {step.amount && (
+        <RunStat
+          kind="gold"
+          value={step.amount}
+          displayValue={step.amountValue}
+        />
+      )}
     </li>
   );
 }
@@ -225,6 +233,7 @@ export function DecisionHour({
                 <RunStat
                   kind="gold"
                   value={visit.gold.text}
+                  displayValue={visit.gold.value}
                   tone={visit.gold.positive ? 'gain' : 'loss'}
                 />
               )}
@@ -232,6 +241,7 @@ export function DecisionHour({
                 <RunStat
                   kind="health"
                   value={visit.health.text}
+                  displayValue={visit.health.value}
                   tone={visit.health.positive ? 'gain' : 'loss'}
                 />
               )}
@@ -293,7 +303,11 @@ export function DecisionHour({
                             />
                           )}
                           {item.price && (
-                            <RunStat kind="gold" value={item.price} />
+                            <RunStat
+                              kind="gold"
+                              value={item.price}
+                              displayValue={item.priceValue}
+                            />
                           )}
                         </div>
                       ))}
