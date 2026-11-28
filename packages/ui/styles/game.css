@@ -106,6 +106,7 @@
   .bpp-card,
   .bpp-skill-tile {
     --bpp-frame: var(--bpp-tier, var(--line-strong));
+    --bpp-card-fill: var(--bg-panel);
     position: relative;
     box-sizing: border-box;
     overflow: hidden;
@@ -113,7 +114,7 @@
        rim outside so it holds its edge against any panel or art. */
     border: 3px solid transparent;
     background:
-      linear-gradient(var(--bg-panel), var(--bg-panel)) padding-box,
+      linear-gradient(var(--bpp-card-fill), var(--bpp-card-fill)) padding-box,
       linear-gradient(
           to bottom,
           color-mix(in srgb, var(--bpp-frame) 70%, var(--text-1)),
@@ -131,6 +132,7 @@
       filter var(--t-base) var(--ease);
   }
   .bpp-card {
+    --bpp-card-aspect: 1;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -147,6 +149,59 @@
     position: relative;
     overflow: hidden;
     border-radius: var(--r-inner);
+  }
+  .bpp-card[data-name-layout] {
+    --bpp-card-name-fill: color-mix(
+      in srgb,
+      var(--bpp-frame) 14%,
+      var(--bg-canvas)
+    );
+    height: auto;
+  }
+  .bpp-card[data-name-layout] .bpp-card-face {
+    flex: none;
+    aspect-ratio: var(--bpp-card-aspect);
+  }
+  .bpp-card-name {
+    display: grid;
+    flex: 1;
+    align-content: center;
+    background: var(--bpp-card-name-fill);
+    color: var(--text-1);
+    font-size: var(--type-small);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .bpp-card[data-name-layout='below'] .bpp-card-face {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .bpp-card[data-name-layout='below'] .bpp-card-name {
+    padding: var(--space-8) var(--space-4);
+    border-block-start: var(--space-2) solid
+      color-mix(in srgb, var(--bpp-frame) 60%, var(--bg-canvas));
+    text-align: center;
+    text-wrap: balance;
+  }
+  .bpp-card[data-name-layout='beside'] {
+    --bpp-card-fill: var(--bpp-card-name-fill);
+    --bpp-card-art-height: calc(var(--touch-target) + var(--space-8));
+    display: grid;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    grid-template-columns:
+      calc(var(--bpp-card-art-height) * var(--bpp-card-aspect))
+      minmax(0, 1fr);
+  }
+  .bpp-card[data-name-layout='beside'] .bpp-card-face {
+    min-block-size: var(--bpp-card-art-height);
+    aspect-ratio: auto;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .bpp-card[data-name-layout='beside'] .bpp-card-name {
+    padding: var(--space-8) var(--space-12);
+    text-align: start;
   }
   /* A dark inner rim parts the frame from the art. */
   .bpp-card-face::after,
@@ -866,15 +921,15 @@
 
   /* A tile outside a board keeps the game's card frame: 1:2, 2:2 or 3:2 by size. The frame
      itself takes the ratio, so tiles of every size in a row share one height. */
-  .bpp-card[data-size] {
-    aspect-ratio: 1;
+  .bpp-card[data-size]:not([data-name-layout]) {
+    aspect-ratio: var(--bpp-card-aspect);
     height: auto;
   }
   .bpp-card[data-size='1'] {
-    aspect-ratio: 1 / 2;
+    --bpp-card-aspect: 0.5;
   }
   .bpp-card[data-size='3'] {
-    aspect-ratio: 3 / 2;
+    --bpp-card-aspect: 1.5;
   }
   .bpp-board-card .bpp-card[data-size] {
     aspect-ratio: auto;

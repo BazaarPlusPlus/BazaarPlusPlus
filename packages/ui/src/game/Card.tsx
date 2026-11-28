@@ -182,7 +182,13 @@ function tileName(parts: string[], card: GameCard) {
   return card.preview ? { 'aria-label': text } : { title: text };
 }
 
-export function CardTile({ card }: { card: GameCard }) {
+export function CardTile({
+  card,
+  nameLayout
+}: {
+  card: GameCard;
+  nameLayout?: 'below' | 'beside';
+}) {
   const Element = card.onOpen ? 'button' : 'span';
   const { hover, panel } = usePreview(card.preview);
   return (
@@ -192,15 +198,21 @@ export function CardTile({ card }: { card: GameCard }) {
         type={card.onOpen ? 'button' : undefined}
         onClick={card.onOpen}
         data-size={card.size ?? undefined}
+        data-name-layout={nameLayout}
         className={`bpp-card ${tierClass(card.tier)}`}
         {...tileName([card.name, card.tierLabel, card.enchantLabel], card)}
       >
         <span className="bpp-card-face">
-          <CardArt src={card.art} alt={card.name} fallback={card.name} />
+          <CardArt
+            src={card.art}
+            alt={nameLayout ? '' : card.name}
+            fallback={nameLayout ? '' : card.name}
+          />
           {card.fx && card.enchant && (
             <FxFace source={card.fx} enchant={card.enchant} />
           )}
         </span>
+        {nameLayout && <span className="bpp-card-name">{card.name}</span>}
         <TierLabel label={card.tierLabel} />
         <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
         {card.change && (

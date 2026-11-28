@@ -115,6 +115,74 @@ for (const [key, title, en] of pages) {
     expect(errors).toEqual([]);
   });
 }
+test('the art and name share a tier frame and open the same details', async ({
+  page
+}) => {
+  await page.goto('/cards');
+  const gallery = page.getByRole('region', { name: '竖排' });
+  const tile = gallery.getByRole('button', { name: '皮皮虾 · 青铜' });
+  const name = tile.getByText('皮皮虾', { exact: true });
+  await expect(gallery.getByRole('button')).toHaveCount(3);
+  await expect(tile.locator('.bpp-card-art')).toBeVisible();
+  await expect(name).toBeVisible();
+  await expect(tile.locator('.bpp-tier-label')).toHaveCSS(
+    'clip-path',
+    'inset(50%)'
+  );
+  const frames = await gallery
+    .getByRole('button')
+    .evaluateAll((cards) =>
+      cards.map((card) =>
+        getComputedStyle(card).getPropertyValue('--bpp-frame')
+      )
+    );
+  expect(new Set(frames).size).toBe(2);
+
+  const dialog = page.getByRole('dialog', { name: '卡牌详情' });
+  await name.click();
+  await expect(dialog.getByRole('heading', { name: '皮皮虾' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await tile.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('heading', { name: '皮皮虾' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tile).toBeFocused();
+});
+test('horizontal cards fit their content and join art to the frame', async ({
+  page
+}) => {
+  await page.goto('/cards');
+  const gallery = page.getByRole('region', { name: '横排' });
+  const tiles = gallery.getByRole('button');
+  await expect(tiles).toHaveCount(3);
+  const widths = await tiles.evaluateAll((cards) =>
+    cards.map((card) => card.getBoundingClientRect().width)
+  );
+  expect(new Set(widths).size).toBe(3);
+  const artJoinsTheFrame = await tiles.evaluateAll((cards) =>
+    cards.every((card) => {
+      const art = card.querySelector<HTMLElement>('.bpp-card-face')!;
+      const name = card.querySelector<HTMLElement>('.bpp-card-name')!;
+      return (
+        art.offsetLeft === 0 &&
+        art.offsetTop === 0 &&
+        art.offsetHeight === card.clientHeight &&
+        name.offsetLeft === art.offsetWidth
+      );
+    })
+  );
+  expect(artJoinsTheFrame).toBe(true);
+  const tile = gallery.getByRole('button', { name: '皮皮虾 · 青铜' });
+  await expect(tile.locator('.bpp-tier-label')).toHaveCSS(
+    'clip-path',
+    'inset(50%)'
+  );
+  await tile.getByText('皮皮虾', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '卡牌详情' });
+  await expect(dialog.getByRole('heading', { name: '皮皮虾' })).toBeVisible();
+});
 test('hovering a card shows its detail beside it', async ({ page }) => {
   await page.goto('/cards');
   await page.locator('.gallery .bpp-card').first().hover();

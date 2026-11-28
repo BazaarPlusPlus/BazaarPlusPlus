@@ -3,8 +3,7 @@ import {
   Dialog,
   DialogBody,
   DialogCard,
-  DialogHeader,
-  SegmentedControl
+  DialogHeader
 } from '@bazaarplusplus/ui';
 import {
   CardChip,
@@ -15,11 +14,8 @@ import {
 import { card, detail, pinned } from '../cards';
 import { type DemoProps, translate } from '../copy';
 
-type Layout = 'art' | 'caption' | 'compact';
-
 export default function Cards({ lang }: DemoProps) {
   const t = (zh: string, en: string) => translate(lang, zh, en);
-  const [layout, setLayout] = useState<Layout>('caption');
   const [selected, setSelected] = useState<ReturnType<typeof card> | null>(
     null
   );
@@ -39,61 +35,49 @@ export default function Cards({ lang }: DemoProps) {
   const close = () => setSelected(null);
 
   return (
-    <div className="grid gap-8">
-      <section className="grid gap-4">
-        <div>
-          <h2 className="text-title">
-            {t('卡名展示对照', 'Compare card name layouts')}
-          </h2>
-          <p className="mt-1 text-small text-text-2">
-            {t(
-              '用同一组卡切换布局，点按卡牌可查看完整详情。',
-              'Switch layouts for the same cards. Select a card to see its full details.'
-            )}
-          </p>
-        </div>
-        <SegmentedControl<Layout>
-          className="justify-self-start"
-          label={t('卡名展示方式', 'Card name layout')}
-          name="card-name-layout"
-          value={layout}
-          onChange={setLayout}
-          options={[
-            { value: 'art', label: t('仅卡图', 'Art only') },
-            { value: 'caption', label: t('图下卡名', 'Caption') },
-            { value: 'compact', label: t('缩略图＋卡名', 'Compact row') }
-          ]}
-        />
-        {layout === 'compact' ? (
-          <ul className="max-w-md divide-y divide-line">
-            {samples.map((shown) => (
-              <li key={shown.id} className="py-2">
-                <CardChip card={inspect(shown)} title={shown.name} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="card-layout-gallery">
-            {samples.map((shown) =>
-              layout === 'caption' ? (
-                <figure
-                  className="card-caption-sample"
-                  data-size={shown.size}
+    <div className="grid grid-cols-1 gap-8">
+      <section className="grid gap-4" aria-labelledby="named-cards-title">
+        <h2 className="text-title" id="named-cards-title">
+          {t('带卡名的卡牌', 'Cards with names')}
+        </h2>
+        <div className="grid max-w-4xl items-start gap-6 lg:grid-cols-2">
+          <section
+            className="grid gap-3"
+            aria-labelledby="vertical-cards-title"
+          >
+            <h3 className="text-body font-semibold" id="vertical-cards-title">
+              {t('竖排', 'Vertical')}
+            </h3>
+            <div className="named-card-gallery">
+              {samples.map((shown) => (
+                <CardTile
                   key={shown.id}
-                >
-                  <CardTile card={inspect(shown)} />
-                  <figcaption className="mt-2 text-small font-semibold wrap-anywhere">
-                    {shown.name}
-                  </figcaption>
-                </figure>
-              ) : (
-                <CardTile key={shown.id} card={inspect(shown)} />
-              )
-            )}
-          </div>
-        )}
+                  card={inspect(shown)}
+                  nameLayout="below"
+                />
+              ))}
+            </div>
+          </section>
+          <section
+            className="grid gap-3"
+            aria-labelledby="horizontal-cards-title"
+          >
+            <h3 className="text-body font-semibold" id="horizontal-cards-title">
+              {t('横排', 'Horizontal')}
+            </h3>
+            <div className="grid justify-items-start gap-3">
+              {samples.map((shown) => (
+                <CardTile
+                  key={shown.id}
+                  card={inspect(shown)}
+                  nameLayout="beside"
+                />
+              ))}
+            </div>
+          </section>
+        </div>
       </section>
-      <section className="grid gap-4 border-t border-line pt-6">
+      <section className="grid grid-cols-1 gap-4 border-t border-line pt-6">
         <h2 className="text-title">
           {t('品阶、附魔和缺图', 'Tiers, enchantments and missing art')}
         </h2>
