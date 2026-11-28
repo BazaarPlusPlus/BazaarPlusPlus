@@ -9,7 +9,7 @@ export const WINDOW_LABELS: Record<MetricWindow, string> = {
 };
 
 export function formatPercent(value: number): string {
-  return `${(value * 100).toFixed(1)}%`;
+  return `${(value * 100).toFixed(2)}%`;
 }
 
 export function formatNullablePercent(value: number | null): string {

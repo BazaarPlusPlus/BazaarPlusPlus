@@ -157,7 +157,7 @@ export default function HeroOverviewDashboard({
             data-testid="ranking-panel"
             className="panel overflow-hidden"
           >
-            <div className="flex flex-col gap-4 border-b border-line px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-3 py-3 sm:px-5">
               <div className="flex flex-wrap items-center gap-3">
                 <SectionHeading>{heroCopy.snapshot.title}</SectionHeading>
                 <Badge dot={false}>{heroCopy.snapshot.label}</Badge>
@@ -167,10 +167,10 @@ export default function HeroOverviewDashboard({
                 <div
                   role="group"
                   aria-label={copy.common.filters}
-                  className="flex flex-wrap items-end gap-x-6 gap-y-3"
+                  className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 max-sm:[&_.bpp-segmented-option]:px-1.5"
                 >
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="text-sm font-medium text-text-2">
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
                       {scopeCopy.window}
                     </p>
                     <SegmentedControl
@@ -184,8 +184,8 @@ export default function HeroOverviewDashboard({
                       onChange={selectWindow}
                     />
                   </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="text-sm font-medium text-text-2">
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
                       {scopeCopy.segment}
                     </p>
                     <SegmentedControl
@@ -292,7 +292,7 @@ function MatchupList({
             </div>
             <span className="flex min-w-0 items-center justify-end gap-1 sm:justify-start sm:gap-2.5">
               <span
-                className="shrink-0 text-right text-body font-medium text-text-1 tabular-nums sm:w-12"
+                className="shrink-0 text-right text-body font-medium text-text-1 tabular-nums sm:min-w-[7ch]"
                 aria-label={noValue ? noValueLabel : undefined}
               >
                 {row.isLowSample ? '—' : formatNullablePercent(row.winRate)}

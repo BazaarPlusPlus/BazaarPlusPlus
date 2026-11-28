@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useId,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -103,7 +102,6 @@ export default function HeroTrendPanel({
 }: HeroTrendPanelProps) {
   const heroCopy = getSiteCopy(locale).stats.heroes;
   const chartRef = useRef<HTMLDivElement>(null);
-  const areaId = useId();
   const [chartWidth, setChartWidth] = useState(960);
   useEffect(() => {
     const chart = chartRef.current;
@@ -175,7 +173,10 @@ export default function HeroTrendPanel({
     hoveredPoint == null
       ? 0
       : clamp(
-          hoveredPoint.y - POINT_TOOLTIP_HEIGHT - POINT_TOOLTIP_OFFSET,
+          hoveredPoint.y >=
+            CHART_PADDING.top + POINT_TOOLTIP_HEIGHT + POINT_TOOLTIP_OFFSET
+            ? hoveredPoint.y - POINT_TOOLTIP_HEIGHT - POINT_TOOLTIP_OFFSET
+            : hoveredPoint.y + POINT_TOOLTIP_OFFSET,
           CHART_PADDING.top,
           chartBottom - POINT_TOOLTIP_HEIGHT
         );
@@ -196,7 +197,14 @@ export default function HeroTrendPanel({
   return (
     <section className="hero-trend-panel panel grid min-w-0 content-start gap-3 p-3 sm:p-4">
       <div ref={chartRef} data-testid="daily-winrate-chart" className="min-w-0">
-        {series.length > 0 ? (
+        {series.length > 0 && dayAxis.length === 1 ? (
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-3 text-sm">
+            <time dateTime={dayAxis[0]} className="font-semibold text-text-1">
+              {formatShortDate(dayAxis[0], locale)}
+            </time>
+            <span className="text-text-2">{heroCopy.trend.singleDay}</span>
+          </div>
+        ) : series.length > 0 ? (
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             height={chartHeight}
@@ -204,18 +212,6 @@ export default function HeroTrendPanel({
             role="img"
             aria-label={heroCopy.trend.chartAriaLabel}
           >
-            {focusedSeries && (
-              <defs>
-                <linearGradient id={areaId} x2="0%" y2="100%">
-                  <stop stopColor={focusedSeries.color} stopOpacity="0.16" />
-                  <stop
-                    offset="100%"
-                    stopColor={focusedSeries.color}
-                    stopOpacity="0"
-                  />
-                </linearGradient>
-              </defs>
-            )}
             {yAxisTicks.map((tick) => {
               const y = getChartY(tick / 100);
               return (
@@ -245,15 +241,6 @@ export default function HeroTrendPanel({
               const isLast = index === dayAxis.length - 1;
               return (
                 <g key={day}>
-                  <line
-                    x1={x}
-                    y1={CHART_PADDING.top}
-                    x2={x}
-                    y2={chartBottom}
-                    className="stroke-line"
-                    strokeOpacity="0.5"
-                    strokeWidth="1"
-                  />
                   {(!compact ||
                     dayAxis.length <= 4 ||
                     index === 0 ||
@@ -274,30 +261,15 @@ export default function HeroTrendPanel({
               );
             })}
 
-            {focusedSeries
-              ? focusedSeries.segments.map((segment, segmentIndex) => {
-                  const points = segment.map(toChartPoint);
-                  if (points.length < 2) {
-                    return null;
-                  }
-                  const path = `${trendPath(points)} L ${points.at(-1)!.x} ${chartBottom} L ${points[0].x} ${chartBottom} Z`;
-                  return (
-                    <path
-                      key={`area-${segmentIndex}`}
-                      data-testid="focused-trend-area"
-                      d={path}
-                      fill={`url(#${areaId})`}
-                    />
-                  );
-                })
-              : null}
-
             {orderedSeries.map((heroSeries) => {
               const isFocused = heroSeries.hero === focusedSeries?.hero;
-              const allPoints = heroSeries.points.map(toChartPoint);
-              const segments = heroSeries.segments.map((segment) =>
-                trendPath(segment.map(toChartPoint))
-              );
+              const lineColor = isFocused
+                ? `color-mix(in srgb, ${heroSeries.color} 78%, var(--text-1))`
+                : heroSeries.color;
+              const segments = heroSeries.segments.map((segment) => {
+                const points = segment.map(toChartPoint);
+                return { points, path: trendPath(points) };
+              });
               const showPoint = (point: ChartPoint | undefined) => {
                 if (point == null) {
                   return;
@@ -317,19 +289,19 @@ export default function HeroTrendPanel({
                   data-hero={heroSeries.hero}
                   className="transition-opacity duration-(--t-fast)"
                 >
-                  {segments.map((path, segmentIndex) => (
+                  {segments.map(({ path }, segmentIndex) => (
                     <path
                       key={`line-${segmentIndex}`}
                       fill="none"
-                      stroke={heroSeries.color}
-                      strokeOpacity={isFocused ? '1' : '0.42'}
-                      strokeWidth={isFocused ? '2.75' : '1.5'}
+                      stroke={lineColor}
+                      strokeOpacity={isFocused ? '1' : '0.5'}
+                      strokeWidth={isFocused ? '3' : '1.5'}
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       d={path}
                     />
                   ))}
-                  {segments.map((path, segmentIndex) => (
+                  {segments.map(({ points, path }, segmentIndex) => (
                     <path
                       key={`hover-${segmentIndex}`}
                       fill="none"
@@ -342,22 +314,22 @@ export default function HeroTrendPanel({
                       aria-hidden="true"
                       onMouseEnter={(event) =>
                         showPoint(
-                          getNearestChartPoint(event, allPoints, chartWidth)
+                          getNearestChartPoint(event, points, chartWidth)
                         )
                       }
                       onMouseMove={(event) =>
                         showPoint(
-                          getNearestChartPoint(event, allPoints, chartWidth)
+                          getNearestChartPoint(event, points, chartWidth)
                         )
                       }
                       onTouchStart={(event) =>
                         showPoint(
-                          getNearestChartPoint(event, allPoints, chartWidth)
+                          getNearestChartPoint(event, points, chartWidth)
                         )
                       }
                       onTouchMove={(event) =>
                         showPoint(
-                          getNearestChartPoint(event, allPoints, chartWidth)
+                          getNearestChartPoint(event, points, chartWidth)
                         )
                       }
                       onMouseLeave={clearPoint}
@@ -366,27 +338,29 @@ export default function HeroTrendPanel({
                       onClick={() => onFocusHero(heroSeries.hero)}
                     />
                   ))}
-                  {allPoints.map((point, index) => (
-                    <circle
-                      key={`${heroSeries.hero}-${index}`}
-                      cx={point.x}
-                      cy={point.y}
-                      r={isFocused ? '4' : '2.5'}
-                      fill={heroSeries.color}
-                      fillOpacity={isFocused ? '1' : '0.6'}
-                      className="stroke-panel"
-                      strokeWidth="2"
-                      onMouseEnter={() => showPoint(point)}
-                      onMouseLeave={clearPoint}
-                      onFocus={() => showPoint(point)}
-                      onBlur={clearPoint}
-                      tabIndex={0}
-                      aria-label={`${getHeroDisplayName(heroSeries.hero, locale)} ${formatShortDate(
-                        point.day,
-                        locale
-                      )} ${formatPercent(point.winRate)}`}
-                    />
-                  ))}
+                  {segments.flatMap(({ points }) =>
+                    points.map((point) => (
+                      <circle
+                        key={point.day}
+                        cx={point.x}
+                        cy={point.y}
+                        r={isFocused ? '4.5' : '3'}
+                        fill={lineColor}
+                        opacity={isFocused ? 1 : points.length === 1 ? 0.65 : 0}
+                        className="stroke-panel"
+                        strokeWidth="2"
+                        onMouseEnter={() => showPoint(point)}
+                        onMouseLeave={clearPoint}
+                        onFocus={() => showPoint(point)}
+                        onBlur={clearPoint}
+                        tabIndex={0}
+                        aria-label={`${getHeroDisplayName(heroSeries.hero, locale)} ${formatShortDate(
+                          point.day,
+                          locale
+                        )} ${formatPercent(point.winRate)}`}
+                      />
+                    ))
+                  )}
                 </g>
               );
             })}
@@ -395,11 +369,11 @@ export default function HeroTrendPanel({
               <g data-testid="trend-point-tooltip" pointerEvents="none">
                 <line
                   x1={hoveredPoint.x}
-                  y1={hoveredPoint.y}
+                  y1={CHART_PADDING.top}
                   x2={hoveredPoint.x}
                   y2={chartBottom}
-                  stroke={hoveredPoint.color}
-                  strokeOpacity="0.4"
+                  className="stroke-text-3"
+                  strokeOpacity="0.6"
                   strokeWidth="1"
                   strokeDasharray="2 3"
                 />
@@ -431,15 +405,15 @@ export default function HeroTrendPanel({
                 </text>
                 <text
                   x={tooltipX + 12}
-                  y={tooltipY + 38}
+                  y={tooltipY + 42}
                   className="fill-text-3 font-sans text-sm tabular-nums"
                 >
                   {formatShortDate(hoveredPoint.day, locale)}
                 </text>
                 <text
                   x={tooltipX + POINT_TOOLTIP_WIDTH - 14}
-                  y={tooltipY + 35}
-                  className="fill-accent font-sans text-lg font-semibold tabular-nums"
+                  y={tooltipY + 42}
+                  className="fill-text-1 font-sans text-base font-semibold tabular-nums"
                   textAnchor="end"
                 >
                   {formatPercent(hoveredPoint.winRate)}

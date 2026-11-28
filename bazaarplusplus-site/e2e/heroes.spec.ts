@@ -363,6 +363,20 @@ test.describe('Hero Analysis dashboard', () => {
     ).toBeVisible();
   });
 
+  test('a one-day snapshot shows the rates without a trend plot', async ({
+    page
+  }) => {
+    await openHeroes(page, '/heroes');
+    const chart = page.getByTestId('daily-winrate-chart');
+    await expect(chart.getByText('目前仅有一天数据')).toBeVisible();
+    await expect(chart.locator('svg')).toHaveCount(0);
+    await expect(
+      page
+        .locator('.hero-trend-legend')
+        .getByRole('button', { name: '杜利 91.67%' })
+    ).toBeVisible();
+  });
+
   test('a three-day snapshot fills 7D with its real days instead of inventing four', async ({
     page
   }) => {
@@ -399,7 +413,9 @@ test.describe('Hero Analysis dashboard', () => {
       page.getByText('Some days have no calculable trend point.')
     ).toBeVisible();
     await vanessa.locator('circle').first().focus();
-    await expect(page.getByTestId('trend-point-tooltip')).toBeVisible();
+    const tooltip = page.getByTestId('trend-point-tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText(/\d+\.\d{2}%/);
   });
 
   test('matchups are ordered, follow the focused hero, and tag low samples', async ({
@@ -418,7 +434,7 @@ test.describe('Hero Analysis dashboard', () => {
           badges.map((badge) => badge.getAttribute('data-hero-badge'))
         )
     ).toEqual(['Stelle', 'Jules', 'Vanessa', 'Dooley']);
-    await expect(list.getByText('70.0%')).toBeVisible();
+    await expect(list.getByText('70.00%')).toBeVisible();
     await expect(list.getByText('low sample')).toBeVisible();
     await expect(list.getByText(/15 battles/)).toBeVisible();
     const firstPortrait = list.locator('.bpp-hero-badge-icon').first();

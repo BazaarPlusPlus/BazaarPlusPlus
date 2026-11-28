@@ -100,7 +100,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-@container hero-trend-panel (width >= 46rem) {
+@container hero-trend-panel (width >= 50rem) {
   .hero-trend-legend .bpp-hero-badge {
     min-block-size: var(--control-md);
     grid-template-columns: auto minmax(0, 1fr) max-content;

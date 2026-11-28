@@ -78,6 +78,7 @@ type HeroStatsCopy = {
     winrateTrend: string;
     title: string;
     chartAriaLabel: string;
+    singleDay: string;
   };
   snapshot: {
     label: string;
@@ -453,7 +454,8 @@ const zh: LocalizedSiteCopy = {
       trend: {
         winrateTrend: '胜率走势与对位',
         title: '近期表现',
-        chartAriaLabel: '英雄10胜率趋势图'
+        chartAriaLabel: '英雄10胜率趋势图',
+        singleDay: '目前仅有一天数据'
       },
       snapshot: {
         label: '当前快照',
@@ -879,7 +881,8 @@ const en: LocalizedSiteCopy = {
       trend: {
         winrateTrend: 'win rate and matchups',
         title: 'Recent performance',
-        chartAriaLabel: 'Hero 10-win rate chart'
+        chartAriaLabel: 'Hero 10-win rate chart',
+        singleDay: 'Only one day of data available'
       },
       snapshot: {
         label: 'Snapshot',
