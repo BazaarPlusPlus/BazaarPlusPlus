@@ -363,6 +363,20 @@ test.describe('Hero Analysis dashboard', () => {
     ).toBeVisible();
   });
 
+  test('a one-day snapshot shows the rates without a trend plot', async ({
+    page
+  }) => {
+    await openHeroes(page, '/heroes');
+    const chart = page.getByTestId('daily-winrate-chart');
+    await expect(chart.getByText('目前仅有一天数据')).toBeVisible();
+    await expect(chart.locator('svg')).toHaveCount(0);
+    await expect(
+      page
+        .locator('.hero-trend-legend')
+        .getByRole('button', { name: '杜利 91.67%' })
+    ).toBeVisible();
+  });
+
   test('a three-day snapshot fills 7D with its real days instead of inventing four', async ({
     page
   }) => {
@@ -391,7 +405,7 @@ test.describe('Hero Analysis dashboard', () => {
 
     await expect(vanessa.locator('circle')).toHaveCount(2);
     await expect(
-      vanessa.locator('polyline:not([stroke="transparent"])')
+      vanessa.locator('path:not([stroke="transparent"])')
     ).toHaveCount(2);
 
     await rankingTable(page).getByRole('button', { name: 'Vanessa' }).click();
@@ -399,7 +413,9 @@ test.describe('Hero Analysis dashboard', () => {
       page.getByText('Some days have no calculable trend point.')
     ).toBeVisible();
     await vanessa.locator('circle').first().focus();
-    await expect(page.getByTestId('trend-point-tooltip')).toBeVisible();
+    const tooltip = page.getByTestId('trend-point-tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText(/\d+\.\d{2}%/);
   });
 
   test('matchups are ordered, follow the focused hero, and tag low samples', async ({
@@ -418,15 +434,38 @@ test.describe('Hero Analysis dashboard', () => {
           badges.map((badge) => badge.getAttribute('data-hero-badge'))
         )
     ).toEqual(['Stelle', 'Jules', 'Vanessa', 'Dooley']);
-    await expect(list.getByText('70.0%')).toBeVisible();
+    await expect(list.getByText('70.00%')).toBeVisible();
     await expect(list.getByText('low sample')).toBeVisible();
     await expect(list.getByText(/15 battles/)).toBeVisible();
+    const firstPortrait = list.locator('.bpp-hero-badge-icon').first();
+    await expect
+      .poll(() =>
+        firstPortrait.evaluate((image: HTMLImageElement) => image.naturalWidth)
+      )
+      .toBeGreaterThan(0);
 
     await rankingTable(page).getByRole('button', { name: 'Stelle' }).click();
     await expect(page.getByTestId('selected-matchup-hero')).toContainText(
       'Stelle'
     );
     await expect(list).toContainText('Mak');
+
+    await page.getByRole('link', { name: '中', exact: true }).click();
+    await expect(
+      rankingTable(page).getByRole('button', { name: '凡妮莎', exact: true })
+    ).toBeVisible();
+    const hero = page
+      .locator('.hero-trend-legend')
+      .getByRole('button', { name: /^凡妮莎 / });
+    await hero.focus();
+    await expect(hero).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('selected-matchup-hero')).toContainText(
+      '凡妮莎'
+    );
+    await expect(hero.locator('[data-hero-badge]')).toHaveAttribute(
+      'data-hero-badge',
+      'Vanessa'
+    );
   });
 
   test('a failed day stays explicit while usable days and canonical heroes render', async ({

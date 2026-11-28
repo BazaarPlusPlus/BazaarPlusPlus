@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   expectNoUnexpectedRequests,
   goldenSources,
+  heroSnapshot,
   installGoldenRoutes
 } from './golden';
 import {
@@ -31,7 +32,14 @@ for (const width of [1280, 390]) {
         'Linux screenshot baselines'
       );
       await page.setViewportSize({ width, height: 900 });
-      const routes = await installGoldenRoutes(page, goldenSources());
+      const routes = await installGoldenRoutes(
+        page,
+        goldenSources(
+          route === 'heroes'
+            ? { metrics: { json: heroSnapshot('threeDay') } }
+            : undefined
+        )
+      );
       if (route === 'run-detail') {
         await mockAccountApi(page, runDetailHandlers());
         await mockCardArt(

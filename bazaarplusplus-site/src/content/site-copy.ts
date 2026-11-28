@@ -78,6 +78,7 @@ type HeroStatsCopy = {
     winrateTrend: string;
     title: string;
     chartAriaLabel: string;
+    singleDay: string;
   };
   snapshot: {
     label: string;
@@ -453,7 +454,8 @@ const zh: LocalizedSiteCopy = {
       trend: {
         winrateTrend: '胜率走势与对位',
         title: '近期表现',
-        chartAriaLabel: '英雄10胜率趋势图'
+        chartAriaLabel: '英雄10胜率趋势图',
+        singleDay: '目前仅有一天数据'
       },
       snapshot: {
         label: '当前快照',
@@ -475,7 +477,7 @@ const zh: LocalizedSiteCopy = {
       },
       matchups: {
         title: '对位胜率',
-        selectedHeroLabel: '当前英雄',
+        selectedHeroLabel: '当前英雄 · {hero}',
         lowSampleTag: '样本不足',
         sample: '场',
         empty: '暂无对位数据'
@@ -879,7 +881,8 @@ const en: LocalizedSiteCopy = {
       trend: {
         winrateTrend: 'win rate and matchups',
         title: 'Recent performance',
-        chartAriaLabel: 'Hero 10-win rate chart'
+        chartAriaLabel: 'Hero 10-win rate chart',
+        singleDay: 'Only one day of data available'
       },
       snapshot: {
         label: 'Snapshot',
@@ -901,7 +904,7 @@ const en: LocalizedSiteCopy = {
       },
       matchups: {
         title: 'Matchups',
-        selectedHeroLabel: 'Selected hero',
+        selectedHeroLabel: 'Selected hero: {hero}',
         lowSampleTag: 'low sample',
         sample: 'battles',
         empty: 'No matchup data yet'
@@ -1178,6 +1181,25 @@ const en: LocalizedSiteCopy = {
 };
 
 const messages: Record<Locale, LocalizedSiteCopy> = { zh, en };
+
+const heroNames: Record<Locale, Readonly<Record<string, string>>> = {
+  zh: {
+    Vanessa: '凡妮莎',
+    Pygmalien: '皮格马利翁',
+    Dooley: '杜利',
+    Mak: '马克',
+    Jules: '朱尔斯',
+    Stelle: '斯黛拉',
+    Karnok: '卡诺克',
+    TheDragons: '双龙'
+  },
+  en: { TheDragons: 'The Dragons' }
+};
+
+export function getHeroDisplayName(hero: string, locale: Locale): string {
+  const names = heroNames[locale];
+  return Object.hasOwn(names, hero) ? names[hero] : hero;
+}
 
 export function getSiteCopy(locale: Locale): LocalizedSiteCopy {
   return messages[locale];

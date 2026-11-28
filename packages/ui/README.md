@@ -97,6 +97,7 @@ export function BoardExample() {
 ```
 
 - Pass `client={createCardCatalogClient({ fetch })}` to isolate caching or provide a custom fetcher.
+- Use `<HeroBadge name="Vanessa" variant="portrait" />` inside the catalog for a hero portrait and label. Set `preloadLocaleText={false}` on a catalog that only displays art and icons.
 - Use `<EncounterTile encounter={card(input)} />` for encounter and monster identities. `compact` fits a replay row. The catalog prefers a separate background and portrait when present and can render earlier composite art.
 - `DecisionAction` labels a recorded action. `DecisionHour` renders ordered visits in a list, and `RunStat` shows a labeled value or change. Use the `detail` variant of `RunStat` inside a description list.
 - Pass `showAllEnchantments` and `onShowAllEnchantmentsChange` to `<CardDetail>` for SSR-safe controlled state instead of shared `localStorage`.

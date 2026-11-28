@@ -1,6 +1,6 @@
 {
   "name": "@bazaarplusplus/ui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "React 19 + Tailwind 4 UI kit and The Bazaar game components for BazaarPlusPlus",
   "license": "MIT",
   "type": "module",

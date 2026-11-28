@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 
 import type { Locale, ResolvedSpaLocation } from '../../app/router';
-import { getSiteCopy } from '../../content/site-copy';
+import {
+  fillCopy,
+  getHeroDisplayName,
+  getSiteCopy
+} from '../../content/site-copy';
 import { Badge, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
 import HeroBadge from '../../shared/components/HeroBadge';
 import { SectionHeading } from '../../shared/components/PageLayout';
@@ -12,7 +16,6 @@ import {
   formatNullablePercent,
   formatShortDate
 } from '../../shared/lib/dashboard';
-import { getHeroShortLabel } from '../../shared/lib/heroes';
 import {
   analyzeHeroes,
   type AnalysisScope,
@@ -118,15 +121,23 @@ export default function HeroOverviewDashboard({
                   {focusedTrendSeries ? (
                     <div
                       data-testid="selected-matchup-hero"
-                      aria-label={`${heroCopy.matchups.selectedHeroLabel}: ${focusedTrendSeries.hero}`}
+                      aria-label={fillCopy(
+                        heroCopy.matchups.selectedHeroLabel,
+                        {
+                          hero: getHeroDisplayName(
+                            focusedTrendSeries.hero,
+                            locale
+                          )
+                        }
+                      )}
                       className="min-w-0"
                     >
                       <HeroBadge
                         hero={focusedTrendSeries.hero}
-                        label="full"
+                        locale={locale}
+                        variant="portrait"
                         selected
                       >
-                        {getHeroShortLabel(focusedTrendSeries.hero)} ·{' '}
                         {WINDOW_LABELS[selectedWindow]}
                       </HeroBadge>
                     </div>
@@ -146,7 +157,7 @@ export default function HeroOverviewDashboard({
             data-testid="ranking-panel"
             className="panel overflow-hidden"
           >
-            <div className="flex flex-col gap-4 border-b border-line px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-3 py-3 sm:px-5">
               <div className="flex flex-wrap items-center gap-3">
                 <SectionHeading>{heroCopy.snapshot.title}</SectionHeading>
                 <Badge dot={false}>{heroCopy.snapshot.label}</Badge>
@@ -156,10 +167,10 @@ export default function HeroOverviewDashboard({
                 <div
                   role="group"
                   aria-label={copy.common.filters}
-                  className="flex flex-wrap items-end gap-x-6 gap-y-3"
+                  className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 max-sm:[&_.bpp-segmented-option]:px-1.5"
                 >
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="text-sm font-medium text-text-2">
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
                       {scopeCopy.window}
                     </p>
                     <SegmentedControl
@@ -173,8 +184,8 @@ export default function HeroOverviewDashboard({
                       onChange={selectWindow}
                     />
                   </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="text-sm font-medium text-text-2">
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
                       {scopeCopy.segment}
                     </p>
                     <SegmentedControl
@@ -270,12 +281,18 @@ function MatchupList({
         return (
           <li
             key={row.opponentHero}
-            className="grid grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-3"
+            className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3"
           >
-            <HeroBadge hero={row.opponentHero} />
-            <span className="flex min-w-0 items-center gap-2.5">
+            <div className="min-w-0">
+              <HeroBadge
+                hero={row.opponentHero}
+                locale={locale}
+                variant="portrait"
+              />
+            </div>
+            <span className="flex min-w-0 items-center justify-end gap-1 sm:justify-start sm:gap-2.5">
               <span
-                className="w-12 shrink-0 text-right text-body font-medium text-text-1 tabular-nums"
+                className="shrink-0 text-right text-body font-medium text-text-1 tabular-nums sm:min-w-[7ch]"
                 aria-label={noValue ? noValueLabel : undefined}
               >
                 {row.isLowSample ? '—' : formatNullablePercent(row.winRate)}
@@ -285,7 +302,7 @@ function MatchupList({
               ) : (
                 <span
                   aria-hidden="true"
-                  className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-hover"
+                  className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-hover sm:block"
                 >
                   <span
                     className="block h-full rounded-full bg-text-3"

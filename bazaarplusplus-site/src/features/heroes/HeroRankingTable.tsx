@@ -65,21 +65,26 @@ const RANKING_COLUMNS: RankingColumn[] = [
   {
     key: 'hero',
     label: 'hero',
-    width: '104px',
+    width: '152px',
     initialDirection: 'asc',
     headerClassName:
-      'sticky left-0 z-20 border-r border-line bg-panel px-4 py-2.5 text-left',
+      'sticky left-0 z-20 border-r border-line bg-panel px-3 py-2.5 text-left',
     value: (row) => row.hero,
     renderCell: (row, context) => {
       const selected = row.hero === context.focusedHero;
       return (
-        <td className="sticky left-0 z-10 h-11 border-r border-line bg-panel px-4 transition-colors duration-(--t-fast) group-hover:bg-hover">
+        <td className="sticky left-0 z-10 h-11 border-r border-line bg-panel px-3 transition-colors duration-(--t-fast) group-hover:bg-hover">
           <button
             type="button"
             onClick={() => context.onFocusHero(row.hero)}
             className="inline-flex cursor-pointer items-center rounded-full bg-transparent p-0 text-left"
           >
-            <HeroBadge hero={row.hero} selected={selected} />
+            <HeroBadge
+              hero={row.hero}
+              locale={context.locale}
+              variant="portrait"
+              selected={selected}
+            />
           </button>
         </td>
       );

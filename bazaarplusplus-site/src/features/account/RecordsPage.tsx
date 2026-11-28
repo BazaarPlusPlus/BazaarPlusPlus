@@ -166,7 +166,7 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
           {stats.heroes.map((row) => (
             <tr key={row.hero} className="border-t border-line">
               <td className="px-4 py-2.5">
-                <HeroBadge hero={heroName(row.hero)} label="full" />
+                <HeroBadge hero={heroName(row.hero)} />
               </td>
               <td className="px-2 py-2.5 text-right">
                 {number.format(row.runs)}
@@ -196,7 +196,7 @@ function RunRow({ run, locale }: { run: AccountRecord; locale: Locale }) {
         className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 text-body text-text-1 no-underline transition-colors duration-(--t-fast) hover:bg-hover sm:grid-cols-[10rem_9rem_minmax(0,1fr)_auto]"
       >
         <span className="min-w-0">
-          <HeroBadge hero={heroName(run.hero ?? '—')} label="full" />
+          <HeroBadge hero={heroName(run.hero ?? '—')} />
         </span>
         <span className="justify-self-end sm:justify-self-start">
           <RunOutcome

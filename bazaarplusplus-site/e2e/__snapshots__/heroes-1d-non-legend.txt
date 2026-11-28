@@ -1,14 +1,14 @@
 # /heroes?lang=en&w=1d&s=non_legend
 ## ranking
 Hero	10W rate ▼	Runs	Run share	10W wins	Avg days	Perfect	Gold	Silver	Bronze	Misfortune
-Vanessa	0.0%	1	100.0%	0	—	0.0%	0.0%	0.0%	0.0%	100.0%
-Dooley	—	0	0.0%	0	—	—	—	—	—	—
-Jules	—	0	0.0%	0	—	—	—	—	—	—
-Karnok	—	0	0.0%	0	—	—	—	—	—	—
-Mak	—	0	0.0%	0	—	—	—	—	—	—
-Pygmalien	—	0	0.0%	0	—	—	—	—	—	—
-Stelle	—	0	0.0%	0	—	—	—	—	—	—
-TheDragons	—	0	0.0%	0	—	—	—	—	—	—
+Vanessa	0.00%	1	100.00%	0	—	0.00%	0.00%	0.00%	0.00%	100.00%
+Dooley	—	0	0.00%	0	—	—	—	—	—	—
+Jules	—	0	0.00%	0	—	—	—	—	—	—
+Karnok	—	0	0.00%	0	—	—	—	—	—	—
+Mak	—	0	0.00%	0	—	—	—	—	—	—
+Pygmalien	—	0	0.00%	0	—	—	—	—	—	—
+Stelle	—	0	0.00%	0	—	—	—	—	—	—
+TheDragons	—	0	0.00%	0	—	—	—	—	—	—
 ## matchups
 focus	Selected hero: Vanessa
 Pygmalien	—low sample	1 battles
