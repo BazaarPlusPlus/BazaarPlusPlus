@@ -11,13 +11,16 @@ import {
 } from 'react';
 import { Button } from '../Button';
 import { Board, SkillStrip } from './Board';
-import { CardTile, SkillTile, type GameCard } from './Card';
+import type { GameCard } from './Card';
+import { useOptionalCardCatalog } from './catalog';
 import { DayChanges, type ReplayDayDiffCard } from './DayChanges';
 import {
   BattleOutcomeBadge,
   DecisionAction,
   DecisionHour,
+  DecisionOptions,
   DecisionRow,
+  type DecisionOption,
   type ReplayStepView,
   type ReplayVisitView
 } from './Decision';
@@ -26,12 +29,12 @@ import { RankBadge } from './RankBadge';
 import { RunStat } from './RunStat';
 import {
   BattleOutcomeIcon,
-  CheckCircleIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   VerbIcon
 } from './game-icons';
+import { rankLabel } from './terms';
 import type { CardSize } from './types';
 
 export type ReplayDayView = {
@@ -133,8 +136,8 @@ export function RunReplay({
   renderEmptyDay
 }: {
   visits: readonly ReplayVisitView[];
-  /** The panel for one step, by visit and step position. */
-  render: (visit: number, step: number) => ReactNode;
+  /** The panel for one step, by visit and step position, with its day and hour label. */
+  render: (visit: number, step: number, context: string) => ReactNode;
   previous: string;
   next: string;
   days?: readonly ReplayDayView[];
@@ -142,6 +145,7 @@ export function RunReplay({
   /** Optional right-hand panel content when the selected day has zero stream steps. */
   renderEmptyDay?: (dayIndex: number) => ReactNode;
 }) {
+  const locale = useOptionalCardCatalog()?.locale;
   const [store] = useState(createStore);
   const [selectedEmptyDay, setSelectedEmptyDay] = useState<number | null>(null);
   const replayRef = useRef<HTMLDivElement>(null);
@@ -205,6 +209,10 @@ export function RunReplay({
   const currentDay =
     dayMeta && activeDayIndex >= 0 ? dayMeta[activeDayIndex] : null;
   const showingEmptyDay = currentDay !== null && currentDay.stepCount === 0;
+  const hasAlternatives = useMemo(
+    () => visits.some((visit) => visit.steps.some((step) => step.alternatives)),
+    [visits]
+  );
 
   useLayoutEffect(() => {
     const replay = replayRef.current;
@@ -279,9 +287,22 @@ export function RunReplay({
     [currentDay, visits]
   );
   const at = showingEmptyDay ? undefined : flat[active];
+  const selectedVisit = at && visits[at[0]];
+  const selected = at && selectedVisit?.steps[at[1]];
+  const context = [
+    selectedVisit?.day ?? currentDay?.day.label,
+    selectedVisit?.hour
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const alternatives = selected?.alternatives;
 
   return (
-    <div ref={replayRef} className="bpp-replay">
+    <div
+      ref={replayRef}
+      className="bpp-replay"
+      data-alternatives={hasAlternatives || undefined}
+    >
       <div className="bpp-replay-grid">
         {dayMeta && dayLabels && currentDay && (
           <div className="bpp-replay-header">
@@ -297,7 +318,11 @@ export function RunReplay({
                     aria-label={[
                       day.label,
                       day.opponentLabel,
-                      day.opponentRankLabel ?? day.opponentRank,
+                      rankLabel(
+                        day.opponentRank,
+                        day.opponentRankLabel,
+                        locale
+                      ),
                       day.outcomeLabel
                     ]
                       .filter(Boolean)
@@ -359,6 +384,7 @@ export function RunReplay({
                 variant="ghost"
                 size="sm"
                 type="button"
+                aria-label={previous}
                 disabled={active === 0}
                 icon={<ChevronLeftIcon size={14} />}
                 onClick={() => {
@@ -366,26 +392,30 @@ export function RunReplay({
                   store.set(active - 1, true);
                 }}
               >
-                {previous}
+                <span className="bpp-moment-nav-label">{previous}</span>
               </Button>
-              <span className="bpp-replay-position">
-                {active + 1} / {flat.length}
-              </span>
+              <div className="bpp-moment-nav-meta">
+                <span className="bpp-moment-nav-context">{context}</span>
+                <span className="bpp-replay-position">
+                  {active + 1} / {flat.length}
+                </span>
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
                 type="button"
+                aria-label={next}
                 disabled={active === flat.length - 1}
                 onClick={() => {
                   setSelectedEmptyDay(null);
                   store.set(active + 1, true);
                 }}
               >
-                {next}
+                <span className="bpp-moment-nav-label">{next}</span>
                 <ChevronRightIcon size={14} />
               </Button>
             </div>
-            {render(at[0], at[1])}
+            {render(at[0], at[1], context)}
           </section>
         ) : (
           showingEmptyDay &&
@@ -395,16 +425,44 @@ export function RunReplay({
             </section>
           )
         )}
-        <Timeline
-          key={currentDay?.day.key}
-          visits={visits}
-          visitIndices={visibleVisitIndices}
-          visitFirstStep={visitFirstStep}
-          showDayHeadings={!dayMeta}
-          store={store}
-          prefix={prefix}
-          last={flat.length - 1}
-        />
+        <div className="bpp-replay-timeline">
+          <Timeline
+            key={currentDay?.day.key}
+            visits={visits}
+            visitIndices={visibleVisitIndices}
+            visitFirstStep={visitFirstStep}
+            showDayHeadings={!dayMeta}
+            store={store}
+            prefix={prefix}
+            last={flat.length - 1}
+          />
+          {hasAlternatives && (
+            <div className="bpp-replay-alternatives">
+              {selected && (
+                <span
+                  className="bpp-replay-alternatives-marker"
+                  aria-hidden="true"
+                >
+                  {selected.icon ?? (
+                    <VerbIcon verb={selected.kind ?? 'other'} size={16} />
+                  )}
+                  {alternatives?.caption && <span>{alternatives.caption}</span>}
+                </span>
+              )}
+              {alternatives ? (
+                <DecisionOptions key={active} {...alternatives} />
+              ) : (
+                selected && (
+                  <span className="bpp-replay-alternatives-context">
+                    {[selected.verb, selected.card?.card.name]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -671,7 +729,8 @@ export function MomentPanel({
   context,
   action,
   formatPrice,
-  reroll
+  reroll,
+  showOffer = true
 }: {
   view: {
     board: Placed[] | null;
@@ -679,10 +738,7 @@ export function MomentPanel({
     skills: (GameCard & { id: string })[] | null;
     encounter: GameCard | null;
     encounterId: string | null;
-    offer:
-      | { card: GameCard; id: string; chosen: boolean; price: number | null }[]
-      | null
-      | undefined;
+    offer: readonly DecisionOption[] | null | undefined;
     gold: number | null;
     health: number | null;
     level: number | null;
@@ -703,6 +759,7 @@ export function MomentPanel({
   action?: Pick<ReplayStepView, 'kind' | 'verb'>;
   formatPrice: (price: number) => string;
   reroll: boolean;
+  showOffer?: boolean;
 }) {
   const observation = {
     emptyLabel: labels.empty,
@@ -750,7 +807,7 @@ export function MomentPanel({
     !view.offer?.some((offer) => offer.chosen && offer.id === view.encounterId)
       ? view.encounter
       : null;
-  const hasOffers = view.offer !== undefined;
+  const hasOffers = showOffer && view.offer !== undefined;
   const offerTitle = reroll ? labels.resultOffer : labels.pickedFrom;
   return (
     <>
@@ -778,40 +835,13 @@ export function MomentPanel({
                 <EncounterTile compact encounter={encounter} />
               ))}
           </div>
-          {view.offer?.length ? (
-            <ul className="bpp-moment-offers" aria-label={offerTitle}>
-              {view.offer.map(({ id, card, price, chosen }) => (
-                <li key={id} data-chosen={chosen}>
-                  {card.encounterKind === 'pvp' ? (
-                    <DecisionAction kind="pvp" label={card.name} />
-                  ) : card.encounterKind ? (
-                    <EncounterTile compact encounter={card} />
-                  ) : card.isSkill ? (
-                    <SkillTile card={card} showName />
-                  ) : (
-                    <CardTile card={card} nameLayout="beside" compact />
-                  )}
-                  <span className="bpp-moment-offer-meta">
-                    {price !== null && (
-                      <RunStat
-                        kind="gold"
-                        value={formatPrice(price)}
-                        displayValue={price}
-                      />
-                    )}
-                    <span
-                      className="bpp-moment-offer-chosen"
-                      role={chosen ? 'img' : undefined}
-                      aria-label={chosen ? labels.chosen : undefined}
-                      aria-hidden={chosen ? undefined : true}
-                      title={chosen ? labels.chosen : undefined}
-                    >
-                      {chosen && <CheckCircleIcon size={18} />}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+          {hasOffers && view.offer?.length ? (
+            <DecisionOptions
+              options={view.offer}
+              label={offerTitle}
+              chosenLabel={labels.chosen}
+              formatPrice={formatPrice}
+            />
           ) : hasOffers ? (
             <p className="bpp-moment-offer-empty">
               {view.offer === null ? labels.unknown : labels.empty}

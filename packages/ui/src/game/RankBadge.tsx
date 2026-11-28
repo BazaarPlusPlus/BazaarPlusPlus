@@ -1,5 +1,6 @@
 import { Badge } from '../Badge';
 import { useOptionalCardCatalog } from './catalog';
+import { rankLabel } from './terms';
 
 const rankIcons = {
   bronze: 'rank-bronze',
@@ -9,7 +10,7 @@ const rankIcons = {
   legend: 'rank-legendary'
 } as const;
 
-/** Raw ranks select the native emblem. An optional localized label is used for display. */
+/** Raw ranks select the native emblem and use the catalog locale for display. */
 export function RankBadge({
   rank,
   label,
@@ -23,7 +24,7 @@ export function RankBadge({
 }) {
   const catalog = useOptionalCardCatalog();
   const rankText = rank?.trim();
-  const name = label?.trim() || rankText;
+  const name = rankLabel(rank, label, catalog?.locale);
   if (!name && rating == null) return null;
   const normalizedRank = rankText?.toLowerCase();
   const iconKey = Object.entries(rankIcons).find(([key]) =>

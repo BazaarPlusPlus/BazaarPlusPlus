@@ -1194,6 +1194,45 @@
     gap: var(--space-12) var(--space-16);
     align-items: start;
   }
+  .bpp-replay-timeline {
+    min-inline-size: 0;
+  }
+  .bpp-replay-alternatives {
+    position: sticky;
+    inset-block-end: var(--space-8);
+    z-index: 2;
+    display: grid;
+    grid-template-columns: var(--touch-target) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+    box-sizing: border-box;
+    block-size: calc(var(--touch-target) + var(--space-16));
+    padding-inline: var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    background: var(--bg-sidebar);
+  }
+  .bpp-replay-alternatives-marker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-content: center;
+    justify-items: center;
+    gap: var(--space-2);
+    block-size: var(--touch-target);
+    border-radius: var(--r-inner);
+    background: var(--bg-selected);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .bpp-replay-alternatives-context {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .bpp-replay-steps,
   .bpp-hour-visits,
   .bpp-visit-steps {
@@ -1267,17 +1306,13 @@
     padding: var(--space-6) var(--space-12);
     color: var(--text-3);
   }
-  .bpp-replay-position {
-    margin-inline: auto;
-    align-self: center;
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-  }
   .bpp-moment {
     position: sticky;
     top: var(--replay-top);
     z-index: 1;
     display: grid;
+    align-content: start;
+    container: bpp-moment / inline-size;
     min-width: 0;
     max-height: calc(var(--replay-height) * 0.55);
     overflow: auto;
@@ -1309,15 +1344,24 @@
       justify-self: start;
     }
   }
+  @container bpp-replay (width < 720px) {
+    .bpp-replay[data-alternatives] .bpp-moment {
+      block-size: min(22rem, calc(var(--replay-height) * 0.55));
+    }
+  }
   @container bpp-replay (min-width: 720px) {
     .bpp-replay-grid {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       /* Keep the controls usable when the replay first enters the viewport. */
-      max-height: min(
+      --bpp-replay-grid-height: min(
         var(--replay-height),
         max(20rem, calc(100dvh - var(--replay-viewport-top) - var(--space-24)))
       );
+      max-height: var(--bpp-replay-grid-height);
+    }
+    .bpp-replay[data-alternatives] > .bpp-replay-grid {
+      block-size: var(--bpp-replay-grid-height);
     }
     .bpp-replay-grid:has(> .bpp-replay-header) {
       grid-template-rows: auto minmax(0, 1fr);
@@ -1332,14 +1376,24 @@
       max-height: 100%;
       overscroll-behavior-y: contain;
     }
-    .bpp-replay-steps {
+    .bpp-replay-timeline {
       grid-column: 1;
       grid-row: -2;
-      max-height: 100%;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      align-self: stretch;
+      gap: var(--space-6);
+      min-block-size: 0;
+    }
+    .bpp-replay-steps {
+      min-block-size: 0;
       overflow: auto;
       overscroll-behavior-y: contain;
       scrollbar-color: var(--line-strong) transparent;
       scrollbar-width: thin;
+    }
+    .bpp-replay-alternatives {
+      position: static;
     }
     .bpp-replay-steps .bpp-moment-button {
       scroll-margin-block: var(--space-8);
@@ -1366,6 +1420,44 @@
   }
   .bpp-moment-nav > :last-child {
     justify-self: end;
+  }
+  .bpp-moment-nav-meta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    font-size: var(--type-micro);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--space-16);
+    white-space: nowrap;
+  }
+  .bpp-moment-nav-context {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .bpp-replay-position {
+    color: var(--text-3);
+  }
+  .bpp-moment-nav-context:not(:empty) + .bpp-replay-position {
+    padding-inline-start: var(--space-8);
+    border-inline-start: 1px solid var(--line-strong);
+  }
+  @container bpp-moment (width < 400px) {
+    .bpp-moment-nav-meta {
+      display: grid;
+      grid-template-rows: repeat(2, var(--space-16));
+      justify-items: center;
+      gap: var(--space-2);
+    }
+    .bpp-moment-nav-context:not(:empty) + .bpp-replay-position {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+    }
+  }
+  @container bpp-moment (width < 300px) {
+    .bpp-moment-nav-label {
+      display: none;
+    }
   }
   .bpp-moment-totals {
     display: grid;
@@ -1460,6 +1552,28 @@
   }
   .bpp-moment-offers > [data-chosen='true'] {
     background: color-mix(in srgb, var(--bg-selected) 91%, var(--success));
+  }
+  .bpp-replay-alternatives .bpp-moment-offers {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-inline-size: 0;
+    block-size: 100%;
+    min-block-size: 0;
+    box-sizing: border-box;
+    padding: var(--space-4);
+    scroll-padding-inline: var(--space-4);
+    overflow-x: scroll;
+    overflow-y: hidden;
+    border: 0;
+    background: transparent;
+    scrollbar-width: thin;
+  }
+  .bpp-replay-alternatives .bpp-moment-offers > li {
+    flex: none;
+    gap: var(--space-4);
+    padding: 0;
+    border: 0;
   }
   .bpp-moment-offer-meta {
     display: flex;
@@ -1668,6 +1782,7 @@
   }
   .bpp-day-summary-label,
   .bpp-run-stat-spoken,
+  .bpp-moment-nav ~ .bpp-moment-heading,
   .bpp-moment > .bpp-moment-heading .bpp-moment-heading-line {
     position: absolute;
     width: 1px;
@@ -2028,6 +2143,7 @@
     inline-size: var(--control-sm);
     block-size: var(--control-sm);
   }
+  .bpp-replay-alternatives button.bpp-card:is(:hover, :focus-visible),
   .bpp-skill-strip[data-compact]
     button.bpp-skill-tile:is(:hover, :focus-visible) {
     translate: none;

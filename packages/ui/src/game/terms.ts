@@ -3,6 +3,30 @@ import type { CardTier, Enchantment } from './types';
 
 export type GameLocale = 'en' | 'zh';
 
+const chineseRanks = new Map([
+  ['bronze', '青铜'],
+  ['silver', '白银'],
+  ['gold', '黄金'],
+  ['diamond', '钻石'],
+  ['master', '大师'],
+  ['masters', '大师'],
+  ['legend', '传说'],
+  ['legendary', '传说']
+]);
+
+export function rankLabel(
+  rank: string | null | undefined,
+  label: string | null | undefined,
+  locale: GameLocale | undefined
+): string | undefined {
+  const explicit = label?.trim();
+  const raw = rank?.trim();
+  if (explicit || !raw || locale !== 'zh') return explicit || raw;
+  const match = /^([a-z]+)(.*)$/i.exec(raw);
+  const localized = match && chineseRanks.get(match[1].toLowerCase());
+  return localized ? localized + match[2] : raw;
+}
+
 /** The game's words both products show: card terms and the Run replay's labels. */
 export type GameTerms = {
   tiers: Record<CardTier, string>;
@@ -27,11 +51,15 @@ export type GameTerms = {
     unknown: string;
     empty: string;
     pickedFrom: string;
+    alternatives: string;
+    alternativesCaption: string;
     chosen: string;
     goldTotal: string;
     healthTotal: string;
     level: string;
     resultOffer: string;
+    rerollResults: string;
+    rerollCaption: string;
     previous: string;
     next: string;
     previousDay: string;
@@ -159,11 +187,15 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       unknown: 'State unavailable',
       empty: 'Empty',
       pickedFrom: 'Picked from',
+      alternatives: 'Alternatives ({n})',
+      alternativesCaption: 'Options',
       chosen: 'Chosen',
       goldTotal: 'Gold',
       healthTotal: 'Health',
       level: 'Level',
       resultOffer: 'Offered',
+      rerollResults: 'Reroll results',
+      rerollCaption: 'Reroll',
       previous: 'Previous',
       next: 'Next',
       previousDay: 'Previous day',
@@ -287,11 +319,15 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       unknown: '状态未知',
       empty: '空',
       pickedFrom: '选择范围',
+      alternatives: '备选 {n} 项',
+      alternativesCaption: '备选',
       chosen: '已选',
       goldTotal: '金币',
       healthTotal: '生命',
       level: '等级',
       resultOffer: '备选',
+      rerollResults: '刷新结果',
+      rerollCaption: '刷新',
       previous: '上一步',
       next: '下一步',
       previousDay: '上一天',

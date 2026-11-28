@@ -560,16 +560,27 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(panel.locator('.bpp-moment-title')).toHaveAccessibleName(
     'Day 1 · Hour 1 · Bought · Mantis Shrimp'
   );
-  await expect(
-    panel.getByRole('img', { name: 'Chosen', exact: true })
-  ).toBeVisible();
-  await expect(panel.locator('[data-chosen=true]')).toContainText('2 gold');
+  await expect(panel.getByRole('list', { name: 'Picked from' })).toHaveCount(0);
+  const purchase = bought.locator('..');
+  await expect(purchase.locator(':scope > [title="2 gold"]')).toBeVisible();
+  const alternatives = decisions
+    .locator('.bpp-replay-alternatives')
+    .getByRole('list', { name: 'Alternatives (2)' });
+  await expect(alternatives.getByRole('listitem')).toHaveCount(2);
+  await expect(alternatives).not.toContainText('Mantis Shrimp');
   await bought.press('ArrowDown');
   await expect(
     shop.getByRole('button', { name: 'Rerolled', exact: true })
   ).toBeFocused();
+  await expect(alternatives).toHaveCount(0);
+  const rerollResults = decisions
+    .locator('.bpp-replay-alternatives')
+    .getByRole('list', { name: 'Reroll results' });
+  await expect(rerollResults.getByRole('listitem')).toHaveCount(3);
+  await expect(rerollResults).toContainText('Flying Fish');
   await page.keyboard.press('ArrowUp');
   await expect(bought).toBeFocused();
+  await expect(alternatives.getByRole('listitem')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Next' }).click();
   await bought.click();
   async function checkWidth(width: number) {

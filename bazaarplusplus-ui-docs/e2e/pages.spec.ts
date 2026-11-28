@@ -34,26 +34,39 @@ test('the replay keeps its navigation in place and opens each step at its conten
   await page.goto('/run-replay');
   const timeline = page.locator('.bpp-replay-steps');
   const pane = page.locator('.bpp-moment');
+  const navigation = pane.locator('.bpp-moment-nav');
+  const context = navigation.locator('.bpp-moment-nav-context');
   const actionIcon = pane.locator('.bpp-moment-action-icon [data-icon]');
   const position = () =>
     pane.evaluate((element) => {
       const paneTop = element.getBoundingClientRect().top;
+      const nav = element
+        .querySelector('.bpp-moment-nav')!
+        .getBoundingClientRect();
       return {
         clientWidth: element.clientWidth,
-        rowTops: ['.bpp-moment-nav', '.bpp-moment-context'].map(
-          (selector) =>
-            element.querySelector(selector)!.getBoundingClientRect().top -
-            paneTop
-        )
+        navTop: nav.top - paneTop,
+        navHeight: nav.height
       };
     });
   await expect(actionIcon).toHaveAttribute('data-icon', 'start');
+  await expect(context).toHaveText('第 1 天');
+  await expect(navigation).toContainText('1 / 296');
+  await expect(pane.locator('.bpp-moment-heading')).toHaveCSS('height', '1px');
   const loadout = pane.locator('.bpp-loadout');
   await expect(loadout.getByRole('region', { name: '阵容' })).toBeVisible();
   await expect(loadout.getByRole('region', { name: '技能' })).toBeVisible();
   await expect(loadout.getByRole('heading')).toHaveCount(0);
   const initial = await position();
+  const timelinePosition = () =>
+    timeline.evaluate((element) => ({
+      top: element.getBoundingClientRect().top,
+      height: element.clientHeight,
+      contentHeight: element.scrollHeight,
+      scrollTop: element.scrollTop
+    }));
   async function checkStep(name: string | RegExp, icon: string) {
+    const before = await timelinePosition();
     await pane.evaluate((element) => (element.scrollTop = 80));
     await timeline
       .getByRole('button', { name, exact: true })
@@ -64,22 +77,68 @@ test('the replay keeps its navigation in place and opens each step at its conten
       .poll(() => pane.evaluate((element) => element.scrollTop))
       .toBe(0);
     await expect.poll(position).toEqual(initial);
+    await expect.poll(timelinePosition).toEqual(before);
   }
   const choiceHead = pane.locator('.bpp-moment-choice-head');
-  const offerTop = () =>
-    pane.evaluate(
-      (element) =>
-        element.querySelector('.bpp-moment-offers')!.getBoundingClientRect()
-          .top - element.getBoundingClientRect().top
-    );
+  const alternatives = page.locator('.bpp-replay-alternatives');
+  const marker = alternatives.locator('.bpp-replay-alternatives-marker');
+  const options = alternatives.getByRole('list', { name: '备选 2 项' });
+  const firstOptionX = async () =>
+    (await alternatives.getByRole('listitem').first().boundingBox())!.x;
+  await expect(options).toHaveCount(0);
   await checkStep('选择 · 安德', 'choose');
+  await expect(context).toHaveText('第 1 天 · 第 1 小时');
+  await expect(options.getByRole('listitem')).toHaveCount(2);
+  await expect(marker).toHaveText('备选');
+  await expect(alternatives).not.toContainText('备选 2 项');
+  const optionsX = await firstOptionX();
+  await expect(options).toContainText('奇异蘑菇');
+  await expect(options).not.toContainText('安德');
   await expect(choiceHead.locator('.bpp-encounter-tile')).toHaveCount(0);
-  const listTop = await offerTop();
+
   await checkStep('购买 · 皮皮虾', 'purchase');
+  await expect(options).not.toContainText('奇异蘑菇');
   await expect(choiceHead.locator('.bpp-encounter-tile')).toHaveCount(1);
-  await expect.poll(offerTop).toBe(listTop);
+  await expect(pane.getByRole('list', { name: '选择范围' })).toHaveCount(0);
+  await expect(options.getByRole('listitem')).toHaveCount(2);
+  expect(await firstOptionX()).toBeCloseTo(optionsX);
+  await expect(options).toContainText('刺刀');
+  await expect(options.locator('.bpp-run-stat-value')).toHaveText(['2', '2']);
+  await options.getByRole('button', { name: /淬锋钢/ }).click();
+  await expect(page.getByRole('dialog', { name: '淬锋钢' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(actionIcon).toHaveAttribute('data-icon', 'purchase');
+
   await checkStep('刷新', 'refresh');
-  await expect.poll(offerTop).toBe(listTop);
+  await expect(options).toHaveCount(0);
+  const rerollResults = alternatives.getByRole('list', { name: '刷新结果' });
+  await expect(rerollResults.getByRole('listitem')).toHaveCount(3);
+  await expect(marker).toHaveText('刷新');
+  await expect(alternatives).not.toContainText('刷新结果');
+  expect(await firstOptionX()).toBeCloseTo(optionsX);
+  await expect(rerollResults).toContainText('飞鱼');
+  await expect(rerollResults.locator('.bpp-run-stat-value')).toHaveText([
+    '2',
+    '2',
+    '2'
+  ]);
+  const rerolledFish = rerollResults.getByRole('button', { name: /飞鱼/ });
+  await page.mouse.move(0, 0);
+  await rerolledFish.hover();
+  await expect(rerolledFish).toHaveCSS('scale', 'none');
+  await expect(rerolledFish).toHaveCSS('translate', 'none');
+  const [fishBox, railBox] = await Promise.all([
+    rerolledFish.boundingBox(),
+    rerollResults.boundingBox()
+  ]);
+  expect(fishBox!.x - railBox!.x).toBeGreaterThanOrEqual(4);
+  await expect(page.locator('.bpp-card-preview h2')).toHaveText('飞鱼');
+  await expect(pane.getByRole('list', { name: '备选' })).toHaveCount(0);
+  await checkStep('获得 · 食人鱼', 'gain');
+  await expect(rerollResults).toHaveCount(0);
+  await expect(options.getByRole('listitem')).toHaveCount(2);
+  await expect(options).not.toContainText('食人鱼');
+  await expect(pane.getByRole('list', { name: '选择范围' })).toHaveCount(0);
   await checkStep(/Opponent 1/, 'fight');
 });
 
@@ -324,9 +383,9 @@ for (const [key, title, en] of pages) {
       const dayTwo = days.getByRole('button', { name: /^第 2 天/ });
       await expect(dayOne).toHaveAttribute('aria-current', 'true');
       await expect(dayOne).toHaveAccessibleName(
-        '第 1 天 · Opponent 1 · Legendary · 胜'
+        '第 1 天 · Opponent 1 · 传说 · 胜'
       );
-      await expect(dayOne.locator('img[alt="Legendary"]')).toHaveAttribute(
+      await expect(dayOne.getByRole('img', { name: '传说' })).toHaveAttribute(
         'src',
         new RegExp(catalog.icons['rank-legendary'] + '$')
       );
@@ -400,6 +459,9 @@ for (const [key, title, en] of pages) {
       );
 
       await days.getByRole('button', { name: /^第 7 天/ }).click();
+      await expect(
+        page.locator('.bpp-combat-matchup .bpp-rank-badge')
+      ).toHaveText('传说562');
       await expect(sixthHour.locator('.bpp-hour-visits > li')).toHaveCount(2);
       await expect(
         sixthHour.locator('.bpp-visit[data-kind="encounter"]')
@@ -421,7 +483,7 @@ for (const [key, title, en] of pages) {
         'src',
         new RegExp(catalog.icons['rank-bronze'] + '$')
       );
-      await expect(rank).toHaveText('Bronze500');
+      await expect(rank).toHaveText('青铜500');
       await expect(opponent.locator('.bpp-outcome-badge')).toHaveCount(0);
       await expect(player.locator('.bpp-outcome-badge')).toHaveText('胜');
       const [playerHeader, opponentHeader] = await Promise.all([
@@ -522,17 +584,18 @@ for (const [key, title, en] of pages) {
       await page
         .getByRole('button', { name: '学会 · 高伤打击', exact: true })
         .click();
-      const offers = page.getByRole('list', { name: '选择范围' });
-      await expect(offers.locator('.bpp-skill-tile')).toHaveCount(3);
-      const chosen = offers.locator('[data-chosen="true"]');
-      await expect(chosen.locator('.bpp-skill-name')).toHaveText('高伤打击');
-      await expect(chosen.getByRole('img', { name: '已选' })).toBeVisible();
-      await expect(chosen.getByText('已选', { exact: true })).toHaveCount(0);
-      await expect(chosen.locator('.bpp-run-stat-value')).toHaveText('20');
-      await expect(chosen.locator('.bpp-run-stat')).toHaveAttribute(
-        'title',
-        '20 金币'
-      );
+      const alternatives = page
+        .locator('.bpp-replay-alternatives')
+        .getByRole('list', { name: '备选 2 项' });
+      await expect(alternatives.locator('.bpp-skill-name')).toHaveText([
+        '闪点引信',
+        '绝望打击'
+      ]);
+      await expect(alternatives.locator('.bpp-run-stat-value')).toHaveText([
+        '20',
+        '20'
+      ]);
+      await expect(page.getByRole('list', { name: '选择范围' })).toHaveCount(0);
 
       await days.getByRole('button', { name: /^第 12 天/ }).click();
       await page
@@ -601,6 +664,14 @@ for (const [key, title, en] of pages) {
     await expect(
       page.getByRole('heading', { level: 1, name: en, exact: true })
     ).toBeVisible();
+    if (key === 'run-replay') {
+      const daySeven = page.getByRole('button', { name: /^Day 7\b/ });
+      await expect(daySeven).toHaveAccessibleName(/Legendary/);
+      await daySeven.click();
+      await expect(
+        page.locator('.bpp-combat-matchup .bpp-rank-badge')
+      ).toHaveText('Legendary562');
+    }
     expect(errors).toEqual([]);
   });
 }

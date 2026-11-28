@@ -4,6 +4,7 @@ import { CardChip, CardTile, SkillTile, type GameCard } from './Card';
 import { EncounterTile } from './EncounterTile';
 import {
   BattleOutcomeIcon,
+  CheckCircleIcon,
   ChevronDownIcon,
   TierUpgradeIcon,
   VerbIcon
@@ -25,6 +26,19 @@ export type ReplayStepView = {
   status: string | null;
   amount: string | null;
   amountValue?: string | number;
+  alternatives?: {
+    label: string;
+    caption?: string;
+    options: readonly DecisionOption[];
+    formatPrice: (price: number) => string;
+  };
+};
+
+export type DecisionOption = {
+  id: string;
+  card: GameCard;
+  price: number | null;
+  chosen?: boolean;
 };
 
 export type ReplayRemainingItem = {
@@ -148,6 +162,63 @@ export function DecisionRow({
         />
       )}
     </li>
+  );
+}
+
+export function DecisionOptions({
+  options,
+  label,
+  chosenLabel,
+  formatPrice
+}: {
+  options: readonly DecisionOption[];
+  label: string;
+  chosenLabel?: string;
+  formatPrice: (price: number) => string;
+}) {
+  return (
+    <ul
+      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops the list role with list-style: none.
+      role="list"
+      className="bpp-moment-offers"
+      aria-label={label}
+    >
+      {options.map(({ id, card, price, chosen }) => (
+        <li key={id} data-chosen={chosen}>
+          {card.encounterKind === 'pvp' ? (
+            <DecisionAction kind="pvp" label={card.name} />
+          ) : card.encounterKind ? (
+            <EncounterTile compact encounter={card} />
+          ) : card.isSkill ? (
+            <SkillTile card={card} showName />
+          ) : (
+            <CardTile card={card} nameLayout="beside" compact />
+          )}
+          {(price !== null || chosenLabel) && (
+            <span className="bpp-moment-offer-meta">
+              {price !== null && (
+                <RunStat
+                  kind="gold"
+                  value={formatPrice(price)}
+                  displayValue={price}
+                />
+              )}
+              {chosenLabel && (
+                <span
+                  className="bpp-moment-offer-chosen"
+                  role={chosen ? 'img' : undefined}
+                  aria-label={chosen ? chosenLabel : undefined}
+                  aria-hidden={chosen ? undefined : true}
+                  title={chosen ? chosenLabel : undefined}
+                >
+                  {chosen && <CheckCircleIcon size={18} />}
+                </span>
+              )}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

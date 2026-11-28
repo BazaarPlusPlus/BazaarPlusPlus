@@ -251,6 +251,7 @@ export function DecisionReplay({
   const playback = useMemo(() => replay.map(playbackSteps), [replay]);
   const views = useMemo(() => {
     const verbText = { ...labels.kinds, ...labels.verbs };
+    const formatPrice = (price: number) => fillTerm(labels.gold, { n: price });
     const delta = (value: number | null, template: string) => {
       if (!value) return null;
       const signed = value > 0 ? '+' + value : '−' + -value;
@@ -339,7 +340,18 @@ export function DecisionReplay({
         remaining,
         steps: steps.map((step) => {
           const { result, tierUpgrade } = resultView(step.result);
-          const rerollCost = step.verb === 'rerolled' && step.status === null;
+          const rerolled = step.verb === 'rerolled';
+          const offer = step.moment?.offer;
+          const picked = step.status === null ? step.moment?.chosen : null;
+          const alternatives = rerolled
+            ? offer
+            : step.verb === 'chose' ||
+                step.verb === 'bought' ||
+                step.verb === 'picked' ||
+                step.verb === 'skill'
+              ? offer?.filter((option) => option.instanceId !== picked)
+              : undefined;
+          const rerollCost = rerolled && step.status === null;
           const amount =
             step.amount && (rerollCost ? Math.abs(step.amount) : step.amount);
           const amountValue = amount
@@ -366,7 +378,23 @@ export function DecisionReplay({
                 : fillTerm(rerollCost ? labels.goldCost : labels.gold, {
                     n: amountValue
                   }),
-            amountValue
+            amountValue,
+            alternatives: alternatives?.length
+              ? {
+                  label: rerolled
+                    ? labels.rerollResults
+                    : fillTerm(labels.alternatives, { n: alternatives.length }),
+                  caption: rerolled
+                    ? labels.rerollCaption
+                    : labels.alternativesCaption,
+                  options: alternatives.map((option) => ({
+                    id: option.instanceId,
+                    card: display(option),
+                    price: option.price
+                  })),
+                  formatPrice
+                }
+              : undefined
           };
         })
       };
@@ -580,16 +608,12 @@ export function DecisionReplay({
           />
         );
       }}
-      render={(v, s) => {
+      render={(v, s, context) => {
         const visit = replay[v].visit;
         const step = playback[v][s];
         const view = views[v];
         const row = view.steps[s];
         const subject = row.card?.card.name;
-        const dayLabel =
-          view.day ??
-          dayViews?.find((day) => day.visitIndices.includes(v))?.label;
-        const context = [dayLabel, view.hour].filter(Boolean).join(' · ');
         const heading = {
           context,
           title: subject || row.verb,
@@ -613,6 +637,7 @@ export function DecisionReplay({
             labels={{ ...labels, skills: terms.skills }}
             {...heading}
             reroll={step.verb === 'rerolled'}
+            showOffer={!row.alternatives}
             combat={combat}
             view={
               step.moment
