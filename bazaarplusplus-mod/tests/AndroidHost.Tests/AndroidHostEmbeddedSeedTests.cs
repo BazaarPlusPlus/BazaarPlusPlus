@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using BazaarPlusPlus.Game.LiveBuildPanel.Recommendations;
 using BazaarPlusPlus.Game.Supporters;
+using BazaarPlusPlus.Game.VoiceSubtitles;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -15,6 +16,7 @@ public sealed class AndroidHostEmbeddedSeedTests
         {
             TenWinBuildCatalogSettings.EmbeddedResourceName,
             SupporterCatalogSettings.EmbeddedResourceName,
+            VoiceLinesCatalogFactory.EmbeddedResourceName,
         };
 
     [Theory]

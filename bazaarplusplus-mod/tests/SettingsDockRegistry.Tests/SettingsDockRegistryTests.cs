@@ -714,7 +714,7 @@ public class SettingsDockRegistryTests
             L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
             var configFile = new ConfigFile(configPath, saveOnInit: false);
             var config = new BppSettings(new BepInExSettingsStore(configFile));
-            var entry = VoiceSubtitlesSettingsDockEntry.Create();
+            var entry = VoiceSubtitleModeSetting.Create();
 
             var definition = entry.Build(config);
 
@@ -1079,7 +1079,7 @@ public class SettingsDockRegistryTests
             "BilingualItemNames" => BilingualItemNamesSettingsDockEntry.Create(),
             "ChineseLocaleMode" => ChineseLocaleModeSettingsDockEntry.Create(() => { }),
             "StreamMode" => FixedSupporterListSettingsDockEntry.Create(),
-            "VoiceSubtitles" => VoiceSubtitlesSettingsDockEntry.Create(),
+            "VoiceSubtitles" => VoiceSubtitleModeSetting.Create(),
             "VoiceSubtitlesPosition" => VoiceSubtitlesPositionSettingsDockEntry.Create(),
             "VoiceSubtitlesEnglishFontScale" =>
                 VoiceSubtitlesEnglishFontScaleSettingsDockEntry.Create(),

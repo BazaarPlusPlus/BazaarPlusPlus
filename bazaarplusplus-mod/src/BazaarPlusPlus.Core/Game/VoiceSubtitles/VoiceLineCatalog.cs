@@ -3,7 +3,7 @@ using System.Text;
 
 namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
-internal static class VoiceLineCatalog
+public static class VoiceLineCatalog
 {
     private static readonly object SyncRoot = new();
     private static CatalogSnapshot _snapshot = CatalogSnapshot.Empty;
@@ -109,12 +109,18 @@ internal static class VoiceLineCatalog
         }
     }
 
-    internal static void Reset()
+    public static void Reset()
     {
         lock (SyncRoot)
         {
             Volatile.Write(ref _snapshot, CatalogSnapshot.Empty);
         }
+    }
+
+    public static bool TryResolveSound(string soundName, out VoiceLine line)
+    {
+        var name = Path.GetFileNameWithoutExtension(soundName.Replace('\\', '/'));
+        return SnapshotCatalog().SoundNames.TryGetValue(name, out line) && line.Stem != null;
     }
 
     public static VoiceLineResolution ResolveDetailed(
@@ -461,10 +467,42 @@ internal static class VoiceLineCatalog
         )
         {
             Entries = entries;
+            foreach (var entry in entries)
+            {
+                var stem = entry.Line.Stem;
+                SoundNames[stem] = entry.Line;
+                // Banks omit the numeric prefix. Catalogs may carry two translations of the same recording.
+                var prefix = 0;
+                while (prefix < stem.Length && char.IsDigit(stem[prefix]))
+                    prefix++;
+                if (prefix == 0 || prefix >= stem.Length || stem[prefix] != '_')
+                    continue;
+                var alias = stem.Substring(prefix + 1);
+                if (!SoundNames.TryGetValue(alias, out var previous))
+                    SoundNames.Add(alias, entry.Line);
+                else if (
+                    previous.Stem != null
+                    && !string.Equals(previous.Stem, alias, StringComparison.OrdinalIgnoreCase)
+                    && !SameRecording(previous, entry.Line)
+                )
+                    SoundNames[alias] = default;
+            }
             ExactByNormalizedStem = exactByNormalizedStem;
             CharacterHookFallback = characterHookFallback;
             Name = name;
         }
+
+        private static bool SameRecording(VoiceLine first, VoiceLine second) =>
+            first.DurationSeconds == second.DurationSeconds
+            && !string.IsNullOrWhiteSpace(first.English)
+            && string.Equals(
+                string.Concat(first.English.Where(char.IsLetterOrDigit)),
+                string.Concat(second.English.Where(char.IsLetterOrDigit)),
+                StringComparison.OrdinalIgnoreCase
+            );
+
+        public Dictionary<string, VoiceLine> SoundNames { get; } =
+            new(StringComparer.OrdinalIgnoreCase);
 
         public Entry[] Entries { get; }
 

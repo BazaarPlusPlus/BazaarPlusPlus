@@ -2,7 +2,7 @@
 
 namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
-internal readonly struct VoiceLineResolution
+public readonly struct VoiceLineResolution
 {
     public VoiceLineResolution(
         VoiceLine line,

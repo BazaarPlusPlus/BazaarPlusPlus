@@ -53,6 +53,12 @@ internal static class AndroidGameFont
             Start();
     }
 
+    public static void WarmChinese()
+    {
+        if (_state == State.Idle && Alive(_copy) && NotoFontFallbackRuntime._configuration != null)
+            Start();
+    }
+
     public static void Tick()
     {
         if (_state != State.Loading)

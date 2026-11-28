@@ -8,6 +8,7 @@ using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
@@ -164,6 +165,7 @@ internal static class AndroidSettingsDock
                 hooks.OpenHistory
             )
         );
+        registry.Register(VoiceSubtitleModeSetting.Create());
         registry.Register(ChineseTranslationSettingsDockEntry.Create());
         registry.Register(new GameUpdateEntry(hooks));
         registry.Register(

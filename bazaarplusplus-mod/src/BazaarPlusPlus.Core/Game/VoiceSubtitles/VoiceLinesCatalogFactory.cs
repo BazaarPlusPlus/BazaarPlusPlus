@@ -1,39 +1,32 @@
 #nullable enable
 using System.Reflection;
-using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
-using BazaarPlusPlus.ModApi.Http;
 
 namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
-internal static class VoiceLinesCatalogFactory
+public static class VoiceLinesCatalogFactory
 {
-    internal const string EmbeddedResourceName =
+    public const string EmbeddedResourceName =
         "BazaarPlusPlus.Data.VoiceSubtitles.voice-lines.json";
     private const string RemoteUrl =
         "https://cdn.bazaarplusplus.com/mod-data/voice-lines/voice-lines.json";
     private const string CacheFileName = "voice-lines.json";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(20);
-    private static readonly HttpClient HttpClient = BppHttpClientFactory.Create(
-        productVersion: BppPluginVersion.Current,
-        platformKey: HostPlatformKey.Current,
-        userAgentSuffix: "VoiceSubtitlesRepository",
-        timeout: TimeSpan.FromSeconds(10)
-    );
 
-    internal static IRemoteEmbeddedCatalog<VoiceLine[]> Create(string dataRootPath)
+    public static IRemoteEmbeddedCatalog<VoiceLine[]> Create(
+        string dataRootPath,
+        Assembly assembly,
+        HttpClient client
+    )
     {
         var cache = new FileCatalogCache(BuildCacheFilePath(dataRootPath));
         return new RemoteEmbeddedCatalog<VoiceLine[]>(
             new VoiceLinesCatalogParser(),
-            new AssemblyResourceCatalogSource(
-                Assembly.GetExecutingAssembly(),
-                EmbeddedResourceName
-            ),
+            new AssemblyResourceCatalogSource(assembly, EmbeddedResourceName),
             cache,
-            new HttpRemoteCatalogSource(HttpClient, RemoteUrl),
+            new HttpRemoteCatalogSource(client, RemoteUrl),
             SystemCatalogClock.Instance,
             ThreadPoolCatalogRefreshScheduler.Instance,
             new VoiceLinesCatalogObserver(),
@@ -41,7 +34,7 @@ internal static class VoiceLinesCatalogFactory
         );
     }
 
-    internal static string BuildCacheFilePath(string dataRootPath) =>
+    public static string BuildCacheFilePath(string dataRootPath) =>
         Path.Combine(dataRootPath, CacheFileName);
 }
 

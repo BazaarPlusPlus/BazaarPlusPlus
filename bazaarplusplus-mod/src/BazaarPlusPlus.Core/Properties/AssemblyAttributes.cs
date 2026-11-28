@@ -9,3 +9,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("PostCombatImpact.Tests")]
 [assembly: InternalsVisibleTo("SavedReplayPlayback.Tests")]
 [assembly: InternalsVisibleTo("ReplayPayloadMaintenance.Tests")]
+[assembly: InternalsVisibleTo("RuntimeIntegration.Tests")]

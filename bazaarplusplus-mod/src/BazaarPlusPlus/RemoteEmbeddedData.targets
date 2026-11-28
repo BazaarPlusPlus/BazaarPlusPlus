@@ -35,7 +35,7 @@
       <FetchWhenMissing>true</FetchWhenMissing>
       <DestinationPath>$(RemoteEmbeddedDataDirectory)/voice-lines.json</DestinationPath>
     </RemoteEmbeddedData>
-    <RemoteEmbeddedData Include="builds.json">
+    <RemoteEmbeddedData Include="builds.json" Condition="'$(VoiceLinesOnly)' != 'true'">
       <Url>$(TenWinBuildsRemoteUrl)</Url>
       <LogicalName>BazaarPlusPlus.Data.BuildRecommendations.builds.json</LogicalName>
       <MinBytes>51200</MinBytes>
@@ -49,6 +49,7 @@
     />
     <EmbeddedResource
       Include="$(TenWinBuildsEmbeddedPath)"
+      Condition="'$(VoiceLinesOnly)' != 'true'"
       LogicalName="BazaarPlusPlus.Data.BuildRecommendations.builds.json"
     />
   </ItemGroup>
