@@ -221,28 +221,29 @@
 <tr>
 <td colspan="6">
 <div class="flex flex-col gap-2 whitespace-normal">
+<div class="bpp-loadout">
 <div class="bpp-board">
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 1;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 1;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 2;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 2;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 3;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 3;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 4;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="true" style="grid-column: 4;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 5;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="true" style="grid-column: 5;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 6;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 6;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 7;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 7;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 8;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 8;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 9;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 9;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 10;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 10;">
 </span>
-<div class="bpp-board-card" style="grid-column: 4 / span 2;">
+<div class="bpp-board-card bpp-tier-silver" style="grid-column: 4 / span 2;">
 <button type="button" data-size="2" class="bpp-card bpp-tier-silver" aria-label="Pigomorph · 白银 · 黄金">
 <span class="bpp-card-face">
 <span class="bpp-card-fallback">Pigomorph</span>
@@ -250,45 +251,57 @@
 <span class="bpp-tier-label">白银</span>
 <span class="bpp-enchant bpp-enchant-golden">黄金</span>
 </button>
+<span aria-hidden="true" class="bpp-board-span">
+</span>
 </div>
 </div>
-<ul aria-label="技能" class="bpp-skill-strip">
+<div class="bpp-loadout-skills">
+<ul role="list" id="«id»" aria-label="技能" class="bpp-skill-strip">
 <li>
-<button type="button" class="bpp-skill-tile bpp-tier-gold" aria-label="Coup de Grâce · 黄金">
+<button type="button" class="bpp-skill-entry" aria-label="Coup de Grâce · 黄金">
+<span aria-hidden="true" class="bpp-skill-tile bpp-tier-gold">
 <span class="bpp-card-fallback">Coup de Grâce</span>
+</span>
+<span class="bpp-skill-name">Coup de Grâce</span>
 <span class="bpp-tier-label">黄金</span>
 </button>
 </li>
 </ul>
+</div>
+</div>
 <details class="bpp-details">
 <summary>
 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-details-chevron" aria-hidden="true">
 </svg>对手阵容</summary>
 <div class="mt-2 flex flex-col gap-2">
+<div class="bpp-loadout">
 <div class="bpp-board">
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 1;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 1;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 2;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 2;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 3;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 3;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 4;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 4;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 5;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 5;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 6;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 6;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 7;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 7;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 8;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 8;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 9;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 9;">
 </span>
-<span aria-hidden="true" class="bpp-board-slot" style="grid-column: 10;">
+<span aria-hidden="true" class="bpp-board-slot" data-occupied="false" style="grid-column: 10;">
 </span>
 <span class="bpp-board-empty">空阵容</span>
 </div>
+<div class="bpp-loadout-skills">
 <span class="bpp-skill-state">未记录技能</span>
+</div>
+</div>
 </div>
 </details>
 </div>
@@ -337,15 +350,23 @@
 <tr>
 <td colspan="6">
 <div class="flex flex-col gap-2 whitespace-normal">
+<div class="bpp-loadout">
 <div class="bpp-board-state">未记录阵容</div>
+<div class="bpp-loadout-skills">
 <span class="bpp-skill-state">未记录技能</span>
+</div>
+</div>
 <details class="bpp-details">
 <summary>
 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-details-chevron" aria-hidden="true">
 </svg>对手阵容</summary>
 <div class="mt-2 flex flex-col gap-2">
+<div class="bpp-loadout">
 <div class="bpp-board-state">未记录阵容</div>
+<div class="bpp-loadout-skills">
 <span class="bpp-skill-state">未记录技能</span>
+</div>
+</div>
 </div>
 </details>
 </div>

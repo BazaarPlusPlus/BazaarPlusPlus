@@ -17,6 +17,8 @@ export type GameTerms = {
   emptyBoard: string;
   missingSkills: string;
   emptySkills: string;
+  moreSkills: string;
+  fewerSkills: string;
   loading: string;
   replay: {
     decisions: string;
@@ -143,6 +145,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: 'Empty board',
     missingSkills: 'Skills not recorded',
     emptySkills: 'No skills',
+    moreSkills: 'Show {n} more',
+    fewerSkills: 'Show fewer skills',
     loading: 'Loading…',
     replay: {
       decisions: 'Run replay',
@@ -265,6 +269,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: '空阵容',
     missingSkills: '未记录技能',
     emptySkills: '无技能',
+    moreSkills: '再显示 {n} 个技能',
+    fewerSkills: '收起技能',
     loading: '正在读取…',
     replay: {
       decisions: '整局回放',

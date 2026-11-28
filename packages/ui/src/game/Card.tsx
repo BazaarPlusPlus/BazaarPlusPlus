@@ -234,20 +234,43 @@ export function CardTile({
   );
 }
 
-/** A skill: round, ringed in its tier, named only in its title and alt text. */
-export function SkillTile({ card }: { card: GameCard }) {
+/** Skills retain their round, tiered illustration with or without a visible name. */
+export function SkillTile({
+  card,
+  showName = false
+}: {
+  card: GameCard;
+  showName?: boolean;
+}) {
   const Element = card.onOpen ? 'button' : 'span';
   const { hover, panel } = usePreview(card.preview);
+  const frame = `bpp-skill-tile ${tierClass(card.tier)}`;
+  const art = (
+    <CardArt
+      src={card.art}
+      alt={showName ? '' : card.name}
+      fallback={card.name}
+    />
+  );
   return (
     <>
       <Element
         {...hover}
         type={card.onOpen ? 'button' : undefined}
         onClick={card.onOpen}
-        className={`bpp-skill-tile ${tierClass(card.tier)}`}
+        className={showName ? 'bpp-skill-entry' : frame}
         {...tileName([card.name, card.tierLabel], card)}
       >
-        <CardArt src={card.art} alt={card.name} fallback={card.name} />
+        {showName ? (
+          <>
+            <span aria-hidden="true" className={frame}>
+              {art}
+            </span>
+            <span className="bpp-skill-name">{card.name}</span>
+          </>
+        ) : (
+          art
+        )}
         <TierLabel label={card.tierLabel} />
       </Element>
       {panel}

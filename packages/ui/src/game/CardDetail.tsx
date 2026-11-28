@@ -192,12 +192,14 @@ export function CardDetail({
           <h2 id={titleId}>{definition?.title ?? card.name}</h2>
           {/* The art's frame shows the tier; its word stays for screen readers. */}
           <TierLabel label={card.tierLabel} />
-          <Tags
-            tags={[
-              definition && sizeName && (labels.sizes[sizeName] ?? sizeName),
-              ...localizedTags(definition?.tags ?? [])
-            ]}
-          />
+          {!isSkill && (
+            <Tags
+              tags={[
+                definition && sizeName && (labels.sizes[sizeName] ?? sizeName),
+                ...localizedTags(definition?.tags ?? [])
+              ]}
+            />
+          )}
           {(attrs?.CooldownMax != null || attrs?.AmmoMax != null) && (
             <p className="bpp-detail-stats">
               {attrs?.CooldownMax != null && (

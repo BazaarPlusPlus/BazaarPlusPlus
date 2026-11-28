@@ -800,20 +800,25 @@ export function MomentPanel({
               </div>
               {combat.outcome}
             </div>
-            {combat.opponentSkills !== null && (
-              <div>
-                <h4>{labels.opponentSkills ?? labels.skills}</h4>
-                <SkillStrip
-                  {...observation}
-                  cards={combat.opponentSkills}
-                  label={labels.opponentSkills ?? labels.skills}
-                />
-              </div>
-            )}
-            {combat.opponentBoard !== null && (
-              <div>
-                <h4>{labels.opponentBoard ?? labels.board}</h4>
-                <Board {...observation} cards={combat.opponentBoard} />
+            {(combat.opponentBoard !== null ||
+              combat.opponentSkills !== null) && (
+              <div className="bpp-loadout">
+                {combat.opponentBoard !== null && (
+                  <div>
+                    <h4>{labels.opponentBoard ?? labels.board}</h4>
+                    <Board {...observation} cards={combat.opponentBoard} />
+                  </div>
+                )}
+                {combat.opponentSkills !== null && (
+                  <div className="bpp-loadout-skills">
+                    <h4>{labels.opponentSkills ?? labels.skills}</h4>
+                    <SkillStrip
+                      {...observation}
+                      cards={combat.opponentSkills}
+                      label={labels.opponentSkills ?? labels.skills}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -885,17 +890,19 @@ export function MomentPanel({
           </div>
         </div>
       )}
-      <div>
-        <h4>{labels.board}</h4>
-        <Board {...observation} cards={view.board} />
-      </div>
-      <div>
-        <h4>{labels.skills}</h4>
-        <SkillStrip
-          {...observation}
-          cards={view.skills}
-          label={labels.skills}
-        />
+      <div className="bpp-loadout">
+        <div>
+          <h4>{labels.board}</h4>
+          <Board {...observation} cards={view.board} />
+        </div>
+        <div className="bpp-loadout-skills">
+          <h4>{labels.skills}</h4>
+          <SkillStrip
+            {...observation}
+            cards={view.skills}
+            label={labels.skills}
+          />
+        </div>
       </div>
       <details className="bpp-moment-stash">
         <summary className="bpp-moment-stash-summary">

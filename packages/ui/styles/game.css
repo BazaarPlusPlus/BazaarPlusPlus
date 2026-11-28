@@ -69,25 +69,72 @@
     --bpp-enchant: var(--enchant-mossy);
   }
 
+  .bpp-loadout,
+  .bpp-board {
+    min-width: 0;
+    padding: var(--space-6);
+    background: var(--bg-canvas);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+  }
+  .bpp-loadout {
+    display: grid;
+    gap: var(--space-8);
+    padding: var(--space-8);
+  }
+  .bpp-loadout .bpp-board,
+  .bpp-loadout .bpp-skill-strip {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .bpp-loadout-skills:not(:first-child) {
+    padding-block-start: var(--space-6);
+    border-block-start: 1px solid var(--line-strong);
+  }
   .bpp-board {
     display: grid;
     grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: var(--space-2);
-    position: relative;
-    min-width: 0;
+    grid-template-rows: auto var(--space-4);
+    gap: var(--space-4) var(--space-2);
   }
   .bpp-board-slot,
   .bpp-board-card {
-    grid-row: 1;
+    display: grid;
+    grid-row: 1 / span 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
     min-width: 0;
   }
-  .bpp-board-slot {
+  .bpp-board-slot::before {
+    content: '';
+    grid-row: 1;
+    min-width: 0;
     aspect-ratio: 1 / 2;
-  }
-  .bpp-board-slot,
-  .bpp-board-state {
-    border: 1px dashed var(--line);
     border-radius: var(--r-inner);
+  }
+  .bpp-board-slot[data-occupied='false']::before {
+    background: var(--bg-sidebar);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .bpp-board-span {
+    grid-row: 2;
+    pointer-events: none;
+    --bpp-board-span-tone: var(--bpp-tier, var(--line-control));
+    border-radius: var(--r-inner);
+    background: color-mix(
+      in srgb,
+      var(--bpp-board-span-tone) 55%,
+      var(--bg-canvas)
+    );
+  }
+  .bpp-board-card:has(> .bpp-card:hover, > .bpp-card:focus-visible)
+    .bpp-board-span {
+    background: var(--bpp-board-span-tone);
+  }
+  .bpp-board-card > .bpp-card {
+    container: bpp-board-card / inline-size;
+    grid-row: 1;
   }
   .bpp-board-state,
   .bpp-board-empty {
@@ -97,11 +144,16 @@
     font-size: var(--type-small);
   }
   .bpp-board-state {
-    aspect-ratio: 5 / 1;
+    min-height: var(--touch-target);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--r-control);
   }
   .bpp-board-empty {
-    position: absolute;
-    inset: 0;
+    grid-area: 1 / 1 / 2 / -1;
+    place-self: center;
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--r-inner);
+    background: var(--bg-canvas);
   }
   .bpp-card,
   .bpp-skill-tile {
@@ -146,7 +198,7 @@
   :is(.bpp-card, .bpp-skill-tile).bpp-tier-gold {
     --bpp-frame-shade: 92%;
   }
-  :is(.bpp-card, .bpp-skill-tile).bpp-tier-diamond {
+  .bpp-card.bpp-tier-diamond {
     --bpp-frame-inlay: var(--bpp-frame);
   }
   .bpp-card {
@@ -222,8 +274,7 @@
     text-align: start;
   }
   /* A dark inner rim parts the frame from the art. */
-  .bpp-card-face::after,
-  .bpp-skill-tile::after {
+  .bpp-card-face::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -279,6 +330,7 @@
   .bpp-card .bpp-tier-label,
   .bpp-card .bpp-enchant,
   .bpp-skill-tile .bpp-tier-label,
+  .bpp-skill-entry .bpp-tier-label,
   .bpp-decision-card .bpp-tier-label,
   .bpp-moment .bpp-card-chip .bpp-tier-label,
   .bpp-day-summary .bpp-tier-label,
@@ -290,9 +342,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .bpp-board-card {
-    container: bpp-board-card / inline-size;
   }
   .bpp-card-art {
     position: absolute;
@@ -400,16 +449,81 @@
   }
   .bpp-skill-strip {
     list-style: none;
-    padding: 0;
+    padding: var(--space-4);
     margin: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    background: var(--bg-sidebar);
+  }
+  .bpp-skill-strip > li {
+    max-width: 100%;
+  }
+  .bpp-skill-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--touch-target);
+    padding-inline: var(--space-8);
+    border: 0;
+    border-radius: var(--r-inner);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--type-micro);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bpp-skill-toggle[aria-expanded='true'] > svg {
+    rotate: 180deg;
+  }
+  .bpp-skill-entry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--touch-target);
+    max-width: 100%;
+    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4);
+    border: 0;
+    border-radius: var(--r-inner);
+    background: transparent;
+    color: var(--text-1);
+    font: inherit;
+    text-align: start;
+  }
+  button.bpp-skill-entry {
+    cursor: pointer;
+  }
+  button.bpp-skill-entry:hover,
+  button.bpp-skill-entry:focus-visible,
+  .bpp-skill-toggle:hover,
+  .bpp-skill-toggle:focus-visible {
+    background: var(--bg-selected);
+  }
+  button.bpp-skill-entry:focus-visible,
+  .bpp-skill-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .bpp-skill-name {
+    min-width: 0;
+    font-size: var(--type-small);
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .bpp-skill-tile {
     display: grid;
     place-items: center;
     width: calc(var(--space-24) * 2);
     height: calc(var(--space-24) * 2);
+    border: 0;
     border-radius: var(--r-pill);
     color: var(--text-2);
+  }
+  .bpp-skill-entry .bpp-skill-tile {
+    --bpp-skill-art-size: calc(var(--touch-target) - var(--space-8));
+    flex: none;
+    width: var(--bpp-skill-art-size);
+    height: var(--bpp-skill-art-size);
   }
   /* Without art, a skill shows its name's first letter; the whole name stays for screen readers. */
   .bpp-skill-tile .bpp-card-fallback {
@@ -502,7 +616,12 @@
     border-radius: var(--r-control);
   }
   .bpp-detail-art[data-skill] {
+    border: 0;
     border-radius: var(--r-pill);
+  }
+  .bpp-skill-tile,
+  .bpp-detail-art[data-skill] {
+    outline: 3px solid var(--bpp-tier, var(--line-strong));
   }
   .bpp-detail-head > div {
     display: grid;
@@ -933,6 +1052,8 @@
   @container bpp-board-card (max-width: 3rem) {
     .bpp-moment .bpp-card-fallback {
       writing-mode: vertical-rl;
+      padding-block: 0;
+      line-height: 1;
     }
   }
 

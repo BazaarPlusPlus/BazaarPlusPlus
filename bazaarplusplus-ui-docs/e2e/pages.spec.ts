@@ -21,15 +21,78 @@ for (const [key, title, en] of pages) {
         )
         .toBeGreaterThan(0);
     if (key === 'board') {
-      const skill = page.getByRole('button', { name: /缩短暴怒/ });
-      const preview = page.locator('.bpp-card-preview .bpp-detail-art');
+      const loadout = page.locator('.bpp-loadout').first();
+      const board = loadout.locator('.bpp-board');
+      const slots = board.locator('.bpp-board-slot');
+      await expect(slots).toHaveCount(10);
+      await expect(slots).toHaveText(Array.from({ length: 10 }, () => ''));
+      await expect(board.locator('[data-occupied="false"]')).toHaveCount(2);
+      const item = board.getByRole('button', { name: /机器人工厂/ });
+      const segment = item.locator('..').locator('.bpp-board-span');
+      const [box, start, end, tile] = await Promise.all([
+        segment.boundingBox(),
+        slots.nth(4).boundingBox(),
+        slots.nth(6).boundingBox(),
+        item.boundingBox()
+      ]);
+      expect(box!.x).toBeCloseTo(start!.x);
+      expect(box!.x + box!.width).toBeCloseTo(end!.x + end!.width);
+      expect(box!.y).toBeGreaterThan(tile!.y + tile!.height);
+      const railColor = await segment.evaluate(
+        (element) => getComputedStyle(element).backgroundColor
+      );
+      await page.keyboard.press('Tab');
+      await item.focus();
+      await expect(segment).not.toHaveCSS('background-color', railColor);
+      await item.press('Enter');
+      const itemDialog = page.getByRole('dialog', { name: '机器人工厂' });
+      await expect(itemDialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(itemDialog).toBeHidden();
+
+      const skills = loadout.getByRole('list', { name: '技能' });
+      await expect(skills.locator('.bpp-skill-name')).toHaveText([
+        '炽焰重生',
+        '缩短暴怒',
+        '抛光加持',
+        '持剪狂奔'
+      ]);
+      const extraSkill = skills.getByRole('button', { name: /枯萎之怒/ });
+      await expect(extraSkill).toHaveCount(0);
+      const expand = skills.getByRole('button', { name: '再显示 1 个技能' });
+      await expand.click();
+      await expect(extraSkill).toBeVisible();
+      await skills.getByRole('button', { name: '收起技能' }).click();
+      await expect(extraSkill).toHaveCount(0);
+
+      const skill = skills.getByRole('button', { name: /缩短暴怒/ });
+      const frame = skill.locator('.bpp-skill-tile');
+      const icon = frame.locator('img');
+      const [frameBox, iconBox] = await Promise.all([
+        frame.boundingBox(),
+        icon.boundingBox()
+      ]);
+      expect(frameBox!.width).toBeCloseTo(iconBox!.width);
+      await expect(frame).toHaveCSS('outline-width', '3px');
+      expect(
+        await frame.evaluate((el) => getComputedStyle(el, '::after').content)
+      ).toBe('none');
+      const preview = page.locator('.bpp-card-preview');
       await skill.hover();
-      await expect(preview).toBeVisible();
-      await expect(preview).toHaveAttribute('data-skill', 'true');
+      await expect(
+        preview.getByText('你的暴怒时间缩短', { exact: false })
+      ).toBeVisible();
+      await expect(preview.locator('.bpp-detail-art')).toHaveAttribute(
+        'data-skill',
+        'true'
+      );
+      await expect(preview.locator('.bpp-detail-tags')).toHaveCount(0);
       await skill.click();
       const dialog = page.getByRole('dialog', { name: '缩短暴怒' });
       const art = dialog.locator('.bpp-detail-art');
       await expect(art).toBeVisible();
+      await expect(art).toHaveCSS('outline-width', '3px');
+      await expect(dialog.locator('.bpp-detail-tags')).toHaveCount(0);
       expect(
         await art.evaluate((element) => {
           const { offsetWidth: width, offsetHeight: height } =

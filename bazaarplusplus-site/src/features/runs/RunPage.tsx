@@ -228,18 +228,20 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
       </div>
       {battle.source === 'battle' && (
         <div className="grid gap-3 lg:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] lg:gap-6">
-          <div className="flex min-w-0 flex-col gap-2">
+          <div className="bpp-loadout">
             <Board
               cards={tiles(step.board, card)}
               missingLabel={terms.missingBoard}
               emptyLabel={terms.emptyBoard}
             />
-            <SkillStrip
-              cards={tiles(step.skills, card, 'Skill')}
-              missingLabel={terms.missingSkills}
-              emptyLabel={terms.emptySkills}
-              label={terms.skills}
-            />
+            <div className="bpp-loadout-skills">
+              <SkillStrip
+                cards={tiles(step.skills, card, 'Skill')}
+                missingLabel={terms.missingSkills}
+                emptyLabel={terms.emptySkills}
+                label={terms.skills}
+              />
+            </div>
           </div>
           <Changes step={step} locale={locale} />
         </div>

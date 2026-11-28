@@ -26,19 +26,21 @@ export function BattleBoards({ battle }: { battle: HistoryBattleRow }) {
     skills: HistoryBattleCard[] | null
   ) {
     return (
-      <>
+      <div className="bpp-loadout">
         <Board
           cards={items?.map((item) => tile(item)) ?? null}
           missingLabel={terms.missingBoard}
           emptyLabel={terms.emptyBoard}
         />
-        <SkillStrip
-          cards={skills?.map((skill) => tile(skill, 'Skill')) ?? null}
-          missingLabel={terms.missingSkills}
-          emptyLabel={terms.emptySkills}
-          label={terms.skills}
-        />
-      </>
+        <div className="bpp-loadout-skills">
+          <SkillStrip
+            cards={skills?.map((skill) => tile(skill, 'Skill')) ?? null}
+            missingLabel={terms.missingSkills}
+            emptyLabel={terms.emptySkills}
+            label={terms.skills}
+          />
+        </div>
+      </div>
     );
   }
   return (
