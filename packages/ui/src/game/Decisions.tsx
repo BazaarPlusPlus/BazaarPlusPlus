@@ -69,7 +69,12 @@ function presentSkills(
   cards: readonly ReplayCardRef[] | null | undefined,
   display: (card: ReplayCardRef) => GameCard
 ) {
-  return cards?.map((c) => ({ ...display(c), id: c.instanceId })) ?? null;
+  return (
+    cards?.map((c) => ({
+      ...display({ ...c, type: 'Skill' }),
+      id: c.instanceId
+    })) ?? null
+  );
 }
 
 function presentMoment(

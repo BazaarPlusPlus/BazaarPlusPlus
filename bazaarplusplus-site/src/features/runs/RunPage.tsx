@@ -68,10 +68,14 @@ function tierName(locale: Locale, tier: string | null): string {
     : '';
 }
 
-function tiles(diff: CardDiff | null, card: (input: CardInput) => GameCard) {
+function tiles(
+  diff: CardDiff | null,
+  card: (input: CardInput) => GameCard,
+  type?: 'Skill'
+) {
   return (
     diff?.cards.map((c) => ({
-      ...card({ ...c, type: null }),
+      ...card({ ...c, type }),
       id: c.instanceId,
       slot: c.slot,
       size: c.size,
@@ -231,7 +235,7 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
               emptyLabel={terms.emptyBoard}
             />
             <SkillStrip
-              cards={tiles(step.skills, card)}
+              cards={tiles(step.skills, card, 'Skill')}
               missingLabel={terms.missingSkills}
               emptyLabel={terms.emptySkills}
               label={terms.skills}

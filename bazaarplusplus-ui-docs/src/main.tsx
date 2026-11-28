@@ -1,13 +1,14 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button } from '@bazaarplusplus/ui';
+import { Button, StatusPanel } from '@bazaarplusplus/ui';
+import { CardCatalog, gameTerms } from '@bazaarplusplus/ui/game';
 import { pages } from './pages';
 import { translate, type Locale, type DemoProps } from './copy';
 import Foundations from './Foundations';
 import mark from '../../design/assets/Logos/bpp-mark.svg';
 import './styles/global.css';
 const demos = import.meta.glob<{ default: ComponentType<DemoProps> }>(
-  './demos/*.tsx',
+  ['./demos/*.tsx', '!./demos/run-replay.tsx'],
   { eager: true }
 );
 const sources = import.meta.glob<string>('./demos/*.tsx', {
@@ -16,6 +17,11 @@ const sources = import.meta.glob<string>('./demos/*.tsx', {
   import: 'default'
 });
 const slug = location.pathname.replace(/^\/+|\/+$/g, '') || 'overview';
+const Replay = lazy(() => import('./demos/run-replay'));
+const demoPath = './demos/' + slug + '.tsx';
+const Demo = slug === 'run-replay' ? Replay : demos[demoPath]?.default;
+const catalogSource = { base: '/card-art/' };
+
 function App() {
   const [lang, setLang] = useState<Locale>(
     new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh'
@@ -30,8 +36,6 @@ function App() {
   }, [name, lang]);
   const href = (key: string) =>
     (key === 'overview' ? '/' : '/' + key) + (lang === 'en' ? '?lang=en' : '');
-  const path = './demos/' + slug + '.tsx',
-    Demo = demos[path]?.default;
   const nav = (entries: readonly (typeof pages)[number][]) =>
     entries.map(([key, zh, en]) => (
       <a
@@ -156,12 +160,24 @@ import { CardCatalog, CardTile } from '@bazaarplusplus/ui/game';`}</pre>
           ) : Demo ? (
             <>
               <section className="min-w-0 rounded-panel border border-line bg-panel p-4">
-                <Demo lang={lang} />
+                <CardCatalog source={catalogSource} locale={lang}>
+                  <Suspense
+                    fallback={
+                      <StatusPanel
+                        kind="loading"
+                        compact
+                        title={gameTerms[lang].loading}
+                      />
+                    }
+                  >
+                    <Demo lang={lang} />
+                  </Suspense>
+                </CardCatalog>
               </section>
               <details>
                 <summary>{t('示例源码', 'Example source')}</summary>
                 <pre className="overflow-x-auto p-4 bg-panel rounded-panel text-code">
-                  {sources[path]}
+                  {sources[demoPath]}
                 </pre>
               </details>
             </>

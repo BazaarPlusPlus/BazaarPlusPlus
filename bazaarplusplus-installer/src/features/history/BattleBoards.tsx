@@ -6,10 +6,11 @@ import type { HistoryBattleCard, HistoryBattleRow } from '../../types/backend';
 export function BattleBoards({ battle }: { battle: HistoryBattleRow }) {
   const { locale, t } = useI18n();
   const { card, terms } = useCardCatalog();
-  function tile(c: HistoryBattleCard) {
+  function tile(c: HistoryBattleCard, type?: 'Skill') {
     return {
       ...card({
         templateId: c.template_id,
+        type,
         tier: c.tier,
         enchant: c.enchant,
         size: c.size,
@@ -27,12 +28,12 @@ export function BattleBoards({ battle }: { battle: HistoryBattleRow }) {
     return (
       <>
         <Board
-          cards={items?.map(tile) ?? null}
+          cards={items?.map((item) => tile(item)) ?? null}
           missingLabel={terms.missingBoard}
           emptyLabel={terms.emptyBoard}
         />
         <SkillStrip
-          cards={skills?.map(tile) ?? null}
+          cards={skills?.map((skill) => tile(skill, 'Skill')) ?? null}
           missingLabel={terms.missingSkills}
           emptyLabel={terms.emptySkills}
           label={terms.skills}

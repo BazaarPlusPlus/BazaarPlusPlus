@@ -1010,10 +1010,32 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             }
             hero_names.sort_by(|a, b| a.0.cmp(&b.0));
 
-            let wanted_sprites: HashMap<&str, &str> = UI_ICONS
-                .iter()
-                .map(|&(key, sprite)| (sprite, key))
-                .collect();
+            let wanted_sprites: HashSet<&str> =
+                UI_ICONS.iter().map(|&(_, sprite)| sprite).collect();
+            let mut named_sprites = HashMap::new();
+            for fname in &files {
+                let file = env.file(fname)?;
+                let mut pids: Vec<i64> = file
+                    .objects
+                    .keys()
+                    .copied()
+                    .filter(|&id| file.class_id(id) == Some(213))
+                    .collect();
+                pids.sort_unstable();
+                for pid in pids {
+                    let Ok(value) = file.read(pid) else {
+                        continue;
+                    };
+                    let Ok(name) = value.at("m_Name").and_then(crate::unity::Value::str) else {
+                        continue;
+                    };
+                    if wanted_sprites.contains(name) || name.starts_with("Icon_Hero_Metal_") {
+                        named_sprites
+                            .entry(name.to_owned())
+                            .or_insert_with(|| (Rc::clone(&file), pid, 213));
+                    }
+                }
+            }
 
             enum Pass3Job {
                 Hero {
@@ -1063,9 +1085,13 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
 
                         let emblem_obj = hero_code(hero)
                             .and_then(|code| {
-                                objects.get(&format!(
-                                    "Assets/TheBazaar/Art/UI/MatchHistory/Icon_Hero_Metal_{code}_TUI.png"
-                                ))
+                                let name = format!("Icon_Hero_Metal_{code}_TUI");
+                                objects
+                                    .get(&format!(
+                                        "Assets/TheBazaar/Art/UI/MatchHistory/{name}.png"
+                                    ))
+                                    // Some bundles expose these sprites only through the atlas.
+                                    .or_else(|| named_sprites.get(&name))
                             })
                             .or_else(|| {
                                 metal_guid
@@ -1094,38 +1120,16 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                         }
                     }
 
-                    let mut seen_icons: HashSet<&str> = HashSet::new();
-                    for fname in &files {
-                        let Ok(sf) = env.file(fname) else {
+                    for (key, name) in UI_ICONS {
+                        let Some((file, pid, _)) = named_sprites.get(name) else {
                             continue;
                         };
-                        let mut pids: Vec<i64> = sf
-                            .objects
-                            .keys()
-                            .copied()
-                            .filter(|&id| sf.class_id(id) == Some(213))
-                            .collect();
-                        pids.sort_unstable();
-                        for pid in pids {
-                            let Ok(v) = sf.read(pid) else {
-                                continue;
-                            };
-                            let Ok(name) = v.at("m_Name").and_then(crate::unity::Value::str) else {
-                                continue;
-                            };
-                            let Some(&key) = wanted_sprites.get(name) else {
-                                continue;
-                            };
-                            if !seen_icons.insert(key) {
-                                continue;
+                        match sprite_raw_with_atlas(&env, file, *pid, Some(&atlas)) {
+                            Ok(raw) => {
+                                jobs.send(Pass3Job::Icon { key, raw })
+                                    .map_err(|_| anyhow!("icon encoders stopped"))?;
                             }
-                            match sprite_raw_with_atlas(&env, &sf, pid, Some(&atlas)) {
-                                Ok(raw) => {
-                                    jobs.send(Pass3Job::Icon { key, raw })
-                                        .map_err(|_| anyhow!("icon encoders stopped"))?;
-                                }
-                                Err(error) => eprintln!("skip ui icon {key} ({name}): {error:#}"),
-                            }
+                            Err(error) => eprintln!("skip ui icon {key} ({name}): {error:#}"),
                         }
                     }
                     Ok(())

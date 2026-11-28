@@ -234,10 +234,8 @@
     color: var(--text-2);
     font-size: var(--type-micro);
   }
-  /* An enchantment reads as a gem: a faceted diamond in the enchantment's colour, alone on a
-     tile and leading a tinted pill wherever its name is written. */
-  .bpp-enchant,
-  .bpp-card-gem {
+  /* A gem leads the enchantment name when its game icon is unavailable. */
+  .bpp-enchant {
     --bpp-gem: var(--bpp-enchant-mark, var(--bpp-enchant, var(--text-2)));
   }
   .bpp-enchant {
@@ -254,8 +252,7 @@
     font-weight: 600;
     line-height: 1.5;
   }
-  .bpp-enchant::before,
-  .bpp-card-gem {
+  .bpp-enchant::before {
     content: '';
     flex: none;
     width: var(--space-6);
@@ -279,6 +276,8 @@
     height: 1.05em;
     object-fit: contain;
     flex: none;
+    /* Match the visible glyphs inside the adjacent line box. */
+    translate: 0 -0.08em;
   }
   .bpp-inline-icon {
     display: inline-block;
@@ -298,16 +297,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-  }
-  /* On a tile the gem sits in the top corner, ringed so it holds against any art. */
-  .bpp-card-gem {
-    position: absolute;
-    inset: var(--space-6) var(--space-6) auto auto;
-    z-index: 1;
-    width: var(--space-8);
-    height: var(--space-8);
-    outline: 1px solid var(--bg-canvas);
-    pointer-events: none;
   }
   .bpp-card-change {
     position: absolute;
@@ -439,6 +428,9 @@
     overflow: hidden;
     border: var(--space-2) solid var(--bpp-tier, var(--line-strong));
     border-radius: var(--r-control);
+  }
+  .bpp-detail-art[data-skill] {
+    border-radius: var(--r-pill);
   }
   .bpp-detail-head > div {
     display: grid;

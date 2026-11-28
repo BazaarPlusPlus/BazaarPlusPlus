@@ -544,6 +544,7 @@ export function CardCatalog({
         enchantLabel: enchant
           ? terms.enchantments[enchant]
           : (input.enchant ?? ''),
+        isSkill: input.type === 'Skill' || undefined,
         size:
           ([1, 2, 3] as const).find((n): n is CardSize => n === input.size) ??
           null

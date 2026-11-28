@@ -30,16 +30,18 @@ body {
 .index-grid {
   @apply grid sm:grid-cols-2 lg:grid-cols-3 rounded-panel border border-line bg-panel p-2;
 }
-.gallery {
+:is(.gallery, .card-layout-gallery) {
   @apply flex flex-wrap items-start gap-3;
 }
-.gallery .bpp-card {
+:is(.gallery, .card-layout-gallery) > :is(.bpp-card, .card-caption-sample) {
   width: calc(var(--space-24) * 4);
+  max-width: 100%;
 }
-.gallery .bpp-card[data-size='2'] {
+:is(.gallery, .card-layout-gallery)
+  > :is(.bpp-card, .card-caption-sample)[data-size='2'] {
   width: calc(var(--space-24) * 8);
 }
-.gallery .bpp-card[data-size='3'] {
+.gallery > .bpp-card[data-size='3'] {
   width: calc(var(--space-24) * 12);
 }
 summary {

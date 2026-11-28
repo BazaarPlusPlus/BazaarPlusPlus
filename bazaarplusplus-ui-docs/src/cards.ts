@@ -35,22 +35,6 @@ export function detail(
     enchantLabels: gameTerms[lang].enchantments
   });
 }
-export function skill(
-  lang: Locale,
-  s: (typeof manifest.skills)[number]
-): GameCard & { id: string } {
-  const tier = s.tier as CardTier;
-  const result = {
-    id: s.id,
-    name: s[lang],
-    art: '/card-art/' + s.file,
-    tier,
-    tierLabel: gameTerms[lang].tiers[tier],
-    enchant: null,
-    enchantLabel: ''
-  };
-  return { ...result, preview: detail(lang, result, s.id) };
-}
 export const pinnedSkills = manifest.skills;
 async function asset(file: string) {
   const response = await fetch('/card-art/' + file);

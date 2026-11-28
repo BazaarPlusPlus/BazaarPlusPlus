@@ -214,7 +214,7 @@ const tags = (selector: string) =>
     (tag) => tag.textContent
   );
 
-it('renders only localized card and enchantment tags', async () => {
+it('keeps the card’s Weapon tag and omits it from the Obsidian effect', async () => {
   await render(
     <CardDetail
       card={{
@@ -230,9 +230,11 @@ it('renders only localized card and enchantment tags', async () => {
         size: 'Medium',
         startingTier: 'Silver',
         attributes: {},
-        tags: ['Tech', 'Relic'],
+        tags: ['Tech', 'Weapon', 'Relic'],
         lines: [],
-        enchantments: { Obsidian: { tags: ['Weapon', 'Relic'], lines: [] } }
+        enchantments: {
+          Obsidian: { tags: ['Weapon', 'Tech', 'Relic'], lines: [] }
+        }
       }}
       tagLabels={{ Tech: '科技', Weapon: '武器' }}
       labels={{
@@ -265,8 +267,8 @@ it('renders only localized card and enchantment tags', async () => {
       }}
     />
   );
-  expect(tags('header')).toEqual(['中型', '科技']);
-  expect(tags('.bpp-detail-enchant')).toEqual(['武器']);
+  expect(tags('header')).toEqual(['中型', '科技', '武器']);
+  expect(tags('.bpp-detail-enchant')).toEqual(['科技']);
 });
 
 it('shows the reduced size on Tiny Medium and Large cards in CardDetail', async () => {

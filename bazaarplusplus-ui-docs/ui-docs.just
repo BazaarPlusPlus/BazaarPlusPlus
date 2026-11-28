@@ -17,10 +17,10 @@ dev:
 build:
     bun run build
 
-# Refresh the committed Run and Card Art demo snapshots from the fixture and CDN.
-refresh-demo:
+# Refresh the Run and Card Catalog demo snapshots. Optionally pass a local v4 export.
+refresh-demo catalog='':
     bun tools/export-run-demo.ts
-    bun tools/pin-card-art.ts
+    bun tools/pin-card-art.ts "$1"
 
 fmt:
     bun run format

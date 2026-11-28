@@ -36,6 +36,8 @@ export type GameCard = {
   tierLabel: string;
   enchant: Enchantment | null;
   enchantLabel: string;
+  /** Skills use round artwork in the detail even while Card Text is loading. */
+  isSkill?: boolean;
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;
   onOpen?: () => void;
@@ -199,12 +201,6 @@ export function CardTile({ card }: { card: GameCard }) {
             <FxFace source={card.fx} enchant={card.enchant} />
           )}
         </span>
-        {card.enchant && (
-          <span
-            aria-hidden="true"
-            className={`bpp-card-gem ${enchantClass(card.enchant)}`}
-          />
-        )}
         <TierLabel label={card.tierLabel} />
         <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
         {card.change && (

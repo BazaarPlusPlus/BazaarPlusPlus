@@ -31,7 +31,7 @@ const families: Record<string, string[]> = {
   board: ['Board', 'SkillStrip'],
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],
-  'run-replay': ['RunReplay', 'MomentPanel'],
+  'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel'],
   'frame-inspector': ['FrameInspector']
 };
 test('each public visual export belongs to a live demo', () => {
@@ -51,7 +51,6 @@ test('each public visual export belongs to a live demo', () => {
             'createCardCatalogClient',
             'useCardCatalog',
             'useOptionalCardCatalog',
-            'DecisionReplay',
             'StreamFrames'
           ].includes(k)
       )

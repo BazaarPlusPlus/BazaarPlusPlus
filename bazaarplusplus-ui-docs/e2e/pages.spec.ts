@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import catalog from '../public/card-art/index.json';
 import { pages } from '../src/pages';
 for (const [key, title, en] of pages) {
   test(key, async ({ page }, info) => {
@@ -19,20 +20,80 @@ for (const [key, title, en] of pages) {
           page.locator('canvas').first().getAttribute('width').then(Number)
         )
         .toBeGreaterThan(0);
+    if (key === 'board') {
+      const skill = page.getByRole('button', { name: /缩短暴怒/ });
+      const preview = page.locator('.bpp-card-preview .bpp-detail-art');
+      await skill.hover();
+      await expect(preview).toBeVisible();
+      await expect(preview).toHaveAttribute('data-skill', 'true');
+      await skill.click();
+      const dialog = page.getByRole('dialog', { name: '缩短暴怒' });
+      const art = dialog.locator('.bpp-detail-art');
+      await expect(art).toBeVisible();
+      expect(
+        await art.evaluate((element) => {
+          const { offsetWidth: width, offsetHeight: height } =
+            element as HTMLElement;
+          return (
+            width === height &&
+            parseFloat(getComputedStyle(element).borderRadius) >= width / 2
+          );
+        })
+      ).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    }
     if (key === 'run-replay') {
-      await page.getByRole('button', { name: '购买 · 飞鱼' }).click();
-      await expect(page.locator('.bpp-moment-title')).toHaveText('购买 · 飞鱼');
-      await page.getByRole('button', { name: '上一步' }).click();
-      await expect(page.locator('.bpp-moment-title')).toHaveText(
-        '购买 · 皮皮虾'
-      );
-      await page
-        .getByRole('button', { name: '购买 · 皮皮虾' })
-        .press('ArrowDown');
-      await expect(page.locator('.bpp-moment-title')).toHaveText('购买 · 飞鱼');
+      const days = page.getByRole('navigation', { name: '按天切换' });
+      const dayOne = days.getByRole('button', { name: /^第 1 天/ });
+      const dayTwo = days.getByRole('button', { name: /^第 2 天/ });
+      await expect(dayOne).toHaveAttribute('aria-current', 'true');
+      await dayTwo.click();
+      await expect(dayTwo).toHaveAttribute('aria-current', 'true');
       await expect(
-        page.getByRole('button', { name: '购买 · 飞鱼' })
-      ).toBeFocused();
+        page.getByRole('heading', { name: '第 2 天', exact: true })
+      ).toBeVisible();
+      await dayOne.click();
+      const firstFish = page
+        .getByRole('button', { name: '购买 · 飞鱼', exact: true })
+        .first();
+      await firstFish.click();
+      await expect(page.locator('.bpp-moment-title')).toHaveText(
+        '第 1 天 · 第 1 小时 · 购买 · 飞鱼'
+      );
+      await page.getByRole('button', { name: '上一步' }).click();
+      await expect(page.locator('.bpp-moment-title')).toContainText('刷新');
+      await page.keyboard.press('ArrowDown');
+      await expect(firstFish).toBeFocused();
+    }
+    if (key === 'icons') {
+      const gameIcons = page.getByRole('region', { name: '游戏原生图标' });
+      expect(
+        (await gameIcons.locator('code').allTextContents()).sort()
+      ).toEqual(Object.keys(catalog.icons).sort());
+      const icon = gameIcons
+        .getByRole('region', { name: '战斗效果' })
+        .getByText('freeze', { exact: true })
+        .locator('..')
+        .locator('img');
+      await expect
+        .poll(() => icon.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0);
+      const heroes = page.getByRole('region', { name: '英雄图标' });
+      await expect(heroes.getByRole('listitem')).toHaveCount(8);
+      await expect(heroes.getByRole('img', { name: '头像' })).toHaveCount(8);
+      await expect(heroes.getByRole('img', { name: '徽章' })).toHaveCount(8);
+      await expect
+        .poll(() =>
+          heroes
+            .getByRole('img')
+            .evaluateAll((images) =>
+              images.every(
+                (image) => (image as HTMLImageElement).naturalWidth > 0
+              )
+            )
+        )
+        .toBe(true);
     }
     expect(
       await page.evaluate(
@@ -85,7 +146,9 @@ test('unavailable material retains plain card art', async ({ page }) => {
   const tile = page.locator('.gallery').nth(1).locator('.bpp-card').first();
   await expect
     .poll(() =>
-      tile.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth)
+      tile
+        .locator('.bpp-card-art')
+        .evaluate((i) => (i as HTMLImageElement).naturalWidth)
     )
     .toBeGreaterThan(0);
   await expect(tile.locator('canvas')).toHaveAttribute('width', '0');
