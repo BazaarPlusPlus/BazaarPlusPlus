@@ -48,28 +48,45 @@ export type GameCard = {
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;
   onOpen?: () => void;
-  /** Shown beside the tile while a mouse rests on it or keyboard focus reaches it. */
+  /** Shown near the tile on mouse hover or keyboard focus. */
   preview?: ReactNode;
   change?: 'new' | 'tier-up' | null;
 };
 
-/** Places the preview beside its anchor, flipping left and clamping to the viewport. */
+type PreviewPlacement = 'beside' | 'vertical';
+
 function Preview({
   anchor,
+  placement,
   children
 }: {
   anchor: HTMLElement;
+  placement: PreviewPlacement;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = ref.current;
     if (!panel) return;
+    const row = anchor.closest('.bpp-skill-strip, .bpp-day-summary-diffs');
     panel.showPopover();
     const place = () => {
       const gap = 8;
       const box = anchor.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = panel;
+      if (placement === 'vertical') {
+        const bounds = row?.getBoundingClientRect() ?? box;
+        const belowTop = Math.max(gap, bounds.bottom + gap);
+        const aboveBottom = Math.min(innerHeight - gap, bounds.top - gap);
+        const belowSpace = innerHeight - gap - belowTop;
+        const aboveSpace = aboveBottom - gap;
+        const fullHeight = panel.scrollHeight + height - panel.clientHeight;
+        const below = belowSpace >= fullHeight || belowSpace >= aboveSpace;
+        panel.style.maxHeight = `${Math.max(0, below ? belowSpace : aboveSpace)}px`;
+        panel.style.left = `${Math.max(gap, Math.min(box.left, innerWidth - width - gap))}px`;
+        panel.style.top = `${below ? belowTop : aboveBottom - panel.offsetHeight}px`;
+        return;
+      }
       const left =
         box.right + gap + width <= innerWidth
           ? box.right + gap
@@ -83,12 +100,14 @@ function Preview({
     const sizes = new ResizeObserver(place);
     sizes.observe(panel);
     addEventListener('scroll', place, true);
+    addEventListener('resize', place);
     return () => {
       sizes.disconnect();
       removeEventListener('scroll', place, true);
+      removeEventListener('resize', place);
       if (panel.matches(':popover-open')) panel.hidePopover();
     };
-  }, [anchor]);
+  }, [anchor, placement]);
   return (
     <div ref={ref} popover="manual" aria-hidden className="bpp-card-preview">
       {children}
@@ -96,7 +115,10 @@ function Preview({
   );
 }
 
-export function usePreview(preview: ReactNode | undefined) {
+export function usePreview(
+  preview: ReactNode | undefined,
+  placement: PreviewPlacement = 'beside'
+) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!preview) return { hover: {}, panel: null };
   const handlers = {
@@ -112,7 +134,11 @@ export function usePreview(preview: ReactNode | undefined) {
   };
   return {
     hover: handlers,
-    panel: anchor && <Preview anchor={anchor}>{preview}</Preview>
+    panel: anchor && (
+      <Preview anchor={anchor} placement={placement}>
+        {preview}
+      </Preview>
+    )
   };
 }
 
@@ -276,7 +302,7 @@ export function SkillTile({
   showName?: boolean;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
-  const { hover, panel } = usePreview(card.preview);
+  const { hover, panel } = usePreview(card.preview, 'vertical');
   const frame = `bpp-skill-tile ${tierClass(card.tier)}`;
   const art = (
     <CardArt

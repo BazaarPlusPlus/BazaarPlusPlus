@@ -22,6 +22,7 @@ import {
   type ReplayVisitView
 } from './Decision';
 import { EncounterTile } from './EncounterTile';
+import { RankBadge } from './RankBadge';
 import { RunStat } from './RunStat';
 import {
   BattleOutcomeIcon,
@@ -40,6 +41,8 @@ export type ReplayDayView = {
   visitIndices: readonly number[];
   opponentLabel?: string | null;
   opponentEmblem?: string | null;
+  opponentRank?: string | null;
+  opponentRankLabel?: string | null;
   outcome?: 'win' | 'loss' | null;
   outcomeLabel?: string | null;
   level?: string | number | null;
@@ -291,15 +294,29 @@ export function RunReplay({
                     type="button"
                     className="bpp-day-tab"
                     aria-current={current ? 'true' : undefined}
-                    aria-label={[day.label, day.opponentLabel, day.outcomeLabel]
+                    aria-label={[
+                      day.label,
+                      day.opponentLabel,
+                      day.opponentRankLabel ?? day.opponentRank,
+                      day.outcomeLabel
+                    ]
                       .filter(Boolean)
                       .join(' · ')}
                     onClick={() => selectDay(index)}
                   >
                     <span className="bpp-day-tab-head">
                       <span className="bpp-day-tab-label">{day.label}</span>
-                      {day.outcome && (
-                        <BattleOutcomeIcon outcome={day.outcome} />
+                      {(day.opponentRank || day.outcome) && (
+                        <span className="bpp-day-tab-badges">
+                          <RankBadge
+                            rank={day.opponentRank}
+                            label={day.opponentRankLabel}
+                            compact
+                          />
+                          {day.outcome && (
+                            <BattleOutcomeIcon outcome={day.outcome} />
+                          )}
+                        </span>
                       )}
                     </span>
                     {(day.opponentEmblem || day.opponentLabel) && (
@@ -617,6 +634,9 @@ export type MomentCombatView = {
   opponentPortrait: string | null;
   opponentEmblem: string | null;
   opponentMeta: string | null;
+  opponentRank?: string | null;
+  opponentRankLabel?: string | null;
+  opponentRating?: number | null;
   opponentLevel?: number | null;
   opponentBoard: Placed[] | null;
   opponentSkills: (GameCard & { id: string })[] | null;
@@ -893,7 +913,7 @@ function CombatMatchup({
         >
           <CombatIdentity
             name={combat.playerName || combat.playerHero || combat.playerLabel}
-            meta={combat.playerName && combat.playerHero}
+            hero={combat.playerHero}
             portrait={combat.playerPortrait}
             emblem={combat.playerEmblem}
           />
@@ -932,18 +952,28 @@ function CombatMatchup({
                 combat.opponentHero ||
                 combat.opponentLabel
               }
+              hero={combat.opponentHero}
               meta={combat.opponentMeta}
               portrait={combat.opponentPortrait}
               emblem={combat.opponentEmblem}
             />
           )}
-          {combat.opponentLevel != null && (
+          {(combat.opponentRank ||
+            combat.opponentRating != null ||
+            combat.opponentLevel != null) && (
             <div className="bpp-combat-stats">
-              <RunStat
-                kind="level"
-                value={`${labels.level} ${combat.opponentLevel}`}
-                displayValue={combat.opponentLevel}
+              <RankBadge
+                rank={combat.opponentRank}
+                label={combat.opponentRankLabel}
+                rating={combat.opponentRating}
               />
+              {combat.opponentLevel != null && (
+                <RunStat
+                  kind="level"
+                  value={`${labels.level} ${combat.opponentLevel}`}
+                  displayValue={combat.opponentLevel}
+                />
+              )}
             </div>
           )}
         </div>
@@ -1003,12 +1033,14 @@ function CombatMatchup({
 
 function CombatIdentity({
   name,
+  hero,
   meta,
   portrait,
   emblem
 }: {
   name: string;
-  meta: string | null;
+  hero: string | null;
+  meta?: string | null;
   portrait: string | null;
   emblem: string | null;
 }) {
@@ -1019,7 +1051,7 @@ function CombatIdentity({
         <img
           className={portrait ? 'bpp-hero-portrait' : 'bpp-hero-emblem'}
           src={art}
-          alt=""
+          alt={hero && hero !== name ? hero : ''}
           decoding="async"
           loading="lazy"
         />

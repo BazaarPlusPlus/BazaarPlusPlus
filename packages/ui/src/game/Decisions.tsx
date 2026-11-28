@@ -31,6 +31,7 @@ export type ReplayBattle = {
   opponentHeroKey?: string | null;
   opponentName?: string | null;
   opponentRank?: string | null;
+  opponentRankLabel?: string | null;
   opponentRating?: number | null;
   opponentLevel?: number | null;
   opponentBoard?: readonly ReplayPlacedCard[] | null;
@@ -210,16 +211,6 @@ export function DecisionReplay({
         const playerKey = battle.playerHeroKey ?? battle.playerHero;
         const opponentEncounter =
           battle.pvp === true ? undefined : (encounter ?? monsterCard(battle));
-        const metaParts = [
-          battle.pvp === false || opponentEncounter
-            ? labels.kinds.monster
-            : null,
-          battle.opponentHero && battle.opponentName
-            ? battle.opponentHero
-            : null,
-          battle.opponentRank,
-          battle.opponentRating != null ? String(battle.opponentRating) : null
-        ].filter(Boolean);
         return {
           opponentLabel: labels.opponent,
           opponentName: battle.opponentName ?? null,
@@ -227,7 +218,13 @@ export function DecisionReplay({
           opponentEncounter,
           opponentPortrait: heroIcon(oppKey, 'portrait'),
           opponentEmblem: heroIcon(oppKey, 'emblem'),
-          opponentMeta: metaParts.length ? metaParts.join(' · ') : null,
+          opponentMeta:
+            battle.pvp === false || opponentEncounter
+              ? labels.kinds.monster
+              : null,
+          opponentRank: battle.opponentRank,
+          opponentRankLabel: battle.opponentRankLabel,
+          opponentRating: battle.opponentRating,
           opponentLevel: battle.opponentLevel,
           opponentBoard: presentPlaced(battle.opponentBoard, display),
           opponentSkills: presentSkills(battle.opponentSkills, display),
@@ -300,29 +297,6 @@ export function DecisionReplay({
             )
           : labels.kinds[visit.kind];
 
-      // Immediate-sell: a completed bought/picked card sold later in the same visit by instanceId.
-      const soldImmediately = new Set<number>();
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i];
-        if (
-          s.status !== null ||
-          (s.verb !== 'bought' && s.verb !== 'picked') ||
-          !s.card?.instanceId
-        )
-          continue;
-        for (let j = i + 1; j < steps.length; j++) {
-          const later = steps[j];
-          if (
-            later.status === null &&
-            later.verb === 'sold' &&
-            later.card?.instanceId === s.card.instanceId
-          ) {
-            soldImmediately.add(i);
-            break;
-          }
-        }
-      }
-
       const remainingCards = (visit.remaining ?? []).filter(
         (c) => c.type !== 'EncounterStep'
       );
@@ -363,7 +337,7 @@ export function DecisionReplay({
         ),
         remainingLabel,
         remaining,
-        steps: steps.map((step, index) => {
+        steps: steps.map((step) => {
           const { result, tierUpgrade } = resultView(step.result);
           const rerollCost = step.verb === 'rerolled' && step.status === null;
           const amount =
@@ -385,7 +359,6 @@ export function DecisionReplay({
             },
             result,
             tierUpgrade,
-            note: soldImmediately.has(index) ? labels.soldImmediately : null,
             status: step.status && labels[step.status],
             amount:
               amountValue === undefined
@@ -532,6 +505,8 @@ export function DecisionReplay({
         opponentLabel:
           pvpBattle?.opponentName ?? pvpBattle?.opponentHero ?? null,
         opponentEmblem: heroIcon(oppKey, 'emblem'),
+        opponentRank: pvpBattle?.opponentRank,
+        opponentRankLabel: pvpBattle?.opponentRankLabel,
         outcome: pvpBattle?.outcome ?? null,
         outcomeLabel: pvpBattle?.outcome ? terms[pvpBattle.outcome] : null,
         level: lastLevel,

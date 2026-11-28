@@ -79,6 +79,7 @@
   }
   .bpp-loadout {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-8);
     padding: var(--space-8);
   }
@@ -591,6 +592,17 @@
     object-fit: contain;
     vertical-align: -0.15em;
   }
+  .bpp-rank-badge {
+    position: relative;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    gap: var(--space-4);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-rank-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .bpp-replay-icon {
     display: inline-block;
     flex: none;
@@ -681,11 +693,17 @@
   .bpp-skill-strip,
   .bpp-card-chip {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-6);
   }
+  .bpp-card-chip {
+    flex-wrap: wrap;
+  }
   .bpp-skill-strip {
+    min-inline-size: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding-inline: var(--space-4);
     list-style: none;
     padding: var(--space-4);
     margin: 0;
@@ -694,25 +712,11 @@
     background: var(--bg-sidebar);
   }
   .bpp-skill-strip > li {
-    max-width: 100%;
+    flex: none;
+    max-inline-size: 100%;
   }
-  .bpp-skill-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    min-height: var(--touch-target);
-    padding-inline: var(--space-8);
-    border: 0;
-    border-radius: var(--r-inner);
-    background: transparent;
-    color: var(--text-2);
-    font: inherit;
-    font-size: var(--type-micro);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .bpp-skill-toggle[aria-expanded='true'] > svg {
-    rotate: 180deg;
+  .bpp-skill-strip:focus-visible {
+    outline: 2px solid var(--accent);
   }
   .bpp-skill-entry {
     position: relative;
@@ -733,13 +737,10 @@
     cursor: pointer;
   }
   button.bpp-skill-entry:hover,
-  button.bpp-skill-entry:focus-visible,
-  .bpp-skill-toggle:hover,
-  .bpp-skill-toggle:focus-visible {
+  button.bpp-skill-entry:focus-visible {
     background: var(--bg-selected);
   }
-  button.bpp-skill-entry:focus-visible,
-  .bpp-skill-toggle:focus-visible {
+  button.bpp-skill-entry:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
@@ -790,7 +791,7 @@
     border: var(--space-2) solid var(--bpp-tier, var(--line-strong));
   }
 
-  /* The hover preview: a read-only CardDetail in the top layer beside its tile. */
+  /* The hover preview is a read-only CardDetail in the top layer. */
   .bpp-card-preview {
     position: fixed;
     inset: auto;
@@ -1638,6 +1639,11 @@
   .bpp-day-tab-label {
     white-space: nowrap;
   }
+  .bpp-day-tab-badges {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
   .bpp-day-tab-sub {
     display: flex;
     align-items: center;
@@ -2015,15 +2021,8 @@
     background: transparent;
   }
   .bpp-skill-strip[data-compact] {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    white-space: nowrap;
     border: 0;
     background: transparent;
-  }
-  .bpp-skill-strip[data-compact] > li {
-    flex: none;
   }
   .bpp-skill-strip[data-compact] .bpp-skill-tile {
     inline-size: var(--control-sm);
@@ -2035,10 +2034,13 @@
     scale: none;
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--bpp-frame) 60%, transparent);
   }
-  .bpp-skill-strip[data-compact] .bpp-skill-toggle {
-    min-height: var(--control-sm);
-  }
   @container bpp-combat-matchup (width < 360px) {
+    .bpp-combat-stats .bpp-game-icon + .bpp-rank-name {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      clip-path: inset(50%);
+    }
     .bpp-combatant :is(.bpp-combat-identity, .bpp-encounter-tile),
     .bpp-combatant[data-side='opponent']
       :is(.bpp-combat-identity, .bpp-encounter-tile) {

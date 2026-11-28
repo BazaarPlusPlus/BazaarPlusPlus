@@ -179,7 +179,8 @@ export function LocalDays({
                     : null,
                   opponentHeroKey: b.opponent_hero,
                   opponentName: b.opponent_name,
-                  opponentRank: b.opponent_rank
+                  opponentRank: b.opponent_rank,
+                  opponentRankLabel: b.opponent_rank
                     ? formatRank(b.opponent_rank, t)
                     : null,
                   opponentRating: b.opponent_rating,

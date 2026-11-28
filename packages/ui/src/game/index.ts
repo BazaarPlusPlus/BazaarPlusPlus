@@ -26,6 +26,7 @@ export {
   type ReplayVisitView
 } from './Decision';
 export { RunStat } from './RunStat';
+export { RankBadge } from './RankBadge';
 export {
   RunReplay,
   MomentPanel,

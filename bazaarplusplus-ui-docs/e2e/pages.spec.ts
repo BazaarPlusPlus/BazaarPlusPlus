@@ -251,15 +251,24 @@ for (const [key, title, en] of pages) {
         '炽焰重生',
         '缩短暴怒',
         '抛光加持',
-        '持剪狂奔'
+        '持剪狂奔',
+        '枯萎之怒'
       ]);
       const extraSkill = skills.getByRole('button', { name: /枯萎之怒/ });
-      await expect(extraSkill).toHaveCount(0);
-      const expand = skills.getByRole('button', { name: '再显示 1 个技能' });
-      await expand.click();
-      await expect(extraSkill).toBeVisible();
-      await skills.getByRole('button', { name: '收起技能' }).click();
-      await expect(extraSkill).toHaveCount(0);
+      const skillOverflow = await skills.evaluate(
+        (element) => element.scrollWidth > element.clientWidth
+      );
+      expect(skillOverflow).toBe((page.viewportSize()?.width ?? 0) < 600);
+      if (skillOverflow) {
+        await skills.focus();
+        await skills.press('ArrowRight');
+        await expect
+          .poll(() => skills.evaluate((el) => el.scrollLeft))
+          .toBeGreaterThan(0);
+        await extraSkill.focus();
+      }
+      await expect(extraSkill).toBeInViewport({ ratio: 0.95 });
+      if (skillOverflow) await extraSkill.blur();
 
       const skill = skills.getByRole('button', { name: /缩短暴怒/ });
       const frame = skill.locator('.bpp-skill-tile');
@@ -278,6 +287,13 @@ for (const [key, title, en] of pages) {
       await expect(
         preview.getByText('你的暴怒时间缩短', { exact: false })
       ).toBeVisible();
+      const [row, popup] = await Promise.all([
+        skills.boundingBox(),
+        preview.boundingBox()
+      ]);
+      expect(
+        popup!.y >= row!.y + row!.height || popup!.y + popup!.height <= row!.y
+      ).toBe(true);
       await expect(preview.locator('.bpp-detail-art')).toHaveAttribute(
         'data-skill',
         'true'
@@ -307,6 +323,13 @@ for (const [key, title, en] of pages) {
       const dayOne = days.getByRole('button', { name: /^第 1 天/ });
       const dayTwo = days.getByRole('button', { name: /^第 2 天/ });
       await expect(dayOne).toHaveAttribute('aria-current', 'true');
+      await expect(dayOne).toHaveAccessibleName(
+        '第 1 天 · Opponent 1 · Legendary · 胜'
+      );
+      await expect(dayOne.locator('img[alt="Legendary"]')).toHaveAttribute(
+        'src',
+        new RegExp(catalog.icons['rank-legendary'] + '$')
+      );
       await expect(dayOne.locator('[data-icon="battle-win"]')).toBeVisible();
       await expect(
         days
@@ -390,6 +413,15 @@ for (const [key, title, en] of pages) {
       });
       const player = matchup.getByRole('group', { name: '我方', exact: true });
       await expect(opponent).toContainText('Opponent 3');
+      await expect(player.getByRole('img', { name: 'Vanessa' })).toBeVisible();
+      await expect(player).not.toContainText('Vanessa');
+      await expect(opponent).not.toContainText('Jules');
+      const rank = opponent.locator('.bpp-rank-badge');
+      await expect(rank.locator('img')).toHaveAttribute(
+        'src',
+        new RegExp(catalog.icons['rank-bronze'] + '$')
+      );
+      await expect(rank).toHaveText('Bronze500');
       await expect(opponent.locator('.bpp-outcome-badge')).toHaveCount(0);
       await expect(player.locator('.bpp-outcome-badge')).toHaveText('胜');
       const [playerHeader, opponentHeader] = await Promise.all([
@@ -501,6 +533,24 @@ for (const [key, title, en] of pages) {
         'title',
         '20 金币'
       );
+
+      await days.getByRole('button', { name: /^第 12 天/ }).click();
+      await page
+        .getByRole('button', { name: '出售 · 飞镖发射器', exact: true })
+        .click();
+      const loadout = page.locator('.bpp-moment .bpp-loadout');
+      await expect(loadout.locator('.bpp-board-slot')).toHaveCount(10);
+      const widths = await loadout.evaluate((element) => {
+        const strip = element.querySelector('.bpp-skill-strip')!;
+        return {
+          loadoutOverflows: element.scrollWidth > element.clientWidth,
+          skillsOverflow: strip.scrollWidth > strip.clientWidth
+        };
+      });
+      expect(widths).toEqual({
+        loadoutOverflows: false,
+        skillsOverflow: true
+      });
     }
     if (key === 'icons') {
       const gameIcons = page.getByRole('region', { name: '游戏原生图标' });
