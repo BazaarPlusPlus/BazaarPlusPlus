@@ -50,6 +50,7 @@ test('each public visual export belongs to a live demo', () => {
             'CardCatalog',
             'createCardCatalogClient',
             'useCardCatalog',
+            'useOptionalCardCatalog',
             'DecisionReplay',
             'StreamFrames'
           ].includes(k)

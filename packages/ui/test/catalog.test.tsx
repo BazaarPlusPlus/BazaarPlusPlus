@@ -47,9 +47,17 @@ beforeEach(() => {
   fetched = [];
   files = {
     'index.json': {
-      version: 3,
+      version: 4,
       cards: { RADAR: art, BAD: '../escape.webp' },
-      names: { RADAR: 'Radar Module', SWORD: 'Sword' },
+      heroes: {
+        TheDragons: { portrait: art, emblem: 'fedcba9876543210fedc.webp' },
+        BadHero: { portrait: '../escape.webp', emblem: '../escape.webp' }
+      },
+      icons: {
+        burn: art,
+        bad: '../escape.webp'
+      },
+      names: { RADAR: 'Radar Module', SWORD: 'Sword', AILA: 'Aila' },
       text: { en, zh }
     },
     [zh]: {
@@ -66,6 +74,7 @@ beforeEach(() => {
           enchantments: { Shiny: 0, Heavy: 1 }
         }
       },
+      names: { AILA: '爱伊拉' },
       tagLabels: {}
     }
   };
@@ -91,6 +100,19 @@ afterEach(async () => {
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   vi.unstubAllGlobals();
 });
+
+function HeroProbe() {
+  const { heroIcon, icon } = useCardCatalog();
+  return (
+    <div
+      data-portrait={heroIcon('The Dragons', 'portrait') ?? ''}
+      data-emblem={heroIcon('Hero8', 'emblem') ?? ''}
+      data-bad={heroIcon('BadHero', 'portrait') ?? ''}
+      data-burn={icon('Burn') ?? ''}
+      data-bad-icon={icon('bad') ?? ''}
+    />
+  );
+}
 
 function Cards({ cards }: { cards: CardInput[] }) {
   const { card } = useCardCatalog();
@@ -150,15 +172,53 @@ describe('CardCatalog', () => {
     expect(fetched).toEqual(['/catalog/index.json']);
   });
 
-  it('names cards from the Chinese Card Text and opens the detail with its enchantments', async () => {
-    await render('zh', 'zh-names', [input('RADAR'), input('SWORD')]);
-    await vi.waitFor(() => expect(names()).toEqual(['雷达模块', 'Sword']));
+  it('names cards and encounters from Chinese Card Text and opens detail with enchantments', async () => {
+    await render('zh', 'zh-names', [
+      input('RADAR'),
+      input('AILA'),
+      input('SWORD')
+    ]);
+    await vi.waitFor(() =>
+      expect(names()).toEqual(['雷达模块', '爱伊拉', 'Sword'])
+    );
     await act(async () =>
       container.querySelector<HTMLElement>('.bpp-card')!.click()
     );
     const dialog = document.querySelector('dialog')!;
     expect(dialog.querySelector('h2')?.textContent).toBe('雷达模块');
     expect(dialog.textContent).toContain('闪亮');
+  });
+
+  it('resolves portrait and emblem hero icons with alias normalization and rejects unsafe paths', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'heroes' }}
+          locale="zh"
+        >
+          <HeroProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container
+          .querySelector('[data-portrait]')
+          ?.getAttribute('data-portrait')
+      ).toBe('/catalog/' + art)
+    );
+    expect(
+      container.querySelector('[data-emblem]')?.getAttribute('data-emblem')
+    ).toBe('/catalog/fedcba9876543210fedc.webp');
+    expect(
+      container.querySelector('[data-bad]')?.getAttribute('data-bad')
+    ).toBe('');
+    expect(
+      container.querySelector('[data-burn]')?.getAttribute('data-burn')
+    ).toBe('/catalog/' + art);
+    expect(
+      container.querySelector('[data-bad-icon]')?.getAttribute('data-bad-icon')
+    ).toBe('');
   });
 
   it('does not use a file name outside the catalog', async () => {

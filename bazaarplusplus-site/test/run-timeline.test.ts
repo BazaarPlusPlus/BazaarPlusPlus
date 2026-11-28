@@ -37,9 +37,17 @@ function battle(hand: CardSet, skills: CardSet = EMPTY): RunBattle {
     encounterId: null,
     pvp: true,
     outcome: 'win',
+    playerName: null,
+    playerLevel: null,
     opponentHero: null,
+    opponentName: null,
+    opponentRank: null,
+    opponentRating: null,
+    opponentLevel: null,
     hand,
-    skills
+    skills,
+    opponentHand: MISSING,
+    opponentSkills: MISSING
   };
 }
 

@@ -33,6 +33,9 @@ function artDirectory(files: string[]) {
   const digest = (data: string) =>
     createHash('sha256').update(data).digest('hex').slice(0, 20);
   const art = digest('art') + '.webp';
+  const heroPortrait = digest('hero-portrait') + '.webp';
+  const heroEmblem = digest('hero-emblem') + '.webp';
+  const burnIcon = digest('icon-burn') + '.webp';
   const texture = 'tex-' + digest('mask') + '.webp';
   const descriptor = JSON.stringify({
     version: 1,
@@ -41,6 +44,9 @@ function artDirectory(files: string[]) {
   const material = 'fx-' + digest(descriptor) + '.json';
   for (const [name, bytes] of [
     [art, 'art'],
+    [heroPortrait, 'hero-portrait'],
+    [heroEmblem, 'hero-emblem'],
+    [burnIcon, 'icon-burn'],
     [texture, 'mask'],
     [material, descriptor]
   ])
@@ -50,11 +56,13 @@ function artDirectory(files: string[]) {
   fs.writeFileSync(
     path.join(dir, 'index.json'),
     JSON.stringify({
-      version: 3,
+      version: 4,
       text,
       game: { buildid: '7', gameData: 'e1', zh: 'e1' },
       cards: { example: art },
       fx: { example: material },
+      heroes: { Vanessa: { portrait: heroPortrait, emblem: heroEmblem } },
+      icons: { burn: burnIcon },
       names: {}
     })
   );
@@ -63,7 +71,7 @@ function artDirectory(files: string[]) {
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(5);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(8);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -145,6 +153,36 @@ test('the published v2 index before Enchantment FX needs backfill', async () => 
       )
     ).stale
   ).toBe(true);
+});
+
+test('the published v3 index without heroes needs backfill', async () => {
+  const index = path.join(artDirectory([]), 'index.json');
+  const previous = JSON.parse(fs.readFileSync(index, 'utf8'));
+  previous.version = 3;
+  delete previous.heroes;
+  fs.writeFileSync(index, JSON.stringify(previous));
+  expect(
+    (
+      await cardArtStale(
+        index,
+        () => ({ buildid: '7' }),
+        async () => 'e1'
+      )
+    ).stale
+  ).toBe(true);
+});
+
+test('a missing hero icon prevents index replacement', async () => {
+  const dir = artDirectory([]);
+  const index = JSON.parse(
+    fs.readFileSync(path.join(dir, 'index.json'), 'utf8')
+  );
+  fs.unlinkSync(path.join(dir, index.heroes.Vanessa.portrait));
+  const store = memoryStore();
+  await expect(publishCardArt(dir, store)).rejects.toThrow(
+    'missing or corrupt'
+  );
+  expect(store.order).not.toContain('index.json');
 });
 
 test('retired material and packed textures can resolve from an earlier immutable publish', async () => {

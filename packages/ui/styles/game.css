@@ -209,6 +209,8 @@
   .bpp-skill-tile .bpp-tier-label,
   .bpp-decision-card .bpp-tier-label,
   .bpp-moment .bpp-card-chip .bpp-tier-label,
+  .bpp-day-summary .bpp-tier-label,
+  .bpp-visit-remaining .bpp-tier-label,
   .bpp-detail-head .bpp-tier-label {
     position: absolute;
     width: 1px;
@@ -268,6 +270,35 @@
     );
     box-shadow: 0 0 4px color-mix(in srgb, var(--bpp-gem) 70%, transparent);
   }
+  .bpp-enchant[data-has-icon='true']::before {
+    display: none;
+  }
+  .bpp-enchant-icon {
+    display: inline-block;
+    width: 1.05em;
+    height: 1.05em;
+    object-fit: contain;
+    flex: none;
+  }
+  .bpp-inline-icon {
+    display: inline-block;
+    width: 1.05em;
+    height: 1.05em;
+    object-fit: contain;
+    vertical-align: -0.18em;
+    margin-inline-end: 0.2em;
+  }
+  .bpp-game-icon {
+    display: inline-block;
+    flex: none;
+    object-fit: contain;
+    vertical-align: -0.15em;
+  }
+  .bpp-detail-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
   /* On a tile the gem sits in the top corner, ringed so it holds against any art. */
   .bpp-card-gem {
     position: absolute;
@@ -280,11 +311,20 @@
   }
   .bpp-card-change {
     position: absolute;
-    inset: var(--space-2) auto auto var(--space-2);
+    inset: var(--space-4) auto auto var(--space-4);
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.125rem;
+    height: 1.125rem;
     background: var(--accent);
     color: var(--on-accent);
-    padding-inline: var(--space-4);
-    border-radius: var(--r-inner);
+    border-radius: var(--r-pill);
+    box-shadow:
+      0 0 0 1px var(--bg-canvas),
+      0 2px 6px color-mix(in srgb, var(--bg-canvas) 65%, transparent);
+    pointer-events: none;
   }
   .bpp-card-change[data-change='new'] {
     background: var(--success);
@@ -607,7 +647,7 @@
   }
   .bpp-decision-row {
     display: grid;
-    grid-template-columns: calc(var(--control-md) * 2) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(5.25rem, auto) minmax(0, 1fr) auto;
     gap: var(--space-8);
     align-items: center;
     min-height: var(--row-height);
@@ -615,8 +655,22 @@
     border-block-start: 1px solid var(--line);
   }
   .bpp-decision-card {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
     grid-column: 2;
+    min-width: 0;
+  }
+  .bpp-decision-card-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .bpp-decision-note {
+    font-size: var(--type-micro);
+    color: var(--text-3);
   }
   .bpp-decision-card .bpp-card-chip {
     align-items: center;
@@ -763,11 +817,23 @@
     background: var(--bg-selected);
   }
   .bpp-moment-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
     padding: var(--space-6);
     color: var(--text-1);
     text-align: start;
     min-height: var(--control-md);
+    white-space: nowrap;
     cursor: pointer;
+  }
+  .bpp-verb-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-3);
+  }
+  .bpp-moment-button[aria-current='true'] .bpp-verb-icon {
+    color: var(--accent);
   }
   .bpp-moment-button:focus-visible {
     outline: 2px solid var(--accent);
@@ -821,5 +887,330 @@
   .bpp-board-card .bpp-card[data-size] {
     aspect-ratio: auto;
     height: 100%;
+  }
+
+  /* Day-by-Day navigation strip, summary bar, visit cards, remaining offers, and combat panel. */
+  .bpp-outcome-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .bpp-outcome-win {
+    color: var(--success);
+  }
+  .bpp-outcome-loss {
+    color: var(--danger);
+  }
+  .bpp-hero-emblem {
+    width: 1rem;
+    height: 1rem;
+    object-fit: contain;
+    flex: none;
+  }
+  .bpp-hero-portrait {
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: contain;
+    flex: none;
+  }
+  .bpp-day-tabs {
+    display: flex;
+    gap: var(--space-6);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block-end: var(--space-4);
+    margin-block-end: var(--space-12);
+    scrollbar-width: thin;
+  }
+  .bpp-day-tab {
+    display: grid;
+    gap: var(--space-2);
+    flex: 0 0 auto;
+    min-width: 6.25rem;
+    padding: var(--space-6) var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg-sidebar);
+    color: var(--text-2);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      background var(--t-fast) var(--ease),
+      border-color var(--t-fast) var(--ease),
+      color var(--t-fast) var(--ease);
+  }
+  .bpp-day-tab:hover {
+    background: var(--bg-hover);
+    color: var(--text-1);
+  }
+  .bpp-day-tab[aria-current='true'] {
+    background: var(--bg-selected);
+    border-color: var(--accent);
+    color: var(--text-1);
+  }
+  .bpp-day-tab[data-outcome='win'] {
+    border-block-end: 2px solid var(--success);
+  }
+  .bpp-day-tab[data-outcome='loss'] {
+    border-block-end: 2px solid var(--danger);
+  }
+  .bpp-day-tab-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    font-size: var(--type-small);
+    font-weight: 600;
+  }
+  .bpp-day-tab-label {
+    white-space: nowrap;
+  }
+  .bpp-day-tab-sub {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    font-size: var(--type-micro);
+    color: var(--text-3);
+  }
+  .bpp-day-tab-sub > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 6rem;
+  }
+
+  .bpp-day-summary {
+    display: grid;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16);
+    margin-block-end: var(--space-12);
+    background: var(--bg-sidebar);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+  }
+  .bpp-day-summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .bpp-day-summary-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+    font-size: var(--type-small);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-day-summary-meta .bpp-replay-day {
+    margin: 0;
+    color: var(--text-1);
+  }
+  .bpp-day-summary-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .bpp-day-summary-diffs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-12);
+    padding-block-start: var(--space-8);
+    border-block-start: 1px solid var(--line);
+  }
+  .bpp-day-diff-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .bpp-day-diff-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-size: var(--type-micro);
+    font-weight: 600;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .bpp-day-diff-group[data-diff='added'] .bpp-day-diff-label {
+    color: var(--success);
+  }
+  .bpp-day-diff-group[data-diff='upgraded'] .bpp-day-diff-label {
+    color: var(--accent);
+  }
+  .bpp-day-diff-cards {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  .bpp-visit {
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    background: var(--bg-panel);
+    overflow: hidden;
+  }
+  .bpp-visit .bpp-visit-head {
+    border-radius: 0;
+  }
+  .bpp-visit-meta {
+    min-width: 0;
+  }
+  .bpp-visit-art-fallback {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--text-3);
+  }
+  .bpp-visit-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-visit-remaining {
+    border-block-start: 1px solid var(--line);
+    background: var(--bg-sidebar);
+  }
+  .bpp-visit-remaining-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-12);
+    font-size: var(--type-micro);
+    color: var(--text-3);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .bpp-visit-remaining-summary::-webkit-details-marker {
+    display: none;
+  }
+  .bpp-visit-remaining-summary:hover {
+    color: var(--text-1);
+  }
+  .bpp-visit-remaining[open] .bpp-visit-remaining-summary svg {
+    rotate: 180deg;
+  }
+  .bpp-visit-remaining-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-12) var(--space-12);
+    border-block-start: 1px solid var(--line);
+  }
+  .bpp-visit-remaining-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg-panel);
+    opacity: 0.88;
+  }
+
+  .bpp-moment-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .bpp-moment-offer-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--success);
+    font-size: var(--type-micro);
+  }
+  .bpp-moment-stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-micro);
+  }
+  .bpp-moment-stash {
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg-sidebar);
+    overflow: hidden;
+  }
+  .bpp-moment-stash-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-12);
+    font-size: var(--type-micro);
+    font-weight: 600;
+    color: var(--text-2);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .bpp-moment-stash-summary::-webkit-details-marker {
+    display: none;
+  }
+  .bpp-moment-stash-summary:hover {
+    color: var(--text-1);
+    background: var(--bg-hover);
+  }
+  .bpp-moment-stash[open] .bpp-moment-stash-summary svg {
+    rotate: 180deg;
+  }
+  .bpp-moment-stash-count {
+    margin-inline-start: auto;
+    color: var(--text-3);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-moment-stash-body {
+    padding: var(--space-8) var(--space-12) var(--space-12);
+    border-block-start: 1px solid var(--line);
+  }
+
+  .bpp-combat-block {
+    display: grid;
+    gap: var(--space-12);
+  }
+  .bpp-combat-side {
+    display: grid;
+    gap: var(--space-8);
+    padding: var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg-sidebar);
+  }
+  .bpp-combat-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .bpp-combat-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .bpp-combat-meta {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .bpp-combat-sub {
+    font-size: var(--type-micro);
+    color: var(--text-3);
   }
 }

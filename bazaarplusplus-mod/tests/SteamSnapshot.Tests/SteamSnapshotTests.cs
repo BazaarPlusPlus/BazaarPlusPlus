@@ -52,7 +52,7 @@ public sealed class SteamSnapshotTests
     }
 
     [Fact]
-    public void SelectCardArt_keeps_the_catalog_and_the_card_and_skill_bundles()
+    public void SelectCardArt_keeps_the_catalog_and_the_card_skill_encounter_and_hero_bundles()
     {
         const string Data = "TheBazaar_Data";
         var files = SnapshotFiles.SelectCardArt([
@@ -64,6 +64,15 @@ public sealed class SteamSnapshotTests
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/card_vanessa_assets_all.bundle",
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/card_vfx_assets_all.bundle",
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/cardback_spring_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/combat_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/merchant_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/heroobjects_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/ui_sprite_atlas_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/defaultlocalgroup_assets_assets_thebazaar_art_mainmenu_heroselect_hero_button_vanessa.png.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/defaultlocalgroup_assets_karnok_icon.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/fonts_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/ui_gameplay_assets_all.bundle",
+            $"{Data}/StreamingAssets/aa/StandaloneWindows64/ranks_assets_all.bundle",
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/shaders_cards_assets_all.bundle",
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/skills_assets_all.bundle",
             $"{Data}/StreamingAssets/aa/StandaloneWindows64/textures_fx_assets_all.bundle",
@@ -74,6 +83,15 @@ public sealed class SteamSnapshotTests
                 "Data/globalgamemanagers",
                 "Data/StreamingAssets/aa/catalog.bin",
                 "Data/StreamingAssets/aa/StandaloneWindows64/card_vanessa_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/combat_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/merchant_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/heroobjects_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/ui_sprite_atlas_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/defaultlocalgroup_assets_assets_thebazaar_art_mainmenu_heroselect_hero_button_vanessa.png.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/defaultlocalgroup_assets_karnok_icon.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/fonts_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/ui_gameplay_assets_all.bundle",
+                "Data/StreamingAssets/aa/StandaloneWindows64/ranks_assets_all.bundle",
                 "Data/StreamingAssets/aa/StandaloneWindows64/shaders_cards_assets_all.bundle",
                 "Data/StreamingAssets/aa/StandaloneWindows64/skills_assets_all.bundle",
                 "Data/StreamingAssets/aa/StandaloneWindows64/textures_fx_assets_all.bundle",

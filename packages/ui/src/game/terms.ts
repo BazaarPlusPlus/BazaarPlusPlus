@@ -32,6 +32,22 @@ export type GameTerms = {
     resultOffer: string;
     previous: string;
     next: string;
+    previousDay: string;
+    nextDay: string;
+    dayNav: string;
+    passedOver: string;
+    skipped: string;
+    soldImmediately: string;
+    opponent: string;
+    player: string;
+    opponentBoard: string;
+    opponentSkills: string;
+    added: string;
+    upgraded: string;
+    removed: string;
+    record: string;
+    maxHealth: string;
+    combat: string;
     unknownDay: string;
     hour: string;
     visited: string;
@@ -142,6 +158,22 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       resultOffer: 'Offered',
       previous: 'Previous',
       next: 'Next',
+      previousDay: 'Previous day',
+      nextDay: 'Next day',
+      dayNav: 'Day navigation',
+      passedOver: 'Passed over {n}',
+      skipped: 'Skipped {n}',
+      soldImmediately: 'sold immediately',
+      opponent: 'Opponent',
+      player: 'Player',
+      opponentBoard: 'Opponent board',
+      opponentSkills: 'Opponent skills',
+      added: 'New',
+      upgraded: 'Upgraded',
+      removed: 'Sold',
+      record: 'Record',
+      maxHealth: '{n} HP',
+      combat: 'Combat',
       unknownDay: 'Unknown day',
       hour: 'Hour {n}',
       visited: 'Visited {name}',
@@ -248,6 +280,22 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       resultOffer: '备选',
       previous: '上一步',
       next: '下一步',
+      previousDay: '上一天',
+      nextDay: '下一天',
+      dayNav: '按天切换',
+      passedOver: '未购买 {n} 件',
+      skipped: '未选择 {n} 项',
+      soldImmediately: '同次出售',
+      opponent: '对手',
+      player: '我方',
+      opponentBoard: '对手阵容',
+      opponentSkills: '对手技能',
+      added: '新增',
+      upgraded: '升级',
+      removed: '出售',
+      record: '战绩',
+      maxHealth: '{n} 生命',
+      combat: '战斗',
       unknownDay: '日期未知',
       hour: '第 {n} 小时',
       visited: '拜访 {name}',

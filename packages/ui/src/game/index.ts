@@ -18,6 +18,11 @@ export { FrameInspector } from './FrameInspector';
 export {
   RunReplay,
   MomentPanel,
+  type MomentCombatView,
+  type ReplayDayDiffCard,
+  type ReplayDayLabels,
+  type ReplayDayView,
+  type ReplayRemainingItem,
   type ReplayStepView,
   type ReplayVisitView
 } from './RunReplay';
@@ -26,12 +31,14 @@ export {
   CardCatalog,
   createCardCatalogClient,
   useCardCatalog,
+  useOptionalCardCatalog,
   type CardCatalogClient,
   type CardCatalogClientOptions,
   type CardCatalogFetch,
   type CardDialogHost,
   type CardInput,
-  type CardSource
+  type CardSource,
+  type HeroIconVariant
 } from './catalog';
 export { DecisionReplay, StreamFrames, type ReplayBattle } from './Decisions';
 export type {

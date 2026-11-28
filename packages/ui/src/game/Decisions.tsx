@@ -1,43 +1,86 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Badge } from '../Badge';
 import { EnchantLabel, type GameCard } from './Card';
 import { useCardCatalog } from './catalog';
 import { FrameInspector } from './FrameInspector';
+import { DefeatIcon, VerbIcon, VictoryIcon, VisitKindIcon } from './game-icons';
 import type {
   MessageStreamLike,
   ReplayCardRef,
   ReplayMoment,
+  ReplayPlacedCard,
   ReplayVisit,
   StreamFrameLike
 } from './replay-types';
-import { MomentPanel, RunReplay } from './RunReplay';
+import {
+  MomentPanel,
+  RunReplay,
+  type MomentCombatView,
+  type ReplayDayDiffCard,
+  type ReplayDayView
+} from './RunReplay';
 import { fillTerm } from './terms';
 import { cardTiers, enchantments } from './types';
 
-/** What a Run's own records say about one fight; the opponent hero is a display name. */
+/** What a Run's own records say about one fight; display names and optional combat snapshots. */
 export type ReplayBattle = {
   encounterId: string | null;
   opponentHero: string | null;
+  /** Canonical hero id (e.g. `TheDragons`, `Mak`) used for hero icon lookup. */
+  opponentHeroKey?: string | null;
+  opponentName?: string | null;
+  opponentRank?: string | null;
+  opponentRating?: number | null;
+  opponentLevel?: number | null;
+  opponentBoard?: readonly ReplayPlacedCard[] | null;
+  opponentSkills?: readonly ReplayCardRef[] | null;
+  playerBoard?: readonly ReplayPlacedCard[] | null;
+  playerSkills?: readonly ReplayCardRef[] | null;
+  playerHero?: string | null;
+  playerHeroKey?: string | null;
+  playerName?: string | null;
+  playerLevel?: number | null;
+  day?: number | null;
+  pvp?: boolean;
   outcome: 'win' | 'loss' | null;
 };
 
-function presentMoment(
-  moment: ReplayMoment,
+function tierRank(tier: string | null): number {
+  return tier == null
+    ? -1
+    : cardTiers.indexOf(tier as (typeof cardTiers)[number]);
+}
+
+function presentPlaced(
+  cards: readonly ReplayPlacedCard[] | null | undefined,
   display: (card: ReplayCardRef) => GameCard
 ) {
-  const placed = (cards: NonNullable<ReplayMoment['snapshot']>['board']) =>
+  return (
     cards?.map((c) => ({
       ...display(c),
       id: c.instanceId,
       slot: c.slot,
       size: c.size
-    })) ?? null;
+    })) ?? null
+  );
+}
+
+function presentSkills(
+  cards: readonly ReplayCardRef[] | null | undefined,
+  display: (card: ReplayCardRef) => GameCard
+) {
+  return cards?.map((c) => ({ ...display(c), id: c.instanceId })) ?? null;
+}
+
+function presentMoment(
+  moment: ReplayMoment,
+  display: (card: ReplayCardRef) => GameCard
+) {
   const s = moment.snapshot;
   return {
-    board: placed(s?.board ?? null),
-    stash: placed(s?.stash ?? null),
-    skills:
-      s?.skills?.map((c) => ({ ...display(c), id: c.instanceId })) ?? null,
+    board: presentPlaced(s?.board ?? null, display),
+    stash: presentPlaced(s?.stash ?? null, display),
+    skills: presentSkills(s?.skills ?? null, display),
     encounterId: moment.encounter?.instanceId ?? null,
     encounter: moment.encounter ? display(moment.encounter) : null,
     offer:
@@ -53,24 +96,121 @@ function presentMoment(
   };
 }
 
-/** The whole Run replayed step by step; the panel shows the board after the selected step. */
+function OutcomeBadge({
+  outcome,
+  label
+}: {
+  outcome: 'win' | 'loss';
+  label: string;
+}) {
+  return (
+    <Badge tone={outcome === 'win' ? 'ok' : 'bad'} dot={false}>
+      <span className="bpp-outcome-badge">
+        {outcome === 'win' ? (
+          <VictoryIcon size={12} />
+        ) : (
+          <DefeatIcon size={12} />
+        )}
+        <span>{label}</span>
+      </span>
+    </Badge>
+  );
+}
+
+/** Group visits chronologically by Day, attaching leading/mid-run `day === null` visits to their adjacent Day. */
+function groupVisitsByDay(replay: readonly ReplayVisit[]) {
+  const firstNumbered =
+    replay.find((r) => r.visit.day !== null)?.visit.day ?? null;
+  if (firstNumbered === null) return null;
+  const order: number[] = [];
+  const byDay = new Map<number, number[]>();
+  let currentDay = firstNumbered;
+  replay.forEach((rv, index) => {
+    if (rv.visit.day !== null) currentDay = rv.visit.day;
+    let bucket = byDay.get(currentDay);
+    if (!bucket) {
+      bucket = [];
+      byDay.set(currentDay, bucket);
+      order.push(currentDay);
+    }
+    bucket.push(index);
+  });
+  return order.map((day) => ({ day, visitIndices: byDay.get(day) ?? [] }));
+}
+
+/** The whole Run replayed Day-by-Day and step by step; the panel shows the board or combat after the selected step. */
 export function DecisionReplay({
   replay,
   battles,
-  names
+  names,
+  renderBattleActions
 }: {
   replay: readonly ReplayVisit[];
   battles: ReadonlyMap<string, ReplayBattle>;
   /** The Run's own name for a card, from its Battle snapshots, for a card the catalog lacks. */
   names?: (templateId: string) => string | null;
+  /** Optional product-specific actions for a battle (e.g. local video reveal/delete in installer). */
+  renderBattleActions?: (battleId: string) => ReactNode;
 }) {
-  const { card, terms } = useCardCatalog();
+  const { card, heroIcon, terms } = useCardCatalog();
   const labels = terms.replay;
   const display = useMemo(
     () => (c: ReplayCardRef) =>
       card({ ...c, name: c.templateId ? names?.(c.templateId) : null }),
     [card, names]
   );
+
+  const buildCombatView = useMemo(
+    () =>
+      (
+        battleId: string | null,
+        battle: ReplayBattle | undefined
+      ): MomentCombatView | null => {
+        if (!battle) return null;
+        const hasSnapshot =
+          battle.opponentBoard !== undefined ||
+          battle.opponentSkills !== undefined ||
+          battle.opponentName !== undefined;
+        if (!hasSnapshot) return null;
+        const oppKey = battle.opponentHeroKey ?? battle.opponentHero;
+        const playerKey = battle.playerHeroKey ?? battle.playerHero;
+        const metaParts = [
+          battle.pvp === false ? labels.kinds.monster : terms.pvp,
+          battle.opponentHero && battle.opponentName
+            ? battle.opponentHero
+            : null,
+          battle.opponentLevel != null
+            ? `${labels.level} ${battle.opponentLevel}`
+            : null,
+          battle.opponentRank,
+          battle.opponentRating != null ? String(battle.opponentRating) : null
+        ].filter(Boolean);
+        return {
+          opponentLabel: labels.opponent,
+          opponentName: battle.opponentName ?? null,
+          opponentHero: battle.opponentHero ?? null,
+          opponentPortrait: heroIcon(oppKey, 'portrait'),
+          opponentEmblem: heroIcon(oppKey, 'emblem'),
+          opponentMeta: metaParts.length ? metaParts.join(' · ') : null,
+          opponentBoard: presentPlaced(battle.opponentBoard, display),
+          opponentSkills: presentSkills(battle.opponentSkills, display),
+          outcome: battle.outcome ? (
+            <OutcomeBadge
+              outcome={battle.outcome}
+              label={terms[battle.outcome]}
+            />
+          ) : null,
+          playerLabel: labels.player,
+          playerName: battle.playerName ?? null,
+          playerHero: battle.playerHero ?? null,
+          playerPortrait: heroIcon(playerKey, 'portrait'),
+          playerEmblem: heroIcon(playerKey, 'emblem'),
+          actions: battleId ? renderBattleActions?.(battleId) : undefined
+        };
+      },
+    [display, heroIcon, labels, renderBattleActions, terms]
+  );
+
   const views = useMemo(() => {
     const verbText = { ...labels.kinds, ...labels.verbs };
     const delta = (value: number | null, template: string) =>
@@ -109,40 +249,90 @@ export function DecisionReplay({
               tag: null
             })
           : undefined;
+      const oppKey = battle?.opponentHeroKey ?? battle?.opponentHero;
+      const portraitArt =
+        visit.kind === 'pvp' ? heroIcon(oppKey, 'portrait') : null;
       const title =
-        visit.kind === 'pvp' && battle?.opponentHero
-          ? labels.kinds.pvp + ' · ' + battle.opponentHero
+        visit.kind === 'pvp' && (battle?.opponentName || battle?.opponentHero)
+          ? [labels.kinds.pvp, battle.opponentHero, battle.opponentName]
+              .filter(Boolean)
+              .join(' · ')
           : encounter && visit.kind !== 'levelUp' && visit.kind !== 'pvp'
             ? fillTerm(
                 visit.kind === 'monster' ? labels.fought : labels.visited,
                 { name: encounter.name }
               )
             : labels.kinds[visit.kind];
+
+      // Immediate-sell: a completed bought/picked card sold later in the same visit by instanceId.
+      const soldImmediately = new Set<number>();
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
+        if (
+          s.status !== null ||
+          (s.verb !== 'bought' && s.verb !== 'picked') ||
+          !s.card?.instanceId
+        )
+          continue;
+        for (let j = i + 1; j < steps.length; j++) {
+          const later = steps[j];
+          if (
+            later.status === null &&
+            later.verb === 'sold' &&
+            later.card?.instanceId === s.card.instanceId
+          ) {
+            soldImmediately.add(i);
+            break;
+          }
+        }
+      }
+
+      const remainingCards = (visit.remaining ?? []).filter(
+        (c) => c.type !== 'EncounterStep'
+      );
+      const remaining = remainingCards.map((c) => ({
+        id: c.instanceId,
+        card: display(c),
+        price: c.price !== null ? fillTerm(labels.gold, { n: c.price }) : null
+      }));
+      const remainingLabel = remaining.length
+        ? fillTerm(visit.kind === 'shop' ? labels.passedOver : labels.skipped, {
+            n: remaining.length
+          })
+        : null;
+
       return {
         key: visit.battleId ?? visit.order,
         day: visit.day === null ? null : fillTerm(terms.day, { n: visit.day }),
         title,
-        encounter,
+        encounter: visit.kind === 'pvp' ? undefined : encounter,
+        portraitArt,
+        kindIcon: <VisitKindIcon kind={visit.kind} size={18} />,
         hour:
           visit.hour === null ? null : fillTerm(labels.hour, { n: visit.hour }),
         gold: delta(visit.gold, labels.net),
         health: delta(visit.health, labels.health),
         gap: visit.gap ? labels.undecoded : null,
         outcome: battle?.outcome && (
-          <Badge tone={battle.outcome === 'win' ? 'ok' : 'bad'}>
-            {terms[battle.outcome]}
-          </Badge>
+          <OutcomeBadge
+            outcome={battle.outcome}
+            label={terms[battle.outcome]}
+          />
         ),
-        steps: steps.map((step) => ({
+        remainingLabel,
+        remaining,
+        steps: steps.map((step, index) => ({
           verb:
             step.verb === 'moved' && step.count > 1
               ? fillTerm(labels.moves, { n: step.count })
               : verbText[step.verb],
+          icon: <VerbIcon verb={step.verb} size={13} />,
           card: step.card && {
             card: display(step.card),
             title: step.card.templateId ?? step.card.instanceId
           },
           result: step.result && result(step.result),
+          note: soldImmediately.has(index) ? labels.soldImmediately : null,
           status: step.status && labels[step.status],
           amount: step.amount
             ? fillTerm(labels.gold, {
@@ -152,26 +342,224 @@ export function DecisionReplay({
         }))
       };
     });
-  }, [replay, battles, display, terms, labels]);
+  }, [replay, battles, display, heroIcon, terms, labels]);
+
+  const { dayViews, dayBattles } = useMemo(() => {
+    const groups = groupVisitsByDay(replay);
+    if (!groups) return { dayViews: undefined, dayBattles: [] };
+
+    let wins = 0;
+    let losses = 0;
+    let prevBoard: Map<string, ReplayCardRef> | null = null;
+    let prevSkills: Map<string, ReplayCardRef> | null = null;
+    const matchedBattles: { id: string | null; battle?: ReplayBattle }[] = [];
+    const out: ReplayDayView[] = [];
+
+    for (const { day, visitIndices } of groups) {
+      // Find this day's PvP battle (preferred for tab header and W-L) or fallback to any battle.
+      let pvpBattleId: string | null = null;
+      let pvpBattle: ReplayBattle | undefined;
+      for (const vi of visitIndices) {
+        const v = replay[vi].visit;
+        if (!v.battleId) continue;
+        const b = battles.get(v.battleId);
+        if (b && (v.kind === 'pvp' || b.pvp)) {
+          pvpBattleId = v.battleId;
+          pvpBattle = b;
+        }
+      }
+      if (!pvpBattle) {
+        for (const [id, b] of battles) {
+          if (b.day === day && b.pvp !== false) {
+            pvpBattleId = id;
+            pvpBattle = b;
+            break;
+          }
+        }
+      }
+      matchedBattles.push({ id: pvpBattleId, battle: pvpBattle });
+
+      if (pvpBattle?.outcome === 'win') wins += 1;
+      else if (pvpBattle?.outcome === 'loss') losses += 1;
+
+      // Latest snapshot stats & board/skills for this day.
+      let lastLevel: number | null = pvpBattle?.playerLevel ?? null;
+      let lastHealth: number | null = null;
+      let endBoard: readonly ReplayCardRef[] | null =
+        pvpBattle?.playerBoard ?? null;
+      let endSkills: readonly ReplayCardRef[] | null =
+        pvpBattle?.playerSkills ?? null;
+
+      for (const vi of visitIndices) {
+        for (const s of replay[vi].steps) {
+          const snap = s.moment?.snapshot;
+          if (!snap) continue;
+          if (snap.level !== null) lastLevel = snap.level;
+          if (snap.health !== null) lastHealth = snap.health;
+          if (!pvpBattle?.playerBoard && snap.board) endBoard = snap.board;
+          if (!pvpBattle?.playerSkills && snap.skills) endSkills = snap.skills;
+        }
+      }
+
+      const added: ReplayDayDiffCard[] = [];
+      const upgraded: ReplayDayDiffCard[] = [];
+      const skillsGained: ReplayDayDiffCard[] = [];
+      const removed: ReplayDayDiffCard[] = [];
+
+      if (endBoard) {
+        const currMap = new Map<string, ReplayCardRef>();
+        for (const c of endBoard) {
+          currMap.set(c.instanceId, c);
+          if (prevBoard !== null) {
+            const prior = prevBoard.get(c.instanceId);
+            if (!prior) {
+              const g = display(c);
+              added.push({ id: c.instanceId, card: g, title: g.name });
+            } else if (tierRank(c.tier) > tierRank(prior.tier)) {
+              const g = display(c);
+              upgraded.push({ id: c.instanceId, card: g, title: g.name });
+            }
+          }
+        }
+        if (prevBoard !== null) {
+          for (const [id, prior] of prevBoard) {
+            if (!currMap.has(id)) {
+              const g = display(prior);
+              removed.push({ id, card: g, title: g.name });
+            }
+          }
+        }
+        prevBoard = currMap;
+      }
+
+      if (endSkills) {
+        const currSkills = new Map<string, ReplayCardRef>();
+        for (const c of endSkills) {
+          currSkills.set(c.instanceId, c);
+          if (prevSkills === null || !prevSkills.has(c.instanceId)) {
+            const g = display(c);
+            skillsGained.push({ id: c.instanceId, card: g, title: g.name });
+          }
+        }
+        prevSkills = currSkills;
+      }
+
+      const oppKey = pvpBattle?.opponentHeroKey ?? pvpBattle?.opponentHero;
+      out.push({
+        key: `day-${day}`,
+        label: fillTerm(terms.day, { n: day }),
+        visitIndices,
+        opponentLabel:
+          pvpBattle?.opponentName ?? pvpBattle?.opponentHero ?? null,
+        opponentEmblem: heroIcon(oppKey, 'emblem'),
+        outcome: pvpBattle?.outcome ?? null,
+        outcomeLabel: pvpBattle?.outcome ? terms[pvpBattle.outcome] : null,
+        level: lastLevel !== null ? `${labels.level} ${lastLevel}` : null,
+        health:
+          lastHealth !== null
+            ? fillTerm(labels.maxHealth, { n: lastHealth })
+            : null,
+        record: wins + losses > 0 ? `${labels.record} ${wins}–${losses}` : null,
+        added,
+        upgraded,
+        skills: skillsGained,
+        removed,
+        actions: pvpBattleId ? renderBattleActions?.(pvpBattleId) : undefined
+      });
+    }
+
+    return { dayViews: out, dayBattles: matchedBattles };
+  }, [replay, battles, display, heroIcon, labels, renderBattleActions, terms]);
+
+  const dayLabels = useMemo(
+    () => ({
+      nav: labels.dayNav,
+      previousDay: labels.previousDay,
+      nextDay: labels.nextDay,
+      added: labels.added,
+      upgraded: labels.upgraded,
+      skills: terms.skills,
+      removed: labels.removed
+    }),
+    [labels, terms.skills]
+  );
+
   return (
     <RunReplay
       visits={views}
+      days={dayViews}
+      dayLabels={dayLabels}
       previous={labels.previous}
       next={labels.next}
+      renderEmptyDay={(dayIndex) => {
+        const entry = dayBattles[dayIndex];
+        const dayView = dayViews?.[dayIndex];
+        if (!entry?.battle || !dayView) return null;
+        const combat = buildCombatView(entry.id, entry.battle);
+        return (
+          <MomentPanel
+            formatPrice={(n) => fillTerm(labels.gold, { n })}
+            labels={{ ...labels, skills: terms.skills }}
+            title={`${dayView.label} · ${labels.combat}`}
+            reroll={false}
+            combat={combat}
+            view={{
+              board: presentPlaced(entry.battle.playerBoard, display),
+              stash: null,
+              skills: presentSkills(entry.battle.playerSkills, display),
+              encounter: null,
+              encounterId: null,
+              offer: undefined,
+              gold: null,
+              health: null,
+              level: entry.battle.playerLevel ?? null
+            }}
+          />
+        );
+      }}
       render={(v, s) => {
+        const visit = replay[v].visit;
         const step = replay[v].steps[s];
         const view = views[v];
         const row = view.steps[s];
         const title = [view.day, view.hour, row.verb, row.card?.card.name]
           .filter(Boolean)
           .join(' · ');
+        const battleId =
+          step.verb === 'pvp' || step.verb === 'monster'
+            ? visit.battleId
+            : null;
+        const matchedBattle = battleId ? battles.get(battleId) : undefined;
+        const combat = battleId
+          ? buildCombatView(battleId, matchedBattle)
+          : null;
         return step.moment ? (
           <MomentPanel
             formatPrice={(n) => fillTerm(labels.gold, { n })}
             labels={{ ...labels, skills: terms.skills }}
             title={title}
             reroll={step.verb === 'rerolled'}
+            combat={combat}
             view={presentMoment(step.moment, display)}
+          />
+        ) : combat ? (
+          <MomentPanel
+            formatPrice={(n) => fillTerm(labels.gold, { n })}
+            labels={{ ...labels, skills: terms.skills }}
+            title={title}
+            reroll={false}
+            combat={combat}
+            view={{
+              board: presentPlaced(matchedBattle?.playerBoard, display),
+              stash: null,
+              skills: presentSkills(matchedBattle?.playerSkills, display),
+              encounter: null,
+              encounterId: null,
+              offer: undefined,
+              gold: null,
+              health: null,
+              level: matchedBattle?.playerLevel ?? null
+            }}
           />
         ) : (
           <>

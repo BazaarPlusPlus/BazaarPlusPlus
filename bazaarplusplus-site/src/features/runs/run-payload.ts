@@ -38,9 +38,17 @@ export type RunBattle = {
   encounterId: string | null;
   pvp: boolean;
   outcome: 'win' | 'loss' | null;
+  playerName: string | null;
+  playerLevel: number | null;
   opponentHero: string | null;
+  opponentName: string | null;
+  opponentRank: string | null;
+  opponentRating: number | null;
+  opponentLevel: number | null;
   hand: CardSet;
   skills: CardSet;
+  opponentHand: CardSet;
+  opponentSkills: CardSet;
 };
 
 export type RunDetail = {
@@ -140,9 +148,17 @@ function battle(value: unknown): RunBattle {
     // The mod records PVPCombat; a Ghost import records pvp.
     pvp: text(facts[4]).trim().toLowerCase().startsWith('pvp'),
     outcome,
+    playerName: optionalText(player[1]),
+    playerLevel: player.length > 5 ? optionalInteger(player[5]) : null,
     opponentHero: optionalText(opponent[2]),
+    opponentName: optionalText(opponent[1]),
+    opponentRank: opponent.length > 3 ? optionalText(opponent[3]) : null,
+    opponentRating: opponent.length > 4 ? optionalInteger(opponent[4]) : null,
+    opponentLevel: opponent.length > 5 ? optionalInteger(opponent[5]) : null,
     hand: cardSet(sets, 'player_hand'),
-    skills: cardSet(sets, 'player_skills')
+    skills: cardSet(sets, 'player_skills'),
+    opponentHand: cardSet(sets, 'opponent_hand'),
+    opponentSkills: cardSet(sets, 'opponent_skills')
   };
 }
 
@@ -267,9 +283,17 @@ export async function decodeRunPayload(
     outcome: b.outcome,
     recordedAtMs: b.recordedAtMs,
     source: 'pve-event',
+    playerName: null,
+    playerLevel: null,
     opponentHero: null,
+    opponentName: null,
+    opponentRank: null,
+    opponentRating: null,
+    opponentLevel: null,
     hand: MISSING,
-    skills: MISSING
+    skills: MISSING,
+    opponentHand: MISSING,
+    opponentSkills: MISSING
   }));
   return {
     runId,

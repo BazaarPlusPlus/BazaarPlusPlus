@@ -10,6 +10,23 @@ import type { CardSize, CardTier, Enchantment } from './types';
 
 import type { CardFx } from './enchantment-fx/program';
 import { FxFace } from './enchantment-fx/Face';
+import { useOptionalCardCatalog } from './catalog';
+import { DiffNewIcon, DiffUpgradeIcon } from './game-icons';
+
+const ENCHANT_ICON: Partial<Record<Enchantment, string>> = {
+  Deadly: 'crit',
+  Fiery: 'burn',
+  Golden: 'coins',
+  Heavy: 'slow',
+  Icy: 'freeze',
+  Mossy: 'regen',
+  Obsidian: 'damage',
+  Restorative: 'heal',
+  Shielded: 'shield',
+  Shiny: 'multicast',
+  Toxic: 'poison',
+  Turbo: 'haste'
+};
 
 export type GameCard = {
   fx?: CardFx;
@@ -121,9 +138,26 @@ export function EnchantLabel({
   enchant: Enchantment | null;
   label: string;
 }) {
+  const catalog = useOptionalCardCatalog();
+  const iconKey = enchant ? ENCHANT_ICON[enchant] : undefined;
+  const iconSrc = iconKey ? (catalog?.icon(iconKey) ?? null) : null;
   return (
     label && (
-      <span className={`bpp-enchant ${enchantClass(enchant)}`}>{label}</span>
+      <span
+        className={`bpp-enchant ${enchantClass(enchant)}`}
+        data-has-icon={iconSrc ? 'true' : undefined}
+      >
+        {iconSrc && (
+          <img
+            className="bpp-enchant-icon"
+            src={iconSrc}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+          />
+        )}
+        {label}
+      </span>
     )
   );
 }
@@ -179,7 +213,11 @@ export function CardTile({ card }: { card: GameCard }) {
             className="bpp-card-change"
             data-change={card.change}
           >
-            {card.change === 'new' ? '+' : '↑'}
+            {card.change === 'new' ? (
+              <DiffNewIcon size={12} />
+            ) : (
+              <DiffUpgradeIcon size={12} />
+            )}
           </span>
         )}
       </Element>

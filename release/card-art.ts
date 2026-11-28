@@ -57,9 +57,49 @@ export interface CardArtSource {
   zh: string;
 }
 
+interface HeroArtEntry {
+  portrait?: unknown;
+  emblem?: unknown;
+}
+
+function validHeroes(
+  heroes: unknown
+): heroes is Record<string, { portrait: string; emblem: string }> {
+  if (!heroes || typeof heroes !== 'object' || Array.isArray(heroes))
+    return false;
+  const entries = Object.values(heroes) as HeroArtEntry[];
+  return (
+    entries.length > 0 &&
+    entries.every(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        !Array.isArray(entry) &&
+        typeof entry.portrait === 'string' &&
+        artFile.test(entry.portrait) &&
+        typeof entry.emblem === 'string' &&
+        artFile.test(entry.emblem)
+    )
+  );
+}
+
+function validIcons(icons: unknown): icons is Record<string, string> {
+  return (
+    !!icons &&
+    typeof icons === 'object' &&
+    !Array.isArray(icons) &&
+    Object.keys(icons).length > 0 &&
+    Object.values(icons).every(
+      (file) => typeof file === 'string' && artFile.test(file)
+    )
+  );
+}
+
 interface CardArtIndex {
   version?: number;
   fx?: Record<string, string>;
+  heroes?: Record<string, { portrait: string; emblem: string }>;
+  icons?: Record<string, string>;
   text?: Partial<Record<(typeof locales)[number], string>>;
   game?: Partial<CardArtSource>;
   /** TemplateId → English title; an index from before it existed is republished. */
@@ -100,8 +140,10 @@ export async function cardArtStale(
       published.game?.buildid !== String(buildid) ||
       published.game?.gameData !== gameData ||
       published.game?.zh !== zh ||
-      published.version !== 3 ||
+      published.version !== 4 ||
       !validFx(published.fx) ||
+      !validHeroes(published.heroes) ||
+      !validIcons(published.icons) ||
       locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
       published.names === undefined,
     buildid: String(buildid),
@@ -176,6 +218,8 @@ export async function publishCardArt(
     .sort();
   if (!files.length) throw new Error(`${directory} holds no Card Art`);
   if (!validFx(index.fx)) throw new Error('missing Enchantment FX materials');
+  if (!validHeroes(index.heroes)) throw new Error('missing hero icons');
+  if (!validIcons(index.icons)) throw new Error('missing UI icons');
   const uploaded = new Set<string>();
   async function verifyAndPublish(name: string, pattern: RegExp, mime: string) {
     const digest = pattern.exec(name)?.[1];
@@ -203,6 +247,18 @@ export async function publishCardArt(
     await verifyAndPublish(file, artFile, 'image/webp');
   });
   const art = new Set(files);
+  const extraArtFiles = new Set<string>();
+  for (const entry of Object.values(index.heroes)) {
+    extraArtFiles.add(entry.portrait);
+    extraArtFiles.add(entry.emblem);
+  }
+  for (const file of Object.values(index.icons)) extraArtFiles.add(file);
+  await eachLimited(
+    [...extraArtFiles].filter((file) => !art.has(file)),
+    async (file) => {
+      await verifyAndPublish(file, artFile, 'image/webp');
+    }
+  );
   // Materials share textures; each texture is verified and published once.
   const textures = new Map<string, Promise<unknown>>();
   await eachLimited([...new Set(Object.values(index.fx))], async (name) => {

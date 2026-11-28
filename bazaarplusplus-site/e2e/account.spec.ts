@@ -462,22 +462,19 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await page.goto(`/records/${STREAM_RUN_ID}?lang=en`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vanessa');
   const main = page.getByRole('main');
-  const days = main.getByRole('heading', { level: 2 });
-  await expect(days.first()).toHaveText('Day 1');
-  const day = (n: number) =>
-    main.locator('li.bpp-day-card').filter({
-      has: page.getByRole('heading', { name: `Day ${n}`, exact: true })
-    });
-  await expect(day(1).getByText('Win', { exact: true }).first()).toBeVisible();
-  // One replay for the whole Run, below the day cards.
-  await expect(day(1).locator('details')).toHaveCount(0);
   const decisions = main.locator('.bpp-replay');
   await expect(
     main.getByRole('heading', { name: 'Run replay', level: 2 })
   ).toBeVisible();
-  await expect(decisions.locator('.bpp-replay-day').first()).toHaveText(
-    'Day 1'
-  );
+  // Unified Day-by-Day view replaces duplicate day cards when a stream exists.
+  await expect(main.locator('li.bpp-day-card')).toHaveCount(0);
+  const dayTabs = decisions.locator('.bpp-day-tabs');
+  await expect(
+    dayTabs.getByRole('button', { name: /^Day 1\b/ })
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(
+    decisions.locator('.bpp-day-summary').getByText('Win', { exact: true })
+  ).toBeVisible();
   const shop = decisions
     .locator('.bpp-replay-steps > li')
     .filter({ hasText: 'Visited Ande' })
@@ -527,6 +524,8 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
       .filter({ hasText: 'PvP' })
       .first()
   ).toContainText('Win');
+  // Day 3 holds the Zoarcid upgrade; switching tabs reveals it.
+  await dayTabs.getByRole('button', { name: /^Day 3\b/ }).click();
   await expect(
     decisions
       .locator('.bpp-decision-row')
@@ -534,6 +533,7 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
       .filter({ hasText: 'Upgraded' })
       .first()
   ).toContainText('→ Silver');
+  await dayTabs.getByRole('button', { name: /^Day 1\b/ }).click();
   await expect(
     page.getByRole('button', { name: 'Download all frames' })
   ).toHaveCount(0);

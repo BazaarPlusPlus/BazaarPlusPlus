@@ -1,13 +1,103 @@
 //! Texture2D and Sprite pixels as UnityPy's `.image` gives them: RGBA rows, top row first.
 
-use crate::unity::{Env, Serialized};
+use crate::unity::{Env, Serialized, Value};
 use anyhow::{anyhow, bail, Result};
+use std::collections::HashMap;
+use std::rc::Rc;
 
 pub struct Image {
     pub width: usize,
     pub height: usize,
     /// RGBA, 4 bytes per pixel.
     pub rgba: Vec<u8>,
+}
+
+/// Packed sprite render-data key: Unity's `Pair<GUID, long>` in `Sprite.m_RenderDataKey`.
+pub type RenderDataKey = ([u32; 4], i64);
+
+pub struct AtlasSprite {
+    pub texture_file: Rc<Serialized>,
+    pub texture_id: i64,
+    pub rect: (f64, f64, f64, f64),
+    pub settings: i64,
+}
+
+/// Maps `Sprite.m_RenderDataKey` → its atlas texture and crop rectangle.
+#[derive(Default)]
+pub struct SpriteAtlasIndex {
+    entries: HashMap<RenderDataKey, AtlasSprite>,
+}
+
+fn render_data_key(value: &Value) -> Option<RenderDataKey> {
+    let first = value.at("first").ok()?;
+    let guid = [
+        first.at("data[0]").ok()?.int().ok()? as u32,
+        first.at("data[1]").ok()?.int().ok()? as u32,
+        first.at("data[2]").ok()?.int().ok()? as u32,
+        first.at("data[3]").ok()?.int().ok()? as u32,
+    ];
+    let second = value.at("second").ok()?.int().ok()?;
+    Some((guid, second))
+}
+
+impl SpriteAtlasIndex {
+    /// Index the named `SpriteAtlas` objects (class 687078895) loaded into `env`.
+    pub fn collect(env: &Env, files: &[String], allowed_names: &[&str]) -> Result<Self> {
+        let mut entries = HashMap::new();
+        for name in files {
+            let file = env.file(name)?;
+            for &id in file.objects.keys() {
+                if file.class_id(id) != Some(687_078_895) {
+                    continue;
+                }
+                let Ok(atlas) = file.read(id) else {
+                    continue;
+                };
+                let atlas_name = atlas.at("m_Name").and_then(Value::str).unwrap_or("");
+                if !allowed_names.is_empty() && !allowed_names.contains(&atlas_name) {
+                    continue;
+                }
+                let Ok(pairs) = atlas.at("m_RenderDataMap").and_then(Value::list) else {
+                    continue;
+                };
+                for pair in pairs {
+                    let Some(key) = pair.at("first").ok().and_then(render_data_key) else {
+                        continue;
+                    };
+                    let Ok(val) = pair.at("second") else {
+                        continue;
+                    };
+                    let Ok(settings) = val.at("settingsRaw").and_then(Value::int) else {
+                        continue;
+                    };
+                    let Ok((tf, tid)) = val.at("texture").and_then(|t| env.deref(&file, t)) else {
+                        continue;
+                    };
+                    let Ok(r) = val.at("textureRect") else {
+                        continue;
+                    };
+                    let (Ok(x), Ok(y), Ok(w), Ok(h)) = (
+                        r.at("x").and_then(Value::float),
+                        r.at("y").and_then(Value::float),
+                        r.at("width").and_then(Value::float),
+                        r.at("height").and_then(Value::float),
+                    ) else {
+                        continue;
+                    };
+                    entries.insert(
+                        key,
+                        AtlasSprite {
+                            texture_file: tf,
+                            texture_id: tid,
+                            rect: (x, y, w, h),
+                            settings,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(Self { entries })
+    }
 }
 
 fn flip_rows(px: &[u8], stride: usize) -> Vec<u8> {
@@ -160,21 +250,57 @@ pub fn py_round(x: f64) -> i64 {
 /// A plain sprite: its texture cropped to `textureRect`. Atlas, rotated and tight sprites
 /// are refused rather than drawn differently from the published set.
 pub fn sprite_raw(env: &Env, file: &Serialized, path_id: i64) -> Result<Raw> {
+    sprite_raw_with_atlas(env, file, path_id, None)
+}
+
+/// Like `sprite_raw`, but resolves atlas-packed sprites when `atlas` is provided.
+/// Rotated sprites (`(settingsRaw >> 2) & 0xF != 0`) are still refused.
+pub fn sprite_raw_with_atlas(
+    env: &Env,
+    file: &Serialized,
+    path_id: i64,
+    atlas: Option<&SpriteAtlasIndex>,
+) -> Result<Raw> {
     let s = file.read(path_id)?;
-    let rd = s.at("m_RD")?;
-    let settings = rd.at("settingsRaw")?.int()?;
-    if s.at("m_SpriteAtlas.m_PathID")?.int()? != 0 || settings & 0b11 != 0 {
-        bail!("sprite needs atlas, rotation or mesh handling (settings {settings})");
-    }
-    let (tf, tid) = env.deref(file, rd.at("texture")?)?;
-    let mut raw = texture_raw(env, &tf, tid, false)?;
-    let r = rd.at("textureRect")?;
-    let (x, y, w, h) = (
-        r.at("x")?.float()?,
-        r.at("y")?.float()?,
-        r.at("width")?.float()?,
-        r.at("height")?.float()?,
-    );
+    let atlas_pid = s.at("m_SpriteAtlas.m_PathID")?.int()?;
+    let (mut raw, (x, y, w, h)) = if atlas_pid != 0 {
+        let Some(index) = atlas else {
+            let settings = s.at("m_RD.settingsRaw")?.int()?;
+            bail!("sprite needs atlas, rotation or mesh handling (settings {settings})");
+        };
+        let key = s
+            .at("m_RenderDataKey")
+            .ok()
+            .and_then(render_data_key)
+            .ok_or_else(|| anyhow!("packed sprite missing m_RenderDataKey"))?;
+        let entry = index
+            .entries
+            .get(&key)
+            .ok_or_else(|| anyhow!("packed sprite not found in indexed SpriteAtlas"))?;
+        let rotation = (entry.settings >> 2) & 0xF;
+        if rotation != 0 {
+            bail!("rotated atlas sprite unsupported (rotation {rotation})");
+        }
+        (
+            texture_raw(env, &entry.texture_file, entry.texture_id, false)?,
+            entry.rect,
+        )
+    } else {
+        let rd = s.at("m_RD")?;
+        let settings = rd.at("settingsRaw")?.int()?;
+        if settings & 0b11 != 0 {
+            bail!("sprite needs atlas, rotation or mesh handling (settings {settings})");
+        }
+        let (tf, tid) = env.deref(file, rd.at("texture")?)?;
+        let r = rd.at("textureRect")?;
+        let rect = (
+            r.at("x")?.float()?,
+            r.at("y")?.float()?,
+            r.at("width")?.float()?,
+            r.at("height")?.float()?,
+        );
+        (texture_raw(env, &tf, tid, false)?, rect)
+    };
     let to = |v: f64| usize::try_from(py_round(v)).map_err(|_| anyhow!("negative sprite rect"));
     let (x0, y0, x1, y1) = (to(x)?, to(y)?, to(x + w)?, to(y + h)?);
     if x1 > raw.width || y1 > raw.height || x0 > x1 || y0 > y1 {

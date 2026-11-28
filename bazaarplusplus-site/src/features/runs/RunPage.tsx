@@ -13,7 +13,10 @@ import {
   gameTerms,
   useCardCatalog,
   type CardInput,
-  type GameCard
+  type GameCard,
+  type ReplayBattle,
+  type ReplayCardRef,
+  type ReplayPlacedCard
 } from '@bazaarplusplus/ui/game';
 
 import {
@@ -39,7 +42,12 @@ import {
   heroName,
   useSignedOutRedirect
 } from '../account/account-ui';
-import { decodeRunPayload, type RunCard, type RunDetail } from './run-payload';
+import {
+  decodeRunPayload,
+  type CardSet,
+  type RunCard,
+  type RunDetail
+} from './run-payload';
 import {
   buildTimeline,
   type CardDiff,
@@ -119,6 +127,73 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
+function RunHeroMark({
+  heroKey,
+  heroLabel
+}: {
+  heroKey: string | null;
+  heroLabel: string;
+}) {
+  const { heroIcon } = useCardCatalog();
+  const portrait = heroIcon(heroKey, 'portrait');
+  if (portrait) {
+    return (
+      <img
+        src={portrait}
+        alt=""
+        aria-hidden="true"
+        className="bpp-run-hero-portrait"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="size-3 shrink-0 rounded-pill"
+      style={{ backgroundColor: getHeroColor(heroLabel) }}
+    />
+  );
+}
+
+function toPlacedCard(c: RunCard): ReplayPlacedCard {
+  return {
+    instanceId: c.instanceId,
+    templateId: c.templateId,
+    size: c.size,
+    slot: c.slot ?? 0,
+    tier: c.tier,
+    enchant: c.enchant,
+    type: null,
+    tag: null,
+    price: null
+  };
+}
+
+function toCardRef(c: RunCard): ReplayCardRef {
+  return {
+    instanceId: c.instanceId,
+    templateId: c.templateId,
+    size: c.size,
+    tier: c.tier,
+    enchant: c.enchant,
+    type: null,
+    tag: null,
+    price: null
+  };
+}
+
+function placedBoard(set: CardSet): ReplayPlacedCard[] | null {
+  if (set.status === 'missing') return null;
+  if (set.status === 'empty') return [];
+  return set.cards.filter((c) => c.type === 0).map(toPlacedCard);
+}
+
+function skillCards(set: CardSet): ReplayCardRef[] | null {
+  if (set.status === 'missing') return null;
+  if (set.status === 'empty') return [];
+  return set.cards.map(toCardRef);
+}
+
 function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
   const { card, terms } = useCardCatalog();
@@ -128,7 +203,11 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge dot={false}>{battle.pvp ? terms.pvp : copy.pve}</Badge>
         {battle.opponentHero && (
-          <HeroBadge hero={heroName(battle.opponentHero)} label="full" />
+          <HeroBadge
+            hero={heroName(battle.opponentHero)}
+            heroKey={battle.opponentHero}
+            label="full"
+          />
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
           <span className="min-w-0 truncate text-small text-text-3">
@@ -165,7 +244,7 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
-/** Battle day cards plus the Decision Path replay decoded lazily from the Run Message Stream. */
+/** Unified Day-by-Day replay when a Run Message Stream exists, falling back to battle DayCards. */
 function RunBody({
   detail,
   steps,
@@ -177,9 +256,10 @@ function RunBody({
 }) {
   const copy = getSiteCopy(locale).account;
   const terms = gameTerms[locale];
+  const hasStream = !!detail.stream && !detail.streamOmitted;
   const path = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'run-decisions', detail.runId],
-    enabled: !!detail.stream,
+    enabled: hasStream,
     queryFn: async () =>
       (await import('@bpp/runs/decision-path')).buildDecisionPath(detail),
     staleTime: Infinity,
@@ -188,28 +268,63 @@ function RunBody({
   const days = decisionDays(steps, (s) => s.battle.day);
   const battles = useMemo(
     () =>
-      new Map(
+      new Map<string, ReplayBattle>(
         steps.map(({ battle }) => [
           battle.id,
           {
-            ...battle,
-            opponentHero: battle.opponentHero && heroName(battle.opponentHero)
+            encounterId: battle.encounterId,
+            opponentHero: battle.opponentHero && heroName(battle.opponentHero),
+            opponentHeroKey: battle.opponentHero,
+            opponentName: battle.opponentName,
+            opponentRank: battle.opponentRank,
+            opponentRating: battle.opponentRating,
+            opponentLevel: battle.opponentLevel,
+            opponentBoard: placedBoard(battle.opponentHand),
+            opponentSkills: skillCards(battle.opponentSkills),
+            playerBoard: placedBoard(battle.hand),
+            playerSkills: skillCards(battle.skills),
+            playerHero: heroName(detail.hero),
+            playerHeroKey: detail.hero,
+            playerName: battle.playerName,
+            playerLevel: battle.playerLevel,
+            day: battle.day,
+            pvp: battle.pvp,
+            outcome: battle.outcome
           }
         ])
       ),
-    [steps]
+    [detail.hero, steps]
   );
   const names = useCallback(
     (id: string) => detail.cardNames.get(id) ?? null,
     [detail.cardNames]
   );
+
+  if (hasStream && path.isPending) {
+    return <StatusPanel kind="loading" compact title={copy.loading} />;
+  }
+
+  if (hasStream && path.data?.replay.length) {
+    return (
+      <>
+        <section className="bpp-panel flex flex-col gap-3 p-4">
+          <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+          <DecisionReplay
+            replay={path.data.replay}
+            battles={battles}
+            names={names}
+          />
+        </section>
+        <StreamFrames stream={path.data.stream} />
+      </>
+    );
+  }
+
   const status = detail.streamOmitted
     ? copy.streamOmitted
     : path.isError
       ? terms.replay.error
-      : path.isPending
-        ? copy.loading
-        : terms.replay.noVisits;
+      : terms.replay.noVisits;
   return (
     <>
       <ol className="flex flex-col gap-3">
@@ -232,15 +347,7 @@ function RunBody({
       {(detail.stream || detail.streamOmitted) && (
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
-          {path.data?.replay.length ? (
-            <DecisionReplay
-              replay={path.data.replay}
-              battles={battles}
-              names={names}
-            />
-          ) : (
-            <p>{status}</p>
-          )}
+          <p>{status}</p>
         </section>
       )}
       {path.data && <StreamFrames stream={path.data.stream} />}
@@ -304,39 +411,12 @@ export default function RunPage({ location, replacePage }: Props) {
   });
   return (
     <PageLayout location={location} width="wide" busy={summary.isPending}>
-      <div className="flex flex-col gap-3">
-        <a
-          href={recordsHref}
-          className="w-fit text-small text-text-2 no-underline hover:text-text-1"
-        >
-          ← {copy.allRecords}
-        </a>
-        {run && (
-          <>
-            <div className="flex flex-wrap items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="size-3 shrink-0 rounded-pill"
-                style={{ backgroundColor: getHeroColor(hero) }}
-              />
-              <h1 className="text-display leading-[1.3] font-semibold text-text-1">
-                {hero}
-              </h1>
-              <RunOutcome
-                locale={locale}
-                victories={run.victories}
-                losses={run.losses}
-              />
-            </div>
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small tabular-nums">
-              <RunFacts run={run} locale={locale} />
-              <span className="text-text-3">
-                {date.format(run.ended_at_ms)}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
+      <a
+        href={recordsHref}
+        className="w-fit text-small text-text-2 no-underline hover:text-text-1"
+      >
+        ← {copy.allRecords}
+      </a>
       {summary.isPending && (
         <StatusPanel kind="loading" compact title={copy.loading} />
       )}
@@ -356,6 +436,25 @@ export default function RunPage({ location, replacePage }: Props) {
         ))}
       {run && (
         <CardCatalog source={CARD_SOURCE} locale={locale} key={runId}>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <RunHeroMark heroKey={run.hero} heroLabel={hero} />
+              <h1 className="text-display leading-[1.3] font-semibold text-text-1">
+                {hero}
+              </h1>
+              <RunOutcome
+                locale={locale}
+                victories={run.victories}
+                losses={run.losses}
+              />
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small tabular-nums">
+              <RunFacts run={run} locale={locale} />
+              <span className="text-text-3">
+                {date.format(run.ended_at_ms)}
+              </span>
+            </div>
+          </div>
           <Timeline runId={runId} locale={locale} />
         </CardCatalog>
       )}

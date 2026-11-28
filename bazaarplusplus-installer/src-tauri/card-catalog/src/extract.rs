@@ -1,11 +1,14 @@
-//! The whole Card Art set: art files, Card Text, Enchantment FX and the index naming them.
+//! The whole Card Art set: art files (items, skills, encounters, steps, heroes),
+//! Card Text, Enchantment FX and the index naming them.
 
 use crate::addressables;
 use crate::fx::{Described, MaterialExporter, Prepared};
 use crate::json::json_string;
 use crate::resample::{resize, resize_rgba, Filter};
 use crate::text::{read_game_cards, write_card_text, GameCards, Previous};
-use crate::texture::{py_round, sprite_raw, texture_raw, Image, Raw};
+use crate::texture::{
+    py_round, sprite_raw, sprite_raw_with_atlas, texture_raw, Image, Raw, SpriteAtlasIndex,
+};
 use crate::unity::{Env, Serialized};
 use crate::webp;
 use anyhow::{anyhow, bail, Context, Result};
@@ -20,8 +23,92 @@ use std::sync::mpsc::SyncSender;
 /// A Large card is 3 board units wide; at 2x it needs about 400 px of the square art.
 pub const ITEM_HEIGHT: usize = 400;
 pub const SKILL_HEIGHT: usize = 128;
+pub const ENCOUNTER_HEIGHT: usize = 256;
+pub const STEP_HEIGHT: usize = 128;
+pub const HERO_PORTRAIT_SIZE: usize = 192;
+pub const HERO_EMBLEM_SIZE: usize = 96;
+pub const UI_ICON_SIZE: usize = 64;
+
 const MIN_ITEM_SHARE: f64 = 0.95;
 const MIN_SKILL_SHARE: f64 = 0.90;
+const MIN_ENCOUNTER_SHARE: f64 = 0.90;
+const MIN_HERO_COUNT: usize = 8;
+const MIN_ICON_COUNT: usize = 30;
+
+const ENCOUNTER_BUNDLES: [&str; 5] = [
+    "combat_assets_all.bundle",
+    "merchant_assets_all.bundle",
+    "quest_assets_all.bundle",
+    "encounter_assets_all.bundle",
+    "rewards_assets_all.bundle",
+];
+
+const HERO_FIXED_BUNDLES: [&str; 8] = [
+    "heroobjects_assets_all.bundle",
+    "defaultlocalgroup_assets_hero_dra.bundle",
+    "ui_sprite_atlas_assets_all.bundle",
+    "defaultlocalgroup_assets_karnok_icon.bundle",
+    "defaultlocalgroup_assets_thedragons_icon.bundle",
+    "fonts_assets_all.bundle",
+    "ui_gameplay_assets_all.bundle",
+    "ranks_assets_all.bundle",
+];
+
+/// Canonical UI/status/keyword icon key → Unity Sprite `m_Name`.
+const UI_ICONS: [(&str, &str); 46] = [
+    // Inline keyword & status icons (fonts_assets_all.bundle)
+    ("ammo", "Ammo"),
+    ("burn", "Burn"),
+    ("caution", "Caution"),
+    ("charge", "Charge"),
+    ("coins", "CoinBank"),
+    ("reroll", "CoinReroll"),
+    ("cooldown", "Cooldown"),
+    ("crit", "CritChance"),
+    ("gem", "CurrencyGem"),
+    ("damage", "Damage"),
+    ("destroy", "Destroy"),
+    ("flying", "Flying"),
+    ("freeze", "Freeze"),
+    ("fusion", "Fusion"),
+    ("haste", "Haste"),
+    ("heal", "Health"),
+    ("income", "Income"),
+    ("joy", "Joy"),
+    ("lifesteal", "Lifesteal"),
+    ("health", "MaxHPHeart"),
+    ("multicast", "Multicast"),
+    ("poison", "Poison"),
+    ("regen", "Regen"),
+    ("reload", "Reload"),
+    ("repeatable", "Repeatable"),
+    ("shield", "Shield"),
+    ("slow", "Slowness"),
+    ("strength", "Strength"),
+    ("tempo", "TempoSpend"),
+    ("toughness", "Toughness"),
+    ("transform", "Transform"),
+    ("upgrade", "Upgrade"),
+    ("warning", "Warning"),
+    // Player stat & trophy icons (ui_sprite_atlas / ui_gameplay)
+    ("stat-health", "Icon_Stat_Health_TUI"),
+    ("xp", "Icon_Stat_XP_TUI"),
+    ("stat-coins", "Icon_Stat_Coins_TUI"),
+    ("prestige", "Icon_Stat_Prestige_TUI"),
+    ("prestige-broken", "Icon_Stat_PrestigeBroken_TUI"),
+    ("trophy-bronze", "UI_Profile_Trophy_Bronze"),
+    ("trophy-silver", "UI_Profile_Trophy_Silver"),
+    ("trophy-gold", "UI_Profile_Trophy_Gold"),
+    // Rank badges (ranks_assets_all.bundle)
+    ("rank-bronze", "Icon_Rank_Bronze_TUI"),
+    ("rank-silver", "Icon_Rank_Silver_TUI"),
+    ("rank-gold", "Icon_Rank_Gold_TUI"),
+    ("rank-diamond", "Icon_Rank_Diamond_TUI"),
+    ("rank-legendary", "Icon_Rank_Legendary_TUI"),
+];
+
+const HERO_BUTTON_PREFIX: &str =
+    "defaultlocalgroup_assets_assets_thebazaar_art_mainmenu_heroselect_hero_button_";
 
 pub struct Inputs<'a> {
     /// The game's `Data` (`TheBazaar_Data`, or `Contents/Resources/Data` on macOS).
@@ -39,7 +126,7 @@ pub struct Inputs<'a> {
     /// Publication refuses a set that resolved too few cards.
     pub publication: bool,
     pub require_fx: bool,
-    /// Called with (steps done, total steps) across card art and Enchantment FX export.
+    /// Called with (steps done, total steps) across card art, Enchantment FX and hero export.
     pub progress: Option<&'a dyn Fn(usize, usize)>,
     /// Threads that decode, resize and encode art.
     pub threads: usize,
@@ -49,6 +136,10 @@ pub struct Inputs<'a> {
 pub struct Summary {
     pub items: (usize, usize),
     pub skills: (usize, usize),
+    pub encounters: (usize, usize),
+    pub steps: (usize, usize),
+    pub heroes: usize,
+    pub icons: usize,
     pub files: usize,
     pub names: usize,
     pub fx_items: usize,
@@ -69,11 +160,40 @@ impl Summary {
             },
             "items": [self.items.0, self.items.1],
             "skills": [self.skills.0, self.skills.1],
+            "encounters": [self.encounters.0, self.encounters.1],
+            "steps": [self.steps.0, self.steps.1],
+            "heroes": self.heroes,
+            "icons": self.icons,
             "files": self.files,
             "names": self.names,
         })
         .to_string()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Bucket {
+    Item,
+    Skill,
+    Encounter,
+    Step,
+}
+
+impl Bucket {
+    fn of(kind: &str) -> Self {
+        match kind {
+            "TCardItem" => Self::Item,
+            "TCardSkill" => Self::Skill,
+            "TCardEncounterStep" => Self::Step,
+            _ => Self::Encounter,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct HeroIcons {
+    portrait: Option<String>,
+    emblem: Option<String>,
 }
 
 fn run_workers<J, R, F>(
@@ -108,7 +228,7 @@ where
     Ok(done_rx.into_iter().collect())
 }
 
-fn bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
+fn aa_bundles(data_dir: &Path, predicate: impl Fn(&str) -> bool) -> Result<Vec<PathBuf>> {
     let aa = data_dir.join("StreamingAssets").join("aa");
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&aa).with_context(|| aa.display().to_string())? {
@@ -122,25 +242,43 @@ fn bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if (name.starts_with("card_")
-                && name.ends_with("_assets_all.bundle")
-                && name != "card_vfx_assets_all.bundle")
-                || name == "skills_assets_all.bundle"
-            {
+            if predicate(&name) {
                 out.push(path);
             }
         }
     }
     out.sort();
+    Ok(out)
+}
+
+fn bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
+    let out = aa_bundles(data_dir, |name| {
+        (name.starts_with("card_")
+            && name.ends_with("_assets_all.bundle")
+            && name != "card_vfx_assets_all.bundle")
+            || name == "skills_assets_all.bundle"
+    })?;
     if out.is_empty() {
         bail!("no card or skill bundles under StreamingAssets/aa");
     }
     Ok(out)
 }
 
+fn encounter_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
+    aa_bundles(data_dir, |name| ENCOUNTER_BUNDLES.contains(&name))
+}
+
+fn hero_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
+    aa_bundles(data_dir, |name| {
+        HERO_FIXED_BUNDLES.contains(&name)
+            || (name.starts_with(HERO_BUTTON_PREFIX) && name.ends_with(".png.bundle"))
+    })
+}
+
 type Object = (Rc<Serialized>, i64, i32);
 
-/// Each loaded bundle's container: asset path → object; a Sprite wins over its texture.
+/// Each loaded bundle's container: asset path → object; a Sprite wins over its Texture2D,
+/// and entries whose external bundle is not loaded are skipped.
 fn containers(env: &Env, files: &[String], objects: &mut HashMap<String, Object>) -> Result<()> {
     for name in files {
         let file = env.file(name)?;
@@ -155,9 +293,15 @@ fn containers(env: &Env, files: &[String], objects: &mut HashMap<String, Object>
             let bundle = file.read(id)?;
             for pair in bundle.at("m_Container")?.list()? {
                 let path = pair.at("first")?.str()?.to_owned();
-                let (target, pid) = env.deref(&file, pair.at("second.asset")?)?;
+                let Ok((target, pid)) = env.deref(&file, pair.at("second.asset")?) else {
+                    continue;
+                };
                 let class = target.class_id(pid).unwrap_or(-1);
-                if !objects.contains_key(&path) || class == 213 {
+                let replace = match objects.get(&path) {
+                    None => true,
+                    Some((_, _, existing)) => class == 213 && *existing == 28,
+                };
+                if replace {
                     objects.insert(path, (target, pid, class));
                 }
             }
@@ -198,9 +342,13 @@ fn art_webp(image: &Image, height: usize, alpha: bool) -> Result<Vec<u8>> {
         .flat_map(|p| [p[0], p[1], p[2], 255])
         .collect()
     };
+    encode_webp(&pixels, width, height, alpha)
+}
+
+fn encode_webp(rgba: &[u8], width: usize, height: usize, alpha: bool) -> Result<Vec<u8>> {
     // method 6 takes ~1 s per RGBA image for a 2 % smaller file.
     webp::encode(
-        &pixels,
+        rgba,
         width,
         height,
         alpha,
@@ -213,49 +361,176 @@ fn art_webp(image: &Image, height: usize, alpha: bool) -> Result<Vec<u8>> {
     )
 }
 
+/// Center-fit an image into a transparent `size x size` square preserving aspect ratio,
+/// so CSS `object-fit: fill` never distorts non-square icons or portraits.
+fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
+    let scale =
+        (size as f64 / image.width.max(1) as f64).min(size as f64 / image.height.max(1) as f64);
+    let out_w = (py_round(image.width as f64 * scale).max(1) as usize).min(size);
+    let out_h = (py_round(image.height as f64 * scale).max(1) as usize).min(size);
+    let scaled = resize_rgba(
+        &image.rgba,
+        image.width,
+        image.height,
+        out_w,
+        out_h,
+        Filter::Lanczos,
+    );
+    if out_w == size && out_h == size {
+        return scaled;
+    }
+    let mut canvas = vec![0u8; size * size * 4];
+    let ox = (size - out_w) / 2;
+    let oy = (size - out_h) / 2;
+    for y in 0..out_h {
+        let src = y * out_w * 4;
+        let dst = ((oy + y) * size + ox) * 4;
+        canvas[dst..dst + out_w * 4].copy_from_slice(&scaled[src..src + out_w * 4]);
+    }
+    canvas
+}
+
+/// Center-crop or resize an opaque background to `size x size`, returning RGBA (alpha = 255).
+fn cover_square_rgb(image: &Image, size: usize) -> Vec<u8> {
+    let rgb: Vec<u8> = image
+        .rgba
+        .chunks(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let scale =
+        (size as f64 / image.width.max(1) as f64).max(size as f64 / image.height.max(1) as f64);
+    let out_w = (py_round(image.width as f64 * scale).max(size as i64)) as usize;
+    let out_h = (py_round(image.height as f64 * scale).max(size as i64)) as usize;
+    let scaled = resize(
+        &rgb,
+        image.width,
+        image.height,
+        3,
+        out_w,
+        out_h,
+        Filter::Lanczos,
+    );
+    let ox = (out_w - size) / 2;
+    let oy = (out_h - size) / 2;
+    let mut out = Vec::with_capacity(size * size * 4);
+    for y in 0..size {
+        for x in 0..size {
+            let i = ((oy + y) * out_w + (ox + x)) * 3;
+            out.extend_from_slice(&[scaled[i], scaled[i + 1], scaled[i + 2], 255]);
+        }
+    }
+    out
+}
+
+/// Alpha-composite a portrait (bottom-center aligned, preserving aspect ratio) over a
+/// square opaque background.
+fn composite_encounter(
+    portrait: Option<&Image>,
+    background: Option<&Image>,
+    size: usize,
+) -> Result<Vec<u8>> {
+    match (portrait, background) {
+        (Some(fg), Some(bg)) => {
+            let mut canvas = cover_square_rgb(bg, size);
+            let scale =
+                (size as f64 / fg.width.max(1) as f64).min(size as f64 / fg.height.max(1) as f64);
+            let out_w = (py_round(fg.width as f64 * scale).max(1) as usize).min(size);
+            let out_h = (py_round(fg.height as f64 * scale).max(1) as usize).min(size);
+            let scaled = resize_rgba(&fg.rgba, fg.width, fg.height, out_w, out_h, Filter::Lanczos);
+            let ox = (size - out_w) / 2;
+            let oy = size - out_h;
+            for y in 0..out_h {
+                for x in 0..out_w {
+                    let si = (y * out_w + x) * 4;
+                    let a = u32::from(scaled[si + 3]);
+                    if a == 0 {
+                        continue;
+                    }
+                    let di = ((oy + y) * size + (ox + x)) * 4;
+                    let inv = 255 - a;
+                    for c in 0..3 {
+                        let blended =
+                            (u32::from(scaled[si + c]) * a + u32::from(canvas[di + c]) * inv + 127)
+                                / 255;
+                        canvas[di + c] = blended as u8;
+                    }
+                    canvas[di + 3] = 255;
+                }
+            }
+            encode_webp(&canvas, size, size, false)
+        }
+        (None, Some(bg)) => {
+            let canvas = cover_square_rgb(bg, size);
+            encode_webp(&canvas, size, size, false)
+        }
+        (Some(fg), None) => {
+            let canvas = fit_square_rgba(fg, size);
+            encode_webp(&canvas, size, size, true)
+        }
+        (None, None) => bail!("encounter has neither portrait nor background"),
+    }
+}
+
+fn canonical_hero_name(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "dooley" | "doo" => Some("Dooley"),
+        "jules" | "jul" => Some("Jules"),
+        "karnok" | "kar" => Some("Karnok"),
+        "mak" => Some("Mak"),
+        "pygmalien" | "pyg" => Some("Pygmalien"),
+        "stelle" | "ste" => Some("Stelle"),
+        "thedragons" | "the dragons" | "dra" | "hero8" => Some("TheDragons"),
+        "vanessa" | "van" => Some("Vanessa"),
+        _ => None,
+    }
+}
+
+fn hero_code(canonical: &str) -> Option<&'static str> {
+    match canonical {
+        "Dooley" => Some("DOO"),
+        "Jules" => Some("JUL"),
+        "Karnok" => Some("KAR"),
+        "Mak" => Some("MAK"),
+        "Pygmalien" => Some("PYG"),
+        "Stelle" => Some("STE"),
+        "TheDragons" => Some("DRA"),
+        "Vanessa" => Some("VAN"),
+        _ => None,
+    }
+}
+
+fn strip_suffix(p: &str) -> String {
+    match p.rfind('[') {
+        Some(i) if p.ends_with(']') => p[..i].to_owned(),
+        _ => p.to_owned(),
+    }
+}
+
+fn decode_pptr_raw(
+    env: &Env,
+    file: &Serialized,
+    pptr: &crate::unity::Value,
+) -> Result<Option<Raw>> {
+    let pid = pptr.at("m_PathID")?.int()?;
+    if pid == 0 {
+        return Ok(None);
+    }
+    let Ok((tf, tid)) = env.deref(file, pptr) else {
+        return Ok(None);
+    };
+    let raw = match tf.class_id(tid).unwrap_or(-1) {
+        28 => texture_raw(env, &tf, tid, true)?,
+        213 => sprite_raw(env, &tf, tid)?,
+        other => bail!("unexpected encounter texture class {other}"),
+    };
+    Ok(Some(raw))
+}
+
 pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     let paths = addressables::paths(&std::fs::read(
         inputs.data_dir.join("StreamingAssets/aa/catalog.bin"),
     )?)?;
-    let bundle_paths = bundles(inputs.data_dir)?;
-    let mut env = Env::new();
-    let mut files = Vec::new();
-    for path in &bundle_paths {
-        files.extend(env.add(path)?);
-    }
-    let mut objects = HashMap::new();
-    containers(&env, &files, &mut objects)?;
     std::fs::create_dir_all(inputs.out_dir)?;
-    let exporter = (|| -> Result<MaterialExporter> {
-        let mut extra = Vec::new();
-        for name in ["shaders_cards", "textures_fx"] {
-            let bundle = bundle_paths[0].with_file_name(format!("{name}_assets_all.bundle"));
-            if !bundle.is_file() {
-                bail!("{name}_assets_all.bundle not found");
-            }
-            extra.extend(env.add(&bundle)?);
-        }
-        containers(&env, &extra, &mut objects)?;
-        let (file, id, _) = objects
-            .iter()
-            .find(|(p, _)| p.ends_with("/PremiumCard.shader"))
-            .map(|(_, o)| o.clone())
-            .ok_or_else(|| anyhow!("PremiumCard.shader not found"))?;
-        MaterialExporter::new(&file, id, inputs.out_dir)
-    })()
-    .map_err(|error| eprintln!("Enchantment FX unavailable: {error:#}"))
-    .ok();
-
-    let strip_suffix = |p: &str| match p.rfind('[') {
-        Some(i) if p.ends_with(']') => p[..i].to_owned(),
-        _ => p.to_owned(),
-    };
-    let asset = |key: &str| {
-        paths
-            .get(key)
-            .and_then(|p| objects.get(&strip_suffix(p)))
-            .cloned()
-    };
 
     let previous_text = inputs
         .previous
@@ -287,220 +562,675 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         )?
     };
 
-    let mut files_by_art: HashMap<String, String> = HashMap::new();
-    let mut fx_by_art: HashMap<String, String> = HashMap::new();
-    let mut fx_by_material: HashMap<(String, i64), Described> = HashMap::new();
-    // Reading bundles stays on this thread; decoding, resizing and encoding run on workers.
-    struct Job {
-        art_key: String,
-        raw: Raw,
-        height: usize,
-        alpha: bool,
-    }
     let workers = inputs.threads.max(1);
     let out_dir = inputs.out_dir;
 
-    // Progress counts each card read, then each item's Enchantment FX.
-    let fx_steps = if exporter.is_some() {
-        rows.cards
-            .iter()
-            .filter(|(_, kind, _)| kind == "TCardItem")
-            .count()
-    } else {
-        0
-    };
-    let steps = rows.cards.len() + fx_steps;
-    let report = |done: usize| {
+    let item_count = rows
+        .cards
+        .iter()
+        .filter(|(_, kind, _)| kind == "TCardItem")
+        .count();
+    let total_steps = rows.cards.len() + item_count + MIN_HERO_COUNT;
+    let progress_done = std::cell::Cell::new(0usize);
+    let tick = |delta: usize| {
+        let next = progress_done.get().saturating_add(delta);
+        progress_done.set(next);
         if let Some(progress) = inputs.progress {
-            progress(done.min(steps), steps);
+            progress(next.min(total_steps), total_steps);
         }
     };
-    let mut cards: BTreeMap<String, String> = BTreeMap::new();
-    let (mut items, mut skills) = ((0usize, 0usize), (0usize, 0usize));
-    // An art key is read once; every card that names it shares the result.
-    let mut queued: HashSet<String> = HashSet::new();
-    // An item's material, for its Enchantment FX once its art is written.
-    let mut materials_by_art: Vec<(String, Rc<Serialized>, i64, crate::unity::Value)> = Vec::new();
-    let mut card_arts: Vec<(&String, &String, &String)> = Vec::new();
-    let art_results = run_workers(
-        workers,
-        |jobs| {
-            for (done, (template_id, kind, art_key)) in rows.cards.iter().enumerate() {
-                report(done);
-                let Some(art_key) = art_key.as_ref().filter(|k| !k.is_empty()) else {
-                    continue;
-                };
-                if kind == "TCardItem" {
-                    items.1 += 1;
-                } else {
-                    skills.1 += 1;
-                }
-                card_arts.push((template_id, kind, art_key));
-                if queued.contains(art_key.as_str()) {
-                    continue;
-                }
-                let attempt = (|| -> Result<Option<Job>> {
-                    let Some((file, pid, class)) = asset(art_key) else {
-                        return Ok(None);
-                    };
-                    if kind == "TCardItem" {
-                        if class != 114 {
-                            return Ok(None);
-                        }
-                        let card_data = file.read(pid)?;
-                        let guid = card_data
-                            .get("cardMaterialReference")
-                            .and_then(|r| r.get("m_AssetGUID"))
-                            .and_then(|g| g.str().ok())
-                            .unwrap_or("");
-                        let Some((material_file, material_id, 21)) = asset(guid) else {
-                            return Ok(None);
-                        };
-                        let material = material_file.read(material_id)?;
-                        for pair in material.at("m_SavedProperties.m_TexEnvs")?.list()? {
-                            let main = pair.at("second.m_Texture")?;
-                            if pair.at("first")?.str()? != "_MainTex"
-                                || main.at("m_PathID")?.int()? == 0
-                            {
-                                continue;
-                            }
-                            let (tf, tid) = env.deref(&material_file, main)?;
-                            let raw = texture_raw(&env, &tf, tid, true)?;
-                            materials_by_art.push((
-                                art_key.clone(),
-                                material_file.clone(),
-                                material_id,
-                                material.clone(),
-                            ));
-                            return Ok(Some(Job {
-                                art_key: art_key.clone(),
-                                raw,
-                                height: ITEM_HEIGHT,
-                                alpha: false,
-                            }));
-                        }
-                        Ok(None)
-                    } else {
-                        let raw = match class {
-                            213 => sprite_raw(&env, &file, pid)?,
-                            28 => texture_raw(&env, &file, pid, true)?,
-                            _ => return Ok(None),
-                        };
-                        Ok(Some(Job {
-                            art_key: art_key.clone(),
-                            raw,
-                            height: SKILL_HEIGHT,
-                            alpha: true,
-                        }))
-                    }
-                })();
-                match attempt {
-                    Ok(Some(job)) => {
-                        queued.insert(art_key.clone());
-                        jobs.send(job)
-                            .map_err(|_| anyhow!("the art encoders stopped"))?;
-                    }
-                    Ok(None) => {}
-                    // One broken asset must not stop the set.
-                    Err(error) => eprintln!("skip {kind} {template_id} {art_key}: {error:#}"),
-                }
-            }
-            Ok(())
-        },
-        |job: Job| -> (String, Result<String>) {
-            let result = (|| -> Result<String> {
-                let data = art_webp(&job.raw.decode()?, job.height, job.alpha)?;
-                crate::write_immutable(out_dir, "", ".webp", &data)
-            })();
-            (job.art_key, result)
-        },
-    )?;
-    for (art_key, result) in art_results {
-        match result {
-            Ok(name) => {
-                files_by_art.insert(art_key, name);
-            }
-            Err(error) => eprintln!("skip art {art_key}: {error:#}"),
-        }
-    }
-    for (template_id, kind, art_key) in card_arts {
-        if let Some(name) = files_by_art.get(art_key.as_str()) {
-            cards.insert(template_id.clone(), name.clone());
-            if kind == "TCardItem" {
-                items.0 += 1;
-            } else {
-                skills.0 += 1;
-            }
-        }
-    }
+
+    let mut files_by_art: HashMap<(Bucket, String), String> = HashMap::new();
+    let mut fx_by_art: HashMap<String, String> = HashMap::new();
     let mut described_by_file: HashMap<String, Described> = HashMap::new();
-    if let Some(exporter) = &exporter {
-        // The first art written for a material names it in that material's descriptor.
-        let mut identities: Vec<(String, (String, i64))> = Vec::new();
-        let describer = exporter.describer();
-        let fx_results = run_workers(
+    let mut card_arts: Vec<(&String, Bucket, &String)> = Vec::new();
+    let (mut items, mut skills, mut encounters, mut steps_count) = (
+        (0usize, 0usize),
+        (0usize, 0usize),
+        (0usize, 0usize),
+        (0usize, 0usize),
+    );
+
+    for (template_id, kind, art_key) in &rows.cards {
+        let Some(art_key) = art_key.as_ref().filter(|k| !k.is_empty()) else {
+            continue;
+        };
+        let bucket = Bucket::of(kind);
+        match bucket {
+            Bucket::Item => items.1 += 1,
+            Bucket::Skill => skills.1 += 1,
+            Bucket::Encounter => encounters.1 += 1,
+            Bucket::Step => steps_count.1 += 1,
+        }
+        card_arts.push((template_id, bucket, art_key));
+    }
+
+    // --- Pass 1: Items, Skills, Enchantment FX, and any EncounterSteps in card_*/skills ---
+    {
+        let bundle_paths = bundles(inputs.data_dir)?;
+        let mut env = Env::new();
+        let mut files = Vec::new();
+        for path in &bundle_paths {
+            files.extend(env.add(path)?);
+        }
+        let mut objects = HashMap::new();
+        containers(&env, &files, &mut objects)?;
+        let exporter = (|| -> Result<MaterialExporter> {
+            let mut extra = Vec::new();
+            for name in ["shaders_cards", "textures_fx"] {
+                let bundle = bundle_paths[0].with_file_name(format!("{name}_assets_all.bundle"));
+                if !bundle.is_file() {
+                    bail!("{name}_assets_all.bundle not found");
+                }
+                extra.extend(env.add(&bundle)?);
+            }
+            containers(&env, &extra, &mut objects)?;
+            let (file, id, _) = objects
+                .iter()
+                .find(|(p, _)| p.ends_with("/PremiumCard.shader"))
+                .map(|(_, o)| o.clone())
+                .ok_or_else(|| anyhow!("PremiumCard.shader not found"))?;
+            MaterialExporter::new(&file, id, out_dir)
+        })()
+        .map_err(|error| eprintln!("Enchantment FX unavailable: {error:#}"))
+        .ok();
+
+        let asset = |key: &str| {
+            paths
+                .get(key)
+                .and_then(|p| objects.get(&strip_suffix(p)))
+                .cloned()
+        };
+
+        struct Job {
+            key: (Bucket, String),
+            raw: Raw,
+            height: usize,
+            alpha: bool,
+            square: bool,
+        }
+
+        let mut queued: HashSet<(Bucket, String)> = HashSet::new();
+        let mut materials_by_art: Vec<(String, Rc<Serialized>, i64, crate::unity::Value)> =
+            Vec::new();
+
+        let art_results = run_workers(
             workers,
-            |jobs: &SyncSender<((String, i64), Prepared, String)>| {
-                let mut dispatched = HashSet::new();
-                for (step, (art_key, material_file, material_id, material)) in
-                    materials_by_art.iter().enumerate()
-                {
-                    report(rows.cards.len() + step);
-                    let Some(art) = files_by_art.get(art_key) else {
-                        continue;
-                    };
-                    let identity = (material_file.name.clone(), *material_id);
-                    identities.push((art_key.clone(), identity.clone()));
-                    if !dispatched.insert(identity.clone()) {
+            |jobs| {
+                for (template_id, kind, art_key) in &rows.cards {
+                    let bucket = Bucket::of(kind);
+                    if bucket == Bucket::Encounter {
                         continue;
                     }
-                    match exporter.prepare(&env, material_file, material) {
-                        Ok(prepared) => {
-                            if jobs.send((identity, prepared, art.clone())).is_err() {
-                                break;
+                    if matches!(bucket, Bucket::Item | Bucket::Skill) {
+                        tick(1);
+                    }
+                    let Some(art_key) = art_key.as_ref().filter(|k| !k.is_empty()) else {
+                        continue;
+                    };
+                    let dedup = (bucket, art_key.clone());
+                    if queued.contains(&dedup) {
+                        continue;
+                    }
+                    let attempt = (|| -> Result<Option<Job>> {
+                        let Some((file, pid, class)) = asset(art_key) else {
+                            return Ok(None);
+                        };
+                        if bucket == Bucket::Item {
+                            if class != 114 {
+                                return Ok(None);
                             }
+                            let card_data = file.read(pid)?;
+                            let guid = card_data
+                                .get("cardMaterialReference")
+                                .and_then(|r| r.get("m_AssetGUID"))
+                                .and_then(|g| g.str().ok())
+                                .unwrap_or("");
+                            let Some((material_file, material_id, 21)) = asset(guid) else {
+                                return Ok(None);
+                            };
+                            let material = material_file.read(material_id)?;
+                            for pair in material.at("m_SavedProperties.m_TexEnvs")?.list()? {
+                                let main = pair.at("second.m_Texture")?;
+                                if pair.at("first")?.str()? != "_MainTex"
+                                    || main.at("m_PathID")?.int()? == 0
+                                {
+                                    continue;
+                                }
+                                let (tf, tid) = env.deref(&material_file, main)?;
+                                let raw = texture_raw(&env, &tf, tid, true)?;
+                                materials_by_art.push((
+                                    art_key.clone(),
+                                    material_file.clone(),
+                                    material_id,
+                                    material.clone(),
+                                ));
+                                return Ok(Some(Job {
+                                    key: dedup.clone(),
+                                    raw,
+                                    height: ITEM_HEIGHT,
+                                    alpha: false,
+                                    square: false,
+                                }));
+                            }
+                            Ok(None)
+                        } else {
+                            let raw = match class {
+                                213 => sprite_raw(&env, &file, pid)?,
+                                28 => texture_raw(&env, &file, pid, true)?,
+                                _ => return Ok(None),
+                            };
+                            Ok(Some(Job {
+                                key: dedup.clone(),
+                                raw,
+                                height: if bucket == Bucket::Skill {
+                                    SKILL_HEIGHT
+                                } else {
+                                    STEP_HEIGHT
+                                },
+                                alpha: true,
+                                square: bucket == Bucket::Step,
+                            }))
                         }
-                        Err(error) => eprintln!("skip FX {art_key}: {error:#}"),
+                    })();
+                    match attempt {
+                        Ok(Some(job)) => {
+                            queued.insert(dedup);
+                            jobs.send(job)
+                                .map_err(|_| anyhow!("the art encoders stopped"))?;
+                        }
+                        Ok(None) => {}
+                        Err(error) => eprintln!("skip {kind} {template_id} {art_key}: {error:#}"),
                     }
                 }
                 Ok(())
             },
-            |(identity, prepared, art)| {
-                let result = describer.describe_prepared(&prepared, &art, ITEM_HEIGHT);
-                (identity, result)
+            |job: Job| -> ((Bucket, String), Result<String>) {
+                let result = (|| -> Result<String> {
+                    let img = job.raw.decode()?;
+                    let data = if job.square {
+                        let px = fit_square_rgba(&img, job.height);
+                        encode_webp(&px, job.height, job.height, job.alpha)?
+                    } else {
+                        art_webp(&img, job.height, job.alpha)?
+                    };
+                    crate::write_immutable(out_dir, "", ".webp", &data)
+                })();
+                (job.key, result)
             },
         )?;
-        for (identity, result) in fx_results {
+        for (key, result) in art_results {
             match result {
-                Ok(described) => {
-                    fx_by_material.insert(identity, described);
+                Ok(name) => {
+                    files_by_art.insert(key, name);
                 }
-                Err(error) => eprintln!("skip FX {}#{}: {error:#}", identity.0, identity.1),
+                Err(error) => eprintln!("skip art {}: {error:#}", key.1),
             }
         }
-        for (art_key, identity) in identities {
-            if let Some(described) = fx_by_material.get(&identity) {
-                fx_by_art.insert(art_key, described.file.clone());
+
+        if let Some(exporter) = &exporter {
+            let mut fx_by_material: HashMap<(String, i64), Described> = HashMap::new();
+            let mut identities: Vec<(String, (String, i64))> = Vec::new();
+            let describer = exporter.describer();
+            let fx_results = run_workers(
+                workers,
+                |jobs: &SyncSender<((String, i64), Prepared, String)>| {
+                    let mut dispatched = HashSet::new();
+                    for (art_key, material_file, material_id, material) in &materials_by_art {
+                        tick(1);
+                        let Some(art) = files_by_art.get(&(Bucket::Item, art_key.clone())) else {
+                            continue;
+                        };
+                        let identity = (material_file.name.clone(), *material_id);
+                        identities.push((art_key.clone(), identity.clone()));
+                        if !dispatched.insert(identity.clone()) {
+                            continue;
+                        }
+                        match exporter.prepare(&env, material_file, material) {
+                            Ok(prepared) => {
+                                if jobs.send((identity, prepared, art.clone())).is_err() {
+                                    break;
+                                }
+                            }
+                            Err(error) => eprintln!("skip FX {art_key}: {error:#}"),
+                        }
+                    }
+                    Ok(())
+                },
+                |(identity, prepared, art)| {
+                    let result = describer.describe_prepared(&prepared, &art, ITEM_HEIGHT);
+                    (identity, result)
+                },
+            )?;
+            for (identity, result) in fx_results {
+                match result {
+                    Ok(described) => {
+                        fx_by_material.insert(identity, described);
+                    }
+                    Err(error) => eprintln!("skip FX {}#{}: {error:#}", identity.0, identity.1),
+                }
             }
-        }
-        for described in fx_by_material.into_values() {
-            described_by_file
-                .entry(described.file.clone())
-                .or_insert(described);
+            for (art_key, identity) in identities {
+                if let Some(described) = fx_by_material.get(&identity) {
+                    fx_by_art.insert(art_key, described.file.clone());
+                }
+            }
+            for described in fx_by_material.into_values() {
+                described_by_file
+                    .entry(described.file.clone())
+                    .or_insert(described);
+            }
         }
     }
 
-    report(steps);
+    // --- Pass 2: Encounters & remaining EncounterSteps (separate Env bounds peak RSS) ---
+    {
+        let enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
+        if !enc_bundle_paths.is_empty() {
+            let mut env = Env::new();
+            let mut files = Vec::new();
+            for path in &enc_bundle_paths {
+                files.extend(env.add(path)?);
+            }
+            let mut objects = HashMap::new();
+            containers(&env, &files, &mut objects)?;
+            let asset = |key: &str| {
+                paths
+                    .get(key)
+                    .and_then(|p| objects.get(&strip_suffix(p)))
+                    .cloned()
+            };
+
+            enum EncJob {
+                Composite {
+                    key: (Bucket, String),
+                    portrait: Option<Raw>,
+                    background: Option<Raw>,
+                },
+                Direct {
+                    key: (Bucket, String),
+                    raw: Raw,
+                    size: usize,
+                },
+            }
+
+            let mut queued: HashSet<(Bucket, String)> = HashSet::new();
+            let enc_results = run_workers(
+                workers,
+                |jobs| {
+                    for (template_id, kind, art_key) in &rows.cards {
+                        let bucket = Bucket::of(kind);
+                        if !matches!(bucket, Bucket::Encounter | Bucket::Step) {
+                            continue;
+                        }
+                        tick(1);
+                        let Some(art_key) = art_key.as_ref().filter(|k| !k.is_empty()) else {
+                            continue;
+                        };
+                        let dedup = (bucket, art_key.clone());
+                        if files_by_art.contains_key(&dedup) || queued.contains(&dedup) {
+                            continue;
+                        }
+                        let attempt = (|| -> Result<Option<EncJob>> {
+                            let Some((file, pid, class)) = asset(art_key) else {
+                                return Ok(None);
+                            };
+                            if class == 114 {
+                                let obj = file.read(pid)?;
+                                let portrait = obj
+                                    .get("portraitTextureReference")
+                                    .map(|p| decode_pptr_raw(&env, &file, p))
+                                    .transpose()?
+                                    .flatten();
+                                let background = obj
+                                    .get("backgroundTextureReference")
+                                    .map(|p| decode_pptr_raw(&env, &file, p))
+                                    .transpose()?
+                                    .flatten();
+                                if portrait.is_none() && background.is_none() {
+                                    return Ok(None);
+                                }
+                                Ok(Some(EncJob::Composite {
+                                    key: dedup.clone(),
+                                    portrait,
+                                    background,
+                                }))
+                            } else if class == 28 || class == 213 {
+                                let raw = if class == 28 {
+                                    texture_raw(&env, &file, pid, true)?
+                                } else {
+                                    sprite_raw(&env, &file, pid)?
+                                };
+                                Ok(Some(EncJob::Direct {
+                                    key: dedup.clone(),
+                                    raw,
+                                    size: if bucket == Bucket::Step {
+                                        STEP_HEIGHT
+                                    } else {
+                                        ENCOUNTER_HEIGHT
+                                    },
+                                }))
+                            } else {
+                                Ok(None)
+                            }
+                        })();
+                        match attempt {
+                            Ok(Some(job)) => {
+                                queued.insert(dedup);
+                                jobs.send(job)
+                                    .map_err(|_| anyhow!("the encounter encoders stopped"))?;
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                eprintln!("skip {kind} {template_id} {art_key}: {error:#}")
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+                |job: EncJob| -> ((Bucket, String), Result<String>) {
+                    match job {
+                        EncJob::Composite {
+                            key,
+                            portrait,
+                            background,
+                        } => {
+                            let res = (|| -> Result<String> {
+                                let fg = portrait.map(|r| r.decode()).transpose()?;
+                                let bg = background.map(|r| r.decode()).transpose()?;
+                                let data = composite_encounter(
+                                    fg.as_ref(),
+                                    bg.as_ref(),
+                                    ENCOUNTER_HEIGHT,
+                                )?;
+                                crate::write_immutable(out_dir, "", ".webp", &data)
+                            })();
+                            (key, res)
+                        }
+                        EncJob::Direct { key, raw, size } => {
+                            let res = (|| -> Result<String> {
+                                let img = raw.decode()?;
+                                let px = fit_square_rgba(&img, size);
+                                let data = encode_webp(&px, size, size, true)?;
+                                crate::write_immutable(out_dir, "", ".webp", &data)
+                            })();
+                            (key, res)
+                        }
+                    }
+                },
+            )?;
+            for (key, result) in enc_results {
+                match result {
+                    Ok(name) => {
+                        files_by_art.insert(key, name);
+                    }
+                    Err(error) => eprintln!("skip encounter art {}: {error:#}", key.1),
+                }
+            }
+        }
+    }
+
+    // --- Pass 3: Hero Icons + Official UI/Status/Keyword/Rank Icons ---
+    let mut heroes: BTreeMap<String, HeroIcons> = BTreeMap::new();
+    let mut icons: BTreeMap<String, String> = BTreeMap::new();
+    {
+        let h_bundles = hero_bundles(inputs.data_dir)?;
+        if !h_bundles.is_empty() {
+            let mut env = Env::new();
+            let mut files = Vec::new();
+            for path in &h_bundles {
+                files.extend(env.add(path)?);
+            }
+            let mut objects = HashMap::new();
+            containers(&env, &files, &mut objects)?;
+            let atlas = SpriteAtlasIndex::collect(&env, &files, &[])?;
+
+            let mut hero_names: Vec<(String, Option<String>)> = Vec::new();
+            for (path, (file, pid, class)) in &objects {
+                if *class != 114 || !path.starts_with("Assets/ScriptableObjects/Hero/Hero_") {
+                    continue;
+                }
+                let Ok(obj) = file.read(*pid) else {
+                    continue;
+                };
+                let raw_name = obj
+                    .at("_heroName.<Text>k__BackingField")
+                    .and_then(crate::unity::Value::str)
+                    .unwrap_or("");
+                let Some(canonical) = canonical_hero_name(raw_name) else {
+                    continue;
+                };
+                let metal_guid = obj
+                    .at("_metalPortraitThumbnail.m_AssetGUID")
+                    .and_then(crate::unity::Value::str)
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                hero_names.push((canonical.to_owned(), metal_guid));
+            }
+            hero_names.sort_by(|a, b| a.0.cmp(&b.0));
+
+            let wanted_sprites: HashMap<&str, &str> = UI_ICONS
+                .iter()
+                .map(|&(key, sprite)| (sprite, key))
+                .collect();
+
+            enum Pass3Job {
+                Hero {
+                    hero: String,
+                    variant: &'static str,
+                    raw: Raw,
+                    size: usize,
+                },
+                Icon {
+                    key: &'static str,
+                    raw: Raw,
+                },
+            }
+
+            enum Pass3Done {
+                Hero(String, &'static str, Result<String>),
+                Icon(&'static str, Result<String>),
+            }
+
+            let pass3_results = run_workers(
+                workers,
+                |jobs| {
+                    for (hero, metal_guid) in &hero_names {
+                        tick(1);
+                        let portrait_path = format!(
+                            "Assets/TheBazaar/Art/MainMenu/HeroSelect/Hero/Button/{hero}.png"
+                        );
+                        if let Some((file, pid, class)) = objects.get(&portrait_path) {
+                            let raw = match *class {
+                                213 => sprite_raw(&env, file, *pid),
+                                28 => texture_raw(&env, file, *pid, true),
+                                other => Err(anyhow!("unexpected hero portrait class {other}")),
+                            };
+                            match raw {
+                                Ok(raw) => {
+                                    jobs.send(Pass3Job::Hero {
+                                        hero: hero.clone(),
+                                        variant: "portrait",
+                                        raw,
+                                        size: HERO_PORTRAIT_SIZE,
+                                    })
+                                    .map_err(|_| anyhow!("hero encoders stopped"))?;
+                                }
+                                Err(error) => eprintln!("skip hero portrait {hero}: {error:#}"),
+                            }
+                        }
+
+                        let emblem_obj = hero_code(hero)
+                            .and_then(|code| {
+                                objects.get(&format!(
+                                    "Assets/TheBazaar/Art/UI/MatchHistory/Icon_Hero_Metal_{code}_TUI.png"
+                                ))
+                            })
+                            .or_else(|| {
+                                metal_guid
+                                    .as_deref()
+                                    .and_then(|g| paths.get(g))
+                                    .and_then(|p| objects.get(&strip_suffix(p)))
+                            });
+                        if let Some((file, pid, class)) = emblem_obj {
+                            let raw = match *class {
+                                213 => sprite_raw_with_atlas(&env, file, *pid, Some(&atlas)),
+                                28 => texture_raw(&env, file, *pid, true),
+                                other => Err(anyhow!("unexpected hero emblem class {other}")),
+                            };
+                            match raw {
+                                Ok(raw) => {
+                                    jobs.send(Pass3Job::Hero {
+                                        hero: hero.clone(),
+                                        variant: "emblem",
+                                        raw,
+                                        size: HERO_EMBLEM_SIZE,
+                                    })
+                                    .map_err(|_| anyhow!("hero encoders stopped"))?;
+                                }
+                                Err(error) => eprintln!("skip hero emblem {hero}: {error:#}"),
+                            }
+                        }
+                    }
+
+                    let mut seen_icons: HashSet<&str> = HashSet::new();
+                    for fname in &files {
+                        let Ok(sf) = env.file(fname) else {
+                            continue;
+                        };
+                        let mut pids: Vec<i64> = sf
+                            .objects
+                            .keys()
+                            .copied()
+                            .filter(|&id| sf.class_id(id) == Some(213))
+                            .collect();
+                        pids.sort_unstable();
+                        for pid in pids {
+                            let Ok(v) = sf.read(pid) else {
+                                continue;
+                            };
+                            let Ok(name) = v.at("m_Name").and_then(crate::unity::Value::str) else {
+                                continue;
+                            };
+                            let Some(&key) = wanted_sprites.get(name) else {
+                                continue;
+                            };
+                            if !seen_icons.insert(key) {
+                                continue;
+                            }
+                            match sprite_raw_with_atlas(&env, &sf, pid, Some(&atlas)) {
+                                Ok(raw) => {
+                                    jobs.send(Pass3Job::Icon { key, raw })
+                                        .map_err(|_| anyhow!("icon encoders stopped"))?;
+                                }
+                                Err(error) => eprintln!("skip ui icon {key} ({name}): {error:#}"),
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+                |job: Pass3Job| -> Pass3Done {
+                    match job {
+                        Pass3Job::Hero {
+                            hero,
+                            variant,
+                            raw,
+                            size,
+                        } => {
+                            let res = (|| -> Result<String> {
+                                let img = raw.decode()?;
+                                let px = fit_square_rgba(&img, size);
+                                let data = encode_webp(&px, size, size, true)?;
+                                crate::write_immutable(out_dir, "", ".webp", &data)
+                            })();
+                            Pass3Done::Hero(hero, variant, res)
+                        }
+                        Pass3Job::Icon { key, raw } => {
+                            let res = (|| -> Result<String> {
+                                let img = raw.decode()?;
+                                let px = fit_square_rgba(&img, UI_ICON_SIZE);
+                                let data = encode_webp(&px, UI_ICON_SIZE, UI_ICON_SIZE, true)?;
+                                crate::write_immutable(out_dir, "", ".webp", &data)
+                            })();
+                            Pass3Done::Icon(key, res)
+                        }
+                    }
+                },
+            )?;
+            for done in pass3_results {
+                match done {
+                    Pass3Done::Hero(hero, variant, Ok(file)) => {
+                        let entry = heroes.entry(hero).or_default();
+                        if variant == "portrait" {
+                            entry.portrait = Some(file);
+                        } else {
+                            entry.emblem = Some(file);
+                        }
+                    }
+                    Pass3Done::Hero(hero, variant, Err(error)) => {
+                        eprintln!("skip hero {variant} {hero}: {error:#}");
+                    }
+                    Pass3Done::Icon(key, Ok(file)) => {
+                        icons.insert(key.to_owned(), file);
+                    }
+                    Pass3Done::Icon(key, Err(error)) => {
+                        eprintln!("skip ui icon {key}: {error:#}");
+                    }
+                }
+            }
+        }
+    }
+
+    let mut cards: BTreeMap<String, String> = BTreeMap::new();
+    for (template_id, bucket, art_key) in card_arts {
+        if let Some(name) = files_by_art.get(&(bucket, art_key.clone())) {
+            cards.insert(template_id.clone(), name.clone());
+            match bucket {
+                Bucket::Item => items.0 += 1,
+                Bucket::Skill => skills.0 += 1,
+                Bucket::Encounter => encounters.0 += 1,
+                Bucket::Step => steps_count.0 += 1,
+            }
+        }
+    }
+
+    if let Some(progress) = inputs.progress {
+        progress(total_steps, total_steps);
+    }
+
     let fx: Vec<(String, String)> = rows
         .cards
         .iter()
         .filter(|(_, kind, _)| kind == "TCardItem")
         .filter_map(|(id, _, art)| Some((id.clone(), fx_by_art.get(art.as_deref()?)?.clone())))
         .collect();
+
+    let mut all_files: HashSet<&str> = cards.values().map(String::as_str).collect();
+    for entry in heroes.values() {
+        if let Some(p) = entry.portrait.as_deref() {
+            all_files.insert(p);
+        }
+        if let Some(e) = entry.emblem.as_deref() {
+            all_files.insert(e);
+        }
+    }
+    for file in icons.values() {
+        all_files.insert(file.as_str());
+    }
+    let complete_heroes = heroes
+        .values()
+        .filter(|h| h.portrait.is_some() && h.emblem.is_some())
+        .count();
+
     let mut summary = Summary {
         items,
         skills,
-        files: cards.values().collect::<HashSet<_>>().len(),
+        encounters,
+        steps: steps_count,
+        heroes: complete_heroes,
+        icons: icons.len(),
+        files: all_files.len(),
         names: rows.names.len(),
         fx_items: fx.len(),
         text: text.clone(),
@@ -526,13 +1256,17 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     summary.fx_materials = materials.len();
     summary.fx_textures = textures.len();
     for name in textures.iter().copied().chain(materials.keys().copied()) {
-        summary.fx_bytes += std::fs::metadata(inputs.out_dir.join(name))?.len();
+        summary.fx_bytes += std::fs::metadata(out_dir.join(name))?.len();
     }
     if inputs.publication
         && ((items.0 as f64) < items.1 as f64 * MIN_ITEM_SHARE
-            || (skills.0 as f64) < skills.1 as f64 * MIN_SKILL_SHARE)
+            || (skills.0 as f64) < skills.1 as f64 * MIN_SKILL_SHARE
+            || (encounters.1 > 0
+                && (encounters.0 as f64) < encounters.1 as f64 * MIN_ENCOUNTER_SHARE)
+            || complete_heroes < MIN_HERO_COUNT
+            || icons.len() < MIN_ICON_COUNT)
     {
-        bail!("too few cards resolved: {}", summary.json());
+        bail!("too few assets resolved: {}", summary.json());
     }
     let game = [
         inputs.buildid.as_ref(),
@@ -540,7 +1274,11 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         inputs.zh_etag.as_ref(),
     ];
     let index = card_index(
-        &cards,
+        &ExtractedArt {
+            cards: &cards,
+            heroes: &heroes,
+            icons: &icons,
+        },
         &rows,
         previous.as_ref(),
         game,
@@ -548,9 +1286,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         (!fx.is_empty()).then_some(&fx),
     );
     // Readers may serve this directory while it is written; they see the old index or the new one.
-    let staged = inputs.out_dir.join("index.json.partial");
+    let staged = out_dir.join("index.json.partial");
     std::fs::write(&staged, index)?;
-    std::fs::rename(staged, inputs.out_dir.join("index.json"))?;
+    std::fs::rename(staged, out_dir.join("index.json"))?;
     // All 1,428 resolved item illustrations in build 26592248 have a material and mask.
     if inputs.require_fx
         && (fx.is_empty() || (summary.fx_masks as f64) < items.0 as f64 * MIN_ITEM_SHARE)
@@ -563,19 +1301,27 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     Ok(summary)
 }
 
+struct ExtractedArt<'a> {
+    cards: &'a BTreeMap<String, String>,
+    heroes: &'a BTreeMap<String, HeroIcons>,
+    icons: &'a BTreeMap<String, String>,
+}
+
 /// The published index. A TemplateId GameData no longer has keeps its earlier art and name,
 /// so Runs from older patches still resolve. Written like Python's `json.dump(...,
 /// separators=(",", ":"))`: insertion order, ASCII only.
 fn card_index(
-    cards: &BTreeMap<String, String>,
+    art: &ExtractedArt<'_>,
     rows: &GameCards,
     previous: Option<&Json>,
     game: [Option<&String>; 3],
     text: &BTreeMap<String, String>,
     fx: Option<&Vec<(String, String)>>,
 ) -> String {
-    let mut cards = cards.clone();
+    let mut cards = art.cards.clone();
     let mut names = rows.names.clone();
+    let mut merged_heroes = art.heroes.clone();
+    let mut merged_icons = art.icons.clone();
     let empty = Map::new();
     let prior = |key: &str| previous.and_then(|p| p[key].as_object()).unwrap_or(&empty);
     for (mapping, key) in [(&mut cards, "cards"), (&mut names, "names")] {
@@ -585,6 +1331,28 @@ fn card_index(
                     mapping.entry(id.clone()).or_insert_with(|| v.to_owned());
                 }
             }
+        }
+    }
+    for (hero, value) in prior("heroes") {
+        let Some(obj) = value.as_object() else {
+            continue;
+        };
+        let entry = merged_heroes.entry(hero.clone()).or_default();
+        if entry.portrait.is_none() {
+            entry.portrait = obj
+                .get("portrait")
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+        }
+        if entry.emblem.is_none() {
+            entry.emblem = obj.get("emblem").and_then(Json::as_str).map(str::to_owned);
+        }
+    }
+    for (icon, value) in prior("icons") {
+        if let Some(v) = value.as_str() {
+            merged_icons
+                .entry(icon.clone())
+                .or_insert_with(|| v.to_owned());
         }
     }
     let object = |entries: &mut dyn Iterator<Item = (&str, String)>| {
@@ -617,7 +1385,7 @@ fn card_index(
             ),
         ));
     }
-    parts.push(("version", "3".into()));
+    parts.push(("version", "4".into()));
     parts.push((
         "text",
         object(&mut text.iter().map(|(k, v)| (k.as_str(), json_string(v, true)))),
@@ -641,6 +1409,32 @@ fn card_index(
                 .map(|(k, v)| (k.as_str(), json_string(v, true))),
         ),
     ));
+    let complete_heroes: Vec<(&str, String)> = merged_heroes
+        .iter()
+        .filter_map(|(hero, icons)| {
+            let mut fields = Vec::new();
+            if let Some(p) = &icons.portrait {
+                fields.push(("portrait", json_string(p, true)));
+            }
+            if let Some(e) = &icons.emblem {
+                fields.push(("emblem", json_string(e, true)));
+            }
+            (!fields.is_empty()).then(|| (hero.as_str(), object(&mut fields.into_iter())))
+        })
+        .collect();
+    if !complete_heroes.is_empty() {
+        parts.push(("heroes", object(&mut complete_heroes.into_iter())));
+    }
+    if !merged_icons.is_empty() {
+        parts.push((
+            "icons",
+            object(
+                &mut merged_icons
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), json_string(v, true))),
+            ),
+        ));
+    }
     parts.push((
         "names",
         object(
@@ -676,18 +1470,24 @@ mod tests {
     }
 
     #[test]
-    fn every_card_is_named_and_only_items_and_skills_carry_art() {
+    fn every_card_is_named_and_items_skills_encounters_and_steps_carry_art() {
         let db = game_data(&[
             ("aaaa", card("TCardItem", "art-a", Some("Mantis Shrimp"))),
             ("bbbb", card("TCardSkill", "art-b", Some(" Keen Eye "))),
             ("cccc", card("TCardEncounterEvent", "art-c", Some("Ande"))),
-            ("dddd", card("TCardEncounterStep", "art-d", Some(""))),
+            ("dddd", card("TCardEncounterStep", "Invalid", Some(""))),
             ("eeee", card("TCardPlayerEffect", "art-e", None)),
         ]);
         let rows = read_game_cards(&db).unwrap();
-        let mut ids: Vec<&str> = rows.cards.iter().map(|r| r.0.as_str()).collect();
-        ids.sort_unstable();
-        assert_eq!(ids, ["aaaa", "bbbb"]);
+        let mut with_art: Vec<&str> = rows
+            .cards
+            .iter()
+            .filter(|r| r.2.is_some())
+            .map(|r| r.0.as_str())
+            .collect();
+        with_art.sort_unstable();
+        assert_eq!(with_art, ["aaaa", "bbbb", "cccc"]);
+        assert_eq!(rows.definitions.len(), 2);
         assert_eq!(
             rows.names.into_iter().collect::<Vec<_>>(),
             [
@@ -707,24 +1507,42 @@ mod tests {
                 .iter()
                 .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
                 .collect(),
+            title_keys: BTreeMap::new(),
             current: current.iter().map(|s| (*s).to_owned()).collect(),
         }
     }
 
     #[test]
-    fn the_index_keeps_art_and_names_of_cards_gamedata_dropped() {
+    fn the_index_keeps_art_names_and_heroes_from_previous_when_missing() {
         let previous = json!({
             "cards": { "old": "1.webp", "aaaa": "stale.webp" },
             "names": { "old": "Old Card", "aaaa": "Stale" },
+            "heroes": {
+                "Vanessa": { "portrait": "old-p.webp", "emblem": "old-e.webp" },
+                "Retired": { "portrait": "ret-p.webp", "emblem": "ret-e.webp" }
+            },
+            "icons": { "burn": "old-burn.webp", "legacy": "legacy.webp" }
         });
         let cards = BTreeMap::from([("aaaa".to_owned(), "2.webp".to_owned())]);
+        let heroes = BTreeMap::from([(
+            "Vanessa".to_owned(),
+            HeroIcons {
+                portrait: Some("new-p.webp".to_owned()),
+                emblem: Some("new-e.webp".to_owned()),
+            },
+        )]);
+        let icons = BTreeMap::from([("burn".to_owned(), "new-burn.webp".to_owned())]);
         let text = BTreeMap::from([
             ("en".to_owned(), "en.json".to_owned()),
             ("zh".to_owned(), "zh.json".to_owned()),
         ]);
         let (b, g, z) = ("7".to_owned(), "e1".to_owned(), "zh1".to_owned());
         let index = card_index(
-            &cards,
+            &ExtractedArt {
+                cards: &cards,
+                heroes: &heroes,
+                icons: &icons,
+            },
             &rows(
                 &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
                 &["aaaa", "cccc"],
@@ -736,7 +1554,7 @@ mod tests {
         );
         assert_eq!(
             index,
-            r#"{"version":3,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
     }
 
@@ -744,8 +1562,15 @@ mod tests {
     fn retired_materials_survive_and_current_skills_stay_plain() {
         let previous = json!({ "fx": { "retired": "old", "plain-skill": "stale" } });
         let fx = vec![("item".to_owned(), "new".to_owned())];
+        let empty_cards = BTreeMap::new();
+        let empty_heroes = BTreeMap::new();
+        let empty_icons = BTreeMap::new();
         let index = card_index(
-            &BTreeMap::new(),
+            &ExtractedArt {
+                cards: &empty_cards,
+                heroes: &empty_heroes,
+                icons: &empty_icons,
+            },
             &rows(&[], &["item", "plain-skill"]),
             Some(&previous),
             [None, None, None],

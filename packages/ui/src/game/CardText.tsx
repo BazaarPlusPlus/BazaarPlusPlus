@@ -1,6 +1,40 @@
 import { Fragment } from 'react';
 import { tierClass } from './Card';
+import { useOptionalCardCatalog } from './catalog';
 import type { CardTier } from './types';
+
+const KEYWORD_ICON: Record<string, string> = {
+  ammo: 'ammo',
+  burn: 'burn',
+  charge: 'charge',
+  cooldown: 'cooldown',
+  crit: 'crit',
+  'crit chance': 'crit',
+  damage: 'damage',
+  destroy: 'destroy',
+  flying: 'flying',
+  freeze: 'freeze',
+  gold: 'coins',
+  haste: 'haste',
+  heal: 'heal',
+  health: 'health',
+  income: 'income',
+  joy: 'joy',
+  lifesteal: 'lifesteal',
+  'max health': 'health',
+  multicast: 'multicast',
+  poison: 'poison',
+  regen: 'regen',
+  regeneration: 'regen',
+  reload: 'reload',
+  shield: 'shield',
+  slow: 'slow',
+  strength: 'strength',
+  toughness: 'toughness',
+  transform: 'transform',
+  upgrade: 'upgrade',
+  value: 'coins'
+};
 
 type Segment =
   | { text: string }
@@ -24,6 +58,7 @@ export function CardText({
   tier?: CardTier | null;
   unavailable: string;
 }) {
+  const catalog = useOptionalCardCatalog();
   const missing = <span className="bpp-card-unavailable">{unavailable}</span>;
   if (!line.available) return missing;
   return (
@@ -37,15 +72,28 @@ export function CardText({
             ? segment.text.replace(/^[%％]/, '')
             : segment.text;
         }
-        if ('label' in segment)
+        if ('label' in segment) {
+          const normalized = segment.keyword.toLowerCase();
+          const iconKey = KEYWORD_ICON[normalized];
+          const iconSrc = iconKey ? (catalog?.icon(iconKey) ?? null) : null;
           return (
             <span
               key={key}
-              className={`bpp-keyword bpp-keyword-${segment.keyword.toLowerCase().replaceAll(' ', '-')}`}
+              className={`bpp-keyword bpp-keyword-${normalized.replaceAll(' ', '-')}`}
             >
+              {iconSrc && (
+                <img
+                  className="bpp-inline-icon"
+                  src={iconSrc}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                />
+              )}
               {segment.label}
             </span>
           );
+        }
         if (!segment.tiers || line.resolved === 'none')
           return <Fragment key={key}>{missing}</Fragment>;
         const next = line.segments[i + 1];
