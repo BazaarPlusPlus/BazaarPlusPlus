@@ -29,7 +29,7 @@
     "@types/node": "^26.6.6",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
-    "oxlint-tsgolint": "^7.0.2007",
+    "oxlint-tsgolint": "^7.0.2008",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "4.165.0"
