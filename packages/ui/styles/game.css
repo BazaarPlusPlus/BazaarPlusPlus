@@ -106,20 +106,26 @@
   .bpp-card,
   .bpp-skill-tile {
     --bpp-frame: var(--bpp-tier, var(--line-strong));
+    --bpp-frame-light: var(--bpp-frame);
+    --bpp-frame-shade: 78%;
+    --bpp-frame-inlay: transparent;
     --bpp-card-fill: var(--bg-panel);
     position: relative;
     box-sizing: border-box;
     overflow: hidden;
-    /* A metal frame in the tier colour: lit at the top, shaded at the foot, with a dark
-       rim outside so it holds its edge against any panel or art. */
+    /* Keep the tier colour full-strength through most of the frame. */
     border: 3px solid transparent;
     background:
       linear-gradient(var(--bpp-card-fill), var(--bpp-card-fill)) padding-box,
       linear-gradient(
           to bottom,
-          color-mix(in srgb, var(--bpp-frame) 70%, var(--text-1)),
-          var(--bpp-frame) 40%,
-          color-mix(in srgb, var(--bpp-frame) 75%, var(--bg-canvas))
+          var(--bpp-frame-light),
+          var(--bpp-frame) 28% 66%,
+          color-mix(
+            in srgb,
+            var(--bpp-frame) var(--bpp-frame-shade),
+            var(--bg-canvas)
+          )
         )
         border-box;
     box-shadow:
@@ -130,6 +136,18 @@
       scale var(--t-base) var(--ease),
       box-shadow var(--t-base) var(--ease),
       filter var(--t-base) var(--ease);
+  }
+  :is(.bpp-card, .bpp-skill-tile).bpp-tier-bronze {
+    --bpp-frame-shade: 65%;
+  }
+  :is(.bpp-card, .bpp-skill-tile).bpp-tier-silver {
+    --bpp-frame-light: color-mix(in srgb, var(--bpp-frame) 82%, var(--text-1));
+  }
+  :is(.bpp-card, .bpp-skill-tile).bpp-tier-gold {
+    --bpp-frame-shade: 92%;
+  }
+  :is(.bpp-card, .bpp-skill-tile).bpp-tier-diamond {
+    --bpp-frame-inlay: var(--bpp-frame);
   }
   .bpp-card {
     --bpp-card-aspect: 1;
@@ -211,16 +229,15 @@
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+    box-shadow:
+      inset 0 0 0 1px var(--bg-canvas),
+      inset 0 0 0 var(--space-2) var(--bpp-frame-inlay);
   }
-  .bpp-card.bpp-tier-diamond,
-  .bpp-card.bpp-tier-legendary,
-  .bpp-skill-tile.bpp-tier-diamond,
-  .bpp-skill-tile.bpp-tier-legendary {
+  :is(.bpp-card, .bpp-skill-tile).bpp-tier-legendary {
+    --bpp-frame-shade: 90%;
     box-shadow:
       0 0 0 1px var(--bg-canvas),
-      0 0 10px color-mix(in srgb, var(--bpp-tier) 45%, transparent);
+      0 2px 10px color-mix(in srgb, var(--bpp-tier) 45%, transparent);
   }
   /* Hover lifts the card above its neighbours, as the game does. */
   button.bpp-card:hover,

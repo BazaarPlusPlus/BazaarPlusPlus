@@ -27,11 +27,11 @@ const families: Record<string, string[]> = {
     'SuccessIcon',
     'WarningIcon'
   ],
-  cards: ['CardTile', 'CardChip', 'SkillTile'],
-  board: ['Board', 'SkillStrip'],
+  cards: ['CardTile'],
+  board: ['Board', 'SkillStrip', 'SkillTile'],
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],
-  'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel'],
+  'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel', 'CardChip'],
   'frame-inspector': ['FrameInspector']
 };
 test('each public visual export belongs to a live demo', () => {

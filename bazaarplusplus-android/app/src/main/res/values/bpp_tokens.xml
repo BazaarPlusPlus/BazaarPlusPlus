@@ -47,11 +47,11 @@
   <color name="bpp_enchant_toxic">#FF0EBE4E</color>
   <color name="bpp_enchant_turbo">#FF00EAC2</color>
   <color name="bpp_enchant_mossy">#FF8FE930</color>
-  <color name="bpp_tier_bronze">#FFCA9464</color>
-  <color name="bpp_tier_silver">#FFBFC3CA</color>
-  <color name="bpp_tier_gold">#FFF2C94C</color>
-  <color name="bpp_tier_diamond">#FF7CC6EE</color>
-  <color name="bpp_tier_legendary">#FFFF7043</color>
+  <color name="bpp_tier_bronze">#FFC99476</color>
+  <color name="bpp_tier_silver">#FFD7DCE4</color>
+  <color name="bpp_tier_gold">#FFFFD64A</color>
+  <color name="bpp_tier_diamond">#FF4FBAFF</color>
+  <color name="bpp_tier_legendary">#FFFF6F60</color>
   <color name="bpp_backdrop">#8C000000</color>
   <color name="bpp_window_close">#FFC42B1C</color>
   <dimen name="bpp_space_2">2dp</dimen>

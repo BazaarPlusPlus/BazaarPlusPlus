@@ -5,12 +5,7 @@ import {
   DialogCard,
   DialogHeader
 } from '@bazaarplusplus/ui';
-import {
-  CardChip,
-  CardTile,
-  cardTiers,
-  enchantments
-} from '@bazaarplusplus/ui/game';
+import { CardTile, cardTiers, enchantments } from '@bazaarplusplus/ui/game';
 import { card, detail, pinned } from '../cards';
 import { type DemoProps, translate } from '../copy';
 
@@ -19,9 +14,8 @@ export default function Cards({ lang }: DemoProps) {
   const [selected, setSelected] = useState<ReturnType<typeof card> | null>(
     null
   );
-  const first = card(lang, pinned[0]);
   const samples = [
-    first,
+    card(lang, pinned[0]),
     card(
       lang,
       pinned.find((p) => p.tier === 'Legendary' && p.size === 'Small')!
@@ -77,9 +71,12 @@ export default function Cards({ lang }: DemoProps) {
           </section>
         </div>
       </section>
-      <section className="grid grid-cols-1 gap-4 border-t border-line pt-6">
-        <h2 className="text-title">
-          {t('品阶、附魔和缺图', 'Tiers, enchantments and missing art')}
+      <section
+        className="grid grid-cols-1 gap-4 border-t border-line pt-6"
+        aria-labelledby="card-frame-examples"
+      >
+        <h2 className="text-title" id="card-frame-examples">
+          {t('品阶与附魔', 'Tiers and enchantments')}
         </h2>
         <div className="gallery">
           {cardTiers.map((tier) => (
@@ -112,18 +109,6 @@ export default function Cards({ lang }: DemoProps) {
             }
             return items;
           })}
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <CardChip card={first} title={first.name} />
-          <CardChip
-            placeholder
-            card={{
-              ...first,
-              art: null,
-              name: translate(lang, '缺少插画', 'Missing illustration')
-            }}
-            title=""
-          />
         </div>
       </section>
       {selected && (
