@@ -1,7 +1,6 @@
-import { cellular, sparks } from './cellular';
+import { cellular } from './cellular';
 
 export default `${cellular}
-${sparks}
 uniform sampler2D _IcyOverlayNoise, _IcyShards;
 uniform float _IceCrystalsScale, _CrystalUOffset, _CrystalVOffset;
 vec3 effect() {
@@ -20,18 +19,12 @@ vec3 effect() {
   // Cool aura behind the item and crisp icy rim specular catch.
   art += back * mask * vec3(0.24, 0.66, 0.92) * 0.55;
   art += (rim + halo) * vec3(0.50, 0.90, 1.0) * (0.12 + 0.34 * light);
-  // Prominent bobbing ice crystal shards positioned from the card's crystal seed.
+  // Place the ice shards using the material's crystal scale and seed.
   float bob = (sin(seconds * 0.65) + 1.0) * 0.04875 - 0.04875;
   vec2 seed = vec2(_AbsorptionMaskMax * 65.0, _AbsorptionMaskMax * 91.0 + bob);
   vec2 shardUV = (uv + seed - 0.5) * vec2(aspect, 1.0);
-  shardUV = shardUV * (_IceCrystalsScale + 0.35) + vec2(_CrystalUOffset, _CrystalVOffset) + 0.5;
+  shardUV = shardUV * _IceCrystalsScale + vec2(_CrystalUOffset, _CrystalVOffset) + 0.5;
   vec4 shards = texture(_IcyShards, shardUV);
-  vec3 shardColor = shards.rgb * 1.18 + light * vec3(0.55, 0.85, 1.0);
-  art = mix(art, shardColor, clamp(shards.a * 1.25, 0.0, 1.0));
-  // Crisp drifting glacial star glints.
-  vec2 snowUV = cardUV(uv) + vec2(-0.025, -0.04) * seconds;
-  float stars = sparks(snowUV * 5.8, 0.017, true)
-              + sparks((cardUV(uv) + vec2(0.018, -0.065) * seconds) * 11.5, 0.010, false) * 0.85;
-  art += (0.20 + 0.80 * back) * stars * vec3(0.62, 0.94, 1.0) * 1.25;
-  return art;
+  vec3 shardColor = shards.rgb * 1.06 + light * vec3(0.36, 0.62, 0.84);
+  return mix(art, shardColor, shards.a * mix(0.58, 0.92, back));
 }`;

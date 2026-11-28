@@ -23,7 +23,7 @@ Flame flame() {
   float first = texture(_EnchantmentMask, distorted + velocity * phase).r;
   float second = texture(_EnchantmentMask, distorted + velocity * fract(phase + 0.5)).r;
   float mask = texture(_EnchantmentMask, uv).g, outside = background(mask);
-  float weight = clamp(mix(first, second, abs(2.0 * phase - 1.0)) * outside * 1.20, 0.0, 1.0);
+  float weight = clamp(mix(first, second, abs(2.0 * phase - 1.0)) * outside * 1.08, 0.0, 1.0);
   vec2 sampleUV = uv + center();
   float coverage = 0.3333 * (texture(_EnchantmentMask, sampleUV).r +
                              texture(_EnchantmentMask, 0.8 * sampleUV).r +
@@ -32,14 +32,14 @@ Flame flame() {
       texture(_Shared_Smoke, cardUV(uv) * 1.5 - seconds * 0.075).r;
   return Flame(
       weight,
-      clamp(1.62 * smoke * noise.r * inner + 0.85 * weight * coverage * outside, 0.0, 1.0),
+      clamp(1.62 * smoke * noise.r * inner + 0.73 * weight * coverage * outside, 0.0, 1.0),
       mask);
 }
-vec3 tintFlame(Flame f, vec3 ramp, vec3 burn, vec3 rim) {
+vec3 tintFlame(Flame f, vec3 ramp, vec3 burn, vec3 rim, float smokeOpacity) {
   vec3 art = texture(_MainTex, uv).rgb;
   vec3 base =
       mix(art, clamp(mix(art, 1.0 - (1.0 - art) * burn, 0.18), 0.0, 1.0), absorption(f.mask));
-  return mix(base, ramp, f.weight) + rim * f.mask * background(f.mask) * 1.15;
+  return mix(base, ramp, f.weight * smokeOpacity) + rim * f.mask * background(f.mask);
 }
 float spark(vec2 p, vec2 scale, float speed) {
   return texture(_FierySparks, polar(p) * scale + vec2(seconds * speed, 0)).r;

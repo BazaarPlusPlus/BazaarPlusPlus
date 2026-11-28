@@ -1,13 +1,23 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import type {
+  ReplayBattle,
+  ReplayCardRef,
+  ReplayVisit
+} from '@bazaarplusplus/ui/game';
 import type { FxMaterial } from '../../packages/ui/src/game/enchantment-fx/program';
 import type { CardDefinition } from '../../packages/ui/src/game/CardDetail';
 import run from '../src/demo-data/run.json';
+import replayFixture from '../src/demo-data/replay.json';
 import { cardTiers } from '../../packages/ui/src/game/types';
+import { encounters } from '../src/demo-data/encounters';
 
 const origin = 'https://cdn.bazaarplusplus.com/card-art/';
 const dir = 'public/card-art/';
+const local = process.argv[2];
 async function fetchFile(name: string) {
+  if (local) return readFileSync(join(local, name));
   const response = await fetch(origin + name);
   if (!response.ok) throw new Error(name + ' ' + response.status);
   return Buffer.from(await response.arrayBuffer());
@@ -23,6 +33,7 @@ type Text = {
     }
   >;
   enchantments: CardDefinition['enchantments'][string][];
+  names?: Files;
   tagLabels: Files;
 };
 // Card Text stores each distinct enchantment once; a card names it by position.
@@ -39,16 +50,28 @@ function definition(text: Text, id: string): CardDefinition {
   };
 }
 const index = JSON.parse(raw.toString()) as {
+  version: number;
   cards: Files;
   fx?: Files;
   game: unknown;
   text: Files;
+  names: Files;
+  icons?: Files;
+  heroes?: Record<string, { portrait?: string; emblem?: string }>;
+  encounterArt?: Record<string, { background: string; portrait: string }>;
 };
-if (!index.fx || !Object.keys(index.fx).length)
-  throw new Error('Published Card Art index has no fx map');
+const { fx: fxIndex, icons, heroes } = index;
+if (!fxIndex || !Object.keys(fxIndex).length)
+  throw new Error('Card Art index has no Enchantment FX');
+if (index.version < 4 || !icons || !heroes)
+  throw new Error(
+    'Use a v4 Card Catalog, or pass a local v4 export directory.'
+  );
+if (Object.values(heroes).some(({ portrait, emblem }) => !portrait || !emblem))
+  throw new Error('The Card Catalog is missing hero portraits or emblems.');
 const zh = JSON.parse((await fetchFile(index.text.zh)).toString()) as Text;
 const en = JSON.parse((await fetchFile(index.text.en)).toString()) as Text;
-const items = Object.keys(index.fx)
+const items = Object.keys(fxIndex)
   .sort()
   .filter(
     (id) =>
@@ -70,25 +93,13 @@ for (const id of items) {
   ids.add(id);
 }
 mkdirSync(dir, { recursive: true });
-const files = new Set<string>();
 const cards = [];
 const detailId = [...ids][0];
 for (const id of ids) {
-  const file = index.cards[id],
-    fx = index.fx[id];
-  // Download one descriptor at a time to bound CDN traffic.
-  // oxlint-disable-next-line no-await-in-loop
-  const material = await fetchFile(fx);
-  writeFileSync(dir + fx, material);
-  files.add(file);
-  const descriptor = JSON.parse(material.toString()) as FxMaterial;
-  for (const texture of Object.values(descriptor.textures)) {
-    if (texture.file) files.add(texture.file);
-  }
   cards.push({
     id,
-    file,
-    fx,
+    file: index.cards[id],
+    fx: fxIndex[id],
     zh: zh.cards[id].title,
     en: en.cards[id].title,
     size: zh.cards[id].size,
@@ -106,7 +117,6 @@ const skills = cardTiers.flatMap((tier) => {
       en.cards[candidate]?.title
   );
   if (!id) return [];
-  files.add(index.cards[id]);
   return [
     {
       id,
@@ -117,6 +127,72 @@ const skills = cardTiers.flatMap((tier) => {
     }
   ];
 });
+
+// Collect every catalog entry the shared replay can ask for, including offers.
+const catalogIds = new Set([
+  ...ids,
+  ...skills.map((skill) => skill.id),
+  ...encounters.map(({ templateId }) => templateId)
+]);
+const fxIds = new Set(ids);
+function pinRefs(refs: readonly (ReplayCardRef | null)[] | null | undefined) {
+  for (const ref of refs ?? []) {
+    if (!ref?.templateId) continue;
+    const id = ref.templateId.toLowerCase();
+    catalogIds.add(id);
+    if (ref.enchant && fxIndex?.[id]) fxIds.add(id);
+  }
+}
+for (const { visit, steps } of replayFixture.replay as ReplayVisit[]) {
+  pinRefs([visit.encounter]);
+  pinRefs(visit.remaining);
+  for (const { card, moment } of steps) {
+    pinRefs([card, moment?.encounter ?? null]);
+    pinRefs(moment?.offer);
+    pinRefs(moment?.snapshot?.board);
+    pinRefs(moment?.snapshot?.stash);
+    pinRefs(moment?.snapshot?.skills);
+  }
+}
+for (const [, battle] of replayFixture.battles as [string, ReplayBattle][]) {
+  if (battle.encounterId) catalogIds.add(battle.encounterId.toLowerCase());
+  pinRefs(battle.playerBoard);
+  pinRefs(battle.playerSkills);
+  pinRefs(battle.opponentBoard);
+  pinRefs(battle.opponentSkills);
+}
+
+function subset<T>(map: Record<string, T>, keys: Iterable<string>) {
+  return Object.fromEntries(
+    [...keys]
+      .sort()
+      .filter((key) => map[key])
+      .map((key) => [key, map[key]])
+  );
+}
+
+const art = subset(index.cards, catalogIds);
+const fx = subset(fxIndex, fxIds);
+const encounterArt = subset(index.encounterArt ?? {}, catalogIds);
+const files = new Set([...Object.values(art), ...Object.values(icons)]);
+for (const { background, portrait } of Object.values(encounterArt)) {
+  files.add(background);
+  files.add(portrait);
+}
+for (const hero of Object.values(heroes)) {
+  if (hero.portrait) files.add(hero.portrait);
+  if (hero.emblem) files.add(hero.emblem);
+}
+for (const file of new Set(Object.values(fx))) {
+  // Keep at most one descriptor download in flight.
+  // oxlint-disable-next-line no-await-in-loop
+  const material = await fetchFile(file);
+  writeFileSync(dir + file, material);
+  const descriptor = JSON.parse(material.toString()) as FxMaterial;
+  for (const texture of Object.values(descriptor.textures)) {
+    if (texture.file) files.add(texture.file);
+  }
+}
 const names = [...files].sort();
 for (let i = 0; i < names.length; i += 6)
   // Keep at most six asset downloads in flight.
@@ -130,13 +206,64 @@ writeFileSync(
   dir + 'manifest.json',
   JSON.stringify(
     {
-      origin,
+      origin: local ? 'local-card-catalog' : origin,
       indexSha256: createHash('sha256').update(raw).digest('hex'),
       game: index.game,
       text: index.text,
       cards,
       skills,
       textures: names
+    },
+    null,
+    2
+  ) + '\n'
+);
+
+function pinText(locale: 'en' | 'zh', text: Text) {
+  const localized: Text['cards'] = {};
+  const enchantments: Text['enchantments'] = [];
+  const positions = new Map<number, number>();
+  for (const id of [...catalogIds].sort()) {
+    const card = text.cards[id];
+    if (!card) continue;
+    const effects: Record<string, number> = {};
+    for (const [name, previous] of Object.entries(card.enchantments)) {
+      let position = positions.get(previous);
+      if (position === undefined) {
+        position = enchantments.length;
+        positions.set(previous, position);
+        enchantments.push(text.enchantments[previous]);
+      }
+      effects[name] = position;
+    }
+    localized[id] = { ...card, enchantments: effects };
+  }
+  const data = JSON.stringify({
+    version: 2,
+    cards: localized,
+    enchantments,
+    names: subset(text.names ?? {}, catalogIds),
+    tagLabels: text.tagLabels
+  });
+  const digest = createHash('sha256').update(data).digest('hex').slice(0, 20);
+  const file = `text-${locale}-${digest}.json`;
+  writeFileSync(dir + file, data);
+  return file;
+}
+
+writeFileSync(
+  dir + 'index.json',
+  JSON.stringify(
+    {
+      version: index.version,
+      game: index.game,
+      cards: art,
+      encounterArt,
+      names: subset(index.names, catalogIds),
+      fx,
+      icons,
+      heroes,
+      text: { en: pinText('en', en), zh: pinText('zh', zh) }
     },
     null,
     2

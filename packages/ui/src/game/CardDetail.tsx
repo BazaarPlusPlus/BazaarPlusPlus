@@ -9,6 +9,7 @@ import {
 } from './Card';
 import { useOptionalCardCatalog } from './catalog';
 import { CardText, type CardTextLine } from './CardText';
+import { EncounterArt } from './EncounterTile';
 import {
   enchantments,
   type CardSize,
@@ -74,6 +75,7 @@ function Tags({ tags }: { tags: (string | false | undefined)[] }) {
 
 export type CardDefinition = {
   title: string | null;
+  type?: string;
   size: string;
   tags: string[];
   startingTier: CardTier;
@@ -171,30 +173,38 @@ export function CardDetail({
         : templateSize
       : undefined);
   const sizeName = effectiveSize ? SIZE_NAMES[effectiveSize] : definition?.size;
+  const isSkill = card.isSkill || definition?.type === 'Skill';
   return (
     <article className="bpp-card-detail">
       <header className="bpp-detail-head">
-        {card.art && (
-          <div
-            className={`bpp-detail-art ${tierClass(card.tier)}`}
-            data-size={effectiveSize}
-          >
-            <CardArt src={card.art} alt="" fallback="" />
-            {card.fx && card.enchant && (
-              <FxFace source={card.fx} enchant={card.enchant} />
-            )}
-          </div>
+        {card.encounterKind ? (
+          <EncounterArt encounter={card} />
+        ) : (
+          card.art && (
+            <div
+              className={`bpp-detail-art ${tierClass(card.tier)}`}
+              data-size={isSkill ? undefined : effectiveSize}
+              data-skill={isSkill || undefined}
+            >
+              <CardArt src={card.art} alt="" fallback="" />
+              {card.fx && card.enchant && (
+                <FxFace source={card.fx} enchant={card.enchant} />
+              )}
+            </div>
+          )
         )}
         <div>
           <h2 id={titleId}>{definition?.title ?? card.name}</h2>
           {/* The art's frame shows the tier; its word stays for screen readers. */}
           <TierLabel label={card.tierLabel} />
-          <Tags
-            tags={[
-              definition && sizeName && (labels.sizes[sizeName] ?? sizeName),
-              ...localizedTags(definition?.tags ?? [])
-            ]}
-          />
+          {!isSkill && (
+            <Tags
+              tags={[
+                definition && sizeName && (labels.sizes[sizeName] ?? sizeName),
+                ...localizedTags(definition?.tags ?? [])
+              ]}
+            />
+          )}
           {(attrs?.CooldownMax != null || attrs?.AmmoMax != null) && (
             <p className="bpp-detail-stats">
               {attrs?.CooldownMax != null && (
@@ -253,7 +263,11 @@ export function CardDetail({
           </div>
           {entries.map(([name, effect]) => {
             const enchant = enchantments.find((e) => e === name) ?? null;
-            const tags = localizedTags(effect.tags);
+            const tags = localizedTags(
+              name === 'Obsidian'
+                ? effect.tags.filter((tag) => tag !== 'Weapon')
+                : effect.tags
+            );
             return (
               <section
                 key={name}

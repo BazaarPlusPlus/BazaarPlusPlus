@@ -122,7 +122,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 
 ## Game objects on the web
 
-A board preserves the ten sockets and each item’s width. Skills sit below it in capture order. Game objects may use the game’s look. An enchanted item blends its enchantment and tier colours around the frame and may animate its recorded material over the art; their words appear in chips, in the title and where a tile has room. The product supplies observation labels and computes changes between battles.
+A board preserves the ten sockets and each item’s width. Skills sit below it in capture order. Game objects may use the game’s look. The card frame shows its tier. An enchanted item may animate its recorded material over the art. Tier and enchantment names are available in the card’s accessible name, detail and chips. The product supplies observation labels and computes changes between battles.
 
 ## Android App
 

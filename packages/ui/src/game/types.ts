@@ -1,4 +1,10 @@
 export type CardSize = 1 | 2 | 3;
+export type EncounterArtLayers = {
+  background: string;
+  portrait: string;
+  /** Align artwork with hard sides to the inside of the frame. */
+  fullBleed?: boolean;
+};
 export const cardTiers = [
   'Bronze',
   'Silver',

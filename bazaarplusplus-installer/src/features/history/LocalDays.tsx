@@ -28,7 +28,7 @@ import type {
   HistoryBattleRow,
   HistoryRunDetail
 } from '../../types/backend';
-import { formatHero, formatRank } from './format';
+import { formatHero } from './format';
 
 function toPlaced(c: HistoryBattleCard): ReplayPlacedCard {
   return {
@@ -179,9 +179,7 @@ export function LocalDays({
                     : null,
                   opponentHeroKey: b.opponent_hero,
                   opponentName: b.opponent_name,
-                  opponentRank: b.opponent_rank
-                    ? formatRank(b.opponent_rank, t)
-                    : null,
+                  opponentRank: b.opponent_rank,
                   opponentRating: b.opponent_rating,
                   opponentBoard: b.opponent_board?.map(toPlaced) ?? null,
                   opponentSkills: b.opponent_skills?.map(toCardRef) ?? null,

@@ -201,3 +201,30 @@ test('retired material and packed textures can resolve from an earlier immutable
     )
   ).toBe(false);
 });
+
+test('a retained encounter needs both layers before the index is replaced', async () => {
+  const dir = artDirectory([]);
+  const file = path.join(dir, 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const store = memoryStore();
+  const layer = (bytes: string) => {
+    const digest = createHash('sha256')
+      .update(bytes)
+      .digest('hex')
+      .slice(0, 20);
+    const filename = `${digest}.webp`;
+    store.objects.set(filename, { bytes: Buffer.from(bytes), etag: digest });
+    return filename;
+  };
+  const background = layer('retained scene background');
+  const portrait = layer('retained character portrait');
+  index.encounterArt = { retired: { background, portrait } };
+  fs.writeFileSync(file, JSON.stringify(index));
+
+  await expect(publishCardArt(dir, store)).resolves.toBe(8);
+  expect(store.order.at(-1)).toBe('index.json');
+  store.order.length = 0;
+  store.objects.delete(portrait);
+  await expect(publishCardArt(dir, store)).rejects.toThrow(portrait);
+  expect(store.order).not.toContain('index.json');
+});

@@ -1,4 +1,5 @@
 import { Badge } from '@bazaarplusplus/ui';
+import { RankBadge } from '@bazaarplusplus/ui/game';
 import { translate, type DemoProps } from '../copy';
 
 export default function Demo({ lang }: DemoProps) {
@@ -9,6 +10,7 @@ export default function Demo({ lang }: DemoProps) {
       <Badge tone="warn">{t('有更新', 'Update available')}</Badge>
       <Badge tone="bad">{t('失败', 'Failed')}</Badge>
       <Badge dot={false}>{t('本地', 'Local')}</Badge>
+      <RankBadge rank="Legendary" rating={795} />
     </div>
   );
 }

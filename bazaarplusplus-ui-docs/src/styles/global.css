@@ -9,6 +9,9 @@ body {
 .docs-header {
   @apply sticky top-0 z-20 h-14;
 }
+.bpp-replay {
+  --replay-top: calc(3.5rem + var(--space-8));
+}
 .layout {
   @apply grid min-h-[calc(100vh-3.5rem)];
 }
@@ -33,14 +36,38 @@ body {
 .gallery {
   @apply flex flex-wrap items-start gap-3;
 }
-.gallery .bpp-card {
+.gallery > .bpp-card {
   width: calc(var(--space-24) * 4);
+  max-width: 100%;
 }
-.gallery .bpp-card[data-size='2'] {
+.gallery > .bpp-card[data-size='2'] {
   width: calc(var(--space-24) * 8);
 }
-.gallery .bpp-card[data-size='3'] {
+.gallery > .bpp-card[data-size='3'] {
   width: calc(var(--space-24) * 12);
+}
+.named-card-gallery {
+  @apply grid max-w-md gap-3;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+}
+.named-card-gallery > .bpp-card {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  row-gap: 0;
+}
+.named-card-gallery .bpp-card-face {
+  align-self: stretch;
+  width: 100%;
+}
+@media (width < 27rem) {
+  .named-card-gallery {
+    max-width: calc(var(--space-24) * 9);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .named-card-gallery > [data-size='2'] {
+    grid-column: span 2;
+  }
 }
 summary {
   @apply cursor-pointer;

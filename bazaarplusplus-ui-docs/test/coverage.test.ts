@@ -4,7 +4,7 @@ import { test, expect } from 'vite-plus/test';
 import { pages } from '../src/pages';
 const families: Record<string, string[]> = {
   button: ['Button'],
-  badge: ['Badge'],
+  badge: ['Badge', 'RankBadge'],
   dialog: [
     'Dialog',
     'DialogBody',
@@ -27,11 +27,13 @@ const families: Record<string, string[]> = {
     'SuccessIcon',
     'WarningIcon'
   ],
-  cards: ['CardTile', 'CardChip', 'SkillTile'],
-  board: ['Board', 'SkillStrip'],
+  cards: ['CardTile'],
+  encounters: ['EncounterTile'],
+  board: ['Board', 'SkillStrip', 'SkillTile'],
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],
-  'run-replay': ['RunReplay', 'MomentPanel'],
+  'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel', 'CardChip'],
+  'run-decisions': ['DayChanges', 'DecisionAction', 'DecisionHour', 'RunStat'],
   'frame-inspector': ['FrameInspector']
 };
 test('each public visual export belongs to a live demo', () => {
@@ -51,7 +53,6 @@ test('each public visual export belongs to a live demo', () => {
             'createCardCatalogClient',
             'useCardCatalog',
             'useOptionalCardCatalog',
-            'DecisionReplay',
             'StreamFrames'
           ].includes(k)
       )

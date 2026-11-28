@@ -3,6 +3,30 @@ import type { CardTier, Enchantment } from './types';
 
 export type GameLocale = 'en' | 'zh';
 
+const chineseRanks = new Map([
+  ['bronze', '青铜'],
+  ['silver', '白银'],
+  ['gold', '黄金'],
+  ['diamond', '钻石'],
+  ['master', '大师'],
+  ['masters', '大师'],
+  ['legend', '传说'],
+  ['legendary', '传说']
+]);
+
+export function rankLabel(
+  rank: string | null | undefined,
+  label: string | null | undefined,
+  locale: GameLocale | undefined
+): string | undefined {
+  const explicit = label?.trim();
+  const raw = rank?.trim();
+  if (explicit || !raw || locale !== 'zh') return explicit || raw;
+  const prefix = /^[a-z]+/i.exec(raw)?.[0];
+  const localized = prefix && chineseRanks.get(prefix.toLowerCase());
+  return prefix && localized ? localized + raw.slice(prefix.length) : raw;
+}
+
 /** The game's words both products show: card terms and the Run replay's labels. */
 export type GameTerms = {
   tiers: Record<CardTier, string>;
@@ -17,6 +41,8 @@ export type GameTerms = {
   emptyBoard: string;
   missingSkills: string;
   emptySkills: string;
+  moreSkills: string;
+  fewerSkills: string;
   loading: string;
   replay: {
     decisions: string;
@@ -25,11 +51,15 @@ export type GameTerms = {
     unknown: string;
     empty: string;
     pickedFrom: string;
+    alternatives: string;
+    alternativesCaption: string;
     chosen: string;
     goldTotal: string;
     healthTotal: string;
     level: string;
     resultOffer: string;
+    rerollResults: string;
+    rerollCaption: string;
     previous: string;
     next: string;
     previousDay: string;
@@ -42,9 +72,12 @@ export type GameTerms = {
     player: string;
     opponentBoard: string;
     opponentSkills: string;
+    playerBoard: string;
+    playerSkills: string;
     added: string;
     upgraded: string;
     removed: string;
+    changesEmpty: string;
     record: string;
     maxHealth: string;
     combat: string;
@@ -55,6 +88,7 @@ export type GameTerms = {
     noVisits: string;
     moves: string;
     gold: string;
+    goldCost: string;
     net: string;
     health: string;
     attempted: string;
@@ -143,6 +177,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: 'Empty board',
     missingSkills: 'Skills not recorded',
     emptySkills: 'No skills',
+    moreSkills: 'Show {n} more',
+    fewerSkills: 'Show fewer skills',
     loading: 'Loading…',
     replay: {
       decisions: 'Run replay',
@@ -151,11 +187,15 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       unknown: 'State unavailable',
       empty: 'Empty',
       pickedFrom: 'Picked from',
+      alternatives: 'Alternatives ({n})',
+      alternativesCaption: 'Options',
       chosen: 'Chosen',
       goldTotal: 'Gold',
       healthTotal: 'Health',
       level: 'Level',
       resultOffer: 'Offered',
+      rerollResults: 'Reroll results',
+      rerollCaption: 'Reroll',
       previous: 'Previous',
       next: 'Next',
       previousDay: 'Previous day',
@@ -168,9 +208,12 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       player: 'Player',
       opponentBoard: 'Opponent board',
       opponentSkills: 'Opponent skills',
+      playerBoard: 'Your board',
+      playerSkills: 'Your skills',
       added: 'New',
       upgraded: 'Upgraded',
       removed: 'Sold',
+      changesEmpty: 'No changes recorded',
       record: 'Record',
       maxHealth: '{n} HP',
       combat: 'Combat',
@@ -181,6 +224,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       noVisits: 'No decisions recorded for this run.',
       moves: 'Moved ×{n}',
       gold: '{n} gold',
+      goldCost: 'Cost {n} gold',
       net: 'net {n} gold',
       health: '{n} health',
       attempted: 'Not applied',
@@ -265,6 +309,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: '空阵容',
     missingSkills: '未记录技能',
     emptySkills: '无技能',
+    moreSkills: '再显示 {n} 个技能',
+    fewerSkills: '收起技能',
     loading: '正在读取…',
     replay: {
       decisions: '整局回放',
@@ -273,11 +319,15 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       unknown: '状态未知',
       empty: '空',
       pickedFrom: '选择范围',
+      alternatives: '备选 {n} 项',
+      alternativesCaption: '备选',
       chosen: '已选',
       goldTotal: '金币',
       healthTotal: '生命',
       level: '等级',
       resultOffer: '备选',
+      rerollResults: '刷新结果',
+      rerollCaption: '刷新',
       previous: '上一步',
       next: '下一步',
       previousDay: '上一天',
@@ -290,9 +340,12 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       player: '我方',
       opponentBoard: '对手阵容',
       opponentSkills: '对手技能',
+      playerBoard: '我方阵容',
+      playerSkills: '我方技能',
       added: '新增',
       upgraded: '升级',
       removed: '出售',
+      changesEmpty: '暂无变更记录',
       record: '战绩',
       maxHealth: '{n} 生命',
       combat: '战斗',
@@ -303,6 +356,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       noVisits: '没有记录这一局的决策。',
       moves: '移动 {n} 次',
       gold: '{n} 金币',
+      goldCost: '花费 {n} 金币',
       net: '净 {n} 金币',
       health: '{n} 生命',
       attempted: '未生效',

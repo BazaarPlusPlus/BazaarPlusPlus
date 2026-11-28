@@ -100,6 +100,7 @@ interface CardArtIndex {
   fx?: Record<string, string>;
   heroes?: Record<string, { portrait: string; emblem: string }>;
   icons?: Record<string, string>;
+  encounterArt?: Record<string, { background: string; portrait: string }>;
   text?: Partial<Record<(typeof locales)[number], string>>;
   game?: Partial<CardArtSource>;
   /** TemplateId → English title; an index from before it existed is republished. */
@@ -253,6 +254,26 @@ export async function publishCardArt(
     extraArtFiles.add(entry.emblem);
   }
   for (const file of Object.values(index.icons)) extraArtFiles.add(file);
+  if (index.encounterArt !== undefined) {
+    if (
+      !index.encounterArt ||
+      typeof index.encounterArt !== 'object' ||
+      Array.isArray(index.encounterArt)
+    )
+      throw new Error('invalid encounter art index');
+    for (const [id, layers] of Object.entries(index.encounterArt)) {
+      if (
+        !layers ||
+        typeof layers.background !== 'string' ||
+        !artFile.test(layers.background) ||
+        typeof layers.portrait !== 'string' ||
+        !artFile.test(layers.portrait)
+      )
+        throw new Error(`invalid encounter art layers: ${id}`);
+      extraArtFiles.add(layers.background);
+      extraArtFiles.add(layers.portrait);
+    }
+  }
   await eachLimited(
     [...extraArtFiles].filter((file) => !art.has(file)),
     async (file) => {

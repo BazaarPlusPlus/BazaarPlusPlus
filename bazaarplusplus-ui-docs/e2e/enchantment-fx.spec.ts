@@ -18,6 +18,27 @@ const catalogManifest = JSON.parse(
   }>;
 };
 
+test.describe('high-density enchantments', () => {
+  test.use({ deviceScaleFactor: 2, reducedMotion: 'reduce' });
+
+  test('the large card illustration renders at display resolution', async ({
+    page
+  }) => {
+    await page.goto('/cards');
+    const card = page.getByRole('button', { name: '当铺 · 青铜 · 沉重' });
+    const canvas = card.locator('canvas');
+    await card.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        canvas.evaluate((face: HTMLCanvasElement) => [
+          face.width / face.clientWidth,
+          face.height / face.clientHeight
+        ])
+      )
+      .toEqual([2, 2]);
+  });
+});
+
 test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium and Large cards', async ({
   page
 }, testInfo) => {
@@ -46,6 +67,8 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
   });
   await page.goto('/fx-check/');
 
+  const shieldedGallerySize =
+    catalogManifest.cards[enchantments.indexOf('Shielded')].size;
   const cases = [
     ...enchantments.map((effect, index) => ({
       effect,
@@ -58,6 +81,15 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
             : 1
           : undefined
     })),
+    // Check the crystal scales not represented by the gallery's Shielded card.
+    ...['Small', 'Medium', 'Large']
+      .filter((size) => size !== shieldedGallerySize)
+      .map((size) => ({
+        effect: 'Shielded' as const,
+        material: catalogManifest.cards.find((card) => card.size === size)!.fx,
+        tiny: false,
+        slots: undefined
+      })),
     {
       effect: 'Tiny' as const,
       material: catalogManifest.cards[16].fx,

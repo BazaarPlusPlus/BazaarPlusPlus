@@ -476,19 +476,24 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
     decisions.locator('.bpp-day-summary').getByText('Win', { exact: true })
   ).toBeVisible();
   const shop = decisions
-    .locator('.bpp-replay-steps > li')
+    .locator('.bpp-replay-hour')
+    .filter({ has: page.getByRole('heading', { name: 'Hour 1', exact: true }) })
+    .locator('.bpp-visit')
     .filter({ hasText: 'Visited Ande' })
     .first();
-  await expect(shop).toContainText('Hour 1');
-  await shop.locator('.bpp-visit-art').click();
+  await shop.getByRole('button', { name: /^Visited Ande/ }).click();
   await expect(page.getByRole('dialog', { name: 'Ande' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(shop).toContainText('Bought');
   const shrimpArt = shop
     .locator('.bpp-decision-card')
     .getByRole('button', { name: /Mantis Shrimp/ })
-    .locator('.bpp-card-chip-art');
-  await expect(shrimpArt).toHaveAttribute('data-size', '1');
+    .locator('.bpp-card-face');
+  await expect(shrimpArt.locator('..')).toHaveAttribute('data-size', '1');
+  await expect(shrimpArt.locator('..')).toHaveAttribute(
+    'data-name-layout',
+    'beside'
+  );
   const ratio = await shrimpArt.evaluate((el) => {
     const { width, height } = el.getBoundingClientRect();
     return width / height;
@@ -503,9 +508,13 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   ).toBeVisible();
   await page.keyboard.press('Escape');
   // Each reroll is its own step with its own fee; the shop keeps its net gold.
+  const rerolled = shop
+    .locator('.bpp-decision-row')
+    .filter({ hasText: 'Rerolled' });
+  await expect(rerolled).toHaveCount(1);
   await expect(
-    shop.locator('.bpp-decision-row').filter({ hasText: 'Rerolled' })
-  ).toHaveCount(1);
+    rerolled.locator('[title="Cost 2 gold"] .bpp-run-stat-value')
+  ).toHaveText('2');
   await expect(shop).toContainText('net −6 gold');
   // The encounter choice that led into the shop is a step of its own.
   await expect(
@@ -513,26 +522,24 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   ).toContainText('Ande');
   await expect(
     decisions
-      .locator('.bpp-replay-steps > li')
+      .locator('.bpp-hour-visits > li')
       .filter({ hasText: 'Flute' })
       .filter({ hasText: 'Chose' })
       .first()
   ).toBeVisible();
   await expect(
-    decisions
-      .locator('.bpp-replay-steps > li')
-      .filter({ hasText: 'PvP' })
-      .first()
+    decisions.locator('.bpp-visit[data-kind="pvp"]').first()
   ).toContainText('Win');
   // Day 3 holds the Zoarcid upgrade; switching tabs reveals it.
   await dayTabs.getByRole('button', { name: /^Day 3\b/ }).click();
-  await expect(
-    decisions
-      .locator('.bpp-decision-row')
-      .filter({ hasText: 'Zoarcid' })
-      .filter({ hasText: 'Upgraded' })
-      .first()
-  ).toContainText('→ Silver');
+  const upgrade = decisions
+    .locator('.bpp-decision-row')
+    .filter({ hasText: 'Zoarcid' })
+    .filter({ hasText: 'Upgraded' })
+    .first()
+    .locator('.bpp-decision-upgrade');
+  await expect(upgrade).toHaveText('Silver');
+  await expect(upgrade.locator('[data-icon="tier-upgrade"]')).toBeVisible();
   await dayTabs.getByRole('button', { name: /^Day 1\b/ }).click();
   await expect(
     page.getByRole('button', { name: 'Download all frames' })
@@ -550,27 +557,41 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   });
   await bought.click();
   const panel = decisions.locator('.bpp-moment');
-  await expect(panel.locator('.bpp-moment-title')).toHaveText(
+  await expect(panel.locator('.bpp-moment-title')).toHaveAccessibleName(
     'Day 1 · Hour 1 · Bought · Mantis Shrimp'
   );
-  await expect(panel).toContainText('Chosen');
-  await expect(panel.locator('[data-chosen=true]')).toContainText('2 gold');
+  await expect(panel.getByRole('list', { name: 'Picked from' })).toHaveCount(0);
+  const purchase = bought.locator('..');
+  await expect(purchase.locator(':scope > [title="2 gold"]')).toBeVisible();
+  const alternatives = decisions
+    .locator('.bpp-replay-alternatives')
+    .getByRole('list', { name: 'Alternatives (2)' });
+  await expect(alternatives.getByRole('listitem')).toHaveCount(2);
+  await expect(alternatives).not.toContainText('Mantis Shrimp');
   await bought.press('ArrowDown');
   await expect(
     shop.getByRole('button', { name: 'Rerolled', exact: true })
   ).toBeFocused();
+  await expect(alternatives).toHaveCount(0);
+  const rerollResults = decisions
+    .locator('.bpp-replay-alternatives')
+    .getByRole('list', { name: 'Reroll results' });
+  await expect(rerollResults.getByRole('listitem')).toHaveCount(3);
+  await expect(rerollResults).toContainText('Flying Fish');
   await page.keyboard.press('ArrowUp');
   await expect(bought).toBeFocused();
+  await expect(alternatives.getByRole('listitem')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Next' }).click();
   await bought.click();
   async function checkWidth(width: number) {
     await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
-    // Wide: the panel sits beside the steps; narrow: above them.
+    // Wide: decisions lead on the left; narrow: the snapshot stacks above.
     const [box, list] = await Promise.all([
       panel.boundingBox(),
       decisions.locator('.bpp-replay-steps').boundingBox()
     ]);
-    expect(box!.x > list!.x).toBe(width === 1280);
+    if (width === 1280) expect(list!.x).toBeLessThan(box!.x);
+    else expect(box!.y).toBeLessThan(list!.y);
     await expectNoHorizontalScroll(page);
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true

@@ -1,5 +1,5 @@
 import { useEffect, useId, type InputHTMLAttributes } from 'react';
-import { useOptionalCardCatalog } from '@bazaarplusplus/ui/game';
+import { RankBadge } from '@bazaarplusplus/ui/game';
 
 import aliasTable from '../../../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json';
 import type { AccountRoutePage, Locale } from '../../app/router';
@@ -105,17 +105,6 @@ export function useSignedOutRedirect(
 
 export const ACCOUNT_QUERY = ['account'] as const;
 
-function rankIconKey(rank: string | null | undefined): string | null {
-  if (!rank) return null;
-  const r = rank.trim().toLowerCase();
-  if (r.startsWith('legend')) return 'rank-legendary';
-  if (r.startsWith('diamond')) return 'rank-diamond';
-  if (r.startsWith('gold')) return 'rank-gold';
-  if (r.startsWith('silver')) return 'rank-silver';
-  if (r.startsWith('bronze')) return 'rank-bronze';
-  return null;
-}
-
 /** Wins and losses, final rank, and rating with its change. */
 export function RunFacts({
   run,
@@ -124,7 +113,6 @@ export function RunFacts({
   run: AccountRecord;
   locale: Locale;
 }) {
-  const catalog = useOptionalCardCatalog();
   const copy = getSiteCopy(locale).account;
   const delta = new Intl.NumberFormat(getIntlLocale(locale), {
     signDisplay: 'exceptZero'
@@ -137,8 +125,6 @@ export function RunFacts({
             ? ''
             : ` (${delta.format(run.final_player_rating_delta)})`
         }`;
-  const rankKey = rankIconKey(run.final_player_rank);
-  const rankIcon = rankKey ? (catalog?.icon(rankKey) ?? null) : null;
   return (
     <>
       <span className="text-body-medium text-text-1">
@@ -147,21 +133,7 @@ export function RunFacts({
           losses: run.losses ?? '—'
         })}
       </span>
-      {run.final_player_rank != null && (
-        <span className="inline-flex items-center gap-1 text-text-2">
-          {rankIcon && (
-            <img
-              src={rankIcon}
-              alt=""
-              aria-hidden="true"
-              width={16}
-              height={16}
-              className="bpp-game-icon"
-            />
-          )}
-          {run.final_player_rank}
-        </span>
-      )}
+      <RankBadge rank={run.final_player_rank} />
       {rating != null && <span className="text-text-2">{rating}</span>}
     </>
   );
