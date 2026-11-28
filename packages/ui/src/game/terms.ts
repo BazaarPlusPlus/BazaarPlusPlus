@@ -47,6 +47,7 @@ export type GameTerms = {
     added: string;
     upgraded: string;
     removed: string;
+    changesEmpty: string;
     record: string;
     maxHealth: string;
     combat: string;
@@ -175,6 +176,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       added: 'New',
       upgraded: 'Upgraded',
       removed: 'Sold',
+      changesEmpty: 'No changes recorded',
       record: 'Record',
       maxHealth: '{n} HP',
       combat: 'Combat',
@@ -299,6 +301,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       added: '新增',
       upgraded: '升级',
       removed: '出售',
+      changesEmpty: '暂无变更记录',
       record: '战绩',
       maxHealth: '{n} 生命',
       combat: '战斗',

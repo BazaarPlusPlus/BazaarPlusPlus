@@ -101,6 +101,14 @@ function main() {
       .trim()
       .split('\n')
       .map((entry) => entry.replace(/^package\//, ''));
+    const gameStyles = fs.readFileSync(
+      path.join(uiRoot, 'styles/game.css'),
+      'utf8'
+    );
+    const replayIcons = Array.from(
+      gameStyles.matchAll(/url\('\.\/(assets\/replay\/[a-z-]+\.webp)'\)/g),
+      ([, asset]) => `styles/${asset}`
+    );
 
     for (const required of [
       'package.json',
@@ -113,7 +121,8 @@ function main() {
       'styles/theme.css',
       'styles/primitives.css',
       'styles/game.css',
-      'styles/all.css'
+      'styles/all.css',
+      ...replayIcons
     ]) {
       assert.ok(
         tarEntries.includes(required),

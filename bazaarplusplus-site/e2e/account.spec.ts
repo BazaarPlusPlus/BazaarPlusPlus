@@ -476,10 +476,11 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
     decisions.locator('.bpp-day-summary').getByText('Win', { exact: true })
   ).toBeVisible();
   const shop = decisions
-    .locator('.bpp-replay-steps > li')
+    .locator('.bpp-replay-hour')
+    .filter({ has: page.getByRole('heading', { name: 'Hour 1', exact: true }) })
+    .locator('.bpp-visit')
     .filter({ hasText: 'Visited Ande' })
     .first();
-  await expect(shop).toContainText('Hour 1');
   await shop.getByRole('button', { name: /^Visited Ande/ }).click();
   await expect(page.getByRole('dialog', { name: 'Ande' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -487,8 +488,12 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   const shrimpArt = shop
     .locator('.bpp-decision-card')
     .getByRole('button', { name: /Mantis Shrimp/ })
-    .locator('.bpp-card-chip-art');
-  await expect(shrimpArt).toHaveAttribute('data-size', '1');
+    .locator('.bpp-card-face');
+  await expect(shrimpArt.locator('..')).toHaveAttribute('data-size', '1');
+  await expect(shrimpArt.locator('..')).toHaveAttribute(
+    'data-name-layout',
+    'beside'
+  );
   const ratio = await shrimpArt.evaluate((el) => {
     const { width, height } = el.getBoundingClientRect();
     return width / height;
@@ -513,26 +518,24 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   ).toContainText('Ande');
   await expect(
     decisions
-      .locator('.bpp-replay-steps > li')
+      .locator('.bpp-hour-visits > li')
       .filter({ hasText: 'Flute' })
       .filter({ hasText: 'Chose' })
       .first()
   ).toBeVisible();
   await expect(
-    decisions
-      .locator('.bpp-replay-steps > li')
-      .filter({ hasText: 'PvP' })
-      .first()
+    decisions.locator('.bpp-visit[data-kind="pvp"]').first()
   ).toContainText('Win');
   // Day 3 holds the Zoarcid upgrade; switching tabs reveals it.
   await dayTabs.getByRole('button', { name: /^Day 3\b/ }).click();
-  await expect(
-    decisions
-      .locator('.bpp-decision-row')
-      .filter({ hasText: 'Zoarcid' })
-      .filter({ hasText: 'Upgraded' })
-      .first()
-  ).toContainText('→ Silver');
+  const upgrade = decisions
+    .locator('.bpp-decision-row')
+    .filter({ hasText: 'Zoarcid' })
+    .filter({ hasText: 'Upgraded' })
+    .first()
+    .locator('.bpp-decision-upgrade');
+  await expect(upgrade).toHaveText('Silver');
+  await expect(upgrade.locator('[data-icon="tier-upgrade"]')).toBeVisible();
   await dayTabs.getByRole('button', { name: /^Day 1\b/ }).click();
   await expect(
     page.getByRole('button', { name: 'Download all frames' })
@@ -565,12 +568,13 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await bought.click();
   async function checkWidth(width: number) {
     await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
-    // Wide: the panel sits beside the steps; narrow: above them.
+    // Wide: decisions lead on the left; narrow: the snapshot stacks above.
     const [box, list] = await Promise.all([
       panel.boundingBox(),
       decisions.locator('.bpp-replay-steps').boundingBox()
     ]);
-    expect(box!.x > list!.x).toBe(width === 1280);
+    if (width === 1280) expect(list!.x).toBeLessThan(box!.x);
+    else expect(box!.y).toBeLessThan(list!.y);
     await expectNoHorizontalScroll(page);
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true

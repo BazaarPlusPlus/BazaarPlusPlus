@@ -3,72 +3,34 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent,
   type ReactNode
 } from 'react';
-import { Badge } from '../Badge';
 import { Button } from '../Button';
 import { Board, SkillStrip } from './Board';
 import { CardChip, type GameCard } from './Card';
-import { EncounterTile } from './EncounterTile';
+import { DayChanges, type ReplayDayDiffCard } from './DayChanges';
 import {
+  BattleOutcomeBadge,
+  DecisionAction,
+  DecisionHour,
+  DecisionRow,
+  type ReplayStepView,
+  type ReplayVisitView
+} from './Decision';
+import { EncounterTile } from './EncounterTile';
+import { RunStat } from './RunStat';
+import {
+  BattleOutcomeIcon,
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
-  CoinsIcon,
-  DefeatIcon,
-  DiffNewIcon,
-  DiffRemovedIcon,
-  DiffUpgradeIcon,
-  HeartIcon,
-  LevelIcon,
-  SkillIcon,
-  VictoryIcon
+  ChevronRightIcon
 } from './game-icons';
 import type { CardSize } from './types';
-
-type Delta = { positive: boolean; text: string };
-export type ReplayStepView = {
-  verb: string;
-  icon?: ReactNode;
-  card: { card: GameCard; title: string } | null;
-  result: ReactNode;
-  note?: string | null;
-  status: string | null;
-  amount: string | null;
-};
-export type ReplayRemainingItem = {
-  id: string;
-  card: GameCard;
-  price: string | null;
-};
-export type ReplayVisitView = {
-  key: string | number;
-  /** The day heading, shown where it changes; null when the day is unknown. */
-  day: string | null;
-  title: string;
-  hour: string | null;
-  encounter?: GameCard;
-  /** Fallback portrait image (e.g. PvP opponent hero portrait) when `encounter` has no art. */
-  portraitArt?: string | null;
-  /** Icon shown when neither encounter nor portrait art is available. */
-  kindIcon?: ReactNode;
-  outcome?: ReactNode;
-  gold: Delta | null;
-  health: Delta | null;
-  gap: string | null;
-  remainingLabel?: string | null;
-  remaining?: readonly ReplayRemainingItem[];
-  steps: readonly ReplayStepView[];
-};
-
-export type ReplayDayDiffCard = {
-  id: string;
-  card: GameCard;
-  title: string;
-};
 
 export type ReplayDayView = {
   key: string;
@@ -79,11 +41,12 @@ export type ReplayDayView = {
   opponentEmblem?: string | null;
   outcome?: 'win' | 'loss' | null;
   outcomeLabel?: string | null;
-  level?: string | null;
-  health?: string | null;
+  level?: string | number | null;
+  health?: string | number | null;
   record?: string | null;
   added?: readonly ReplayDayDiffCard[];
   upgraded?: readonly ReplayDayDiffCard[];
+  enchanted?: readonly ReplayDayDiffCard[];
   skills?: readonly ReplayDayDiffCard[];
   removed?: readonly ReplayDayDiffCard[];
   actions?: ReactNode;
@@ -95,8 +58,13 @@ export type ReplayDayLabels = {
   nextDay: string;
   added: string;
   upgraded: string;
+  enchanted?: string;
+  empty?: string;
   skills: string;
   removed: string;
+  level?: string;
+  health?: string;
+  record?: string;
 };
 
 type Store = {
@@ -158,6 +126,7 @@ export function RunReplay({
 }) {
   const [store] = useState(createStore);
   const [selectedEmptyDay, setSelectedEmptyDay] = useState<number | null>(null);
+  const replayRef = useRef<HTMLDivElement>(null);
   const prefix = useId();
   const flat = useMemo(
     () => visits.flatMap((v, vi) => v.steps.map((_, si) => [vi, si] as const)),
@@ -208,10 +177,57 @@ export function RunReplay({
   }, [dayMeta, flat, active, selectedEmptyDay]);
 
   useLayoutEffect(() => {
+    const replay = replayRef.current;
+    if (!replay) return;
+    // Run metadata above the replay varies by host and can take up part of the viewport.
+    let frame = 0;
+    let viewportTop = -1;
+    const measure = () => {
+      frame = 0;
+      const top = Math.max(0, Math.ceil(replay.getBoundingClientRect().top));
+      if (top === viewportTop) return;
+      viewportTop = top;
+      replay.style.setProperty('--replay-viewport-top', `${top}px`);
+    };
+    const schedule = (event?: Event) => {
+      if (event?.target instanceof Node && replay.contains(event.target))
+        return;
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => schedule());
+    resize?.observe(replay);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, {
+      capture: true,
+      passive: true
+    });
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     if (!store.takeMoved()) return;
     const button = document.getElementById(prefix + '-' + active);
-    button?.scrollIntoView({ block: 'nearest' });
-    button?.focus({ preventScroll: true });
+    if (!button) return;
+    const timeline = button.closest<HTMLOListElement>('.bpp-replay-steps');
+    if (timeline && getComputedStyle(timeline).overflowY === 'auto') {
+      const row = button.getBoundingClientRect();
+      const pane = timeline.getBoundingClientRect();
+      if (row.top < pane.top) timeline.scrollTop += row.top - pane.top;
+      else if (row.bottom > pane.bottom)
+        timeline.scrollTop += row.bottom - pane.bottom;
+    } else {
+      button.scrollIntoView({ block: 'nearest' });
+    }
+    button.focus({ preventScroll: true });
   }, [active, prefix, store]);
 
   const selectDay = (index: number) => {
@@ -238,59 +254,58 @@ export function RunReplay({
   const at = showingEmptyDay ? undefined : flat[active];
 
   return (
-    <div className="bpp-replay">
-      {dayMeta && dayLabels && currentDay && (
-        <>
-          <nav aria-label={dayLabels.nav} className="bpp-day-tabs">
-            {dayMeta.map(({ day }, index) => {
-              const current = index === activeDayIndex;
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  className="bpp-day-tab"
-                  data-outcome={day.outcome ?? undefined}
-                  aria-current={current ? 'true' : undefined}
-                  onClick={() => selectDay(index)}
-                >
-                  <span className="bpp-day-tab-head">
-                    <span className="bpp-day-tab-label">{day.label}</span>
-                    {day.outcome === 'win' && (
-                      <VictoryIcon size={12} className="bpp-outcome-win" />
-                    )}
-                    {day.outcome === 'loss' && (
-                      <DefeatIcon size={12} className="bpp-outcome-loss" />
-                    )}
-                  </span>
-                  {(day.opponentEmblem || day.opponentLabel) && (
-                    <span className="bpp-day-tab-sub">
-                      {day.opponentEmblem && (
-                        <img
-                          className="bpp-hero-emblem"
-                          src={day.opponentEmblem}
-                          alt=""
-                          decoding="async"
-                          loading="lazy"
-                        />
-                      )}
-                      {day.opponentLabel && <span>{day.opponentLabel}</span>}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-          <DaySummaryBar
-            day={currentDay.day}
-            labels={dayLabels}
-            hasPrevious={activeDayIndex > 0}
-            hasNext={activeDayIndex < dayMeta.length - 1}
-            onPrevious={() => selectDay(activeDayIndex - 1)}
-            onNext={() => selectDay(activeDayIndex + 1)}
-          />
-        </>
-      )}
+    <div ref={replayRef} className="bpp-replay">
       <div className="bpp-replay-grid">
+        {dayMeta && dayLabels && currentDay && (
+          <div className="bpp-replay-header">
+            <nav aria-label={dayLabels.nav} className="bpp-day-tabs">
+              {dayMeta.map(({ day }, index) => {
+                const current = index === activeDayIndex;
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    className="bpp-day-tab"
+                    aria-current={current ? 'true' : undefined}
+                    aria-label={[day.label, day.opponentLabel, day.outcomeLabel]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    onClick={() => selectDay(index)}
+                  >
+                    <span className="bpp-day-tab-head">
+                      <span className="bpp-day-tab-label">{day.label}</span>
+                      {day.outcome && (
+                        <BattleOutcomeIcon outcome={day.outcome} />
+                      )}
+                    </span>
+                    {(day.opponentEmblem || day.opponentLabel) && (
+                      <span className="bpp-day-tab-sub">
+                        {day.opponentEmblem && (
+                          <img
+                            className="bpp-hero-emblem"
+                            src={day.opponentEmblem}
+                            alt=""
+                            decoding="async"
+                            loading="lazy"
+                          />
+                        )}
+                        {day.opponentLabel && <span>{day.opponentLabel}</span>}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+            <DaySummaryBar
+              day={currentDay.day}
+              labels={dayLabels}
+              hasPrevious={activeDayIndex > 0}
+              hasNext={activeDayIndex < dayMeta.length - 1}
+              onPrevious={() => selectDay(activeDayIndex - 1)}
+              onNext={() => selectDay(activeDayIndex + 1)}
+            />
+          </div>
+        )}
         {at ? (
           <section
             id={prefix}
@@ -337,6 +352,7 @@ export function RunReplay({
           )
         )}
         <Timeline
+          key={currentDay?.day.key}
           visits={visits}
           visitIndices={visibleVisitIndices}
           visitFirstStep={visitFirstStep}
@@ -365,62 +381,25 @@ function DaySummaryBar({
   onPrevious: () => void;
   onNext: () => void;
 }) {
-  const groups = [
-    {
-      key: 'added',
-      label: labels.added,
-      icon: <DiffNewIcon size={13} />,
-      cards: day.added ?? []
-    },
-    {
-      key: 'upgraded',
-      label: labels.upgraded,
-      icon: <DiffUpgradeIcon size={13} />,
-      cards: day.upgraded ?? []
-    },
-    {
-      key: 'skills',
-      label: labels.skills,
-      icon: <SkillIcon size={13} />,
-      cards: day.skills ?? []
-    },
-    {
-      key: 'removed',
-      label: labels.removed,
-      icon: <DiffRemovedIcon size={13} />,
-      cards: day.removed ?? []
-    }
-  ].filter((g) => g.cards.length > 0);
-
   return (
     <div className="bpp-day-summary">
+      <h3 className="bpp-day-summary-label">{day.label}</h3>
       <div className="bpp-day-summary-head">
         <div className="bpp-day-summary-meta">
-          <h3 className="bpp-replay-day">{day.label}</h3>
-          {day.level && (
-            <span className="bpp-visit-delta">
-              <LevelIcon size={13} />
-              <span>{day.level}</span>
-            </span>
-          )}
-          {day.health && (
-            <span className="bpp-visit-delta">
-              <HeartIcon size={13} />
-              <span>{day.health}</span>
-            </span>
-          )}
-          {day.record && <span className="bpp-visit-delta">{day.record}</span>}
           {day.outcome && day.outcomeLabel && (
-            <Badge tone={day.outcome === 'win' ? 'ok' : 'bad'} dot={false}>
-              <span className="bpp-outcome-badge">
-                {day.outcome === 'win' ? (
-                  <VictoryIcon size={12} />
-                ) : (
-                  <DefeatIcon size={12} />
-                )}
-                <span>{day.outcomeLabel}</span>
-              </span>
-            </Badge>
+            <BattleOutcomeBadge
+              outcome={day.outcome}
+              label={day.outcomeLabel}
+            />
+          )}
+          {day.level != null && (
+            <RunStat kind="level" value={day.level} label={labels.level} />
+          )}
+          {day.health != null && (
+            <RunStat kind="health" value={day.health} label={labels.health} />
+          )}
+          {day.record && (
+            <RunStat kind="record" value={day.record} label={labels.record} />
           )}
         </div>
         <div className="bpp-day-summary-nav">
@@ -447,49 +426,46 @@ function DaySummaryBar({
           />
         </div>
       </div>
-      {groups.length > 0 && (
-        <div className="bpp-day-summary-diffs">
-          {groups.map((group) => (
-            <div
-              key={group.key}
-              className="bpp-day-diff-group"
-              data-diff={group.key}
-            >
-              <span className="bpp-day-diff-label">
-                {group.icon}
-                <span>{group.label}</span>
-              </span>
-              <div className="bpp-day-diff-cards">
-                {group.cards.map((item) => (
-                  <CardChip
-                    key={item.id}
-                    card={item.card}
-                    title={item.title}
-                    placeholder
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <DayChanges key={day.key} changes={day} labels={labels} />
     </div>
   );
 }
 
-/** Whether each visit's day heading shows when rendering all days in one flat list. */
-function placeHeadings(
+/** A known hour groups only consecutive visits on the same day. */
+function groupVisitHours(
   visits: readonly ReplayVisitView[],
-  visitIndices: readonly number[]
+  visitIndices: readonly number[],
+  showDayHeadings: boolean
 ) {
-  const out: boolean[] = [];
+  const groups: {
+    day: string | null;
+    hour: string | null;
+    indices: number[];
+  }[] = [];
   let day: string | null = null;
-  for (const vi of visitIndices) {
-    const visit = visits[vi];
-    out.push(visit.day !== null && visit.day !== day);
+  let previous: ReplayVisitView | undefined;
+  for (const index of visitIndices) {
+    const visit = visits[index];
+    const group = groups.at(-1);
+    const sameHour =
+      group &&
+      visit.day !== null &&
+      visit.hour !== null &&
+      visit.day === previous?.day &&
+      visit.hour === previous.hour;
+    if (sameHour) {
+      group.indices.push(index);
+    } else {
+      groups.push({
+        day: showDayHeadings && visit.day !== day ? visit.day : null,
+        hour: visit.hour,
+        indices: [index]
+      });
+    }
     if (visit.day !== null) day = visit.day;
+    previous = visit;
   }
-  return out;
+  return groups;
 }
 
 const Timeline = memo(function Timeline({
@@ -509,179 +485,99 @@ const Timeline = memo(function Timeline({
   prefix: string;
   last: number;
 }) {
-  const headings = useMemo(
-    () => (showDayHeadings ? placeHeadings(visits, visitIndices) : []),
-    [showDayHeadings, visits, visitIndices]
+  const hours = useMemo(
+    () => groupVisitHours(visits, visitIndices, showDayHeadings),
+    [visits, visitIndices, showDayHeadings]
   );
   return (
     <ol className="bpp-replay-steps">
-      {visitIndices.map((vi, pos) => {
-        const visit = visits[vi];
-        const first = visitFirstStep[vi];
-        const heading = showDayHeadings && headings[pos];
+      {hours.map(({ day, hour, indices }) => {
+        const renderStep = (
+          step: ReplayStepView,
+          visitIndex: number,
+          stepIndex: number,
+          summary?: ReactNode
+        ) => {
+          const index = visitFirstStep[indices[visitIndex]] + stepIndex;
+          return (
+            <Step
+              key={index}
+              step={step}
+              index={index}
+              last={last}
+              store={store}
+              prefix={prefix}
+              summary={summary}
+            />
+          );
+        };
         return (
-          <li key={visit.key} className="bpp-visit">
-            {heading && <h3 className="bpp-replay-day">{visit.day}</h3>}
-            <Visit visit={visit} />
-            {visit.gap && <p className="bpp-replay-gap">{visit.gap}</p>}
-            {visit.steps.map((step, si) => (
-              <Step
-                // The flat position is stable for a given list of visits.
-                // eslint-disable-next-line react/no-array-index-key
-                key={si}
-                step={step}
-                index={first + si}
-                last={last}
-                store={store}
-                prefix={prefix}
-              />
-            ))}
-            {visit.remaining &&
-              visit.remaining.length > 0 &&
-              visit.remainingLabel && (
-                <details className="bpp-visit-remaining">
-                  <summary className="bpp-visit-remaining-summary">
-                    <ChevronDownIcon size={13} />
-                    <span>{visit.remainingLabel}</span>
-                  </summary>
-                  <div className="bpp-visit-remaining-list">
-                    {visit.remaining.map((item) => (
-                      <div key={item.id} className="bpp-visit-remaining-item">
-                        <CardChip
-                          card={item.card}
-                          title={item.card.name}
-                          placeholder
-                        />
-                        {item.price && (
-                          <span className="bpp-decision-amount">
-                            {item.price}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-          </li>
+          <DecisionHour
+            key={visits[indices[0]].key}
+            day={day}
+            hour={hour}
+            visits={indices.map((index) => visits[index])}
+            renderStep={renderStep}
+            renderBattle={renderStep}
+          />
         );
       })}
     </ol>
   );
 });
 
-function Visit({ visit }: { visit: ReplayVisitView }) {
-  const encounter = visit.encounter;
-  return (
-    <header className="bpp-visit-head">
-      <h4 className="bpp-visit-identity">
-        <EncounterTile
-          compact
-          encounter={{
-            ...encounter,
-            name: visit.title,
-            art: encounter?.art ?? visit.portraitArt ?? null,
-            tier: encounter?.tier ?? null,
-            tierLabel: encounter?.tierLabel ?? '',
-            preview: undefined,
-            onOpen: visit.portraitArt ? undefined : encounter?.onOpen
-          }}
-          meta={visit.hour}
-          fallback={visit.kindIcon}
-        />
-      </h4>
-      <div className="bpp-visit-totals">
-        {visit.outcome}
-        {visit.gold && (
-          <span
-            className={
-              visit.gold.positive
-                ? 'bpp-visit-delta bpp-decision-gain'
-                : 'bpp-visit-delta bpp-decision-amount'
-            }
-          >
-            <CoinsIcon size={12} />
-            <span>{visit.gold.text}</span>
-          </span>
-        )}
-        {visit.health && (
-          <span
-            className={
-              visit.health.positive
-                ? 'bpp-visit-delta bpp-decision-gain'
-                : 'bpp-visit-delta bpp-decision-amount'
-            }
-          >
-            <HeartIcon size={12} />
-            <span>{visit.health.text}</span>
-          </span>
-        )}
-      </div>
-    </header>
-  );
-}
-
 const Step = memo(function Step({
   step,
   index,
   last,
   store,
-  prefix
+  prefix,
+  summary
 }: {
   step: ReplayStepView;
   index: number;
   last: number;
   store: Store;
   prefix: string;
+  summary?: ReactNode;
 }) {
   const current = useSyncExternalStore(
     store.subscribe,
     () => store.get() === index,
     () => store.get() === index
   );
-  return (
-    <div className="bpp-decision-row">
-      <button
-        type="button"
-        className="bpp-moment-button"
-        id={prefix + '-' + index}
-        aria-label={[step.verb, step.card?.card.name]
+  const control = {
+    id: prefix + '-' + index,
+    'aria-controls': prefix,
+    'aria-current': current || undefined,
+    tabIndex: current ? 0 : -1,
+    onClick: () => store.set(index),
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      const to = index + (event.key === 'ArrowUp' ? -1 : 1);
+      if (to >= 0 && to <= last) store.set(to, true);
+    }
+  };
+  return summary ? (
+    <button
+      type="button"
+      className="bpp-moment-button bpp-visit-head bpp-pvp-summary"
+      {...control}
+    >
+      <span className="bpp-pvp-summary-body">{summary}</span>
+      <ChevronRightIcon size={15} />
+    </button>
+  ) : (
+    <DecisionRow
+      step={step}
+      control={{
+        ...control,
+        'aria-label': [step.verb, step.card?.card.name]
           .filter(Boolean)
-          .join(' · ')}
-        aria-controls={prefix}
-        aria-current={current || undefined}
-        tabIndex={current ? 0 : -1}
-        onClick={() => store.set(index)}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-          e.preventDefault();
-          const to = index + (e.key === 'ArrowUp' ? -1 : 1);
-          if (to >= 0 && to <= last) store.set(to, true);
-        }}
-      >
-        {step.icon && <span className="bpp-verb-icon">{step.icon}</span>}
-        <span>{step.verb}</span>
-      </button>
-      <div className="bpp-decision-card">
-        <div className="bpp-decision-card-main">
-          {step.card &&
-            (step.card.card.encounterKind ? (
-              <EncounterTile compact encounter={step.card.card} />
-            ) : (
-              <CardChip
-                card={step.card.card}
-                title={step.card.title}
-                placeholder
-              />
-            ))}
-          {step.result && <span>→ {step.result}</span>}
-          {step.status && <Badge tone="warn">{step.status}</Badge>}
-        </div>
-        {step.note && <span className="bpp-decision-note">→ {step.note}</span>}
-      </div>
-      {step.amount && (
-        <span className="bpp-decision-amount">{step.amount}</span>
-      )}
-    </div>
+          .join(' · ')
+      }}
+    />
   );
 });
 
@@ -694,6 +590,7 @@ export type MomentCombatView = {
   opponentPortrait: string | null;
   opponentEmblem: string | null;
   opponentMeta: string | null;
+  opponentLevel?: number | null;
   opponentBoard: Placed[] | null;
   opponentSkills: (GameCard & { id: string })[] | null;
   outcome: ReactNode;
@@ -759,6 +656,29 @@ export function MomentPanel({
         <h3 className="bpp-moment-title">{title}</h3>
         {combat?.actions}
       </div>
+      <dl className="bpp-moment-totals">
+        <RunStat
+          kind="gold"
+          variant="detail"
+          label={labels.goldTotal}
+          value={view.gold}
+          missingLabel={labels.unknown}
+        />
+        <RunStat
+          kind="health"
+          variant="detail"
+          label={labels.healthTotal}
+          value={view.health}
+          missingLabel={labels.unknown}
+        />
+        <RunStat
+          kind="level"
+          variant="detail"
+          label={labels.level}
+          value={view.level}
+          missingLabel={labels.unknown}
+        />
+      </dl>
       {combat && (
         <div className="bpp-combat-block">
           <div className="bpp-combat-side">
@@ -804,7 +724,18 @@ export function MomentPanel({
                   </div>
                 </div>
               )}
-              {combat.outcome}
+              {(combat.opponentLevel != null || combat.outcome) && (
+                <div className="bpp-combat-stats">
+                  {combat.opponentLevel != null && (
+                    <RunStat
+                      kind="level"
+                      label={labels.level}
+                      value={combat.opponentLevel}
+                    />
+                  )}
+                  {combat.outcome}
+                </div>
+              )}
             </div>
             {(combat.opponentBoard !== null ||
               combat.opponentSkills !== null) && (
@@ -869,9 +800,12 @@ export function MomentPanel({
       )}
       {!combat &&
         view.encounter &&
-        !view.offer?.some((o) => o.chosen && o.id === view.encounterId) && (
+        !view.offer?.some((o) => o.chosen && o.id === view.encounterId) &&
+        (view.encounter.encounterKind === 'pvp' ? (
+          <DecisionAction kind="pvp" label={view.encounter.name} />
+        ) : (
           <EncounterTile compact encounter={view.encounter} />
-        )}
+        ))}
       {view.offer !== undefined && (
         <div>
           <h4>{reroll ? labels.resultOffer : labels.pickedFrom}</h4>
@@ -879,12 +813,16 @@ export function MomentPanel({
             {view.offer?.length === 0 && labels.empty}
             {view.offer?.map((o) => (
               <div key={o.id} data-chosen={o.chosen}>
-                {o.card.encounterKind ? (
+                {o.card.encounterKind === 'pvp' ? (
+                  <DecisionAction kind="pvp" label={o.card.name} />
+                ) : o.card.encounterKind ? (
                   <EncounterTile compact encounter={o.card} />
                 ) : (
                   <CardChip card={o.card} title={o.card.name} placeholder />
                 )}
-                {o.price !== null && <span>{formatPrice(o.price)}</span>}
+                {o.price !== null && (
+                  <RunStat kind="gold" value={formatPrice(o.price)} />
+                )}
                 {o.chosen && (
                   <strong className="bpp-moment-offer-chosen">
                     <CheckCircleIcon size={12} />
@@ -926,29 +864,6 @@ export function MomentPanel({
           <Board {...observation} cards={view.stash} />
         </div>
       </details>
-      <dl className="bpp-moment-totals">
-        <div>
-          <dt className="bpp-moment-stat-label">
-            <CoinsIcon size={13} />
-            <span>{labels.goldTotal}</span>
-          </dt>
-          <dd>{view.gold ?? labels.unknown}</dd>
-        </div>
-        <div>
-          <dt className="bpp-moment-stat-label">
-            <HeartIcon size={13} />
-            <span>{labels.healthTotal}</span>
-          </dt>
-          <dd>{view.health ?? labels.unknown}</dd>
-        </div>
-        <div>
-          <dt className="bpp-moment-stat-label">
-            <LevelIcon size={13} />
-            <span>{labels.level}</span>
-          </dt>
-          <dd>{view.level ?? labels.unknown}</dd>
-        </div>
-      </dl>
     </>
   );
 }

@@ -33,6 +33,7 @@ const families: Record<string, string[]> = {
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],
   'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel', 'CardChip'],
+  'run-decisions': ['DayChanges', 'DecisionAction', 'DecisionHour', 'RunStat'],
   'frame-inspector': ['FrameInspector']
 };
 test('each public visual export belongs to a live demo', () => {

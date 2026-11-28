@@ -16,17 +16,22 @@ export {
   type CardDetailLabels
 } from './CardDetail';
 export { DayCard } from './DayCard';
+export { DayChanges, type ReplayDayDiffCard } from './DayChanges';
 export { FrameInspector } from './FrameInspector';
+export {
+  DecisionAction,
+  DecisionHour,
+  type ReplayRemainingItem,
+  type ReplayStepView,
+  type ReplayVisitView
+} from './Decision';
+export { RunStat } from './RunStat';
 export {
   RunReplay,
   MomentPanel,
   type MomentCombatView,
-  type ReplayDayDiffCard,
   type ReplayDayLabels,
-  type ReplayDayView,
-  type ReplayRemainingItem,
-  type ReplayStepView,
-  type ReplayVisitView
+  type ReplayDayView
 } from './RunReplay';
 export type { CardFx, FxMaterial, FxTexture } from './enchantment-fx/program';
 export {

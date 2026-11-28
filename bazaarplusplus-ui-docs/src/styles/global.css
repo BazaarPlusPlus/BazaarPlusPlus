@@ -9,6 +9,9 @@ body {
 .docs-header {
   @apply sticky top-0 z-20 h-14;
 }
+.bpp-replay {
+  --replay-top: calc(3.5rem + var(--space-8));
+}
 .layout {
   @apply grid min-h-[calc(100vh-3.5rem)];
 }

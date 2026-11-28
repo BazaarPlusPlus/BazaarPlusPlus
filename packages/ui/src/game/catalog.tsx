@@ -557,11 +557,13 @@ export function CardCatalog({
       const encounterKind =
         input.type === 'CombatEncounter'
           ? 'monster'
-          : layers ||
-              input.type === 'EventEncounter' ||
-              input.type === 'PedestalEncounter'
-            ? 'encounter'
-            : undefined;
+          : input.type === 'PvpEncounter'
+            ? 'pvp'
+            : layers ||
+                input.type === 'EventEncounter' ||
+                input.type === 'PedestalEncounter'
+              ? 'encounter'
+              : undefined;
       const display: Display = {
         name:
           (id && name(id)) ||

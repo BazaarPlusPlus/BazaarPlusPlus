@@ -15,5 +15,6 @@ export const pages = [
   ['card-detail', '卡牌详情', 'Card detail'],
   ['day-card', '回合记录', 'Day card'],
   ['run-replay', '整局回放', 'Run replay'],
+  ['run-decisions', '回放组件', 'Replay components'],
   ['frame-inspector', '原始帧', 'Frame inspector']
 ] as const;

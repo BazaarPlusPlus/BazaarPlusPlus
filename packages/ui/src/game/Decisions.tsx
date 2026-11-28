@@ -1,14 +1,16 @@
 import { useMemo, type ReactNode } from 'react';
-import { Badge } from '../Badge';
 import { EnchantLabel, type GameCard } from './Card';
 import { useCardCatalog } from './catalog';
+import type { ReplayDayDiffCard } from './DayChanges';
 import { FrameInspector } from './FrameInspector';
-import { DefeatIcon, VerbIcon, VictoryIcon, VisitKindIcon } from './game-icons';
+import { BattleOutcomeBadge } from './Decision';
+import { VisitKindIcon } from './game-icons';
 import type {
   MessageStreamLike,
   ReplayCardRef,
   ReplayMoment,
   ReplayPlacedCard,
+  ReplayStep,
   ReplayVisit,
   StreamFrameLike
 } from './replay-types';
@@ -16,7 +18,6 @@ import {
   MomentPanel,
   RunReplay,
   type MomentCombatView,
-  type ReplayDayDiffCard,
   type ReplayDayView
 } from './RunReplay';
 import { fillTerm } from './terms';
@@ -49,6 +50,23 @@ function tierRank(tier: string | null): number {
   return tier == null
     ? -1
     : cardTiers.indexOf(tier as (typeof cardTiers)[number]);
+}
+
+function recordedEnchantment(step: ReplayStep): ReplayCardRef | null {
+  const before = step.card;
+  if (step.verb !== 'enchanted' || step.status !== null || !before) return null;
+
+  const snapshot = step.moment?.snapshot;
+  const sameCard = (card: ReplayCardRef) =>
+    card.instanceId === before.instanceId;
+  const after =
+    snapshot?.board?.find(sameCard) ?? snapshot?.stash?.find(sameCard);
+  const enchant =
+    enchantments.find((name) => name === step.result) ??
+    enchantments.find(
+      (name) => name === after?.enchant && name !== before.enchant
+    );
+  return enchant ? { ...(after ?? before), enchant } : null;
 }
 
 function presentPlaced(
@@ -101,27 +119,6 @@ function presentMoment(
   };
 }
 
-function OutcomeBadge({
-  outcome,
-  label
-}: {
-  outcome: 'win' | 'loss';
-  label: string;
-}) {
-  return (
-    <Badge tone={outcome === 'win' ? 'ok' : 'bad'} dot={false}>
-      <span className="bpp-outcome-badge">
-        {outcome === 'win' ? (
-          <VictoryIcon size={12} />
-        ) : (
-          <DefeatIcon size={12} />
-        )}
-        <span>{label}</span>
-      </span>
-    </Badge>
-  );
-}
-
 /** Group visits chronologically by Day, attaching leading/mid-run `day === null` visits to their adjacent Day. */
 function groupVisitsByDay(replay: readonly ReplayVisit[]) {
   const firstNumbered =
@@ -141,6 +138,23 @@ function groupVisitsByDay(replay: readonly ReplayVisit[]) {
     bucket.push(index);
   });
   return order.map((day) => ({ day, visitIndices: byDay.get(day) ?? [] }));
+}
+
+function playbackSteps({ visit, steps }: ReplayVisit) {
+  if (visit.kind !== 'pvp') return steps;
+  const battle = steps.findIndex(
+    (step) => step.verb === 'pvp' && step.status === null
+  );
+  if (battle < 0) return steps;
+  return steps.filter(
+    (step, index) =>
+      index >= battle ||
+      step.verb !== 'chose' ||
+      step.card?.type !== 'PvpEncounter' ||
+      step.status !== null ||
+      step.result !== null ||
+      step.amount !== null
+  );
 }
 
 /** The whole Run replayed Day-by-Day and step by step; the panel shows the board or combat after the selected step. */
@@ -203,9 +217,6 @@ export function DecisionReplay({
           battle.opponentHero && battle.opponentName
             ? battle.opponentHero
             : null,
-          battle.opponentLevel != null
-            ? `${labels.level} ${battle.opponentLevel}`
-            : null,
           battle.opponentRank,
           battle.opponentRating != null ? String(battle.opponentRating) : null
         ].filter(Boolean);
@@ -217,10 +228,11 @@ export function DecisionReplay({
           opponentPortrait: heroIcon(oppKey, 'portrait'),
           opponentEmblem: heroIcon(oppKey, 'emblem'),
           opponentMeta: metaParts.length ? metaParts.join(' · ') : null,
+          opponentLevel: battle.opponentLevel,
           opponentBoard: presentPlaced(battle.opponentBoard, display),
           opponentSkills: presentSkills(battle.opponentSkills, display),
           outcome: battle.outcome ? (
-            <OutcomeBadge
+            <BattleOutcomeBadge
               outcome={battle.outcome}
               label={terms[battle.outcome]}
             />
@@ -236,6 +248,7 @@ export function DecisionReplay({
     [display, heroIcon, labels, monsterCard, renderBattleActions, terms]
   );
 
+  const playback = useMemo(() => replay.map(playbackSteps), [replay]);
   const views = useMemo(() => {
     const verbText = { ...labels.kinds, ...labels.verbs };
     const delta = (value: number | null, template: string) =>
@@ -247,18 +260,22 @@ export function DecisionReplay({
             })
           }
         : null;
-    const result = (value: string) => {
+    const resultView = (value: string | null) => {
       const enchant = enchantments.find((name) => name === value);
       const tier = cardTiers.find((name) => name === value);
-      return enchant ? (
-        <EnchantLabel enchant={enchant} label={terms.enchantments[enchant]} />
-      ) : tier ? (
-        terms.tiers[tier]
-      ) : (
-        value
-      );
+      return {
+        tierUpgrade: tier !== undefined,
+        result: enchant ? (
+          <EnchantLabel enchant={enchant} label={terms.enchantments[enchant]} />
+        ) : tier ? (
+          terms.tiers[tier]
+        ) : (
+          value
+        )
+      };
     };
-    return replay.map(({ visit, steps }) => {
+    return replay.map(({ visit }, visitIndex) => {
+      const steps = playback[visitIndex];
       const battle = battles.get(visit.battleId ?? '');
       const encounter = visit.encounter
         ? display(
@@ -271,16 +288,14 @@ export function DecisionReplay({
       const portraitArt =
         visit.kind === 'pvp' ? heroIcon(oppKey, 'portrait') : null;
       const title =
-        visit.kind === 'pvp' && (battle?.opponentName || battle?.opponentHero)
-          ? [labels.kinds.pvp, battle.opponentHero, battle.opponentName]
-              .filter(Boolean)
-              .join(' · ')
-          : encounter && visit.kind !== 'levelUp' && visit.kind !== 'pvp'
-            ? fillTerm(
-                visit.kind === 'monster' ? labels.fought : labels.visited,
-                { name: encounter.name }
-              )
-            : labels.kinds[visit.kind];
+        encounter && visit.kind !== 'levelUp' && visit.kind !== 'pvp'
+          ? fillTerm(
+              visit.kind === 'monster' ? labels.fought : labels.visited,
+              {
+                name: encounter.name
+              }
+            )
+          : labels.kinds[visit.kind];
 
       // Immediate-sell: a completed bought/picked card sold later in the same visit by instanceId.
       const soldImmediately = new Set<number>();
@@ -321,10 +336,15 @@ export function DecisionReplay({
 
       return {
         key: visit.battleId ?? visit.order,
+        kind: visit.kind,
         day: visit.day === null ? null : fillTerm(terms.day, { n: visit.day }),
         title,
         encounter: visit.kind === 'pvp' ? undefined : encounter,
         portraitArt,
+        opponent:
+          visit.kind === 'pvp' && battle
+            ? { name: battle.opponentName ?? null, hero: battle.opponentHero }
+            : undefined,
         kindIcon: <VisitKindIcon kind={visit.kind} size={18} />,
         hour:
           visit.hour === null ? null : fillTerm(labels.hour, { n: visit.hour }),
@@ -332,35 +352,48 @@ export function DecisionReplay({
         health: delta(visit.health, labels.health),
         gap: visit.gap ? labels.undecoded : null,
         outcome: battle?.outcome && (
-          <OutcomeBadge
+          <BattleOutcomeBadge
             outcome={battle.outcome}
             label={terms[battle.outcome]}
           />
         ),
         remainingLabel,
         remaining,
-        steps: steps.map((step, index) => ({
-          verb:
-            step.verb === 'moved' && step.count > 1
-              ? fillTerm(labels.moves, { n: step.count })
-              : verbText[step.verb],
-          icon: <VerbIcon verb={step.verb} size={13} />,
-          card: step.card && {
-            card: display(step.card),
-            title: step.card.templateId ?? step.card.instanceId
-          },
-          result: step.result && result(step.result),
-          note: soldImmediately.has(index) ? labels.soldImmediately : null,
-          status: step.status && labels[step.status],
-          amount: step.amount
-            ? fillTerm(labels.gold, {
-                n: step.amount < 0 ? '−' + -step.amount : step.amount
-              })
-            : null
-        }))
+        steps: steps.map((step, index) => {
+          const { result, tierUpgrade } = resultView(step.result);
+          return {
+            verb:
+              step.verb === 'moved' && step.count > 1
+                ? fillTerm(labels.moves, { n: step.count })
+                : verbText[step.verb],
+            kind: step.verb,
+            card: step.card && {
+              card: display(step.card),
+              title: step.card.templateId ?? step.card.instanceId
+            },
+            result,
+            tierUpgrade,
+            note: soldImmediately.has(index) ? labels.soldImmediately : null,
+            status: step.status && labels[step.status],
+            amount: step.amount
+              ? fillTerm(labels.gold, {
+                  n: step.amount < 0 ? '−' + -step.amount : step.amount
+                })
+              : null
+          };
+        })
       };
     });
-  }, [replay, battles, display, heroIcon, monsterCard, terms, labels]);
+  }, [
+    replay,
+    playback,
+    battles,
+    display,
+    heroIcon,
+    monsterCard,
+    terms,
+    labels
+  ]);
 
   const { dayViews, dayBattles } = useMemo(() => {
     const groups = groupVisitsByDay(replay);
@@ -369,6 +402,7 @@ export function DecisionReplay({
     let wins = 0;
     let losses = 0;
     let prevBoard: Map<string, ReplayCardRef> | null = null;
+    let prevBoardDay: number | null = null;
     let prevSkills: Map<string, ReplayCardRef> | null = null;
     const matchedBattles: { id: string | null; battle?: ReplayBattle }[] = [];
     const out: ReplayDayView[] = [];
@@ -407,9 +441,12 @@ export function DecisionReplay({
         pvpBattle?.playerBoard ?? null;
       let endSkills: readonly ReplayCardRef[] | null =
         pvpBattle?.playerSkills ?? null;
+      const enchantChanges = new Map<string, ReplayCardRef>();
 
       for (const vi of visitIndices) {
         for (const s of replay[vi].steps) {
+          const enchanted = recordedEnchantment(s);
+          if (enchanted) enchantChanges.set(enchanted.instanceId, enchanted);
           const snap = s.moment?.snapshot;
           if (!snap) continue;
           if (snap.level !== null) lastLevel = snap.level;
@@ -433,9 +470,19 @@ export function DecisionReplay({
             if (!prior) {
               const g = display(c);
               added.push({ id: c.instanceId, card: g, title: g.name });
-            } else if (tierRank(c.tier) > tierRank(prior.tier)) {
-              const g = display(c);
-              upgraded.push({ id: c.instanceId, card: g, title: g.name });
+            } else {
+              if (tierRank(c.tier) > tierRank(prior.tier)) {
+                const g = display(c);
+                upgraded.push({ id: c.instanceId, card: g, title: g.name });
+              }
+              if (
+                prevBoardDay === day - 1 &&
+                c.enchant !== prior.enchant &&
+                enchantments.some((name) => name === c.enchant) &&
+                !enchantChanges.has(c.instanceId)
+              ) {
+                enchantChanges.set(c.instanceId, c);
+              }
             }
           }
         }
@@ -448,6 +495,7 @@ export function DecisionReplay({
           }
         }
         prevBoard = currMap;
+        prevBoardDay = day;
       }
 
       if (endSkills) {
@@ -455,7 +503,7 @@ export function DecisionReplay({
         for (const c of endSkills) {
           currSkills.set(c.instanceId, c);
           if (prevSkills === null || !prevSkills.has(c.instanceId)) {
-            const g = display(c);
+            const g = display({ ...c, type: 'Skill' });
             skillsGained.push({ id: c.instanceId, card: g, title: g.name });
           }
         }
@@ -472,14 +520,15 @@ export function DecisionReplay({
         opponentEmblem: heroIcon(oppKey, 'emblem'),
         outcome: pvpBattle?.outcome ?? null,
         outcomeLabel: pvpBattle?.outcome ? terms[pvpBattle.outcome] : null,
-        level: lastLevel !== null ? `${labels.level} ${lastLevel}` : null,
-        health:
-          lastHealth !== null
-            ? fillTerm(labels.maxHealth, { n: lastHealth })
-            : null,
-        record: wins + losses > 0 ? `${labels.record} ${wins}–${losses}` : null,
+        level: lastLevel,
+        health: lastHealth,
+        record: wins + losses > 0 ? `${wins}–${losses}` : null,
         added,
         upgraded,
+        enchanted: Array.from(enchantChanges.values(), (c) => {
+          const g = display(c);
+          return { id: c.instanceId, card: g, title: g.name };
+        }),
         skills: skillsGained,
         removed,
         actions: pvpBattleId ? renderBattleActions?.(pvpBattleId) : undefined
@@ -487,7 +536,7 @@ export function DecisionReplay({
     }
 
     return { dayViews: out, dayBattles: matchedBattles };
-  }, [replay, battles, display, heroIcon, labels, renderBattleActions, terms]);
+  }, [replay, battles, display, heroIcon, renderBattleActions, terms]);
 
   const dayLabels = useMemo(
     () => ({
@@ -496,8 +545,13 @@ export function DecisionReplay({
       nextDay: labels.nextDay,
       added: labels.added,
       upgraded: labels.upgraded,
+      enchanted: labels.verbs.enchanted,
+      empty: labels.changesEmpty,
       skills: terms.skills,
-      removed: labels.removed
+      removed: labels.removed,
+      level: labels.level,
+      health: labels.healthTotal,
+      record: labels.record
     }),
     [labels, terms.skills]
   );
@@ -537,7 +591,7 @@ export function DecisionReplay({
       }}
       render={(v, s) => {
         const visit = replay[v].visit;
-        const step = replay[v].steps[s];
+        const step = playback[v][s];
         const view = views[v];
         const row = view.steps[s];
         const title = [view.day, view.hour, row.verb, row.card?.card.name]

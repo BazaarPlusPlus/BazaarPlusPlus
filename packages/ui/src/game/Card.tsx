@@ -43,7 +43,7 @@ export type GameCard = {
   enchantLabel: string;
   /** Skills use round artwork in the detail even while Card Text is loading. */
   isSkill?: boolean;
-  encounterKind?: 'encounter' | 'monster';
+  encounterKind?: 'encounter' | 'monster' | 'pvp';
   encounterArt?: EncounterArtLayers;
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;
@@ -186,20 +186,28 @@ export function tierClass(tier: CardTier | null | undefined) {
 }
 
 /** The tile's name; a tile with a hover preview shows no native tooltip over it. */
-function tileName(parts: string[], card: GameCard) {
+function tileName(parts: string[], card: GameCard, title?: string) {
   const text = parts.filter(Boolean).join(' · ');
-  return card.preview ? { 'aria-label': text } : { title: text };
+  return card.preview ? { 'aria-label': text } : { title: title ?? text };
 }
 
 export function CardTile({
   card,
-  nameLayout
+  title,
+  nameLayout,
+  compact = false
 }: {
   card: GameCard;
+  title?: string;
   nameLayout?: 'below' | 'beside';
+  compact?: boolean;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
   const { hover, panel } = usePreview(card.preview);
+  const compactBeside = compact && nameLayout === 'beside';
+  const enchantment = (
+    <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
+  );
   return (
     <>
       <Element
@@ -208,8 +216,13 @@ export function CardTile({
         onClick={card.onOpen}
         data-size={card.size ?? undefined}
         data-name-layout={nameLayout}
+        data-compact={compactBeside || undefined}
         className={`bpp-card ${tierClass(card.tier)}`}
-        {...tileName([card.name, card.tierLabel, card.enchantLabel], card)}
+        {...tileName(
+          [card.name, card.tierLabel, card.enchantLabel],
+          card,
+          title
+        )}
       >
         <span className="bpp-card-face">
           <CardArt
@@ -218,12 +231,21 @@ export function CardTile({
             fallback={nameLayout ? '' : card.name}
           />
           {card.fx && card.enchant && (
-            <FxFace source={card.fx} enchant={card.enchant} />
+            <FxFace
+              source={card.fx}
+              enchant={card.enchant}
+              still={compactBeside}
+            />
           )}
         </span>
-        {nameLayout && <span className="bpp-card-name">{card.name}</span>}
+        {nameLayout && (
+          <span className="bpp-card-name">
+            {card.name}
+            {compactBeside && enchantment}
+          </span>
+        )}
         <TierLabel label={card.tierLabel} />
-        <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
+        {!compactBeside && enchantment}
         {card.change && (
           <span
             aria-hidden="true"
@@ -246,9 +268,11 @@ export function CardTile({
 /** Skills retain their round, tiered illustration with or without a visible name. */
 export function SkillTile({
   card,
+  title,
   showName = false
 }: {
   card: GameCard;
+  title?: string;
   showName?: boolean;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
@@ -268,7 +292,7 @@ export function SkillTile({
         type={card.onOpen ? 'button' : undefined}
         onClick={card.onOpen}
         className={showName ? 'bpp-skill-entry' : frame}
-        {...tileName([card.name, card.tierLabel], card)}
+        {...tileName([card.name, card.tierLabel], card, title)}
       >
         {showName ? (
           <>
