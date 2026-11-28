@@ -4,7 +4,7 @@ version = "0.3.0"
 description = "Single-process analyzer publishing two Analyzer consumer snapshots"
 requires-python = "==3.15.*"
 dependencies = [
-    "boto3==1.44.7",
+    "boto3==1.44.9",
     "click==8.5.1",
     "duckdb==2.0.1",
     "httpx==0.28.1",
