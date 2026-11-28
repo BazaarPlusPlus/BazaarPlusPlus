@@ -11,7 +11,9 @@ import {
   StreamFrames,
   fillTerm,
   useCardCatalog,
-  type ReplayBattle
+  type ReplayBattle,
+  type ReplayCardRef,
+  type ReplayPlacedCard
 } from '@bazaarplusplus/ui/game';
 import {
   combatFacts,
@@ -21,16 +23,50 @@ import {
   type ReplayVisit
 } from '@bpp/runs/decisions';
 import { useI18n } from '../../i18n/LocaleProvider';
-import type { HistoryBattleRow, HistoryRunDetail } from '../../types/backend';
+import type {
+  HistoryBattleCard,
+  HistoryBattleRow,
+  HistoryRunDetail
+} from '../../types/backend';
+import { formatHero, formatRank } from './format';
+
+function toPlaced(c: HistoryBattleCard): ReplayPlacedCard {
+  return {
+    instanceId: c.instance_id,
+    templateId: c.template_id.toLowerCase(),
+    size: c.size === 3 || c.size === 2 ? c.size : 1,
+    slot: c.slot ?? 0,
+    tier: c.tier,
+    enchant: c.enchant,
+    type: null,
+    tag: null,
+    price: null
+  };
+}
+
+function toCardRef(c: HistoryBattleCard): ReplayCardRef {
+  return {
+    instanceId: c.instance_id,
+    templateId: c.template_id.toLowerCase(),
+    size: c.size === 3 || c.size === 2 ? c.size : 1,
+    tier: c.tier,
+    enchant: c.enchant,
+    type: null,
+    tag: null,
+    price: null
+  };
+}
 
 export function LocalDays({
   detail,
   empty,
-  renderBattles
+  renderBattles,
+  renderBattleActions
 }: {
   detail: HistoryRunDetail;
   empty: ReactNode;
   renderBattles: (rows: (HistoryBattleRow | EventBattle)[]) => ReactNode;
+  renderBattleActions?: (battleId: string) => ReactNode;
 }) {
   const { t, locale } = useI18n();
   const { terms } = useCardCatalog();
@@ -138,7 +174,26 @@ export function LocalDays({
                 b.battle_id,
                 {
                   encounterId: b.encounter_id,
-                  opponentHero: b.opponent_hero,
+                  opponentHero: b.opponent_hero
+                    ? formatHero(b.opponent_hero, t)
+                    : null,
+                  opponentHeroKey: b.opponent_hero,
+                  opponentName: b.opponent_name,
+                  opponentRank: b.opponent_rank
+                    ? formatRank(b.opponent_rank, t)
+                    : null,
+                  opponentRating: b.opponent_rating,
+                  opponentBoard: b.opponent_board?.map(toPlaced) ?? null,
+                  opponentSkills: b.opponent_skills?.map(toCardRef) ?? null,
+                  playerBoard: b.player_board?.map(toPlaced) ?? null,
+                  playerSkills: b.player_skills?.map(toCardRef) ?? null,
+                  playerHero: detail.run.hero
+                    ? formatHero(detail.run.hero, t)
+                    : null,
+                  playerHeroKey: detail.run.hero,
+                  playerName: detail.run.player_name,
+                  day: b.day,
+                  pvp: b.combat_kind.trim().toLowerCase().startsWith('pvp'),
                   outcome:
                     b.result === 'win' || b.result === 'loss' ? b.result : null
                 }
@@ -148,44 +203,58 @@ export function LocalDays({
                 {
                   encounterId: b.encounterId,
                   opponentHero: null,
+                  day: b.day,
+                  pvp: b.pvp,
                   outcome: b.outcome
                 }
               ]
         )
       ),
-    [fights]
+    [detail.run.hero, detail.run.player_name, fights, t]
   );
   const failed = replay === null || input.section.state === 'unreadable';
+  const unified =
+    input.section.state === 'available' && !failed && !!replay?.length;
   return (
     <>
       {failed && <p role="status">{terms.replay.error}</p>}
-      {!days.length && empty}
-      <ol className="flex flex-col gap-3">
-        {days.map(({ day, battles: rows }) => (
-          <DayCard
-            key={day ?? 'unknown'}
-            title={
-              day === null
-                ? terms.replay.unknownDay
-                : fillTerm(terms.day, { n: day })
-            }
-            battles={renderBattles(rows)}
-          />
-        ))}
-      </ol>
-      {input.section.state === 'available' && !failed && (
+      {unified ? (
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
-          {replay?.length ? (
-            <DecisionReplay replay={replay} battles={battles} names={names} />
-          ) : (
-            <p>
-              {replay === undefined
-                ? t('runDetailLoading')
-                : terms.replay.noVisits}
-            </p>
-          )}
+          <DecisionReplay
+            replay={replay}
+            battles={battles}
+            names={names}
+            renderBattleActions={renderBattleActions}
+          />
         </section>
+      ) : (
+        <>
+          {!days.length && empty}
+          <ol className="flex flex-col gap-3">
+            {days.map(({ day, battles: rows }) => (
+              <DayCard
+                key={day ?? 'unknown'}
+                title={
+                  day === null
+                    ? terms.replay.unknownDay
+                    : fillTerm(terms.day, { n: day })
+                }
+                battles={renderBattles(rows)}
+              />
+            ))}
+          </ol>
+          {input.section.state === 'available' && !failed && (
+            <section className="bpp-panel flex flex-col gap-3 p-4">
+              <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+              <p>
+                {replay === undefined
+                  ? t('runDetailLoading')
+                  : terms.replay.noVisits}
+              </p>
+            </section>
+          )}
+        </>
       )}
       {result?.input === input && result.stream && (
         <StreamFrames stream={result.stream} />

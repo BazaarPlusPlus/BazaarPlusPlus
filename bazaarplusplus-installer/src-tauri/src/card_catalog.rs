@@ -17,7 +17,7 @@ use tauri::Manager;
 
 pub(crate) const SCHEME: &str = "bppcard";
 /// Changing what an export writes changes this, so every installed catalog exports again.
-const EXPORT_FORMAT: &str = "1";
+const EXPORT_FORMAT: &str = "2";
 const REVISION_FILE: &str = "revision";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]

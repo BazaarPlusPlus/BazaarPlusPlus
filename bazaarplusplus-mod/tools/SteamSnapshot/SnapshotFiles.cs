@@ -45,6 +45,10 @@ public static class SnapshotFiles
             throw new InvalidDataException($"The depot has no StreamingAssets/{CatalogFile}");
         if (selected.All(file => !IsIllustrationBundle(Path.GetFileName(file.Target))))
             throw new InvalidDataException("The depot has no card or skill bundle");
+        if (selected.All(file => !IsEncounterBundle(Path.GetFileName(file.Target))))
+            throw new InvalidDataException("The depot has no encounter bundle");
+        if (selected.All(file => !IsHeroBundle(Path.GetFileName(file.Target))))
+            throw new InvalidDataException("The depot has no hero icon bundle");
         return selected;
     }
 
@@ -64,6 +68,8 @@ public static class SnapshotFiles
             return false;
         var name = rest[1];
         return IsIllustrationBundle(name)
+            || IsEncounterBundle(name)
+            || IsHeroBundle(name)
             || name is "shaders_cards_assets_all.bundle" or "textures_fx_assets_all.bundle";
     }
 
@@ -74,6 +80,35 @@ public static class SnapshotFiles
                 name.StartsWith("card_", StringComparison.Ordinal)
                 && name.EndsWith("_assets_all.bundle", StringComparison.Ordinal)
                 && name != "card_vfx_assets_all.bundle"
+            );
+    }
+
+    private static bool IsEncounterBundle(string name)
+    {
+        return name
+            is "combat_assets_all.bundle"
+                or "merchant_assets_all.bundle"
+                or "quest_assets_all.bundle"
+                or "encounter_assets_all.bundle"
+                or "rewards_assets_all.bundle";
+    }
+
+    private static bool IsHeroBundle(string name)
+    {
+        return name
+                is "heroobjects_assets_all.bundle"
+                    or "defaultlocalgroup_assets_hero_dra.bundle"
+                    or "ui_sprite_atlas_assets_all.bundle"
+                    or "defaultlocalgroup_assets_karnok_icon.bundle"
+                    or "defaultlocalgroup_assets_thedragons_icon.bundle"
+                    or "fonts_assets_all.bundle"
+                    or "ui_gameplay_assets_all.bundle"
+                    or "ranks_assets_all.bundle"
+            || (
+                name.StartsWith(
+                    "defaultlocalgroup_assets_assets_thebazaar_art_mainmenu_heroselect_hero_button_",
+                    StringComparison.Ordinal
+                ) && name.EndsWith(".png.bundle", StringComparison.Ordinal)
             );
     }
 

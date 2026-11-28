@@ -232,6 +232,36 @@ export default function RunDetail() {
           <HistoryCardCatalog catalogKey={detail.run.run_id}>
             <LocalDays
               detail={detail}
+              renderBattleActions={(battleId) => {
+                const target = detail.battles.find(
+                  (b) => b.battle_id === battleId
+                );
+                if (!target) return null;
+                return (
+                  <BattleVideoActions
+                    battle={target}
+                    page={page}
+                    onRequestDelete={(b) => {
+                      if (!b.video) return;
+                      deleteOperation.controller.request({
+                        kind: 'delete-video',
+                        battleId: b.battle_id,
+                        videoId: b.video.video_id,
+                        runStartedAt: detail.run.started_at_utc,
+                        day: b.day,
+                        opponent:
+                          [
+                            b.opponent_name,
+                            b.opponent_hero && formatHero(b.opponent_hero, t)
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '-',
+                        durationMs: b.video.duration_ms
+                      });
+                    }}
+                  />
+                );
+              }}
               empty={
                 <StatusPanel
                   headingLevel={3}
@@ -501,6 +531,84 @@ function BattleRow({
         </tr>
       )}
     </>
+  );
+}
+
+function BattleVideoActions({
+  battle,
+  page,
+  onRequestDelete
+}: {
+  battle: HistoryBattleRow;
+  page: ReturnType<typeof useRunDetailPage>;
+  onRequestDelete: (battle: HistoryBattleRow) => void;
+}) {
+  const { locale, t } = useI18n();
+  const state = page.battles[battle.battle_id];
+  if (!state) return null;
+  const {
+    reveal: videoAvailability,
+    delete: deleteAvailability,
+    failure
+  } = state;
+  const actionLabel = (action: string) =>
+    t('battleVideoActionLabel', {
+      action,
+      day: battle.day ?? '-',
+      opponent:
+        battle.opponent_name ??
+        (battle.opponent_hero ? formatHero(battle.opponent_hero, t) : '-')
+    });
+  const retryFailure = () => {
+    if (!battle.video || !failure) return;
+    if (failure.action === 'reveal') {
+      void page.revealVideo(battle.battle_id, battle.video.video_id);
+      return;
+    }
+    onRequestDelete(battle);
+  };
+  if (!battle.video && !failure) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {battle.video && (
+        <>
+          <span className="text-text-3 tnum text-sm selectable">
+            {formatDuration(battle.video.duration_ms, locale)} ·{' '}
+            {formatBytes(battle.video.file_size_bytes, locale)}
+          </span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={videoAvailability.disabled}
+            busy={videoAvailability.running}
+            onClick={() => {
+              if (battle.video) {
+                void page.revealVideo(battle.battle_id, battle.video.video_id);
+              }
+            }}
+            title={t('openVideoLocation')}
+            aria-label={actionLabel(t('openVideoLocation'))}
+            icon={<FolderOpen />}
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={deleteAvailability.disabled}
+            busy={deleteAvailability.running}
+            onClick={() => battle.video && onRequestDelete(battle)}
+            title={t('deleteVideo')}
+            aria-label={actionLabel(t('deleteVideo'))}
+            icon={<Trash2 />}
+          />
+        </>
+      )}
+      {failure && (
+        <RunDetailProblemBanner
+          problem={failure.problem}
+          onRetry={retryFailure}
+        />
+      )}
+    </div>
   );
 }
 

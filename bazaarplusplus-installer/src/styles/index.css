@@ -517,6 +517,12 @@ details[open] > .bpp-panel-summary > svg {
   background-color: #4a4640;
 }
 
+.bpp-replay {
+  --replay-height: calc(
+    100dvh - var(--titlebar-height) - var(--replay-top) - var(--space-16)
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

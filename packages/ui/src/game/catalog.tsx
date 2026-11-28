@@ -182,13 +182,71 @@ const ART = /^[0-9a-f]{8,64}\.webp$/;
 const TEXTURE = /^tex-[0-9a-f]{20}\.webp$/;
 const MATERIAL = /^fx-[0-9a-f]{20}\.json$/;
 
+export type HeroIconVariant = 'portrait' | 'emblem';
+
+type HeroFiles = Partial<Record<HeroIconVariant, string>>;
+
 type Index = {
   art: Map<string, string>;
   /** English titles from GameData, for every card type. */
   names: Map<string, string>;
   fx: Map<string, string>;
+  heroes: Map<string, HeroFiles>;
+  icons: Map<string, string>;
   text: Partial<Record<GameLocale, string>>;
 };
+
+function canonicalHeroKey(hero: string): string {
+  const normalized = hero
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  switch (normalized) {
+    case 'doo':
+    case 'dooley':
+      return 'dooley';
+    case 'jul':
+    case 'jules':
+      return 'jules';
+    case 'kar':
+    case 'karnok':
+      return 'karnok';
+    case 'mak':
+      return 'mak';
+    case 'pyg':
+    case 'pygmalien':
+      return 'pygmalien';
+    case 'ste':
+    case 'stelle':
+      return 'stelle';
+    case 'dra':
+    case 'hero8':
+    case 'thedragons':
+      return 'thedragons';
+    case 'van':
+    case 'vanessa':
+      return 'vanessa';
+    default:
+      return normalized;
+  }
+}
+
+function heroFiles(value: unknown): Map<string, HeroFiles> {
+  const out = new Map<string, HeroFiles>();
+  if (!value || typeof value !== 'object') return out;
+  for (const [hero, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const record = raw as Record<string, unknown>;
+    const parsed: HeroFiles = {};
+    if (typeof record.portrait === 'string' && ART.test(record.portrait))
+      parsed.portrait = record.portrait;
+    if (typeof record.emblem === 'string' && ART.test(record.emblem))
+      parsed.emblem = record.emblem;
+    if (parsed.portrait || parsed.emblem)
+      out.set(canonicalHeroKey(hero), parsed);
+  }
+  return out;
+}
 
 function files(value: unknown, pattern: RegExp) {
   const out = new Map<string, string>();
@@ -223,12 +281,15 @@ async function loadIndex(
     art: files(body.cards, ART),
     names: files(body.names, /./),
     fx: files(body.fx, MATERIAL),
+    heroes: heroFiles(body.heroes),
+    icons: files(body.icons, ART),
     text
   };
 }
 
 type CardText = {
   cards: Record<string, CardDefinition>;
+  names: Record<string, string>;
   tagLabels: Record<string, string>;
 };
 
@@ -239,6 +300,7 @@ async function loadText(
   const body = (await json(fetcher, url)) as {
     version: number;
     tagLabels?: Record<string, string>;
+    names?: Record<string, string>;
     // Each distinct enchantment definition is stored once; a card names it by position.
     enchantments: CardDefinition['enchantments'][string][];
     cards: Record<
@@ -258,9 +320,17 @@ async function loadText(
       if (!effect) throw new Error('Invalid Card Text');
       named[name] = effect;
     }
-    cards[id] = { ...card, enchantments: named };
+    cards[id.toLowerCase()] = { ...card, enchantments: named };
   }
-  return { cards, tagLabels: body.tagLabels ?? {} };
+  const names: Record<string, string> = {};
+  if (body.names && typeof body.names === 'object') {
+    for (const [id, title] of Object.entries(body.names)) {
+      if (typeof title === 'string' && title.trim()) {
+        names[id.toLowerCase()] = title.trim();
+      }
+    }
+  }
+  return { cards, names, tagLabels: body.tagLabels ?? {} };
 }
 
 function indexKey(source: CardSource) {
@@ -292,6 +362,7 @@ function useCardText(
   );
   return {
     cards: text.data?.cards,
+    names: text.data?.names,
     tagLabels: language === locale ? (text.data?.tagLabels ?? {}) : {},
     loading: index.pending || text.pending
   };
@@ -306,6 +377,13 @@ type Catalog = {
   terms: GameTerms;
   /** A card's name in the catalog's locale; null when the catalog does not know it. */
   name: (templateId: string) => string | null;
+  /** A hero's icon URL (`portrait` medallion or `emblem` badge); null when unavailable. */
+  heroIcon: (
+    hero: string | null | undefined,
+    variant?: HeroIconVariant
+  ) => string | null;
+  /** An official game UI/status/keyword icon URL (e.g. `burn`, `poison`, `xp`); null when unavailable. */
+  icon: (name: string | null | undefined) => string | null;
   /** The card as the board, replay and detail show it, with its preview and dialog. */
   card: (input: CardInput) => GameCard;
 };
@@ -319,6 +397,11 @@ export function useCardCatalog(): Catalog {
   const catalog = use(CatalogContext);
   if (!catalog) throw new Error('useCardCatalog needs a CardCatalog');
   return catalog;
+}
+
+/** Non-throwing lookup for shared components that may render outside `<CardCatalog>`. */
+export function useOptionalCardCatalog(): Catalog | null {
+  return use(CatalogContext);
 }
 
 function Definition({
@@ -381,18 +464,35 @@ export function CardCatalog({
   const internals = internalsOf(client);
   const index = useIndex(internals, source).data;
   // Names in Chinese come from the Chinese Card Text, so it loads with the page.
-  const titles = useCardText(
-    internals,
-    locale === 'zh' ? source : null,
-    'zh'
-  ).cards;
+  const zhText = useCardText(internals, locale === 'zh' ? source : null, 'zh');
+  const titles = zhText.cards;
+  const extraTitles = zhText.names;
   const [selection, setSelection] = useState<Selection | null>(null);
   const terms = gameTerms[locale];
   const catalog = useMemo<Catalog>(() => {
     const materials = new Map<string, CardFx>();
     const name = (id: string) => {
       const key = id.toLowerCase();
-      return titles?.[key]?.title ?? index?.names.get(key) ?? null;
+      return (
+        titles?.[key]?.title ||
+        extraTitles?.[key] ||
+        index?.names.get(key) ||
+        null
+      );
+    };
+    const heroIcon = (
+      hero: string | null | undefined,
+      variant: HeroIconVariant = 'portrait'
+    ) => {
+      if (!source || !hero) return null;
+      const icons = index?.heroes.get(canonicalHeroKey(hero));
+      const file = icons?.[variant] ?? icons?.portrait ?? icons?.emblem;
+      return file ? source.base + file : null;
+    };
+    const icon = (iconName: string | null | undefined) => {
+      if (!source || !iconName) return null;
+      const file = index?.icons.get(iconName.trim().toLowerCase());
+      return file ? source.base + file : null;
     };
     const fx = (id: string, tiny: boolean, slots?: number) => {
       const file = index?.fx.get(id.toLowerCase());
@@ -456,8 +556,8 @@ export function CardCatalog({
         onOpen: () => setSelection({ templateId: id, card: display })
       };
     };
-    return { source, locale, terms, name, card };
-  }, [internals, source, locale, terms, index, titles]);
+    return { source, locale, terms, name, heroIcon, icon, card };
+  }, [internals, source, locale, terms, index, titles, extraTitles]);
   const close = () => setSelection(null);
   return (
     <ClientContext.Provider value={internals}>

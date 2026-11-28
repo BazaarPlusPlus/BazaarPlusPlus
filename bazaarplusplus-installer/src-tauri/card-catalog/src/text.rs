@@ -644,10 +644,12 @@ pub(crate) fn strip(s: &str) -> &str {
 pub(crate) struct GameCards {
     /// Item and skill JSON rows in SQLite scan order.
     pub definitions: Vec<(String, Value)>,
-    /// `(template_id, $type, ArtKey)` for every item and skill in SQLite scan order.
+    /// `(template_id, $type, ArtKey)` for items, skills, encounters and steps in SQLite scan order.
     pub cards: Vec<(String, String, Option<String>)>,
     /// English titles for every card with a non-empty `Localization.Title.Text`.
     pub names: BTreeMap<String, String>,
+    /// `template_id → Localization.Title.Key` for non-definition card types (encounters, steps, etc.).
+    pub title_keys: BTreeMap<String, String>,
     /// Every template id present in `GameData.db`.
     pub current: HashSet<String>,
 }
@@ -656,15 +658,15 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     let mut definitions = Vec::new();
     let mut cards = Vec::new();
     let mut names = BTreeMap::new();
+    let mut title_keys = BTreeMap::new();
     let mut current = HashSet::new();
     let mut stmt = db.prepare("SELECT id, data FROM cards")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let id = text_column(row, 0)?;
         let data: Value = serde_json::from_str(&text_column(row, 1)?)?;
-        if let Some(title) = data
-            .get("Localization")
-            .and_then(|l| l.get("Title"))
+        let title_obj = data.get("Localization").and_then(|l| l.get("Title"));
+        if let Some(title) = title_obj
             .and_then(|t| t.get("Text"))
             .and_then(Value::as_str)
         {
@@ -673,16 +675,39 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
                 names.insert(id.clone(), title.to_owned());
             }
         }
-        if let Some(kind) = data["$type"]
-            .as_str()
-            .filter(|k| matches!(*k, "TCardItem" | "TCardSkill"))
-        {
+        let kind = data["$type"].as_str();
+        let is_definition = matches!(kind, Some("TCardItem" | "TCardSkill"));
+        if !is_definition {
+            if let Some(key) = title_obj
+                .and_then(|t| t.get("Key"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+            {
+                title_keys.insert(id.clone(), key.to_owned());
+            }
+        }
+        if let Some(kind) = kind.filter(|k| {
+            matches!(
+                *k,
+                "TCardItem"
+                    | "TCardSkill"
+                    | "TCardEncounterCombat"
+                    | "TCardEncounterEvent"
+                    | "TCardEncounterPedestal"
+                    | "TCardEncounterStep"
+            )
+        }) {
             let art = data
                 .get("ArtKey")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case("invalid"))
                 .map(str::to_owned);
             cards.push((id.clone(), kind.to_owned(), art));
-            definitions.push((id.clone(), data));
+            if is_definition {
+                definitions.push((id.clone(), data));
+            }
         }
         current.insert(id);
     }
@@ -690,6 +715,7 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
         definitions,
         cards,
         names,
+        title_keys,
         current,
     })
 }
@@ -782,6 +808,18 @@ pub(crate) fn write_card_text(
                 tag_labels.insert(tag.to_owned(), label);
             }
         }
+        let mut extra_names: BTreeMap<String, String> = BTreeMap::new();
+        if locale != "en" {
+            for (id, title_key) in &game_cards.title_keys {
+                if let Some(translated) = table
+                    .get(title_key)
+                    .map(|s| strip(s))
+                    .filter(|s| !s.is_empty())
+                {
+                    extra_names.insert(id.clone(), translated.to_owned());
+                }
+            }
+        }
         if let Some(previous) = previous {
             if let Some(filename) = previous.text.get(locale).and_then(Value::as_str) {
                 merge_previous(
@@ -791,13 +829,14 @@ pub(crate) fn write_card_text(
                     current,
                     &tags,
                     &mut cards,
+                    &mut extra_names,
                     &mut language,
                     &mut tag_labels,
                 )?;
             }
         }
         let (cards, enchantments) = shared_enchantments(&cards);
-        let payload = json!({
+        let mut payload = json!({
             "version": 2,
             "locale": locale,
             "cards": cards,
@@ -805,6 +844,9 @@ pub(crate) fn write_card_text(
             "keywords": language.keywords,
             "tagLabels": tag_labels,
         });
+        if !extra_names.is_empty() {
+            payload["names"] = json!(extra_names);
+        }
         let data = canonical(&payload);
         let filename =
             crate::write_immutable(output, &format!("text-{locale}-"), ".json", data.as_bytes())?;
@@ -824,6 +866,7 @@ fn merge_previous(
     current: &HashSet<String>,
     tags: &BTreeSet<String>,
     cards: &mut BTreeMap<String, Value>,
+    extra_names: &mut BTreeMap<String, String>,
     language: &mut Language,
     tag_labels: &mut Map<String, Value>,
 ) -> Result<()> {
@@ -863,6 +906,18 @@ fn merge_previous(
         }
         card["enchantments"] = Value::Object(inline);
         cards.insert(key.clone(), card);
+    }
+    if locale != "en" {
+        for (key, name) in prior["names"].as_object().into_iter().flatten() {
+            if current.contains(key) {
+                continue;
+            }
+            if let Some(title) = name.as_str().map(strip).filter(|s| !s.is_empty()) {
+                extra_names
+                    .entry(key.clone())
+                    .or_insert_with(|| title.to_owned());
+            }
+        }
     }
     for (key, entry) in prior["keywords"].as_object().into_iter().flatten() {
         language
@@ -1171,5 +1226,85 @@ mod tests {
             let ids: BTreeSet<&String> = payload["cards"].as_object().unwrap().keys().collect();
             assert_eq!(ids, cards.keys().collect());
         }
+    }
+
+    #[test]
+    fn write_card_text_emits_and_retains_chinese_encounter_names_without_affecting_english() {
+        let out = tempfile::tempdir().unwrap();
+        let zh_path = out.path().join("zh-CN.bytes");
+        {
+            let zh = Connection::open(&zh_path).unwrap();
+            zh.execute("CREATE TABLE translation (hash, text)", [])
+                .unwrap();
+            zh.execute(
+                "INSERT INTO translation VALUES ('k-aila', ' 爱伊拉 '), ('k-empty', '   ')",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE cards (id, data); CREATE TABLE tooltips (data)")
+            .unwrap();
+        db.execute("INSERT INTO tooltips VALUES ('{}')", [])
+            .unwrap();
+        db.execute(
+            "INSERT INTO cards VALUES (?1, ?2)",
+            (
+                "enc-aila",
+                json!({
+                    "$type": "TCardEncounterEvent",
+                    "ArtKey": "art-aila",
+                    "Localization": { "Title": { "Key": "k-aila", "Text": "Aila" } }
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO cards VALUES (?1, ?2)",
+            (
+                "enc-empty",
+                json!({
+                    "$type": "TCardEncounterStep",
+                    "ArtKey": "Invalid",
+                    "Localization": { "Title": { "Key": "k-empty", "Text": "Empty" } }
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+
+        let game_cards = read_game_cards(&db).unwrap();
+        assert_eq!(game_cards.cards[0].2.as_deref(), Some("art-aila"));
+        assert_eq!(game_cards.cards[1].2, None);
+
+        let files = write_card_text(&db, &game_cards, &zh_path, None, out.path()).unwrap();
+        let en: Value =
+            serde_json::from_slice(&std::fs::read(out.path().join(&files["en"])).unwrap()).unwrap();
+        let zh: Value =
+            serde_json::from_slice(&std::fs::read(out.path().join(&files["zh"])).unwrap()).unwrap();
+        assert!(en.get("names").is_none());
+        assert_eq!(zh["names"], json!({ "enc-aila": "爱伊拉" }));
+
+        // Dropping enc-aila from GameData keeps its Chinese name via previous merge.
+        db.execute("DELETE FROM cards WHERE id = 'enc-aila'", [])
+            .unwrap();
+        let prev_map: Map<String, Value> =
+            files.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let next_files = write_card_text(
+            &db,
+            &read_game_cards(&db).unwrap(),
+            &zh_path,
+            Some(&Previous {
+                dir: out.path(),
+                text: &prev_map,
+            }),
+            out.path(),
+        )
+        .unwrap();
+        let zh_next: Value =
+            serde_json::from_slice(&std::fs::read(out.path().join(&next_files["zh"])).unwrap())
+                .unwrap();
+        assert_eq!(zh_next["names"], json!({ "enc-aila": "爱伊拉" }));
     }
 }

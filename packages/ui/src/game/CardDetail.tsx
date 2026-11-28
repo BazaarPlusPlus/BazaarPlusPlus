@@ -7,6 +7,7 @@ import {
   tierClass,
   type GameCard
 } from './Card';
+import { useOptionalCardCatalog } from './catalog';
 import { CardText, type CardTextLine } from './CardText';
 import {
   enchantments,
@@ -120,6 +121,9 @@ export function CardDetail({
   /** Called when the user toggles the "all enchantments" switch in controlled mode. */
   onShowAllEnchantmentsChange?: (next: boolean) => void;
 }) {
+  const catalog = useOptionalCardCatalog();
+  const cooldownIcon = catalog?.icon('cooldown') ?? null;
+  const ammoIcon = catalog?.icon('ammo') ?? null;
   const controlled = showAllEnchantments !== undefined;
   const storedAll = useSyncExternalStore(
     controlled ? noopSubscribe : subscribe,
@@ -194,13 +198,31 @@ export function CardDetail({
           {(attrs?.CooldownMax != null || attrs?.AmmoMax != null) && (
             <p className="bpp-detail-stats">
               {attrs?.CooldownMax != null && (
-                <span>
+                <span className="bpp-detail-stat">
+                  {cooldownIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={cooldownIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
                   {labels.cooldown} {attrs.CooldownMax / 1000}
                   {labels.seconds}
                 </span>
               )}
               {attrs?.AmmoMax != null && (
-                <span>
+                <span className="bpp-detail-stat">
+                  {ammoIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={ammoIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
                   {labels.ammo} {attrs.AmmoMax}
                 </span>
               )}

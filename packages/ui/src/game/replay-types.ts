@@ -78,6 +78,7 @@ export type ReplayVisitMeta = {
   hour: number | null;
   kind: ReplayVisitKind;
   encounter: ReplayCardRef | null;
+  remaining?: readonly ReplayCardRef[];
   battleId: string | null;
   gold: number | null;
   health: number | null;

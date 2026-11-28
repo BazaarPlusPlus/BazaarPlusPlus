@@ -40,7 +40,13 @@ describe('Run payload decoder', () => {
           day: 10,
           pvp: true,
           outcome: 'win',
+          playerName: '玩家😀',
+          playerLevel: 11,
           opponentHero: 'Pygmalien',
+          opponentName: 'Opponent',
+          opponentRank: 'Silver',
+          opponentRating: 1100,
+          opponentLevel: 12,
           hand: {
             status: 'captured',
             cards: [
@@ -66,6 +72,36 @@ describe('Run payload decoder', () => {
                 size: 1,
                 slot: 5,
                 name: 'Golden card 1',
+                tier: 'Silver',
+                enchant: null
+              }
+            ]
+          },
+          opponentHand: {
+            status: 'captured',
+            cards: [
+              {
+                instanceId: 'instance-2',
+                templateId: '00000000-0000-0000-0000-000000000003',
+                type: 1,
+                size: 2,
+                slot: 6,
+                name: 'Golden card 2',
+                tier: 'Gold',
+                enchant: null
+              }
+            ]
+          },
+          opponentSkills: {
+            status: 'captured',
+            cards: [
+              {
+                instanceId: 'instance-3',
+                templateId: '00000000-0000-0000-0000-000000000004',
+                type: 2,
+                size: 1,
+                slot: 7,
+                name: 'Golden card 3',
                 tier: 'Silver',
                 enchant: null
               }

@@ -38,3 +38,5 @@ QQ 机器人的战绩图要画出玩家的最终阵容。只写卡名不直观�
 - 公开桶第一次放入游戏美术素材，这是 [ADR 0007](0007-one-public-bucket-and-domain.md) "游戏本体文件不能进公开桶"之外的决定。合作授权（[ADR 0012](0012-android-app.md)）只覆盖 interop，不覆盖卡图。卡图的分发由本决定负责。
 - 游戏改变 Addressables 目录格式或资源结构时，覆盖率检查会使发布失败，需要人工更新提取脚本。
 - `catalog.bin` 的解析是自己写的（Addressables v2 二进制目录），Unity 升级可能改变格式。
+
+2026-11-28 注：卡图目录升级至 v4，额外从 `combat`、`merchant`、`quest`、`encounter`、`rewards`、`heroobjects`、`ui_sprite_atlas`、`fonts`、`ui_gameplay`、`ranks` 及英雄按钮资源包提取遭遇/商人/怪物/祭坛/选项步骤卡图、中文遭遇名（写入 `text-zh-*.json` 的 `names`）、全部英雄的彩色头像（`portrait`）与金属徽章（`emblem`，写入 `index.json` 的 `heroes`），以及状态/关键词/属性/奖杯/段位原生图标（写入 `index.json` 的 `icons`）。
