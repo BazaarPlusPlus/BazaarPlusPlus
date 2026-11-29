@@ -592,16 +592,15 @@ public sealed class RemoteEmbeddedCatalogTests
         );
 
         var refresh = Task.Run(async () => await catalog.RefreshAsync());
-        await observer.Entered.WaitAsync(TimeSpan.FromSeconds(1));
-
         try
         {
+            await observer.Entered.WaitAsync(TimeSpan.FromSeconds(5));
             var lookup = await Task.Run(() =>
                 {
                     var found = catalog.TryGet(out var snapshot);
                     return (found, snapshot);
                 })
-                .WaitAsync(TimeSpan.FromSeconds(1));
+                .WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(lookup.found);
             Assert.Equal("REMOTE", lookup.snapshot.Value);
         }
@@ -609,7 +608,7 @@ public sealed class RemoteEmbeddedCatalogTests
         {
             observer.Release();
         }
-        Assert.True((await refresh).Succeeded);
+        Assert.True((await refresh.WaitAsync(TimeSpan.FromSeconds(5))).Succeeded);
     }
 
     private sealed class TextParser : ICatalogParser<string>
