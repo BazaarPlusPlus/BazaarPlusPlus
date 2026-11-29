@@ -178,10 +178,13 @@ export async function pushMainlandMirror({
     });
     fs.writeFileSync(knownHosts, `${MAINLAND_MIRROR.hostKey}\n`);
     // openrsync rejects --chmod; without -p the server creates 0644 files.
+    // ServerAlive options bound dead-peer hangs on the client; the mirror host
+    // also needs ClientAliveInterval/ClientAliveCountMax so a cancelled CI job
+    // drops its sshd/rrsync lock promptly.
     await run([
       '-rt',
       '-e',
-      `ssh -i ${key} -o UserKnownHostsFile=${knownHosts} -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes`,
+      `ssh -i ${key} -o UserKnownHostsFile=${knownHosts} -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3`,
       staging,
       `${MAINLAND_MIRROR.sshTarget}:`
     ]);

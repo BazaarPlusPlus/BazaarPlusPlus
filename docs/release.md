@@ -64,7 +64,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。只有四件事要人工做：在 Cloudflare dashboard 造操作员 token（`release/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
 
-大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台各跑一次 `just release::mirror <platform>`，只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：重新构建出的字节会被 R2 的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
+大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform>`（镜像主机的 `rrsync` 对目标目录加排他锁，并行推送会直接报错），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：重新构建出的字节会被 R2 的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
 
 `promote` 不进工作流，仍按[发布顺序](#发布顺序)第 6 步在本机手动执行，只需要 `[cloudflare]` 的操作员 token：发布哪些平台、何时发布由人决定。
 
@@ -209,7 +209,7 @@ Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，�
 
 `mirror --platform <platform>` 依次：读取该平台已上传的 fragment；该平台已发布这个版本或更新的版本时拒绝，不推送；从 R2 公开地址下载发布的文件（桌面是安装包，Android 是 Android App APK，见 `release/manifest.ts` 的 `mirrorArtifact`），大小或 sha256 与 fragment 不符就停止；用 `rsync` 经 SSH 把 `<版本>/<文件名>` 推到镜像；再从这个文件在镜像上的 https 地址（`mainlandMirrorUrl`）完整读回，比较大小和 sha256；最后把这个地址写入 `<版本>/<平台键>/mirror/mainland.json`。`promote` 把记录组装成 `downloads[平台键].mainlandUrl`。地址仍记录在 manifest 里：官网和 installer 只从 manifest 读取，manifest 里没有就不显示大陆入口。
 
-SSH 用临时 `known_hosts`（只有钉住的那一行）和临时私钥文件，结束即删。私钥来自 `MAINLAND_MIRROR_SSH_KEY`：工作流从 `release` 环境 secret 取，本机由 `release` profile 从 `keys/` 导出。服务器的 `authorized_keys` 把这把钥匙限制为只写、不删、不覆盖：已有的同名文件被跳过而 `rsync` 仍然成功，所以服务器上留着一个错误文件时，只有推送后的字节核对能发现，要人工删掉它再重跑。不要给 `rsync` 加 `-p` 或 `--chmod`：macOS 自带的 openrsync 不认 `--chmod`，不带 `-p` 时服务器按 0644 创建文件，nginx 正好需要。
+SSH 用临时 `known_hosts`（只有钉住的那一行）和临时私钥文件，结束即删，并开启 `ConnectTimeout=30`、`ServerAliveInterval=15`、`ServerAliveCountMax=3` 防止客户端在半开连接上无限挂起。私钥来自 `MAINLAND_MIRROR_SSH_KEY`：工作流从 `release` 环境 secret 取，本机由 `release` profile 从 `keys/` 导出。服务器的 `authorized_keys` 把这把钥匙限制为只写、不删、不覆盖：已有的同名文件被跳过而 `rsync` 仍然成功，所以服务器上留着一个错误文件时，只有推送后的字节核对能发现，要人工删掉它再重跑；服务器侧的 `/etc/ssh/sshd_config` 也应为 `bpp-mirror` 配置 `ClientAliveInterval 15` 与 `ClientAliveCountMax 3`，确保 CI 任务被取消或断网时远端 `sshd`/`rrsync` 及时退出并释放目录锁。不要给 `rsync` 加 `-p` 或 `--chmod`：macOS 自带的 openrsync 不认 `--chmod`，不带 `-p` 时服务器按 0644 创建文件，nginx 正好需要。
 
 核对结果分三类：`verified`、`missing-or-different`（404，或大小、sha256 不符；`Content-Length` 与产物大小不符时不读正文直接判定）、`unverifiable`（网络错误、超时或其他 HTTP 状态）。镜像带宽约 4 Mbit/s，读回 67 MB 的 APK 要 2 到 3 分钟，超时按分钟计。`--allow-unverified-mirror` 只放宽这一步：把未通过的地址记录为 `verified: false` 并打印警告；R2 产物不符或推送失败始终是错误。核对只能证明核对那一刻服务器上的字节。
 

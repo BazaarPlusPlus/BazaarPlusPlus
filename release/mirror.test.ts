@@ -227,7 +227,7 @@ test('a push stages <version>/<file> from the verified release artifact and leav
     '-rt',
     '-e',
     expect.stringMatching(
-      /^ssh -i \S+ -o UserKnownHostsFile=\S+ -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes$/
+      /^ssh -i \S+ -o UserKnownHostsFile=\S+ -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3$/
     ),
     expect.stringMatching(/[/\\]5\.5\.0$/),
     'bpp-mirror@1.14.150.142:'

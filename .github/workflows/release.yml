@@ -344,6 +344,9 @@ jobs:
     environment: release
     strategy:
       fail-fast: false
+      # The mirror host's forced rrsync command locks the served root and
+      # rejects concurrent pushes from parallel matrix legs.
+      max-parallel: 1
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'macos' && '["macos"]' || inputs.platform == 'windows' && '["windows"]' || inputs.platform == 'android' && '["android"]' || '["macos","windows"]') }}
     defaults:
