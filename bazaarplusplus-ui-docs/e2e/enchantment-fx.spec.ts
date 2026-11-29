@@ -1,13 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { cardArtDirectory as catalogDirectory, expect, test } from './card-art';
 import { enchantments } from '../../packages/ui/src/game/types';
 import type { FxMaterial } from '../../packages/ui/src/game/enchantment-fx/program';
 
-const catalogDirectory = resolvePath('public/card-art');
 const catalogManifest = JSON.parse(
-  readFileSync(resolvePath(catalogDirectory, 'manifest.json'), 'utf8')
+  readFileSync(resolvePath('src/demo-data/card-art.json'), 'utf8')
 ) as {
   cards: Array<{
     id: string;

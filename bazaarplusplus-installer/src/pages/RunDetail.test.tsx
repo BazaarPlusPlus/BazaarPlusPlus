@@ -287,7 +287,9 @@ describe('battle boards', () => {
           expect(container.querySelector('.bpp-board-card img')).not.toBeNull()
         );
         const image = container.querySelector('.bpp-board-card img')!;
-        expect(image.getAttribute('src')).toBe('/card-art/01234567.webp');
+        expect(image.getAttribute('src')).toBe(
+          'https://cdn.bazaarplusplus.com/card-art/01234567.webp'
+        );
         await act(async () => image.dispatchEvent(new Event('error')));
       }
       expect(tile.textContent).toContain('测试物品');

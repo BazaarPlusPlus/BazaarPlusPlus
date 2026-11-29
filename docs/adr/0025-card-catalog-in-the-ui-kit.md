@@ -27,7 +27,7 @@
   - 组件库可以引入 `react` 和根目录 `runs/`（相对路径），不能引入其他运行时依赖。
   - 两端相同的游戏数据读取和游戏术语归组件库。产品自己的数据（这一局、路由、产品文案）仍留在产品里。
 - 素材来源：
-  - 网站读同源的 `/card-art/`（Worker 转发 CDN）。
+  - 网站直接读 `cdn.bazaarplusplus.com/card-art/`，用组件库导出的 `publishedCardSource`。
   - 安装器读本机导出（[ADR 0024](0024-card-catalog-in-rust.md) 的 crate），不联网：
     - 安装器用自己的可执行文件以子进程运行导出（`bppinstaller card-catalog`）。导出峰值约 1.3 GB 内存，而且发布配置是 `panic = "abort"`，放在子进程里不会影响安装器本身。子进程在 stdin 关闭时退出，所以不会比安装器活得久，也不会挡住安装器的更新。它以较低优先级运行（Windows 为 BELOW_NORMAL，其他平台 nice 10），并读取 `GameData.db` 和 `zh-CN.bytes` 的副本，因为游戏更新时会替换这两个文件。
     - 读资源包只在一个线程上做；解码、缩放和 WebP 编码（卡图和附魔效果贴图）在多个线程上并行，安装器用一半的 CPU 核心，最多 4 个。输出与单线程逐字节一致。在 Apple Silicon 上整套导出约 30 秒。
@@ -35,7 +35,7 @@
     - 导出到 `<缓存目录>/BazaarPlusPlusInstaller/card-catalog/`，一直用同一个目录，并把上一次的 `index.json` 作为 `previous`，所以游戏删掉的卡仍有卡图和卡名。`index.json` 原子替换，旧的 Card Text 文件删除。
     - `revision` 取自导出格式版本、`StreamingAssets/aa/catalog.hash`、GameData 的 ETag 和 zh-CN 翻译的 ETag。安装器启动时、安装页和历史详情页打开时检查，`revision` 变了才重新导出；导出成功后由子进程写下 `revision`。导出失败的 `revision` 不再自动重试，只在手动重新生成时重试。
     - 页面通过自定义协议 `bppcard://` 读取文件。协议只提供 `index.json` 和内容摘要文件名，并带 `Access-Control-Allow-Origin`。
-  - 安装器的浏览器预览没有本机导出，经开发服务器的 `/card-art/` 代理读已发布的目录。它还在 `vp dev` 下提供网站测试里那局固定的真实对局（`src/api/preview-run.json`，由 `bazaarplusplus-installer/tools/export-preview-run.ts` 生成）。
+  - 安装器的浏览器预览没有本机导出，直接读已发布的目录（`publishedCardSource`）。它还在 `vp dev` 下提供网站测试里那局固定的真实对局（`src/api/preview-run.json`，由 `bazaarplusplus-installer/tools/export-preview-run.ts` 生成）。
 - 对手英雄名：安装器在 Rust 里解析（`history/hero.rs`，它的测试读 `hero-aliases.json`），网站用 `heroName`。`DecisionReplay` 接收已经解析好的名字。
 
 ## 否决的方案
@@ -51,3 +51,5 @@
 - 组件库的改动现在也会影响 `runs/` 的使用方式；改 `runs/` 的展示接口时，要跑 installer、site 和 UI 文档站的 check 与 test。
 
 2026-11-27 注：组件库已独立为 `packages/ui/`（`@bazaarplusplus/ui`），`CardCatalog` 支持可注入的 `createCardCatalogClient`，`DecisionReplay` 改用结构化类型不再直接依赖 `runs/`，见 [ADR 0026](0026-standalone-ui-and-runs-packages.md)。
+
+2026-11-29 注：网站原先经 Worker 同源转发 `/card-art/`，每个文件都算一次 Worker 调用。现在网站、UI 文档站和安装器的浏览器预览都用 `@bazaarplusplus/ui/game` 的 `publishedCardSource` 直接读 CDN，Worker 转发和两处开发代理已删除。缓存和跨域头由 CDN 的规则负责，见 [ADR 0020](0020-card-art.md) 的同日注。

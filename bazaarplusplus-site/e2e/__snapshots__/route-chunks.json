@@ -1,7 +1,7 @@
 {
   "support": {
     "scripts": {
-      "index.js": 80402,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [
@@ -14,7 +14,7 @@
   },
   "tutorial": {
     "scripts": {
-      "index.js": 80402,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [],
@@ -25,7 +25,7 @@
   },
   "download": {
     "scripts": {
-      "index.js": 80402,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [
@@ -42,12 +42,13 @@
   },
   "heroes": {
     "scripts": {
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540,
-      "route-pages.js": 8507
+      "route-pages.js": 8496
     },
     "external": [
+      "https://cdn.bazaarplusplus.com/card-art/index.json",
       "https://cdn.bazaarplusplus.com/metrics/v6/heroes/latest.json"
     ],
     "icons": {
@@ -57,10 +58,10 @@
   },
   "login": {
     "scripts": {
-      "account-ui.js": 2054,
-      "AccountPage.js": 7654,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "AccountPage.js": 7641,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [
@@ -73,10 +74,10 @@
   },
   "register": {
     "scripts": {
-      "account-ui.js": 2054,
-      "AccountPage.js": 7654,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "AccountPage.js": 7641,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [
@@ -89,10 +90,10 @@
   },
   "reset": {
     "scripts": {
-      "account-ui.js": 2054,
-      "AccountPage.js": 7654,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "AccountPage.js": 7641,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [
@@ -105,10 +106,10 @@
   },
   "account": {
     "scripts": {
-      "account-ui.js": 2054,
-      "AccountPage.js": 7654,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "AccountPage.js": 7641,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [],
@@ -119,13 +120,15 @@
   },
   "records": {
     "scripts": {
-      "account-ui.js": 2054,
-      "AccountPage.js": 7654,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "AccountPage.js": 7641,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
-    "external": [],
+    "external": [
+      "https://cdn.bazaarplusplus.com/card-art/index.json"
+    ],
     "icons": {
       "bazaarplusplus-icon.webp": 7296,
       "favicon.webp": 2812
@@ -133,13 +136,16 @@
   },
   "run": {
     "scripts": {
-      "account-ui.js": 2054,
-      "HeroBadge.js": 15467,
-      "index.js": 80402,
+      "account-ui.js": 2053,
+      "HeroBadge.js": 15506,
+      "index.js": 80398,
       "preload-helper.js": 26540,
-      "RunPage.js": 15440
+      "RunPage.js": 15429
     },
-    "external": [],
+    "external": [
+      "https://cdn.bazaarplusplus.com/card-art/index.json",
+      "https://cdn.bazaarplusplus.com/card-art/text-en-0123456789abcdef0123.json"
+    ],
     "icons": {
       "bazaarplusplus-icon.webp": 7296,
       "favicon.webp": 2812
@@ -147,7 +153,7 @@
   },
   "not-found": {
     "scripts": {
-      "index.js": 80402,
+      "index.js": 80398,
       "preload-helper.js": 26540
     },
     "external": [],

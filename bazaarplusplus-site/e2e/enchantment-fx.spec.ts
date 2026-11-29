@@ -4,6 +4,7 @@ import { resolve as resolvePath } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { FxMaterial } from '../../packages/ui/src/game/enchantment-fx/program';
 import {
+  CARD_ART_HEADERS,
   mockAccountApi,
   runDetailHandlers,
   SAMPLE_RUN_ID
@@ -38,13 +39,17 @@ for (const webgl of [true, false]) {
         new URL(route.request().url()).pathname.split('/').pop() ?? '';
       if (name === 'index.json')
         return route.fulfill({
+          headers: CARD_ART_HEADERS,
           json: {
             version: 2,
             cards: { [tambourine]: sampleMaterial.textures['_MainTex'].file },
             fx: { [tambourine]: sampleMaterialFile }
           }
         });
-      return route.fulfill({ path: resolvePath(directory, name) });
+      return route.fulfill({
+        headers: CARD_ART_HEADERS,
+        path: resolvePath(directory, name)
+      });
     });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/records/' + SAMPLE_RUN_ID + '?lang=en');

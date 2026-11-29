@@ -16,7 +16,8 @@ import {
   type GameCard,
   type ReplayBattle,
   type ReplayCardRef,
-  type ReplayPlacedCard
+  type ReplayPlacedCard,
+  publishedCardSource
 } from '@bazaarplusplus/ui/game';
 
 import {
@@ -58,9 +59,6 @@ type Props = {
   location: ResolvedSpaLocation;
   replacePage: (page: AccountRoutePage) => void;
 };
-
-/** The site Worker serves the card catalog same-origin from cdn.bazaarplusplus.com/card-art/. */
-const CARD_SOURCE = { base: '/card-art/' };
 
 function tierName(locale: Locale, tier: string | null): string {
   return tier
@@ -440,7 +438,7 @@ export default function RunPage({ location, replacePage }: Props) {
           />
         ))}
       {run && (
-        <CardCatalog source={CARD_SOURCE} locale={locale} key={runId}>
+        <CardCatalog source={publishedCardSource} locale={locale} key={runId}>
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <RunHeroMark heroKey={run.hero} heroLabel={hero} />

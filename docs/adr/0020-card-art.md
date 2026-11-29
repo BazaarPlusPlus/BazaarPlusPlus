@@ -40,3 +40,15 @@ QQ 机器人的战绩图要画出玩家的最终阵容。只写卡名不直观�
 - `catalog.bin` 的解析是自己写的（Addressables v2 二进制目录），Unity 升级可能改变格式。
 
 2026-11-28 注：卡图目录升级至 v4，额外从 `combat`、`merchant`、`quest`、`encounter`、`rewards`、`heroobjects`、`ui_sprite_atlas`、`fonts`、`ui_gameplay`、`ranks` 及英雄按钮资源包提取遭遇/商人/怪物/祭坛/选项步骤卡图、中文遭遇名（写入 `text-zh-*.json` 的 `names`）、全部英雄的彩色头像（`portrait`）与金属徽章（`emblem`，写入 `index.json` 的 `heroes`），以及状态/关键词/属性/奖杯/段位原生图标（写入 `index.json` 的 `icons`）。
+
+2026-11-29 注：浏览器直接读 `cdn.bazaarplusplus.com/card-art/`（[ADR 0025](0025-card-catalog-in-the-ui-kit.md)）。域名上有两条只作用于 `/card-art/` 的 Cloudflare 规则，它们不在仓库里：
+
+- Cache Rule：全部文件进边缘缓存。`index.json` 的边缘和浏览器 TTL 是 1 小时，其余文件名是内容摘要，TTL 是一年。没有这条规则时 JSON 每次请求都回源 R2。
+- Response Header Transform Rule：无条件加 `Access-Control-Allow-Origin: *`。同一个文件既被 `<img>` 读（不带 `Origin`），也被 `fetch` 读（带 `Origin`），边缘缓存不按 `Origin` 区分，所以响应头不能取决于请求。实测带和不带 `Origin` 的请求在缓存命中时都有这个头。
+
+同日否决：把常用文件合并成容器文件（多个文件首尾相接成一个，index 记录每个成员的位置），以减少请求数。
+
+- 26 张共用的附魔特效贴图合计 590 KB。一张附魔卡只读它的着色器用到的 1 到 5 张，一个有 3 到 5 种附魔的阵容约读 100 到 300 KB。合并后每个页面都要读 590 KB，第一个特效也要等整个文件下载完。
+- 英雄图平均 8 KB 一张，单独请求已经划算。
+- 图标 46 个，合计 74 KB。合并只改善首次访问的延迟，代价是 `icon()` 返回只在当前页面有效的 `blob:` 地址，并且 index 多一个写入方。
+- 上面的 Cache Rule 已经让 R2 读取次数与访问量无关，所以合并不再降低费用。

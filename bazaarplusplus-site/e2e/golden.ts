@@ -25,7 +25,8 @@ export function readJson(path: string): unknown {
   return JSON.parse(readFileSync(resolve(siteRoot, path), 'utf8'));
 }
 
-const heroArtRoot = '../bazaarplusplus-ui-docs/public/card-art';
+const CARD_ART_URL = 'https://cdn.bazaarplusplus.com/card-art/';
+const heroArtRoot = '../bazaarplusplus-ui-docs/e2e/fixtures/card-art';
 const { heroes } = readJson(heroArtRoot + '/index.json') as {
   heroes: Record<string, Record<string, string>>;
 };
@@ -152,21 +153,25 @@ export async function installGoldenRoutes(
   await page.route('**/*', async (route) => {
     const url = route.request().url();
     if (new URL(url).host === 'localhost:3000') {
-      const pathname = new URL(url).pathname;
-      if (pathname === '/card-art/index.json') {
-        await route.fulfill({ json: { version: 4, cards: {}, heroes } });
-        return;
-      }
-      if (pathname.startsWith('/card-art/')) {
-        const asset = pathname.slice('/card-art/'.length);
-        if (heroArtFiles.has(asset)) {
-          await route.fulfill({ path: resolve(siteRoot, heroArtRoot, asset) });
-        } else {
-          await route.fulfill({ status: 404 });
-        }
-        return;
-      }
       await route.continue();
+      return;
+    }
+    if (url.startsWith(CARD_ART_URL)) {
+      const asset = url.slice(CARD_ART_URL.length);
+      const headers = { 'Access-Control-Allow-Origin': '*' };
+      if (asset === 'index.json') {
+        await route.fulfill({
+          headers,
+          json: { version: 4, cards: {}, heroes }
+        });
+      } else if (heroArtFiles.has(asset)) {
+        await route.fulfill({
+          headers,
+          path: resolve(siteRoot, heroArtRoot, asset)
+        });
+      } else {
+        await route.fulfill({ status: 404, headers });
+      }
       return;
     }
     const key = byUrl[url];

@@ -1,7 +1,11 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, StatusPanel } from '@bazaarplusplus/ui';
-import { CardCatalog, gameTerms } from '@bazaarplusplus/ui/game';
+import {
+  CardCatalog,
+  gameTerms,
+  publishedCardSource
+} from '@bazaarplusplus/ui/game';
 import { pages } from './pages';
 import { translate, type Locale, type DemoProps } from './copy';
 import Foundations from './Foundations';
@@ -20,7 +24,6 @@ const slug = location.pathname.replace(/^\/+|\/+$/g, '') || 'overview';
 const Replay = lazy(() => import('./demos/run-replay'));
 const demoPath = './demos/' + slug + '.tsx';
 const Demo = slug === 'run-replay' ? Replay : demos[demoPath]?.default;
-const catalogSource = { base: '/card-art/' };
 
 function App() {
   const [lang, setLang] = useState<Locale>(
@@ -160,7 +163,7 @@ import { CardCatalog, CardTile } from '@bazaarplusplus/ui/game';`}</pre>
           ) : Demo ? (
             <>
               <section className="min-w-0 rounded-panel border border-line bg-panel p-4">
-                <CardCatalog source={catalogSource} locale={lang}>
+                <CardCatalog source={publishedCardSource} locale={lang}>
                   <Suspense
                     fallback={
                       <StatusPanel

@@ -254,8 +254,11 @@ export function streamRunHandlers(): Record<string, ApiHandler> {
 
 const ART_COLORS = ['#7a4fd0', '#2f7fb8', '#c2563a', '#3e9a6b', '#b58a2c'];
 
+// The published set is cross-origin: without the CORS header the browser rejects the response.
+export const CARD_ART_HEADERS = { 'Access-Control-Allow-Origin': '*' };
+
 /**
- * Serves `/card-art/*`: every TemplateId in `withArt` maps to a generated image, except
+ * Serves the published Card Art set: every TemplateId in `withArt` maps to a generated image, except
  * `brokenTemplateId`, whose file answers 404 so the card falls back to its name.
  */
 export async function mockCardArt(
@@ -275,6 +278,7 @@ export async function mockCardArt(
     const en = 'text-en-0123456789abcdef0123.json';
     if (file === en) {
       await route.fulfill({
+        headers: CARD_ART_HEADERS,
         json: {
           version: 2,
           locale: 'en',
@@ -310,17 +314,23 @@ export async function mockCardArt(
     }
     if (file === 'index.json') {
       await route.fulfill({
+        headers: CARD_ART_HEADERS,
         json: { version: 3, game: {}, cards: files, names, text: { en } }
       });
       return;
     }
     const index = Number.parseInt(file, 10);
     if (brokenTemplateId && files[brokenTemplateId] === file) {
-      await route.fulfill({ status: 404, body: '' });
+      await route.fulfill({
+        status: 404,
+        headers: CARD_ART_HEADERS,
+        body: ''
+      });
       return;
     }
     const color = ART_COLORS[index % ART_COLORS.length];
     await route.fulfill({
+      headers: CARD_ART_HEADERS,
       contentType: 'image/svg+xml',
       body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" preserveAspectRatio="none"><defs><radialGradient id="g"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="${color}"/></radialGradient></defs><rect width="40" height="40" fill="${color}"/><circle cx="20" cy="18" r="11" fill="url(#g)"/></svg>`
     });

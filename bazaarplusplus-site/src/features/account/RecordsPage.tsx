@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, StatusPanel } from '@bazaarplusplus/ui';
-import { CardCatalog, RankBadge } from '@bazaarplusplus/ui/game';
+import {
+  CardCatalog,
+  RankBadge,
+  publishedCardSource
+} from '@bazaarplusplus/ui/game';
 import { useState } from 'react';
 
 import {
@@ -44,7 +48,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CHART_WIDTH = 320;
 const CHART_HEIGHT = 72;
 const CHART_PAD = 6;
-const CARD_SOURCE = { base: '/card-art/' };
 
 function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
@@ -406,7 +409,11 @@ function Records({ runs, locale }: { runs: AccountRecord[]; locale: Locale }) {
   const stats = recordStats(runs);
   const copy = getSiteCopy(locale).account;
   return (
-    <CardCatalog source={CARD_SOURCE} locale={locale} preloadLocaleText={false}>
+    <CardCatalog
+      source={publishedCardSource}
+      locale={locale}
+      preloadLocaleText={false}
+    >
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <aside
           aria-labelledby="record-overview-title"

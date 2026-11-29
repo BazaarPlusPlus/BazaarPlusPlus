@@ -39,6 +39,7 @@ export type { CardFx, FxMaterial, FxTexture } from './enchantment-fx/program';
 export {
   CardCatalog,
   createCardCatalogClient,
+  publishedCardSource,
   useCardCatalog,
   useOptionalCardCatalog,
   type CardCatalogClient,

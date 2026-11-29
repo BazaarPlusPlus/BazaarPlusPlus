@@ -11,7 +11,7 @@ import {
   WarningIcon
 } from '@bazaarplusplus/ui';
 import { useCardCatalog } from '@bazaarplusplus/ui/game';
-import index from '../../public/card-art/index.json';
+import pinned from '../demo-data/card-art.json';
 import { translate, type DemoProps } from '../copy';
 
 const nativeIconGroups = [
@@ -91,7 +91,7 @@ const nativeIconGroups = [
   ['game-alerts', '提示与警告', 'Prompts and warnings', ['caution', 'warning']]
 ] as const;
 
-const catalogIconKeys = new Set(Object.keys(index.icons));
+const catalogIconKeys = new Set(pinned.icons);
 const groupedKeys = new Set<string>(
   nativeIconGroups.flatMap((group) => group[3])
 );
@@ -208,11 +208,13 @@ export default function Demo({ lang }: DemoProps) {
           {t('英雄图标', 'Hero icons')}
         </h2>
         <ul className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4 xl:grid-cols-8">
-          {Object.entries(index.heroes).map(([hero, files]) => (
+          {Object.entries(pinned.heroes).map(([hero, variants]) => (
             <li key={hero} className="grid gap-2 border-b border-line py-2">
               <span className="flex h-10 items-center gap-2">
                 {(['portrait', 'emblem'] as const).map((variant) => {
-                  const src = variant in files ? heroIcon(hero, variant) : null;
+                  const src = variants.includes(variant)
+                    ? heroIcon(hero, variant)
+                    : null;
                   return (
                     src && (
                       <img

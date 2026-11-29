@@ -78,6 +78,7 @@ import {
   CardTile,
   createCardCatalogClient,
   DecisionReplay,
+  publishedCardSource,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 
@@ -86,7 +87,7 @@ const catalogClient = createCardCatalogClient();
 export function BoardExample() {
   return (
     <CardCatalog
-      source={{ base: 'https://cdn.bazaarplusplus.com/card-art/' }}
+      source={publishedCardSource}
       locale="en"
       client={catalogClient}
     >
