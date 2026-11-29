@@ -161,7 +161,7 @@ just release::promote --platform android
 
 这些 PR 由 `GITHUB_TOKEN` 创建，不会触发检查，所以检查结果写在 PR 正文里。仓库设置里要允许 GitHub Actions 创建 PR。锁或打开的锁 PR 记录了官方 APK 之后，工作流把它的游戏写进公开的 `game-status/android.json`（`bun release/game-libs.ts android-game-status`），下载页用它判断 Android 是否已适配。
 
-Google Play 版没有公开的下载地址，watch 看不到它的更新（[ADR 0019](adr/0019-android-launcher-adaptations.md)）。Play 版更新后，由人采集 `android-play` 条目。Cpp2IL 只能在 Linux x64 上生成 interop，所以生成交给工作流：
+同一工作流定时读取美国区 Google Play 商店页。页面版本比 `android-play` 更新时，每个版本开一个 Issue。Google Play 的 APK 仍由人从已更新的设备采集（[ADR 0019](adr/0019-android-launcher-adaptations.md)）。Cpp2IL 只能在 Linux x64 上生成 interop，所以生成交给工作流：
 
 1. 在装了新 Play 版的设备上，用 `adb shell pm path com.tempogames.thebazaar` 列出 `base.apk` 与 split，逐个 `adb pull`。
 2. 上传到私有桶，命令打印逗号分隔的 sha256，base 在前：
@@ -171,6 +171,8 @@ Google Play 版没有公开的下载地址，watch 看不到它的更新（[ADR 
    ```
 
 3. `gh workflow run android-apk-watch.yml -f play_apks=<上一步的输出>`。这次运行不看发行商 APK：它取回这些 APK，采集 `android-play`，上传输入，按 `BppAndroidSource=play` 跑 Android Mod 的检查，再按上面的规则开只改锁文件的 PR。它不写游戏状态。采集的 APK 与锁相同（`unchanged`）时，它什么都不提交就结束。
+
+仓库变量 `ANDROID_UPDATE_ASSIGNEE` 指定安卓版更新提醒的 GitHub 账号。工作流将 Play 更新的 Issue 和发行商 APK 内容或代码更新的 PR 分配给该账号。账号在 GitHub 通知设置中为 Participating 开启 Email 后，会收到分配邮件。
 
 `VERSION` 只在发版时升（[ADR 0016](adr/0016-one-game-compatibility-rule.md)）：代码变了的锁 PR 合并后，由人另开一个升 `VERSION` 的 PR，合并后从下面第 1 步开始发布。
 
