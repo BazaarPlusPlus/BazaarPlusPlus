@@ -1,5 +1,5 @@
 import { Badge } from '@bazaarplusplus/ui';
-import { HeroBadge, RankBadge } from '@bazaarplusplus/ui/game';
+import { HeroBadge, RankBadge, RunOutcomeBadge } from '@bazaarplusplus/ui/game';
 import { translate, type DemoProps } from '../copy';
 
 export default function Demo({ lang }: DemoProps) {
@@ -11,6 +11,11 @@ export default function Demo({ lang }: DemoProps) {
       <Badge tone="bad">{t('失败', 'Failed')}</Badge>
       <Badge dot={false}>{t('本地', 'Local')}</Badge>
       <RankBadge rank="Legendary" rating={795} />
+      <RunOutcomeBadge tier="gold" label={t('黄金胜利', 'Gold victory')} />
+      <RunOutcomeBadge
+        tier="diamond"
+        label={t('钻石胜利', 'Diamond victory')}
+      />
       <HeroBadge
         name={t('凡妮莎', 'Vanessa')}
         heroKey="Vanessa"

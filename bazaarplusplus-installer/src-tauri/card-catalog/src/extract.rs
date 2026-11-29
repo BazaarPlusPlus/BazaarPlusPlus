@@ -43,7 +43,7 @@ const ENCOUNTER_BUNDLES: [&str; 5] = [
     "rewards_assets_all.bundle",
 ];
 
-const HERO_FIXED_BUNDLES: [&str; 8] = [
+const HERO_FIXED_BUNDLES: [&str; 9] = [
     "heroobjects_assets_all.bundle",
     "defaultlocalgroup_assets_hero_dra.bundle",
     "ui_sprite_atlas_assets_all.bundle",
@@ -52,10 +52,11 @@ const HERO_FIXED_BUNDLES: [&str; 8] = [
     "fonts_assets_all.bundle",
     "ui_gameplay_assets_all.bundle",
     "ranks_assets_all.bundle",
+    "defaultlocalgroup_assets_trophy_diamond_tui.bundle",
 ];
 
 /// Canonical UI/status/keyword icon key → Unity Sprite `m_Name`.
-const UI_ICONS: [(&str, &str); 46] = [
+const UI_ICONS: [(&str, &str); 47] = [
     // Inline keyword & status icons (fonts_assets_all.bundle)
     ("ammo", "Ammo"),
     ("burn", "Burn"),
@@ -99,6 +100,7 @@ const UI_ICONS: [(&str, &str); 46] = [
     ("trophy-bronze", "UI_Profile_Trophy_Bronze"),
     ("trophy-silver", "UI_Profile_Trophy_Silver"),
     ("trophy-gold", "UI_Profile_Trophy_Gold"),
+    ("trophy-diamond", "Trophy_Diamond_TUI"),
     // Rank badges (ranks_assets_all.bundle)
     ("rank-bronze", "Icon_Rank_Bronze_TUI"),
     ("rank-silver", "Icon_Rank_Silver_TUI"),

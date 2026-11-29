@@ -134,6 +134,32 @@ export function DefeatIcon(props: GameIconProps) {
   );
 }
 
+export function TrophyIcon({
+  tier,
+  ...props
+}: GameIconProps & { tier: 'bronze' | 'silver' | 'gold' | 'diamond' }) {
+  return (
+    <CatalogIcon
+      {...props}
+      iconKey={`trophy-${tier}`}
+      fallback={
+        <Svg {...props}>
+          <path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3" />
+        </Svg>
+      }
+    />
+  );
+}
+
+export function HeroPlaceholderIcon(props: GameIconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="8" r="3" />
+      <path d="M6 19v-1a6 6 0 0 1 12 0v1" />
+    </Svg>
+  );
+}
+
 // --- Replay action & visit icons ---
 
 export function ShopIcon(props: GameIconProps) {

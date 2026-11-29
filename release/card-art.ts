@@ -145,6 +145,7 @@ export async function cardArtStale(
       !validFx(published.fx) ||
       !validHeroes(published.heroes) ||
       !validIcons(published.icons) ||
+      !published.icons['trophy-diamond'] ||
       locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
       published.names === undefined,
     buildid: String(buildid),

@@ -83,6 +83,7 @@ const nativeIconGroups = [
       'trophy-bronze',
       'trophy-silver',
       'trophy-gold',
+      'trophy-diamond',
       'prestige',
       'prestige-broken'
     ]
