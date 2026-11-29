@@ -12,6 +12,8 @@
 
 2026-11-14 注：App 最低 API 改回 30（用户决定），理由见 [ADR 0019](0019-android-launcher-adaptations.md) 的"最低 API 30（用户决定）"。
 
+2026-11-30 注：[ADR 0027](0027-candidate-builds-and-per-platform-commits.md) 引入候选构建区并解除跨平台同提交约束：Android 同样先上传到 `candidates/<version>/<buildId>/android-aarch64/` 并在 `promote --platform android` 时固化到 `<version>/android-aarch64/`，可与桌面来自不同提交；已发布清单路径、APK 与 `androidCarriedRelease` 契约不变。
+
 [ADR 0010](0010-android-release-platform.md) 让 Android 用户安装一个注入后由 BPP 签名的官方 APK（下称 A 方案）。它有三个固定代价：用户必须先卸载官方版；游戏每更新一次，用户都要等 BPP 重新注入，再下载约 2.8 GB；每个版本在 R2 多存约 2.9 GB，注入只能在 Linux x64 上跑。2026-11-01 的可行性试验（#747，模拟器 `bpp_host_spike`）证明：一个只用公开 API 的 App（`AppComponentFactory`、`PathClassLoader`、`ContextWrapper`、`ResourcesLoader`）能在自己的进程里加载用户已装、未修改的官方 APK，复用 LemonLoader 的运行时，跑通 master 的全部 Android Mods，并能和官方 App 共存。
 
 本记录取代 ADR 0010。下文用 **Android App**（BPP Android App）指包名为 `com.bazaarplusplus.android` 的 BPP 应用，以便和 mod 的 Android Host（`BazaarPlusPlus.Android`，LemonLoader 上的 mod 程序集）以及官方游戏的 App 区分开。父 issue 写作"宿主 App"的就是它。

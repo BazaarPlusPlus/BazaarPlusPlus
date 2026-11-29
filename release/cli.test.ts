@@ -16,9 +16,11 @@ import { GAME_LIBS_LOCK_PATH } from './snapshot-lock.ts';
 import { createArtifactManifest } from './artifact-manifest.ts';
 import {
   buildMirrorRecord,
-  fragmentKey,
-  mirrorFileName,
-  mirrorRecordKey
+  candidateBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateMirrorRecordKey,
+  mirrorFileName
 } from './manifest.ts';
 import { MemoryStore } from './test-support/memory-store.ts';
 import { mirrorNetwork } from './test-support/mirror-network.ts';
@@ -79,6 +81,7 @@ test.each(['prepare', 'build'])(
     ).toEqual({
       command,
       platform: 'windows',
+      build: undefined,
       msbuildArgs: [managed],
       latest: false,
       allowUnverifiedMirror: false,
@@ -134,6 +137,11 @@ test.each([
   ['promote', '--allow-unverified-mirror'],
   ['promote', '--without-mainland-mirror', '--without-mainland-mirror'],
   ['check', '--without-mainland-mirror'],
+  ['check', '--build', 'aaaaaaaaaaaa'],
+  ['upload', '--platform', 'macos', '--build', 'aaaaaaaaaaaa'],
+  ['mirror', '--platform', 'macos', '--build', 'not-a-sha'],
+  ['verify-mirror', '--latest', '--build', 'aaaaaaaaaaaa'],
+  ['promote', '--build', 'abc'],
   ['assert-build-owner', '--'],
   ['--help', 'build']
 ])(
@@ -505,8 +513,13 @@ test('publish pipeline reproduces the shared fixtures', async () => {
   // The fixtures keep the share-page addresses their consumers pin, which
   // mirror no longer produces: it derives the address from the mirror host.
   const recordMirror = async (version: string, key: string, url: string) => {
+    const current = JSON.parse(
+      (await store.get(candidateCurrentKey(version, key)))!.bytes.toString()
+    );
     const fragment = JSON.parse(
-      (await store.get(fragmentKey(version, key)))!.bytes.toString()
+      (await store.get(
+        candidateFragmentKey(version, current.buildId, key)
+      ))!.bytes.toString()
     );
     const record = buildMirrorRecord({
       version,
@@ -516,7 +529,7 @@ test('publish pipeline reproduces the shared fixtures', async () => {
       verified: true
     });
     await store.put(
-      mirrorRecordKey(version, key),
+      candidateMirrorRecordKey(version, current.buildId, key),
       Buffer.from(JSON.stringify(record)),
       { ifNoneMatch: true }
     );
@@ -576,6 +589,15 @@ test('publish pipeline reproduces the shared fixtures', async () => {
     'https://cauyxy.lanzout.com/bppmac311'
   );
   await run(['promote'], { now: new Date('2026-09-19T00:00:00.000Z') });
+  // Promote Android 3.1.1 first so 3.1.2 genuinely evaluates selfUpdatable: true against it.
+  await uploadAndroid(store, {
+    version: '3.1.1',
+    gitCommit: lockstepCommit,
+    baseUrl: RELEASE_BASE_URL
+  });
+  await run(['promote', '--platform', 'android', '--without-mainland-mirror'], {
+    now: new Date('2026-09-19T00:00:00.000Z')
+  });
 
   const aheadCommit = await release('3.1.2');
   build('windows', '3.1.2', {
@@ -644,9 +666,11 @@ test('mirror pushes the uploaded App APK, records the derived address once, and 
       fetchImpl: network.fetchImpl,
       runRsync
     });
+  const commit = 'a'.repeat(40);
+  const buildId = candidateBuildId(commit);
   const { fragment } = await uploadAndroid(store, {
     version,
-    gitCommit: 'a'.repeat(40),
+    gitCommit: commit,
     baseUrl: RELEASE_BASE_URL
   });
   vi.stubEnv('MAINLAND_MIRROR_SSH_KEY', '');
@@ -655,18 +679,18 @@ test('mirror pushes the uploaded App APK, records the derived address once, and 
   );
   expect(runRsync).not.toHaveBeenCalled();
   vi.stubEnv('MAINLAND_MIRROR_SSH_KEY', 'mirror-key\n');
-  await run(['mirror', '--platform', 'android']);
+  await run(['mirror', '--platform', 'android', '--build', commit]);
   const apk = `BazaarPlusPlus_${version}_android-aarch64.apk`;
-  const url = `https://1.14.150.142/bazaarplusplus/${version}/${apk}`;
+  const url = `https://1.14.150.142/bazaarplusplus/${version}/${buildId}/${apk}`;
   expect(options.log).toHaveBeenLastCalledWith(
     `Recorded android mainland mirror for ${version}: ${url}`
   );
   expect(network.pushes[0].files).toEqual({
-    [`${version}/${apk}`]: store.objects.get(
+    [`${version}/${buildId}/${apk}`]: store.objects.get(
       fragment.app.url.slice(RELEASE_BASE_URL.length + 1)
     )!.bytes
   });
-  await run(['promote', '--platform', 'android']);
+  await run(['promote', '--platform', 'android', '--build', buildId]);
   const published = JSON.parse(
     (await store.get('latest/android-aarch64.json'))!.bytes.toString()
   );

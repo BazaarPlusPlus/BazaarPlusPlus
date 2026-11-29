@@ -26,6 +26,7 @@ import {
   promotePlatform,
   promoteRelease
 } from './publish.ts';
+import { candidateBuildId, parseBuildId } from './manifest.ts';
 import { verifyMainlandMirrors } from './mirror.ts';
 import type { RunRsync } from './mirror.ts';
 import { r2StoreFromEnvironment } from './r2-store.ts';
@@ -60,6 +61,7 @@ export type ReleaseCommand =
 export interface ReleaseInvocation {
   command: ReleaseCommand;
   platform: BuildPlatform | undefined;
+  build: string | undefined;
   msbuildArgs: string[];
   latest: boolean;
   allowUnverifiedMirror: boolean;
@@ -69,6 +71,7 @@ export interface ReleaseInvocation {
 export interface ReleaseHelp {
   command: 'help';
   platform?: undefined;
+  build?: undefined;
   msbuildArgs?: undefined;
   latest?: undefined;
   allowUnverifiedMirror?: undefined;
@@ -94,30 +97,36 @@ const usage = `Product release commands (run from any directory):
   bun release/cli.ts check                        Check product source projections, mod/installer Data Root and schema agreement, the Snapshot Lock and release configuration
   bun release/cli.ts prepare --platform macos      Build and validate one platform Payload
   bun release/cli.ts build --platform macos        Build and sign the native installer
-  bun release/cli.ts upload --platform macos       Upload immutable platform artifacts
+  bun release/cli.ts upload --platform macos       Upload immutable candidate platform artifacts (keyed by 12-char commit SHA)
   bun release/cli.ts prepare --platform android    Build the Android host and stage the Android Payload
   bun release/cli.ts build --platform android      Zip and sign the Managed Payload; build, align and sign
                                                     the Android App; pack the Interop Package and sign its
                                                     interop statement
   bun release/cli.ts upload --platform android     Stream the Android App, the Interop Package, the Managed
-                                                    Payload zip and the fragment to R2
-  bun release/cli.ts mirror --platform macos       Push the uploaded installer (android: the App APK) to the
-                                                    mainland mirror, check the served bytes and record it
-  bun release/cli.ts verify-mirror [--platform android]
+                                                    Payload zip and the candidate fragment to R2
+  bun release/cli.ts mirror --platform macos [--build <sha>]
+                                                    Push the uploaded candidate installer (android: the App APK)
+                                                    to the mainland mirror, check the served bytes and record it
+  bun release/cli.ts verify-mirror [--platform android] [--build <sha>]
                                                     Re-check the recorded mainland mirrors of VERSION
                                                     (Windows and macOS unless --platform names one)
   bun release/cli.ts verify-mirror --latest       Re-check the mainland mirrors of the published platform manifests
-  bun release/cli.ts promote                      Publish Windows and macOS at VERSION and advance latest.json
-  bun release/cli.ts promote --platform macos     Publish one platform's manifest; latest.json advances once
-                                                    Windows and macOS are at the same version
-  bun release/cli.ts promote --platform android   Publish the Android Platform Release Manifest after checking
-                                                    the three uploaded artifacts and the App's signer; Android
-                                                    never moves latest.json
+  bun release/cli.ts promote [--build <sha>]      Materialize and publish Windows and macOS at VERSION and
+                                                    advance latest.json (platforms may come from different commits)
+  bun release/cli.ts promote --platform macos [--build <sha>]
+                                                    Materialize and publish one platform's manifest; latest.json
+                                                    advances once Windows and macOS are at the same version
+  bun release/cli.ts promote --platform android [--build <sha>]
+                                                    Materialize and publish the Android Platform Release Manifest
+                                                    after checking the three uploaded artifacts and the App's
+                                                    signer; Android never moves latest.json
 
 Use windows on the Windows build host. Prepare/build accept -- -p:ManagedPath=<path>;
 android accepts -- -p:InteropPath=<dir> -p:LemonLoaderPath=<dir> instead, and its
 build needs the Android App's JDK and SDK build-tools, openssl, and the Android
 release keystore in BPP_SIGNING_SECRETS_DIR.
+--build accepts a 12-character short commit SHA or full Git commit SHA; when omitted,
+mirror, verify-mirror and promote resolve each platform's latest uploaded candidate.
 mirror pushes over rsync with the SSH key in MAINLAND_MIRROR_SSH_KEY and refuses
 to record a mirror whose served size or sha256 differs from the release artifact
 unless --allow-unverified-mirror is passed; promote refuses a platform without a
@@ -155,6 +164,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseArgs {
     tokens: true,
     options: {
       platform: { type: 'string' },
+      build: { type: 'string' },
       latest: { type: 'boolean' },
       'allow-unverified-mirror': { type: 'boolean' },
       'without-mainland-mirror': { type: 'boolean' }
@@ -206,6 +216,15 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseArgs {
   }
   if (values.latest && command !== 'verify-mirror')
     throw new Error('--latest is only valid for verify-mirror');
+  if (values.build !== undefined) {
+    if (!['mirror', 'verify-mirror', 'promote'].includes(command))
+      throw new Error(
+        '--build is only valid for mirror, verify-mirror and promote'
+      );
+    if (values.latest)
+      throw new Error('--build cannot be combined with --latest');
+    parseBuildId(values.build);
+  }
   if (values['allow-unverified-mirror'] && command !== 'mirror')
     throw new Error('--allow-unverified-mirror is only valid for mirror');
   if (values['without-mainland-mirror'] && command !== 'promote')
@@ -216,6 +235,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseArgs {
   return {
     command: releaseCommand,
     platform,
+    build: values.build,
     msbuildArgs: positionals,
     latest: values.latest ?? false,
     allowUnverifiedMirror: values['allow-unverified-mirror'] ?? false,
@@ -260,6 +280,7 @@ export async function main(
   const {
     command,
     platform,
+    build,
     msbuildArgs,
     latest,
     allowUnverifiedMirror,
@@ -295,6 +316,7 @@ export async function main(
       baseUrl: RELEASE_BASE_URL,
       version: latest ? null : readProductVersion(workspaceRoot),
       platform,
+      build,
       latest,
       fetchImpl,
       log
@@ -371,26 +393,28 @@ export async function main(
   }
   const store = createStore();
   if (command === 'upload' && android) {
-    await uploadAndroidPlatform({
+    const fragment = await uploadAndroidPlatform({
       workspaceRoot,
       baseUrl: RELEASE_BASE_URL,
       store,
       log
     });
+    const buildId = candidateBuildId(fragment.gitCommit);
     log(
-      `Uploaded android ${version}. Run mirror --platform android, then promote --platform android.`
+      `Uploaded android ${version} (build ${buildId}). Run mirror --platform android --build ${buildId}, then promote --platform android.`
     );
   } else if (command === 'upload') {
     if (platform === undefined || platform === 'android')
       throw new Error(`upload needs a desktop platform, got ${platform}`);
-    await uploadPlatform({
+    const fragment = await uploadPlatform({
       workspaceRoot,
       platform,
       baseUrl: RELEASE_BASE_URL,
       store
     });
+    const buildId = candidateBuildId(fragment.gitCommit);
     log(
-      `Uploaded ${platform} ${version}. Run mirror --platform ${platform}; once both platforms are mirrored, promote, or promote --platform ${platform} for a single-platform release.`
+      `Uploaded ${platform} ${version} (build ${buildId}). Run mirror --platform ${platform} --build ${buildId}; once both platforms are mirrored, promote, or promote --platform ${platform} for a single-platform release.`
     );
   } else if (command === 'mirror') {
     if (platform === undefined) throw new Error('mirror needs --platform');
@@ -402,6 +426,7 @@ export async function main(
     const record = await recordMainlandMirror({
       version,
       platform,
+      build,
       store,
       sshKey,
       fetchImpl,
@@ -416,6 +441,7 @@ export async function main(
     const result = await promotePlatform({
       version,
       platform,
+      build,
       baseUrl: RELEASE_BASE_URL,
       store,
       withoutMainlandMirror,
@@ -434,6 +460,7 @@ export async function main(
   } else {
     await promoteRelease({
       version,
+      build,
       baseUrl: RELEASE_BASE_URL,
       store,
       withoutMainlandMirror,

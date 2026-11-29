@@ -79,8 +79,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A version names one commit (ADR 0001); the run builds the ref it was
-      # dispatched from or the tagged commit, so the ask must match that ref.
+      # Each platform uploads an immutable candidate keyed by its 12-char commit
+      # SHA (ADR 0027); the dispatched ref or tag must still match VERSION.
       - name: Require the requested version to equal VERSION
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
@@ -370,5 +370,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           MAINLAND_MIRROR_SSH_KEY: ${{ secrets.MAINLAND_MIRROR_SSH_KEY }}
         run: |
-          just release::mirror "$RELEASE_PLATFORM" | tee "$RUNNER_TEMP/mirror.log"
+          just release::mirror "$RELEASE_PLATFORM" --build "$GITHUB_SHA" | tee "$RUNNER_TEMP/mirror.log"
           grep -E '^Recorded ' "$RUNNER_TEMP/mirror.log" >> "$GITHUB_STEP_SUMMARY" || true

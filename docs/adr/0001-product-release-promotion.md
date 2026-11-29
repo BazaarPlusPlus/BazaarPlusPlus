@@ -11,3 +11,5 @@ mod 是 installer 的 Payload，不是独立发布的产品。采用根目录单
 2026-10-22 注：[ADR 0010](0010-android-release-platform.md) 之后，发布产物不再只含 BPP 自己的字节：Android Release APK 在与发行商的合作授权下含游戏二进制。本记录的决定不变；双平台同版本同提交的要求由 ADR 0003 与 ADR 0010 限定在 lockstep 平台。
 
 2026-11-01 注：[ADR 0012](0012-android-app.md) 取代 ADR 0010。Android 发布产物不再含游戏二进制：Android App APK 只含 BPP 的运行时，用户自己安装官方游戏。interop 包是由游戏生成的派生物，在合作授权下放进公开桶。本记录的决定不变。
+
+2026-11-30 修订：[ADR 0027](0027-candidate-builds-and-per-platform-commits.md) 将未 `promote` 前的上传隔离到按 12 位短提交哈希寻址的候选构建区 `candidates/<version>/<buildId>/`，并在 `promote` 时通过 R2 `CopyObject` 固化到不可变的 `<version>/` 目录，同时允许同一产品版本的各平台来自不同 Git commit。已提升版本的 `<version>/` 不可变性、ETag 条件写、单一 `VERSION` 与“修复已发布产物必须升版本号”保持不变。

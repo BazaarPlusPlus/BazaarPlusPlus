@@ -13,7 +13,14 @@ import {
 } from './mirror.ts';
 import type { MirrorCheckResult } from './mirror.ts';
 import type { FetchImpl } from './r2-store.ts';
-import { buildPlatformManifest, fragmentKey } from './manifest.ts';
+import {
+  buildCandidatePointer,
+  buildPlatformManifest,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateMirrorRecordKey,
+  fragmentKey
+} from './manifest.ts';
 import type {
   AndroidPlatformManifest,
   DesktopPlatformFragment
@@ -198,8 +205,9 @@ function fragment(version: string, platform: string) {
   };
 }
 
-test('a push stages <version>/<file> from the verified release artifact and leaves no key behind', async () => {
+test('a push stages <version>/<buildId>/<file> from the verified release artifact and leaves no key behind', async () => {
   const store = new MemoryStore();
+  const buildId = 'a'.repeat(12);
   const uploaded = fragment('5.5.0', 'windows-x86_64');
   const bytes = installerBytes('5.5.0', 'windows-x86_64');
   store.objects.set(uploaded.installer.url.slice(baseUrl.length + 1), {
@@ -210,6 +218,7 @@ test('a push stages <version>/<file> from the verified release artifact and leav
   const push = (runRsync = network.runRsync) =>
     pushMainlandMirror({
       version: '5.5.0',
+      buildId,
       fragment: uploaded as DesktopPlatformFragment,
       sshKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nkey',
       fetchImpl: network.fetchImpl,
@@ -221,7 +230,7 @@ test('a push stages <version>/<file> from the verified release artifact and leav
   await push();
   const [pushed] = network.pushes;
   expect(pushed.files).toEqual({
-    '5.5.0/BazaarPlusPlus_5.5.0_x64-setup.exe': bytes
+    [`5.5.0/${buildId}/BazaarPlusPlus_5.5.0_x64-setup.exe`]: bytes
   });
   expect(pushed.args).toEqual([
     '-rt',
@@ -238,7 +247,7 @@ test('a push stages <version>/<file> from the verified release artifact and leav
     '1.14.150.142 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII5gPFM50Rx1AaeL5aic3VbTeYintL6QefTEUMX6c0Dj\n'
   );
   expect(
-    network.served.get('5.5.0/BazaarPlusPlus_5.5.0_x64-setup.exe')
+    network.served.get(`5.5.0/${buildId}/BazaarPlusPlus_5.5.0_x64-setup.exe`)
   ).toEqual(bytes);
   expect(fs.existsSync(workOf(pushed.args))).toBe(false);
   let failed: readonly string[] = [];
@@ -266,6 +275,7 @@ test('a push refuses a release artifact whose bytes differ from the fragment bef
   const push = () =>
     pushMainlandMirror({
       version: '5.5.0',
+      buildId: 'a'.repeat(12),
       fragment: uploaded,
       sshKey: 'key\n',
       fetchImpl: network.fetchImpl,
@@ -277,9 +287,18 @@ test('a push refuses a release artifact whose bytes differ from the fragment bef
   expect(runRsync).not.toHaveBeenCalled();
 });
 
-test('the mirror address is the version directory on the mirror host', () => {
+test('the mirror address is the version and build directory on the mirror host', () => {
   expect(mainlandMirrorUrl('6.4.4', 'BazaarPlusPlus_6.4.4_x64-setup.exe')).toBe(
     `${MAINLAND_MIRROR.baseUrl}/6.4.4/BazaarPlusPlus_6.4.4_x64-setup.exe`
+  );
+  expect(
+    mainlandMirrorUrl(
+      '6.4.4',
+      'BazaarPlusPlus_6.4.4_x64-setup.exe',
+      'a'.repeat(12)
+    )
+  ).toBe(
+    `${MAINLAND_MIRROR.baseUrl}/6.4.4/${'a'.repeat(12)}/BazaarPlusPlus_6.4.4_x64-setup.exe`
   );
 });
 
@@ -339,7 +358,7 @@ const androidApk = (version: string) =>
 
 async function androidRelease(version: string) {
   const store = new MemoryStore();
-  const { fragment, appKey } = await uploadAndroid(store, {
+  const { finalFragment, appKey } = await uploadAndroid(store, {
     version,
     gitCommit: 'a'.repeat(40),
     baseUrl
@@ -347,12 +366,16 @@ async function androidRelease(version: string) {
   const manifest = (mainlandUrl?: string) => {
     const built = buildPlatformManifest({
       version,
-      fragment
+      fragment: finalFragment
     }) as AndroidPlatformManifest;
     if (mainlandUrl) built.downloads[ANDROID].mainlandUrl = mainlandUrl;
     return built;
   };
-  return { fragment, manifest, apk: store.objects.get(appKey)!.bytes };
+  return {
+    fragment: finalFragment,
+    manifest,
+    apk: store.objects.get(appKey)!.bytes
+  };
 }
 
 test('before promotion the read-only check re-checks the recorded mirrors from the public origin', async () => {
@@ -641,4 +664,86 @@ test('the pre-promotion check can be limited to one platform', async () => {
   await expect(
     verifyMainlandMirrors({ baseUrl, version: '5.5.0', fetchImpl })
   ).rejects.toThrow(/mirror\.example\/mac/);
+});
+
+test('pre-promotion check resolves candidate pointers and explicit --build without final fragments', async () => {
+  const version = '5.7.0';
+  const commit = 'b'.repeat(40);
+  const buildId = 'b'.repeat(12);
+  const prefix = `candidates/${version}/${buildId}`;
+  const bytes = installerBytes(version, 'windows-x86_64');
+  const candidateFragment = {
+    schemaVersion: 1,
+    version,
+    platform: 'windows-x86_64',
+    gitCommit: commit,
+    installer: {
+      url: `${baseUrl}/${prefix}/windows-x86_64/installer/BazaarPlusPlus_${version}_x64-setup.exe`,
+      size: bytes.length,
+      sha256: sha256(bytes)
+    },
+    updater: {
+      url: `${baseUrl}/${prefix}/windows-x86_64/updater/pkg`,
+      size: 100,
+      sha256: 'b'.repeat(64),
+      signature: 'sig'
+    },
+    signatureFile: {
+      url: `${baseUrl}/${prefix}/windows-x86_64/updater/pkg.sig`,
+      size: 100,
+      sha256: 'b'.repeat(64)
+    },
+    managedPayload: {
+      url: `${baseUrl}/${prefix}/windows-x86_64/managed/BazaarPlusPlus_${version}_windows-x86_64-managed.zip`,
+      size: 100,
+      sha256: 'b'.repeat(64),
+      signature: 'managed-sig'
+    },
+    selfUpdatable: false,
+    historyDatabaseUserVersion: 1,
+    nonManagedPayloadDigest: 'e'.repeat(64)
+  };
+  const fetchImpl = publicOrigin(
+    {
+      [`${baseUrl}/${candidateCurrentKey(version, 'windows-x86_64')}`]:
+        buildCandidatePointer({
+          version,
+          platform: 'windows-x86_64',
+          gitCommit: commit
+        }),
+      [`${baseUrl}/${candidateFragmentKey(version, buildId, 'windows-x86_64')}`]:
+        candidateFragment,
+      [`${baseUrl}/${candidateMirrorRecordKey(version, buildId, 'windows-x86_64')}`]:
+        mirrorRecord(version, 'windows-x86_64', 'https://mirror.example/win')
+    },
+    { 'https://mirror.example/win': bytes }
+  );
+  const viaCurrent = await verifyMainlandMirrors({
+    baseUrl,
+    version,
+    platform: 'windows',
+    fetchImpl
+  });
+  expect(viaCurrent.results).toMatchObject([
+    { platform: 'windows-x86_64', outcome: 'verified' }
+  ]);
+  const viaBuild = await verifyMainlandMirrors({
+    baseUrl,
+    version,
+    platform: 'windows',
+    build: commit,
+    fetchImpl
+  });
+  expect(viaBuild.results).toMatchObject([
+    { platform: 'windows-x86_64', outcome: 'verified' }
+  ]);
+  await expect(
+    verifyMainlandMirrors({
+      baseUrl,
+      version,
+      platform: 'windows',
+      build: `${buildId}${'0'.repeat(28)}`,
+      fetchImpl
+    })
+  ).rejects.toThrow(/is from commit/);
 });

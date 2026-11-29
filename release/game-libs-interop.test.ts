@@ -289,6 +289,16 @@ function memoryStore() {
       objects.set(key, bytes);
       return true;
     },
+    async copy(sourceKey: string, destKey: string) {
+      const source = objects.get(sourceKey);
+      if (!source)
+        throw new Error(
+          `R2 COPY ${sourceKey} -> ${destKey} failed with HTTP 404`
+        );
+      if (objects.has(destKey)) return false;
+      objects.set(destKey, Buffer.from(source));
+      return true;
+    },
     async getFile(key: string, file: string) {
       if (!objects.has(key)) return null;
       fs.writeFileSync(file, objects.get(key)!);

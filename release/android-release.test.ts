@@ -51,10 +51,13 @@ import {
   androidManagedPayloadKey,
   androidAppVersionCode,
   androidNonManagedPayloadDigest,
-  fragmentKey,
+  candidateBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateKey,
   interopPackageKey,
   platformManifestPath,
-  validatePlatformFragment
+  validateCandidateFragment
 } from './manifest.ts';
 import { platformInventory } from './payload-inventory.ts';
 import { buildZipBuffer, readZipEntries } from './payload-zip.ts';
@@ -703,10 +706,14 @@ test('a release builds and signs its Android App and Interop Package, then strea
   ).toBe(true);
 
   const fragment = await upload(f, store);
-  expect(validatePlatformFragment(fragment, current, KEY)).toBe(fragment);
+  const buildId = candidateBuildId(COMMIT);
+  const cand = (key: string) => candidateKey(current, buildId, key);
+  expect(validateCandidateFragment(fragment, current, buildId, KEY)).toBe(
+    fragment
+  );
   expect(fragment.selfUpdatable).toBe(false);
   expect(fragment.app.url).toBe(
-    `${RELEASE_BASE_URL}/${androidAppKey(current)}`
+    `${RELEASE_BASE_URL}/${cand(androidAppKey(current))}`
   );
   const chunkWrites = store.writes.filter((key) =>
     key.startsWith(`${MANAGED_CHUNKS_PREFIX}/`)
@@ -715,22 +722,23 @@ test('a release builds and signs its Android App and Interop Package, then strea
   expect(
     store.writes.filter((key) => !key.startsWith(`${MANAGED_CHUNKS_PREFIX}/`))
   ).toEqual([
-    androidAppKey(current),
+    cand(androidAppKey(current)),
     publisher.interop.key,
-    androidManagedPayloadKey(current, 'publisher'),
+    cand(androidManagedPayloadKey(current, 'publisher')),
     play.interop.key,
-    androidManagedPayloadKey(current, 'play'),
-    androidManagedPayloadChunkIndexKey(current, 'publisher'),
-    `${androidManagedPayloadChunkIndexKey(current, 'publisher')}.sig`,
-    androidManagedPayloadChunkIndexKey(current, 'play'),
-    `${androidManagedPayloadChunkIndexKey(current, 'play')}.sig`,
-    `${androidManagedPayloadKey(current, 'publisher')}.sig`,
-    `${androidManagedPayloadKey(current, 'play')}.sig`,
-    fragmentKey(current, KEY)
+    cand(androidManagedPayloadKey(current, 'play')),
+    cand(androidManagedPayloadChunkIndexKey(current, 'publisher')),
+    `${cand(androidManagedPayloadChunkIndexKey(current, 'publisher'))}.sig`,
+    cand(androidManagedPayloadChunkIndexKey(current, 'play')),
+    `${cand(androidManagedPayloadChunkIndexKey(current, 'play'))}.sig`,
+    `${cand(androidManagedPayloadKey(current, 'publisher'))}.sig`,
+    `${cand(androidManagedPayloadKey(current, 'play'))}.sig`,
+    candidateFragmentKey(current, buildId, KEY),
+    candidateCurrentKey(current, KEY)
   ]);
   // Content-addressed chunks upload before any immutable versioned release object.
   expect(store.writes.slice(0, chunkWrites.length)).toEqual(chunkWrites);
-  expect(store.objects.get(androidAppKey(current))!.bytes).toEqual(
+  expect(store.objects.get(cand(androidAppKey(current)))!.bytes).toEqual(
     fs.readFileSync(apk)
   );
   expect(store.objects.get(publisher.interop.key)!.bytes).toEqual(interopZip);
@@ -740,8 +748,14 @@ test('a release builds and signs its Android App and Interop Package, then strea
 
   const promoted = await promote(f, store);
   expect(promoted.advanced).toBe(false);
+  expect(store.objects.get(androidAppKey(current))!.bytes).toEqual(
+    fs.readFileSync(apk)
+  );
   const published = JSON.parse(
     String(store.objects.get(platformManifestPath(KEY))!.bytes)
+  );
+  expect(published.downloads[KEY].app.url).toBe(
+    `${RELEASE_BASE_URL}/${androidAppKey(current)}`
   );
   expect(Object.keys(published.downloads[KEY])).toEqual([
     'app',
@@ -791,11 +805,13 @@ test('the next release ships its own App, keeps the stored Interop Package, and 
     return putFile(key, ...rest);
   };
   const fragment = await upload(f, store, { log });
+  const buildId = candidateBuildId(COMMIT);
+  const cand = (key: string) => candidateKey(next, buildId, key);
   const payloads = ANDROID_SOURCES.map((source) =>
-    androidManagedPayloadKey(next, source)
+    cand(androidManagedPayloadKey(next, source))
   );
   const chunkIndexes = ANDROID_SOURCES.map((source) =>
-    androidManagedPayloadChunkIndexKey(next, source)
+    cand(androidManagedPayloadChunkIndexKey(next, source))
   );
   const nextWrites = store.writes.slice(before);
   const nextChunkWrites = nextWrites.filter((key) =>
@@ -806,20 +822,23 @@ test('the next release ships its own App, keeps the stored Interop Package, and 
   expect(
     nextWrites.filter((key) => !key.startsWith(`${MANAGED_CHUNKS_PREFIX}/`))
   ).toEqual([
-    androidAppKey(next),
+    cand(androidAppKey(next)),
     ...payloads,
     ...chunkIndexes.flatMap((key) => [key, `${key}.sig`]),
     ...payloads.map((key) => `${key}.sig`),
-    fragmentKey(next, KEY)
+    candidateFragmentKey(next, buildId, KEY),
+    candidateCurrentKey(next, KEY)
   ]);
-  expect(streamed).toEqual([androidAppKey(next), ...payloads]);
+  expect(streamed).toEqual([cand(androidAppKey(next)), ...payloads]);
   expect(log).toHaveBeenCalledWith(
     `Already stored: ${manifest.adaptations.publisher.interop.key}`
   );
   expect(fragment.nonManagedPayloadDigest).toBe(
     promotedFragment.nonManagedPayloadDigest
   );
-  expect(fragment.selfUpdatable).toBe(true);
+  // selfUpdatable is evaluated authoritatively against the live Platform Release Manifest at promote time.
+  const promotedNext = await promote(f, store);
+  expect(promotedNext.platform.downloads[KEY].selfUpdatable).toBe(true);
 });
 
 const objectKeyOf = (url: string): string =>
@@ -871,22 +890,28 @@ test('an upload that stopped before its fragment completes by uploading the same
   const store = new MemoryStore();
   const manifest = await buildAndroidRelease(f.options);
   const current = version(f.workspaceRoot);
+  const buildId = candidateBuildId(COMMIT);
+  const candidateAppKey = candidateKey(current, buildId, manifest.app.key);
+  const candFragmentKey = candidateFragmentKey(current, buildId, KEY);
   store.beforePut = async (key) => {
-    if (key === fragmentKey(current, KEY)) throw new Error('the job timed out');
+    if (key === candFragmentKey) throw new Error('the job timed out');
   };
   await expect(upload(f, store)).rejects.toThrow(/timed out/);
-  expect(store.objects.has(manifest.app.key)).toBe(true);
+  expect(store.objects.has(candidateAppKey)).toBe(true);
 
   store.beforePut = undefined;
   await upload(f, store);
-  expect(store.writes.at(-1)).toBe(fragmentKey(current, KEY));
+  expect(store.writes.slice(-2)).toEqual([
+    candFragmentKey,
+    candidateCurrentKey(current, KEY)
+  ]);
 
   const other = new MemoryStore();
-  await other.put(manifest.app.key, Buffer.from('another APK'), {
+  await other.put(candidateAppKey, Buffer.from('another APK'), {
     ifNoneMatch: true
   });
   await expect(upload(f, other)).rejects.toThrow(
-    `Immutable release object differs: ${manifest.app.key}`
+    `Immutable candidate release object differs: ${candidateAppKey}`
   );
   const poisoned = new MemoryStore();
   await poisoned.put(
@@ -899,7 +924,7 @@ test('an upload that stopped before its fragment completes by uploading the same
   await expect(upload(f, poisoned)).rejects.toThrow(
     `Immutable release object differs: ${manifest.adaptations.publisher.interop.key}`
   );
-  expect(poisoned.writes).not.toContain(fragmentKey(current, KEY));
+  expect(poisoned.writes).not.toContain(candFragmentKey);
 });
 
 test('build refuses an App signed by another key than the pinned release key', async () => {
