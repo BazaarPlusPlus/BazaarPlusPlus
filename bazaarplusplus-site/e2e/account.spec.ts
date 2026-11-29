@@ -460,7 +460,7 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
   const board = steps.nth(0);
   await expect(board.getByRole('img', { name: 'ISO-Belle' })).toHaveAttribute(
     'src',
-    /^\/card-art\/\d{20}\.webp$/
+    /^https:\/\/cdn\.bazaarplusplus\.com\/card-art\/\d{20}\.webp$/
   );
   // The socket effect in the hand set is not a board item.
   await expect(board.getByLabel(/^Socket/)).toHaveCount(0);

@@ -8,9 +8,10 @@ import {
   type CardTier,
   type Enchantment,
   type FxMaterial,
-  type GameCard
+  type GameCard,
+  publishedCardSource
 } from '@bazaarplusplus/ui/game';
-import manifest from '../public/card-art/manifest.json';
+import manifest from './demo-data/card-art.json';
 import definitions from './demo-data/definition.json';
 import type { Locale } from './copy';
 const sizes: Record<string, CardSize> = { Small: 1, Medium: 2, Large: 3 };
@@ -37,7 +38,7 @@ export function detail(
 }
 export const pinnedSkills = manifest.skills;
 async function asset(file: string) {
-  const response = await fetch('/card-art/' + file);
+  const response = await fetch(publishedCardSource.base + file);
   if (!response.ok) throw new Error('Unavailable Card Art asset: ' + file);
   return response;
 }
@@ -68,7 +69,7 @@ export function card(
   const result = {
     id: p.id,
     name: p[lang],
-    art: '/card-art/' + p.file,
+    art: publishedCardSource.base + p.file,
     tier,
     tierLabel: gameTerms[lang].tiers[tier],
     enchant,

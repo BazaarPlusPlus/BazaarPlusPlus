@@ -91,12 +91,6 @@ export default defineConfig({
     }
   },
   server: {
-    proxy: {
-      '/card-art/': {
-        target: 'https://cdn.bazaarplusplus.com',
-        changeOrigin: true
-      }
-    },
     fs: {
       allow: [searchForWorkspaceRoot(process.cwd())]
     }

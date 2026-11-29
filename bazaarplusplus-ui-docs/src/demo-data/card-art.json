@@ -202,6 +202,88 @@
       "tier": "Legendary"
     }
   ],
+  "icons": [
+    "ammo",
+    "burn",
+    "caution",
+    "charge",
+    "coins",
+    "cooldown",
+    "crit",
+    "damage",
+    "destroy",
+    "flying",
+    "freeze",
+    "fusion",
+    "gem",
+    "haste",
+    "heal",
+    "health",
+    "income",
+    "joy",
+    "lifesteal",
+    "multicast",
+    "poison",
+    "prestige",
+    "rank-bronze",
+    "rank-diamond",
+    "rank-gold",
+    "rank-legendary",
+    "rank-silver",
+    "regen",
+    "reload",
+    "repeatable",
+    "reroll",
+    "shield",
+    "slow",
+    "stat-coins",
+    "stat-health",
+    "strength",
+    "tempo",
+    "toughness",
+    "transform",
+    "trophy-bronze",
+    "trophy-diamond",
+    "trophy-gold",
+    "trophy-silver",
+    "upgrade",
+    "warning",
+    "xp"
+  ],
+  "heroes": {
+    "Dooley": [
+      "emblem",
+      "portrait"
+    ],
+    "Jules": [
+      "emblem",
+      "portrait"
+    ],
+    "Karnok": [
+      "emblem",
+      "portrait"
+    ],
+    "Mak": [
+      "emblem",
+      "portrait"
+    ],
+    "Pygmalien": [
+      "emblem",
+      "portrait"
+    ],
+    "Stelle": [
+      "emblem",
+      "portrait"
+    ],
+    "TheDragons": [
+      "emblem",
+      "portrait"
+    ],
+    "Vanessa": [
+      "emblem",
+      "portrait"
+    ]
+  },
   "textures": [
     "001cf14bc0450931e159.webp",
     "001de85dc24107ab17cd.webp",

@@ -51,6 +51,7 @@ test('each public visual export belongs to a live demo', () => {
             // UI kit's catalog tests and product Run Detail tests cover them.
             'CardCatalog',
             'createCardCatalogClient',
+            'publishedCardSource',
             'useCardCatalog',
             'useOptionalCardCatalog',
             'StreamFrames'

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { CardCatalog } from '@bazaarplusplus/ui/game';
+import { CardCatalog, publishedCardSource } from '@bazaarplusplus/ui/game';
 
 import HeroOverviewDashboard from '../features/heroes/HeroOverviewDashboard';
 import type { AnalysisScope } from '../features/heroes/hero-analysis';
@@ -9,8 +9,6 @@ import {
 } from '../features/heroes/hero-metrics-dataset';
 import { ErrorScreen, LoadingScreen } from './screens';
 import type { ResolvedSpaLocation } from './router';
-
-const CARD_SOURCE = { base: '/card-art/' };
 
 type RoutePageProps = {
   location: ResolvedSpaLocation;
@@ -48,7 +46,7 @@ export function HeroOverviewPage({ location, onScopeChange }: RoutePageProps) {
 
   return (
     <CardCatalog
-      source={data.days.length ? CARD_SOURCE : null}
+      source={data.days.length ? publishedCardSource : null}
       locale={location.locale}
       preloadLocaleText={false}
     >

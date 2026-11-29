@@ -27,6 +27,11 @@ import {
  */
 export type CardSource = { base: string; revision?: string };
 
+/** The published Card Art set (root ADR 0020). */
+export const publishedCardSource: CardSource = {
+  base: 'https://cdn.bazaarplusplus.com/card-art/'
+};
+
 /** A card as Runs record it; `name` is the product's own name for it, used when the catalog has none. */
 export type CardInput = {
   templateId: string | null;

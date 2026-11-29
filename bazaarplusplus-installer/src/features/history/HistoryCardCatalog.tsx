@@ -1,6 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { CardCatalog, type CardSource } from '@bazaarplusplus/ui/game';
+import {
+  CardCatalog,
+  publishedCardSource,
+  type CardSource
+} from '@bazaarplusplus/ui/game';
 import { hasTauriRuntime } from '../../api/runtime';
 import { ModalSource } from '../../components/ui/ModalCoordinator';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -8,7 +12,7 @@ import { useCardCatalogStatus } from '../install/useCardCatalogStatus';
 
 /**
  * The card catalog exported from the installed game, served as `bppcard://`. Browser Preview
- * reads the published set through the dev server's `/card-art/` proxy instead.
+ * reads the published set instead.
  */
 function useCardSource() {
   const { status } = useCardCatalogStatus();
@@ -20,7 +24,7 @@ function useCardSource() {
         : {
             base: hasTauriRuntime()
               ? convertFileSrc('', 'bppcard')
-              : '/card-art/',
+              : publishedCardSource.base,
             revision
           },
     [revision]

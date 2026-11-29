@@ -24,7 +24,7 @@ export default defineConfig({
       'playwright-report/**',
 
       // Goldens and fixtures the tests compare byte for byte.
-      'public/card-art/**',
+      'e2e/fixtures/card-art/**',
       'src/demo-data/*.json'
     ]
   },

@@ -232,7 +232,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
   // scripts/vite-plus.test.ts pins its vite-plus version to root package.json.
   ['bazaarplusplus-ui-docs/package.json', ['release']],
   // Site browser goldens render the pinned hero portraits from the UI docs.
-  ['bazaarplusplus-ui-docs/public/card-art/', ['site']],
+  ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
   ['bazaarplusplus-site/package.json', ['release']],
   ['bazaarplusplus-installer/static/support/', ['site']],
   ['bazaarplusplus-installer/src-tauri/resources/', ['mod']],

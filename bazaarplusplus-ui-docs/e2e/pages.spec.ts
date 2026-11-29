@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './card-art';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import catalog from '../public/card-art/index.json';
+import catalog from './fixtures/card-art/index.json';
 import { encounters } from '../src/demo-data/encounters';
 import { pages } from '../src/pages';
 

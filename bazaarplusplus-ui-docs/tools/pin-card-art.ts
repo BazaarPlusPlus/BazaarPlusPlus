@@ -11,10 +11,12 @@ import type { CardDefinition } from '../../packages/ui/src/game/CardDetail';
 import run from '../src/demo-data/run.json';
 import replayFixture from '../src/demo-data/replay.json';
 import { cardTiers } from '../../packages/ui/src/game/types';
+import { publishedCardSource } from '../../packages/ui/src/game/catalog';
 import { encounters } from '../src/demo-data/encounters';
 
-const origin = 'https://cdn.bazaarplusplus.com/card-art/';
-const dir = 'public/card-art/';
+const origin = publishedCardSource.base;
+// The specs serve this directory in place of the published set.
+const dir = 'e2e/fixtures/card-art/';
 const local = process.argv[2];
 async function fetchFile(name: string) {
   if (local) return readFileSync(join(local, name));
@@ -203,7 +205,7 @@ for (let i = 0; i < names.length; i += 6)
       .map(async (name) => writeFileSync(dir + name, await fetchFile(name)))
   );
 writeFileSync(
-  dir + 'manifest.json',
+  'src/demo-data/card-art.json',
   JSON.stringify(
     {
       origin: local ? 'local-card-catalog' : origin,
@@ -212,6 +214,13 @@ writeFileSync(
       text: index.text,
       cards,
       skills,
+      icons: Object.keys(icons).sort(),
+      heroes: Object.fromEntries(
+        Object.entries(heroes).map(([hero, variants]) => [
+          hero,
+          Object.keys(variants).sort()
+        ])
+      ),
       textures: names
     },
     null,
