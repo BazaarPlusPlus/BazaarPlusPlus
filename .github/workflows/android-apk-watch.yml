@@ -6,7 +6,8 @@ name: Android APK watch
 # play_apks captures a Google Play build instead (ADR 0019): its base and split
 # APKs, pulled from a device and stored with `game-libs.ts upload-apks`, become
 # the android-play entry, through the same capture, publish, check and pull
-# request steps. Only the publisher run writes the Game Status. When only the
+# request steps. A separate job checks the public Play listing for new versions.
+# Only the publisher run writes the Game Status. When only the
 # game's content changed (same libil2cpp.so and global-metadata.dat), it opens
 # a pull request with the lock alone. When the game code changed, it checks
 # that the Android Mod still builds against the new interop and opens a pull
@@ -38,6 +39,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  play-version:
+    name: Check the Google Play version
+    if: github.event_name == 'schedule' || inputs.play_apks == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - name: Compare the Play listing with the Snapshot Lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_ASSIGNEE: ${{ vars.ANDROID_UPDATE_ASSIGNEE }}
+        run: |
+          if ! check="$(bun release/game-libs.ts play-store-check)"; then
+            echo "Google Play version check failed. See the job log." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          store="$(jq -r .storeVersion <<< "$check")"
+          locked="$(jq -r .lockedVersion <<< "$check")"
+          echo "Google Play: $store (Snapshot Lock: $locked)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$(jq -r .newer <<< "$check")" != true ]]; then exit 0; fi
+
+          title="Google Play update: The Bazaar $store"
+          tracked="$(gh issue list --state all --search "\"$title\" in:title" --json title |
+            jq --arg title "$title" 'any(.[]; .title == $title)')"
+          if [[ "$tracked" == true ]]; then exit 0; fi
+
+          gh issue create --title "$title" ${UPDATE_ASSIGNEE:+--assignee="$UPDATE_ASSIGNEE"} --body-file - <<EOF
+          The US [Google Play listing](https://play.google.com/store/apps/details?id=com.tempogames.thebazaar&gl=US) reports **$store**. The Snapshot Lock records **$locked** for Google Play.
+
+          Capture the base and split APKs from an updated device and [run the Play snapshot workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/master/docs/release.md#android-发布顺序) to check the game code and determine whether a new adaptation is needed.
+
+          [Detection run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+          EOF
+
   # Runs the Patcher and Cpp2IL on the publisher's APK, so it reads only the
   # repository-scope R2 token and never the release environment, which holds
   # the Android release key.
@@ -207,6 +250,7 @@ jobs:
           GAME: ${{ steps.capture.outputs.game }}
           SOURCE: ${{ steps.capture.outputs.source }}
           BRANCH: ${{ steps.capture.outputs.branch }}
+          UPDATE_ASSIGNEE: ${{ steps.capture.outputs.source == 'publisher' && vars.ANDROID_UPDATE_ASSIGNEE || '' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -224,7 +268,7 @@ jobs:
 
           - N/A
           EOF
-          gh pr create --base master --head "$BRANCH" --title "chore(mod): record Android game $GAME" --body-file "$RUNNER_TEMP/body.md"
+          gh pr create --base master --head "$BRANCH" --title "chore(mod): record Android game $GAME" ${UPDATE_ASSIGNEE:+--assignee="$UPDATE_ASSIGNEE"} --body-file "$RUNNER_TEMP/body.md"
       - if: steps.capture.outputs.fresh == 'true' && steps.capture.outputs.change == 'code'
         name: Open the pull request
         env:
@@ -233,6 +277,7 @@ jobs:
           SOURCE: ${{ steps.capture.outputs.source }}
           BRANCH: ${{ steps.capture.outputs.branch }}
           VERIFY: ${{ steps.verify.outcome }}
+          UPDATE_ASSIGNEE: ${{ steps.capture.outputs.source == 'publisher' && vars.ANDROID_UPDATE_ASSIGNEE || '' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -256,7 +301,7 @@ jobs:
 
           - Improved: Android supports game $GAME.
           EOF
-          gh pr create --base master --head "$BRANCH" --title "chore(mod): capture Android game $GAME" --body-file "$RUNNER_TEMP/body.md"
+          gh pr create --base master --head "$BRANCH" --title "chore(mod): capture Android game $GAME" ${UPDATE_ASSIGNEE:+--assignee="$UPDATE_ASSIGNEE"} --body-file "$RUNNER_TEMP/body.md"
       # The lock on master records the official APK (unchanged, or the same
       # bytes under a new ETag), or the capture above recorded it for the lock
       # pull request, open or just opened. The download page compares it with

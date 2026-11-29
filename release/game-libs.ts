@@ -22,6 +22,7 @@ import {
   publishGameStatus
 } from './game-status.ts';
 import type { SteamState } from './game-status.ts';
+import { checkPlayStore } from './google-play.ts';
 import {
   captureInteropSnapshot,
   checkGameLibsLock,
@@ -104,6 +105,7 @@ const usage = `Game Assembly and Interop Snapshot commands (driven by bazaarplus
   bun release/game-libs.ts official-apk     Print changed or unchanged: the publisher's APK against
                                              the android-publisher entry's (size and ETag, no download)
   bun release/game-libs.ts official-apk-url Print the publisher's official Android APK URL
+  bun release/game-libs.ts play-store-check Print {storeVersion, lockedVersion, newer} from the US Play listing
   bun release/game-libs.ts downloaded-apk --apk <TheBazaar.apk> --headers <curl --dump-header file>
                                              Print {kind, size, sha256, etag, lockedSha256, lockedEtag,
                                              etagBranch}: kind is capture, etag or none
@@ -224,6 +226,10 @@ export async function cliMain(
       }
       case 'official-apk-url': {
         printLine(OFFICIAL_ANDROID_APK_URL);
+        return 0;
+      }
+      case 'play-store-check': {
+        printLine(JSON.stringify(await checkPlayStore(workspaceRoot)));
         return 0;
       }
       case 'downloaded-apk': {
