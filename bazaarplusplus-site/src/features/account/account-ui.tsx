@@ -1,13 +1,17 @@
 import { useEffect, useId, type InputHTMLAttributes } from 'react';
-import { RankBadge } from '@bazaarplusplus/ui/game';
+import { Badge } from '@bazaarplusplus/ui';
+import {
+  RankBadge,
+  RunOutcomeBadge,
+  type RunOutcomeTier
+} from '@bazaarplusplus/ui/game';
 
 import aliasTable from '../../../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json';
 import type { AccountRoutePage, Locale } from '../../app/router';
 import {
   fillCopy,
   getSiteCopy,
-  type AccountErrorKey,
-  type RunOutcomeTier
+  type AccountErrorKey
 } from '../../content/site-copy';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { errorCode, isSignedOut, type AccountRecord } from './account-api';
@@ -43,9 +47,10 @@ export function RunOutcome({
 }) {
   const tier = runOutcomeTier(victories, losses);
   return (
-    <span className="bpp-outcome" data-tier={tier}>
-      {getSiteCopy(locale).account.outcomes[tier]}
-    </span>
+    <RunOutcomeBadge
+      tier={tier}
+      label={getSiteCopy(locale).account.outcomes[tier]}
+    />
   );
 }
 
@@ -105,6 +110,58 @@ export function useSignedOutRedirect(
 
 export const ACCOUNT_QUERY = ['account'] as const;
 
+export function runRatingDelta(run: AccountRecord, locale: Locale) {
+  if (run.final_player_rating == null || run.final_player_rating_delta == null)
+    return null;
+  return new Intl.NumberFormat(getIntlLocale(locale), {
+    signDisplay: 'exceptZero'
+  }).format(run.final_player_rating_delta);
+}
+
+export function RunWinLoss({
+  run,
+  locale,
+  badge = false
+}: {
+  run: AccountRecord;
+  locale: Locale;
+  badge?: boolean;
+}) {
+  const copy = getSiteCopy(locale).account;
+  const wins = run.victories ?? '—';
+  const losses = run.losses ?? '—';
+  if (badge) {
+    return (
+      <Badge
+        dot={false}
+        className="inline-grid grid-cols-2 gap-0 px-0 tabular-nums"
+      >
+        <span className="inline-flex items-baseline justify-center gap-1 px-2">
+          <strong
+            className={`min-w-[2ch] text-right ${(run.victories ?? 0) > 0 ? 'text-success' : 'text-text-3'}`}
+          >
+            {wins}
+          </strong>{' '}
+          <span className="text-micro">{copy.winCountLabel}</span>
+        </span>
+        <span className="inline-flex items-baseline justify-center gap-1 border-l border-line-strong px-2">
+          <strong
+            className={`min-w-[2ch] text-right ${(run.losses ?? 0) > 0 ? 'text-danger-text' : 'text-text-3'}`}
+          >
+            {losses}
+          </strong>{' '}
+          <span className="text-micro">{copy.lossCountLabel}</span>
+        </span>
+      </Badge>
+    );
+  }
+  return (
+    <span className="text-body-medium whitespace-nowrap text-text-1">
+      {fillCopy(copy.winLoss, { wins, losses })}
+    </span>
+  );
+}
+
 /** Wins and losses, final rank, and rating with its change. */
 export function RunFacts({
   run,
@@ -113,26 +170,14 @@ export function RunFacts({
   run: AccountRecord;
   locale: Locale;
 }) {
-  const copy = getSiteCopy(locale).account;
-  const delta = new Intl.NumberFormat(getIntlLocale(locale), {
-    signDisplay: 'exceptZero'
-  });
+  const delta = runRatingDelta(run, locale);
   const rating =
     run.final_player_rating == null
       ? null
-      : `${run.final_player_rating}${
-          run.final_player_rating_delta == null
-            ? ''
-            : ` (${delta.format(run.final_player_rating_delta)})`
-        }`;
+      : `${run.final_player_rating}${delta == null ? '' : ` (${delta})`}`;
   return (
     <>
-      <span className="text-body-medium text-text-1">
-        {fillCopy(copy.winLoss, {
-          wins: run.victories ?? '—',
-          losses: run.losses ?? '—'
-        })}
-      </span>
+      <RunWinLoss run={run} locale={locale} />
       <RankBadge rank={run.final_player_rank} />
       {rating != null && <span className="text-text-2">{rating}</span>}
     </>

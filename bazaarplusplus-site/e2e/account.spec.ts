@@ -95,7 +95,17 @@ test('a signed-out player signs in with email and password', async ({
   );
   await expect(page.getByRole('main')).toContainText(EMAIL);
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  const signOut = page
+    .getByRole('main')
+    .getByRole('button', { name: 'Sign out' });
+  const signOutDialog = page.getByRole('dialog', { name: 'Sign out' });
+  await signOut.click();
+  await signOutDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(signOut).toBeFocused();
+  expect(calls).not.toContain('POST logout');
+
+  await signOut.click();
+  await signOutDialog.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login\?lang=en$/);
   expect(calls.filter((call) => call.startsWith('POST'))).toEqual([
     'POST login',
@@ -205,12 +215,12 @@ test('an unlinked profile generates a bind code that links in the game', async (
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/account');
-  await page.getByRole('button', { name: '生成绑定码' }).click();
-  await expect(page.getByRole('status', { name: '生成绑定码' })).toHaveText(
-    'K7MQ-2XPA'
-  );
   await expect(page.getByRole('main')).toContainText(
-    '在游戏内打开 对局历史 → BPP 账号，输入此码。'
+    '在游戏中打开「对局历史」，进入「BPP 账号」并输入绑定码。'
+  );
+  await page.getByRole('button', { name: '生成绑定码' }).click();
+  await expect(page.getByRole('status', { name: '绑定码' })).toHaveText(
+    'K7MQ-2XPA'
   );
   await expect(page.getByRole('timer')).toHaveText(/^(10:00|9:5\d) 后过期$/);
   await page.getByRole('button', { name: '复制' }).click();
@@ -225,11 +235,15 @@ test('an unlinked profile generates a bind code that links in the game', async (
   });
   expect(codes).toBe(1);
 
-  // The bind finishes in the game; returning to the tab refreshes the profile.
+  const checkBinding = page.getByRole('button', { name: '检查绑定状态' });
+  await checkBinding.click();
+  await expect(
+    page.getByText('暂未检测到绑定。请在游戏里提交绑定码后再检查。')
+  ).toBeVisible();
+
+  // The bind finishes in the game; checking again refreshes the profile.
   me = LINKED_ME;
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('visibilitychange'))
-  );
+  await checkBinding.click();
   await expect(page.getByRole('main')).toContainText('SamplePlayer');
 });
 
@@ -254,9 +268,14 @@ test('a linked profile links to its records, unlinks after confirming and delete
   const main = page.getByRole('main');
   await expect(main).toContainText('SamplePlayer');
   await expect(main).toContainText('绑定于 2026年11月18日');
-  await expect(page.getByRole('link', { name: '全部战绩 →' })).toHaveAttribute(
-    'href',
-    '/records'
+  const backToRecords = main.getByRole('link', { name: '返回我的战绩' });
+  await expect(backToRecords).toHaveAttribute('href', '/records');
+  await expect(backToRecords).toHaveClass(/bpp-btn-primary/);
+  await expect(main.getByRole('button', { name: '退出登录' })).toHaveClass(
+    /bpp-btn-ghost/
+  );
+  await expect(main.getByRole('button', { name: '删除账号' })).toHaveClass(
+    /bpp-btn-ghost/
   );
   await page.screenshot({
     path: test.info().outputPath('account-1280.png'),
@@ -278,6 +297,7 @@ test('a linked profile links to its records, unlinks after confirming and delete
   await page.getByRole('button', { name: '解绑' }).click();
   await dialog.getByRole('button', { name: '解绑' }).click();
   await expect(page.getByRole('button', { name: '生成绑定码' })).toBeVisible();
+  await expect(backToRecords).toHaveCount(0);
 
   await page.getByRole('button', { name: '删除账号' }).click();
   await expect(dialog.getByRole('button', { name: '删除账号' })).toBeDisabled();
@@ -319,18 +339,24 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   const heroRows = main.getByRole('row');
   await expect(heroRows).toHaveCount(4);
   await expect(heroRows.nth(1)).toContainText(/Stelle\s*3\s*7\.0\s*1/);
-  await expect(heroRows.nth(3)).toContainText(/TheDragons\s*1\s*10\.0\s*1/);
+  await expect(heroRows.nth(3)).toContainText(/The Dragons\s*1\s*10\.0\s*1/);
 
   // Days newest first; the late upload sorts by when it ended.
-  const days = main.getByRole('heading', { level: 2 });
+  const history = main.getByRole('region', { name: 'Run history' });
+  const days = history.getByRole('heading', { level: 3 });
   await expect(days).toHaveCount(3);
   await expect(days.nth(0)).toHaveText('Today');
   await expect(days.nth(1)).toHaveText('Yesterday');
-  const rows = main.getByRole('listitem');
+  const rows = history.getByRole('listitem');
   await expect(rows).toHaveCount(6);
+  await expect(rows.first().locator('.bpp-hero-badge-mark svg')).toBeVisible();
+  await expect(rows.first().locator('.bpp-hero-badge-dot')).toHaveCount(0);
+  await expect(rows.first().locator('.bpp-outcome svg')).toBeVisible();
   await expect(rows.nth(0)).toContainText('Gold victory');
-  await expect(rows.nth(0)).toContainText('1218 (+22)');
-  await expect(rows.nth(2)).toContainText('7–5');
+  await expect(rows.first().locator('.bpp-rank-badge')).toContainText('1218');
+  await expect(rows.first().getByText('+22', { exact: true })).toBeVisible();
+  await expect(rows.nth(2)).toContainText('7 W');
+  await expect(rows.nth(2)).toContainText('5 L');
   await expect(rows.nth(3)).toContainText('Diamond victory');
   await page.screenshot({
     path: test.info().outputPath('records-1280.png'),
@@ -338,6 +364,13 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalScroll(page);
+  const heroPerformance = main.getByRole('button', {
+    name: 'Hero performance'
+  });
+  await expect(heroPerformance).toHaveAttribute('aria-expanded', 'false');
+  await heroPerformance.click();
+  await expect(main.getByRole('table')).toBeVisible();
+  await heroPerformance.click();
   await page.screenshot({
     path: test.info().outputPath('records-390.png'),
     fullPage: true

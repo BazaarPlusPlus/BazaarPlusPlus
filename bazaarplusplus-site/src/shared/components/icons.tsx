@@ -26,6 +26,14 @@ function Icon({
 
 type IconProps = { className?: string };
 
+export function ChevronRightIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="m9 18 6-6-6-6" />
+    </Icon>
+  );
+}
+
 export function DownloadIcon({ className }: IconProps) {
   return (
     <Icon className={className}>

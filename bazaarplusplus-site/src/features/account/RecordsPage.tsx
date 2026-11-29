@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, StatusPanel } from '@bazaarplusplus/ui';
+import { CardCatalog, RankBadge } from '@bazaarplusplus/ui/game';
+import { useState } from 'react';
 
 import {
   buildRouteHref,
@@ -10,14 +12,19 @@ import {
 } from '../../app/router';
 import { fillCopy, getSiteCopy } from '../../content/site-copy';
 import HeroBadge from '../../shared/components/HeroBadge';
-import PageLayout, { PageHeading } from '../../shared/components/PageLayout';
+import { ChevronRightIcon } from '../../shared/components/icons';
+import PageLayout, {
+  PageHeading,
+  SectionHeading
+} from '../../shared/components/PageLayout';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { loadMe, loadRuns, type AccountRecord } from './account-api';
 import {
   ACCOUNT_QUERY,
-  RunFacts,
   RunOutcome,
+  RunWinLoss,
   heroName,
+  runRatingDelta,
   useSignedOutRedirect
 } from './account-ui';
 import {
@@ -37,6 +44,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CHART_WIDTH = 320;
 const CHART_HEIGHT = 72;
 const CHART_PAD = 6;
+const CARD_SOURCE = { base: '/card-art/' };
 
 function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
@@ -48,7 +56,7 @@ function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   });
   const signed = new Intl.NumberFormat(intl, { signDisplay: 'exceptZero' });
   return (
-    <dl className="bpp-panel grid grid-cols-2 sm:grid-cols-4">
+    <dl className="bpp-panel grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4 lg:grid-cols-2">
       {[
         [copy.statRuns, number.format(stats.runs)],
         [copy.avgVictories, decimal.format(stats.avgVictories)],
@@ -57,13 +65,13 @@ function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
           copy.ratingChange,
           stats.ratingChange == null ? '—' : signed.format(stats.ratingChange)
         ]
-      ].map(([label, value], index) => (
+      ].map(([label, value]) => (
         <div
           key={label}
-          className={`flex flex-col-reverse items-center gap-1 px-2 py-4 ${index % 2 ? 'border-l border-line' : ''} ${index > 1 ? 'border-t border-line sm:border-t-0' : ''} ${index === 2 ? 'sm:border-l' : ''}`}
+          className="flex min-w-0 flex-col-reverse gap-1 bg-panel px-3 py-3"
         >
           <dt className="text-small text-text-3">{label}</dt>
-          <dd className="text-display leading-none font-semibold text-text-1 tabular-nums">
+          <dd className="text-lg leading-none font-semibold text-text-1 tabular-nums">
             {value}
           </dd>
         </div>
@@ -94,50 +102,51 @@ function RatingChart({
   const [lx, ly] = xy.at(-1)!;
   const number = new Intl.NumberFormat(getIntlLocale(locale));
   return (
-    <div className="bpp-panel bpp-panel-pad">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-small text-text-3">{copy.rating}</span>
-        <span className="text-small text-text-2">{last.rank}</span>
+    <section className="bpp-panel bpp-panel-pad">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <h3 className="bpp-panel-title">{copy.rating}</h3>
+          <strong className="text-lg leading-none text-text-1 tabular-nums">
+            {number.format(last.rating)}
+          </strong>
+        </div>
+        <RankBadge rank={last.rank} />
       </div>
-      <div className="flex items-end gap-4">
-        <span className="text-display leading-none font-semibold text-text-1 tabular-nums">
-          {number.format(last.rating)}
-        </span>
-        <svg
-          role="img"
-          aria-label={fillCopy(copy.ratingChart, { count: points.length })}
-          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          preserveAspectRatio="none"
-          className="h-[72px] min-w-0 flex-1 overflow-visible"
-        >
-          <polyline
-            points={xy.map(([x, y]) => `${x},${y}`).join(' ')}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="2"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-          {/* A zero-length round cap stays circular while the chart stretches. */}
-          <line
-            x1={lx}
-            y1={ly}
-            x2={lx}
-            y2={ly}
-            stroke="var(--accent)"
-            strokeWidth="7"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-      </div>
-    </div>
+      <svg
+        role="img"
+        aria-label={fillCopy(copy.ratingChart, { count: points.length })}
+        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+        preserveAspectRatio="none"
+        className="h-16 w-full min-w-0 overflow-visible"
+      >
+        <polyline
+          points={xy.map(([x, y]) => `${x},${y}`).join(' ')}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        {/* A zero-length round cap stays circular while the chart stretches. */}
+        <line
+          x1={lx}
+          y1={ly}
+          x2={lx}
+          y2={ly}
+          stroke="var(--accent)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </section>
   );
 }
 
 function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
+  const [expanded, setExpanded] = useState(false);
   const intl = getIntlLocale(locale);
   const number = new Intl.NumberFormat(intl);
   const decimal = new Intl.NumberFormat(intl, {
@@ -146,70 +155,114 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   });
   if (stats.heroes.length === 0) return null;
   return (
-    <div className="bpp-panel overflow-x-auto">
-      <table className="w-full text-left text-body tabular-nums">
-        <thead className="text-small text-text-3">
-          <tr>
-            <th className="px-4 py-3 font-medium">{copy.hero}</th>
-            <th className="px-2 py-3 text-right font-medium">
-              {copy.heroRuns}
-            </th>
-            <th className="px-2 py-3 text-right font-medium">
-              {copy.avgVictories}
-            </th>
-            <th className="px-4 py-3 text-right font-medium">
-              {copy.statTenWins}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {stats.heroes.map((row) => (
-            <tr key={row.hero} className="border-t border-line">
-              <td className="px-4 py-2.5">
-                <HeroBadge hero={heroName(row.hero)} />
-              </td>
-              <td className="px-2 py-2.5 text-right">
-                {number.format(row.runs)}
-              </td>
-              <td className="px-2 py-2.5 text-right">
-                {decimal.format(row.avgVictories)}
-              </td>
-              <td className="px-4 py-2.5 text-right">
-                {number.format(row.tenWins)}
-              </td>
+    <section className="bpp-panel min-w-0 overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-1 sm:px-4 lg:py-2.5">
+        <h3 className="bpp-panel-title">{copy.heroBreakdown}</h3>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="min-h-(--touch-target) min-w-(--touch-target) lg:hidden"
+          aria-label={copy.heroBreakdown}
+          aria-controls="record-hero-table"
+          aria-expanded={expanded}
+          icon={
+            <ChevronRightIcon
+              className={`size-4 ${expanded ? 'rotate-90' : ''}`}
+            />
+          }
+          onClick={() => setExpanded(!expanded)}
+        />
+      </div>
+      <div
+        id="record-hero-table"
+        className={`overflow-x-auto border-t border-line ${expanded ? '' : 'hidden lg:block'}`}
+      >
+        <table className="w-full text-left text-body tabular-nums">
+          <thead className="text-small text-text-3">
+            <tr>
+              <th className="px-3 py-2 font-medium sm:px-4">{copy.hero}</th>
+              <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
+                {copy.heroRuns}
+              </th>
+              <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
+                {copy.avgVictories}
+              </th>
+              <th className="px-3 py-2 text-right font-medium whitespace-nowrap sm:px-4">
+                {copy.statTenWins}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {stats.heroes.map((row) => (
+              <tr key={row.hero} className="border-t border-line">
+                <td className="px-3 py-2 sm:px-4">
+                  <HeroBadge
+                    hero={heroName(row.hero)}
+                    locale={locale}
+                    variant="portrait"
+                  />
+                </td>
+                <td className="px-2 py-2 text-right">
+                  {number.format(row.runs)}
+                </td>
+                <td className="px-2 py-2 text-right">
+                  {decimal.format(row.avgVictories)}
+                </td>
+                <td className="px-3 py-2 text-right sm:px-4">
+                  {number.format(row.tenWins)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
-function RunRow({ run, locale }: { run: AccountRecord; locale: Locale }) {
-  const time = new Intl.DateTimeFormat(getIntlLocale(locale), {
-    timeStyle: 'short'
-  });
+function RunRow({
+  run,
+  locale,
+  timeLabel
+}: {
+  run: AccountRecord;
+  locale: Locale;
+  timeLabel: string;
+}) {
+  const delta = runRatingDelta(run, locale);
   return (
     <li className="border-b border-line last:border-b-0">
       <a
         href={runHref(run.run_id, locale)}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 text-body text-text-1 no-underline transition-colors duration-(--t-fast) hover:bg-hover sm:grid-cols-[10rem_9rem_minmax(0,1fr)_auto]"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-body text-text-1 no-underline transition-colors duration-(--t-fast) hover:bg-hover focus-visible:bg-hover focus-visible:outline-offset-[-2px] sm:grid-cols-[minmax(7.5rem,1fr)_minmax(8.5rem,1fr)_minmax(0,1.65fr)_auto] sm:gap-x-3 sm:px-4"
       >
         <span className="min-w-0">
-          <HeroBadge hero={heroName(run.hero ?? '—')} />
+          <HeroBadge
+            hero={heroName(run.hero ?? '—')}
+            locale={locale}
+            variant="portrait"
+          />
         </span>
-        <span className="justify-self-end sm:justify-self-start">
+        <span className="flex items-center justify-end gap-1.5 text-small whitespace-nowrap tabular-nums sm:justify-start">
+          <RankBadge
+            rank={run.final_player_rank}
+            rating={run.final_player_rating}
+          />
+          {delta != null && <span className="text-text-2">{delta}</span>}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-small tabular-nums">
           <RunOutcome
             locale={locale}
             victories={run.victories}
             losses={run.losses}
           />
+          <RunWinLoss run={run} locale={locale} badge />
         </span>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-small tabular-nums">
-          <RunFacts run={run} locale={locale} />
-        </span>
-        <span className="justify-self-end text-small text-text-3 tabular-nums">
-          {time.format(run.ended_at_ms)}
+        <span className="flex items-center gap-1.5 justify-self-end text-small text-text-3 tabular-nums">
+          <time dateTime={new Date(run.ended_at_ms).toISOString()}>
+            {timeLabel}
+          </time>
+          <ChevronRightIcon className="size-3.5" />
         </span>
       </a>
     </li>
@@ -236,16 +289,32 @@ function dayLabel(dayStartMs: number, locale: Locale): string {
 }
 
 function RunDays({ days, locale }: { days: RecordDay[]; locale: Locale }) {
+  const copy = getSiteCopy(locale).account;
+  const intl = getIntlLocale(locale);
+  const number = new Intl.NumberFormat(intl);
+  const time = new Intl.DateTimeFormat(intl, { timeStyle: 'short' });
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-5">
       {days.map((day) => (
         <section key={day.dayStartMs} className="flex flex-col gap-2">
-          <h2 className="text-small font-medium text-text-2">
-            {dayLabel(day.dayStartMs, locale)}
-          </h2>
+          <div className="flex items-baseline justify-between gap-3 px-1">
+            <h3 className="text-small font-semibold text-text-2">
+              {dayLabel(day.dayStartMs, locale)}
+            </h3>
+            <span className="text-small text-text-3 tabular-nums">
+              {fillCopy(copy.recordDayCount, {
+                count: number.format(day.runs.length)
+              })}
+            </span>
+          </div>
           <ul className="bpp-panel overflow-hidden">
             {day.runs.map((run) => (
-              <RunRow key={run.run_id} run={run} locale={locale} />
+              <RunRow
+                key={run.run_id}
+                run={run}
+                locale={locale}
+                timeLabel={time.format(run.ended_at_ms)}
+              />
             ))}
           </ul>
         </section>
@@ -279,12 +348,13 @@ export default function RecordsPage({ location, replacePage }: Props) {
   const failed = me.isError || records.isError;
   const runs = records.data ?? [];
   return (
-    <PageLayout location={location} busy={pending}>
+    <PageLayout location={location} width="wide" busy={pending}>
       <PageHeading
+        compact
         title={siteCopy.pageTitles.records}
         intro={copy.recordsWindow}
         actions={
-          <Button href={buildRouteHref('/account', locale)}>
+          <Button size="sm" href={buildRouteHref('/account', locale)}>
             {siteCopy.pageTitles.account}
           </Button>
         }
@@ -334,12 +404,31 @@ export default function RecordsPage({ location, replacePage }: Props) {
 
 function Records({ runs, locale }: { runs: AccountRecord[]; locale: Locale }) {
   const stats = recordStats(runs);
+  const copy = getSiteCopy(locale).account;
   return (
-    <>
-      <Totals stats={stats} locale={locale} />
-      <RatingChart points={stats.rating} locale={locale} />
-      <HeroTable stats={stats} locale={locale} />
-      <RunDays days={groupByDay(runs)} locale={locale} />
-    </>
+    <CardCatalog source={CARD_SOURCE} locale={locale} preloadLocaleText={false}>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <aside
+          aria-labelledby="record-overview-title"
+          className="grid min-w-0 gap-3 lg:col-start-2 lg:row-start-1 lg:top-18 lg:[@media(min-height:56rem)]:sticky"
+        >
+          <SectionHeading id="record-overview-title">
+            {copy.recordsOverview}
+          </SectionHeading>
+          <Totals stats={stats} locale={locale} />
+          <RatingChart points={stats.rating} locale={locale} />
+          <HeroTable stats={stats} locale={locale} />
+        </aside>
+        <section
+          aria-labelledby="record-history-title"
+          className="grid min-w-0 gap-3 lg:col-start-1 lg:row-start-1"
+        >
+          <SectionHeading id="record-history-title">
+            {copy.runHistory}
+          </SectionHeading>
+          <RunDays days={groupByDay(runs)} locale={locale} />
+        </section>
+      </div>
+    </CardCatalog>
   );
 }

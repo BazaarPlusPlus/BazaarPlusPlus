@@ -43,6 +43,7 @@
     display: grid;
     flex: none;
     place-items: center;
+    color: var(--text-3);
   }
   .bpp-hero-badge[data-variant='portrait'] .bpp-hero-badge-mark {
     inline-size: var(--space-24);

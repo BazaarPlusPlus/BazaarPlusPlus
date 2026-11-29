@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Badge,
   Button,
   Dialog,
   DialogBody,
   DialogCard,
   DialogFooter,
   DialogHeader,
+  StatusBanner,
   StatusPanel
 } from '@bazaarplusplus/ui';
 
@@ -17,6 +19,7 @@ import {
   type ResolvedSpaLocation
 } from '../../app/router';
 import { fillCopy, getSiteCopy } from '../../content/site-copy';
+import { ChevronRightIcon } from '../../shared/components/icons';
 import PageLayout, { PageHeading } from '../../shared/components/PageLayout';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { loadMe, postAccount, type BindCode, type Me } from './account-api';
@@ -33,16 +36,6 @@ type Props = {
   replacePage: (page: AccountRoutePage) => void;
 };
 
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
-
 function countdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -52,89 +45,133 @@ type Redirect = Props['replacePage'];
 
 function BindCodePanel({
   locale,
-  replacePage
+  replacePage,
+  checkBinding
 }: {
   locale: Locale;
   replacePage: Redirect;
+  checkBinding: () => Promise<boolean>;
 }) {
   const copy = getSiteCopy(locale).account;
   const [code, setCode] = useState<BindCode | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [clipboardState, setClipboardState] = useState<
+    'idle' | 'copied' | 'failed'
+  >('idle');
+  const verify = useMutation({ mutationFn: checkBinding });
   const generate = useMutation({
     mutationFn: () => postAccount<BindCode>('bind-code'),
     onSuccess: (next) => {
       setCode(next);
-      setCopied(false);
+      setNow(Date.now());
+      setClipboardState('idle');
+      verify.reset();
     }
   });
-  useSignedOutRedirect([generate.error], replacePage);
-  const now = useNow(code !== null);
+  useSignedOutRedirect([generate.error, verify.error], replacePage);
+  useEffect(() => {
+    if (!code) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= code.expires_at_ms) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [code]);
   const remaining = code ? code.expires_at_ms - now : 0;
   const live = code !== null && remaining > 0;
   const shown = code ? `${code.code.slice(0, 4)}-${code.code.slice(4)}` : '';
 
-  if (!live) {
-    return (
-      <div className="bpp-row">
-        <div className="bpp-row-copy">
-          <span className="bpp-row-title">{copy.game}</span>
-          {generate.isError ? (
-            <span role="alert" className="text-small text-danger-text">
-              {errorMessage(locale, generate.error)}
-            </span>
-          ) : (
-            <span className="text-small text-text-3">
-              {code ? copy.expired : copy.unlinked}
-            </span>
-          )}
-        </div>
-        <Button
-          variant="primary"
-          size="sm"
-          busy={generate.isPending}
-          onClick={() => generate.mutate()}
-        >
-          {code ? copy.regenerateCode : copy.generateCode}
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col items-center gap-4 px-4 py-6 text-center">
-      <span className="text-small text-text-3">{copy.game}</span>
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <output
-          aria-label={copy.generateCode}
-          className="rounded-control border border-line bg-canvas px-4 py-2 font-mono text-display font-semibold tracking-[0.12em] text-accent tabular-nums select-all"
-        >
-          {shown}
-        </output>
-        <Button
-          size="sm"
-          onClick={() => {
-            void navigator.clipboard
-              .writeText(code.code)
-              .then(() => setCopied(true));
-          }}
-        >
-          {copied ? copy.copied : copy.copy}
-        </Button>
+    <div className="grid min-w-0 gap-4">
+      <div className="grid gap-1 text-body text-text-2">
+        <p>{copy.bindIntro}</p>
+        <p>{copy.bindSteps}</p>
       </div>
-      <p className="max-w-[40ch] text-body text-text-2">{copy.bindSteps}</p>
-      <div className="flex items-center gap-3 text-small text-text-3">
-        <span className="tabular-nums" role="timer">
-          {fillCopy(copy.expiresIn, { time: countdown(remaining) })}
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          busy={generate.isPending}
-          onClick={() => generate.mutate()}
-        >
-          {copy.regenerateCode}
-        </Button>
-      </div>
+      {live ? (
+        <>
+          <div className="grid min-w-0 gap-2 rounded-control border border-line bg-canvas p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-small font-medium text-text-2">
+                {copy.bindCode}
+              </span>
+              <Badge dot={false}>
+                <span className="tabular-nums" role="timer">
+                  {fillCopy(copy.expiresIn, { time: countdown(remaining) })}
+                </span>
+              </Badge>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <output
+                aria-label={copy.bindCode}
+                className="font-mono text-lg font-semibold tracking-widest text-text-1 tabular-nums select-all"
+              >
+                {shown}
+              </output>
+              <Button
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(code.code);
+                    setClipboardState('copied');
+                  } catch {
+                    setClipboardState('failed');
+                  }
+                }}
+              >
+                {clipboardState === 'copied' ? copy.copied : copy.copy}
+              </Button>
+            </div>
+          </div>
+          {clipboardState === 'failed' && (
+            <StatusBanner tone="warning" message={copy.copyFailed} />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              busy={verify.isPending}
+              disabled={generate.isPending}
+              onClick={() => verify.mutate()}
+            >
+              {copy.checkBinding}
+            </Button>
+            <Button
+              variant="ghost"
+              busy={generate.isPending}
+              disabled={verify.isPending}
+              onClick={() => generate.mutate()}
+            >
+              {copy.regenerateCode}
+            </Button>
+          </div>
+          {verify.isSuccess && !verify.data && (
+            <StatusBanner message={copy.bindingPending} />
+          )}
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="primary"
+            busy={generate.isPending}
+            onClick={() => generate.mutate()}
+          >
+            {code ? copy.regenerateCode : copy.generateCode}
+          </Button>
+          {code && <Badge tone="warn">{copy.expired}</Badge>}
+        </div>
+      )}
+      {generate.isError && (
+        <StatusBanner
+          tone="error"
+          message={errorMessage(locale, generate.error)}
+        />
+      )}
+      {verify.isError && (
+        <StatusBanner
+          tone="error"
+          message={errorMessage(locale, verify.error)}
+        />
+      )}
     </div>
   );
 }
@@ -146,6 +183,7 @@ function ConfirmDialog({
   busy,
   error,
   confirmDisabled,
+  confirmVariant = 'danger',
   onConfirm,
   onClose,
   children,
@@ -157,6 +195,7 @@ function ConfirmDialog({
   busy: boolean;
   error: string | null;
   confirmDisabled?: boolean;
+  confirmVariant?: 'primary' | 'danger';
   onConfirm: () => void;
   onClose: () => void;
   children?: ReactNode;
@@ -187,7 +226,7 @@ function ConfirmDialog({
           <Button
             type="submit"
             form={`${id}-form`}
-            variant="danger"
+            variant={confirmVariant}
             busy={busy}
             disabled={confirmDisabled}
           >
@@ -202,11 +241,13 @@ function ConfirmDialog({
 function GameAccount({
   me,
   locale,
-  replacePage
+  replacePage,
+  checkBinding
 }: {
   me: Me;
   locale: Locale;
   replacePage: Redirect;
+  checkBinding: () => Promise<boolean>;
 }) {
   const copy = getSiteCopy(locale).account;
   const queryClient = useQueryClient();
@@ -223,39 +264,47 @@ function GameAccount({
     }
   });
   useSignedOutRedirect([unlink.error], replacePage);
-  if (!me.game) {
-    return (
-      <section className="bpp-panel">
-        <BindCodePanel locale={locale} replacePage={replacePage} />
-      </section>
-    );
-  }
   const date = new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: 'medium'
   });
   return (
-    <section className="bpp-panel">
-      <div className="bpp-row">
-        <div className="bpp-row-copy">
-          <span className="bpp-row-title truncate">
-            {me.game.user_name ?? '—'}
-          </span>
-          <span className="text-small text-text-3">
-            {fillCopy(copy.linkedAt, {
-              date: date.format(me.game.linked_at_ms)
-            })}
-          </span>
-        </div>
-        <Button
-          size="sm"
-          onClick={() => {
-            unlink.reset();
-            setConfirm(true);
-          }}
-        >
-          {copy.unlink}
-        </Button>
+    <section className="bpp-panel bpp-panel-pad">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="bpp-panel-title">{copy.game}</h2>
+        <Badge tone={me.game ? 'ok' : 'neutral'}>
+          {me.game ? copy.linked : copy.unlinked}
+        </Badge>
       </div>
+      {me.game ? (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="grid min-w-0 gap-1">
+            <span className="text-lg font-semibold break-words text-text-1">
+              {me.game.user_name ?? '—'}
+            </span>
+            <span className="text-small text-text-3">
+              {fillCopy(copy.linkedAt, {
+                date: date.format(me.game.linked_at_ms)
+              })}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              unlink.reset();
+              setConfirm(true);
+            }}
+          >
+            {copy.unlink}
+          </Button>
+        </div>
+      ) : (
+        <BindCodePanel
+          locale={locale}
+          replacePage={replacePage}
+          checkBinding={checkBinding}
+        />
+      )}
       {confirm && (
         <ConfirmDialog
           id="unlink-title"
@@ -287,9 +336,9 @@ function DeleteAccount({
     onSuccess: onDeleted
   });
   return (
-    <div>
+    <>
       <Button
-        variant="danger"
+        variant="ghost"
         size="sm"
         onClick={() => {
           remove.reset();
@@ -321,13 +370,14 @@ function DeleteAccount({
           />
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }
 
 export default function ProfilePage({ location, replacePage }: Props) {
   const siteCopy = getSiteCopy(location.locale);
   const copy = siteCopy.account;
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
@@ -349,17 +399,23 @@ export default function ProfilePage({ location, replacePage }: Props) {
   if (signedOut) return null;
   return (
     <PageLayout location={location} busy={me.isPending}>
-      <PageHeading
-        title={siteCopy.pageTitles.account}
-        intro={me.data?.email}
-        actions={
-          me.data && (
-            <Button busy={logout.isPending} onClick={() => logout.mutate()}>
-              {copy.logout}
-            </Button>
-          )
-        }
-      />
+      <div className="w-full max-w-2xl">
+        <PageHeading
+          compact
+          title={siteCopy.pageTitles.account}
+          actions={
+            me.data?.game && (
+              <Button
+                href={buildRouteHref('/records', location.locale)}
+                variant="primary"
+                icon={<ChevronRightIcon className="size-4 rotate-180" />}
+              >
+                {copy.backToRecords}
+              </Button>
+            )
+          }
+        />
+      </div>
       {me.isPending && (
         <StatusPanel kind="loading" compact title={copy.loading} />
       )}
@@ -372,26 +428,55 @@ export default function ProfilePage({ location, replacePage }: Props) {
           }
         />
       )}
-      {logout.isError && (
-        <FormError>{errorMessage(location.locale, logout.error)}</FormError>
-      )}
       {me.data && (
-        <>
+        <div className="grid min-w-0 max-w-2xl gap-4">
           <GameAccount
             me={me.data}
             locale={location.locale}
             replacePage={replacePage}
+            checkBinding={async () =>
+              Boolean((await me.refetch({ throwOnError: true })).data?.game)
+            }
           />
-          {me.data.game && (
-            <Button
-              className="self-start"
-              href={buildRouteHref('/records', location.locale)}
-            >
-              {copy.allRecords} →
-            </Button>
-          )}
-          <DeleteAccount locale={location.locale} onDeleted={leave} />
-        </>
+          <section className="bpp-panel bpp-panel-pad">
+            <h2 className="bpp-panel-title">{copy.websiteAccount}</h2>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <p className="min-w-0 text-body break-words text-text-2">
+                {me.data.email}
+              </p>
+              <div className="flex flex-wrap items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    logout.reset();
+                    setConfirmLogout(true);
+                  }}
+                >
+                  {copy.logout}
+                </Button>
+                <DeleteAccount locale={location.locale} onDeleted={leave} />
+              </div>
+            </div>
+            {confirmLogout && (
+              <ConfirmDialog
+                id="logout-title"
+                title={copy.logout}
+                body={copy.logoutWarning}
+                cancel={copy.cancel}
+                confirmVariant="primary"
+                busy={logout.isPending}
+                error={
+                  logout.isError
+                    ? errorMessage(location.locale, logout.error)
+                    : null
+                }
+                onConfirm={() => logout.mutate()}
+                onClose={() => setConfirmLogout(false)}
+              />
+            )}
+          </section>
+        </div>
       )}
     </PageLayout>
   );

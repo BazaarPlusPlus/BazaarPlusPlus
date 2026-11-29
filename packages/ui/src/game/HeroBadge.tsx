@@ -1,7 +1,8 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useOptionalCardCatalog, type HeroIconVariant } from './catalog';
+import { HeroPlaceholderIcon } from './game-icons';
 
-/** Hero identity with a catalog image and a color fallback. */
+/** Hero identity with catalog artwork and a fallback for each variant. */
 export function HeroBadge({
   name,
   heroKey = name,
@@ -20,6 +21,12 @@ export function HeroBadge({
   const catalog = useOptionalCardCatalog();
   const art = catalog?.heroIcon(heroKey, variant) ?? null;
   const [failedArt, setFailedArt] = useState<string | null>(null);
+  const fallback =
+    variant === 'portrait' ? (
+      <HeroPlaceholderIcon size={16} />
+    ) : (
+      <span className="bpp-hero-badge-dot" />
+    );
   return (
     <span
       className="bpp-hero-badge"
@@ -39,7 +46,7 @@ export function HeroBadge({
             onError={() => setFailedArt(art)}
           />
         ) : (
-          <span className="bpp-hero-badge-dot" />
+          fallback
         )}
       </span>
       <span className="bpp-hero-badge-name">{name}</span>

@@ -1,7 +1,8 @@
 {
   "support": {
     "scripts": {
-      "index.js": 109757
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [
       "https://cdn.bazaarplusplus.com/mod-data/supporters/supporter-list.json"
@@ -13,7 +14,8 @@
   },
   "tutorial": {
     "scripts": {
-      "index.js": 109757
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [],
     "icons": {
@@ -23,7 +25,8 @@
   },
   "download": {
     "scripts": {
-      "index.js": 109757
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [
       "https://cdn.bazaarplusplus.com/game-status/android.json",
@@ -39,9 +42,10 @@
   },
   "heroes": {
     "scripts": {
-      "HeroBadge.js": 621,
-      "index.js": 109757,
-      "route-pages.js": 7869
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540,
+      "route-pages.js": 8507
     },
     "external": [
       "https://cdn.bazaarplusplus.com/metrics/v6/heroes/latest.json"
@@ -53,10 +57,11 @@
   },
   "login": {
     "scripts": {
-      "account-ui.js": 1463,
-      "AccountPage.js": 6167,
-      "HeroBadge.js": 621,
-      "index.js": 109757
+      "account-ui.js": 2054,
+      "AccountPage.js": 7654,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -68,10 +73,11 @@
   },
   "register": {
     "scripts": {
-      "account-ui.js": 1463,
-      "AccountPage.js": 6167,
-      "HeroBadge.js": 621,
-      "index.js": 109757
+      "account-ui.js": 2054,
+      "AccountPage.js": 7654,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -83,10 +89,11 @@
   },
   "reset": {
     "scripts": {
-      "account-ui.js": 1463,
-      "AccountPage.js": 6167,
-      "HeroBadge.js": 621,
-      "index.js": 109757
+      "account-ui.js": 2054,
+      "AccountPage.js": 7654,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -98,10 +105,11 @@
   },
   "account": {
     "scripts": {
-      "account-ui.js": 1463,
-      "AccountPage.js": 6167,
-      "HeroBadge.js": 621,
-      "index.js": 109757
+      "account-ui.js": 2054,
+      "AccountPage.js": 7654,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [],
     "icons": {
@@ -111,10 +119,11 @@
   },
   "records": {
     "scripts": {
-      "account-ui.js": 1463,
-      "AccountPage.js": 6167,
-      "HeroBadge.js": 621,
-      "index.js": 109757
+      "account-ui.js": 2054,
+      "AccountPage.js": 7654,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [],
     "icons": {
@@ -124,10 +133,11 @@
   },
   "run": {
     "scripts": {
-      "account-ui.js": 1463,
-      "HeroBadge.js": 621,
-      "index.js": 109757,
-      "RunPage.js": 7994
+      "account-ui.js": 2054,
+      "HeroBadge.js": 15467,
+      "index.js": 80402,
+      "preload-helper.js": 26540,
+      "RunPage.js": 15440
     },
     "external": [],
     "icons": {
@@ -137,7 +147,8 @@
   },
   "not-found": {
     "scripts": {
-      "index.js": 109757
+      "index.js": 80402,
+      "preload-helper.js": 26540
     },
     "external": [],
     "icons": {

@@ -4,7 +4,7 @@ import { test, expect } from 'vite-plus/test';
 import { pages } from '../src/pages';
 const families: Record<string, string[]> = {
   button: ['Button'],
-  badge: ['Badge', 'RankBadge', 'HeroBadge'],
+  badge: ['Badge', 'RankBadge', 'HeroBadge', 'RunOutcomeBadge'],
   dialog: [
     'Dialog',
     'DialogBody',

@@ -36,6 +36,7 @@ function artDirectory(files: string[]) {
   const heroPortrait = digest('hero-portrait') + '.webp';
   const heroEmblem = digest('hero-emblem') + '.webp';
   const burnIcon = digest('icon-burn') + '.webp';
+  const diamondTrophy = digest('trophy-diamond') + '.webp';
   const texture = 'tex-' + digest('mask') + '.webp';
   const descriptor = JSON.stringify({
     version: 1,
@@ -47,6 +48,7 @@ function artDirectory(files: string[]) {
     [heroPortrait, 'hero-portrait'],
     [heroEmblem, 'hero-emblem'],
     [burnIcon, 'icon-burn'],
+    [diamondTrophy, 'trophy-diamond'],
     [texture, 'mask'],
     [material, descriptor]
   ])
@@ -62,7 +64,7 @@ function artDirectory(files: string[]) {
       cards: { example: art },
       fx: { example: material },
       heroes: { Vanessa: { portrait: heroPortrait, emblem: heroEmblem } },
-      icons: { burn: burnIcon },
+      icons: { burn: burnIcon, 'trophy-diamond': diamondTrophy },
       names: {}
     })
   );
@@ -71,7 +73,7 @@ function artDirectory(files: string[]) {
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(8);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(9);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -91,6 +93,10 @@ test('the art is stale until the index has both the buildid and the GameData', a
   await expect(stale(`${index}.missing`, 'e1')).resolves.toMatchObject({
     stale: true
   });
+  const published = JSON.parse(fs.readFileSync(index, 'utf8'));
+  delete published.icons['trophy-diamond'];
+  fs.writeFileSync(index, JSON.stringify(published));
+  await expect(stale(index, 'e1')).resolves.toMatchObject({ stale: true });
 });
 
 test('an index without card names is stale, so the next run publishes them', async () => {
@@ -221,7 +227,7 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   index.encounterArt = { retired: { background, portrait } };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(8);
+  await expect(publishCardArt(dir, store)).resolves.toBe(9);
   expect(store.order.at(-1)).toBe('index.json');
   store.order.length = 0;
   store.objects.delete(portrait);

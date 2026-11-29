@@ -1,3 +1,4 @@
+import type { RunOutcomeTier } from '@bazaarplusplus/ui/game';
 import type { AndroidSource } from '../features/download/installer';
 import type { HeroMetricsSegment } from '../features/heroes/hero-metrics-dataset';
 import type {
@@ -6,13 +7,6 @@ import type {
   SecondaryNavigationPage,
   SpaPage
 } from '../app/router';
-
-export type RunOutcomeTier =
-  | 'misfortune'
-  | 'bronze'
-  | 'silver'
-  | 'gold'
-  | 'diamond';
 
 export type AccountErrorKey =
   | 'invalid_credentials'
@@ -256,18 +250,26 @@ type LocalizedSiteCopy = {
     savePassword: string;
     errors: Record<AccountErrorKey, string>;
     game: string;
+    websiteAccount: string;
+    linked: string;
     unlinked: string;
+    bindIntro: string;
+    bindCode: string;
     generateCode: string;
     regenerateCode: string;
     copy: string;
     copied: string;
+    copyFailed: string;
     expiresIn: string;
     expired: string;
     bindSteps: string;
+    checkBinding: string;
+    bindingPending: string;
     linkedAt: string;
     unlink: string;
     unlinkWarning: string;
     logout: string;
+    logoutWarning: string;
     deleteAccount: string;
     deleteWarning: string;
     cancel: string;
@@ -283,14 +285,21 @@ type LocalizedSiteCopy = {
     avgVictories: string;
     rating: string;
     ratingChart: string;
+    heroBreakdown: string;
+    recordsOverview: string;
+    runHistory: string;
+    recordDayCount: string;
     recordsUnlinked: string;
     goBind: string;
     noRuns: string;
     allRecords: string;
+    backToRecords: string;
     today: string;
     yesterday: string;
     outcomes: Record<RunOutcomeTier, string>;
     winLoss: string;
+    winCountLabel: string;
+    lossCountLabel: string;
     pve: string;
     added: string;
     left: string;
@@ -376,19 +385,27 @@ const zh: LocalizedSiteCopy = {
       request_failed: '请求失败。请重试。'
     },
     game: '游戏账号',
+    websiteAccount: '网站账号',
+    linked: '已绑定',
     unlinked: '未绑定',
+    bindIntro: '绑定后可在网站查看最近 8 天的排位战绩和回放。',
+    bindCode: '绑定码',
     generateCode: '生成绑定码',
     regenerateCode: '重新生成',
     copy: '复制',
     copied: '已复制',
+    copyFailed: '无法自动复制，请选中绑定码后手动复制。',
     expiresIn: '{time} 后过期',
     expired: '绑定码已过期',
-    bindSteps: '在游戏内打开 对局历史 → BPP 账号，输入此码。',
+    bindSteps: '在游戏中打开「对局历史」，进入「BPP 账号」并输入绑定码。',
+    checkBinding: '检查绑定状态',
+    bindingPending: '暂未检测到绑定。请在游戏里提交绑定码后再检查。',
     linkedAt: '绑定于 {date}',
     unlink: '解绑',
     unlinkWarning:
       '解绑后，网站不再显示这个游戏账号的战绩。游戏的本地数据保留。',
     logout: '退出登录',
+    logoutWarning: '退出后，需要重新登录才能查看账号和战绩。',
     deleteAccount: '删除账号',
     deleteWarning: '删除账号会永久删除邮箱和密码。游戏的本地数据保留。',
     cancel: '取消',
@@ -404,10 +421,15 @@ const zh: LocalizedSiteCopy = {
     avgVictories: '平均胜场',
     rating: '分数',
     ratingChart: '最近 8 天 {count} 局的分数',
+    heroBreakdown: '英雄表现',
+    recordsOverview: '战绩总览',
+    runHistory: '对局记录',
+    recordDayCount: '{count} 局',
     recordsUnlinked: '绑定游戏账号后，这里显示最近 8 天的排位战绩。',
     goBind: '去绑定',
     noRuns: '最近 8 天没有排位对局。',
     allRecords: '全部战绩',
+    backToRecords: '返回我的战绩',
     today: '今天',
     yesterday: '昨天',
     outcomes: {
@@ -418,6 +440,8 @@ const zh: LocalizedSiteCopy = {
       diamond: '钻石胜利'
     },
     winLoss: '{wins} 胜 {losses} 负',
+    winCountLabel: '胜',
+    lossCountLabel: '负',
     pve: 'PvE',
     added: '新增',
     left: '离场',
@@ -800,20 +824,32 @@ const en: LocalizedSiteCopy = {
       request_failed: 'The request failed. Try again.'
     },
     game: 'Game account',
+    websiteAccount: 'Website account',
+    linked: 'Linked',
     unlinked: 'Not linked',
+    bindIntro:
+      'Link your game account to see your ranked runs and replays from the last 8 days.',
+    bindCode: 'Bind code',
     generateCode: 'Generate bind code',
     regenerateCode: 'Generate again',
     copy: 'Copy',
     copied: 'Copied',
+    copyFailed:
+      'Couldn’t copy automatically. Select the code and copy it manually.',
     expiresIn: 'Expires in {time}',
     expired: 'The bind code expired',
     bindSteps:
-      'In the game, open Game History → BPP Account and enter this code.',
+      'Open Game History in the game, go to BPP Account, and enter the bind code.',
+    checkBinding: 'Check link status',
+    bindingPending:
+      'The account is still unlinked. Submit the code in the game, then check again.',
     linkedAt: 'Linked {date}',
     unlink: 'Unlink',
     unlinkWarning:
       'After unlinking, the website no longer shows this game account’s runs. Local data in the game is kept.',
     logout: 'Sign out',
+    logoutWarning:
+      'You’ll need to sign in again to view your account and records.',
     deleteAccount: 'Delete account',
     deleteWarning:
       'Deleting your account permanently deletes your email and password. Local data in the game is kept.',
@@ -830,11 +866,16 @@ const en: LocalizedSiteCopy = {
     avgVictories: 'Avg wins',
     rating: 'Rating',
     ratingChart: 'Rating over {count} runs in the last 8 days',
+    heroBreakdown: 'Hero performance',
+    recordsOverview: 'Overview',
+    runHistory: 'Run history',
+    recordDayCount: '{count} played',
     recordsUnlinked:
       'Link a game account to see your ranked runs of the last 8 days here.',
     goBind: 'Link now',
     noRuns: 'No ranked runs in the last 8 days.',
     allRecords: 'All runs',
+    backToRecords: 'Back to my records',
     today: 'Today',
     yesterday: 'Yesterday',
     outcomes: {
@@ -845,6 +886,8 @@ const en: LocalizedSiteCopy = {
       diamond: 'Diamond victory'
     },
     winLoss: '{wins}–{losses}',
+    winCountLabel: 'W',
+    lossCountLabel: 'L',
     pve: 'PvE',
     added: 'New',
     left: 'Left the board',

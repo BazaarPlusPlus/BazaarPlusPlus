@@ -104,6 +104,7 @@ public static class SnapshotFiles
                     or "fonts_assets_all.bundle"
                     or "ui_gameplay_assets_all.bundle"
                     or "ranks_assets_all.bundle"
+                    or "defaultlocalgroup_assets_trophy_diamond_tui.bundle"
             || (
                 name.StartsWith(
                     "defaultlocalgroup_assets_assets_thebazaar_art_mainmenu_heroselect_hero_button_",
