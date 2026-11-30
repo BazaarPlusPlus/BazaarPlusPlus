@@ -282,7 +282,7 @@ for (const [key, title, en] of pages) {
       await expect(slots).toHaveCount(10);
       await expect(slots).toHaveText(Array.from({ length: 10 }, () => ''));
       await expect(board.locator('[data-occupied="false"]')).toHaveCount(2);
-      const item = board.getByRole('button', { name: /机器人工厂/ });
+      const item = board.getByRole('button', { name: /火炮阵列/ });
       const segment = item.locator('..').locator('.bpp-board-span');
       const [box, start, end, tile] = await Promise.all([
         segment.boundingBox(),
@@ -300,7 +300,7 @@ for (const [key, title, en] of pages) {
       await item.focus();
       await expect(segment).not.toHaveCSS('background-color', railColor);
       await item.press('Enter');
-      const itemDialog = page.getByRole('dialog', { name: '机器人工厂' });
+      const itemDialog = page.getByRole('dialog', { name: '火炮阵列' });
       await expect(itemDialog).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(itemDialog).toBeHidden();
@@ -331,13 +331,28 @@ for (const [key, title, en] of pages) {
 
       const skill = skills.getByRole('button', { name: /缩短暴怒/ });
       const frame = skill.locator('.bpp-skill-tile');
-      const icon = frame.locator('img');
-      const [frameBox, iconBox] = await Promise.all([
+      await expect(frame).toHaveAttribute('data-frame', 'native');
+      const icon = frame.locator('.bpp-card-art');
+      const frameOverlay = frame.locator('.bpp-skill-frame');
+      await expect(frameOverlay).toBeVisible();
+      const [frameBox, iconBox, overlayBox] = await Promise.all([
         frame.boundingBox(),
-        icon.boundingBox()
+        icon.boundingBox(),
+        frameOverlay.boundingBox()
       ]);
-      expect(frameBox!.width).toBeCloseTo(iconBox!.width);
-      await expect(frame).toHaveCSS('outline-width', '3px');
+      // Native skill frames keep the circular art at full tile size and wrap outside it as an outer ring.
+      expect(iconBox!.width).toBeCloseTo(frameBox!.width, 0);
+      expect(overlayBox!.width / frameBox!.width).toBeCloseTo(1.58, 1);
+      expect(
+        overlayBox!.x +
+          overlayBox!.width / 2 -
+          (frameBox!.x + frameBox!.width / 2)
+      ).toBeCloseTo(0, 0);
+      expect(
+        overlayBox!.y +
+          overlayBox!.height / 2 -
+          (frameBox!.y + frameBox!.height / 2)
+      ).toBeCloseTo(0, 0);
       expect(
         await frame.evaluate((el) => getComputedStyle(el, '::after').content)
       ).toBe('none');

@@ -7,7 +7,9 @@ import {
   type ReactNode
 } from 'react';
 import type {
+  CardFrameMode,
   CardSize,
+  CardStats,
   CardTier,
   Enchantment,
   EncounterArtLayers
@@ -17,6 +19,7 @@ import type { CardFx } from './enchantment-fx/program';
 import { FxFace } from './enchantment-fx/Face';
 import { useOptionalCardCatalog } from './catalog';
 import { DiffNewIcon, DiffUpgradeIcon } from './game-icons';
+import { gameTerms } from './terms';
 
 const ENCHANT_ICON: Partial<Record<Enchantment, string>> = {
   Deadly: 'crit',
@@ -51,6 +54,8 @@ export type GameCard = {
   /** Shown near the tile on mouse hover or keyboard focus. */
   preview?: ReactNode;
   change?: 'new' | 'tier-up' | null;
+  /** Optional numeric card-face stats: attribute gems, multicast, and ammo. */
+  stats?: CardStats;
 };
 
 type PreviewPlacement = 'beside' | 'vertical';
@@ -217,20 +222,141 @@ function tileName(parts: string[], card: GameCard, title?: string) {
   return card.preview ? { 'aria-label': text } : { title: title ?? text };
 }
 
+function describeCardStats(
+  stats: CardStats | undefined,
+  locale: 'en' | 'zh'
+): string | undefined {
+  if (!stats) return undefined;
+  const labels = gameTerms[locale].stats;
+  const parts: string[] = [];
+  for (const gem of stats.gems ?? []) {
+    parts.push(`${labels[gem.kind]} ${gem.value}`);
+  }
+  if (stats.multicast && stats.multicast > 1) {
+    parts.push(`${labels.multicast} ×${stats.multicast}`);
+  }
+  if (stats.ammo && stats.ammo.max > 0) {
+    parts.push(`${labels.ammo} ${stats.ammo.current}/${stats.ammo.max}`);
+  }
+  return parts.length ? parts.join(locale === 'zh' ? '、' : ', ') : undefined;
+}
+
+function CardStatsOverlay({ stats }: { stats: CardStats }) {
+  const catalog = useOptionalCardCatalog();
+  const gems = stats.gems ?? [];
+  const multicast =
+    stats.multicast && stats.multicast > 1 ? stats.multicast : null;
+  const ammo = stats.ammo && stats.ammo.max > 0 ? stats.ammo : null;
+  if (!gems.length && !multicast && !ammo) return null;
+
+  const multicastPlate = catalog?.chrome('multicast-plate') ?? null;
+  const ammoBar = catalog?.chrome('ammo-bar') ?? null;
+  const pipGlow = catalog?.chrome('ammo-pip-glow') ?? null;
+  const pipEmpty = catalog?.chrome('ammo-pip-empty') ?? null;
+
+  return (
+    <span className="bpp-card-stats" aria-hidden="true">
+      {(gems.length > 0 || multicast !== null) && (
+        <span className="bpp-card-stats-top">
+          {gems.length > 0 && (
+            <span className="bpp-card-gems" data-count={gems.length}>
+              {gems.map((gem) => {
+                const texture = catalog?.chrome(`gem-${gem.kind}`) ?? null;
+                return (
+                  <span
+                    key={gem.kind}
+                    className="bpp-card-gem"
+                    data-gem={gem.kind}
+                    data-textured={texture ? 'true' : undefined}
+                    style={
+                      texture
+                        ? { backgroundImage: `url(${texture})` }
+                        : undefined
+                    }
+                  >
+                    {gem.value}
+                  </span>
+                );
+              })}
+            </span>
+          )}
+          {multicast !== null && (
+            <span
+              className="bpp-card-multicast"
+              data-textured={multicastPlate ? 'true' : undefined}
+            >
+              {multicastPlate && (
+                <img
+                  className="bpp-card-multicast-bg"
+                  src={multicastPlate}
+                  alt=""
+                  decoding="async"
+                />
+              )}
+              <span className="bpp-card-multicast-label">×{multicast}</span>
+            </span>
+          )}
+        </span>
+      )}
+      {ammo && (
+        <span
+          className="bpp-card-ammo"
+          data-textured={ammoBar ? 'true' : undefined}
+          style={ammoBar ? { borderImageSource: `url(${ammoBar})` } : undefined}
+        >
+          {Array.from({ length: ammo.max }, (_, index) => {
+            const loaded = index < ammo.current;
+            const pipSrc = loaded ? pipGlow : pipEmpty;
+            return pipSrc ? (
+              <img
+                key={index}
+                className="bpp-card-ammo-pip"
+                src={pipSrc}
+                alt=""
+                decoding="async"
+              />
+            ) : (
+              <span
+                key={index}
+                className="bpp-card-ammo-pip"
+                data-loaded={loaded ? 'true' : undefined}
+              />
+            );
+          })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function CardTile({
   card,
   title,
   nameLayout,
-  compact = false
+  compact = false,
+  frame = 'auto'
 }: {
   card: GameCard;
   title?: string;
   nameLayout?: 'below' | 'beside';
   compact?: boolean;
+  frame?: CardFrameMode;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
+  const catalog = useOptionalCardCatalog();
   const { hover, panel } = usePreview(card.preview);
   const compactBeside = compact && nameLayout === 'beside';
+  const [failedFrame, setFailedFrame] = useState<string | null>(null);
+  const frameUrl =
+    frame !== 'css' && !nameLayout && card.tier && card.size
+      ? (catalog?.chrome(`frame-${card.tier.toLowerCase()}-${card.size}`) ??
+        null)
+      : null;
+  const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
+  const statsDescription = describeCardStats(
+    card.stats,
+    catalog?.locale ?? 'en'
+  );
   const enchantment = (
     <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
   );
@@ -243,7 +369,9 @@ export function CardTile({
         data-size={card.size ?? undefined}
         data-name-layout={nameLayout}
         data-compact={compactBeside || undefined}
+        data-frame={nativeFrame ? 'native' : undefined}
         className={`bpp-card ${tierClass(card.tier)}`}
+        aria-description={statsDescription}
         {...tileName(
           [card.name, card.tierLabel, card.enchantLabel],
           card,
@@ -264,6 +392,17 @@ export function CardTile({
             />
           )}
         </span>
+        {nativeFrame && (
+          <img
+            className="bpp-card-frame"
+            src={nativeFrame}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            onError={() => setFailedFrame(nativeFrame)}
+          />
+        )}
+        {card.stats && <CardStatsOverlay stats={card.stats} />}
         {nameLayout && (
           <span className="bpp-card-name">
             {card.name}
@@ -295,21 +434,42 @@ export function CardTile({
 export function SkillTile({
   card,
   title,
-  showName = false
+  showName = false,
+  frame = 'auto'
 }: {
   card: GameCard;
   title?: string;
   showName?: boolean;
+  frame?: CardFrameMode;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
+  const catalog = useOptionalCardCatalog();
   const { hover, panel } = usePreview(card.preview, 'vertical');
-  const frame = `bpp-skill-tile ${tierClass(card.tier)}`;
+  const [failedFrame, setFailedFrame] = useState<string | null>(null);
+  const frameUrl =
+    frame !== 'css' && card.tier
+      ? (catalog?.chrome(`frame-${card.tier.toLowerCase()}-skill`) ?? null)
+      : null;
+  const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
+  const tileClass = `bpp-skill-tile ${tierClass(card.tier)}`;
   const art = (
-    <CardArt
-      src={card.art}
-      alt={showName ? '' : card.name}
-      fallback={card.name}
-    />
+    <>
+      <CardArt
+        src={card.art}
+        alt={showName ? '' : card.name}
+        fallback={card.name}
+      />
+      {nativeFrame && (
+        <img
+          className="bpp-skill-frame"
+          src={nativeFrame}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          onError={() => setFailedFrame(nativeFrame)}
+        />
+      )}
+    </>
   );
   return (
     <>
@@ -317,12 +477,17 @@ export function SkillTile({
         {...hover}
         type={card.onOpen ? 'button' : undefined}
         onClick={card.onOpen}
-        className={showName ? 'bpp-skill-entry' : frame}
+        data-frame={!showName && nativeFrame ? 'native' : undefined}
+        className={showName ? 'bpp-skill-entry' : tileClass}
         {...tileName([card.name, card.tierLabel], card, title)}
       >
         {showName ? (
           <>
-            <span aria-hidden="true" className={frame}>
+            <span
+              aria-hidden="true"
+              data-frame={nativeFrame ? 'native' : undefined}
+              className={tileClass}
+            >
               {art}
             </span>
             <span className="bpp-skill-name">{card.name}</span>

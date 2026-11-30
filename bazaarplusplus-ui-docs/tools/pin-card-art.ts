@@ -59,15 +59,20 @@ const index = JSON.parse(raw.toString()) as {
   text: Files;
   names: Files;
   icons?: Files;
+  cardChrome?: Files;
   heroes?: Record<string, { portrait?: string; emblem?: string }>;
   encounterArt?: Record<string, { background: string; portrait: string }>;
 };
-const { fx: fxIndex, icons, heroes } = index;
+const { fx: fxIndex, icons, cardChrome, heroes } = index;
 if (!fxIndex || !Object.keys(fxIndex).length)
   throw new Error('Card Art index has no Enchantment FX');
 if (index.version < 4 || !icons || !heroes)
   throw new Error(
     'Use a v4 Card Catalog, or pass a local v4 export directory.'
+  );
+if (!cardChrome || !Object.keys(cardChrome).length)
+  throw new Error(
+    'The Card Catalog is missing cardChrome; pass a local export directory built with cardChrome.'
   );
 if (Object.values(heroes).some(({ portrait, emblem }) => !portrait || !emblem))
   throw new Error('The Card Catalog is missing hero portraits or emblems.');
@@ -176,7 +181,11 @@ function subset<T>(map: Record<string, T>, keys: Iterable<string>) {
 const art = subset(index.cards, catalogIds);
 const fx = subset(fxIndex, fxIds);
 const encounterArt = subset(index.encounterArt ?? {}, catalogIds);
-const files = new Set([...Object.values(art), ...Object.values(icons)]);
+const files = new Set([
+  ...Object.values(art),
+  ...Object.values(icons),
+  ...Object.values(cardChrome)
+]);
 for (const { background, portrait } of Object.values(encounterArt)) {
   files.add(background);
   files.add(portrait);
@@ -271,6 +280,7 @@ writeFileSync(
       names: subset(index.names, catalogIds),
       fx,
       icons,
+      cardChrome,
       heroes,
       text: { en: pinText('en', en), zh: pinText('zh', zh) }
     },

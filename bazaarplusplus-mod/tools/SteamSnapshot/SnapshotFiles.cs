@@ -49,10 +49,13 @@ public static class SnapshotFiles
             throw new InvalidDataException("The depot has no encounter bundle");
         if (selected.All(file => !IsHeroBundle(Path.GetFileName(file.Target))))
             throw new InvalidDataException("The depot has no hero icon bundle");
+        if (selected.All(file => Path.GetFileName(file.Target) != CardChromeBundle))
+            throw new InvalidDataException($"The depot has no {CardChromeBundle}");
         return selected;
     }
 
     public const string CatalogFile = "aa/catalog.bin";
+    public const string CardChromeBundle = "cardframes_assets_all.bundle";
 
     private static bool IsCardArtFile(string path, string dataRoot, string streaming)
     {
@@ -70,6 +73,7 @@ public static class SnapshotFiles
         return IsIllustrationBundle(name)
             || IsEncounterBundle(name)
             || IsHeroBundle(name)
+            || name == CardChromeBundle
             || name is "shaders_cards_assets_all.bundle" or "textures_fx_assets_all.bundle";
     }
 

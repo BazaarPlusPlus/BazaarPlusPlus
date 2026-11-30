@@ -34,6 +34,237 @@ const MIN_SKILL_SHARE: f64 = 0.90;
 const MIN_ENCOUNTER_SHARE: f64 = 0.90;
 const MIN_HERO_COUNT: usize = 8;
 const MIN_ICON_COUNT: usize = 30;
+const MIN_CARD_CHROME_COUNT: usize = 31;
+
+const CARD_CHROME_BUNDLE: &str = "cardframes_assets_all.bundle";
+
+// Normalized canvas geometry for 2D item frames (`Card_PreviewFrame_*_TUI`).
+// All five tiers share one inner aperture per size; padding to one shared outer canvas lets
+// CSS overlay every tier with a single fixed inset and zero per-tier magic numbers.
+const ITEM_FRAME_BLEED_X: usize = 21;
+const ITEM_FRAME_BLEED_TOP: usize = 38;
+const ITEM_FRAME_BLEED_BOTTOM: usize = 52;
+const ITEM_FRAME_INNER_HEIGHT: usize = 426;
+const ITEM_FRAME_HEIGHT: usize =
+    ITEM_FRAME_INNER_HEIGHT + ITEM_FRAME_BLEED_TOP + ITEM_FRAME_BLEED_BOTTOM;
+const ITEM_FRAME_SMALL_WIDTH: usize = 206 + ITEM_FRAME_BLEED_X * 2;
+const ITEM_FRAME_MEDIUM_WIDTH: usize = 446 + ITEM_FRAME_BLEED_X * 2;
+const ITEM_FRAME_LARGE_WIDTH: usize = 688 + ITEM_FRAME_BLEED_X * 2;
+
+// Normalized canvas geometry for 2D skill frames (`Card_PreviewFrame_*_Skill_TUI`).
+// All five tiers share a ~300 px circular inner window; centering each tier on 492x492
+// before downscaling to 256x256 aligns every tier's inner circle identically.
+const SKILL_FRAME_CANVAS: usize = 492;
+const SKILL_FRAME_OUTPUT_SIZE: usize = 256;
+const AMMO_PIP_OUTPUT_SIZE: usize = 64;
+const MULTICAST_OUTPUT_WIDTH: usize = 134;
+const MULTICAST_OUTPUT_HEIGHT: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardChromeKind {
+    ItemFrame { target_w: usize },
+    SkillFrame,
+    Native,
+    Resize { width: usize, height: usize },
+}
+
+/// Canonical card chrome key → (Unity Sprite `m_Name`, normalization mode).
+const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
+    // 2D item frames (5 tiers × 3 sizes)
+    (
+        "frame-bronze-1",
+        "Card_PreviewFrame_Bronze_Small_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_SMALL_WIDTH,
+        },
+    ),
+    (
+        "frame-bronze-2",
+        "Card_PreviewFrame_Bronze_Medium_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_MEDIUM_WIDTH,
+        },
+    ),
+    (
+        "frame-bronze-3",
+        "Card_PreviewFrame_Bronze_Large_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_LARGE_WIDTH,
+        },
+    ),
+    (
+        "frame-silver-1",
+        "Card_PreviewFrame_Silver_Small_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_SMALL_WIDTH,
+        },
+    ),
+    (
+        "frame-silver-2",
+        "Card_PreviewFrame_Silver_Medium_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_MEDIUM_WIDTH,
+        },
+    ),
+    (
+        "frame-silver-3",
+        "Card_PreviewFrame_Silver_Large_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_LARGE_WIDTH,
+        },
+    ),
+    (
+        "frame-gold-1",
+        "Card_PreviewFrame_Gold_Small_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_SMALL_WIDTH,
+        },
+    ),
+    (
+        "frame-gold-2",
+        "Card_PreviewFrame_Gold_Medium_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_MEDIUM_WIDTH,
+        },
+    ),
+    (
+        "frame-gold-3",
+        "Card_PreviewFrame_Gold_Large_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_LARGE_WIDTH,
+        },
+    ),
+    (
+        "frame-diamond-1",
+        "Card_PreviewFrame_Diamond_Small_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_SMALL_WIDTH,
+        },
+    ),
+    (
+        "frame-diamond-2",
+        "Card_PreviewFrame_Diamond_Medium_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_MEDIUM_WIDTH,
+        },
+    ),
+    (
+        "frame-diamond-3",
+        "Card_PreviewFrame_Diamond_Large_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_LARGE_WIDTH,
+        },
+    ),
+    (
+        "frame-legendary-1",
+        "Card_PreviewFrame_Legendary_Small_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_SMALL_WIDTH,
+        },
+    ),
+    (
+        "frame-legendary-2",
+        "Card_PreviewFrame_Legendary_Medium_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_MEDIUM_WIDTH,
+        },
+    ),
+    (
+        "frame-legendary-3",
+        "Card_PreviewFrame_Legendary_Large_TUI",
+        CardChromeKind::ItemFrame {
+            target_w: ITEM_FRAME_LARGE_WIDTH,
+        },
+    ),
+    // 2D skill frames (5 tiers)
+    (
+        "frame-bronze-skill",
+        "Card_PreviewFrame_Bronze_Skill_TUI",
+        CardChromeKind::SkillFrame,
+    ),
+    (
+        "frame-silver-skill",
+        "Card_PreviewFrame_Silver_Skill_TUI",
+        CardChromeKind::SkillFrame,
+    ),
+    (
+        "frame-gold-skill",
+        "Card_PreviewFrame_Gold_Skill_TUI",
+        CardChromeKind::SkillFrame,
+    ),
+    (
+        "frame-diamond-skill",
+        "Card_PreviewFrame_Diamond_Skill_TUI",
+        CardChromeKind::SkillFrame,
+    ),
+    (
+        "frame-legendary-skill",
+        "Card_PreviewFrame_Legendary_Skill_TUI",
+        CardChromeKind::SkillFrame,
+    ),
+    // 2D beveled attribute gems (126x64)
+    (
+        "gem-damage",
+        "Card_PreviewGem_Damage_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-burn",
+        "Card_PreviewGem_Burn_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-heal",
+        "Card_PreviewGem_Heal_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-shield",
+        "Card_PreviewGem_Shield_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-poison",
+        "Card_PreviewGem_Poison_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-regen",
+        "Card_PreviewGem_Regen_TUI",
+        CardChromeKind::Native,
+    ),
+    (
+        "gem-lifesteal",
+        "Card_PreviewGem_Lifesteal_TUI",
+        CardChromeKind::Native,
+    ),
+    // Ammo bar (9-slice 512x106, border 62.4 px each side), pips and multicast banner
+    ("ammo-bar", "Ammo_Bar_TUI", CardChromeKind::Native),
+    (
+        "ammo-pip-glow",
+        "Ammo_Pip_Glow_TUI",
+        CardChromeKind::Resize {
+            width: AMMO_PIP_OUTPUT_SIZE,
+            height: AMMO_PIP_OUTPUT_SIZE,
+        },
+    ),
+    (
+        "ammo-pip-empty",
+        "Ammo_Pip_Empty_TUI",
+        CardChromeKind::Resize {
+            width: AMMO_PIP_OUTPUT_SIZE,
+            height: AMMO_PIP_OUTPUT_SIZE,
+        },
+    ),
+    (
+        "multicast-plate",
+        "CardFrame_MultiCast_TUI",
+        CardChromeKind::Resize {
+            width: MULTICAST_OUTPUT_WIDTH,
+            height: MULTICAST_OUTPUT_HEIGHT,
+        },
+    ),
+];
 
 const ENCOUNTER_BUNDLES: [&str; 5] = [
     "combat_assets_all.bundle",
@@ -142,6 +373,7 @@ pub struct Summary {
     pub steps: (usize, usize),
     pub heroes: usize,
     pub icons: usize,
+    pub card_chrome: usize,
     pub files: usize,
     pub names: usize,
     pub fx_items: usize,
@@ -166,6 +398,7 @@ impl Summary {
             "steps": [self.steps.0, self.steps.1],
             "heroes": self.heroes,
             "icons": self.icons,
+            "cardChrome": self.card_chrome,
             "files": self.files,
             "names": self.names,
         })
@@ -277,6 +510,10 @@ fn hero_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
     })
 }
 
+fn card_chrome_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
+    aa_bundles(data_dir, |name| name == CARD_CHROME_BUNDLE)
+}
+
 type Object = (Rc<Serialized>, i64, i32);
 
 /// Each loaded bundle's container: asset path → object; a Sprite wins over its Texture2D,
@@ -361,6 +598,206 @@ fn encode_webp(rgba: &[u8], width: usize, height: usize, alpha: bool) -> Result<
             exact: false,
         },
     )
+}
+
+fn encode_chrome_webp(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
+    webp::encode(
+        rgba,
+        width,
+        height,
+        true,
+        &webp::Options {
+            lossless: false,
+            quality: 90.0,
+            method: 4,
+            exact: false,
+        },
+    )
+}
+
+/// Blit an RGBA image onto a transparent `dst_w x dst_h` canvas at signed offset `(dx, dy)`,
+/// clamping safely when the source extends past any edge.
+fn blit_rgba_signed(src: &Image, dst_w: usize, dst_h: usize, dx: isize, dy: isize) -> Vec<u8> {
+    let mut canvas = vec![0u8; dst_w * dst_h * 4];
+    let src_w = src.width as isize;
+    let src_h = src.height as isize;
+    let dst_w_i = dst_w as isize;
+    let dst_h_i = dst_h as isize;
+
+    let x0 = dx.max(0);
+    let y0 = dy.max(0);
+    let x1 = (dx + src_w).min(dst_w_i);
+    let y1 = (dy + src_h).min(dst_h_i);
+    if x0 >= x1 || y0 >= y1 {
+        return canvas;
+    }
+
+    let copy_w = (x1 - x0) as usize;
+    let sx0 = (x0 - dx) as usize;
+    let dx0 = x0 as usize;
+    for dst_y in y0..y1 {
+        let src_y = (dst_y - dy) as usize;
+        let src_off = (src_y * src.width + sx0) * 4;
+        let dst_off = (dst_y as usize * dst_w + dx0) * 4;
+        canvas[dst_off..dst_off + copy_w * 4]
+            .copy_from_slice(&src.rgba[src_off..src_off + copy_w * 4]);
+    }
+    canvas
+}
+
+fn alpha_at(image: &Image, x: usize, y: usize) -> u8 {
+    image.rgba[(y * image.width + x) * 4 + 3]
+}
+
+/// Align a 2D item frame onto `(target_w x ITEM_FRAME_HEIGHT)` so its inner transparent window
+/// always starts at `(ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP)`.
+fn normalize_item_frame(image: &Image, target_w: usize) -> (Vec<u8>, usize, usize) {
+    let (w, h) = (image.width, image.height);
+    let fallback = || {
+        let dx = (target_w as isize - w as isize) / 2;
+        let dy = (ITEM_FRAME_HEIGHT as isize - h as isize) / 2;
+        (
+            blit_rgba_signed(image, target_w, ITEM_FRAME_HEIGHT, dx, dy),
+            target_w,
+            ITEM_FRAME_HEIGHT,
+        )
+    };
+    if w < 16 || h < 16 {
+        return fallback();
+    }
+    let cx = w / 2;
+    let cy = h / 2;
+    if alpha_at(image, cx, cy) >= 128 {
+        return fallback();
+    }
+    let mut left = cx;
+    while left > 0 && alpha_at(image, left, cy) < 128 {
+        left -= 1;
+    }
+    let mut right = cx;
+    while right + 1 < w && alpha_at(image, right, cy) < 128 {
+        right += 1;
+    }
+    let il = left + 1;
+    let ir = right.saturating_sub(1);
+    if il >= ir {
+        return fallback();
+    }
+    // Scan vertically away from the center top/bottom ornaments.
+    let sx = (il + cx) / 2;
+    let mut top = cy;
+    while top > 0 && alpha_at(image, sx, top) < 128 {
+        top -= 1;
+    }
+    let mut bottom = cy;
+    while bottom + 1 < h && alpha_at(image, sx, bottom) < 128 {
+        bottom += 1;
+    }
+    let it = top + 1;
+    let ib = bottom.saturating_sub(1);
+    let inner_w = ir.saturating_sub(il) + 1;
+    let inner_h = ib.saturating_sub(it) + 1;
+    if it >= ib || inner_w * 2 < w || inner_h * 2 < h {
+        return fallback();
+    }
+    let dx = ITEM_FRAME_BLEED_X as isize - il as isize;
+    let dy = ITEM_FRAME_BLEED_TOP as isize - it as isize;
+    (
+        blit_rgba_signed(image, target_w, ITEM_FRAME_HEIGHT, dx, dy),
+        target_w,
+        ITEM_FRAME_HEIGHT,
+    )
+}
+
+/// Center a 2D skill frame's inner circular aperture on `SKILL_FRAME_CANVAS` and downscale
+/// to `SKILL_FRAME_OUTPUT_SIZE` so every tier shares an identical inner circle diameter and center.
+fn normalize_skill_frame(image: &Image) -> (Vec<u8>, usize, usize) {
+    let (w, h) = (image.width, image.height);
+    let center = |cx: isize, cy: isize| {
+        let half = (SKILL_FRAME_CANVAS / 2) as isize;
+        let padded = blit_rgba_signed(
+            image,
+            SKILL_FRAME_CANVAS,
+            SKILL_FRAME_CANVAS,
+            half - cx,
+            half - cy,
+        );
+        let scaled = resize_rgba(
+            &padded,
+            SKILL_FRAME_CANVAS,
+            SKILL_FRAME_CANVAS,
+            SKILL_FRAME_OUTPUT_SIZE,
+            SKILL_FRAME_OUTPUT_SIZE,
+            Filter::Lanczos,
+        );
+        (scaled, SKILL_FRAME_OUTPUT_SIZE, SKILL_FRAME_OUTPUT_SIZE)
+    };
+    if w < 16 || h < 16 || alpha_at(image, w / 2, h / 2) >= 128 {
+        return center((w / 2) as isize, (h / 2) as isize);
+    }
+    let cx = w / 2;
+    let cy = h / 2;
+    let mut left = cx;
+    while left > 0 && alpha_at(image, left, cy) < 128 {
+        left -= 1;
+    }
+    let mut right = cx;
+    while right + 1 < w && alpha_at(image, right, cy) < 128 {
+        right += 1;
+    }
+    let mid_x = (left + right) / 2;
+    let mut top = cy;
+    while top > 0 && alpha_at(image, mid_x, top) < 128 {
+        top -= 1;
+    }
+    let mut bottom = cy;
+    while bottom + 1 < h && alpha_at(image, mid_x, bottom) < 128 {
+        bottom += 1;
+    }
+    let mid_y = (top + bottom) / 2;
+    let mut left2 = mid_x;
+    while left2 > 0 && alpha_at(image, left2, mid_y) < 128 {
+        left2 -= 1;
+    }
+    let mut right2 = mid_x;
+    while right2 + 1 < w && alpha_at(image, right2, mid_y) < 128 {
+        right2 += 1;
+    }
+    let diam_x = right2.saturating_sub(left2);
+    let diam_y = bottom.saturating_sub(top);
+    let min_side = w.min(h);
+    if diam_x * 10 < min_side * 3 || diam_y * 10 < min_side * 3 {
+        return center((w / 2) as isize, (h / 2) as isize);
+    }
+    center(
+        ((left2 + right2) / 2) as isize,
+        ((top + bottom) / 2) as isize,
+    )
+}
+
+fn encode_card_chrome(image: &Image, kind: CardChromeKind) -> Result<Vec<u8>> {
+    match kind {
+        CardChromeKind::ItemFrame { target_w } => {
+            let (px, w, h) = normalize_item_frame(image, target_w);
+            encode_chrome_webp(&px, w, h)
+        }
+        CardChromeKind::SkillFrame => {
+            let (px, w, h) = normalize_skill_frame(image);
+            encode_chrome_webp(&px, w, h)
+        }
+        CardChromeKind::Native => encode_chrome_webp(&image.rgba, image.width, image.height),
+        CardChromeKind::Resize { width, height } => {
+            let px = resize_rgba(
+                &image.rgba,
+                image.width,
+                image.height,
+                width,
+                height,
+                Filter::Lanczos,
+            );
+            encode_chrome_webp(&px, width, height)
+        }
+    }
 }
 
 fn fit_rgba(image: &Image, size: usize) -> (Vec<u8>, usize, usize) {
@@ -1219,6 +1656,91 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
+    // --- Pass 4: Normalized 2D Card Frames, Skill Frames, Gems, Ammo & Multicast ---
+    let mut card_chrome: BTreeMap<String, String> = BTreeMap::new();
+    {
+        let chrome_bundles = card_chrome_bundles(inputs.data_dir)?;
+        if !chrome_bundles.is_empty() {
+            let mut env = Env::new();
+            let mut files = Vec::new();
+            for path in &chrome_bundles {
+                files.extend(env.add(path)?);
+            }
+            let atlas = SpriteAtlasIndex::collect(&env, &files, &[])?;
+            let wanted: HashSet<&str> = CARD_CHROME_SPRITES
+                .iter()
+                .map(|&(_, sprite, _)| sprite)
+                .collect();
+            let mut named_sprites = HashMap::new();
+            for fname in &files {
+                let file = env.file(fname)?;
+                let mut pids: Vec<i64> = file
+                    .objects
+                    .keys()
+                    .copied()
+                    .filter(|&id| file.class_id(id) == Some(213))
+                    .collect();
+                pids.sort_unstable();
+                for pid in pids {
+                    let Ok(value) = file.read(pid) else {
+                        continue;
+                    };
+                    let Ok(name) = value.at("m_Name").and_then(crate::unity::Value::str) else {
+                        continue;
+                    };
+                    if wanted.contains(name) {
+                        named_sprites
+                            .entry(name.to_owned())
+                            .or_insert_with(|| (Rc::clone(&file), pid));
+                    }
+                }
+            }
+
+            struct Pass4Job {
+                key: &'static str,
+                kind: CardChromeKind,
+                raw: Raw,
+            }
+
+            let pass4_results = run_workers(
+                workers,
+                |jobs| {
+                    for &(key, name, kind) in &CARD_CHROME_SPRITES {
+                        let Some((file, pid)) = named_sprites.get(name) else {
+                            continue;
+                        };
+                        match sprite_raw_with_atlas(&env, file, *pid, Some(&atlas)) {
+                            Ok(raw) => {
+                                jobs.send(Pass4Job { key, kind, raw })
+                                    .map_err(|_| anyhow!("card chrome encoders stopped"))?;
+                            }
+                            Err(error) => {
+                                eprintln!("skip card chrome {key} ({name}): {error:#}");
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+                |job: Pass4Job| -> (&'static str, Result<String>) {
+                    let res = (|| -> Result<String> {
+                        let img = job.raw.decode()?;
+                        let data = encode_card_chrome(&img, job.kind)?;
+                        crate::write_immutable(out_dir, "", ".webp", &data)
+                    })();
+                    (job.key, res)
+                },
+            )?;
+            for (key, result) in pass4_results {
+                match result {
+                    Ok(file) => {
+                        card_chrome.insert(key.to_owned(), file);
+                    }
+                    Err(error) => eprintln!("skip card chrome {key}: {error:#}"),
+                }
+            }
+        }
+    }
+
     let mut cards: BTreeMap<String, String> = BTreeMap::new();
     let mut encounter_art = BTreeMap::new();
     for (template_id, bucket, art_key) in card_arts {
@@ -1261,6 +1783,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     for file in icons.values() {
         all_files.insert(file.as_str());
     }
+    for file in card_chrome.values() {
+        all_files.insert(file.as_str());
+    }
     for layers in encounter_art.values() {
         all_files.extend([layers.background.as_str(), layers.portrait.as_str()]);
     }
@@ -1276,6 +1801,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         steps: steps_count,
         heroes: complete_heroes,
         icons: icons.len(),
+        card_chrome: card_chrome.len(),
         files: all_files.len(),
         names: rows.names.len(),
         fx_items: fx.len(),
@@ -1310,7 +1836,8 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             || (encounters.1 > 0
                 && (encounters.0 as f64) < encounters.1 as f64 * MIN_ENCOUNTER_SHARE)
             || complete_heroes < MIN_HERO_COUNT
-            || icons.len() < MIN_ICON_COUNT)
+            || icons.len() < MIN_ICON_COUNT
+            || card_chrome.len() < MIN_CARD_CHROME_COUNT)
     {
         bail!("too few assets resolved: {}", summary.json());
     }
@@ -1324,6 +1851,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             cards: &cards,
             heroes: &heroes,
             icons: &icons,
+            card_chrome: &card_chrome,
             encounters: &encounter_art,
         },
         &rows,
@@ -1352,7 +1880,18 @@ struct ExtractedArt<'a> {
     cards: &'a BTreeMap<String, String>,
     heroes: &'a BTreeMap<String, HeroIcons>,
     icons: &'a BTreeMap<String, String>,
+    card_chrome: &'a BTreeMap<String, String>,
     encounters: &'a BTreeMap<String, EncounterArt>,
+}
+
+fn is_art_hash_webp(file: &str) -> bool {
+    let Some(digest) = file.strip_suffix(".webp") else {
+        return false;
+    };
+    digest.len() == 20
+        && digest
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
 /// The published index. A TemplateId GameData no longer has keeps its earlier art and name,
@@ -1370,6 +1909,7 @@ fn card_index(
     let mut names = rows.names.clone();
     let mut merged_heroes = art.heroes.clone();
     let mut merged_icons = art.icons.clone();
+    let mut merged_chrome = art.card_chrome.clone();
     let mut encounters = art.encounters.clone();
     let empty = Map::new();
     let prior = |key: &str| previous.and_then(|p| p[key].as_object()).unwrap_or(&empty);
@@ -1404,14 +1944,16 @@ fn card_index(
                 .or_insert_with(|| v.to_owned());
         }
     }
+    for (chrome, value) in prior("cardChrome") {
+        if let Some(v) = value.as_str().filter(|f| is_art_hash_webp(f)) {
+            merged_chrome
+                .entry(chrome.clone())
+                .or_insert_with(|| v.to_owned());
+        }
+    }
     let layer_name = |value: &Json, field: &str| {
         let file = value.get(field)?.as_str()?;
-        let digest = file.strip_suffix(".webp")?;
-        (digest.len() == 20
-            && digest
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
-        .then(|| file.to_owned())
+        is_art_hash_webp(file).then(|| file.to_owned())
     };
     for (id, value) in prior("encounterArt") {
         if !rows.current.contains(id) && cards.contains_key(id) {
@@ -1523,6 +2065,16 @@ fn card_index(
             ),
         ));
     }
+    if !merged_chrome.is_empty() {
+        parts.push((
+            "cardChrome",
+            object(
+                &mut merged_chrome
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), json_string(v, true))),
+            ),
+        ));
+    }
     parts.push((
         "names",
         object(
@@ -1615,7 +2167,12 @@ mod tests {
                 "Vanessa": { "portrait": "old-p.webp", "emblem": "old-e.webp" },
                 "Retired": { "portrait": "ret-p.webp", "emblem": "ret-e.webp" }
             },
-            "icons": { "burn": "old-burn.webp", "legacy": "legacy.webp" }
+            "icons": { "burn": "old-burn.webp", "legacy": "legacy.webp" },
+            "cardChrome": {
+                "frame-bronze-1": "cccccccccccccccccccc.webp",
+                "gem-damage": "dddddddddddddddddddd.webp",
+                "bad-entry": "../evil.webp"
+            }
         });
         let cards = BTreeMap::from([("aaaa".to_owned(), "2.webp".to_owned())]);
         let heroes = BTreeMap::from([(
@@ -1626,6 +2183,10 @@ mod tests {
             },
         )]);
         let icons = BTreeMap::from([("burn".to_owned(), "new-burn.webp".to_owned())]);
+        let card_chrome = BTreeMap::from([(
+            "frame-bronze-1".to_owned(),
+            "eeeeeeeeeeeeeeeeeeee.webp".to_owned(),
+        )]);
         let text = BTreeMap::from([
             ("en".to_owned(), "en.json".to_owned()),
             ("zh".to_owned(), "zh.json".to_owned()),
@@ -1636,6 +2197,7 @@ mod tests {
                 cards: &cards,
                 heroes: &heroes,
                 icons: &icons,
+                card_chrome: &card_chrome,
                 encounters: &BTreeMap::new(),
             },
             &rows(
@@ -1649,7 +2211,7 @@ mod tests {
         );
         assert_eq!(
             index,
-            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
     }
 
@@ -1660,11 +2222,13 @@ mod tests {
         let empty_cards = BTreeMap::new();
         let empty_heroes = BTreeMap::new();
         let empty_icons = BTreeMap::new();
+        let empty_chrome = BTreeMap::new();
         let index = card_index(
             &ExtractedArt {
                 cards: &empty_cards,
                 heroes: &empty_heroes,
                 icons: &empty_icons,
+                card_chrome: &empty_chrome,
                 encounters: &BTreeMap::new(),
             },
             &rows(&[], &["item", "plain-skill"]),
@@ -1675,5 +2239,79 @@ mod tests {
         );
         let parsed: Json = serde_json::from_str(&index).unwrap();
         assert_eq!(parsed["fx"], json!({ "item": "new", "retired": "old" }));
+    }
+
+    fn frame_fixture(w: usize, h: usize, il: usize, it: usize, ir: usize, ib: usize) -> Image {
+        let mut rgba = vec![255u8; w * h * 4];
+        for y in it..=ib {
+            for x in il..=ir {
+                rgba[(y * w + x) * 4 + 3] = 0;
+            }
+        }
+        Image {
+            width: w,
+            height: h,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn normalize_item_frame_aligns_windows_and_handles_oversized_inputs() {
+        // Bronze-like (246x490) and Legendary-like (246x512) share the same inner aperture.
+        let bronze = frame_fixture(246, 490, 20, 25, 225, 450);
+        let legendary = frame_fixture(246, 512, 20, 36, 225, 460);
+        let (b_px, bw, bh) = normalize_item_frame(&bronze, ITEM_FRAME_SMALL_WIDTH);
+        let (l_px, lw, lh) = normalize_item_frame(&legendary, ITEM_FRAME_SMALL_WIDTH);
+        assert_eq!((bw, bh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
+        assert_eq!((lw, lh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
+        // Both inner windows start at exact (ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP).
+        let alpha = |px: &[u8], x: usize, y: usize| px[(y * bw + x) * 4 + 3];
+        assert_eq!(alpha(&b_px, ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP), 0);
+        assert_eq!(
+            alpha(&b_px, ITEM_FRAME_BLEED_X - 1, ITEM_FRAME_BLEED_TOP),
+            255
+        );
+        assert_eq!(alpha(&l_px, ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP), 0);
+        assert_eq!(
+            alpha(&l_px, ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP - 1),
+            255
+        );
+        // Oversized future sprite must clamp safely without panicking.
+        let oversized = frame_fixture(300, 600, 40, 60, 245, 485);
+        let (_, ow, oh) = normalize_item_frame(&oversized, ITEM_FRAME_SMALL_WIDTH);
+        assert_eq!((ow, oh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
+    }
+
+    #[test]
+    fn normalize_skill_frame_centers_asymmetric_frames_without_panicking() {
+        // Silver-like wide frame (454x386) with an off-center circular hole (r=150 at (227, 189)).
+        let (w, h) = (454usize, 386usize);
+        let mut rgba = vec![255u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as isize - 227;
+                let dy = y as isize - 189;
+                if dx * dx + dy * dy < 150 * 150 {
+                    rgba[(y * w + x) * 4 + 3] = 0;
+                }
+            }
+        }
+        let (out, ow, oh) = normalize_skill_frame(&Image {
+            width: w,
+            height: h,
+            rgba,
+        });
+        assert_eq!((ow, oh), (SKILL_FRAME_OUTPUT_SIZE, SKILL_FRAME_OUTPUT_SIZE));
+        // Center is transparent; outer ring at r=86 (scaled from ~165) is opaque.
+        assert_eq!(out[(128 * ow + 128) * 4 + 3], 0);
+        assert_eq!(out[(128 * ow + (128 + 86)) * 4 + 3], 255);
+        // Oversized future skill frame must clamp safely without panicking.
+        let huge = Image {
+            width: 600,
+            height: 600,
+            rgba: vec![0u8; 600 * 600 * 4],
+        };
+        let (_, hw, hh) = normalize_skill_frame(&huge);
+        assert_eq!((hw, hh), (SKILL_FRAME_OUTPUT_SIZE, SKILL_FRAME_OUTPUT_SIZE));
     }
 }

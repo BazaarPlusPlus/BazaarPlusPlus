@@ -13,6 +13,7 @@ import {
 import {
   CardCatalog,
   CardTile,
+  SkillTile,
   createCardCatalogClient,
   useCardCatalog,
   type CardInput,
@@ -149,6 +150,38 @@ const names = () =>
   [...container.querySelectorAll<HTMLElement>('.bpp-card')].map(
     (n) => n.getAttribute('aria-label')?.split(' · ')[0]
   );
+
+function ChromeProbe() {
+  const catalog = useCardCatalog();
+  const item = {
+    ...catalog.card({
+      templateId: 'sword',
+      tier: 'Diamond',
+      size: 3,
+      enchant: null
+    }),
+    stats: {
+      gems: [{ kind: 'damage' as const, value: 35 }],
+      multicast: 2,
+      ammo: { current: 2, max: 3 }
+    }
+  };
+  const skill = catalog.card({
+    templateId: 'keen',
+    type: 'Skill',
+    tier: 'Gold',
+    enchant: null
+  });
+  return (
+    <div data-bad-chrome={catalog.chrome('bad') ?? ''}>
+      <CardTile card={item} />
+      <CardTile card={item} frame="css" />
+      <CardTile card={item} nameLayout="below" />
+      <SkillTile card={skill} showName />
+      <SkillTile card={skill} showName frame="css" />
+    </div>
+  );
+}
 
 describe('CardCatalog', () => {
   it('names cards from the index in English, then from the Run, then by PvP or id', async () => {
@@ -292,5 +325,81 @@ describe('CardCatalog', () => {
     );
     await vi.waitFor(() => expect(names()).toEqual(['Refreshed Sword']));
     expect(calls).toBe(2);
+  });
+
+  it('resolves cardChrome for native frames and stats while keeping CSS fallback for named cards and frame=css', async () => {
+    const frameFile = '11111111111111111111.webp';
+    const skillFrameFile = '22222222222222222222.webp';
+    const gemFile = '33333333333333333333.webp';
+    const ammoBarFile = '44444444444444444444.webp';
+    const pipGlowFile = '55555555555555555555.webp';
+    const pipEmptyFile = '66666666666666666666.webp';
+    const multicastFile = '77777777777777777777.webp';
+    const client = createCardCatalogClient({
+      fetch: async () =>
+        Response.json({
+          cards: { sword: art, keen: art },
+          names: { sword: 'Sword', keen: 'Keen Eye' },
+          cardChrome: {
+            'frame-diamond-3': frameFile,
+            'frame-gold-skill': skillFrameFile,
+            'gem-damage': gemFile,
+            'ammo-bar': ammoBarFile,
+            'ammo-pip-glow': pipGlowFile,
+            'ammo-pip-empty': pipEmptyFile,
+            'multicast-plate': multicastFile,
+            bad: '../escape.webp'
+          }
+        })
+    });
+
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/chrome/', revision: 'v1' }}
+          locale="zh"
+          preloadLocaleText={false}
+          client={client}
+        >
+          <ChromeProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('.bpp-card[data-frame="native"]')
+      ).not.toBeNull()
+    );
+    expect(
+      container
+        .querySelector('[data-bad-chrome]')
+        ?.getAttribute('data-bad-chrome')
+    ).toBe('');
+    const tiles = container.querySelectorAll('.bpp-card');
+    expect(tiles[0]?.getAttribute('data-frame')).toBe('native');
+    expect(tiles[0]?.getAttribute('aria-description')).toBe(
+      '伤害 35、多重施放 ×2、弹药 2/3'
+    );
+    expect(tiles[0]?.querySelector('img')?.getAttribute('src')).toBe(
+      '/chrome/' + art
+    );
+    expect(
+      tiles[0]?.querySelector('.bpp-card-frame')?.getAttribute('src')
+    ).toBe('/chrome/' + frameFile);
+    expect(
+      tiles[0]?.querySelector('.bpp-card-gem')?.getAttribute('data-textured')
+    ).toBe('true');
+    expect(
+      tiles[0]?.querySelector('.bpp-card-multicast-bg')?.getAttribute('src')
+    ).toBe('/chrome/' + multicastFile);
+    expect(tiles[0]?.querySelectorAll('.bpp-card-ammo-pip')).toHaveLength(3);
+    expect(tiles[1]?.getAttribute('data-frame')).toBeNull();
+    expect(tiles[2]?.getAttribute('data-frame')).toBeNull();
+    const skillTiles = container.querySelectorAll('.bpp-skill-tile');
+    expect(skillTiles[0]?.getAttribute('data-frame')).toBe('native');
+    expect(
+      skillTiles[0]?.querySelector('.bpp-skill-frame')?.getAttribute('src')
+    ).toBe('/chrome/' + skillFrameFile);
+    expect(skillTiles[1]?.getAttribute('data-frame')).toBeNull();
   });
 });

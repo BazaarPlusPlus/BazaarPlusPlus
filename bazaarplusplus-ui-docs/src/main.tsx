@@ -1,11 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, StatusPanel } from '@bazaarplusplus/ui';
-import {
-  CardCatalog,
-  gameTerms,
-  publishedCardSource
-} from '@bazaarplusplus/ui/game';
+import { CardCatalog, gameTerms } from '@bazaarplusplus/ui/game';
+import { cardSource } from './cards';
 import { pages } from './pages';
 import { translate, type Locale, type DemoProps } from './copy';
 import Foundations from './Foundations';
@@ -163,7 +160,7 @@ import { CardCatalog, CardTile } from '@bazaarplusplus/ui/game';`}</pre>
           ) : Demo ? (
             <>
               <section className="min-w-0 rounded-panel border border-line bg-panel p-4">
-                <CardCatalog source={publishedCardSource} locale={lang}>
+                <CardCatalog source={cardSource} locale={lang}>
                   <Suspense
                     fallback={
                       <StatusPanel

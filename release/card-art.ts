@@ -95,11 +95,27 @@ function validIcons(icons: unknown): icons is Record<string, string> {
   );
 }
 
+const REQUIRED_CARD_CHROME_KEYS = [
+  'frame-diamond-3',
+  'frame-legendary-skill',
+  'gem-damage',
+  'ammo-bar',
+  'multicast-plate'
+] as const;
+
+function validCardChrome(chrome: unknown): chrome is Record<string, string> {
+  return (
+    validIcons(chrome) &&
+    REQUIRED_CARD_CHROME_KEYS.every((key) => key in chrome)
+  );
+}
+
 interface CardArtIndex {
   version?: number;
   fx?: Record<string, string>;
   heroes?: Record<string, { portrait: string; emblem: string }>;
   icons?: Record<string, string>;
+  cardChrome?: Record<string, string>;
   encounterArt?: Record<string, { background: string; portrait: string }>;
   text?: Partial<Record<(typeof locales)[number], string>>;
   game?: Partial<CardArtSource>;
@@ -146,6 +162,7 @@ export async function cardArtStale(
       !validHeroes(published.heroes) ||
       !validIcons(published.icons) ||
       !published.icons['trophy-diamond'] ||
+      !validCardChrome(published.cardChrome) ||
       locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
       published.names === undefined,
     buildid: String(buildid),
@@ -222,6 +239,8 @@ export async function publishCardArt(
   if (!validFx(index.fx)) throw new Error('missing Enchantment FX materials');
   if (!validHeroes(index.heroes)) throw new Error('missing hero icons');
   if (!validIcons(index.icons)) throw new Error('missing UI icons');
+  if (!validCardChrome(index.cardChrome))
+    throw new Error('missing card chrome');
   const uploaded = new Set<string>();
   async function verifyAndPublish(name: string, pattern: RegExp, mime: string) {
     const digest = pattern.exec(name)?.[1];
@@ -255,6 +274,7 @@ export async function publishCardArt(
     extraArtFiles.add(entry.emblem);
   }
   for (const file of Object.values(index.icons)) extraArtFiles.add(file);
+  for (const file of Object.values(index.cardChrome)) extraArtFiles.add(file);
   if (index.encounterArt !== undefined) {
     if (
       !index.encounterArt ||

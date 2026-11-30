@@ -1,5 +1,5 @@
 import { CardTile, SkillTile, tierClass, type GameCard } from './Card';
-import { cardTiers, type CardSize } from './types';
+import { cardTiers, type CardFrameMode, type CardSize } from './types';
 
 const slotCount = 10;
 
@@ -14,8 +14,9 @@ type Observation<T> = {
 export function Board({
   cards,
   emptyLabel,
-  missingLabel
-}: Observation<BoardCard>) {
+  missingLabel,
+  frame = 'auto'
+}: Observation<BoardCard> & { frame?: CardFrameMode }) {
   if (!cards) return <div className="bpp-board-state">{missingLabel}</div>;
   const placements = cards.map((card) => {
     const span = Math.min(3, Math.max(1, card.size));
@@ -44,7 +45,7 @@ export function Board({
           key={card.id}
           style={{ gridColumn: `${start + 1} / span ${span}` }}
         >
-          <CardTile card={card} />
+          <CardTile card={card} frame={frame} />
           <span aria-hidden="true" className="bpp-board-span" />
         </div>
       ))}
@@ -58,8 +59,13 @@ export function SkillStrip({
   emptyLabel,
   missingLabel,
   label,
-  compact = false
-}: Observation<Skill> & { label: string; compact?: boolean }) {
+  compact = false,
+  frame = 'auto'
+}: Observation<Skill> & {
+  label: string;
+  compact?: boolean;
+  frame?: CardFrameMode;
+}) {
   if (!cards?.length)
     return (
       <span className="bpp-skill-state">
@@ -83,7 +89,7 @@ export function SkillStrip({
     >
       {ranked.map((card) => (
         <li key={card.id}>
-          <SkillTile card={card} showName={!compact} />
+          <SkillTile card={card} showName={!compact} frame={frame} />
         </li>
       ))}
     </ul>

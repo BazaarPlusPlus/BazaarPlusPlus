@@ -37,6 +37,11 @@ function artDirectory(files: string[]) {
   const heroEmblem = digest('hero-emblem') + '.webp';
   const burnIcon = digest('icon-burn') + '.webp';
   const diamondTrophy = digest('trophy-diamond') + '.webp';
+  const frameDiamond3 = digest('frame-diamond-3') + '.webp';
+  const frameLegendarySkill = digest('frame-legendary-skill') + '.webp';
+  const gemDamage = digest('gem-damage') + '.webp';
+  const ammoBar = digest('ammo-bar') + '.webp';
+  const multicastPlate = digest('multicast-plate') + '.webp';
   const texture = 'tex-' + digest('mask') + '.webp';
   const descriptor = JSON.stringify({
     version: 1,
@@ -49,6 +54,11 @@ function artDirectory(files: string[]) {
     [heroEmblem, 'hero-emblem'],
     [burnIcon, 'icon-burn'],
     [diamondTrophy, 'trophy-diamond'],
+    [frameDiamond3, 'frame-diamond-3'],
+    [frameLegendarySkill, 'frame-legendary-skill'],
+    [gemDamage, 'gem-damage'],
+    [ammoBar, 'ammo-bar'],
+    [multicastPlate, 'multicast-plate'],
     [texture, 'mask'],
     [material, descriptor]
   ])
@@ -65,6 +75,13 @@ function artDirectory(files: string[]) {
       fx: { example: material },
       heroes: { Vanessa: { portrait: heroPortrait, emblem: heroEmblem } },
       icons: { burn: burnIcon, 'trophy-diamond': diamondTrophy },
+      cardChrome: {
+        'frame-diamond-3': frameDiamond3,
+        'frame-legendary-skill': frameLegendarySkill,
+        'gem-damage': gemDamage,
+        'ammo-bar': ammoBar,
+        'multicast-plate': multicastPlate
+      },
       names: {}
     })
   );
@@ -73,7 +90,7 @@ function artDirectory(files: string[]) {
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(9);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(14);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -97,6 +114,15 @@ test('the art is stale until the index has both the buildid and the GameData', a
   delete published.icons['trophy-diamond'];
   fs.writeFileSync(index, JSON.stringify(published));
   await expect(stale(index, 'e1')).resolves.toMatchObject({ stale: true });
+  const missingChrome = JSON.parse(
+    fs.readFileSync(path.join(artDirectory([]), 'index.json'), 'utf8')
+  );
+  delete missingChrome.cardChrome;
+  const missingChromeIndex = path.join(artDirectory([]), 'index.json');
+  fs.writeFileSync(missingChromeIndex, JSON.stringify(missingChrome));
+  await expect(stale(missingChromeIndex, 'e1')).resolves.toMatchObject({
+    stale: true
+  });
 });
 
 test('an index without card names is stale, so the next run publishes them', async () => {
@@ -227,7 +253,7 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   index.encounterArt = { retired: { background, portrait } };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(9);
+  await expect(publishCardArt(dir, store)).resolves.toBe(14);
   expect(store.order.at(-1)).toBe('index.json');
   store.order.length = 0;
   store.objects.delete(portrait);
