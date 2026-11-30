@@ -1,6 +1,6 @@
 {
   "name": "@bazaarplusplus/ui",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "React 19 + Tailwind 4 UI kit and The Bazaar game components for BazaarPlusPlus",
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
     "directory": "packages/ui"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   },
   "sideEffects": [
     "styles/*.css",

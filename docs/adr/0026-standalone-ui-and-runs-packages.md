@@ -27,7 +27,7 @@
   - `CardCatalog` 新增 `createCardCatalogClient({ fetch })` 与 `client` prop，支持隔离缓存、自定义 fetcher 与手动清理，同时保留无参默认行为和 ADR-0025 失败重试语义；
   - `CardDetail` 新增受控 `showAllEnchantments` / `onShowAllEnchantmentsChange` props，传入时绕过共享 `localStorage` 以适配 SSR 与外部状态管理；
   - `packages/ui/tools/pack-check.ts`（`just ui::pack-check`）每次打包真实 `.tgz` 并在外部 React 19 + Tailwind 4 与纯 CSS 两个隔离消费工程中执行 `tsc --noEmit` + `vp build` 冒烟验证。
-- 发布目标首选 GitHub Packages（`https://npm.pkg.github.com`），由 `.github/workflows/publish-ui.yml` 在 `ui-v*` tag 或手动 dispatch 时执行校验并发布（使用 `GITHUB_TOKEN` + `packages: write`，不传 GitHub Packages 不支持的 `--provenance`）。
+- 2026-11-30 修订：发布目标由 GitHub Packages 改为公开 npm。GitHub Packages 的安装认证会阻塞外部消费项目在新机器上安装，因此把认证收敛到 `.github/workflows/publish-ui.yml` 的 npm Trusted Publishing。
 
 ### 2. 独立内部包 `@bpp/runs`（`packages/runs/`）
 
@@ -48,5 +48,5 @@
 ## 后果
 
 - 本决定取代 [ADR-0018](0018-one-web-component-library.md)，并修订 [ADR-0017](0017-vite-plus.md)（关于根 Bun workspace 与 `packages/ui`）、[ADR-0023](0023-shared-run-decisions.md)（`runs/` 迁至 `packages/runs/`）和 [ADR-0025](0025-card-catalog-in-the-ui-kit.md)（`CardCatalog` 迁至 `packages/ui/src/game/` 并支持可注入 `client`、`@bazaarplusplus/ui` 不再直接引用 `runs/`）。
-- 外部项目可通过 GitHub Packages（需配置 `@bazaarplusplus:registry=https://npm.pkg.github.com` 与 `read:packages` 凭据）直接安装 `@bazaarplusplus/ui`，按需引入原语或游戏组件，并自由搭配 Tailwind CSS v4 或纯 CSS。
+- 外部项目可从公开 npm 匿名安装 `@bazaarplusplus/ui`，按需引入原语或游戏组件，并自由搭配 Tailwind CSS v4 或纯 CSS。
 - `lefthook.yml` 中的 `ui` 钩子调用 `just ui::check-fast`（不清理 `dist/`），避免与并行运行的消费端 `vp lint --type-aware` 竞争 `packages/ui/dist/`；完整 `vp pack` 与 `pack-check` 在 `just ui::check` 和 CI `ui` job 中执行。

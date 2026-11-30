@@ -4,16 +4,9 @@ React 19 + Tailwind CSS v4 UI kit and *The Bazaar* game components for BazaarPlu
 
 Live previews and token tables: <https://ui.bazaarplusplus.com>
 
-## Install (GitHub Packages)
+## Install
 
-GitHub Packages requires authentication for `@bazaarplusplus` even on public packages. Add a `.npmrc` in your project or home directory with a personal access token (or `GITHUB_TOKEN`) that has `read:packages`:
-
-```ini
-@bazaarplusplus:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
-
-Then install the package alongside React 19:
+Install the public npm package alongside React 19:
 
 ```bash
 bun add @bazaarplusplus/ui react@^19 react-dom@^19
