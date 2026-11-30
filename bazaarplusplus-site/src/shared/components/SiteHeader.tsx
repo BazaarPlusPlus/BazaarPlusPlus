@@ -2,7 +2,9 @@ import { getSiteCopy } from '../../content/site-copy';
 import {
   navigationPage,
   type Locale,
-  type ResolvedSpaLocation
+  type PrimaryNavigationPage,
+  type ResolvedSpaLocation,
+  type SecondaryNavigationPage
 } from '../../app/router';
 import { pageContainerClassName } from './page-container';
 
@@ -55,10 +57,8 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
             const active = item.page === navigationPage(location.route.page);
             const label =
               item.group === 'primary'
-                ? copy.primaryNav[item.page as 'heroes']
-                : copy.secondaryNav[
-                    item.page as 'tutorial' | 'download' | 'support' | 'records'
-                  ];
+                ? copy.primaryNav[item.page as PrimaryNavigationPage]
+                : copy.secondaryNav[item.page as SecondaryNavigationPage];
             return (
               <a
                 key={item.page}

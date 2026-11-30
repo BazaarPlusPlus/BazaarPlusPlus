@@ -2669,4 +2669,313 @@
     background: #f5d87a;
     border-color: #fff3c4;
   }
+
+  /* ── Encounter, Monster, Trainer & Merchant detail views ──────────────── */
+  .bpp-encounter-detail,
+  .bpp-monster-detail {
+    display: grid;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .bpp-detail-empty {
+    margin: 0;
+    font-size: var(--type-small);
+    color: var(--text-2);
+  }
+  .bpp-encounter-detail[data-preview] {
+    gap: var(--space-12);
+  }
+  .bpp-encounter-detail-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .bpp-encounter-detail[data-preview] .bpp-encounter-detail-head {
+    gap: var(--space-12);
+  }
+  .bpp-encounter-detail-head > .bpp-encounter-art {
+    flex: 0 0 auto;
+    width: 4.5rem;
+  }
+  .bpp-encounter-detail[data-preview]
+    .bpp-encounter-detail-head
+    > .bpp-encounter-art {
+    width: 3.25rem;
+  }
+  .bpp-encounter-detail-title {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .bpp-encounter-detail-title h2 {
+    margin: 0;
+    font-size: var(--type-title);
+    line-height: 1.25;
+    font-weight: 700;
+    color: var(--text-1);
+    overflow-wrap: anywhere;
+  }
+  .bpp-encounter-detail[data-preview] .bpp-encounter-detail-title h2 {
+    font-size: var(--type-body);
+  }
+  .bpp-encounter-detail-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .bpp-encounter-kind-pill,
+  .bpp-encounter-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: 0.125rem var(--space-8);
+    border-radius: var(--r-pill);
+    font-size: var(--type-micro);
+    font-weight: 600;
+    line-height: 1.4;
+    border: 1px solid var(--line);
+    background: var(--bg-sidebar);
+    color: var(--text-2);
+  }
+  .bpp-encounter-kind-pill[data-kind='monster'] {
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+    color: var(--danger);
+  }
+  .bpp-encounter-kind-pill[data-kind='trainer'] {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    color: var(--accent);
+  }
+  .bpp-encounter-kind-pill[data-kind='merchant'] {
+    border-color: color-mix(in srgb, var(--warning) 45%, var(--line));
+    color: var(--warning);
+  }
+  .bpp-encounter-kind-pill[data-kind='pedestal'] {
+    border-color: color-mix(in srgb, var(--tier-diamond) 45%, var(--line));
+    color: var(--tier-diamond);
+  }
+  .bpp-encounter-detail-desc {
+    margin: var(--space-2) 0 0;
+    font-size: var(--type-small);
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .bpp-monster-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    list-style: none;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+  }
+  .bpp-monster-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-8);
+    border-radius: var(--r-inner);
+    background: var(--bg-sidebar);
+    border: 1px solid var(--line);
+    font-size: var(--type-small);
+    font-weight: 600;
+    color: var(--text-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-monster-stat-icon {
+    width: 1rem;
+    height: 1rem;
+    object-fit: contain;
+    flex: 0 0 auto;
+  }
+  .bpp-encounter-preview-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6) var(--space-12);
+    font-size: var(--type-small);
+    color: var(--text-2);
+  }
+  .bpp-encounter-preview-options {
+    list-style: disc;
+    margin: 0;
+    padding-inline-start: 1.1rem;
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--type-small);
+    color: var(--text-2);
+    width: 100%;
+  }
+  .bpp-monster-sections,
+  .bpp-encounter-sections {
+    display: grid;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .bpp-encounter-section {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .bpp-encounter-section > h3,
+  .bpp-shop-pool-head > h3 {
+    margin: 0;
+    font-size: var(--type-small);
+    font-weight: 600;
+    color: var(--text-2);
+    letter-spacing: 0.01em;
+  }
+  .bpp-monster-drops {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+  .bpp-encounter-pedestal-note {
+    margin: 0;
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-inner);
+    border: 1px solid var(--line);
+    background: var(--bg-sidebar);
+    font-size: var(--type-small);
+    color: var(--text-1);
+  }
+  .bpp-encounter-options {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-8);
+  }
+  .bpp-encounter-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-inner);
+    border: 1px solid var(--line);
+    background: var(--bg-sidebar);
+    min-width: 0;
+  }
+  .bpp-encounter-option-art {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--r-inner);
+    object-fit: cover;
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+  }
+  .bpp-encounter-option-body {
+    display: grid;
+    gap: var(--space-4);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .bpp-encounter-option-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .bpp-encounter-option-head > strong {
+    font-size: var(--type-body);
+    color: var(--text-1);
+  }
+  .bpp-encounter-option-cost {
+    flex: 0 0 auto;
+    padding: 0.0625rem var(--space-6);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--warning) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+    color: var(--warning);
+    font-size: var(--type-micro);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-encounter-option-desc {
+    margin: 0;
+    font-size: var(--type-small);
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .bpp-encounter-option-next {
+    margin-top: var(--space-4);
+  }
+  .bpp-encounter-spawns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+  .bpp-shop-rules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+  .bpp-shop-pool-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .bpp-shop-pool-count {
+    font-size: var(--type-micro);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .bpp-shop-hero-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+  .bpp-shop-hero-pill {
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--bg-canvas);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--t-fast) ease,
+      color var(--t-fast) ease,
+      border-color var(--t-fast) ease;
+  }
+  .bpp-shop-hero-pill:hover {
+    background: var(--bg-hover);
+    color: var(--text-1);
+  }
+  .bpp-shop-hero-pill[aria-pressed='true'] {
+    background: var(--bg-selected);
+    border-color: var(--accent);
+    color: var(--text-1);
+    font-weight: 600;
+  }
+  .bpp-shop-skill-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: var(--space-8);
+    padding: var(--space-6);
+  }
+  .bpp-shop-item-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-12);
+    --bpp-board-unit: 3.5rem;
+  }
+  .bpp-shop-item-grid > .bpp-card {
+    width: calc(var(--bpp-board-unit) * 1.45);
+    max-width: 100%;
+  }
+  .bpp-shop-item-grid > .bpp-card[data-size='2'] {
+    width: calc(var(--bpp-board-unit) * 2.85);
+  }
+  .bpp-shop-item-grid > .bpp-card[data-size='3'] {
+    width: calc(var(--bpp-board-unit) * 4.25);
+  }
+  .bpp-shop-pool-more {
+    display: flex;
+    justify-content: center;
+    padding-top: var(--space-4);
+  }
 }

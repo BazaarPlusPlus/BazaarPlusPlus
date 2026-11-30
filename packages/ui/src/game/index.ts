@@ -12,7 +12,29 @@ export {
   type EncounterArtLayers
 } from './types';
 export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
-export { EncounterTile } from './EncounterTile';
+export { EncounterArt, EncounterTile } from './EncounterTile';
+export { MonsterDetail } from './MonsterDetail';
+export { EncounterDetail } from './EncounterDetail';
+export {
+  cardStatsFromAttributes,
+  resolveShopOfferPool,
+  type ResolvedPoolEntry
+} from './encounter-logic';
+export type {
+  CardFilterMeta,
+  EncounterCatalogData,
+  EncounterCatalogKind,
+  EncounterDefinition,
+  EncounterOption,
+  MonsterBoardItem,
+  MonsterDefinition,
+  MonsterSkill,
+  PedestalDefinition,
+  ShopDefinition,
+  ShopGroup,
+  ShopHeroScope,
+  ShopReroll
+} from './encounter-types';
 export { Board, SkillStrip } from './Board';
 export { CardText, type CardTextLine } from './CardText';
 export {
@@ -46,6 +68,8 @@ export {
   createCardCatalogClient,
   publishedCardSource,
   useCardCatalog,
+  useCardDefinitions,
+  useEncounterCatalog,
   useOptionalCardCatalog,
   type CardCatalogClient,
   type CardCatalogClientOptions,

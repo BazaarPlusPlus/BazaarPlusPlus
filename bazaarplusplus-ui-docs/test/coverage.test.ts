@@ -28,7 +28,12 @@ const families: Record<string, string[]> = {
     'WarningIcon'
   ],
   cards: ['CardTile'],
-  encounters: ['EncounterTile'],
+  encounters: [
+    'EncounterArt',
+    'EncounterTile',
+    'MonsterDetail',
+    'EncounterDetail'
+  ],
   board: ['Board', 'SkillStrip', 'SkillTile'],
   'card-detail': ['CardDetail', 'CardText'],
   'day-card': ['DayCard'],
@@ -53,7 +58,11 @@ test('each public visual export belongs to a live demo', () => {
             'createCardCatalogClient',
             'publishedCardSource',
             'useCardCatalog',
+            'useCardDefinitions',
+            'useEncounterCatalog',
             'useOptionalCardCatalog',
+            'cardStatsFromAttributes',
+            'resolveShopOfferPool',
             'StreamFrames'
           ].includes(k)
       )

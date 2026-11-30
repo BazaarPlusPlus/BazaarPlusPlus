@@ -1,4 +1,5 @@
 import type { RunOutcomeTier } from '@bazaarplusplus/ui/game';
+import type { CodexTab } from '../features/codex/codex-model';
 import type { AndroidSource } from '../features/download/installer';
 import type { HeroMetricsSegment } from '../features/heroes/hero-metrics-dataset';
 import type {
@@ -232,6 +233,48 @@ export type TutorialPageCopy = {
   };
 };
 
+type CodexCopy = {
+  title: string;
+  subtitle: string;
+  filtersLabel: string;
+  tabLabel: string;
+  tabs: Record<CodexTab, string>;
+  searchLabel: string;
+  searchPlaceholder: string;
+  monsterSearchPlaceholder: string;
+  resetFilters: string;
+  allOption: string;
+  heroFilter: string;
+  tierFilter: string;
+  sizeFilter: string;
+  levelFilter: string;
+  subKindFilter: string;
+  showAllVariants: string;
+  resultCount: string;
+  showMore: string;
+  inspect: string;
+  loadingTitle: string;
+  loadingBody: string;
+  errorTitle: string;
+  errorBody: string;
+  emptyTitle: string;
+  emptyBody: string;
+  encountersPendingTitle: string;
+  encountersPendingBody: string;
+  heroes: Record<
+    | 'Vanessa'
+    | 'Pygmalien'
+    | 'Dooley'
+    | 'Jules'
+    | 'Mak'
+    | 'Stelle'
+    | 'Karnok'
+    | 'Hero8'
+    | 'Common',
+    string
+  >;
+};
+
 type LocalizedSiteCopy = {
   common: CommonCopy;
   account: {
@@ -312,6 +355,7 @@ type LocalizedSiteCopy = {
   secondaryNav: SecondaryNavCopy;
   pageTitles: PageTitleCopy;
   stats: StatsCopy;
+  codex: CodexCopy;
   tutorial: TutorialPageCopy;
   download: DownloadPageCopy;
   support: SupportPageCopy;
@@ -451,7 +495,8 @@ const zh: LocalizedSiteCopy = {
     streamOmitted: '这局的消息流过大，没有上传。'
   },
   primaryNav: {
-    heroes: '统计'
+    heroes: '统计',
+    codex: '图鉴'
   },
   secondaryNav: {
     records: '我的战绩',
@@ -467,10 +512,60 @@ const zh: LocalizedSiteCopy = {
     reset: '重置密码',
     account: '我的账号',
     heroes: '统计',
+    codex: '游戏图鉴',
     tutorial: '教程',
     download: '下载',
     support: '支持',
     'not-found': '页面不存在'
+  },
+  codex: {
+    title: '游戏图鉴',
+    subtitle:
+      '检索物品、技能、野怪阵容与掉落、技能训练师、商人卡池以及事件与祭坛。',
+    filtersLabel: '图鉴筛选',
+    tabLabel: '图鉴分类',
+    tabs: {
+      items: '物品',
+      skills: '技能',
+      monsters: '野怪',
+      trainers: '训练师',
+      merchants: '商人',
+      events: '事件与祭坛'
+    },
+    searchLabel: '搜索图鉴',
+    searchPlaceholder: '搜索中英文名称、标签或描述……',
+    monsterSearchPlaceholder: '搜索野怪名称或其掉落的物品与技能……',
+    resetFilters: '重置筛选',
+    allOption: '全部',
+    heroFilter: '英雄',
+    tierFilter: '品质',
+    sizeFilter: '尺寸',
+    levelFilter: '等级',
+    subKindFilter: '类型',
+    showAllVariants: '显示全部变体',
+    resultCount: '共 {n} 条结果',
+    showMore: '展开更多（剩余 {remaining} 条）',
+    inspect: '详情',
+    loadingTitle: '正在加载图鉴数据',
+    loadingBody: '正在读取最新的游戏静态目录，请稍候。',
+    errorTitle: '图鉴数据暂时无法加载',
+    errorBody: '未能读取游戏目录，请刷新页面重试。',
+    emptyTitle: '没有匹配的条目',
+    emptyBody: '试试调整搜索词或放宽筛选条件。',
+    encountersPendingTitle: '遭遇与野怪目录尚未发布',
+    encountersPendingBody:
+      '当前 CDN 目录暂未包含遭遇与野怪数据，待下次目录自动同步后即可查阅。',
+    heroes: {
+      Vanessa: '瓦内莎',
+      Pygmalien: '皮格马利翁',
+      Dooley: '杜利',
+      Jules: '朱尔斯',
+      Mak: '马克',
+      Stelle: '斯黛尔',
+      Karnok: '卡诺克',
+      Hero8: '龙裔',
+      Common: '中立'
+    }
   },
   stats: {
     heroes: {
@@ -897,7 +992,8 @@ const en: LocalizedSiteCopy = {
     streamOmitted: 'This run’s message stream was too large to upload.'
   },
   primaryNav: {
-    heroes: 'Stats'
+    heroes: 'Stats',
+    codex: 'Codex'
   },
   secondaryNav: {
     records: 'My records',
@@ -913,10 +1009,60 @@ const en: LocalizedSiteCopy = {
     reset: 'Reset password',
     account: 'My account',
     heroes: 'Hero stats',
+    codex: 'Game Codex',
     tutorial: 'Tutorial',
     download: 'Download',
     support: 'Support',
     'not-found': 'Page Not Found'
+  },
+  codex: {
+    title: 'Game Codex',
+    subtitle:
+      'Browse items, skills, monster boards and drops, skill trainers, merchant pools, and events from GameData.',
+    filtersLabel: 'Codex filters',
+    tabLabel: 'Codex category',
+    tabs: {
+      items: 'Items',
+      skills: 'Skills',
+      monsters: 'Monsters',
+      trainers: 'Trainers',
+      merchants: 'Merchants',
+      events: 'Events'
+    },
+    searchLabel: 'Search codex',
+    searchPlaceholder: 'Search by name, tag, or description…',
+    monsterSearchPlaceholder: 'Search monster name or dropped items/skills…',
+    resetFilters: 'Reset',
+    allOption: 'All',
+    heroFilter: 'Hero',
+    tierFilter: 'Tier',
+    sizeFilter: 'Size',
+    levelFilter: 'Level',
+    subKindFilter: 'Kind',
+    showAllVariants: 'Show all variants',
+    resultCount: '{n} results',
+    showMore: 'Show more ({remaining} remaining)',
+    inspect: 'Inspect',
+    loadingTitle: 'Loading codex data',
+    loadingBody: 'Reading the latest game catalog. This only takes a moment.',
+    errorTitle: 'Codex data is temporarily unavailable',
+    errorBody: 'The game catalog could not be loaded. Refresh to try again.',
+    emptyTitle: 'No matching entries',
+    emptyBody: 'Try another search term or clear one of the active filters.',
+    encountersPendingTitle: 'Encounter catalog not yet published',
+    encountersPendingBody:
+      'The published catalog does not carry encounter and monster data yet. It will appear after the next catalog sync.',
+    heroes: {
+      Vanessa: 'Vanessa',
+      Pygmalien: 'Pygmalien',
+      Dooley: 'Dooley',
+      Jules: 'Jules',
+      Mak: 'Mak',
+      Stelle: 'Stelle',
+      Karnok: 'Karnok',
+      Hero8: 'The Dragons',
+      Common: 'Neutral'
+    }
   },
   stats: {
     heroes: {

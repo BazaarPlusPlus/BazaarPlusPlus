@@ -9,6 +9,7 @@ import { LoadingScreen, NotFoundScreen } from './screens';
 
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const RunPage = lazy(() => import('../features/runs/RunPage'));
+const CodexPage = lazy(() => import('../features/codex/CodexPage'));
 
 const HeroOverviewPage = lazy(() =>
   import('./route-pages').then((module) => ({
@@ -99,6 +100,17 @@ export default function App() {
         <HeroOverviewPage
           location={location}
           onScopeChange={spaLocation.replaceScope}
+        />
+      </Suspense>
+    );
+  }
+
+  if (location.route.page === 'codex') {
+    return (
+      <Suspense fallback={<LoadingScreen location={location} />}>
+        <CodexPage
+          location={location}
+          onReplaceSearch={spaLocation.replaceSearch}
         />
       </Suspense>
     );

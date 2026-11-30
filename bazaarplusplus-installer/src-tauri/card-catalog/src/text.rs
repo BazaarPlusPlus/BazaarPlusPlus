@@ -640,10 +640,14 @@ pub(crate) fn strip(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }
 
-/// One pass over `GameData.db`'s `cards` table feeding both Card Text and Card Art extraction.
+/// One pass over `GameData.db`'s `cards` table feeding Card Text, Encounters and Card Art extraction.
 pub(crate) struct GameCards {
     /// Item and skill JSON rows in SQLite scan order.
     pub definitions: Vec<(String, Value)>,
+    /// Combat, event and pedestal encounter JSON rows in SQLite scan order.
+    pub encounters: Vec<(String, Value)>,
+    /// Encounter step JSON rows keyed by template id.
+    pub steps: HashMap<String, Value>,
     /// `(template_id, $type, ArtKey)` for items, skills, encounters and steps in SQLite scan order.
     pub cards: Vec<(String, String, Option<String>)>,
     /// English titles for every card with a non-empty `Localization.Title.Text`.
@@ -656,6 +660,8 @@ pub(crate) struct GameCards {
 
 pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     let mut definitions = Vec::new();
+    let mut encounters = Vec::new();
+    let mut steps = HashMap::new();
     let mut cards = Vec::new();
     let mut names = BTreeMap::new();
     let mut title_keys = BTreeMap::new();
@@ -707,12 +713,18 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
             cards.push((id.clone(), kind.to_owned(), art));
             if is_definition {
                 definitions.push((id.clone(), data));
+            } else if kind == "TCardEncounterStep" {
+                steps.insert(id.clone(), data);
+            } else {
+                encounters.push((id.clone(), data));
             }
         }
         current.insert(id);
     }
     Ok(GameCards {
         definitions,
+        encounters,
+        steps,
         cards,
         names,
         title_keys,
@@ -720,12 +732,126 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     })
 }
 
-fn text_column(row: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<String> {
+pub(crate) fn text_column(row: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<String> {
     use rusqlite::types::ValueRef;
     Ok(match row.get_ref(i)? {
         ValueRef::Text(t) | ValueRef::Blob(t) => String::from_utf8_lossy(t).into_owned(),
         _ => String::new(),
     })
+}
+
+pub(crate) fn load_translations(translations: &Path) -> Result<HashMap<String, String>> {
+    let zh = Connection::open_with_flags(translations, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| translations.display().to_string())?;
+    let mut table: HashMap<String, String> = HashMap::new();
+    let mut stmt = zh.prepare("SELECT hash, text FROM translation")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        table.insert(text_column(row, 0)?, text_column(row, 1)?);
+    }
+    Ok(table)
+}
+
+/// Resolve static `{ability.*}` / `{aura.*}` tokens in a `TCardEncounterStep` description.
+pub(crate) fn resolve_step_description(
+    step: &Value,
+    locale: &'static str,
+    zh_table: &HashMap<String, String>,
+    keywords: &[(String, Value)],
+) -> Option<String> {
+    let content = step.get("Localization")?.get("Description")?;
+    let english = content.get("Text").and_then(Value::as_str).map(strip)?;
+    if english.is_empty() {
+        return None;
+    }
+    let language = Language::new(
+        locale,
+        keywords,
+        if locale == "en" {
+            HashMap::new()
+        } else {
+            zh_table.clone()
+        },
+    );
+    let localized = language
+        .text(content)
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| english.to_owned());
+    let attrs = step
+        .get("Attributes")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let empty_tier = Value::Null;
+    let blocked = HashSet::new();
+    let found = tokens(&localized);
+    if found.is_empty() {
+        return Some(localized);
+    }
+    let mut out = String::with_capacity(localized.len());
+    let mut cursor = 0usize;
+    for (start, end, inner) in found {
+        out.push_str(&localized[cursor..start]);
+        let whole = &localized[start..end];
+        let tok = token_value(inner, step, step, false, &empty_tier, &attrs, &blocked);
+        if let Some(num) = tok.number {
+            let formatted = format_num(&num, tok.unit, locale);
+            out.push_str(&formatted);
+            let followed_by_percent = localized[end..].starts_with('%');
+            if !followed_by_percent && tok.unit != "seconds" {
+                if let Some(kw) = tok.key.as_deref().and_then(attribute_keyword) {
+                    let label = language
+                        .keywords
+                        .get(kw)
+                        .and_then(|v| v.get("label"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(kw);
+                    // Avoid repeating keyword if the surrounding text already states it.
+                    let rest_lower = localized[end..].trim_start().to_lowercase();
+                    if !rest_lower.starts_with(&label.to_lowercase())
+                        && !rest_lower.starts_with(&kw.to_lowercase())
+                    {
+                        out.push(' ');
+                        out.push_str(label);
+                    }
+                }
+            }
+        } else {
+            // Keep dynamic or unrecognized placeholders readable without fabricating zero.
+            out.push_str(whole);
+        }
+        cursor = end;
+    }
+    out.push_str(&localized[cursor..]);
+    Some(out)
+}
+
+fn format_num(num: &Num, unit: &str, locale: &str) -> String {
+    let val = num.to_value();
+    let s = if let Some(i) = val.as_i64() {
+        i.to_string()
+    } else if let Some(f) = val.as_f64() {
+        if f.fract() == 0.0 {
+            format!("{}", f as i64)
+        } else {
+            let formatted = format!("{f:.2}");
+            formatted
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+        }
+    } else {
+        val.to_string()
+    };
+    if unit == "seconds" {
+        if locale == "zh" {
+            format!("{s} 秒")
+        } else {
+            format!("{s}s")
+        }
+    } else {
+        s
+    }
 }
 
 /// A previously written Card Text, to keep cards GameData no longer has.

@@ -1,4 +1,5 @@
 import type { CardDetailLabels } from './CardDetail';
+import type { EncounterCatalogKind } from './encounter-types';
 import type { CardGemKind, CardTier, Enchantment } from './types';
 
 export type GameLocale = 'en' | 'zh';
@@ -45,6 +46,40 @@ export type GameTerms = {
   moreSkills: string;
   fewerSkills: string;
   loading: string;
+  encounter: {
+    kinds: Record<EncounterCatalogKind, string>;
+    level: string;
+    health: string;
+    goldReward: string;
+    xpReward: string;
+    board: string;
+    skills: string;
+    drops: string;
+    options: string;
+    spawns: string;
+    offerPool: string;
+    offerPoolCount: string;
+    offerPoolEmpty: string;
+    showAllPool: string;
+    slots: string;
+    reroll: string;
+    free: string;
+    multiBuy: string;
+    forcedTiers: string;
+    allHeroes: string;
+    heroFilter: string;
+    enchantBehavior: string;
+    enchantRandomBehavior: string;
+    upgradeBehavior: string;
+    cost: string;
+    back: string;
+    unavailable: string;
+    dayMin: string;
+    dayRange: string;
+    itemsCount: string;
+    skillsCount: string;
+    commonHero: string;
+  };
   replay: {
     decisions: string;
     board: string;
@@ -274,6 +309,46 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
         left: 'Left',
         other: 'Command'
       }
+    },
+    encounter: {
+      kinds: {
+        monster: 'Monster',
+        trainer: 'Trainer',
+        merchant: 'Merchant',
+        event: 'Event',
+        pedestal: 'Pedestal'
+      },
+      level: 'Lv. {n}',
+      health: '{n} HP',
+      goldReward: '{n} Gold',
+      xpReward: '{n} XP',
+      board: 'Board',
+      skills: 'Skills',
+      drops: 'Possible drops',
+      options: 'Choices',
+      spawns: 'Leads to',
+      offerPool: 'Offer pool',
+      offerPoolCount: '{n} possible offers',
+      offerPoolEmpty: 'No matching cards in this hero pool.',
+      showAllPool: 'Show all {n}',
+      slots: '{n} slots',
+      reroll: 'Reroll {cost}g ({max}×)',
+      free: 'Free pick',
+      multiBuy: 'Buy multiple',
+      forcedTiers: 'Forced tier',
+      allHeroes: 'All heroes',
+      heroFilter: 'Filter pool by hero',
+      enchantBehavior: 'Enchants an item with {enchant}',
+      enchantRandomBehavior: 'Applies a random enchantment',
+      upgradeBehavior: 'Upgrades an eligible card',
+      cost: '{n}g',
+      back: 'Back',
+      unavailable: 'Encounter details are unavailable in this catalog.',
+      dayMin: 'Day {min}+',
+      dayRange: 'Day {min}–{max}',
+      itemsCount: '{n} items',
+      skillsCount: '{n} skills',
+      commonHero: 'Neutral'
     }
   },
   zh: {
@@ -417,6 +492,46 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
         left: '离开',
         other: '指令'
       }
+    },
+    encounter: {
+      kinds: {
+        monster: '野怪',
+        trainer: '训练师',
+        merchant: '商人',
+        event: '事件',
+        pedestal: '祭坛'
+      },
+      level: '{n} 级',
+      health: '{n} 生命',
+      goldReward: '{n} 金币',
+      xpReward: '{n} 经验',
+      board: '野怪阵容',
+      skills: '野怪技能',
+      drops: '可能掉落',
+      options: '事件选项',
+      spawns: '可能触发',
+      offerPool: '可刷出卡池',
+      offerPoolCount: '共 {n} 张可刷出',
+      offerPoolEmpty: '当前英雄池内暂无匹配卡牌。',
+      showAllPool: '展开全部 {n} 张',
+      slots: '{n} 个栏位',
+      reroll: '刷新 {cost} 金（{max} 次）',
+      free: '免费选取',
+      multiBuy: '可多次购买',
+      forcedTiers: '固定品质',
+      allHeroes: '全部英雄',
+      heroFilter: '按英雄筛选卡池',
+      enchantBehavior: '为一件物品赋予{enchant}附魔',
+      enchantRandomBehavior: '为一件物品赋予随机附魔',
+      upgradeBehavior: '升级一件符合条件的卡牌',
+      cost: '{n} 金',
+      back: '返回',
+      unavailable: '当前目录暂未包含遭遇详情。',
+      dayMin: '第 {min} 天起',
+      dayRange: '第 {min}–{max} 天',
+      itemsCount: '{n} 件物品',
+      skillsCount: '{n} 个技能',
+      commonHero: '中立'
     }
   }
 };

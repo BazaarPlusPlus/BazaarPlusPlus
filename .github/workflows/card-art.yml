@@ -86,9 +86,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/previous.json" ] && jq -e '.version >= 2' "$RUNNER_TEMP/previous.json" >/dev/null; then
             for locale in en zh; do
               file=$(jq -r --arg locale "$locale" '.text[$locale] // empty' "$RUNNER_TEMP/previous.json")
-              if [ -z "$file" ]; then continue; fi
-              [[ "$file" =~ ^text-${locale}-[0-9a-f]{20}\.json$ ]]
-              curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
+              if [ -n "$file" ]; then
+                [[ "$file" =~ ^text-${locale}-[0-9a-f]{20}\.json$ ]]
+                curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
+              fi
+              enc_file=$(jq -r --arg locale "$locale" '.encounters[$locale] // empty' "$RUNNER_TEMP/previous.json")
+              if [ -n "$enc_file" ]; then
+                [[ "$enc_file" =~ ^encounters-${locale}-[0-9a-f]{20}\.json$ ]]
+                curl -fsS "https://cdn.bazaarplusplus.com/card-art/$enc_file" -o "$RUNNER_TEMP/$enc_file"
+              fi
             done
           fi
           just installer::card-art "$RUNNER_TEMP/game" "$RUNNER_TEMP/card-art" --require-fx --buildid "$BUILDID" --gamedata-etag "$GAMEDATA" --zh-etag "$ZH" "${previous[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

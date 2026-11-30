@@ -2,6 +2,7 @@
 //! Card Text, Enchantment FX and the index naming them.
 
 use crate::addressables;
+use crate::encounters::{write_encounters, PreviousEncounters};
 use crate::fx::{Described, MaterialExporter, Prepared};
 use crate::json::json_string;
 use crate::resample::{resize, resize_rgba, Filter};
@@ -383,6 +384,7 @@ pub struct Summary {
     pub fx_sizes: BTreeMap<String, usize>,
     pub fx_masks: usize,
     pub text: BTreeMap<String, String>,
+    pub encounter_files: BTreeMap<String, String>,
 }
 
 impl Summary {
@@ -1014,6 +1016,26 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             _ => None,
         };
         write_card_text(
+            &db,
+            &rows,
+            inputs.translations,
+            prior.as_ref(),
+            inputs.out_dir,
+        )?
+    };
+    let encounter_files = {
+        let prior = match (&previous, inputs.previous) {
+            (Some(p), Some(path)) => {
+                p["encounters"]
+                    .as_object()
+                    .map(|encounters| PreviousEncounters {
+                        dir: path.parent().unwrap_or(Path::new(".")),
+                        encounters,
+                    })
+            }
+            _ => None,
+        };
+        write_encounters(
             &db,
             &rows,
             inputs.translations,
@@ -1806,6 +1828,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         names: rows.names.len(),
         fx_items: fx.len(),
         text: text.clone(),
+        encounter_files: encounter_files.clone(),
         ..Summary::default()
     };
     let mut materials: BTreeMap<&str, usize> = BTreeMap::new();
@@ -1858,6 +1881,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         previous.as_ref(),
         game,
         &text,
+        &encounter_files,
         (!fx.is_empty()).then_some(&fx),
     );
     // Readers may serve this directory while it is written; they see the old index or the new one.
@@ -1903,6 +1927,7 @@ fn card_index(
     previous: Option<&Json>,
     game: [Option<&String>; 3],
     text: &BTreeMap<String, String>,
+    encounter_files: &BTreeMap<String, String>,
     fx: Option<&Vec<(String, String)>>,
 ) -> String {
     let mut cards = art.cards.clone();
@@ -2003,6 +2028,16 @@ fn card_index(
         "text",
         object(&mut text.iter().map(|(k, v)| (k.as_str(), json_string(v, true)))),
     ));
+    if !encounter_files.is_empty() {
+        parts.push((
+            "encounters",
+            object(
+                &mut encounter_files
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), json_string(v, true))),
+            ),
+        ));
+    }
     parts.push((
         "game",
         object(
@@ -2142,6 +2177,8 @@ mod tests {
     fn rows(names: &[(&str, &str)], current: &[&str]) -> GameCards {
         GameCards {
             definitions: vec![],
+            encounters: vec![],
+            steps: HashMap::new(),
             cards: vec![],
             names: names
                 .iter()
@@ -2191,6 +2228,10 @@ mod tests {
             ("en".to_owned(), "en.json".to_owned()),
             ("zh".to_owned(), "zh.json".to_owned()),
         ]);
+        let encounter_files = BTreeMap::from([
+            ("en".to_owned(), "enc-en.json".to_owned()),
+            ("zh".to_owned(), "enc-zh.json".to_owned()),
+        ]);
         let (b, g, z) = ("7".to_owned(), "e1".to_owned(), "zh1".to_owned());
         let index = card_index(
             &ExtractedArt {
@@ -2207,11 +2248,12 @@ mod tests {
             Some(&previous),
             [Some(&b), Some(&g), Some(&z)],
             &text,
+            &encounter_files,
             None,
         );
         assert_eq!(
             index,
-            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
     }
 
@@ -2234,6 +2276,7 @@ mod tests {
             &rows(&[], &["item", "plain-skill"]),
             Some(&previous),
             [None, None, None],
+            &BTreeMap::new(),
             &BTreeMap::new(),
             Some(&fx),
         );
