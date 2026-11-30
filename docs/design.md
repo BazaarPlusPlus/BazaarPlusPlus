@@ -16,7 +16,7 @@ Android App 是启动器：一页里显示游戏、状态和下一步操作，�
 |---|---|---|
 | 颜色、间距、圆角、尺寸、阴影、动效、字体栈、字号 | `design/tokens.json` | `just design::build` 生成 `packages/ui/styles/tokens.css`（导出为 `@bazaarplusplus/ui/tokens.css`）和 Tailwind v4 `@theme inline` 桥 `packages/ui/styles/theme.css`（导出为 `@bazaarplusplus/ui/theme.css`），installer、site 与 ui-docs 直接 `@import`；产品颜色、间距、圆角、尺寸和字号另外生成 Android App 的 `res/values/bpp_tokens.xml` |
 | 共享 `bpp-*` 组件样式（`@layer components`） | `packages/ui/styles/primitives.css` 与 `packages/ui/styles/game.css` | 通过 `@bazaarplusplus/ui/styles.css`（或按需 `primitives.css` / `game.css`）在 installer、site、ui-docs 及外部项目中 `@import` |
-| Web 组件库（通用原语与 The Bazaar 游戏组件） | `packages/ui/`（`@bazaarplusplus/ui` 与 `@bazaarplusplus/ui/game`） | installer、site、ui-docs 通过 workspace 依赖引入，外部项目通过 GitHub Packages 安装；见 [ADR-0026](adr/0026-standalone-ui-and-runs-packages.md) |
+| Web 组件库（通用原语与 The Bazaar 游戏组件） | `packages/ui/`（`@bazaarplusplus/ui` 与 `@bazaarplusplus/ui/game`） | installer、site、ui-docs 通过 workspace 依赖引入，外部项目通过公开 npm 安装；见 [ADR-0026](adr/0026-standalone-ui-and-runs-packages.md) |
 | 决策路径的每日界面与交互 | `packages/ui/src/game/Decisions.tsx` 的 `DecisionReplay`、`packages/ui/src/game/RunReplay.tsx` 的 `RunReplay` | 网站、安装器和组件文档渲染同一组件。决策及拜访顺序由 `@bpp/runs` 的 `buildDecisionPath` 投影；见 [ADR-0023](adr/0023-shared-run-decisions.md) |
 | 游戏原生图标、英雄头像与徽章 | v4 卡牌目录的 `icons`、`heroes`，由 `bazaarplusplus-installer/src-tauri/card-catalog/` 提取 | `CardCatalog` 提供 `icon` 和 `heroIcon` 查询；组件文档随示例固定一份素材快照；见 [ADR-0020](adr/0020-card-art.md) |
 | 视觉、对齐、动效与组件规则 | `design/README.md` 与 `design/components/*/README.md` | 全部产品与 `@bazaarplusplus/ui` |

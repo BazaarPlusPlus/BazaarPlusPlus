@@ -82,6 +82,10 @@ function main() {
       path.join(uiRoot, 'README.md'),
       path.join(stageDir, 'README.md')
     );
+    fs.copyFileSync(
+      path.join(repoRoot, 'LICENSE'),
+      path.join(stageDir, 'LICENSE')
+    );
     fs.cpSync(path.join(uiRoot, 'dist'), path.join(stageDir, 'dist'), {
       recursive: true
     });
@@ -113,6 +117,7 @@ function main() {
     for (const required of [
       'package.json',
       'README.md',
+      'LICENSE',
       'dist/index.js',
       'dist/index.d.ts',
       'dist/game/index.js',

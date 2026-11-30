@@ -1,7 +1,6 @@
 name: Delivery / Publish UI package
 
-# Publishes @bazaarplusplus/ui to GitHub Packages on ui-v* tags or manual dispatch.
-# GitHub Packages does not support npm --provenance; GITHUB_TOKEN with packages: write authenticates it.
+# Publishes @bazaarplusplus/ui to npm using Trusted Publishing.
 on:
   push:
     tags:
@@ -15,7 +14,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  id-token: write
 
 concurrency:
   group: publish-ui-${{ github.ref }}
@@ -30,6 +29,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
@@ -47,21 +49,15 @@ jobs:
           fi
       - run: bun install --frozen-lockfile
       - run: just design::check ui::check ui::test ui::pack-check
-      - name: Strip dev-only export condition
-        run: bun packages/ui/tools/publish-manifest.ts --apply packages/ui/package.json
-      - name: Publish to GitHub Packages
+      - name: Prepare package for publishing
+        run: |
+          bun packages/ui/tools/publish-manifest.ts --apply packages/ui/package.json
+          cp LICENSE packages/ui/LICENSE
+      - name: Publish to npm
         working-directory: packages/ui
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
         run: |
-          npmrc="$RUNNER_TEMP/publish-ui.npmrc"
-          cat > "$npmrc" <<'EOF'
-          @bazaarplusplus:registry=https://npm.pkg.github.com
-          //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-          EOF
-          trap 'rm -f "$npmrc"' EXIT
-          export NPM_CONFIG_USERCONFIG="$npmrc"
           if [ "$DRY_RUN" = 'true' ]; then
             npm publish --dry-run
           else
