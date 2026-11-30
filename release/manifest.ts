@@ -144,6 +144,8 @@ export interface CandidatePointer {
   buildId: CandidateBuildId;
   gitCommit: string;
   fragmentKey: string;
+  /** Captured when promotion commits the build. */
+  selfUpdatable?: boolean;
 }
 
 export interface DesktopPlatformManifest {
@@ -420,6 +422,8 @@ export function validateCandidatePointer(
 ): CandidatePointer {
   if (
     pointer?.schemaVersion !== 1 ||
+    (pointer.selfUpdatable !== undefined &&
+      typeof pointer.selfUpdatable !== 'boolean') ||
     pointer.version !== version ||
     pointer.platform !== platform ||
     !GIT_COMMIT.test(pointer.gitCommit ?? '') ||
@@ -1264,6 +1268,20 @@ export function fragmentArtifacts(
   ];
 }
 
+function assertDesktopArtifactPath(
+  url: string,
+  prefix: string,
+  platform: string,
+  category: string
+): void {
+  if (
+    !new URL(url).pathname.startsWith(
+      `${RELEASE_BASE_PATH}/${prefix}/${platform}/${category}/`
+    )
+  )
+    throw new Error(`Artifact URL is outside its release: ${url}`);
+}
+
 function validateFragmentWithPrefix<F extends PlatformFragment>(
   fragment: F,
   version: ProductVersion,
@@ -1303,13 +1321,7 @@ function validateFragmentWithPrefix<F extends PlatformFragment>(
     [fragment.updater, 'updater'],
     [fragment.signatureFile, 'updater']
   ] as const) {
-    const url = new URL(record.url);
-    if (
-      !url.pathname.startsWith(
-        `${RELEASE_BASE_PATH}/${prefix}/${platform}/${category}/`
-      )
-    )
-      throw new Error(`Artifact URL is outside its release: ${record.url}`);
+    assertDesktopArtifactPath(record.url, prefix, platform, category);
   }
   return fragment;
 }
@@ -1465,6 +1477,13 @@ export function validatePlatformManifest<M extends PlatformManifest>(
   };
   for (const field of DESKTOP_SELF_UPDATE_FIELDS) delete installer[field];
   assertRecord(installer, `${platform} installer`);
+  assertDesktopArtifactPath(
+    installer.url,
+    manifest.version,
+    platform,
+    'installer'
+  );
+  assertDesktopArtifactPath(updater.url, manifest.version, platform, 'updater');
   assertSelfUpdateFacts(release, manifest.version, platform);
   if (mainlandUrl !== undefined) assertMirrorUrl(mainlandUrl);
   if (game !== undefined)

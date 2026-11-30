@@ -1570,6 +1570,54 @@ test('promoted.json commits the candidate before CopyObject so crash recovery re
   expect(resumed.platform.gitCommit).toBe(data.commits.a);
 });
 
+test('promotion resumes after the final fragment was written and an intermediate version published', async () => {
+  const store = new MemoryStore();
+  const next = fixture('6.5.2');
+  await upload(next, store, 'windows');
+  await record(next, store, 'windows');
+  store.beforePut = (key) => {
+    if (key === 'latest/windows-x86_64.json')
+      throw new Error('publication interrupted');
+  };
+  await expect(promoteOne(next, store, 'windows')).rejects.toThrow(
+    'publication interrupted'
+  );
+  const key = fragmentKey(next.version, 'windows-x86_64');
+  const original = (await store.get(key))!.bytes;
+  store.beforePut = undefined;
+  const intermediate = fixture('6.5.1');
+  await upload(intermediate, store, 'windows');
+  await record(intermediate, store, 'windows');
+  await promoteOne(intermediate, store, 'windows');
+  const resumed = await promoteOne(next, store, 'windows');
+  expect(resumed.platform.version).toBe(next.version);
+  expect(resumed.platform.downloads['windows-x86_64'].selfUpdatable).toBe(
+    false
+  );
+  expect((await store.get(key))!.bytes).toEqual(original);
+});
+
+test.each(['platforms', 'downloads'] as const)(
+  'rejects candidate URLs in published %s entries',
+  (field) => {
+    const platform = 'windows-x86_64';
+    const manifest: DesktopPlatformManifest = JSON.parse(
+      fs.readFileSync(
+        new URL('./fixtures/latest/windows-x86_64.json', import.meta.url),
+        'utf8'
+      )
+    );
+    const artifact = manifest[field][platform];
+    artifact.url = artifact.url.replace(
+      '/3.1.2/',
+      '/candidates/3.1.2/cccccccccccc/'
+    );
+    expect(() => validatePlatformManifest(manifest, platform)).toThrow(
+      /outside its release/
+    );
+  }
+);
+
 test('selfUpdatable is evaluated authoritatively at promote time against the live promoted manifest', async () => {
   const store = new MemoryStore();
   const v1 = fixture('6.5.0');

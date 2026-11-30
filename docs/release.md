@@ -35,6 +35,10 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 5. 每个平台上传后执行 `mirror <platform>`（工作流显式传入 `--build "$GITHUB_SHA"`）：把该候选的下载推到大陆镜像的 `<版本>/<buildId>/<文件名>`，核对字节，将记录写入候选目录，见[中国大陆镜像](#中国大陆镜像)。
 6. 任一发布机执行 `promote`（可按需传 `--build <sha>`，不传时默认取各平台 `current.json` 指向的最新候选）。两个平台未齐、远端产物缺失或校验不符、任一平台没有镜像记录时均拒绝写入。全部前置校验通过后，`promote` 先写入一次写入提交点 `candidates/<版本>/<平台键>/promoted.json`，再通过 R2 服务端 `CopyObject` 将选定候选的产物复制到最终不可变目录 `<版本>/<平台键>/...`（同时按线上实时平台清单重算权威 `selfUpdatable`），最后依次写各平台的安装器入口、mod 入口和 `latest.json`。
 
+若双平台工作流中仅一个平台上传成功，镜像任务会随矩阵失败而跳过。在相同 VERSION 的检出目录执行 `just release::mirror <成功平台> --build <原构建提交>`，再单独重跑失败平台。
+
+切换到候选构建工具前，用旧版 CLI 完成已上传到正式版本目录的在途发布，从下一版本开始使用新流程。
+
 一个平台先发、另一个平台稍后跟上时，第 6 步用 `promote --platform <platform>`，见[按平台发布](#按平台发布)。
 
 各平台 `promote` 之后，用 `/qq-announce <版本>` 把更新公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表、公告模板和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
@@ -114,7 +118,7 @@ S3 密钥对由 `release/r2-store.ts` 从 token 推导（一次 `GET /accounts/{
 
 候选目录 `candidates/<版本>/<buildId>/` 中的单次构建对象与已固化到 `<版本>/` 目录中的正式发布产物均不可变：相同 bytes 的重试成功；未提升前修复问题只需在新提交上重新 `upload` 得到新的 `<buildId>`，不必跳号；已开始或已完成 `promote`（写入 `promoted.json` 或平台清单）后，修改该平台必须发布新版本。上传先固定所有本地文件内容并复查 hashes，避免并发本机构建污染远端路径。读取失败、权限错误和服务错误都不是“文件不存在”。
 
-`promote` 验证候选安装器及 Managed Payload 的完整性后，先写入一次写入提交点 `candidates/<版本>/<平台键>/promoted.json` 锁定选定候选，通过 R2 服务端 `CopyObject`（`cf-copy-destination-if-none-match: *`）将候选产物复制到最终 `<版本>/<平台键>/...` 并写出最终 `.sig`、镜像记录与 fragment，然后以 ETag compare-and-swap 依次写入各平台的安装器入口 `latest/<平台键>.json`、mod 入口 `latest/mod/<平台键>.json`，最后写入 `latest.json`。两个平台入口使用同一份 Platform Release Manifest，包括版本、该平台的 `gitCommit`、发布时间与下载地址；没有单独推进 mod 版本的命令。有其他发布者抢先写入时重新检查版本，不能用旧版本覆盖新版本。重复发布同版本只能确认已有事实（显式传 `--build` 时会核对已发布/已提交的提交一致），不能替换它们。回退产品行为需要发布一个更高版本号的修复版本。多个清单的写入不是原子事务：中途失败时命令报错，重跑同一次 `promote` 会按 `promoted.json` 续传并补齐剩余对象与 mod 入口，即使 `latest.json` 已是该版本也会补齐；确认旧 lockstep 版本不会回退已经领先的平台。首次发布的新入口尚未写成时，mod 检查可能暂时失败，补齐后重新启动游戏再检查。
+`promote` 验证候选安装器及 Managed Payload 的完整性后，先写入一次写入提交点 `candidates/<版本>/<平台键>/promoted.json` 锁定选定候选和当时算出的 `selfUpdatable`，重试沿用这两个值。随后通过 R2 服务端 `CopyObject`（`cf-copy-destination-if-none-match: *`）将候选产物复制到最终 `<版本>/<平台键>/...` 并写出最终 `.sig`、镜像记录与 fragment，然后以 ETag compare-and-swap 依次写入各平台的安装器入口 `latest/<平台键>.json`、mod 入口 `latest/mod/<平台键>.json`，最后写入 `latest.json`。两个平台入口使用同一份 Platform Release Manifest，包括版本、该平台的 `gitCommit`、发布时间与下载地址；没有单独推进 mod 版本的命令。有其他发布者抢先写入时重新检查版本，不能用旧版本覆盖新版本。重复发布同版本只能确认已有事实（显式传 `--build` 时会核对已发布/已提交的提交一致），不能替换它们。回退产品行为需要发布一个更高版本号的修复版本。多个清单的写入不是原子事务：中途失败时命令报错，重跑同一次 `promote` 会按 `promoted.json` 续传并补齐剩余对象与 mod 入口，即使 `latest.json` 已是该版本也会补齐；确认旧 lockstep 版本不会回退已经领先的平台。首次发布的新入口尚未写成时，mod 检查可能暂时失败，补齐后重新启动游戏再检查。
 
 `release/downloads.ts` 是浏览器可消费的发布事实入口，统一发布 origin、平台键、安装器与 mod 清单路径（`platformManifestPath`、`modManifestPath`）、updater endpoint 列表，读取大陆镜像地址的 `decodeMainlandDownloadUrl`，以及读取 Android 平台清单的 `decodeAndroidDownload`。共享样例有两组：`release/fixtures/latest.json` 是双平台的 Release Manifest，由发布 writer 测试、mod 更新检查和 Tauri updater 字段校验消费；`release/fixtures/latest/<平台键>.json` 是各平台的 Platform Release Manifest，三个平台版本不全相同，由官网测试、mod 测试和 writer 测试消费。这四份样例是发布流水线的产物：`release/cli.test.ts` 的 `publish pipeline reproduces the shared fixtures` 在临时 git 仓库里用真实的 `main()` 跑完双平台 3.1.1、Windows 单平台 3.1.2 的 upload 与 promote，再把同一提交的 Android 3.1.2 产物与 fragment 放进内存 store，执行 `promote --platform android`，最后把 manifest 与样例逐字节比对，并检查 mod 入口与对应安装器入口的字节相同，其中提交哈希换成样例里的合成值。镜像记录由测试直接写入：样例保留各消费者钉住的蓝奏云时期地址，而 `mirror` 从镜像主机推导地址，产生不了它们；`mirror` 本身由同一文件的 `mirror pushes the uploaded App APK…` 经 `main()` 验证。更新样例只有一个办法：`BPP_UPDATE_GOLDENS=1 bun run vp test run release/cli.test.ts` 重新生成，并在同一个 PR 里跑 `just site::test mod::test`。
 
@@ -122,7 +126,7 @@ lockstep 平台（Windows 与 macOS）的 Platform Release Manifest（`latest/<�
 
 ## 按平台发布
 
-每个平台各有一份 Platform Release Manifest，可以处于不同版本。本节说的"两个平台"是 lockstep 平台 Windows 与 macOS；Android 见 [Android 发布](#android-发布)。installer 的 updater endpoint 按 `UPDATER_ENDPOINTS` 的顺序先读平台文件，Tauri 会把占位符替换成本平台的键；平台文件返回非 2xx、网络出错或内容无法解析时才回退到 `latest.json`，此时客户端会把落后的双平台版本当成最新，所以发布后用 `verify-mirror --latest` 确认平台文件可读。官网和旧 mod 仍读原平台文件；新 mod 通过 [ReleaseManifestEndpoints.ForPlatformKey](../bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs) 读取独立的 mod 入口，已知平台请求失败时不回退到安装器入口。两个入口共用清单格式，因此旧 mod 仍能更新到带新入口的版本；先用新版发布工具完成两个入口的提升，再验证新客户端。`latest.json` 只在两个平台版本和提交都相同时推进，它表示"两个平台都发布了的最新版本"。决策记录见 [ADR 0003](adr/0003-per-platform-release-promotion.md) 与 [ADR 0011](adr/0011-separate-mod-update-endpoint.md)。
+每个平台各有一份 Platform Release Manifest，可以处于不同版本。本节说的"两个平台"是 lockstep 平台 Windows 与 macOS；Android 见 [Android 发布](#android-发布)。installer 的 updater endpoint 按 `UPDATER_ENDPOINTS` 的顺序先读平台文件，Tauri 会把占位符替换成本平台的键；平台文件返回非 2xx、网络出错或内容无法解析时才回退到 `latest.json`，此时客户端会把落后的双平台版本当成最新，所以发布后用 `verify-mirror --latest` 确认平台文件可读。官网和旧 mod 仍读原平台文件；新 mod 通过 [ReleaseManifestEndpoints.ForPlatformKey](../bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs) 读取独立的 mod 入口，已知平台请求失败时不回退到安装器入口。两个入口共用清单格式，因此旧 mod 仍能更新到带新入口的版本；先用新版发布工具完成两个入口的提升，再验证新客户端。`latest.json` 只在两个平台版本相同时推进，它表示"两个平台都发布了的最新版本"。决策记录见 [ADR 0003](adr/0003-per-platform-release-promotion.md) 与 [ADR 0011](adr/0011-separate-mod-update-endpoint.md)。
 
 `promote --platform <platform>` 只写该平台清单的两个入口，写完后检查另一个平台：版本相同就顺带推进 `latest.json`，不同就保持不变并在日志里说明。规则：
 

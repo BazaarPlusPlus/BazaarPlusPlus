@@ -1123,12 +1123,9 @@ async function preparePlatformPromotion({
     candidateFragment,
     { withoutMainlandMirror, log }
   );
-  const selfUpdatable = selfUpdatableAgainstPromoted(
-    existing,
-    key,
-    version,
-    candidateFragment
-  );
+  const selfUpdatable =
+    committed?.selfUpdatable ??
+    selfUpdatableAgainstPromoted(existing, key, version, candidateFragment);
   const finalFragment = finalizeCandidateFragment(candidateFragment, {
     baseUrl,
     selfUpdatable
@@ -1164,13 +1161,14 @@ async function commitPlatformPromotion(
   await putImmutable(
     store,
     candidatePromotedKey(plan.version, plan.key),
-    jsonBytes(
-      buildCandidatePointer({
+    jsonBytes({
+      ...buildCandidatePointer({
         version: plan.version,
         platform: plan.key,
         gitCommit: plan.candidateFragment.gitCommit
-      })
-    ),
+      }),
+      selfUpdatable: plan.finalFragment.selfUpdatable
+    }),
     'application/json'
   );
 }

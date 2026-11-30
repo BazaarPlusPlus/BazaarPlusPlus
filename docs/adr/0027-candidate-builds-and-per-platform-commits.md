@@ -20,7 +20,7 @@
 
 - 引入 **Candidate Build** 与 **Build ID**（`candidateBuildId` in `release/manifest.ts`）：取该平台干净构建的 12 位小写短 Git commit SHA（CLI `--build` 同时接受 12 位短 SHA 或完整 40–64 位 SHA，传完整 SHA 时严格校验完整提交一致）。
 - `upload` 将所有按版本存放的平台产物、独立 `.sig` 文件与候选 fragment 写入不可变的候选前缀 `candidates/<version>/<buildId>/<platform>/...`；内容寻址对象（CDC 分片 `managed/chunks/` 与 Android `android/interop/<sha256>.zip`）仍在原内容寻址键下跨候选共享。上传完成后，更新可替换指针 `candidates/<version>/<platform>/current.json` 指向当前 `buildId`。
-- 候选 fragment 里的 `selfUpdatable` 仅作占位（固定 `false`），使同提交重试上传保持确定性；权威的 `selfUpdatable` 在 `promote` 时对照线上实时 `Platform Release Manifest` 计算。
+- 候选 fragment 里的 `selfUpdatable` 仅作占位（固定 `false`），使同提交重试上传保持确定性；首次提交提升时对照线上 `Platform Release Manifest` 计算 `selfUpdatable`，将结果与 Build ID 一起写入 `promoted.json`，重试沿用同一组发布事实。
 - 候选 fragment 与最终发布 fragment / Platform Release Manifest 保持严格隔离校验（`validateCandidateFragment` 只接受 `candidates/<version>/<buildId>/<platform>/...`，`validatePlatformFragment` 与 `validatePlatformManifest` 只接受 `<version>/<platform>/...`），防止候选 URL 泄漏到公开清单。
 - `mirror` 从候选产物下载并校验后，推送到大陆镜像的 `<version>/<buildId>/<fileName>`，并将记录写入 `candidates/<version>/<buildId>/<platform>/mirror/mainland.json`。因为所有客户端与官网均直接读取 manifest 中的 `mainlandUrl`，同一版本新提交重编推到新 `<buildId>` 目录不会与镜像主机 `rrsync -no-overwrite` 冲突，且 `promote` 无需搬移镜像文件。
 - `promote` 成为唯一的定稿动作：
