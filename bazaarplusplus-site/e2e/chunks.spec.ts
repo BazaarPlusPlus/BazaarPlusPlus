@@ -32,6 +32,7 @@ const ROUTES: Record<string, string> = {
   tutorial: '/tutorial',
   download: '/download',
   heroes: '/heroes',
+  codex: '/codex',
   login: '/login',
   register: '/register',
   reset: '/reset',

@@ -2,7 +2,9 @@ import { getSiteCopy } from '../../content/site-copy';
 import {
   navigationPage,
   type Locale,
-  type ResolvedSpaLocation
+  type PrimaryNavigationPage,
+  type ResolvedSpaLocation,
+  type SecondaryNavigationPage
 } from '../../app/router';
 import { pageContainerClassName } from './page-container';
 
@@ -55,16 +57,14 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
             const active = item.page === navigationPage(location.route.page);
             const label =
               item.group === 'primary'
-                ? copy.primaryNav[item.page as 'heroes']
-                : copy.secondaryNav[
-                    item.page as 'tutorial' | 'download' | 'support' | 'records'
-                  ];
+                ? copy.primaryNav[item.page as PrimaryNavigationPage]
+                : copy.secondaryNav[item.page as SecondaryNavigationPage];
             return (
               <a
                 key={item.page}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex h-9 shrink-0 items-center rounded-control px-3 text-body font-medium no-underline transition-colors duration-(--t-fast) ${
+                className={`inline-flex h-9 shrink-0 items-center rounded-control px-2 text-body font-medium no-underline transition-colors duration-(--t-fast) sm:px-3 ${
                   active
                     ? 'bg-selected text-text-1'
                     : 'text-text-2 hover:bg-hover hover:text-text-1'

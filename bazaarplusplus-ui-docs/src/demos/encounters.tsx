@@ -1,16 +1,41 @@
-import { EncounterTile, useCardCatalog } from '@bazaarplusplus/ui/game';
+import { SegmentedControl } from '@bazaarplusplus/ui';
+import {
+  EncounterDetail,
+  EncounterTile,
+  MonsterDetail,
+  useCardCatalog,
+  useEncounterCatalog
+} from '@bazaarplusplus/ui/game';
+import { useState } from 'react';
 import { type DemoProps, translate } from '../copy';
 import { encounters } from '../demo-data/encounters';
 
 export default function Encounters({ lang }: DemoProps) {
   const t = (zh: string, en: string) => translate(lang, zh, en);
   const { card, terms } = useCardCatalog();
-  const samples = encounters.map((sample) => ({
-    id: sample.templateId,
-    encounter: card({ ...sample, enchant: null }),
-    meta: terms.replay.kinds[sample.kind]
-  }));
+  const { encounters: encounterDefs } = useEncounterCatalog();
+  const samples = encounters.map((sample) => {
+    const def = encounterDefs?.[sample.templateId.toLowerCase()];
+    const meta = def
+      ? terms.encounter.kinds[def.kind]
+      : terms.replay.kinds[sample.kind];
+    return {
+      id: sample.templateId,
+      encounter: card({ ...sample, enchant: null }),
+      definition: def,
+      meta
+    };
+  });
   const [adira] = samples;
+  const pyro =
+    samples.find((s) => s.id === '45c473f5-25bd-4c1c-8357-cfe460c58f69') ??
+    samples[2];
+  const detailSamples = samples.filter((s) => s.id !== pyro.id);
+  const [activeDetailId, setActiveDetailId] = useState<string>(
+    detailSamples[0].id
+  );
+  const activeDetail =
+    detailSamples.find((s) => s.id === activeDetailId) ?? detailSamples[0];
 
   return (
     <div className="grid gap-6">
@@ -22,6 +47,56 @@ export default function Encounters({ lang }: DemoProps) {
           {samples.map(({ id, encounter, meta }) => (
             <EncounterTile key={id} encounter={encounter} meta={meta} />
           ))}
+        </div>
+      </section>
+      <section
+        className="grid gap-4 border-t border-line pt-6"
+        aria-labelledby="monster-detail-demo"
+      >
+        <h2 className="text-title" id="monster-detail-demo">
+          {t(
+            '野怪详情（阵容、技能与掉落）',
+            'Monster detail (board, skills, and drops)'
+          )}
+        </h2>
+        <div className="min-w-0 rounded-inner border border-line bg-canvas p-4">
+          <MonsterDetail
+            encounter={pyro.encounter}
+            definition={pyro.definition}
+            locale={lang}
+          />
+        </div>
+      </section>
+      <section
+        className="grid min-w-0 gap-4 border-t border-line pt-6"
+        aria-labelledby="encounter-detail-demo"
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h2 className="text-title" id="encounter-detail-demo">
+            {t(
+              '训练师、商人、事件与祭坛详情',
+              'Trainer, merchant, event, and pedestal detail'
+            )}
+          </h2>
+          <div className="max-w-full overflow-x-auto">
+            <SegmentedControl
+              name="encounter-detail-sample"
+              label={t('选择遭遇类型', 'Select encounter')}
+              value={activeDetail.id}
+              onChange={setActiveDetailId}
+              options={detailSamples.map((s) => ({
+                value: s.id,
+                label: s.encounter.name
+              }))}
+            />
+          </div>
+        </div>
+        <div className="min-w-0 rounded-inner border border-line bg-canvas p-4">
+          <EncounterDetail
+            encounter={activeDetail.encounter}
+            definition={activeDetail.definition}
+            locale={lang}
+          />
         </div>
       </section>
       <section

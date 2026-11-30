@@ -48,6 +48,20 @@ function artDirectory(files: string[]) {
     textures: { _MainTex: { file: art }, _EnchantmentMask: { file: texture } }
   });
   const material = 'fx-' + digest(descriptor) + '.json';
+  const encEnBody = JSON.stringify({
+    version: 1,
+    locale: 'en',
+    encounters: {}
+  });
+  const encZhBody = JSON.stringify({
+    version: 1,
+    locale: 'zh',
+    encounters: {}
+  });
+  const encounters = {
+    en: 'encounters-en-' + digest(encEnBody) + '.json',
+    zh: 'encounters-zh-' + digest(encZhBody) + '.json'
+  };
   for (const [name, bytes] of [
     [art, 'art'],
     [heroPortrait, 'hero-portrait'],
@@ -60,7 +74,9 @@ function artDirectory(files: string[]) {
     [ammoBar, 'ammo-bar'],
     [multicastPlate, 'multicast-plate'],
     [texture, 'mask'],
-    [material, descriptor]
+    [material, descriptor],
+    [encounters.en, encEnBody],
+    [encounters.zh, encZhBody]
   ])
     fs.writeFileSync(path.join(dir, name), bytes);
   for (const file of [...files, ...Object.values(text)])
@@ -70,6 +86,7 @@ function artDirectory(files: string[]) {
     JSON.stringify({
       version: 4,
       text,
+      encounters,
       game: { buildid: '7', gameData: 'e1', zh: 'e1' },
       cards: { example: art },
       fx: { example: material },
@@ -90,7 +107,7 @@ function artDirectory(files: string[]) {
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(14);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(16);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -121,6 +138,15 @@ test('the art is stale until the index has both the buildid and the GameData', a
   const missingChromeIndex = path.join(artDirectory([]), 'index.json');
   fs.writeFileSync(missingChromeIndex, JSON.stringify(missingChrome));
   await expect(stale(missingChromeIndex, 'e1')).resolves.toMatchObject({
+    stale: true
+  });
+  const missingEncounters = JSON.parse(
+    fs.readFileSync(path.join(artDirectory([]), 'index.json'), 'utf8')
+  );
+  delete missingEncounters.encounters;
+  const missingEncountersIndex = path.join(artDirectory([]), 'index.json');
+  fs.writeFileSync(missingEncountersIndex, JSON.stringify(missingEncounters));
+  await expect(stale(missingEncountersIndex, 'e1')).resolves.toMatchObject({
     stale: true
   });
 });
@@ -253,7 +279,7 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   index.encounterArt = { retired: { background, portrait } };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(14);
+  await expect(publishCardArt(dir, store)).resolves.toBe(16);
   expect(store.order.at(-1)).toBe('index.json');
   store.order.length = 0;
   store.objects.delete(portrait);

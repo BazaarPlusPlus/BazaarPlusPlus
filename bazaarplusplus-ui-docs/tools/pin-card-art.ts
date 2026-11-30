@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type {
+  CardFilterMeta,
+  EncounterDefinition,
   ReplayBattle,
   ReplayCardRef,
   ReplayVisit
@@ -57,6 +59,7 @@ const index = JSON.parse(raw.toString()) as {
   fx?: Files;
   game: unknown;
   text: Files;
+  encounters?: Files;
   names: Files;
   icons?: Files;
   cardChrome?: Files;
@@ -78,6 +81,22 @@ if (Object.values(heroes).some(({ portrait, emblem }) => !portrait || !emblem))
   throw new Error('The Card Catalog is missing hero portraits or emblems.');
 const zh = JSON.parse((await fetchFile(index.text.zh)).toString()) as Text;
 const en = JSON.parse((await fetchFile(index.text.en)).toString()) as Text;
+type EncountersPayload = {
+  version: number;
+  locale: string;
+  cardMeta?: Record<string, CardFilterMeta>;
+  encounters: Record<string, EncounterDefinition>;
+};
+const encZh = index.encounters?.zh
+  ? (JSON.parse(
+      (await fetchFile(index.encounters.zh)).toString()
+    ) as EncountersPayload)
+  : null;
+const encEn = index.encounters?.en
+  ? (JSON.parse(
+      (await fetchFile(index.encounters.en)).toString()
+    ) as EncountersPayload)
+  : null;
 const items = Object.keys(fxIndex)
   .sort()
   .filter(
@@ -167,6 +186,28 @@ for (const [, battle] of replayFixture.battles as [string, ReplayBattle][]) {
   pinRefs(battle.playerSkills);
   pinRefs(battle.opponentBoard);
   pinRefs(battle.opponentSkills);
+}
+if (encZh) {
+  for (const { templateId } of encounters) {
+    const def = encZh.encounters[templateId.toLowerCase()];
+    if (!def) continue;
+    for (const item of def.monster?.board ?? []) {
+      const id = item.templateId.toLowerCase();
+      catalogIds.add(id);
+      if (item.enchant && fxIndex?.[id]) fxIds.add(id);
+    }
+    for (const skill of def.monster?.skills ?? []) {
+      catalogIds.add(skill.templateId.toLowerCase());
+    }
+    for (const opt of def.options ?? []) {
+      catalogIds.add(opt.id.toLowerCase());
+      if (opt.nextEncounterId)
+        catalogIds.add(opt.nextEncounterId.toLowerCase());
+    }
+    for (const spawnId of def.spawns ?? []) {
+      catalogIds.add(spawnId.toLowerCase());
+    }
+  }
 }
 
 function subset<T>(map: Record<string, T>, keys: Iterable<string>) {
@@ -269,6 +310,24 @@ function pinText(locale: 'en' | 'zh', text: Text) {
   return file;
 }
 
+function pinEncounters(locale: 'en' | 'zh', payload: EncountersPayload) {
+  const data = JSON.stringify({
+    version: 1,
+    locale,
+    cardMeta: subset(payload.cardMeta ?? {}, catalogIds),
+    encounters: subset(payload.encounters, catalogIds)
+  });
+  const digest = createHash('sha256').update(data).digest('hex').slice(0, 20);
+  const file = `encounters-${locale}-${digest}.json`;
+  writeFileSync(dir + file, data);
+  return file;
+}
+
+const pinnedEncounters =
+  encEn && encZh
+    ? { en: pinEncounters('en', encEn), zh: pinEncounters('zh', encZh) }
+    : undefined;
+
 writeFileSync(
   dir + 'index.json',
   JSON.stringify(
@@ -282,7 +341,8 @@ writeFileSync(
       icons,
       cardChrome,
       heroes,
-      text: { en: pinText('en', en), zh: pinText('zh', zh) }
+      text: { en: pinText('en', en), zh: pinText('zh', zh) },
+      ...(pinnedEncounters ? { encounters: pinnedEncounters } : {})
     },
     null,
     2

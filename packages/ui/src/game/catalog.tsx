@@ -12,6 +12,12 @@ import { Button } from '../Button';
 import { Dialog, DialogBody, DialogCard, DialogFooter } from '../Dialog';
 import type { GameCard } from './Card';
 import { CardDetail, type CardDefinition } from './CardDetail';
+import { EncounterDetail } from './EncounterDetail';
+import type {
+  CardFilterMeta,
+  EncounterCatalogData,
+  EncounterDefinition
+} from './encounter-types';
 import type { CardFx, FxMaterial } from './enchantment-fx/program';
 import { gameTerms, type GameLocale, type GameTerms } from './terms';
 import {
@@ -208,6 +214,7 @@ type Index = {
   icons: Map<string, string>;
   cardChrome: Map<string, string>;
   text: Partial<Record<GameLocale, string>>;
+  encounters: Partial<Record<GameLocale, string>>;
 };
 
 function canonicalHeroKey(hero: string): string {
@@ -309,6 +316,16 @@ async function loadIndex(
     )
       text[locale] = file;
   }
+  const encounters: Index['encounters'] = {};
+  const namedEncounters = (body.encounters ?? {}) as Record<string, unknown>;
+  for (const locale of ['en', 'zh'] as const) {
+    const file = namedEncounters[locale];
+    if (
+      typeof file === 'string' &&
+      new RegExp(`^encounters-${locale}-[0-9a-f]{20}\\.json$`).test(file)
+    )
+      encounters[locale] = file;
+  }
   return {
     art: files(body.cards, ART),
     names: files(body.names, /./),
@@ -317,7 +334,8 @@ async function loadIndex(
     encounterArt: encounterFiles(body.encounterArt),
     icons: files(body.icons, ART),
     cardChrome: files(body.cardChrome, ART),
-    text
+    text,
+    encounters
   };
 }
 
@@ -367,6 +385,34 @@ async function loadText(
   return { cards, names, tagLabels: body.tagLabels ?? {} };
 }
 
+async function loadEncounters(
+  fetcher: CardCatalogFetch,
+  url: string
+): Promise<EncounterCatalogData> {
+  const body = (await json(fetcher, url)) as {
+    version: number;
+    encounters?: Record<string, EncounterDefinition>;
+    cardMeta?: Record<string, CardFilterMeta>;
+  };
+  if (
+    body.version !== 1 ||
+    !body.encounters ||
+    typeof body.encounters !== 'object'
+  )
+    throw new Error('Invalid Encounter Catalog');
+  const encounters: Record<string, EncounterDefinition> = {};
+  for (const [id, item] of Object.entries(body.encounters)) {
+    encounters[id.toLowerCase()] = item;
+  }
+  const cardMeta: Record<string, CardFilterMeta> = {};
+  if (body.cardMeta && typeof body.cardMeta === 'object') {
+    for (const [id, meta] of Object.entries(body.cardMeta)) {
+      cardMeta[id.toLowerCase()] = meta;
+    }
+  }
+  return { encounters, cardMeta };
+}
+
 function indexKey(source: CardSource) {
   return `index ${source.base} ${source.revision ?? ''}`;
 }
@@ -398,7 +444,33 @@ function useCardText(
     cards: text.data?.cards,
     names: text.data?.names,
     tagLabels: language === locale ? (text.data?.tagLabels ?? {}) : {},
-    loading: index.pending || text.pending
+    loading: index.pending || text.pending,
+    error: index.error ?? text.error
+  };
+}
+
+/** Lazy encounter/monster/trainer catalog loader; does nothing when `source` is null. */
+function useEncountersResource(
+  internals: ClientInternals,
+  source: CardSource | null,
+  locale: GameLocale
+) {
+  const index = useIndex(internals, source);
+  const language = index.data?.encounters[locale] ? locale : 'en';
+  const file = index.data?.encounters[language];
+  const url = source && file ? source.base + file : null;
+  const result = useResource(internals.entries, url, () =>
+    url
+      ? loadEncounters(internals.fetch, url)
+      : Promise.reject(new Error('No Encounter Catalog'))
+  );
+  const available = Boolean(file);
+  return {
+    encounters: result.data?.encounters,
+    cardMeta: result.data?.cardMeta,
+    available,
+    loading: index.pending || (available && result.pending),
+    error: index.error ?? result.error
   };
 }
 
@@ -411,6 +483,8 @@ type Catalog = {
   terms: GameTerms;
   /** A card's name in the catalog's locale; null when the catalog does not know it. */
   name: (templateId: string) => string | null;
+  /** A card's English title from `index.names`, available in every locale without extra fetches. */
+  englishName: (templateId: string) => string | null;
   /** A hero's icon URL (`portrait` medallion or `emblem` badge); null when unavailable. */
   heroIcon: (
     hero: string | null | undefined,
@@ -440,6 +514,28 @@ export function useOptionalCardCatalog(): Catalog | null {
   return use(CatalogContext);
 }
 
+/** Read all localized Item & Skill definitions from the active `<CardCatalog>` (lazy when `enabled`). */
+export function useCardDefinitions(enabled = true) {
+  const catalog = useOptionalCardCatalog();
+  const internals = use(ClientContext);
+  return useCardText(
+    internals,
+    enabled && catalog ? catalog.source : null,
+    catalog?.locale ?? 'en'
+  );
+}
+
+/** Read localized Monster, Trainer, Merchant, Event and Pedestal definitions lazily from `<CardCatalog>`. */
+export function useEncounterCatalog(enabled = true) {
+  const catalog = useOptionalCardCatalog();
+  const internals = use(ClientContext);
+  return useEncountersResource(
+    internals,
+    enabled && catalog ? catalog.source : null,
+    catalog?.locale ?? 'en'
+  );
+}
+
 function Definition({
   templateId,
   card,
@@ -453,14 +549,42 @@ function Definition({
 }) {
   const { source, locale, terms } = useCardCatalog();
   const internals = use(ClientContext);
-  const { cards, tagLabels, loading } = useCardText(internals, source, locale);
+  const isEncounter =
+    card.encounterKind === 'monster' || card.encounterKind === 'encounter';
+  const encounterData = useEncountersResource(
+    internals,
+    isEncounter && templateId ? source : null,
+    locale
+  );
+  const encounterDef =
+    isEncounter && templateId
+      ? encounterData.encounters?.[templateId.toLowerCase()]
+      : undefined;
+  const { cards, tagLabels, loading } = useCardText(
+    internals,
+    encounterDef ? null : source,
+    locale
+  );
+  if (encounterDef) {
+    return (
+      <EncounterDetail
+        encounter={card}
+        definition={encounterDef}
+        titleId={titleId}
+        preview={preview}
+        locale={locale}
+      />
+    );
+  }
   return (
     <CardDetail
       card={card}
       definition={templateId ? cards?.[templateId.toLowerCase()] : undefined}
       tagLabels={tagLabels}
       labels={
-        loading ? { ...terms.card, unavailable: terms.loading } : terms.card
+        loading || (isEncounter && encounterData.loading)
+          ? { ...terms.card, unavailable: terms.loading }
+          : terms.card
       }
       tierLabels={terms.tiers}
       enchantLabels={terms.enchantments}
@@ -510,7 +634,8 @@ export function CardCatalog({
   );
   const titles = zhText.cards;
   const extraTitles = zhText.names;
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selectionStack, setSelectionStack] = useState<Selection[]>([]);
+  const selection = selectionStack.at(-1) ?? null;
   const terms = gameTerms[locale];
   const catalog = useMemo<Catalog>(() => {
     const materials = new Map<string, CardFx>();
@@ -523,6 +648,8 @@ export function CardCatalog({
         null
       );
     };
+    const englishName = (id: string) =>
+      index?.names.get(id.toLowerCase()) ?? null;
     const heroIcon = (
       hero: string | null | undefined,
       variant: HeroIconVariant = 'portrait'
@@ -623,12 +750,30 @@ export function CardCatalog({
         preview: id ? (
           <Definition templateId={id} card={display} preview />
         ) : undefined,
-        onOpen: () => setSelection({ templateId: id, card: display })
+        onOpen: () =>
+          setSelectionStack((prev) => [
+            ...prev,
+            { templateId: id, card: display }
+          ])
       };
     };
-    return { source, locale, terms, name, heroIcon, icon, chrome, card };
+    return {
+      source,
+      locale,
+      terms,
+      name,
+      englishName,
+      heroIcon,
+      icon,
+      chrome,
+      card
+    };
   }, [internals, source, locale, terms, index, titles, extraTitles]);
-  const close = () => setSelection(null);
+  const close = () => setSelectionStack([]);
+  const back = () => setSelectionStack((prev) => prev.slice(0, -1));
+  const isEncounterSelection =
+    selection?.card.encounterKind === 'monster' ||
+    selection?.card.encounterKind === 'encounter';
   return (
     <ClientContext.Provider value={internals}>
       <CatalogContext.Provider value={catalog}>
@@ -636,7 +781,7 @@ export function CardCatalog({
         <Host open={!!selection}>
           {selection && (
             <Dialog labelledBy="card-detail-title" onClose={close}>
-              <DialogCard>
+              <DialogCard size={isEncounterSelection ? 'lg' : 'md'}>
                 <DialogBody>
                   <Definition
                     templateId={selection.templateId}
@@ -645,6 +790,11 @@ export function CardCatalog({
                   />
                 </DialogBody>
                 <DialogFooter>
+                  {selectionStack.length > 1 && (
+                    <Button variant="secondary" onClick={back}>
+                      {terms.encounter.back}
+                    </Button>
+                  )}
                   <Button onClick={close}>{terms.card.close}</Button>
                 </DialogFooter>
               </DialogCard>

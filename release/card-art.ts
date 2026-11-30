@@ -48,6 +48,13 @@ function isTextFile(locale: string, name: unknown): name is string {
   );
 }
 
+function isEncountersFile(locale: string, name: unknown): name is string {
+  return (
+    typeof name === 'string' &&
+    new RegExp(`^encounters-${locale}-[0-9a-f]{20}\\.json$`).test(name)
+  );
+}
+
 // Every desktop depot ships the same art.
 const CARD_ART_DEPOT = STEAM_DEPOTS.windows;
 
@@ -118,6 +125,7 @@ interface CardArtIndex {
   cardChrome?: Record<string, string>;
   encounterArt?: Record<string, { background: string; portrait: string }>;
   text?: Partial<Record<(typeof locales)[number], string>>;
+  encounters?: Partial<Record<(typeof locales)[number], string>>;
   game?: Partial<CardArtSource>;
   /** TemplateId → English title; an index from before it existed is republished. */
   names?: Record<string, string>;
@@ -164,6 +172,9 @@ export async function cardArtStale(
       !published.icons['trophy-diamond'] ||
       !validCardChrome(published.cardChrome) ||
       locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
+      locales.some(
+        (locale) => !isEncountersFile(locale, published.encounters?.[locale])
+      ) ||
       published.names === undefined,
     buildid: String(buildid),
     gameData,
@@ -339,9 +350,20 @@ export async function publishCardArt(
       fs.readFileSync(path.join(directory, name)),
       'application/json'
     );
+    const encName = index.encounters?.[locale];
+    if (!isEncountersFile(locale, encName))
+      throw new Error(`missing Encounter Catalog file for ${locale}`);
+    const encBytes = fs.readFileSync(path.join(directory, encName));
+    const encDigest = encName.slice(`encounters-${locale}-`.length, -5);
+    if (
+      createHash('sha256').update(encBytes).digest('hex').slice(0, 20) !==
+      encDigest
+    )
+      throw new Error(`corrupt Encounter Catalog file: ${encName}`);
+    await putImmutable(store, encName, encBytes, 'application/json');
   }
   await putReplaceable(store, CARD_ART_INDEX, indexBytes, 'application/json');
-  return uploaded.size + locales.length;
+  return uploaded.size + locales.length * 2;
 }
 
 if (import.meta.main) {

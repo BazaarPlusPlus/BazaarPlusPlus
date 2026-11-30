@@ -14,6 +14,7 @@ const INPUTS = [
   '/tutorial/',
   '/download/',
   '/heroes/',
+  '/codex',
   '/heroes/Mak',
   '/unknown',
   '/missing?lang=en',

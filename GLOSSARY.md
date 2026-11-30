@@ -101,6 +101,9 @@ Item and skill artwork extracted as content-addressed WebP files from the Steam 
 **Card Text** (卡牌文本):
 Localized item and skill definitions keyed by TemplateId in the Card Catalog's locale files, carrying tier attributes, tooltip lines, and deduplicated enchantment definitions from GameData (ADR 0021). A captured Run instance's values can differ from Card Text.
 
+**Encounter Catalog** (遭遇目录):
+Optional per-locale content-addressed JSON files (`encounters-{en,zh}-<sha20>.json`) referenced by `index.json`'s `encounters` map, carrying monster boards/skills/rewards, trainer and merchant structured offer-pool rules plus compact per-card filter metadata (`cardMeta`), event choices, and pedestal behaviors from GameData (ADR 0021 addendum). Loaded lazily by `CardCatalog` when inspecting encounters or browsing the site's Game Codex (`/codex`).
+
 **Enchantment FX** (附魔特效):
 The persistent material effect on an enchanted item, optionally mapped by TemplateId in the Card Catalog `index.json` to a material descriptor with renderer profile, keyword sets, values, and texture bindings (ADR 0022).
 

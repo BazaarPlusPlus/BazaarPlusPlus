@@ -67,6 +67,23 @@ describe('deep SPA location interface', () => {
     });
   });
 
+  test('replaceSearch updates query params and refreshes locale hrefs without adding history', () => {
+    const { actions, location } = setup(
+      'https://example.test/codex?lang=en&tab=items'
+    );
+    const initialLength = window.history.length;
+
+    location.replaceSearch('?lang=en&tab=monsters&level=7');
+
+    expect(window.history.length).toBe(initialLength);
+    expect(actions).toEqual([
+      { mode: 'replace', href: '/codex?lang=en&tab=monsters&level=7' }
+    ]);
+    expect(location.current().navigation.localeHrefs.zh).toBe(
+      '/codex?tab=monsters&level=7'
+    );
+  });
+
   test('resolves a Run detail path and keeps it under My records', () => {
     const { location } = setup('https://example.test/records/run%2F1?lang=en');
     const current = location.current();

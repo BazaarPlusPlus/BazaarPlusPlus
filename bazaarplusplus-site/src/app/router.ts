@@ -16,6 +16,7 @@ export type SpaPage =
   | 'records'
   | 'run'
   | 'heroes'
+  | 'codex'
   | 'tutorial'
   | 'download'
   | 'support'
@@ -35,6 +36,7 @@ const ROUTES = [
   { page: 'reset', path: '/reset', group: null },
   { page: 'account', path: '/account', group: null },
   { page: 'heroes', path: '/heroes', group: 'primary' },
+  { page: 'codex', path: '/codex', group: 'primary' },
   { page: 'tutorial', path: '/tutorial', group: 'secondary' },
   { page: 'download', path: '/download', group: 'secondary' },
   { page: 'support', path: '/support', group: 'secondary' },
@@ -103,6 +105,7 @@ export type SpaLocation = {
   replaceAccountPage(page: AccountRoutePage): void;
   canonicalize(): void;
   replaceScope(scope: AnalysisScope): void;
+  replaceSearch(nextSearch: string): void;
   handleLinkClick(click: SpaLinkClick): boolean;
 };
 
@@ -351,6 +354,18 @@ export function createSpaLocation(): SpaLocation {
       const location = current();
       const href = buildScopeHref(location, scope);
       if (`${location.pathname}${location.search}` !== href) {
+        window.history.replaceState({}, '', href);
+        notify();
+      }
+    },
+    replaceSearch(nextSearch) {
+      const location = current();
+      const normalized =
+        nextSearch && !nextSearch.startsWith('?')
+          ? `?${nextSearch}`
+          : nextSearch;
+      const href = `${location.pathname}${normalized}${location.hash}`;
+      if (`${location.pathname}${location.search}${location.hash}` !== href) {
         window.history.replaceState({}, '', href);
         notify();
       }

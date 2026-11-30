@@ -17,7 +17,7 @@ use tauri::Manager;
 
 pub(crate) const SCHEME: &str = "bppcard";
 /// Changing what an export writes changes this, so every installed catalog exports again.
-const EXPORT_FORMAT: &str = "4";
+const EXPORT_FORMAT: &str = "5";
 const REVISION_FILE: &str = "revision";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -383,28 +383,30 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
         // Half the cores: the export runs beside the game and the installer.
         threads: std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4)),
     })?;
-    prune_text(&args.out_dir, &summary.text)?;
+    prune_locale_files(&args.out_dir, "text-", &summary.text)?;
+    prune_locale_files(&args.out_dir, "encounters-", &summary.encounter_files)?;
     std::fs::write(args.out_dir.join(REVISION_FILE), &args.revision)?;
     Ok(())
 }
 
-/// Card Text files are replaced on every game update; keep only the current locale files.
-fn prune_text(
+/// Locale JSON files are replaced on every game update; keep only the current ones.
+fn prune_locale_files(
     out_dir: &Path,
-    text: &std::collections::BTreeMap<String, String>,
+    prefix: &str,
+    files: &std::collections::BTreeMap<String, String>,
 ) -> anyhow::Result<()> {
-    let keep: Vec<&str> = text.values().map(String::as_str).collect();
+    let keep: Vec<&str> = files.values().map(String::as_str).collect();
     for entry in std::fs::read_dir(out_dir)? {
         let name = entry?.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with("text-") && !keep.contains(&name.as_ref()) {
+        if name.starts_with(prefix) && !keep.contains(&name.as_ref()) {
             std::fs::remove_file(out_dir.join(name.as_ref()))?;
         }
     }
     Ok(())
 }
 
-/// The catalog's own file names: the index and content-addressed art, FX and Card Text.
+/// The catalog's own file names: the index and content-addressed art, FX, Card Text and Encounters.
 fn servable(name: &str) -> Option<&'static str> {
     let hex = |s: &str, lengths: std::ops::RangeInclusive<usize>| {
         lengths.contains(&s.len())
@@ -424,7 +426,9 @@ fn servable(name: &str) -> Option<&'static str> {
     let stem = stem
         .strip_prefix("fx-")
         .or_else(|| stem.strip_prefix("text-en-"))
-        .or_else(|| stem.strip_prefix("text-zh-"))?;
+        .or_else(|| stem.strip_prefix("text-zh-"))
+        .or_else(|| stem.strip_prefix("encounters-en-"))
+        .or_else(|| stem.strip_prefix("encounters-zh-"))?;
     hex(stem, 20..=20).then_some("application/json")
 }
 
@@ -616,10 +620,20 @@ mod tests {
             ("en".to_owned(), kept[0].to_owned()),
             ("zh".to_owned(), kept[1].to_owned()),
         ]);
-        prune_text(dir.path(), &text).unwrap();
+        prune_locale_files(dir.path(), "text-", &text).unwrap();
         assert!(!dir.path().join(old).exists());
         for name in [kept[0], kept[1], "0123456789abcdef0123.webp"] {
             assert!(dir.path().join(name).exists(), "{name}");
         }
+        let old_enc = "encounters-zh-00000000000000000000.json";
+        let kept_enc = "encounters-zh-33333333333333333333.json";
+        for name in [old_enc, kept_enc] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let encounters = std::collections::BTreeMap::from([("zh".to_owned(), kept_enc.to_owned())]);
+        prune_locale_files(dir.path(), "encounters-", &encounters).unwrap();
+        assert!(!dir.path().join(old_enc).exists());
+        assert!(dir.path().join(kept_enc).exists());
+        assert_eq!(servable(kept_enc), Some("application/json"));
     }
 }

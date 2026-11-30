@@ -77,10 +77,18 @@ export type CardDefinition = {
   title: string | null;
   type?: string;
   size: string;
+  heroes?: string[];
   tags: string[];
   startingTier: CardTier;
   attributes: Partial<
-    Record<CardTier, { CooldownMax?: number; AmmoMax?: number }>
+    Record<
+      CardTier,
+      {
+        CooldownMax?: number;
+        AmmoMax?: number;
+        [key: string]: number | undefined;
+      }
+    >
   >;
   lines: CardTextLine[];
   enchantments: Record<string, { tags: string[]; lines: CardTextLine[] }>;

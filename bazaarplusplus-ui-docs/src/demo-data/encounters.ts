@@ -26,5 +26,19 @@ export const encounters = [
     kind: 'monster',
     tier: 'Silver',
     name: 'Lord of the Wastes'
+  },
+  {
+    templateId: '04ac552f-c292-455e-bf5f-438119dfa196',
+    type: 'EventEncounter',
+    kind: 'event',
+    tier: 'Gold',
+    name: 'Apothecary'
+  },
+  {
+    templateId: '04f879e5-94fe-42ae-aa7a-273edbd6d410',
+    type: 'PedestalEncounter',
+    kind: 'pedestal',
+    tier: 'Legendary',
+    name: 'Yetarian Tomb'
   }
 ] as const;

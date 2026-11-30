@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import {
@@ -7,6 +9,43 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
+
+const localCatalogFile = /^[a-z0-9-]+\.(?:json|webp)$/;
+
+function localCardCatalogDev() {
+  const dir = process.env.BPP_LOCAL_CARD_CATALOG;
+  return {
+    name: 'bpp-local-card-catalog-dev',
+    configureServer(server: {
+      middlewares: {
+        use: (
+          prefix: string,
+          handler: (
+            req: { url?: string },
+            res: {
+              setHeader: (k: string, v: string) => void;
+              end: (body?: Buffer | string) => void;
+            },
+            next: () => void
+          ) => void
+        ) => void;
+      };
+    }) {
+      if (!dir) return;
+      server.middlewares.use('/__card-art', (req, res, next) => {
+        const name = (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
+        if (!localCatalogFile.test(name)) return next();
+        const file = join(dir, name);
+        if (!existsSync(file)) return next();
+        res.setHeader(
+          'Content-Type',
+          name.endsWith('.json') ? 'application/json' : 'image/webp'
+        );
+        res.end(readFileSync(file));
+      });
+    }
+  };
+}
 
 export default defineConfig({
   fmt: {
@@ -80,7 +119,7 @@ export default defineConfig({
       }
     ]
   },
-  plugins: lazyPlugins(() => [react(), tailwindcss()]),
+  plugins: lazyPlugins(() => [react(), tailwindcss(), localCardCatalogDev()]),
   resolve: {
     conditions: ['@bpp/source', ...defaultClientConditions],
     dedupe: ['react', 'react-dom']

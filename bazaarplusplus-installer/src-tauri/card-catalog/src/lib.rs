@@ -3,6 +3,7 @@
 
 mod addressables;
 mod common_strings;
+mod encounters;
 mod extract;
 mod fx;
 mod json;
