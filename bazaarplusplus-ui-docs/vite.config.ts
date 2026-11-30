@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import {
@@ -7,6 +9,43 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
+
+const devCardArtRoot = join(import.meta.dirname, 'e2e/fixtures/card-art');
+const devCardArtFile = /^[a-z0-9-]+\.(?:json|webp)$/;
+
+function localCardArtDev() {
+  return {
+    name: 'bpp-local-card-art-dev',
+    configureServer(server: {
+      middlewares: {
+        use: (
+          prefix: string,
+          handler: (
+            req: { url?: string },
+            res: {
+              statusCode: number;
+              setHeader: (k: string, v: string) => void;
+              end: (body?: Buffer | string) => void;
+            },
+            next: () => void
+          ) => void
+        ) => void;
+      };
+    }) {
+      server.middlewares.use('/__card-art', (req, res, next) => {
+        const name = (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
+        if (!devCardArtFile.test(name)) return next();
+        const file = join(devCardArtRoot, name);
+        if (!existsSync(file)) return next();
+        res.setHeader(
+          'Content-Type',
+          name.endsWith('.json') ? 'application/json' : 'image/webp'
+        );
+        res.end(readFileSync(file));
+      });
+    }
+  };
+}
 
 export default defineConfig({
   test: { include: ['test/**/*.test.ts'] },
@@ -82,7 +121,7 @@ export default defineConfig({
       }
     ]
   },
-  plugins: lazyPlugins(() => [react(), tailwindcss()]),
+  plugins: lazyPlugins(() => [react(), tailwindcss(), localCardArtDev()]),
   resolve: {
     conditions: ['@bpp/source', ...defaultClientConditions],
     dedupe: ['react', 'react-dom']

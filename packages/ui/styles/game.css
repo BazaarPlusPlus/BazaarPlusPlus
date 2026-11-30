@@ -180,6 +180,13 @@
     grid-template-columns: repeat(10, minmax(0, 1fr));
     grid-template-rows: auto var(--space-4);
     gap: var(--space-4) var(--space-2);
+    container: bpp-board / inline-size;
+  }
+  .bpp-board:has(.bpp-card[data-frame='native']) {
+    row-gap: var(--space-8);
+  }
+  .bpp-board:has(.bpp-card-stats-top) {
+    padding-block-start: var(--space-8);
   }
   .bpp-board-slot,
   .bpp-board-card {
@@ -216,8 +223,10 @@
     background: var(--bpp-board-span-tone);
   }
   .bpp-board-card > .bpp-card {
-    container: bpp-board-card / inline-size;
     grid-row: 1;
+  }
+  .bpp-board-card .bpp-card-face {
+    container: bpp-board-card / inline-size;
   }
   .bpp-board-state,
   .bpp-board-empty {
@@ -267,10 +276,10 @@
       0 0 0 1px var(--bg-canvas),
       0 2px 4px color-mix(in srgb, var(--bg-canvas) 70%, transparent);
     transition:
-      translate var(--t-base) var(--ease),
-      scale var(--t-base) var(--ease),
-      box-shadow var(--t-base) var(--ease),
-      filter var(--t-base) var(--ease);
+      translate var(--t-fast) var(--ease),
+      scale var(--t-fast) var(--ease),
+      box-shadow var(--t-fast) var(--ease),
+      filter var(--t-fast) var(--ease);
   }
   :is(.bpp-card, .bpp-skill-tile).bpp-tier-bronze {
     --bpp-frame-shade: 65%;
@@ -754,7 +763,7 @@
   .bpp-card-change {
     position: absolute;
     inset: var(--space-4) auto auto var(--space-4);
-    z-index: 1;
+    z-index: 3;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -817,6 +826,7 @@
   }
   button.bpp-skill-entry {
     cursor: pointer;
+    transition: background var(--t-fast) var(--ease);
   }
   button.bpp-skill-entry:hover,
   button.bpp-skill-entry:focus-visible {
@@ -2192,6 +2202,7 @@
   }
   .bpp-combat-board {
     background: var(--bg-canvas);
+    padding-block: var(--space-8);
   }
   .bpp-combat-formation > section {
     min-inline-size: 0;
@@ -2302,5 +2313,360 @@
     .bpp-combat-skills[data-side='player'] {
       grid-row: 3;
     }
+  }
+
+  /* Normalized native 2D game card frames, skill frames, and card-face stats. */
+  .bpp-card[data-frame='native'] {
+    --bpp-card-inset-x: 7%;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    isolation: isolate;
+    transition:
+      translate var(--t-fast) var(--ease),
+      scale var(--t-fast) var(--ease),
+      filter var(--t-fast) var(--ease);
+  }
+  .bpp-card[data-frame='native'][data-size='2'] {
+    --bpp-card-inset-x: 3.6%;
+  }
+  .bpp-card[data-frame='native'][data-size='3'] {
+    --bpp-card-inset-x: 2.4%;
+  }
+  .bpp-card[data-frame='native']::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    z-index: -1;
+    border-radius: var(--r-control);
+    pointer-events: none;
+    opacity: 0;
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--bpp-frame) 55%, transparent),
+      0 8px 20px color-mix(in srgb, var(--bpp-frame) 55%, transparent);
+    transition: opacity var(--t-fast) var(--ease);
+  }
+  .bpp-card[data-frame='native'] > .bpp-card-face {
+    position: absolute;
+    inset: 4.5% var(--bpp-card-inset-x) 7.35%;
+    min-height: 0;
+    border-radius: 2px;
+  }
+  .bpp-card[data-frame='native'] > .bpp-card-face::after {
+    display: none;
+  }
+  .bpp-card-frame {
+    position: absolute;
+    inset-inline: 0;
+    inset-block: -2.65%;
+    width: 100%;
+    height: 105.31%;
+    object-fit: fill;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .bpp-card[data-frame='native'].bpp-tier-legendary {
+    box-shadow: none;
+  }
+  .bpp-card[data-frame='native'].bpp-tier-legendary::before {
+    opacity: 0.55;
+  }
+  button.bpp-card[data-frame='native']:hover,
+  button.bpp-card[data-frame='native']:focus-visible {
+    box-shadow: none;
+    filter: brightness(1.1);
+  }
+  button.bpp-card[data-frame='native']:hover::before,
+  button.bpp-card[data-frame='native']:focus-visible::before {
+    opacity: 1;
+  }
+  button.bpp-card[data-frame='native']:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--r-control);
+  }
+  .bpp-replay-alternatives
+    button.bpp-card[data-frame='native']:is(:hover, :focus-visible) {
+    box-shadow: none;
+    filter: brightness(1.1);
+  }
+  .bpp-replay-alternatives
+    button.bpp-card[data-frame='native']:is(:hover, :focus-visible)::before {
+    opacity: 1;
+  }
+
+  /* Normalized native 2D skill frames: the tile keeps the full circular art intact and the
+     normalized frame wraps outside it as an outer ring (inner opening is ~62% of the frame). */
+  .bpp-skill-tile[data-frame='native'] {
+    --bpp-skill-outline-width: 0px;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    isolation: isolate;
+    transition:
+      translate var(--t-fast) var(--ease),
+      scale var(--t-fast) var(--ease),
+      filter var(--t-fast) var(--ease);
+  }
+  .bpp-skill-tile[data-frame='native']::before {
+    content: '';
+    position: absolute;
+    inset: -26%;
+    z-index: -1;
+    border-radius: var(--r-pill);
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--bpp-frame) 55%, transparent) 38%,
+      transparent 72%
+    );
+    transition: opacity var(--t-fast) var(--ease);
+  }
+  .bpp-skill-entry:has(> .bpp-skill-tile[data-frame='native']) {
+    gap: var(--space-16);
+    padding-block: var(--space-8);
+    padding-inline-start: var(--space-12);
+  }
+  .bpp-skill-strip:has(.bpp-skill-tile[data-frame='native']) {
+    gap: var(--space-8);
+    padding-block: var(--space-6);
+  }
+  .bpp-skill-strip[data-compact]:has(.bpp-skill-tile[data-frame='native']) {
+    gap: var(--space-16);
+    padding: var(--space-8) var(--space-12);
+  }
+  :is(.bpp-day-diff-cards, .bpp-moment-offers)
+    .bpp-skill-entry:has(> .bpp-skill-tile[data-frame='native']) {
+    padding-block: 0;
+    padding-inline-start: var(--space-8);
+    gap: var(--space-12);
+  }
+  :is(.bpp-day-diff-cards, .bpp-moment-offers)
+    .bpp-skill-entry
+    .bpp-skill-tile[data-frame='native'] {
+    --bpp-skill-art-size: calc(
+      var(--bpp-compact-tile-height) - var(--space-12)
+    );
+  }
+  .bpp-skill-tile[data-frame='native'] > .bpp-card-art {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--r-pill);
+    object-fit: cover;
+  }
+  .bpp-skill-frame {
+    position: absolute;
+    inset: -29%;
+    width: 158%;
+    height: 158%;
+    max-width: none;
+    object-fit: contain;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .bpp-skill-tile[data-frame='native'].bpp-tier-legendary {
+    box-shadow: none;
+  }
+  .bpp-skill-tile[data-frame='native'].bpp-tier-legendary::before {
+    opacity: 0.55;
+  }
+  button.bpp-skill-tile[data-frame='native']:hover,
+  button.bpp-skill-tile[data-frame='native']:focus-visible,
+  button.bpp-skill-entry:is(:hover, :focus-visible)
+    > .bpp-skill-tile[data-frame='native'],
+  .bpp-skill-strip[data-compact]
+    button.bpp-skill-tile[data-frame='native']:is(:hover, :focus-visible) {
+    box-shadow: none;
+    filter: brightness(1.1);
+  }
+  button.bpp-skill-tile[data-frame='native']:hover::before,
+  button.bpp-skill-tile[data-frame='native']:focus-visible::before,
+  button.bpp-skill-entry:is(:hover, :focus-visible)
+    > .bpp-skill-tile[data-frame='native']::before,
+  .bpp-skill-strip[data-compact]
+    button.bpp-skill-tile[data-frame='native']:is(
+      :hover,
+      :focus-visible
+    )::before {
+    opacity: 1;
+  }
+  button.bpp-skill-tile[data-frame='native']:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Card-face stats: board-unified 2D gems, hanging multicast shield, and 9-slice ammo bar. */
+  .bpp-card:has(> .bpp-card-stats) {
+    overflow: visible;
+    isolation: isolate;
+  }
+  .bpp-card-stats {
+    --bpp-gem-w: 2.25rem;
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+    --bpp-gem-font: calc(var(--bpp-gem-h) * 0.68);
+    --bpp-multicast-w: calc(var(--bpp-gem-h) * 1.18);
+    --bpp-multicast-h: calc(var(--bpp-multicast-w) * 128 / 134);
+    --bpp-ammo-h: calc(var(--bpp-gem-h) * 0.72);
+    --bpp-ammo-pip: calc(var(--bpp-ammo-h) * 0.58);
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    color: #fff;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .bpp-board .bpp-card-stats {
+    --bpp-gem-w: clamp(1.375rem, 5.2cqi, 3rem);
+  }
+  .bpp-card-stats-top {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(var(--bpp-gem-h) * -0.22);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .bpp-card-gems {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    inline-size: 100%;
+    max-inline-size: 94%;
+    gap: 1px;
+  }
+  .bpp-card-gem {
+    flex: 0 1 var(--bpp-gem-w);
+    inline-size: var(--bpp-gem-w);
+    max-inline-size: 86%;
+    min-inline-size: 0;
+    aspect-ratio: 126 / 64;
+    display: grid;
+    place-items: center;
+    background: center / 100% 100% no-repeat;
+    font-size: clamp(0.46875rem, calc(var(--bpp-gem-h) * 0.64), 1rem);
+    letter-spacing: -0.02em;
+    paint-order: stroke fill;
+    -webkit-text-stroke: max(1px, calc(var(--bpp-gem-h) * 0.085))
+      rgba(8, 10, 14, 0.9);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+  }
+  .bpp-card-gem:not([data-textured]) {
+    border-radius: var(--r-inner);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background-color: var(--bg-panel);
+  }
+  .bpp-card-gem[data-gem='damage']:not([data-textured]) {
+    background-color: #c72a2a;
+  }
+  .bpp-card-gem[data-gem='burn']:not([data-textured]) {
+    background-color: #d96b18;
+  }
+  .bpp-card-gem[data-gem='heal']:not([data-textured]) {
+    background-color: #4ea334;
+  }
+  .bpp-card-gem[data-gem='shield']:not([data-textured]) {
+    background-color: #d9a11b;
+  }
+  .bpp-card-gem[data-gem='poison']:not([data-textured]) {
+    background-color: #1f8a5b;
+  }
+  .bpp-card-gem[data-gem='regen']:not([data-textured]) {
+    background-color: #3d9a6c;
+  }
+  .bpp-card-gem[data-gem='lifesteal']:not([data-textured]) {
+    background-color: #8f2d6d;
+  }
+  .bpp-card-multicast {
+    position: relative;
+    z-index: 0;
+    inline-size: var(--bpp-multicast-w);
+    max-inline-size: 72%;
+    block-size: var(--bpp-multicast-h);
+    margin-block-start: calc(var(--bpp-gem-h) * -0.18);
+    display: grid;
+    place-items: center;
+    padding-block-start: calc(var(--bpp-multicast-h) * 0.08);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
+  }
+  .bpp-card-multicast:not([data-textured]) {
+    background: rgba(18, 22, 28, 0.92);
+    border: 1px solid rgba(180, 200, 220, 0.45);
+    border-radius: 0 0 var(--r-inner) var(--r-inner);
+  }
+  .bpp-card-multicast-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    filter: brightness(0.28) contrast(1.25);
+  }
+  .bpp-card-multicast-label {
+    position: relative;
+    z-index: 1;
+    font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.52), 0.875rem);
+    paint-order: stroke fill;
+    -webkit-text-stroke: max(0.8px, calc(var(--bpp-gem-h) * 0.07))
+      rgba(8, 10, 14, 0.88);
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
+  }
+  .bpp-card-ammo {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    translate: 0 10%;
+    margin-inline: auto;
+    inline-size: max-content;
+    max-inline-size: 92%;
+    block-size: var(--bpp-ammo-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: max(1px, calc(var(--bpp-ammo-pip) * 0.14));
+    padding-inline: calc(var(--bpp-ammo-h) * 0.44);
+    box-sizing: border-box;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+  }
+  .bpp-card-ammo[data-textured] {
+    border-style: solid;
+    border-color: transparent;
+    border-block-width: 0;
+    border-inline-width: calc(var(--bpp-ammo-h) * 0.58);
+    padding-inline: 0;
+    border-image-slice: 0 12.2% 0 12.2% fill;
+    border-image-repeat: stretch;
+  }
+  .bpp-card-ammo:not([data-textured]) {
+    background: rgba(34, 22, 12, 0.92);
+    border: 1px solid #8a6035;
+    border-radius: var(--r-pill);
+  }
+  .bpp-card-ammo-pip {
+    flex: 0 1 var(--bpp-ammo-pip);
+    inline-size: var(--bpp-ammo-pip);
+    min-inline-size: 0;
+    aspect-ratio: 1;
+    object-fit: contain;
+  }
+  span.bpp-card-ammo-pip {
+    border-radius: var(--r-pill);
+    background: rgba(20, 14, 8, 0.85);
+    border: 1px solid rgba(138, 96, 53, 0.55);
+  }
+  span.bpp-card-ammo-pip[data-loaded] {
+    background: #f5d87a;
+    border-color: #fff3c4;
   }
 }

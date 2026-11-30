@@ -14,6 +14,9 @@ import {
 import manifest from './demo-data/card-art.json';
 import definitions from './demo-data/definition.json';
 import type { Locale } from './copy';
+export const cardSource = import.meta.env.DEV
+  ? { base: '/__card-art/' }
+  : publishedCardSource;
 const sizes: Record<string, CardSize> = { Small: 1, Medium: 2, Large: 3 };
 export const pinned = manifest.cards;
 /** CardDetail for a pinned card or skill: the detail demo and every hover preview. */
@@ -38,7 +41,7 @@ export function detail(
 }
 export const pinnedSkills = manifest.skills;
 async function asset(file: string) {
-  const response = await fetch(publishedCardSource.base + file);
+  const response = await fetch(cardSource.base + file);
   if (!response.ok) throw new Error('Unavailable Card Art asset: ' + file);
   return response;
 }
@@ -69,7 +72,7 @@ export function card(
   const result = {
     id: p.id,
     name: p[lang],
-    art: publishedCardSource.base + p.file,
+    art: cardSource.base + p.file,
     tier,
     tierLabel: gameTerms[lang].tiers[tier],
     enchant,

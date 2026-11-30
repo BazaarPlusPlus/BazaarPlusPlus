@@ -206,6 +206,7 @@ type Index = {
   heroes: Map<string, HeroFiles>;
   encounterArt: Map<string, EncounterArtLayers>;
   icons: Map<string, string>;
+  cardChrome: Map<string, string>;
   text: Partial<Record<GameLocale, string>>;
 };
 
@@ -315,6 +316,7 @@ async function loadIndex(
     heroes: heroFiles(body.heroes),
     encounterArt: encounterFiles(body.encounterArt),
     icons: files(body.icons, ART),
+    cardChrome: files(body.cardChrome, ART),
     text
   };
 }
@@ -416,6 +418,8 @@ type Catalog = {
   ) => string | null;
   /** An official game UI/status/keyword icon URL (e.g. `burn`, `poison`, `xp`); null when unavailable. */
   icon: (name: string | null | undefined) => string | null;
+  /** An official normalized 2D card chrome URL (e.g. `frame-diamond-3`, `gem-damage`, `ammo-bar`); null when unavailable. */
+  chrome: (name: string | null | undefined) => string | null;
   /** The card as the board, replay and detail show it, with its preview and dialog. */
   card: (input: CardInput) => GameCard;
 };
@@ -533,6 +537,11 @@ export function CardCatalog({
       const file = index?.icons.get(iconName.trim().toLowerCase());
       return file ? source.base + file : null;
     };
+    const chrome = (chromeName: string | null | undefined) => {
+      if (!source || !chromeName) return null;
+      const file = index?.cardChrome.get(chromeName.trim().toLowerCase());
+      return file ? source.base + file : null;
+    };
     const fx = (id: string, tiny: boolean, slots?: number) => {
       const file = index?.fx.get(id.toLowerCase());
       if (!source || !file) return;
@@ -617,7 +626,7 @@ export function CardCatalog({
         onOpen: () => setSelection({ templateId: id, card: display })
       };
     };
-    return { source, locale, terms, name, heroIcon, icon, card };
+    return { source, locale, terms, name, heroIcon, icon, chrome, card };
   }, [internals, source, locale, terms, index, titles, extraTitles]);
   const close = () => setSelection(null);
   return (

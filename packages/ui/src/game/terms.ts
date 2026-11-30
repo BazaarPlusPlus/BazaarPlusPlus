@@ -1,5 +1,5 @@
 import type { CardDetailLabels } from './CardDetail';
-import type { CardTier, Enchantment } from './types';
+import type { CardGemKind, CardTier, Enchantment } from './types';
 
 export type GameLocale = 'en' | 'zh';
 
@@ -31,6 +31,7 @@ export function rankLabel(
 export type GameTerms = {
   tiers: Record<CardTier, string>;
   enchantments: Record<Enchantment, string>;
+  stats: Record<CardGemKind, string> & { multicast: string; ammo: string };
   card: CardDetailLabels & { close: string };
   day: string;
   pvp: string;
@@ -157,6 +158,17 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       Toxic: 'Toxic',
       Turbo: 'Turbo',
       Mossy: 'Mossy'
+    },
+    stats: {
+      damage: 'Damage',
+      burn: 'Burn',
+      heal: 'Heal',
+      shield: 'Shield',
+      poison: 'Poison',
+      regen: 'Regeneration',
+      lifesteal: 'Lifesteal',
+      multicast: 'Multicast',
+      ammo: 'Ammo'
     },
     card: {
       close: 'Close',
@@ -289,6 +301,17 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       Toxic: '毒素',
       Turbo: '疾速',
       Mossy: '长青'
+    },
+    stats: {
+      damage: '伤害',
+      burn: '灼烧',
+      heal: '治疗',
+      shield: '护盾',
+      poison: '中毒',
+      regen: '再生',
+      lifesteal: '吸血',
+      multicast: '多重施放',
+      ammo: '弹药'
     },
     card: {
       close: '关闭',

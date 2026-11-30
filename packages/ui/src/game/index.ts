@@ -1,7 +1,12 @@
 export {
   cardTiers,
   enchantments,
+  type CardAmmo,
+  type CardFrameMode,
+  type CardGem,
+  type CardGemKind,
   type CardSize,
+  type CardStats,
   type CardTier,
   type Enchantment,
   type EncounterArtLayers
