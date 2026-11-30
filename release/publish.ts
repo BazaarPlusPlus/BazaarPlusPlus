@@ -3,26 +3,46 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { compareProductVersions, readProductVersion } from './product.ts';
-import { putImmutable, putImmutableFile, putReplaceable } from './r2-store.ts';
+import {
+  copyImmutable,
+  putImmutable,
+  putImmutableFile,
+  putReplaceable
+} from './r2-store.ts';
 import {
   ANDROID_RELEASE_SIGNER_SHA256,
   RELEASE_MANIFEST_PATH,
+  androidManagedPayloadChunkIndexKey,
   androidManagedPayloadKey,
   buildAndroidFragment,
-  buildLatestManifest,
+  buildCandidatePointer,
   buildMirrorRecord,
   buildPlatformFragment,
   buildPlatformManifest,
+  candidateBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateKey,
+  candidateMirrorRecordKey,
+  candidatePrefix,
+  candidatePromotedKey,
+  finalKeyFromCandidate,
+  finalizeCandidateFragment,
   fragmentArtifacts,
   fragmentKey,
   managedPayloadChunkIndexKey,
   managedPayloadKey,
+  matchesBuildSpec,
   mergeReleaseManifest,
   mirrorArtifact,
   mirrorFileName,
   mirrorRecordKey,
   modManifestPath,
+  parseBuildId,
   platformManifestPath,
+  releaseManifestPlatformCommit,
+  validateCandidateFragment,
+  validateCandidatePointer,
   validateMirrorRecord,
   validatePlatformFragment,
   validatePlatformManifest
@@ -41,6 +61,9 @@ import type {
 import type {
   AndroidPlatformFragment,
   AndroidPlatformManifest,
+  BuildIdSpec,
+  CandidateBuildId,
+  CandidatePointer,
   DesktopPlatformFragment,
   DesktopPlatformManifest,
   MirrorRecord,
@@ -60,7 +83,6 @@ import type { ProductVersion } from './product.ts';
 import type { FetchImpl, ObjectStore, StoredObject } from './r2-store.ts';
 import {
   LOCKSTEP_PLATFORM_KEYS,
-  RELEASE_PLATFORM_KEYS,
   releasePlatform,
   releasePlatformByKey
 } from './release-platforms.ts';
@@ -96,6 +118,7 @@ export interface UploadAndroidPlatformOptions {
 export interface RecordMainlandMirrorOptions {
   version: ProductVersion;
   platform: string;
+  build?: string;
   store: ObjectStore;
   sshKey: string;
   fetchImpl?: FetchImpl;
@@ -107,6 +130,7 @@ export interface RecordMainlandMirrorOptions {
 export interface PromotePlatformOptions {
   version: ProductVersion;
   platform: string;
+  build?: string;
   baseUrl: string;
   store: ObjectStore;
   withoutMainlandMirror?: boolean;
@@ -123,19 +147,12 @@ export interface PromotePlatformResult {
 
 export interface PromoteReleaseOptions {
   version: ProductVersion;
+  build?: string;
   baseUrl: string;
   store: ObjectStore;
   withoutMainlandMirror?: boolean;
   log?: (line: string) => void;
   now?: Date;
-}
-
-type MirrorRecords = Partial<Record<string, MirrorRecord>>;
-
-interface ReadMirrorsOptions {
-  withoutMainlandMirror: boolean;
-  confirming: (platform: string) => boolean;
-  log: (line: string) => void;
 }
 
 interface WritePlatformManifestOptions {
@@ -182,6 +199,41 @@ async function readFragment<F extends PlatformFragment = PlatformFragment>(
   );
 }
 
+async function readCandidateFragment<
+  F extends PlatformFragment = PlatformFragment
+>(
+  store: ObjectStore,
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  platform: string
+): Promise<F> {
+  return validateCandidateFragment(
+    readJsonObject(
+      await store.get(candidateFragmentKey(version, buildId, platform)),
+      `${platform} candidate fragment (build ${buildId})`
+    ) as F,
+    version,
+    buildId,
+    platform
+  );
+}
+
+async function readCandidatePointer(
+  store: ObjectStore,
+  key: string,
+  version: ProductVersion,
+  platform: string
+): Promise<CandidatePointer | null> {
+  const object = await store.get(key);
+  return object
+    ? validateCandidatePointer(
+        readJsonObject(object, key) as CandidatePointer,
+        version,
+        platform
+      )
+    : null;
+}
+
 async function readPlatformManifest<
   M extends PlatformManifest = PlatformManifest
 >(store: ObjectStore, platform: string): Promise<M | null> {
@@ -201,25 +253,37 @@ async function readLatest(store: ObjectStore): Promise<ReleaseManifest | null> {
   ) as ReleaseManifest | null;
 }
 
-// A product version names one commit on every platform, Android included,
-// across time as well as across hosts: a platform may ship a version later,
-// but only that commit.
-async function assertSameCommitAcrossPlatforms(
+// A promoted (or promotion-committed) version cannot receive a candidate from
+// a different commit, and an older version cannot be uploaded after a newer one
+// is promoted on the same platform. Re-uploading the exact same commit stays idempotent.
+async function assertVersionNotPromoted(
   store: ObjectStore,
   version: ProductVersion,
-  fragment: PlatformFragment
+  platform: ReleasePlatformKey,
+  incomingCommit: string
 ): Promise<void> {
-  for (const platform of RELEASE_PLATFORM_KEYS) {
-    if (platform === fragment.platform) continue;
-    const other = readOptionalJson(
-      await store.get(fragmentKey(version, platform)),
-      `${platform} platform fragment`
-    ) as PlatformFragment | null;
-    if (other && other.gitCommit !== fragment.gitCommit)
+  const existing = await readPlatformManifest(store, platform);
+  if (existing) {
+    const order = compareProductVersions(version, existing.version);
+    if (order < 0)
       throw new Error(
-        `${version} was uploaded from commit ${other.gitCommit} on ${platform}; build that commit or publish a new product version`
+        `${platform} has already published ${existing.version}; cannot upload older version ${version}`
+      );
+    if (order === 0 && existing.gitCommit !== incomingCommit)
+      throw new Error(
+        `${platform} has already published ${version} from commit ${existing.gitCommit}; publish a new product version`
       );
   }
+  const committed = await readCandidatePointer(
+    store,
+    candidatePromotedKey(version, platform),
+    version,
+    platform
+  );
+  if (committed && committed.gitCommit !== incomingCommit)
+    throw new Error(
+      `${platform} ${version} promotion is already committed to build ${committed.buildId} (${committed.gitCommit}); publish a new product version`
+    );
 }
 
 function fragmentChunkIndexes(fragment: PlatformFragment): ReleaseArtifact[] {
@@ -276,40 +340,6 @@ async function assertArtifactsStored(
   await verifyManagedChunksStored(store, parsed);
 }
 
-// The published mirror is authoritative on retry, even if the original mirror record has changed.
-async function readMirrors(
-  store: ObjectStore,
-  version: ProductVersion,
-  fragments: readonly PlatformFragment[],
-  { withoutMainlandMirror, confirming, log }: ReadMirrorsOptions
-): Promise<MirrorRecords> {
-  const mirrors: MirrorRecords = {};
-  for (const fragment of fragments) {
-    if (confirming(fragment.platform)) continue;
-    const record = readOptionalJson(
-      await store.get(mirrorRecordKey(version, fragment.platform)),
-      `${fragment.platform} mainland mirror record`
-    ) as MirrorRecord | null;
-    if (record) {
-      mirrors[fragment.platform] = validateMirrorRecord(
-        record,
-        version,
-        fragment.platform,
-        mirrorFileName(fragment)
-      );
-    } else if (withoutMainlandMirror) {
-      log(
-        `WARNING: publishing ${fragment.platform} without a mainland mirror; it cannot be added to ${version} later`
-      );
-    } else {
-      throw new Error(
-        `Missing ${fragment.platform} mainland mirror for ${version}; run mirror for it or pass --without-mainland-mirror`
-      );
-    }
-  }
-  return mirrors;
-}
-
 // Read back after a failed PUT to distinguish a lost response from a failed write.
 async function compareAndSwapJson<T>(
   store: ObjectStore,
@@ -354,17 +384,16 @@ function objectKey(url: string, baseUrl: string): string {
   return decodeURIComponent(url.slice(base.length));
 }
 
-// The mod compares against its running copy. Repeat the published hint on re-upload.
-async function selfUpdatableFromPromoted(
-  store: ObjectStore,
+// Authoritative selfUpdatable is computed against the live Platform Release Manifest at promote time.
+function selfUpdatableAgainstPromoted(
+  existing: PlatformManifest | null,
   platform: string,
   version: ProductVersion,
   facts: { historyDatabaseUserVersion: number; nonManagedPayloadDigest: string }
-): Promise<boolean> {
-  const manifest = await readPlatformManifest(store, platform);
-  const promoted = manifest?.downloads[platform];
-  if (manifest?.version === version)
-    return manifest.downloads[platform].selfUpdatable;
+): boolean {
+  const promoted = existing?.downloads[platform];
+  if (existing?.version === version)
+    return existing.downloads[platform].selfUpdatable;
   return (
     promoted?.historyDatabaseUserVersion === facts.historyDatabaseUserVersion &&
     promoted?.nonManagedPayloadDigest === facts.nonManagedPayloadDigest
@@ -385,19 +414,24 @@ export async function uploadPlatform({
     platform,
     version
   });
+  const buildId = candidateBuildId(validated.manifest.gitCommit);
+  await assertVersionNotPromoted(
+    store,
+    version,
+    validated.manifest.releasePlatformKey,
+    validated.manifest.gitCommit
+  );
+  // Authoritative selfUpdatable is computed at promote time against the live Platform Release Manifest,
+  // keeping candidate fragments deterministic across re-uploads even after intervening promotions.
   const fragment = buildPlatformFragment({
     manifest: validated.manifest,
     baseUrl,
+    buildId,
     game: {
       gameVersion: validated.lockEntry.gameVersion,
       managedSha256: validated.lockEntry.sha256
     },
-    selfUpdatable: await selfUpdatableFromPromoted(
-      store,
-      validated.manifest.releasePlatformKey,
-      version,
-      validated.manifest
-    )
+    selfUpdatable: false
   });
   // Freeze and verify every byte before the first remote write. A concurrent
   // local build must never poison an immutable key halfway through an upload.
@@ -435,29 +469,46 @@ export async function uploadPlatform({
       throw new Error('Managed Payload or Chunk Index snapshot was not read');
     managedChunks = verifyAndExtractChunksForUpload(zipBytes, chunkIndexBytes);
   }
-  await assertSameCommitAcrossPlatforms(store, version, fragment);
   if (managedChunks) await uploadManagedChunks(store, managedChunks);
   for (const { key, bytes, contentType } of uploads) {
     await putImmutable(store, key, bytes, contentType);
   }
   await putImmutable(
     store,
-    `${managedPayloadKey(version, fragment.platform)}.sig`,
+    `${objectKey(fragment.managedPayload.url, baseUrl)}.sig`,
     Buffer.from(`${fragment.managedPayload.signature}\n`),
     'text/plain'
   );
   if (fragment.managedPayload.chunkIndex) {
     await putImmutable(
       store,
-      `${managedPayloadChunkIndexKey(version, fragment.platform)}.sig`,
+      `${objectKey(fragment.managedPayload.chunkIndex.url, baseUrl)}.sig`,
       Buffer.from(`${fragment.managedPayload.chunkIndex.signature}\n`),
       'text/plain'
     );
   }
   await putImmutable(
     store,
-    fragmentKey(version, fragment.platform),
+    candidateFragmentKey(version, buildId, fragment.platform),
     jsonBytes(fragment),
+    'application/json'
+  );
+  await assertVersionNotPromoted(
+    store,
+    version,
+    fragment.platform,
+    fragment.gitCommit
+  );
+  await putReplaceable(
+    store,
+    candidateCurrentKey(version, fragment.platform),
+    jsonBytes(
+      buildCandidatePointer({
+        version,
+        platform: fragment.platform,
+        gitCommit: fragment.gitCommit
+      })
+    ),
     'application/json'
   );
   return fragment;
@@ -506,24 +557,28 @@ export async function uploadAndroidPlatform({
   if (checkout.dirty)
     throw new Error('Current checkout is dirty; refusing upload');
   const { nonManagedPayloadDigest, historyDatabaseUserVersion } = manifest;
+  const androidKey = releasePlatform('android').key;
+  const buildId = candidateBuildId(manifest.gitCommit);
+  await assertVersionNotPromoted(
+    store,
+    version,
+    androidKey,
+    manifest.gitCommit
+  );
   const fragment = buildAndroidFragment({
     version,
     gitCommit: manifest.gitCommit,
     baseUrl,
+    buildId,
     app: manifest.app,
     adaptations: manifest.adaptations,
     loader: manifest.loader,
-    selfUpdatable: await selfUpdatableFromPromoted(
-      store,
-      releasePlatform('android').key,
-      version,
-      { historyDatabaseUserVersion, nonManagedPayloadDigest }
-    ),
+    selfUpdatable: false,
     historyDatabaseUserVersion,
     nonManagedPayloadDigest
   });
   const named: [string, string][] = [
-    [fragment.app.url, manifest.app.key],
+    [fragment.app.url, candidateKey(version, buildId, manifest.app.key)],
     ...ANDROID_SOURCES.map((source): [string, string] => [
       fragment.adaptations[source].interop.url,
       manifest.adaptations[source].interop.key
@@ -536,7 +591,6 @@ export async function uploadAndroidPlatform({
     throw new Error(
       `The Android App was built as versionCode ${manifest.app.versionCode}, not ${fragment.app.versionCode}`
     );
-  await assertSameCommitAcrossPlatforms(store, version, fragment);
   await assertAndroidSigner(
     store,
     fragment.platform,
@@ -629,14 +683,32 @@ export async function uploadAndroidPlatform({
   for (const source of ANDROID_SOURCES)
     await putImmutable(
       store,
-      `${androidManagedPayloadKey(version, source)}.sig`,
+      `${objectKey(fragment.adaptations[source].managedPayload.url, baseUrl)}.sig`,
       Buffer.from(`${fragment.adaptations[source].managedPayload.signature}\n`),
       'text/plain'
     );
   await putImmutable(
     store,
-    fragmentKey(version, fragment.platform),
+    candidateFragmentKey(version, buildId, fragment.platform),
     jsonBytes(fragment),
+    'application/json'
+  );
+  await assertVersionNotPromoted(
+    store,
+    version,
+    fragment.platform,
+    fragment.gitCommit
+  );
+  await putReplaceable(
+    store,
+    candidateCurrentKey(version, fragment.platform),
+    jsonBytes(
+      buildCandidatePointer({
+        version,
+        platform: fragment.platform,
+        gitCommit: fragment.gitCommit
+      })
+    ),
     'application/json'
   );
   return fragment;
@@ -660,13 +732,24 @@ async function assertMirrorRecordable(
         `${source} has already published ${published.version}; a mainland mirror for ${key} ${version} can no longer be recorded, publish a new product version`
       );
   }
+  const committed = await readCandidatePointer(
+    store,
+    candidatePromotedKey(version, key),
+    version,
+    key
+  );
+  if (committed)
+    throw new Error(
+      `${key} ${version} promotion has already started (build ${committed.buildId}); a mainland mirror for ${key} ${version} can no longer be recorded, publish a new product version`
+    );
 }
 
 // Push, prove the served bytes, then record: the address is derived from the
-// mirror host, the version and the file name, never typed by an operator.
+// mirror host, the version, the build id and the file name, never typed by an operator.
 export async function recordMainlandMirror({
   version,
   platform,
+  build,
   store,
   sshKey,
   fetchImpl = fetch,
@@ -675,11 +758,39 @@ export async function recordMainlandMirror({
   log = () => {}
 }: RecordMainlandMirrorOptions): Promise<MirrorRecord> {
   const key = releasePlatform(platform).key;
-  const fragment = await readFragment(store, version, key);
+  const buildSpec = build === undefined ? undefined : parseBuildId(build);
+  let buildId: CandidateBuildId;
+  if (buildSpec !== undefined) {
+    buildId = buildSpec.buildId;
+  } else {
+    const current = await readCandidatePointer(
+      store,
+      candidateCurrentKey(version, key),
+      version,
+      key
+    );
+    if (!current)
+      throw new Error(
+        `Missing ${key} platform candidate for ${version}; run upload for it first`
+      );
+    buildId = current.buildId;
+  }
+  const fragment = await readCandidateFragment(store, version, buildId, key);
+  if (buildSpec && !matchesBuildSpec(fragment.gitCommit, buildSpec))
+    throw new Error(
+      `${key} ${version} build ${buildId} is from commit ${fragment.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+    );
   await assertMirrorRecordable(store, version, key);
-  await pushMainlandMirror({ version, fragment, sshKey, fetchImpl, runRsync });
+  await pushMainlandMirror({
+    version,
+    buildId,
+    fragment,
+    sshKey,
+    fetchImpl,
+    runRsync
+  });
   const fileName = mirrorFileName(fragment);
-  const url = mainlandMirrorUrl(version, fileName);
+  const url = mainlandMirrorUrl(version, fileName, buildId);
   const result = await checkMainlandMirror({
     platform: key,
     url,
@@ -696,21 +807,22 @@ export async function recordMainlandMirror({
     fileName,
     verified: result.outcome === 'verified'
   });
-  await writeMirrorRecord(store, record);
+  await writeMirrorRecord(store, record, buildId);
   return record;
 }
 
 async function writeMirrorRecord(
   store: ObjectStore,
-  record: MirrorRecord
+  record: MirrorRecord,
+  buildId: CandidateBuildId
 ): Promise<void> {
   const { version, platform: key, url } = record;
-  // The push and check took minutes; a promotion may have published the
-  // previous record meanwhile. The published address wins, so re-check before and after.
+  // The push and check took minutes; a promotion may have started or published
+  // meanwhile. The published/committed state wins, so re-check before and after.
   await assertMirrorRecordable(store, version, key);
   await putReplaceable(
     store,
-    mirrorRecordKey(version, key),
+    candidateMirrorRecordKey(version, buildId, key),
     jsonBytes(record),
     'application/json'
   );
@@ -721,6 +833,16 @@ async function writeMirrorRecord(
   )
     throw new Error(
       `${key} ${version} was promoted while recording; the published mainland mirror ${published.downloads[key].mainlandUrl} stays authoritative and this record is stale`
+    );
+  const committed = await readCandidatePointer(
+    store,
+    candidatePromotedKey(version, key),
+    version,
+    key
+  );
+  if (committed)
+    throw new Error(
+      `${key} ${version} promotion started while recording (build ${committed.buildId}); this mirror record is stale`
     );
 }
 
@@ -834,9 +956,302 @@ async function writeLockstepManifest(
   return { latest, advanced };
 }
 
+interface ConfirmPromotionPlan {
+  mode: 'confirm';
+  version: ProductVersion;
+  key: ReleasePlatformKey;
+  finalFragment: PlatformFragment;
+  manifest: PlatformManifest;
+  mirror: null;
+}
+
+interface MaterializePromotionPlan {
+  mode: 'materialize';
+  version: ProductVersion;
+  key: ReleasePlatformKey;
+  buildId: CandidateBuildId;
+  candidateFragment: PlatformFragment;
+  finalFragment: PlatformFragment;
+  manifest: PlatformManifest;
+  mirror: MirrorRecord | null;
+}
+
+type PlatformPromotionPlan = ConfirmPromotionPlan | MaterializePromotionPlan;
+
+async function readCandidateMirror(
+  store: ObjectStore,
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  fragment: PlatformFragment,
+  {
+    withoutMainlandMirror,
+    log
+  }: { withoutMainlandMirror: boolean; log: (line: string) => void }
+): Promise<MirrorRecord | null> {
+  const record = readOptionalJson(
+    await store.get(
+      candidateMirrorRecordKey(version, buildId, fragment.platform)
+    ),
+    `${fragment.platform} mainland mirror record`
+  ) as MirrorRecord | null;
+  if (record)
+    return validateMirrorRecord(
+      record,
+      version,
+      fragment.platform,
+      mirrorFileName(fragment)
+    );
+  if (withoutMainlandMirror) {
+    log(
+      `WARNING: publishing ${fragment.platform} without a mainland mirror; it cannot be added to ${version} later`
+    );
+    return null;
+  }
+  throw new Error(
+    `Missing ${fragment.platform} mainland mirror for ${version} (build ${buildId}); run mirror for it or pass --without-mainland-mirror`
+  );
+}
+
+async function preparePlatformPromotion({
+  store,
+  version,
+  key,
+  buildSpec,
+  baseUrl,
+  withoutMainlandMirror,
+  releaseSignerSha256,
+  log,
+  now
+}: {
+  store: ObjectStore;
+  version: ProductVersion;
+  key: ReleasePlatformKey;
+  buildSpec: BuildIdSpec | undefined;
+  baseUrl: string;
+  withoutMainlandMirror: boolean;
+  releaseSignerSha256: string;
+  log: (line: string) => void;
+  now: Date;
+}): Promise<PlatformPromotionPlan> {
+  const definition = releasePlatformByKey(key);
+  const existing = await readPlatformManifest(store, key);
+  if (existing && compareProductVersions(version, existing.version) < 0)
+    throw new Error(
+      `Refusing ${key} release rollback from ${existing.version} to ${version}`
+    );
+  if (existing?.version === version) {
+    if (buildSpec && !matchesBuildSpec(existing.gitCommit, buildSpec))
+      throw new Error(
+        `${key} ${version} was already published from commit ${existing.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+      );
+    const finalFragment = await readFragment(store, version, key);
+    await assertArtifactsStored(store, finalFragment, baseUrl);
+    if (definition.kind === 'android')
+      await assertAndroidSigner(
+        store,
+        key,
+        (finalFragment as AndroidPlatformFragment).app.signerSha256,
+        releaseSignerSha256
+      );
+    const manifest = buildPlatformManifest({
+      version,
+      fragment: finalFragment,
+      mirror: null,
+      existing,
+      now
+    });
+    await preflightModManifest(store, key, manifest);
+    return {
+      mode: 'confirm',
+      version,
+      key,
+      finalFragment,
+      manifest,
+      mirror: null
+    };
+  }
+  const committed = await readCandidatePointer(
+    store,
+    candidatePromotedKey(version, key),
+    version,
+    key
+  );
+  let buildId: CandidateBuildId;
+  if (committed) {
+    if (buildSpec && !matchesBuildSpec(committed.gitCommit, buildSpec))
+      throw new Error(
+        `${key} ${version} promotion is already committed to build ${committed.buildId} (${committed.gitCommit}), not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+      );
+    buildId = committed.buildId;
+  } else if (buildSpec !== undefined) {
+    buildId = buildSpec.buildId;
+  } else {
+    const current = await readCandidatePointer(
+      store,
+      candidateCurrentKey(version, key),
+      version,
+      key
+    );
+    if (!current)
+      throw new Error(
+        `Missing ${key} platform candidate for ${version}; run upload for it first`
+      );
+    buildId = current.buildId;
+  }
+  const candidateFragment = await readCandidateFragment(
+    store,
+    version,
+    buildId,
+    key
+  );
+  if (buildSpec && !matchesBuildSpec(candidateFragment.gitCommit, buildSpec))
+    throw new Error(
+      `${key} ${version} build ${buildId} is from commit ${candidateFragment.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+    );
+  await assertArtifactsStored(store, candidateFragment, baseUrl);
+  if (definition.kind === 'android')
+    await assertAndroidSigner(
+      store,
+      key,
+      (candidateFragment as AndroidPlatformFragment).app.signerSha256,
+      releaseSignerSha256
+    );
+  const mirror = await readCandidateMirror(
+    store,
+    version,
+    buildId,
+    candidateFragment,
+    { withoutMainlandMirror, log }
+  );
+  const selfUpdatable =
+    committed?.selfUpdatable ??
+    selfUpdatableAgainstPromoted(existing, key, version, candidateFragment);
+  const finalFragment = finalizeCandidateFragment(candidateFragment, {
+    baseUrl,
+    selfUpdatable
+  });
+  const manifest = buildPlatformManifest({
+    version,
+    fragment: finalFragment,
+    mirror,
+    existing,
+    now
+  });
+  await preflightModManifest(store, key, manifest);
+  return {
+    mode: 'materialize',
+    version,
+    key,
+    buildId,
+    candidateFragment,
+    finalFragment,
+    manifest,
+    mirror
+  };
+}
+
+// First-write-wins commitment point written before the first CopyObject into
+// <version>/<platform>/ so concurrent promotes cannot interleave artifacts and
+// crash retries resume the committed buildId (ADR 0027).
+async function commitPlatformPromotion(
+  store: ObjectStore,
+  plan: PlatformPromotionPlan
+): Promise<void> {
+  if (plan.mode !== 'materialize') return;
+  await putImmutable(
+    store,
+    candidatePromotedKey(plan.version, plan.key),
+    jsonBytes({
+      ...buildCandidatePointer({
+        version: plan.version,
+        platform: plan.key,
+        gitCommit: plan.candidateFragment.gitCommit
+      }),
+      selfUpdatable: plan.finalFragment.selfUpdatable
+    }),
+    'application/json'
+  );
+}
+
+async function materializePlatformPromotion(
+  store: ObjectStore,
+  plan: PlatformPromotionPlan,
+  baseUrl: string
+): Promise<void> {
+  if (plan.mode !== 'materialize') return;
+  const { version, key, buildId, candidateFragment, finalFragment, mirror } =
+    plan;
+  const prefix = `${candidatePrefix(version, buildId)}/`;
+  const copied = new Set<string>();
+  for (const record of fragmentArtifacts(candidateFragment)) {
+    const sourceKey = objectKey(record.url, baseUrl);
+    // Content-addressed objects (e.g. android/interop/<sha256>.zip) already live
+    // at their final key and are never copied onto themselves.
+    if (!sourceKey.startsWith(prefix)) continue;
+    const destKey = finalKeyFromCandidate(version, buildId, sourceKey);
+    if (copied.has(destKey)) continue;
+    copied.add(destKey);
+    await copyImmutable(store, sourceKey, destKey, {
+      size: record.size,
+      sha256: record.sha256
+    });
+  }
+  if (finalFragment.kind === 'android-app') {
+    const android = finalFragment as AndroidPlatformFragment;
+    for (const source of ANDROID_SOURCES) {
+      const payload = android.adaptations[source].managedPayload;
+      await putImmutable(
+        store,
+        `${androidManagedPayloadKey(version, source)}.sig`,
+        Buffer.from(`${payload.signature}\n`),
+        'text/plain'
+      );
+      if (payload.chunkIndex) {
+        await putImmutable(
+          store,
+          `${androidManagedPayloadChunkIndexKey(version, source)}.sig`,
+          Buffer.from(`${payload.chunkIndex.signature}\n`),
+          'text/plain'
+        );
+      }
+    }
+  } else {
+    const desktop = finalFragment as DesktopPlatformFragment;
+    await putImmutable(
+      store,
+      `${managedPayloadKey(version, key)}.sig`,
+      Buffer.from(`${desktop.managedPayload.signature}\n`),
+      'text/plain'
+    );
+    if (desktop.managedPayload.chunkIndex) {
+      await putImmutable(
+        store,
+        `${managedPayloadChunkIndexKey(version, key)}.sig`,
+        Buffer.from(`${desktop.managedPayload.chunkIndex.signature}\n`),
+        'text/plain'
+      );
+    }
+  }
+  if (mirror) {
+    await putImmutable(
+      store,
+      mirrorRecordKey(version, key),
+      jsonBytes(mirror),
+      'application/json'
+    );
+  }
+  await putImmutable(
+    store,
+    fragmentKey(version, key),
+    jsonBytes(finalFragment),
+    'application/json'
+  );
+}
+
 export async function promotePlatform({
   version,
   platform,
+  build,
   baseUrl,
   store,
   withoutMainlandMirror = false,
@@ -849,34 +1264,24 @@ export async function promotePlatform({
   const lockstep = (
     LOCKSTEP_PLATFORM_KEYS as readonly ReleasePlatformKey[]
   ).includes(key);
-  const fragment = await readFragment(store, version, key);
-  await assertArtifactsStored(store, fragment, baseUrl);
-  await assertSameCommitAcrossPlatforms(store, version, fragment);
-  if (definition.kind === 'android')
-    await assertAndroidSigner(
-      store,
-      key,
-      (fragment as AndroidPlatformFragment).app.signerSha256,
-      releaseSignerSha256
-    );
-  const existing = await readPlatformManifest(store, key);
-  const mirrors = await readMirrors(store, version, [fragment], {
-    withoutMainlandMirror,
-    confirming: () => existing?.version === version,
-    log
-  });
-  const candidate = buildPlatformManifest({
+  const buildSpec = build === undefined ? undefined : parseBuildId(build);
+  const plan = await preparePlatformPromotion({
+    store,
     version,
-    fragment,
-    mirror: mirrors[key],
-    existing,
+    key,
+    buildSpec,
+    baseUrl,
+    withoutMainlandMirror,
+    releaseSignerSha256,
+    log,
     now
   });
-  await preflightModManifest(store, key, candidate);
+  await commitPlatformPromotion(store, plan);
+  await materializePlatformPromotion(store, plan, baseUrl);
   const manifest = await writePlatformManifest(store, {
     version,
-    fragment,
-    mirror: mirrors[key] ?? null,
+    fragment: plan.finalFragment,
+    mirror: plan.mirror,
     now
   });
   await writeModManifest(store, key, manifest);
@@ -891,37 +1296,49 @@ export async function promotePlatform({
 
 export async function promoteRelease({
   version,
+  build,
   baseUrl,
   store,
   withoutMainlandMirror = false,
   log = () => {},
   now = new Date()
 }: PromoteReleaseOptions): Promise<ReleaseManifest> {
-  const fragments = await Promise.all(
-    LOCKSTEP_PLATFORM_KEYS.map((platform) =>
-      readFragment<DesktopPlatformFragment>(store, version, platform)
-    )
-  );
-  buildLatestManifest({ version, fragments, existingLatest: null, now });
-  for (const fragment of fragments)
-    await assertArtifactsStored(store, fragment, baseUrl);
+  const buildSpec = build === undefined ? undefined : parseBuildId(build);
   const existingLatest = await readLatest(store);
-  const existingPlatforms: Record<string, DesktopPlatformManifest | null> = {};
-  for (const platform of LOCKSTEP_PLATFORM_KEYS)
-    existingPlatforms[platform] =
-      await readPlatformManifest<DesktopPlatformManifest>(store, platform);
   if (existingLatest?.version === version) {
     const confirmed: [string, PlatformManifest][] = [];
-    for (const fragment of fragments) {
-      const platform = fragment.platform;
-      const split = {
-        ...existingLatest,
+    for (const platform of LOCKSTEP_PLATFORM_KEYS) {
+      const committedHash = releaseManifestPlatformCommit(
+        existingLatest,
+        platform
+      );
+      if (!committedHash)
+        throw new Error(
+          `Published ${RELEASE_MANIFEST_PATH} for ${version} lacks ${platform} gitCommit`
+        );
+      if (buildSpec && !matchesBuildSpec(committedHash, buildSpec))
+        throw new Error(
+          `${platform} ${version} was already published from commit ${committedHash}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+        );
+      const fragment = await readFragment<DesktopPlatformFragment>(
+        store,
+        version,
+        platform
+      );
+      await assertArtifactsStored(store, fragment, baseUrl);
+      const { gitCommits: _ignored, ...rest } = existingLatest;
+      const split: DesktopPlatformManifest = {
+        ...rest,
+        gitCommit: committedHash,
         platforms: { [platform]: existingLatest.platforms[platform] },
         downloads: { [platform]: existingLatest.downloads[platform] }
       };
       validatePlatformManifest(split, platform);
       buildPlatformManifest({ version, fragment, existing: split, now });
-      const current = existingPlatforms[platform];
+      const current = await readPlatformManifest<DesktopPlatformManifest>(
+        store,
+        platform
+      );
       // Confirming an older lockstep release must not move a platform that
       // has since advanced. Its newer promotion owns the mod endpoint too.
       if (current && compareProductVersions(current.version, version) > 0)
@@ -935,37 +1352,39 @@ export async function promoteRelease({
       await writeModManifest(store, platform, manifest);
     return existingLatest;
   }
-  const mirrors = await readMirrors(store, version, fragments, {
-    withoutMainlandMirror,
-    confirming: (platform) => existingPlatforms[platform]?.version === version,
-    log
-  });
-  const platformManifests = fragments.map((fragment) =>
-    buildPlatformManifest({
-      version,
-      fragment,
-      mirror: mirrors[fragment.platform] ?? null,
-      existing: existingPlatforms[fragment.platform],
-      now
-    })
-  );
-  mergeReleaseManifest({ platformManifests, existingLatest });
-  for (const [index, fragment] of fragments.entries())
-    await preflightModManifest(
-      store,
-      fragment.platform,
-      platformManifests[index]
+  const plans: PlatformPromotionPlan[] = [];
+  for (const key of LOCKSTEP_PLATFORM_KEYS) {
+    plans.push(
+      await preparePlatformPromotion({
+        store,
+        version,
+        key,
+        buildSpec,
+        baseUrl,
+        withoutMainlandMirror,
+        releaseSignerSha256: ANDROID_RELEASE_SIGNER_SHA256,
+        log,
+        now
+      })
     );
+  }
+  mergeReleaseManifest({
+    platformManifests: plans.map((plan) => plan.manifest),
+    existingLatest
+  });
+  for (const plan of plans) await commitPlatformPromotion(store, plan);
+  for (const plan of plans)
+    await materializePlatformPromotion(store, plan, baseUrl);
   // Write platform manifests first so clients can find them as soon as latest.json advances.
   const stored: PlatformManifest[] = [];
-  for (const fragment of fragments) {
+  for (const plan of plans) {
     const manifest = await writePlatformManifest(store, {
       version,
-      fragment,
-      mirror: mirrors[fragment.platform] ?? null,
+      fragment: plan.finalFragment,
+      mirror: plan.mirror,
       now
     });
-    await writeModManifest(store, fragment.platform, manifest);
+    await writeModManifest(store, plan.key, manifest);
     stored.push(manifest);
   }
   return compareAndSwapJson<ReleaseManifest>(

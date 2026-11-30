@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { expect, test, vi } from 'vite-plus/test';
 import {
   CLOUDFLARE_API,
+  copyImmutable,
   createR2Store,
   R2_SINGLE_PUT_LIMIT,
   credentialsFromApiToken,
@@ -532,4 +533,103 @@ test('putImmutableFile retries a failed stream and settles lost responses by HEA
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('R2 CopyObject signs the encoded copy-source, enforces destination if-none-match, and rejects 404 or HTTP 200 XML errors', async () => {
+  const okXml =
+    '<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><ETag>"1"</ETag></CopyObjectResult>';
+  const fetchImpl = vi
+    .fn<FetchImpl>()
+    .mockResolvedValueOnce(new Response(okXml, { status: 200 }))
+    .mockResolvedValueOnce(new Response('', { status: 412 }))
+    .mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(
+      new Response(
+        '<Error><Code>InternalError</Code><Message>copy failed mid-stream</Message></Error>',
+        { status: 200 }
+      )
+    )
+    .mockResolvedValueOnce(new Response('', { status: 200 }));
+  const store = createR2Store({ ...credentials, fetchImpl });
+
+  expect(
+    await store.copy(
+      'candidates/6.5.0/aaaaaaaaaaaa/macos/app (1).dmg',
+      '6.5.0/macos/app (1).dmg'
+    )
+  ).toBe(true);
+  const [url, req] = fetchImpl.mock.calls[0]!;
+  expect(url).toBe(
+    `https://${credentials.accountId}.r2.cloudflarestorage.com/bazaarplusplus-public/installer/6.5.0/macos/app%20%281%29.dmg`
+  );
+  expect(req.method).toBe('PUT');
+  expect(req.headers['x-amz-copy-source']).toBe(
+    '/bazaarplusplus-public/installer/candidates/6.5.0/aaaaaaaaaaaa/macos/app%20%281%29.dmg'
+  );
+  expect(req.headers['x-amz-metadata-directive']).toBe('COPY');
+  expect(req.headers['cf-copy-destination-if-none-match']).toBe('*');
+  expect(req.headers.authorization).toContain(
+    'cf-copy-destination-if-none-match'
+  );
+  expect(req.headers.authorization).toContain('x-amz-copy-source');
+
+  expect(await store.copy('a/src', 'a/dst')).toBe(false);
+  await expect(store.copy('a/missing', 'a/dst')).rejects.toThrow(/HTTP 404/);
+  await expect(store.copy('a/src', 'a/dst')).rejects.toThrow(
+    /InternalError: copy failed mid-stream/
+  );
+  await expect(store.copy('a/src', 'a/dst')).rejects.toThrow(
+    /unexpected response body/
+  );
+  await expect(
+    store.copy('a/src', 'a/dst', { ifNoneMatch: false })
+  ).rejects.toThrow(/ifNoneMatch: true/);
+  await expect(store.copy('../escape', 'a/dst')).rejects.toThrow(
+    /Invalid R2 object key/
+  );
+});
+
+test('copyImmutable retries transient failures and settles 412 or lost responses through HEAD', async () => {
+  const digest = sha256('artifact bytes');
+  const fake = (
+    outcomes: (boolean | Error | 'copy-then-fail')[],
+    stored: StoredObjectHead | null = null
+  ) => {
+    const object = { current: stored };
+    return {
+      copy: vi.fn(async () => {
+        const next = outcomes.shift()!;
+        if (next === 'copy-then-fail') {
+          object.current = { size: 14, sha256: digest, etag: '"1"' };
+          throw new Error('socket hang up');
+        }
+        if (next instanceof Error) throw next;
+        if (next) object.current = { size: 14, sha256: digest, etag: '"1"' };
+        return next;
+      }),
+      head: vi.fn(async () => object.current)
+    };
+  };
+  const wait = vi.fn(async () => {});
+  const options = { size: 14, sha256: digest, wait };
+
+  const flaky = fake([new Error('ECONNRESET'), true]);
+  expect(await copyImmutable(flaky, 'src', 'dst', options)).toBe('uploaded');
+  expect(flaky.copy).toHaveBeenCalledTimes(2);
+  expect(wait).toHaveBeenCalledTimes(1);
+
+  const lost = fake(['copy-then-fail']);
+  expect(await copyImmutable(lost, 'src', 'dst', options)).toBe('present');
+
+  const same = fake([false], { size: 14, sha256: digest, etag: '"1"' });
+  expect(await copyImmutable(same, 'src', 'dst', options)).toBe('present');
+
+  const conflict = fake([false], {
+    size: 14,
+    sha256: 'f'.repeat(64),
+    etag: '"1"'
+  });
+  await expect(copyImmutable(conflict, 'src', 'dst', options)).rejects.toThrow(
+    'Immutable release object differs: dst'
+  );
 });

@@ -7,17 +7,27 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sha256File } from './android-apk.ts';
 import {
+  assertBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateMirrorRecordKey,
   fragmentKey,
   installerFileName,
+  matchesBuildSpec,
   mirrorArtifact,
   mirrorFileName,
   mirrorRecordKey,
+  parseBuildId,
   platformManifestPath,
+  validateCandidateFragment,
+  validateCandidatePointer,
   validateMirrorRecord,
   validatePlatformFragment,
   validatePlatformManifest
 } from './manifest.ts';
 import type {
+  CandidateBuildId,
+  CandidatePointer,
   MirrorRecord,
   PlatformFragment,
   PlatformManifest,
@@ -67,6 +77,7 @@ export type RunRsync = (args: readonly string[]) => Promise<void> | void;
 
 export interface PushMainlandMirrorOptions {
   version: ProductVersion;
+  buildId: CandidateBuildId;
   fragment: PlatformFragment;
   sshKey: string;
   fetchImpl?: FetchImpl;
@@ -91,6 +102,7 @@ export interface VerifyMainlandMirrorsOptions {
   baseUrl: string;
   version?: ProductVersion | null;
   platform?: string;
+  build?: string;
   latest?: boolean;
   fetchImpl?: FetchImpl;
   log?: (line: string) => void;
@@ -115,9 +127,12 @@ const TRANSFER_TIMEOUT_MS = 10 * 60_000;
 
 export function mainlandMirrorUrl(
   version: ProductVersion,
-  fileName: string
+  fileName: string,
+  buildId?: CandidateBuildId
 ): string {
-  return `${MAINLAND_MIRROR.baseUrl}/${version}/${encodeURIComponent(fileName)}`;
+  const pathPrefix =
+    buildId === undefined ? version : `${version}/${assertBuildId(buildId)}`;
+  return `${MAINLAND_MIRROR.baseUrl}/${pathPrefix}/${encodeURIComponent(fileName)}`;
 }
 
 function runRsync(args: readonly string[]): void {
@@ -153,17 +168,20 @@ async function download(
 }
 
 // Downloads the release artifact, proves it is the uploaded one, and pushes it
-// as <version>/<fileName>; the key and known_hosts live only for the push.
+// as <version>/<buildId>/<fileName>; the key and known_hosts live only for the push.
 export async function pushMainlandMirror({
   version,
+  buildId,
   fragment,
   sshKey,
   fetchImpl = fetch,
   runRsync: run = runRsync
 }: PushMainlandMirrorOptions): Promise<void> {
+  const validBuildId = assertBuildId(buildId);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-mirror-'));
   try {
-    const staging = path.join(work, 'staging', version);
+    const versionRoot = path.join(work, 'staging', version);
+    const staging = path.join(versionRoot, validBuildId);
     fs.mkdirSync(staging, { recursive: true });
     await download(
       mirrorArtifact(fragment),
@@ -185,7 +203,7 @@ export async function pushMainlandMirror({
       '-rt',
       '-e',
       `ssh -i ${key} -o UserKnownHostsFile=${knownHosts} -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3`,
-      staging,
+      versionRoot,
       `${MAINLAND_MIRROR.sshTarget}:`
     ]);
   } finally {
@@ -310,19 +328,19 @@ async function readBounded(
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function fetchJson(
+async function fetchOptionalJson(
   url: string,
   fetchImpl: FetchImpl,
-  description: string,
-  { missing }: { missing?: string } = {}
-): Promise<unknown> {
+  description: string
+): Promise<unknown | null> {
   const response = await fetchImpl(url, {
     headers: { accept: 'application/json' },
+    cache: 'no-store',
     signal: AbortSignal.timeout(JSON_TIMEOUT_MS)
   });
   if (response.status === 404) {
     await response.body?.cancel();
-    throw new Error(missing ?? `Missing ${description}`);
+    return null;
   }
   if (response.status !== 200) {
     await response.body?.cancel();
@@ -333,6 +351,17 @@ async function fetchJson(
   } catch {
     throw new Error(`Invalid JSON in ${description}`);
   }
+}
+
+async function fetchJson(
+  url: string,
+  fetchImpl: FetchImpl,
+  description: string,
+  { missing }: { missing?: string } = {}
+): Promise<unknown> {
+  const value = await fetchOptionalJson(url, fetchImpl, description);
+  if (value === null) throw new Error(missing ?? `Missing ${description}`);
+  return value;
 }
 
 // Before promotion, name Android explicitly because it uploads independently of the Lockstep Platforms.
@@ -349,6 +378,7 @@ export async function verifyMainlandMirrors({
   baseUrl,
   version = null,
   platform = undefined,
+  build = undefined,
   latest = false,
   fetchImpl = fetch,
   log = () => {}
@@ -357,6 +387,8 @@ export async function verifyMainlandMirrors({
   const targets: MirrorTarget[] = [];
   let target = version;
   if (latest) {
+    if (build !== undefined)
+      throw new Error('--build cannot be combined with --latest');
     const versions: ProductVersion[] = [];
     for (const key of platformKeysFor(platform, true)) {
       const manifestPath = platformManifestPath(key);
@@ -379,20 +411,81 @@ export async function verifyMainlandMirrors({
     target = [...new Set(versions)].join(' / ');
   } else {
     target = assertProductVersion(target);
+    const buildSpec = build === undefined ? undefined : parseBuildId(build);
     for (const key of platformKeysFor(platform, false)) {
-      const uploadedKey = fragmentKey(target, key);
-      const fragment = validatePlatformFragment(
-        (await fetchJson(`${origin}/${uploadedKey}`, fetchImpl, uploadedKey, {
-          missing: `${key} ${target} is not uploaded yet; run upload first`
-        })) as PlatformFragment,
-        target,
-        key
-      );
+      let fragment: PlatformFragment;
+      let recordKey: string;
+      let missingMirror: string;
+      if (buildSpec !== undefined) {
+        const uploadedKey = candidateFragmentKey(
+          target,
+          buildSpec.buildId,
+          key
+        );
+        fragment = validateCandidateFragment(
+          (await fetchJson(`${origin}/${uploadedKey}`, fetchImpl, uploadedKey, {
+            missing: `${key} ${target} build ${buildSpec.buildId} is not uploaded yet; run upload first`
+          })) as PlatformFragment,
+          target,
+          buildSpec.buildId,
+          key
+        );
+        if (!matchesBuildSpec(fragment.gitCommit, buildSpec))
+          throw new Error(
+            `${key} ${target} build ${buildSpec.buildId} is from commit ${fragment.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
+          );
+        recordKey = candidateMirrorRecordKey(target, buildSpec.buildId, key);
+        missingMirror = `${key} ${target} build ${buildSpec.buildId} has no mainland mirror recorded; run mirror first`;
+      } else {
+        const finalKey = fragmentKey(target, key);
+        const promotedFragment = await fetchOptionalJson(
+          `${origin}/${finalKey}`,
+          fetchImpl,
+          finalKey
+        );
+        if (promotedFragment !== null) {
+          fragment = validatePlatformFragment(
+            promotedFragment as PlatformFragment,
+            target,
+            key
+          );
+          recordKey = mirrorRecordKey(target, key);
+          missingMirror = `${key} ${target} has no mainland mirror recorded; run mirror first`;
+        } else {
+          const currentKey = candidateCurrentKey(target, key);
+          const pointer = validateCandidatePointer(
+            (await fetchJson(`${origin}/${currentKey}`, fetchImpl, currentKey, {
+              missing: `${key} ${target} is not uploaded yet; run upload first`
+            })) as CandidatePointer,
+            target,
+            key
+          );
+          const uploadedKey = candidateFragmentKey(
+            target,
+            pointer.buildId,
+            key
+          );
+          fragment = validateCandidateFragment(
+            (await fetchJson(
+              `${origin}/${uploadedKey}`,
+              fetchImpl,
+              uploadedKey,
+              {
+                missing: `${key} ${target} build ${pointer.buildId} is not uploaded yet; run upload first`
+              }
+            )) as PlatformFragment,
+            target,
+            pointer.buildId,
+            key
+          );
+          recordKey = candidateMirrorRecordKey(target, pointer.buildId, key);
+          missingMirror = `${key} ${target} build ${pointer.buildId} has no mainland mirror recorded; run mirror first`;
+        }
+      }
       const fileName = mirrorFileName(fragment);
-      const recordKey = mirrorRecordKey(target, key);
       const record = validateMirrorRecord(
         (await fetchJson(`${origin}/${recordKey}`, fetchImpl, recordKey, {
-          missing: `${key} ${target} has no mainland mirror recorded; run mirror first`
+          missing: missingMirror
         })) as MirrorRecord,
         target,
         key,

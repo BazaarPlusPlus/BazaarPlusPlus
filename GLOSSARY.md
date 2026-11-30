@@ -5,7 +5,10 @@ Terms used by more than one project. A project glossary may narrow one of these 
 ## Product release and hosts
 
 **Product Release**:
-The mod, the installer, the Android App, and the published release record for one product version. One product version names one git commit; each platform ships it at most once and may skip it. The product version says nothing about a database schema, a native ABI, or the version a user has installed.
+The mod, the installer, the Android App, and the published release record for one product version. Each platform ships a product version at most once, may skip it, and may promote it from its own git commit (ADR 0027). The product version says nothing about a database schema, a native ABI, or the version a user has installed.
+
+**Candidate Build** (候选构建) / **Build ID** (构建标识):
+An immutable, pre-promotion platform upload keyed by product version and **Build ID**—the 12-character lowercase short Git commit SHA of that platform's clean build (`candidates/<version>/<buildId>/<platform>/...`, ADR 0027). Before Release Promotion, a platform may upload a replacement Candidate Build from a new commit without bumping `VERSION`; Release Promotion commits one Build ID (`promoted.json`) and server-side copies its versioned artifacts into the immutable `<version>/<platform>/...` release directory.
 
 **Host** (宿主):
 One loader and runtime combination the mod runs under, with the assembly and composition root that adapt `BazaarPlusPlus.Core` to it: the Desktop Host (BepInEx on Mono, `BazaarPlusPlus.dll`, shared by `macos` and `windows`) and the Android Host (LemonLoader on CoreCLR beside an IL2CPP game, `BazaarPlusPlus.Android.dll`). Core references no loader, engine, or game assembly; the Android Host is distinct from the Android App that loads it (`bazaarplusplus-mod/docs/adr/0012-shared-core-and-per-host-adapters.md`).
@@ -24,7 +27,7 @@ One platform's newest promoted release. The installer and website read `latest/<
 A platform the Release Manifest waits for: Windows and macOS (`LOCKSTEP_PLATFORM_KEYS` in `release/release-platforms.ts`). Android is a release platform but not a Lockstep Platform, so its game-driven cadence never holds back a desktop release.
 
 **Release Manifest**:
-The newest Product Release that every Lockstep Platform promoted at the same version and commit, in the same Tauri shape for each (`latest.json`). Installers whose own Platform Release Manifest fails to load fall back to it, so it never runs ahead of any Lockstep Platform.
+The newest Product Release that every Lockstep Platform promoted at the same version, in the same Tauri shape for each (`latest.json`). It carries a top-level `gitCommit` when Lockstep Platforms share one commit, or per-platform `gitCommits` when they diverge (ADR 0027). Installers whose own Platform Release Manifest fails to load fall back to it, so it never runs ahead of any Lockstep Platform.
 
 **Release Promotion**:
 Publishing both update endpoints of one platform's Platform Release Manifest once its complete artifacts are in place and its Mainland Mirror is recorded or explicitly waived; the Release Manifest advances when every Lockstep Platform names the same release. Repeating the promotion of the same release leaves the existing artifacts unchanged.

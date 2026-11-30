@@ -3,13 +3,19 @@ import {
   ANDROID_RELEASE_SIGNER_SHA256,
   androidManagedPayloadKey,
   buildAndroidFragment,
-  fragmentKey
+  buildCandidatePointer,
+  candidateBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateKey,
+  finalizeCandidateFragment
 } from '../manifest.ts';
 import type {
   AndroidAdaptationFacts,
-  AndroidPlatformFragment
+  AndroidPlatformFragment,
+  CandidateBuildId
 } from '../manifest.ts';
-import { putImmutable } from '../r2-store.ts';
+import { putImmutable, putReplaceable } from '../r2-store.ts';
 import type { ObjectStore } from '../r2-store.ts';
 import type { ProductVersion } from '../product.ts';
 
@@ -30,7 +36,9 @@ export interface UploadAndroidOptions {
 }
 
 export interface UploadedAndroid {
+  buildId: CandidateBuildId;
   fragment: AndroidPlatformFragment;
+  finalFragment: AndroidPlatformFragment;
   appKey: string;
 }
 
@@ -52,6 +60,7 @@ export async function uploadAndroid(
     signerSha256 = ANDROID_RELEASE_SIGNER_SHA256
   }: UploadAndroidOptions
 ): Promise<UploadedAndroid> {
+  const buildId = candidateBuildId(gitCommit);
   const appBytes = Buffer.from(app);
   const bytes = {
     publisher: {
@@ -87,6 +96,7 @@ export async function uploadAndroid(
     version,
     gitCommit,
     baseUrl,
+    buildId,
     app: { size: appBytes.length, sha256: sha256(appBytes), signerSha256 },
     adaptations: {
       publisher: adaptation(
@@ -111,9 +121,13 @@ export async function uploadAndroid(
       )
     },
     loader: { tag: 'v0.7.4-android.4', sha256: '8'.repeat(64) },
-    selfUpdatable: true,
+    selfUpdatable: false,
     historyDatabaseUserVersion: 1,
     nonManagedPayloadDigest: '6'.repeat(64)
+  });
+  const finalFragment = finalizeCandidateFragment(fragment, {
+    baseUrl,
+    selfUpdatable: true
   });
   const key = (record: ServedRecord): string =>
     record.url.slice(`${baseUrl}/`.length);
@@ -126,15 +140,27 @@ export async function uploadAndroid(
     );
     await putImmutable(
       store,
-      androidManagedPayloadKey(version, source),
+      candidateKey(version, buildId, androidManagedPayloadKey(version, source)),
       bytes[source].managedPayload
     );
   }
   await putImmutable(
     store,
-    fragmentKey(version, fragment.platform),
+    candidateFragmentKey(version, buildId, fragment.platform),
     jsonBytes(fragment),
     'application/json'
   );
-  return { fragment, appKey: key(fragment.app) };
+  await putReplaceable(
+    store,
+    candidateCurrentKey(version, fragment.platform),
+    jsonBytes(
+      buildCandidatePointer({
+        version,
+        platform: fragment.platform,
+        gitCommit
+      })
+    ),
+    'application/json'
+  );
+  return { buildId, fragment, finalFragment, appKey: key(fragment.app) };
 }

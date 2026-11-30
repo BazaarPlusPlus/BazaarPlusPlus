@@ -26,6 +26,10 @@ export interface PutOptions {
   contentType?: string;
 }
 
+export interface CopyOptions {
+  ifNoneMatch?: boolean;
+}
+
 export interface PutFileOptions extends PutOptions {
   sha256: string;
 }
@@ -40,6 +44,11 @@ export interface ObjectStore {
   head(key: string): Promise<StoredObjectHead | null>;
   put(key: string, bytes: Buffer, options?: PutOptions): Promise<boolean>;
   putFile(key: string, file: string, options: PutFileOptions): Promise<boolean>;
+  copy(
+    sourceKey: string,
+    destKey: string,
+    options?: CopyOptions
+  ): Promise<boolean>;
   getFile(key: string, file: string): Promise<GetFileResult | null>;
 }
 
@@ -93,6 +102,13 @@ export interface PutImmutableFileOptions {
   sha256: string;
   size?: number;
   contentType?: string;
+  attempts?: number;
+  wait?: (ms: number) => Promise<void>;
+}
+
+export interface CopyImmutableOptions {
+  size: number;
+  sha256: string;
   attempts?: number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -271,6 +287,20 @@ export function createR2Store({
     throw new Error('Invalid R2 key prefix');
   const host = `${account}.r2.cloudflarestorage.com`;
 
+  function assertObjectKey(key: string): void {
+    if (
+      typeof key !== 'string' ||
+      key.split('/').some((part) => !part || part === '.' || part === '..')
+    )
+      throw new Error('Invalid R2 object key');
+  }
+
+  function encodedStoredPath(key: string): string {
+    assertObjectKey(key);
+    const stored = prefix ? `${prefix}/${key}` : key;
+    return `/${encode(bucket)}/${stored.split('/').map(encode).join('/')}`;
+  }
+
   async function request(
     method: R2Method,
     key: string,
@@ -283,13 +313,7 @@ export function createR2Store({
         throw new Error('A streamed R2 request needs its payload hash');
       payloadHash = digest(body ?? Buffer.alloc(0));
     }
-    if (
-      typeof key !== 'string' ||
-      key.split('/').some((part) => !part || part === '.' || part === '..')
-    )
-      throw new Error('Invalid R2 object key');
-    const stored = prefix ? `${prefix}/${key}` : key;
-    const uri = `/${encode(bucket)}/${stored.split('/').map(encode).join('/')}`;
+    const uri = encodedStoredPath(key);
     const { accessKeyId, secretAccessKey } = await resolveCredentials();
     const date = now()
       .toISOString()
@@ -455,6 +479,50 @@ export function createR2Store({
         throw new Error(`R2 PUT ${key} failed with HTTP 404`);
       return true;
     },
+    async copy(sourceKey, destKey, { ifNoneMatch = true }: CopyOptions = {}) {
+      if (!ifNoneMatch)
+        throw new Error('Every R2 copy requires ifNoneMatch: true');
+      const copySource = encodedStoredPath(sourceKey);
+      const response = await request('PUT', destKey, undefined, {
+        'x-amz-copy-source': copySource,
+        'x-amz-metadata-directive': 'COPY',
+        'cf-copy-destination-if-none-match': '*'
+      });
+      if (response.status === 412) {
+        await response.body?.cancel();
+        return false;
+      }
+      if (response.status === 404) {
+        await response.body?.cancel();
+        throw new Error(
+          `R2 COPY ${sourceKey} -> ${destKey} failed with HTTP 404`
+        );
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const maxXmlBytes = 64 * 1024;
+      if (response.body) {
+        for await (const chunk of response.body) {
+          size += chunk.length;
+          if (size > maxXmlBytes)
+            throw new Error(
+              `R2 COPY ${sourceKey} -> ${destKey} response exceeds expected size`
+            );
+          chunks.push(Buffer.from(chunk));
+        }
+      }
+      const xml = Buffer.concat(chunks).toString('utf8');
+      // S3-compatible CopyObject can report an in-body XML <Error> on HTTP 200.
+      if (xml.includes('<Error') || !xml.includes('<CopyObjectResult')) {
+        const code = /<Code>([^<]+)<\/Code>/.exec(xml)?.[1];
+        const message = /<Message>([^<]+)<\/Message>/.exec(xml)?.[1];
+        const detail =
+          [code, message].filter(Boolean).join(': ') ||
+          'unexpected response body';
+        throw new Error(`R2 COPY ${sourceKey} -> ${destKey} failed: ${detail}`);
+      }
+      return true;
+    },
     async getFile(key, file) {
       const response = await request(
         'GET',
@@ -516,6 +584,12 @@ export function r2StoreFromEnvironment(
   });
 }
 
+function immutableConflictMessage(key: string): string {
+  return key.startsWith('candidates/')
+    ? `Immutable candidate release object differs: ${key}; build from a new commit or inspect the existing candidate`
+    : `Immutable release object differs: ${key}; publish a new product version`;
+}
+
 export async function putImmutable(
   store: Pick<ObjectStore, 'get' | 'put'>,
   key: string,
@@ -532,9 +606,7 @@ export async function putImmutable(
   const existing = await store.get(key, { maxBytes: bytes.length });
   if (existing && existing.bytes.equals(bytes)) return;
   if (uncertain) throw uncertain;
-  throw new Error(
-    `Immutable release object differs: ${key}; publish a new product version`
-  );
+  throw new Error(immutableConflictMessage(key));
 }
 
 // R2 accepts at most 5 GiB in one PUT; an official game APK is about 2.8 GB.
@@ -570,12 +642,46 @@ export async function putImmutableFile(
     if (existing) {
       if (existing.size === size && existing.sha256 === sha256)
         return 'present';
-      throw new Error(
-        `Immutable release object differs: ${key}; publish a new product version`
-      );
+      throw new Error(immutableConflictMessage(key));
     }
     failure ??= new Error(`R2 did not store ${key}`);
     if (attempt < attempts) await wait(attempt * 5000);
+  }
+  throw failure;
+}
+
+export async function copyImmutable(
+  store: Pick<ObjectStore, 'copy' | 'head'>,
+  sourceKey: string,
+  destKey: string,
+  {
+    size,
+    sha256,
+    attempts = 3,
+    wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  }: CopyImmutableOptions
+): Promise<PutImmutableFileOutcome> {
+  if (size > R2_SINGLE_PUT_LIMIT)
+    throw new Error(
+      `${destKey} is ${size} bytes, above the ${R2_SINGLE_PUT_LIMIT}-byte single copy limit`
+    );
+  let failure: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    let created = false;
+    try {
+      created = await store.copy(sourceKey, destKey, { ifNoneMatch: true });
+    } catch (error) {
+      failure = error;
+    }
+    if (created) return 'uploaded';
+    const existing = await store.head(destKey);
+    if (existing) {
+      if (existing.size === size && existing.sha256 === sha256)
+        return 'present';
+      throw new Error(immutableConflictMessage(destKey));
+    }
+    failure ??= new Error(`R2 did not copy ${sourceKey} to ${destKey}`);
+    if (attempt < attempts) await wait(attempt * 1000);
   }
   throw failure;
 }

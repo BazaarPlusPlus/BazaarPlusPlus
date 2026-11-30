@@ -130,6 +130,24 @@ export interface DesktopDownload
   app?: undefined;
 }
 
+export type CandidateBuildId = string;
+
+export interface BuildIdSpec {
+  buildId: CandidateBuildId;
+  fullCommit?: string;
+}
+
+export interface CandidatePointer {
+  schemaVersion: 1;
+  version: ProductVersion;
+  platform: ReleasePlatformKey;
+  buildId: CandidateBuildId;
+  gitCommit: string;
+  fragmentKey: string;
+  /** Captured when promotion commits the build. */
+  selfUpdatable?: boolean;
+}
+
 export interface DesktopPlatformManifest {
   version: ProductVersion;
   gitCommit: string;
@@ -139,7 +157,17 @@ export interface DesktopPlatformManifest {
   downloads: Record<string, DesktopDownload>;
 }
 
-export type ReleaseManifest = DesktopPlatformManifest;
+// Dual-platform latest.json keeps a single gitCommit when lockstep platforms share one
+// commit, and switches to per-platform gitCommits when they diverge (ADR 0027).
+export interface ReleaseManifest {
+  version: ProductVersion;
+  gitCommit?: string;
+  gitCommits?: Record<string, string>;
+  notes: string;
+  pub_date: string;
+  platforms: Record<string, UpdaterEntry>;
+  downloads: Record<string, DesktopDownload>;
+}
 
 export interface AndroidDownloadRelease extends AndroidReleaseFacts {
   mainlandUrl?: string;
@@ -189,6 +217,12 @@ export interface BuildPlatformFragmentOptions {
   baseUrl: string;
   selfUpdatable: boolean;
   game: DesktopGameRelease;
+  buildId?: CandidateBuildId;
+}
+
+export interface FinalizeCandidateFragmentOptions {
+  baseUrl: string;
+  selfUpdatable: boolean;
 }
 
 export interface ManagedPayloadChunkIndexFacts {
@@ -215,6 +249,7 @@ export interface BuildAndroidFragmentOptions {
   selfUpdatable: boolean;
   historyDatabaseUserVersion: number;
   nonManagedPayloadDigest: string;
+  buildId?: CandidateBuildId;
 }
 
 export type AndroidCarriedReleaseOptions = Omit<
@@ -247,6 +282,165 @@ const RELEASE_BASE_PATH = new URL(RELEASE_BASE_URL).pathname.replace(/\/$/, '');
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const GIT_COMMIT = /^[a-f0-9]{40,64}$/;
+const CANDIDATE_BUILD_ID = /^[a-f0-9]{12}$/;
+
+export function assertBuildId(value: unknown): CandidateBuildId {
+  if (typeof value !== 'string' || !CANDIDATE_BUILD_ID.test(value))
+    throw new Error(
+      `Invalid candidate build id: ${JSON.stringify(value)}; expected 12 lowercase hex characters`
+    );
+  return value;
+}
+
+export function candidateBuildId(gitCommit: string): CandidateBuildId {
+  if (!GIT_COMMIT.test(gitCommit ?? ''))
+    throw new Error(`Invalid Git commit: ${JSON.stringify(gitCommit)}`);
+  return gitCommit.slice(0, 12);
+}
+
+export function parseBuildId(value: unknown): BuildIdSpec {
+  if (typeof value !== 'string')
+    throw new Error(
+      `Invalid build id: ${JSON.stringify(value)}; expected a 12-character short commit SHA or full Git commit SHA`
+    );
+  const normalized = value.trim().toLowerCase();
+  if (CANDIDATE_BUILD_ID.test(normalized)) return { buildId: normalized };
+  if (GIT_COMMIT.test(normalized))
+    return { buildId: normalized.slice(0, 12), fullCommit: normalized };
+  throw new Error(
+    `Invalid build id: ${JSON.stringify(value)}; expected a 12-character short commit SHA or full Git commit SHA`
+  );
+}
+
+export function matchesBuildSpec(
+  gitCommit: string,
+  spec: BuildIdSpec
+): boolean {
+  if (!GIT_COMMIT.test(gitCommit ?? '')) return false;
+  if (candidateBuildId(gitCommit) !== spec.buildId) return false;
+  return spec.fullCommit === undefined || gitCommit === spec.fullCommit;
+}
+
+export function candidatePrefix(
+  version: ProductVersion,
+  buildId: CandidateBuildId
+): string {
+  return `candidates/${assertProductVersion(version)}/${assertBuildId(buildId)}`;
+}
+
+function releasePrefix(
+  version: ProductVersion,
+  buildId?: CandidateBuildId
+): string {
+  return buildId === undefined
+    ? assertProductVersion(version)
+    : candidatePrefix(version, buildId);
+}
+
+export function candidateKey(
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  finalKey: string
+): string {
+  const expectedPrefix = `${assertProductVersion(version)}/`;
+  if (!finalKey.startsWith(expectedPrefix))
+    throw new Error(
+      `Expected a release key under ${expectedPrefix}, got ${finalKey}`
+    );
+  return `${candidatePrefix(version, buildId)}/${finalKey.slice(expectedPrefix.length)}`;
+}
+
+export function finalKeyFromCandidate(
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  key: string
+): string {
+  const prefix = `${candidatePrefix(version, buildId)}/`;
+  if (!key.startsWith(prefix))
+    throw new Error(`Expected a candidate key under ${prefix}, got ${key}`);
+  return `${assertProductVersion(version)}/${key.slice(prefix.length)}`;
+}
+
+export function candidateFragmentKey(
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  platform: string
+): string {
+  return candidateKey(version, buildId, fragmentKey(version, platform));
+}
+
+export function candidateMirrorRecordKey(
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  platform: string
+): string {
+  return candidateKey(version, buildId, mirrorRecordKey(version, platform));
+}
+
+export function candidateCurrentKey(
+  version: ProductVersion,
+  platform: string
+): string {
+  return `candidates/${assertProductVersion(version)}/${platform}/current.json`;
+}
+
+export function candidatePromotedKey(
+  version: ProductVersion,
+  platform: string
+): string {
+  return `candidates/${assertProductVersion(version)}/${platform}/promoted.json`;
+}
+
+export function buildCandidatePointer({
+  version,
+  platform,
+  gitCommit
+}: {
+  version: ProductVersion;
+  platform: ReleasePlatformKey;
+  gitCommit: string;
+}): CandidatePointer {
+  const buildId = candidateBuildId(gitCommit);
+  return validateCandidatePointer(
+    {
+      schemaVersion: 1,
+      version: assertProductVersion(version),
+      platform,
+      buildId,
+      gitCommit,
+      fragmentKey: candidateFragmentKey(version, buildId, platform)
+    },
+    version,
+    platform
+  );
+}
+
+export function validateCandidatePointer(
+  pointer: CandidatePointer,
+  version: ProductVersion,
+  platform: string
+): CandidatePointer {
+  if (
+    pointer?.schemaVersion !== 1 ||
+    (pointer.selfUpdatable !== undefined &&
+      typeof pointer.selfUpdatable !== 'boolean') ||
+    pointer.version !== version ||
+    pointer.platform !== platform ||
+    !GIT_COMMIT.test(pointer.gitCommit ?? '') ||
+    pointer.buildId !== candidateBuildId(pointer.gitCommit) ||
+    pointer.fragmentKey !==
+      candidateFragmentKey(version, pointer.buildId, platform)
+  )
+    throw new Error(`Invalid ${platform} candidate pointer for ${version}`);
+  return pointer;
+}
+
+export function releaseManifestPlatformCommit(
+  manifest: ReleaseManifest,
+  platform: string
+): string | undefined {
+  return manifest.gitCommit ?? manifest.gitCommits?.[platform];
+}
 
 function assertRecord(
   record: ReleaseArtifact | undefined,
@@ -542,7 +736,8 @@ const DESKTOP_SELF_UPDATE_FIELDS: readonly (keyof DesktopSelfUpdateFacts)[] =
 function assertSelfUpdateFacts(
   release: DesktopSelfUpdateFacts,
   version: ProductVersion,
-  platform: string
+  platform: string,
+  buildId?: CandidateBuildId
 ): void {
   if (
     typeof release.selfUpdatable !== 'boolean' ||
@@ -550,15 +745,28 @@ function assertSelfUpdateFacts(
     !SHA256.test(release.nonManagedPayloadDigest ?? '')
   )
     throw new Error(`Invalid ${platform} self-update facts for ${version}`);
+  const expectedManagedKey =
+    buildId === undefined
+      ? managedPayloadKey(version, platform)
+      : candidateKey(version, buildId, managedPayloadKey(version, platform));
+  const expectedChunkIndexKey =
+    buildId === undefined
+      ? managedPayloadChunkIndexKey(version, platform)
+      : candidateKey(
+          version,
+          buildId,
+          managedPayloadChunkIndexKey(version, platform)
+        );
   assertManagedPayload(
     release.managedPayload,
     version,
     platform,
-    managedPayloadChunkIndexKey(version, platform)
+    expectedChunkIndexKey,
+    buildId
   );
   if (
     new URL(release.managedPayload.url).pathname !==
-    `${RELEASE_BASE_PATH}/${managedPayloadKey(version, platform)}`
+    `${RELEASE_BASE_PATH}/${expectedManagedKey}`
   )
     throw new Error(
       `Unexpected Managed Payload URL: ${release.managedPayload.url}`
@@ -569,7 +777,8 @@ export function buildPlatformFragment({
   manifest,
   baseUrl,
   selfUpdatable,
-  game
+  game,
+  buildId
 }: BuildPlatformFragmentOptions): DesktopPlatformFragment {
   const version = assertProductVersion(manifest.appVersion);
   const definition = RELEASE_PLATFORMS.find(
@@ -586,15 +795,39 @@ export function buildPlatformFragment({
     throw new Error(
       'Platform fragment requires a clean, identified product build'
     );
+  if (
+    buildId !== undefined &&
+    assertBuildId(buildId) !== candidateBuildId(manifest.gitCommit)
+  )
+    throw new Error(
+      `Candidate build id ${buildId} does not match commit ${manifest.gitCommit}`
+    );
   const origin = assertReleaseOrigin(baseUrl);
+  const prefix = releasePrefix(version, buildId);
   const record = (
     artifact: ArtifactRecord,
     category: string
   ): ReleaseArtifact => ({
-    url: `${origin}/${version}/${definition.key}/${category}/${encodeURIComponent(path.basename(artifact.path))}`,
+    url: `${origin}/${prefix}/${definition.key}/${category}/${encodeURIComponent(path.basename(artifact.path))}`,
     size: artifact.size,
     sha256: artifact.sha256
   });
+  const managedKey =
+    buildId === undefined
+      ? managedPayloadKey(version, definition.key)
+      : candidateKey(
+          version,
+          buildId,
+          managedPayloadKey(version, definition.key)
+        );
+  const chunkIndexKey =
+    buildId === undefined
+      ? managedPayloadChunkIndexKey(version, definition.key)
+      : candidateKey(
+          version,
+          buildId,
+          managedPayloadChunkIndexKey(version, definition.key)
+        );
   const fragment: DesktopPlatformFragment = {
     schemaVersion: 1,
     version,
@@ -611,7 +844,7 @@ export function buildPlatformFragment({
       managedSha256: game?.managedSha256
     },
     managedPayload: {
-      url: `${origin}/${managedPayloadKey(version, definition.key)}`,
+      url: `${origin}/${managedKey}`,
       size: manifest.managedPayload?.size,
       sha256: manifest.managedPayload?.sha256,
       signature: manifest.managedPayload?.signature?.trim(),
@@ -619,7 +852,7 @@ export function buildPlatformFragment({
         ? {}
         : {
             chunkIndex: {
-              url: `${origin}/${managedPayloadChunkIndexKey(version, definition.key)}`,
+              url: `${origin}/${chunkIndexKey}`,
               size: manifest.managedPayload.chunkIndex.size,
               sha256: manifest.managedPayload.chunkIndex.sha256,
               signature: manifest.managedPayload.chunkIndex.signature.trim(),
@@ -631,7 +864,9 @@ export function buildPlatformFragment({
     historyDatabaseUserVersion: manifest.historyDatabaseUserVersion,
     nonManagedPayloadDigest: manifest.nonManagedPayloadDigest
   };
-  validatePlatformFragment(fragment, version, definition.key);
+  if (buildId !== undefined)
+    validateCandidateFragment(fragment, version, buildId, definition.key);
+  else validatePlatformFragment(fragment, version, definition.key);
   return fragment;
 }
 
@@ -644,15 +879,43 @@ export function buildAndroidFragment({
   loader,
   selfUpdatable,
   historyDatabaseUserVersion,
-  nonManagedPayloadDigest
+  nonManagedPayloadDigest,
+  buildId
 }: BuildAndroidFragmentOptions): AndroidPlatformFragment {
   assertProductVersion(version);
   if (!GIT_COMMIT.test(gitCommit ?? ''))
     throw new Error('Android fragment requires an identified product build');
+  if (
+    buildId !== undefined &&
+    assertBuildId(buildId) !== candidateBuildId(gitCommit)
+  )
+    throw new Error(
+      `Candidate build id ${buildId} does not match commit ${gitCommit}`
+    );
   const origin = assertReleaseOrigin(baseUrl);
+  const appObjectKey =
+    buildId === undefined
+      ? androidAppKey(version)
+      : candidateKey(version, buildId, androidAppKey(version));
   const adaptation = (source: AndroidSource): AndroidAdaptation => {
     const { game, interop, managedPayload } = facts?.[source] ?? {};
     const interopSha256 = interop?.sha256 ?? '';
+    const managedKey =
+      buildId === undefined
+        ? androidManagedPayloadKey(version, source)
+        : candidateKey(
+            version,
+            buildId,
+            androidManagedPayloadKey(version, source)
+          );
+    const chunkIndexKey =
+      buildId === undefined
+        ? androidManagedPayloadChunkIndexKey(version, source)
+        : candidateKey(
+            version,
+            buildId,
+            androidManagedPayloadChunkIndexKey(version, source)
+          );
     return {
       signerSha256: ANDROID_GAME_SIGNERS[source],
       game: {
@@ -671,7 +934,7 @@ export function buildAndroidFragment({
         signature: interop?.signature
       },
       managedPayload: {
-        url: `${origin}/${androidManagedPayloadKey(version, source)}`,
+        url: `${origin}/${managedKey}`,
         size: managedPayload?.size,
         sha256: managedPayload?.sha256,
         signature: managedPayload?.signature?.trim(),
@@ -679,7 +942,7 @@ export function buildAndroidFragment({
           ? {}
           : {
               chunkIndex: {
-                url: `${origin}/${androidManagedPayloadChunkIndexKey(version, source)}`,
+                url: `${origin}/${chunkIndexKey}`,
                 size: managedPayload.chunkIndex.size,
                 sha256: managedPayload.chunkIndex.sha256,
                 signature: managedPayload.chunkIndex.signature.trim(),
@@ -700,7 +963,7 @@ export function buildAndroidFragment({
     platform: ANDROID_PLATFORM,
     gitCommit,
     app: {
-      url: `${origin}/${androidAppKey(version)}`,
+      url: `${origin}/${appObjectKey}`,
       size: app?.size,
       sha256: app?.sha256,
       versionCode: androidAppVersionCode(version),
@@ -715,7 +978,9 @@ export function buildAndroidFragment({
     nonManagedPayloadDigest,
     adaptations
   };
-  return validatePlatformFragment(fragment, version, ANDROID_PLATFORM);
+  return buildId !== undefined
+    ? validateCandidateFragment(fragment, version, buildId, ANDROID_PLATFORM)
+    : validatePlatformFragment(fragment, version, ANDROID_PLATFORM);
 }
 
 // The App uses its carried manifest when offline. The APK cannot include its own digest.
@@ -803,14 +1068,15 @@ function assertManagedPayload(
   record: ManagedPayloadDownload,
   version: ProductVersion,
   platform: string,
-  expectedChunkIndexKey?: string
+  expectedChunkIndexKey?: string,
+  buildId?: CandidateBuildId
 ): void {
   assertRecord(record, `${platform} Managed Payload`);
   if (typeof record.signature !== 'string' || !record.signature.trim())
     throw new Error(`Missing Managed Payload signature: ${platform}`);
   if (
     !new URL(record.url).pathname.startsWith(
-      `${RELEASE_BASE_PATH}/${version}/${platform}/managed/`
+      `${RELEASE_BASE_PATH}/${releasePrefix(version, buildId)}/${platform}/managed/`
     )
   )
     throw new Error(`Artifact URL is outside its release: ${record.url}`);
@@ -831,7 +1097,8 @@ function assertManagedPayload(
 function validateAndroidRelease(
   release: AndroidReleaseFacts,
   version: ProductVersion,
-  platform: string
+  platform: string,
+  buildId?: CandidateBuildId
 ): void {
   const { app, managedPayload } = release;
   if (
@@ -848,21 +1115,36 @@ function validateAndroidRelease(
     !SHA256.test(app.signerSha256 ?? '')
   )
     throw new Error(`Invalid ${platform} Android App for ${version}`);
-  if (
-    new URL(app.url).pathname !==
-    `${RELEASE_BASE_PATH}/${androidAppKey(version)}`
-  )
+  const expectedAppKey =
+    buildId === undefined
+      ? androidAppKey(version)
+      : candidateKey(version, buildId, androidAppKey(version));
+  if (new URL(app.url).pathname !== `${RELEASE_BASE_PATH}/${expectedAppKey}`)
     throw new Error(`Unexpected Android App URL: ${app.url}`);
   assertInteropRecord(release.interop, `${platform} ${version}`);
   const { adaptations } = release;
   // A manifest promoted before ADR 0019 has one Managed Payload per version.
-  const managedKey = adaptations
+  const baseManagedKey = adaptations
     ? androidManagedPayloadKey(version, 'publisher')
     : managedPayloadKey(version, platform);
-  const managedChunkIndexKey = adaptations
+  const managedKey =
+    buildId === undefined
+      ? baseManagedKey
+      : candidateKey(version, buildId, baseManagedKey);
+  const baseChunkIndexKey = adaptations
     ? androidManagedPayloadChunkIndexKey(version, 'publisher')
     : managedPayloadChunkIndexKey(version, platform);
-  assertManagedPayload(managedPayload, version, platform, managedChunkIndexKey);
+  const managedChunkIndexKey =
+    buildId === undefined
+      ? baseChunkIndexKey
+      : candidateKey(version, buildId, baseChunkIndexKey);
+  assertManagedPayload(
+    managedPayload,
+    version,
+    platform,
+    managedChunkIndexKey,
+    buildId
+  );
   if (
     new URL(managedPayload.url).pathname !==
     `${RELEASE_BASE_PATH}/${managedKey}`
@@ -880,15 +1162,32 @@ function validateAndroidRelease(
       throw new Error(`Invalid ${description} game signer`);
     assertAndroidGame(adaptation.game, description);
     assertInteropRecord(adaptation.interop, description);
+    const sourceManagedKey =
+      buildId === undefined
+        ? androidManagedPayloadKey(version, source)
+        : candidateKey(
+            version,
+            buildId,
+            androidManagedPayloadKey(version, source)
+          );
+    const sourceChunkIndexKey =
+      buildId === undefined
+        ? androidManagedPayloadChunkIndexKey(version, source)
+        : candidateKey(
+            version,
+            buildId,
+            androidManagedPayloadChunkIndexKey(version, source)
+          );
     assertManagedPayload(
       adaptation.managedPayload,
       version,
       platform,
-      androidManagedPayloadChunkIndexKey(version, source)
+      sourceChunkIndexKey,
+      buildId
     );
     if (
       new URL(adaptation.managedPayload.url).pathname !==
-      `${RELEASE_BASE_PATH}/${androidManagedPayloadKey(version, source)}`
+      `${RELEASE_BASE_PATH}/${sourceManagedKey}`
     )
       throw new Error(
         `Unexpected Managed Payload URL: ${adaptation.managedPayload.url}`
@@ -908,7 +1207,8 @@ function validateAndroidRelease(
 function validateAndroidFragment<F extends PlatformFragment>(
   fragment: F,
   version: ProductVersion,
-  platform: string
+  platform: string,
+  buildId?: CandidateBuildId
 ): F {
   if (fragment?.kind !== 'android-app')
     throw new Error(
@@ -921,11 +1221,18 @@ function validateAndroidFragment<F extends PlatformFragment>(
     !GIT_COMMIT.test(fragment.gitCommit ?? '')
   )
     throw new Error(`Invalid ${platform} platform fragment for ${version}`);
+  if (
+    buildId !== undefined &&
+    candidateBuildId(fragment.gitCommit) !== assertBuildId(buildId)
+  )
+    throw new Error(
+      `${platform} candidate fragment commit ${fragment.gitCommit} does not match build ${buildId}`
+    );
   if (fragment.adaptations === undefined)
     throw new Error(
       `${platform} platform fragment for ${version} has no adaptations`
     );
-  validateAndroidRelease(fragment, version, platform);
+  validateAndroidRelease(fragment, version, platform, buildId);
   return fragment;
 }
 
@@ -961,13 +1268,28 @@ export function fragmentArtifacts(
   ];
 }
 
-export function validatePlatformFragment<F extends PlatformFragment>(
+function assertDesktopArtifactPath(
+  url: string,
+  prefix: string,
+  platform: string,
+  category: string
+): void {
+  if (
+    !new URL(url).pathname.startsWith(
+      `${RELEASE_BASE_PATH}/${prefix}/${platform}/${category}/`
+    )
+  )
+    throw new Error(`Artifact URL is outside its release: ${url}`);
+}
+
+function validateFragmentWithPrefix<F extends PlatformFragment>(
   fragment: F,
   version: ProductVersion,
-  platform: string
+  platform: string,
+  buildId?: CandidateBuildId
 ): F {
   if (releasePlatformByKey(platform).kind === 'android')
-    return validateAndroidFragment(fragment, version, platform);
+    return validateAndroidFragment(fragment, version, platform, buildId);
   if (
     fragment?.schemaVersion !== 1 ||
     fragment.version !== version ||
@@ -975,7 +1297,14 @@ export function validatePlatformFragment<F extends PlatformFragment>(
     !GIT_COMMIT.test(fragment.gitCommit ?? '')
   )
     throw new Error(`Invalid ${platform} platform fragment for ${version}`);
-  assertSelfUpdateFacts(fragment, version, platform);
+  if (
+    buildId !== undefined &&
+    candidateBuildId(fragment.gitCommit) !== assertBuildId(buildId)
+  )
+    throw new Error(
+      `${platform} candidate fragment commit ${fragment.gitCommit} does not match build ${buildId}`
+    );
+  assertSelfUpdateFacts(fragment, version, platform, buildId);
   const { game } = fragment as DesktopPlatformFragment;
   if (game !== undefined) assertDesktopGame(game, `${platform} ${version}`);
   assertRecord(fragment.installer, 'installer');
@@ -986,20 +1315,105 @@ export function validatePlatformFragment<F extends PlatformFragment>(
     !fragment.updater.signature.trim()
   )
     throw new Error(`Missing updater signature: ${platform}`);
+  const prefix = releasePrefix(version, buildId);
   for (const [record, category] of [
     [fragment.installer, 'installer'],
     [fragment.updater, 'updater'],
     [fragment.signatureFile, 'updater']
   ] as const) {
-    const url = new URL(record.url);
-    if (
-      !url.pathname.startsWith(
-        `${RELEASE_BASE_PATH}/${version}/${platform}/${category}/`
-      )
-    )
-      throw new Error(`Artifact URL is outside its release: ${record.url}`);
+    assertDesktopArtifactPath(record.url, prefix, platform, category);
   }
   return fragment;
+}
+
+export function validatePlatformFragment<F extends PlatformFragment>(
+  fragment: F,
+  version: ProductVersion,
+  platform: string
+): F {
+  return validateFragmentWithPrefix(fragment, version, platform);
+}
+
+export function validateCandidateFragment<F extends PlatformFragment>(
+  fragment: F,
+  version: ProductVersion,
+  buildId: CandidateBuildId,
+  platform: string
+): F {
+  return validateFragmentWithPrefix(
+    fragment,
+    version,
+    platform,
+    assertBuildId(buildId)
+  );
+}
+
+// Rewrites a verified candidate fragment's versioned URLs to their final immutable
+// <version>/<platform>/... keys and applies the authoritative selfUpdatable flag.
+export function finalizeCandidateFragment<F extends PlatformFragment>(
+  candidate: F,
+  { baseUrl, selfUpdatable }: FinalizeCandidateFragmentOptions
+): F {
+  const origin = assertReleaseOrigin(baseUrl);
+  const version = assertProductVersion(candidate.version);
+  const buildId = candidateBuildId(candidate.gitCommit);
+  validateCandidateFragment(candidate, version, buildId, candidate.platform);
+  const candidateOriginPrefix = `${origin}/${candidatePrefix(version, buildId)}/`;
+  const finalOriginPrefix = `${origin}/${version}/`;
+  const rewriteUrl = (url: string): string => {
+    if (!url.startsWith(candidateOriginPrefix))
+      throw new Error(`Candidate artifact URL is outside its build: ${url}`);
+    return `${finalOriginPrefix}${url.slice(candidateOriginPrefix.length)}`;
+  };
+  const rewriteManaged = (
+    payload: ManagedPayloadDownload
+  ): ManagedPayloadDownload => ({
+    ...payload,
+    url: rewriteUrl(payload.url),
+    ...(payload.chunkIndex === undefined
+      ? {}
+      : {
+          chunkIndex: {
+            ...payload.chunkIndex,
+            url: rewriteUrl(payload.chunkIndex.url)
+          }
+        })
+  });
+  if (candidate.kind === 'android-app') {
+    const android = candidate as AndroidPlatformFragment;
+    const adaptations = Object.fromEntries(
+      ANDROID_SOURCES.map((source) => [
+        source,
+        {
+          ...android.adaptations[source],
+          managedPayload: rewriteManaged(
+            android.adaptations[source].managedPayload
+          )
+        }
+      ])
+    ) as AndroidAdaptations;
+    const finalized: AndroidPlatformFragment = {
+      ...android,
+      app: { ...android.app, url: rewriteUrl(android.app.url) },
+      managedPayload: { ...adaptations.publisher.managedPayload },
+      selfUpdatable,
+      adaptations
+    };
+    return validatePlatformFragment(finalized, version, android.platform) as F;
+  }
+  const desktop = candidate as DesktopPlatformFragment;
+  const finalized: DesktopPlatformFragment = {
+    ...desktop,
+    installer: { ...desktop.installer, url: rewriteUrl(desktop.installer.url) },
+    updater: { ...desktop.updater, url: rewriteUrl(desktop.updater.url) },
+    signatureFile: {
+      ...desktop.signatureFile,
+      url: rewriteUrl(desktop.signatureFile.url)
+    },
+    managedPayload: rewriteManaged(desktop.managedPayload),
+    selfUpdatable
+  };
+  return validatePlatformFragment(finalized, version, desktop.platform) as F;
 }
 
 function assertSafeHttps(value: string, description: string): string {
@@ -1063,6 +1477,13 @@ export function validatePlatformManifest<M extends PlatformManifest>(
   };
   for (const field of DESKTOP_SELF_UPDATE_FIELDS) delete installer[field];
   assertRecord(installer, `${platform} installer`);
+  assertDesktopArtifactPath(
+    installer.url,
+    manifest.version,
+    platform,
+    'installer'
+  );
+  assertDesktopArtifactPath(updater.url, manifest.version, platform, 'updater');
   assertSelfUpdateFacts(release, manifest.version, platform);
   if (mainlandUrl !== undefined) assertMirrorUrl(mainlandUrl);
   if (game !== undefined)
@@ -1208,8 +1629,8 @@ export function mergeReleaseManifest({
   });
   if (new Set(ordered.map((manifest) => manifest.version)).size !== 1)
     throw new Error('Release platform versions differ');
-  if (new Set(ordered.map((manifest) => manifest.gitCommit)).size !== 1)
-    throw new Error('Release platform commits differ');
+  const commits = ordered.map((manifest) => manifest.gitCommit);
+  const sameCommit = new Set(commits).size === 1;
   const version = ordered[0].version;
   if (
     existingLatest &&
@@ -1227,7 +1648,16 @@ export function mergeReleaseManifest({
     throw new Error('Release requires every lockstep platform');
   const latest: ReleaseManifest = {
     version,
-    gitCommit: ordered[0].gitCommit,
+    ...(sameCommit
+      ? { gitCommit: ordered[0].gitCommit }
+      : {
+          gitCommits: Object.fromEntries(
+            LOCKSTEP_PLATFORM_KEYS.map((key, index) => [
+              key,
+              ordered[index].gitCommit
+            ])
+          )
+        }),
     notes: reuse ? existingLatest.notes : `Release ${version}`,
     pub_date: reuse ? existingLatest.pub_date : newestPubDate,
     platforms: {},
@@ -1239,7 +1669,12 @@ export function mergeReleaseManifest({
     latest.downloads[key] = manifest.downloads[key];
   }
   if (reuse) {
-    for (const field of ['gitCommit', 'platforms', 'downloads'] as const) {
+    for (const field of [
+      'gitCommit',
+      'gitCommits',
+      'platforms',
+      'downloads'
+    ] as const) {
       if (!isDeepStrictEqual(existingLatest[field], latest[field]))
         throw new Error(
           `Published ${version} ${field} differs; publish a new product version`

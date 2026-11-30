@@ -15,3 +15,5 @@
 2026-10-28 补充：[ADR 0011](0011-separate-mod-update-endpoint.md) 为 mod 增加独立更新入口，同一次提升发布同一份平台清单的两个入口；每个桌面版本仍发布完整安装器与 Managed Payload，lockstep 与版本规则不变。
 
 2026-11-01 注：[ADR 0012](0012-android-app.md) 取代 ADR 0010。Android 仍不在 `latest.json` 的 lockstep 集合里，可以跳过版本，一个版本号只对应一个提交。
+
+2026-11-30 修订：[ADR 0027](0027-candidate-builds-and-per-platform-commits.md) 解除“一个版本号只对应一个提交”的跨平台约束。每个 Platform Release Manifest 仍记录自己的 `gitCommit`；`latest.json` 在两个 lockstep 平台版本一致时即可推进，提交相同时保留顶层 `gitCommit`，提交不同时改记 `gitCommits`。

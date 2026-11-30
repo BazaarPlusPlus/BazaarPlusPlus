@@ -24,8 +24,11 @@ import {
 import { renderManagedPayloadManifest } from './managed-payload.ts';
 import {
   buildPlatformFragment,
+  candidateBuildId,
+  candidateKey,
   managedChunksBaseUrl,
   managedPayloadChunkIndexKey,
+  validateCandidateFragment,
   validatePlatformFragment
 } from './manifest.ts';
 import { createArtifactManifest } from './artifact-manifest.ts';
@@ -349,21 +352,28 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     baseUrl: RELEASE_BASE_URL,
     store
   });
+  const buildId = candidateBuildId(fragment.gitCommit);
+  const candidateChunkIndexKey = candidateKey(
+    '6.5.0',
+    buildId,
+    managedPayloadChunkIndexKey('6.5.0', 'darwin-aarch64')
+  );
   expect(fragment.managedPayload.chunkIndex).toEqual({
-    url: `${RELEASE_BASE_URL}/${managedPayloadChunkIndexKey('6.5.0', 'darwin-aarch64')}`,
+    url: `${RELEASE_BASE_URL}/${candidateChunkIndexKey}`,
     size: writtenIndex.size,
     sha256: writtenIndex.sha256,
     signature: 'chunk-index-sig',
     chunksBaseUrl: managedChunksBaseUrl(RELEASE_BASE_URL)
   });
-  expect(validatePlatformFragment(fragment, '6.5.0', 'darwin-aarch64')).toBe(
-    fragment
-  );
+  expect(
+    validateCandidateFragment(fragment, '6.5.0', buildId, 'darwin-aarch64')
+  ).toBe(fragment);
+  expect(store.objects.has(`${candidateChunkIndexKey}.sig`)).toBe(true);
   expect(
     store.objects.has(
       `${managedPayloadChunkIndexKey('6.5.0', 'darwin-aarch64')}.sig`
     )
-  ).toBe(true);
+  ).toBe(false);
 
   // Verify verifyAndExtractChunksForUpload rejects tampered index
   expect(() =>
@@ -375,7 +385,7 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     )
   ).toThrow();
 
-  // Promote succeeds when all chunks are stored
+  // Promote succeeds when all chunks are stored and materializes final chunk index + .sig
   await promotePlatform({
     version: '6.5.0',
     platform: 'macos',
@@ -383,6 +393,19 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     store,
     withoutMainlandMirror: true
   });
+  const promotedFragment = JSON.parse(
+    store.objects
+      .get('6.5.0/darwin-aarch64/updater/platform-manifest.json')!
+      .bytes.toString('utf8')
+  );
+  expect(
+    validatePlatformFragment(promotedFragment, '6.5.0', 'darwin-aarch64')
+  ).toEqual(promotedFragment);
+  expect(
+    store.objects.has(
+      `${managedPayloadChunkIndexKey('6.5.0', 'darwin-aarch64')}.sig`
+    )
+  ).toBe(true);
 
   // Delete one chunk from R2 -> verifyManagedChunksStored / promote rejects
   const oneChunkKey = managedChunkKey(

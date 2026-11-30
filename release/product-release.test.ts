@@ -12,10 +12,16 @@ import {
   buildPlatformFragment,
   buildLatestManifest,
   buildPlatformManifest,
+  candidateBuildId,
+  candidateCurrentKey,
+  candidateFragmentKey,
+  candidateKey,
+  candidateMirrorRecordKey,
+  candidatePromotedKey,
+  finalizeCandidateFragment,
   fragmentKey,
   interopPackageKey,
   mirrorFileName,
-  mirrorRecordKey,
   modManifestPath,
   validatePlatformFragment,
   validatePlatformManifest
@@ -44,6 +50,7 @@ import type {
   BuildAndroidFragmentOptions,
   DesktopDownload,
   DesktopPlatformFragment,
+  DesktopPlatformManifest,
   MirrorRecord,
   ReleaseManifest
 } from './manifest.ts';
@@ -155,10 +162,21 @@ async function upload(
 
 const apkName = (version: string) =>
   `BazaarPlusPlus_${version}_android-aarch64.apk`;
-const mirrorUrl = (platform: BuildPlatform, version: string) =>
+const mirrorUrl = (
+  platform: BuildPlatform,
+  version: string,
+  commitOrBuildId?: string
+) =>
   mainlandMirrorUrl(
     version,
-    platform === 'android' ? apkName(version) : installerName(platform, version)
+    platform === 'android'
+      ? apkName(version)
+      : installerName(platform, version),
+    commitOrBuildId === undefined
+      ? undefined
+      : commitOrBuildId.length === 12
+        ? commitOrBuildId
+        : candidateBuildId(commitOrBuildId)
   );
 
 // One mirror server per store, so pushes persist across records like on the real host.
@@ -209,6 +227,7 @@ test('recording a mirror pushes the uploaded installer, proves its bytes and rec
   const data = fixture();
   const store = new MemoryStore();
   await upload(data, store, 'macos');
+  const buildId = candidateBuildId(data.commits.a);
   const network = networkOf(store);
   const start = store.writes.length;
   const dmg = installerName('macos', data.version);
@@ -216,15 +235,15 @@ test('recording a mirror pushes the uploaded installer, proves its bytes and rec
     schemaVersion: 1,
     version: data.version,
     platform: 'darwin-aarch64',
-    url: `https://1.14.150.142/bazaarplusplus/${data.version}/${dmg}`,
+    url: `https://1.14.150.142/bazaarplusplus/${data.version}/${buildId}/${dmg}`,
     fileName: dmg,
     verified: true
   });
   expect(network.pushes.map(({ files }) => Object.keys(files))).toEqual([
-    [`${data.version}/${dmg}`]
+    [`${data.version}/${buildId}/${dmg}`]
   ]);
   expect(store.writes.slice(start)).toEqual([
-    `${data.version}/darwin-aarch64/mirror/mainland.json`
+    candidateMirrorRecordKey(data.version, buildId, 'darwin-aarch64')
   ]);
   // A re-run before promotion pushes again; the mirror keeps its copy and the record is unchanged.
   await record(data, store, 'macos');
@@ -234,23 +253,22 @@ test('recording a mirror pushes the uploaded installer, proves its bytes and rec
   expect(await store.get('latest/darwin-aarch64.json')).toBeNull();
 });
 
-test.each(['commit', 'missing', 'hash'])(
+test.each(['missing', 'hash'])(
   'dual promotion writes nothing when the second platform fails %s validation',
   async (failure) => {
     const data = fixture();
     const store = new MemoryStore();
     await stage(data, store);
-    const fragmentKey = `${data.version}/darwin-aarch64/updater/platform-manifest.json`;
-    const object = store.objects.get(fragmentKey)!;
+    const buildId = candidateBuildId(data.commits.a);
+    const candFragKey = candidateFragmentKey(
+      data.version,
+      buildId,
+      'darwin-aarch64'
+    );
+    const object = store.objects.get(candFragKey)!;
     const mac = JSON.parse(object.bytes.toString());
     const installerKey = mac.installer.url.slice(baseUrl.length + 1);
-    if (failure === 'commit') {
-      mac.gitCommit = 'b'.repeat(40);
-      store.objects.set(fragmentKey, {
-        ...object,
-        bytes: Buffer.from(JSON.stringify(mac))
-      });
-    } else if (failure === 'missing') {
+    if (failure === 'missing') {
       store.objects.delete(installerKey);
     } else {
       const installer = store.objects.get(installerKey)!;
@@ -261,7 +279,7 @@ test.each(['commit', 'missing', 'hash'])(
     }
     const start = store.writes.length;
     await expect(promote(data, store)).rejects.toThrow(
-      failure === 'commit' ? /commits differ/ : /artifact is missing or differs/
+      /artifact is missing or differs/
     );
     expect(store.writes).toHaveLength(start);
   }
@@ -272,9 +290,12 @@ test('a failed mirror write can be retried before promotion', async () => {
   const store = new MemoryStore();
   await upload(data, store, 'windows');
   await upload(data, store, 'macos');
+  const buildId = candidateBuildId(data.commits.a);
   await record(data, store, 'windows');
   store.beforePut = async (key: string) => {
-    if (key === `${data.version}/darwin-aarch64/mirror/mainland.json`)
+    if (
+      key === candidateMirrorRecordKey(data.version, buildId, 'darwin-aarch64')
+    )
       throw new Error('R2 unavailable');
   };
   await expect(record(data, store, 'macos')).rejects.toThrow('R2 unavailable');
@@ -322,10 +343,10 @@ test('upload is platform-local; latest is promoted only after both verified plat
   });
   expect(latest.downloads['darwin-aarch64']).toMatchObject({
     url: expect.stringContaining('/installer/BazaarPlusPlus_3.1.1_aarch64.dmg'),
-    mainlandUrl: mirrorUrl('macos', data.version)
+    mainlandUrl: mirrorUrl('macos', data.version, data.commits.a)
   });
   expect(latest.downloads['windows-x86_64'].mainlandUrl).toBe(
-    mirrorUrl('windows', data.version)
+    mirrorUrl('windows', data.version, data.commits.a)
   );
   for (const key of Object.keys(latest.platforms)) {
     expect((await store.get(modManifestPath(key)))!.bytes).toEqual(
@@ -408,9 +429,10 @@ test.each(['installer', 'managedPayload'])(
     const data = fixture();
     const store = new MemoryStore();
     await stage(data, store);
+    const buildId = candidateBuildId(data.commits.a);
     const fragment = JSON.parse(
       (await store.get(
-        fragmentKey(data.version, 'windows-x86_64')
+        candidateFragmentKey(data.version, buildId, 'windows-x86_64')
       ))!.bytes.toString()
     );
     store.objects.delete(
@@ -481,23 +503,38 @@ test('upload freezes all local files before any remote write', async () => {
   );
 });
 
-test('a product version cannot mix platform commits', async () => {
+test('platforms can promote the same product version from different commits, recording gitCommits on latest.json', async () => {
   const data = fixture();
   const store = new MemoryStore();
-  const windows = await upload(data, store, 'windows');
-  await expect(upload(data, store, 'macos', 'b')).rejects.toThrow(
-    `was uploaded from commit ${data.commits.a} on windows-x86_64`
+  await upload(data, store, 'windows', 'a');
+  await upload(data, store, 'macos', 'b');
+  await record(data, store, 'windows');
+  await record(data, store, 'macos');
+  const latest = await promote(data, store);
+  expect(latest.version).toBe(data.version);
+  expect(latest.gitCommit).toBeUndefined();
+  expect(latest.gitCommits).toEqual({
+    'windows-x86_64': data.commits.a,
+    'darwin-aarch64': data.commits.b
+  });
+  expect(
+    JSON.parse(
+      (await store.get('latest/windows-x86_64.json'))!.bytes.toString()
+    ).gitCommit
+  ).toBe(data.commits.a);
+  expect(
+    JSON.parse(
+      (await store.get('latest/darwin-aarch64.json'))!.bytes.toString()
+    ).gitCommit
+  ).toBe(data.commits.b);
+
+  // Confirming an already-published mixed-commit latest.json splits cleanly and fills missing mod endpoints.
+  store.objects.delete(modManifestPath('darwin-aarch64'));
+  const confirmed = await promote(data, store);
+  expect(confirmed.gitCommits).toEqual(latest.gitCommits);
+  expect((await store.get(modManifestPath('darwin-aarch64')))!.bytes).toEqual(
+    (await store.get('latest/darwin-aarch64.json'))!.bytes
   );
-  expect(store.writes.some((key) => key.includes('darwin'))).toBe(false);
-  const macos = await upload(data, store, 'macos');
-  expect(() =>
-    buildLatestManifest({
-      version: data.version,
-      fragments: [windows, { ...macos, gitCommit: 'b'.repeat(40) }],
-      existingLatest: null
-    })
-  ).toThrow(/commits differ/);
-  expect(await store.get('latest.json')).toBeNull();
 });
 
 test('immutable uploads are repeatable but cannot replace artifact bytes', async () => {
@@ -514,12 +551,13 @@ test('missing assets, read errors and malformed fragments do not advance latest'
   const data = fixture();
   const store = new MemoryStore();
   await stage(data, store);
+  const buildId = candidateBuildId(data.commits.a);
   const assetKey = store.writes.find((key) => key.includes('/installer/'))!;
   const asset = store.objects.get(assetKey)!;
   store.objects.delete(assetKey);
   await expect(promote(data, store)).rejects.toThrow(/artifact is missing/);
   store.objects.set(assetKey, asset);
-  const key = '3.1.1/windows-x86_64/updater/platform-manifest.json';
+  const key = candidateFragmentKey('3.1.1', buildId, 'windows-x86_64');
   store.objects.get(key)!.bytes = Buffer.from('{broken');
   await expect(promote(data, store)).rejects.toThrow(/Invalid JSON/);
   const get = store.get.bind(store);
@@ -539,7 +577,9 @@ test('CAS prevents an older concurrent publisher from overwriting a newer releas
   const fragments = [
     await upload(newer, store, 'macos'),
     await upload(newer, store, 'windows')
-  ];
+  ].map((fragment) =>
+    finalizeCandidateFragment(fragment, { baseUrl, selfUpdatable: false })
+  );
   const newerLatest = buildLatestManifest({
     version: newer.version,
     fragments,
@@ -575,10 +615,21 @@ test('a lost successful conditional PUT response is recognized by read-back', as
 test('same-version publication refuses changed release facts', async () => {
   const data = fixture();
   const store = new MemoryStore();
-  const fragments = [
+  const candidates = [
     await upload(data, store, 'macos'),
     await upload(data, store, 'windows')
   ];
+  // Candidate URLs are rejected directly by final release manifest builders.
+  expect(() =>
+    buildLatestManifest({
+      version: data.version,
+      fragments: candidates,
+      existingLatest: null
+    })
+  ).toThrow(/outside its release/);
+  const fragments = candidates.map((fragment) =>
+    finalizeCandidateFragment(fragment, { baseUrl, selfUpdatable: false })
+  );
   const latest = buildLatestManifest({
     version: data.version,
     fragments,
@@ -599,12 +650,13 @@ test('recording refuses a mirror that does not serve the release bytes; only an 
   const data = fixture();
   const store = new MemoryStore();
   await upload(data, store, 'macos');
+  const buildId = candidateBuildId(data.commits.a);
   const network = networkOf(store);
   await expect(record(data, store, 'windows')).rejects.toThrow(
-    /Missing windows-x86_64 platform fragment/
+    /Missing windows-x86_64 platform candidate/
   );
   // rrsync never overwrites: a wrong file already on the mirror survives the push.
-  const file = `${data.version}/${installerName('macos', data.version)}`;
+  const file = `${data.version}/${buildId}/${installerName('macos', data.version)}`;
   network.served.set(file, Buffer.from('another build'));
   await expect(record(data, store, 'macos')).rejects.toThrow(
     /missing-or-different .* \(serves 13 bytes, expected \d+\)/
@@ -623,7 +675,7 @@ test('recording refuses a mirror that does not serve the release bytes; only an 
   });
   expect(unverified).toMatchObject({
     platform: 'darwin-aarch64',
-    url: mirrorUrl('macos', data.version),
+    url: mirrorUrl('macos', data.version, buildId),
     fileName: 'BazaarPlusPlus_3.1.1_aarch64.dmg',
     verified: false
   });
@@ -631,7 +683,7 @@ test('recording refuses a mirror that does not serve the release bytes; only an 
   expect(
     JSON.parse(
       (await store.get(
-        '3.1.1/darwin-aarch64/mirror/mainland.json'
+        candidateMirrorRecordKey('3.1.1', buildId, 'darwin-aarch64')
       ))!.bytes.toString()
     )
   ).toEqual(unverified);
@@ -660,9 +712,8 @@ test('recording stops before the push when the release artifact differs or the v
     /already published[\s\S]*publish a new product version/
   );
   const older = fixture('3.0.0');
-  await upload(older, store, 'macos');
-  await expect(record(older, store, 'macos', { runRsync })).rejects.toThrow(
-    /already published/
+  await expect(upload(older, store, 'macos')).rejects.toThrow(
+    /already published 3\.1\.1; cannot upload older version 3\.0\.0/
   );
   expect(runRsync).not.toHaveBeenCalled();
 });
@@ -683,7 +734,7 @@ test('promotion requires every platform mirror unless explicitly waived, and a w
     log
   });
   expect(latest.downloads['windows-x86_64'].mainlandUrl).toBe(
-    mirrorUrl('windows', data.version)
+    mirrorUrl('windows', data.version, data.commits.a)
   );
   expect(latest.downloads['darwin-aarch64']).not.toHaveProperty('mainlandUrl');
   expect(log).toHaveBeenCalledWith(
@@ -712,7 +763,7 @@ test('the manifest writer refuses a mainland mirror recorded for another file na
       schemaVersion: 1,
       version: expected.version,
       platform,
-      gitCommit: expected.gitCommit,
+      gitCommit: expected.gitCommit!,
       installer,
       ...selfUpdate,
       updater: {
@@ -809,7 +860,7 @@ test('one platform can run ahead once a lockstep release carries the per-platfor
   expect((await read('latest/windows-x86_64.json')).downloads).toEqual({
     'windows-x86_64': {
       ...ahead.platform.downloads['windows-x86_64'],
-      mainlandUrl: mirrorUrl('windows', '3.1.2')
+      mainlandUrl: mirrorUrl('windows', '3.1.2', next.commits.a)
     }
   });
   expect((await read('latest/darwin-aarch64.json')).version).toBe('3.1.1');
@@ -833,9 +884,6 @@ test('one platform can run ahead once a lockstep release carries the per-platfor
     '3.1.2'
   );
   expect(store.writes).toHaveLength(writes);
-  await expect(upload(next, store, 'macos', 'b')).rejects.toThrow(
-    /was uploaded from commit/
-  );
   await upload(next, store, 'macos');
   await record(next, store, 'macos');
   const joined = await promoteOne(next, store, 'macos');
@@ -844,8 +892,12 @@ test('one platform can run ahead once a lockstep release carries the per-platfor
     version: '3.1.2',
     gitCommit: next.commits.a,
     downloads: {
-      'windows-x86_64': { mainlandUrl: mirrorUrl('windows', '3.1.2') },
-      'darwin-aarch64': { mainlandUrl: mirrorUrl('macos', '3.1.2') }
+      'windows-x86_64': {
+        mainlandUrl: mirrorUrl('windows', '3.1.2', next.commits.a)
+      },
+      'darwin-aarch64': {
+        mainlandUrl: mirrorUrl('macos', '3.1.2', next.commits.a)
+      }
     }
   });
 });
@@ -858,23 +910,25 @@ test('a promotion that lands during the mirror check refuses the record and keep
   const next = fixture('3.1.2');
   await upload(next, store, 'windows');
   await record(next, store, 'windows');
+  const buildId = candidateBuildId(next.commits.a);
   const network = networkOf(store);
   const writes = mirrorWrites(store).length;
   await expect(
     record(next, store, 'windows', {
       fetchImpl: async (url, init) => {
-        if (url === mirrorUrl('windows', next.version))
+        if (url === mirrorUrl('windows', next.version, buildId))
           await promoteOne(next, store, 'windows');
         return network.fetchImpl(url, init);
       }
     })
   ).rejects.toThrow(/has already published 3\.1\.2/);
-  expect(mirrorWrites(store)).toHaveLength(writes);
+  // promote materialized the finalized mirror record; record() itself wrote nothing more.
+  expect(mirrorWrites(store)).toHaveLength(writes + 1);
   const published = JSON.parse(
     (await store.get('latest/windows-x86_64.json'))!.bytes.toString()
   );
   expect(published.downloads['windows-x86_64'].mainlandUrl).toBe(
-    mirrorUrl('windows', next.version)
+    mirrorUrl('windows', next.version, buildId)
   );
   // Once promoted, the published address wins over a record that changed after it.
   store.objects.set('3.1.2/windows-x86_64/mirror/mainland.json', {
@@ -952,7 +1006,7 @@ test('a platform manifest promotes a fragment without game and refuses an invali
         path.resolve(import.meta.dirname, `./fixtures/latest/${key}.json`),
         'utf8'
       )
-    ) as ReleaseManifest;
+    ) as DesktopPlatformManifest;
     const { mainlandUrl, ...release } = expected.downloads[key];
     const { installer, selfUpdate } = splitDesktopRelease(release);
     const fragment: DesktopPlatformFragment = {
@@ -1030,7 +1084,7 @@ const promoteAndroid = (
 test('Android promotion checks the three artifacts and publishes only its own manifest', async () => {
   const data = fixture();
   const store = new MemoryStore();
-  const { fragment, appKey } = await uploadAndroid(store, {
+  const { buildId, fragment, appKey } = await uploadAndroid(store, {
     version: data.version,
     gitCommit: data.commits.a,
     baseUrl
@@ -1039,7 +1093,11 @@ test('Android promotion checks the three artifacts and publishes only its own ma
     appKey,
     ...ANDROID_SOURCES.flatMap((source) => [
       interopPackageKey(fragment.adaptations[source].interop.sha256),
-      androidManagedPayloadKey(data.version, source)
+      candidateKey(
+        data.version,
+        buildId,
+        androidManagedPayloadKey(data.version, source)
+      )
     ])
   ]) {
     const object = store.objects.get(key)!;
@@ -1049,7 +1107,6 @@ test('Android promotion checks the three artifacts and publishes only its own ma
     );
     store.objects.set(key, object);
   }
-  const before = new Set(store.objects.keys());
   const now = new Date('2026-09-21T00:00:00.000Z');
   const result = await promoteAndroid(data, store, { now });
   expect(result).toMatchObject({
@@ -1057,10 +1114,8 @@ test('Android promotion checks the three artifacts and publishes only its own ma
     latest: null,
     advanced: false
   });
-  expect([...store.objects.keys()].filter((key) => !before.has(key))).toEqual([
-    `latest/${ANDROID}.json`,
-    modManifestPath(ANDROID)
-  ]);
+  expect(await store.get('latest.json')).toBeNull();
+  expect(await store.get(fragmentKey(data.version, ANDROID))).not.toBeNull();
   expect((await store.get(modManifestPath(ANDROID)))!.bytes).toEqual(
     (await store.get(`latest/${ANDROID}.json`))!.bytes
   );
@@ -1075,7 +1130,7 @@ test('an Android mirror serves the App APK, stays recordable after latest.json m
   const store = new MemoryStore();
   await stage(data, store);
   await promote(data, store);
-  const { fragment } = await uploadAndroid(store, {
+  const { buildId, fragment } = await uploadAndroid(store, {
     version: data.version,
     gitCommit: data.commits.a,
     baseUrl
@@ -1085,16 +1140,18 @@ test('an Android mirror serves the App APK, stays recordable after latest.json m
   await expect(
     promoteAndroid(data, store, { withoutMainlandMirror: false })
   ).rejects.toThrow(
-    `Missing ${ANDROID} mainland mirror for ${data.version}; run mirror for it or pass --without-mainland-mirror`
+    `Missing ${ANDROID} mainland mirror for ${data.version} (build ${buildId}); run mirror for it or pass --without-mainland-mirror`
   );
-  const url = mirrorUrl('android', data.version);
+  const url = mirrorUrl('android', data.version, buildId);
   const network = networkOf(store);
-  const file = `${data.version}/${apk}`;
+  const file = `${data.version}/${buildId}/${apk}`;
   network.served.set(file, Buffer.from('an older APK'));
   await expect(record(data, store, 'android')).rejects.toThrow(
     /missing-or-different/
   );
-  expect(await store.get(mirrorRecordKey(data.version, ANDROID))).toBeNull();
+  expect(
+    await store.get(candidateMirrorRecordKey(data.version, buildId, ANDROID))
+  ).toBeNull();
   network.served.delete(file);
   // latest.json already names this version; it never freezes Android's mirror.
   expect(await record(data, store, 'android')).toMatchObject({
@@ -1119,7 +1176,7 @@ test('an Android mirror serves the App APK, stays recordable after latest.json m
   expect(store.objects.get(`latest/${ANDROID}.json`)!.bytes).toEqual(published);
 });
 
-test('an Android fragment pins the version to one commit for every platform', async () => {
+test('Android and desktop can upload and promote the same product version from independent commits', async () => {
   const data = fixture();
   const store = new MemoryStore();
   await uploadAndroid(store, {
@@ -1127,22 +1184,12 @@ test('an Android fragment pins the version to one commit for every platform', as
     gitCommit: 'b'.repeat(40),
     baseUrl
   });
-  await expect(upload(data, store, 'windows')).rejects.toThrow(
-    `was uploaded from commit ${'b'.repeat(40)} on ${ANDROID}`
-  );
-  expect(store.writes.some((key) => key.includes('windows'))).toBe(false);
-
-  const other = new MemoryStore();
-  await upload(data, other, 'windows');
-  await uploadAndroid(other, {
-    version: data.version,
-    gitCommit: 'b'.repeat(40),
-    baseUrl
-  });
-  await expect(promoteAndroid(data, other)).rejects.toThrow(
-    `was uploaded from commit ${data.commits.a} on windows-x86_64`
-  );
-  expect(await other.get(`latest/${ANDROID}.json`)).toBeNull();
+  await upload(data, store, 'windows', 'a');
+  await record(data, store, 'windows');
+  const win = await promoteOne(data, store, 'windows');
+  expect(win.platform.gitCommit).toBe(data.commits.a);
+  const android = await promoteAndroid(data, store);
+  expect(android.platform.gitCommit).toBe('b'.repeat(40));
 });
 
 test('an Android release refuses rollback and changed facts at a published version', async () => {
@@ -1164,7 +1211,7 @@ test('an Android release refuses rollback and changed facts at a published versi
   ).rejects.toThrow(/rollback from 3.1.2 to 3.1.1/);
   const key = fragmentKey('3.1.2', ANDROID);
   const fragment = JSON.parse(store.objects.get(key)!.bytes.toString());
-  fragment.selfUpdatable = false;
+  fragment.selfUpdatable = true;
   store.objects.get(key)!.bytes = Buffer.from(JSON.stringify(fragment));
   await expect(promoteAndroid(data, store)).rejects.toThrow(
     /Published 3.1.2 android-aarch64 downloads differs/
@@ -1442,4 +1489,174 @@ test('a desktop fragment carries its signed Managed Payload and the self-update 
   expect(invalid({ nonManagedPayloadDigest: 'native' })).toThrow(
     /Invalid windows-x86_64 self-update facts/
   );
+});
+
+test('an unpromoted version can be rebuilt from a new commit without bumping VERSION, while keeping the other platform candidate', async () => {
+  const data = fixture('6.5.0');
+  const store = new MemoryStore();
+  // First attempt on commit a: Windows succeeds and mirrors, macOS uploads a broken build.
+  await upload(data, store, 'windows', 'a');
+  await record(data, store, 'windows');
+  await upload(data, store, 'macos', 'a');
+  // Fix lands in commit b: only macOS rebuilds, uploads, and mirrors under the same 6.5.0 version.
+  await upload(data, store, 'macos', 'b');
+  await record(data, store, 'macos', { build: data.commits.b });
+  // Final version prefix is still completely empty before promote.
+  expect(
+    [...store.objects.keys()].filter((key) => key.startsWith('6.5.0/'))
+  ).toEqual([]);
+  const latest = await promote(data, store);
+  expect(latest.version).toBe('6.5.0');
+  expect(latest.gitCommit).toBeUndefined();
+  expect(latest.gitCommits).toEqual({
+    'windows-x86_64': data.commits.a,
+    'darwin-aarch64': data.commits.b
+  });
+  expect(latest.downloads['windows-x86_64'].url).toBe(
+    `${baseUrl}/6.5.0/windows-x86_64/installer/BazaarPlusPlus_6.5.0_x64-setup.exe`
+  );
+  expect(latest.downloads['darwin-aarch64'].url).toBe(
+    `${baseUrl}/6.5.0/darwin-aarch64/installer/BazaarPlusPlus_6.5.0_aarch64.dmg`
+  );
+  expect(latest.downloads['darwin-aarch64'].mainlandUrl).toBe(
+    mirrorUrl('macos', '6.5.0', data.commits.b)
+  );
+  // Once promoted, uploading another commit for 6.5.0 or confirming with a wrong --build is refused.
+  await expect(upload(data, store, 'macos', 'c')).rejects.toThrow(
+    /already published 6\.5\.0 from commit/
+  );
+  await expect(
+    promoteOne(data, store, 'macos', { build: data.commits.a })
+  ).rejects.toThrow(/was already published from commit/);
+});
+
+test('promoted.json commits the candidate before CopyObject so crash recovery resumes the committed build and blocks competing uploads or mirrors', async () => {
+  const data = fixture('6.5.2');
+  const store = new MemoryStore();
+  await upload(data, store, 'macos', 'a');
+  await record(data, store, 'macos', { build: data.commits.a });
+  const buildA = candidateBuildId(data.commits.a);
+
+  // Crash halfway through materialization (after promoted.json and installer copy, before updater copy).
+  store.beforeCopy = (_src, dst) => {
+    if (dst.includes('/updater/')) throw new Error('R2 copy interrupted');
+  };
+  await expect(promoteOne(data, store, 'macos')).rejects.toThrow(
+    'R2 copy interrupted'
+  );
+  expect(
+    store.objects.has(candidatePromotedKey('6.5.2', 'darwin-aarch64'))
+  ).toBe(true);
+  expect(await store.get('latest/darwin-aarch64.json')).toBeNull();
+
+  // Neither a new candidate upload nor a new mirror write can race the committed promotion.
+  await expect(upload(data, store, 'macos', 'b')).rejects.toThrow(
+    /promotion is already committed to build/
+  );
+  await expect(record(data, store, 'macos', { build: buildA })).rejects.toThrow(
+    /promotion has already started/
+  );
+
+  // Explicit conflicting --build is rejected on retry.
+  store.beforeCopy = undefined;
+  await expect(
+    promoteOne(data, store, 'macos', { build: 'b'.repeat(12) })
+  ).rejects.toThrow(/promotion is already committed to build/);
+
+  // Even if current.json were absent/stale, retrying promote resumes buildA cleanly.
+  store.objects.delete(candidateCurrentKey('6.5.2', 'darwin-aarch64'));
+  const resumed = await promoteOne(data, store, 'macos');
+  expect(resumed.platform.version).toBe('6.5.2');
+  expect(resumed.platform.gitCommit).toBe(data.commits.a);
+});
+
+test('promotion resumes after the final fragment was written and an intermediate version published', async () => {
+  const store = new MemoryStore();
+  const next = fixture('6.5.2');
+  await upload(next, store, 'windows');
+  await record(next, store, 'windows');
+  store.beforePut = (key) => {
+    if (key === 'latest/windows-x86_64.json')
+      throw new Error('publication interrupted');
+  };
+  await expect(promoteOne(next, store, 'windows')).rejects.toThrow(
+    'publication interrupted'
+  );
+  const key = fragmentKey(next.version, 'windows-x86_64');
+  const original = (await store.get(key))!.bytes;
+  store.beforePut = undefined;
+  const intermediate = fixture('6.5.1');
+  await upload(intermediate, store, 'windows');
+  await record(intermediate, store, 'windows');
+  await promoteOne(intermediate, store, 'windows');
+  const resumed = await promoteOne(next, store, 'windows');
+  expect(resumed.platform.version).toBe(next.version);
+  expect(resumed.platform.downloads['windows-x86_64'].selfUpdatable).toBe(
+    false
+  );
+  expect((await store.get(key))!.bytes).toEqual(original);
+});
+
+test.each(['platforms', 'downloads'] as const)(
+  'rejects candidate URLs in published %s entries',
+  (field) => {
+    const platform = 'windows-x86_64';
+    const manifest: DesktopPlatformManifest = JSON.parse(
+      fs.readFileSync(
+        new URL('./fixtures/latest/windows-x86_64.json', import.meta.url),
+        'utf8'
+      )
+    );
+    const artifact = manifest[field][platform];
+    artifact.url = artifact.url.replace(
+      '/3.1.2/',
+      '/candidates/3.1.2/cccccccccccc/'
+    );
+    expect(() => validatePlatformManifest(manifest, platform)).toThrow(
+      /outside its release/
+    );
+  }
+);
+
+test('selfUpdatable is evaluated authoritatively at promote time against the live promoted manifest', async () => {
+  const store = new MemoryStore();
+  const v1 = fixture('6.5.0');
+  await upload(v1, store, 'windows');
+  await record(v1, store, 'windows');
+  await promoteOne(v1, store, 'windows');
+
+  // Upload 6.5.2 while 6.5.0 (same nonManagedPayloadDigest) is live.
+  const v2 = fixture('6.5.2');
+  await upload(v2, store, 'windows');
+  await record(v2, store, 'windows');
+
+  // Intervening 6.5.1 ships with a different nonManagedPayloadDigest before 6.5.2 promotes.
+  const v15 = fixture('6.5.1');
+  const { managed } = writeArtifacts(v15.rootDir, 'windows', {
+    version: '6.5.1',
+    installer: 'windows installer 6.5.1',
+    signature: 'windows-signature-6.5.1'
+  });
+  createArtifactManifest({
+    rootDir: v15.rootDir,
+    platform: 'windows',
+    version: '6.5.1',
+    managedPayload: {
+      ...managed,
+      nonManagedPayloadDigest: '9'.repeat(64)
+    }
+  });
+  await uploadPlatform({
+    workspaceRoot: v15.workspaceRoot,
+    platform: 'windows',
+    baseUrl,
+    store
+  });
+  await record(v15, store, 'windows');
+  const p15 = await promoteOne(v15, store, 'windows');
+  expect(p15.platform.downloads['windows-x86_64'].selfUpdatable).toBe(false);
+
+  // Promoting 6.5.2 compares against live 6.5.1 (different digest) -> selfUpdatable MUST be false.
+  const p2 = await promoteOne(v2, store, 'windows');
+  expect(p2.platform.downloads['windows-x86_64'].selfUpdatable).toBe(false);
 });
