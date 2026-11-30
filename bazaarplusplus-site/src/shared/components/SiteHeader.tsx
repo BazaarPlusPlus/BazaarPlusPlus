@@ -64,7 +64,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 key={item.page}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex h-9 shrink-0 items-center rounded-control px-3 text-body font-medium no-underline transition-colors duration-(--t-fast) ${
+                className={`inline-flex h-9 shrink-0 items-center rounded-control px-2 text-body font-medium no-underline transition-colors duration-(--t-fast) sm:px-3 ${
                   active
                     ? 'bg-selected text-text-1'
                     : 'text-text-2 hover:bg-hover hover:text-text-1'
