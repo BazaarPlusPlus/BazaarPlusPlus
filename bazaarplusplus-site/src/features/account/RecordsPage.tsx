@@ -59,7 +59,7 @@ function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   });
   const signed = new Intl.NumberFormat(intl, { signDisplay: 'exceptZero' });
   return (
-    <dl className="bpp-panel grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4 lg:grid-cols-2">
+    <dl className="bpp-panel grid grid-cols-2 gap-px overflow-hidden bg-bpp-line sm:grid-cols-4 lg:grid-cols-2">
       {[
         [copy.statRuns, number.format(stats.runs)],
         [copy.avgVictories, decimal.format(stats.avgVictories)],
@@ -71,10 +71,10 @@ function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
       ].map(([label, value]) => (
         <div
           key={label}
-          className="flex min-w-0 flex-col-reverse gap-1 bg-panel px-3 py-3"
+          className="flex min-w-0 flex-col-reverse gap-1 bg-bpp-panel px-3 py-3"
         >
-          <dt className="text-small text-text-3">{label}</dt>
-          <dd className="text-lg leading-none font-semibold text-text-1 tabular-nums">
+          <dt className="text-bpp-small text-bpp-text-3">{label}</dt>
+          <dd className="text-lg leading-none font-semibold text-bpp-text-1 tabular-nums">
             {value}
           </dd>
         </div>
@@ -109,7 +109,7 @@ function RatingChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2">
           <h3 className="bpp-panel-title">{copy.rating}</h3>
-          <strong className="text-lg leading-none text-text-1 tabular-nums">
+          <strong className="text-lg leading-none text-bpp-text-1 tabular-nums">
             {number.format(last.rating)}
           </strong>
         </div>
@@ -125,7 +125,7 @@ function RatingChart({
         <polyline
           points={xy.map(([x, y]) => `${x},${y}`).join(' ')}
           fill="none"
-          stroke="var(--accent)"
+          stroke="var(--bpp-accent)"
           strokeWidth="2"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -137,7 +137,7 @@ function RatingChart({
           y1={ly}
           x2={lx}
           y2={ly}
-          stroke="var(--accent)"
+          stroke="var(--bpp-accent)"
           strokeWidth="7"
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
@@ -164,7 +164,7 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="min-h-(--touch-target) min-w-(--touch-target) lg:hidden"
+          className="min-h-(--bpp-touch-target) min-w-(--bpp-touch-target) lg:hidden"
           aria-label={copy.heroBreakdown}
           aria-controls="record-hero-table"
           aria-expanded={expanded}
@@ -178,10 +178,10 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
       </div>
       <div
         id="record-hero-table"
-        className={`overflow-x-auto border-t border-line ${expanded ? '' : 'hidden lg:block'}`}
+        className={`overflow-x-auto border-t border-bpp-line ${expanded ? '' : 'hidden lg:block'}`}
       >
-        <table className="w-full text-left text-body tabular-nums">
-          <thead className="text-small text-text-3">
+        <table className="w-full text-left text-bpp-body tabular-nums">
+          <thead className="text-bpp-small text-bpp-text-3">
             <tr>
               <th className="px-3 py-2 font-medium sm:px-4">{copy.hero}</th>
               <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
@@ -197,7 +197,7 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
           </thead>
           <tbody>
             {stats.heroes.map((row) => (
-              <tr key={row.hero} className="border-t border-line">
+              <tr key={row.hero} className="border-t border-bpp-line">
                 <td className="px-3 py-2 sm:px-4">
                   <HeroBadge
                     hero={heroName(row.hero)}
@@ -234,10 +234,10 @@ function RunRow({
 }) {
   const delta = runRatingDelta(run, locale);
   return (
-    <li className="border-b border-line last:border-b-0">
+    <li className="border-b border-bpp-line last:border-b-0">
       <a
         href={runHref(run.run_id, locale)}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-body text-text-1 no-underline transition-colors duration-(--t-fast) hover:bg-hover focus-visible:bg-hover focus-visible:outline-offset-[-2px] sm:grid-cols-[minmax(7.5rem,1fr)_minmax(8.5rem,1fr)_minmax(0,1.65fr)_auto] sm:gap-x-3 sm:px-4"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-bpp-body text-bpp-text-1 no-underline transition-colors duration-(--bpp-t-fast) hover:bg-bpp-hover focus-visible:bg-bpp-hover focus-visible:outline-offset-[-2px] sm:grid-cols-[minmax(7.5rem,1fr)_minmax(8.5rem,1fr)_minmax(0,1.65fr)_auto] sm:gap-x-3 sm:px-4"
       >
         <span className="min-w-0">
           <HeroBadge
@@ -246,14 +246,14 @@ function RunRow({
             variant="portrait"
           />
         </span>
-        <span className="flex items-center justify-end gap-1.5 text-small whitespace-nowrap tabular-nums sm:justify-start">
+        <span className="flex items-center justify-end gap-1.5 text-bpp-small whitespace-nowrap tabular-nums sm:justify-start">
           <RankBadge
             rank={run.final_player_rank}
             rating={run.final_player_rating}
           />
-          {delta != null && <span className="text-text-2">{delta}</span>}
+          {delta != null && <span className="text-bpp-text-2">{delta}</span>}
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-small tabular-nums">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-bpp-small tabular-nums">
           <RunOutcome
             locale={locale}
             victories={run.victories}
@@ -261,7 +261,7 @@ function RunRow({
           />
           <RunWinLoss run={run} locale={locale} badge />
         </span>
-        <span className="flex items-center gap-1.5 justify-self-end text-small text-text-3 tabular-nums">
+        <span className="flex items-center gap-1.5 justify-self-end text-bpp-small text-bpp-text-3 tabular-nums">
           <time dateTime={new Date(run.ended_at_ms).toISOString()}>
             {timeLabel}
           </time>
@@ -301,10 +301,10 @@ function RunDays({ days, locale }: { days: RecordDay[]; locale: Locale }) {
       {days.map((day) => (
         <section key={day.dayStartMs} className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3 px-1">
-            <h3 className="text-small font-semibold text-text-2">
+            <h3 className="text-bpp-small font-semibold text-bpp-text-2">
               {dayLabel(day.dayStartMs, locale)}
             </h3>
-            <span className="text-small text-text-3 tabular-nums">
+            <span className="text-bpp-small text-bpp-text-3 tabular-nums">
               {fillCopy(copy.recordDayCount, {
                 count: number.format(day.runs.length)
               })}

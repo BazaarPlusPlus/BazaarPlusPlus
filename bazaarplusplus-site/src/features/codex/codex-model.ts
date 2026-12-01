@@ -1,7 +1,10 @@
 import {
+  HEROES,
+  canonicalHeroId,
   cardTiers,
   type CardDefinition,
-  type EncounterDefinition
+  type EncounterDefinition,
+  type HeroId
 } from '@bazaarplusplus/ui/game';
 
 export const CODEX_TABS = [
@@ -15,17 +18,20 @@ export const CODEX_TABS = [
 
 export type CodexTab = (typeof CODEX_TABS)[number];
 
-export const CODEX_HEROES = [
-  'Vanessa',
-  'Pygmalien',
-  'Dooley',
-  'Jules',
-  'Mak',
-  'Stelle',
-  'Karnok',
-  'Hero8',
-  'Common'
-] as const;
+export type CodexHero = HeroId | 'Common';
+
+export const CODEX_HEROES: readonly CodexHero[] = [...HEROES, 'Common'];
+
+function normalizeCodexHero(raw: string | null | undefined): CodexHero | null {
+  if (!raw) return null;
+  if (raw.trim().toLowerCase() === 'common') return 'Common';
+  return canonicalHeroId(raw);
+}
+
+function normalizedHeroes(rawHeroes: readonly string[] | undefined): string[] {
+  if (!rawHeroes?.length) return ['Common'];
+  return rawHeroes.map((hero) => normalizeCodexHero(hero) ?? hero);
+}
 
 export type CodexSize = 'Small' | 'Medium' | 'Large';
 export type CodexEventSubKind = 'all' | 'event' | 'pedestal';
@@ -62,10 +68,8 @@ export function parseCodexQuery(search: string): CodexQuery {
   const tab: CodexTab = CODEX_TABS.includes(rawTab as CodexTab)
     ? (rawTab as CodexTab)
     : 'items';
-  const rawHero = params.get('hero') ?? 'all';
-  const hero = (CODEX_HEROES as readonly string[]).includes(rawHero)
-    ? rawHero
-    : 'all';
+  const rawHero = params.get('hero');
+  const hero = normalizeCodexHero(rawHero) ?? 'all';
   const rawTier = params.get('tier') ?? 'all';
   const tier = (cardTiers as readonly string[]).includes(rawTier)
     ? rawTier
@@ -155,14 +159,18 @@ export function filterCards(
 ): CodexCardRow[] {
   if (!cards) return [];
   const needle = query.q.trim().toLowerCase();
+  const queryHero =
+    query.hero === 'all'
+      ? 'all'
+      : (normalizeCodexHero(query.hero) ?? query.hero);
   const out: CodexCardRow[] = [];
   for (const [id, def] of Object.entries(cards)) {
     if (def.type !== type) continue;
     const en = englishName(id) ?? '';
     if (!query.showAll && isInternalCard(def.title, en)) continue;
-    if (query.hero !== 'all') {
-      const heroes = def.heroes?.length ? def.heroes : ['Common'];
-      if (!heroes.includes(query.hero)) continue;
+    if (queryHero !== 'all') {
+      const heroes = normalizedHeroes(def.heroes);
+      if (!heroes.includes(queryHero)) continue;
     }
     if (query.tier !== 'all' && def.startingTier !== query.tier) continue;
     if (type === 'Item' && query.size !== 'all' && def.size !== query.size)
@@ -198,6 +206,10 @@ export function filterEncounters(
 ): CodexEncounterRow[] {
   if (!encounters) return [];
   const needle = query.q.trim().toLowerCase();
+  const queryHero =
+    query.hero === 'all'
+      ? 'all'
+      : (normalizeCodexHero(query.hero) ?? query.hero);
   const out: CodexEncounterRow[] = [];
 
   for (const [id, def] of Object.entries(encounters)) {
@@ -211,12 +223,12 @@ export function filterEncounters(
     if (!query.showAll && !def.codexVisible) continue;
     if (query.tier !== 'all' && def.tier !== query.tier) continue;
 
-    if (query.tab !== 'monsters' && query.hero !== 'all') {
-      const heroes = def.heroes?.length ? def.heroes : ['Common'];
+    if (query.tab !== 'monsters' && queryHero !== 'all') {
+      const heroes = normalizedHeroes(def.heroes);
       const matches =
-        query.hero === 'Common'
+        queryHero === 'Common'
           ? heroes.includes('Common')
-          : heroes.includes('Common') || heroes.includes(query.hero);
+          : heroes.includes('Common') || heroes.includes(queryHero);
       if (!matches) continue;
     }
 

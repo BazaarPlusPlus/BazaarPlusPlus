@@ -5,6 +5,7 @@ import type {
 } from '@bazaarplusplus/ui/game';
 
 import {
+  CODEX_HEROES,
   DEFAULT_CODEX_QUERY,
   buildCodexSearch,
   filterCards,
@@ -35,6 +36,15 @@ describe('codex query serialization', () => {
         q: '  Adira '
       })
     ).toBe('?lang=en&tab=trainers&q=Adira&hero=Vanessa');
+  });
+
+  test('normalizes legacy hero aliases like Hero8 to canonical TheDragons', () => {
+    expect(CODEX_HEROES).toContain('TheDragons');
+    expect(CODEX_HEROES).not.toContain('Hero8');
+    expect(parseCodexQuery('?hero=Hero8').hero).toBe('TheDragons');
+    expect(parseCodexQuery('?hero=TheDragons').hero).toBe('TheDragons');
+    expect(parseCodexQuery('?hero=Common').hero).toBe('Common');
+    expect(parseCodexQuery('?hero=UnknownHero').hero).toBe('all');
   });
 });
 
@@ -202,5 +212,53 @@ describe('codex filtering', () => {
       { ...DEFAULT_CODEX_QUERY, tab: 'events', subKind: 'pedestal' }
     );
     expect(pedestals.map((r) => r.id)).toEqual(['pedestal-tomb']);
+  });
+
+  test('matches GameData Hero8 entries against canonical TheDragons filter', () => {
+    const dragonCards: Record<string, CardDefinition> = {
+      ...cards,
+      'item-dragon': {
+        title: '龙息',
+        type: 'Item',
+        size: 'Medium',
+        heroes: ['Hero8'],
+        tags: [],
+        startingTier: 'Silver',
+        attributes: {},
+        lines: [],
+        enchantments: {}
+      }
+    };
+    const dragonEncounters: Record<string, EncounterDefinition> = {
+      ...encounters,
+      'merchant-dragon': {
+        kind: 'merchant',
+        title: '双龙商人',
+        tier: 'Gold',
+        heroes: ['Hero8'],
+        codexVisible: true
+      }
+    };
+
+    expect(
+      filterCards(dragonCards, (id) => enNames[id] ?? null, {}, 'Item', {
+        ...DEFAULT_CODEX_QUERY,
+        tab: 'items',
+        hero: 'TheDragons'
+      }).map((r) => r.id)
+    ).toEqual(['item-dragon']);
+
+    expect(
+      filterEncounters(
+        dragonEncounters,
+        (id) => zhNames[id] ?? null,
+        (id) => enNames[id] ?? null,
+        {
+          ...DEFAULT_CODEX_QUERY,
+          tab: 'merchants',
+          hero: 'TheDragons'
+        }
+      ).map((r) => r.id)
+    ).toEqual(['merchant-dragon']);
   });
 });

@@ -1,4 +1,4 @@
-import type { RunOutcomeTier } from '@bazaarplusplus/ui/game';
+import { heroName, type RunOutcomeTier } from '@bazaarplusplus/ui/game';
 import type { CodexTab } from '../features/codex/codex-model';
 import type { AndroidSource } from '../features/download/installer';
 import type { HeroMetricsSegment } from '../features/heroes/hero-metrics-dataset';
@@ -261,18 +261,6 @@ type CodexCopy = {
   emptyBody: string;
   encountersPendingTitle: string;
   encountersPendingBody: string;
-  heroes: Record<
-    | 'Vanessa'
-    | 'Pygmalien'
-    | 'Dooley'
-    | 'Jules'
-    | 'Mak'
-    | 'Stelle'
-    | 'Karnok'
-    | 'Hero8'
-    | 'Common',
-    string
-  >;
 };
 
 type LocalizedSiteCopy = {
@@ -554,18 +542,7 @@ const zh: LocalizedSiteCopy = {
     emptyBody: '试试调整搜索词或放宽筛选条件。',
     encountersPendingTitle: '遭遇与野怪目录尚未发布',
     encountersPendingBody:
-      '当前 CDN 目录暂未包含遭遇与野怪数据，待下次目录自动同步后即可查阅。',
-    heroes: {
-      Vanessa: '瓦内莎',
-      Pygmalien: '皮格马利翁',
-      Dooley: '杜利',
-      Jules: '朱尔斯',
-      Mak: '马克',
-      Stelle: '斯黛尔',
-      Karnok: '卡诺克',
-      Hero8: '龙裔',
-      Common: '中立'
-    }
+      '当前 CDN 目录暂未包含遭遇与野怪数据，待下次目录自动同步后即可查阅。'
   },
   stats: {
     heroes: {
@@ -1051,18 +1028,7 @@ const en: LocalizedSiteCopy = {
     emptyBody: 'Try another search term or clear one of the active filters.',
     encountersPendingTitle: 'Encounter catalog not yet published',
     encountersPendingBody:
-      'The published catalog does not carry encounter and monster data yet. It will appear after the next catalog sync.',
-    heroes: {
-      Vanessa: 'Vanessa',
-      Pygmalien: 'Pygmalien',
-      Dooley: 'Dooley',
-      Jules: 'Jules',
-      Mak: 'Mak',
-      Stelle: 'Stelle',
-      Karnok: 'Karnok',
-      Hero8: 'The Dragons',
-      Common: 'Neutral'
-    }
+      'The published catalog does not carry encounter and monster data yet. It will appear after the next catalog sync.'
   },
   stats: {
     heroes: {
@@ -1371,23 +1337,8 @@ const en: LocalizedSiteCopy = {
 
 const messages: Record<Locale, LocalizedSiteCopy> = { zh, en };
 
-const heroNames: Record<Locale, Readonly<Record<string, string>>> = {
-  zh: {
-    Vanessa: '凡妮莎',
-    Pygmalien: '皮格马利翁',
-    Dooley: '杜利',
-    Mak: '马克',
-    Jules: '朱尔斯',
-    Stelle: '斯黛拉',
-    Karnok: '卡诺克',
-    TheDragons: '双龙'
-  },
-  en: { TheDragons: 'The Dragons' }
-};
-
 export function getHeroDisplayName(hero: string, locale: Locale): string {
-  const names = heroNames[locale];
-  return Object.hasOwn(names, hero) ? names[hero] : hero;
+  return heroName(hero, locale);
 }
 
 export function getSiteCopy(locale: Locale): LocalizedSiteCopy {

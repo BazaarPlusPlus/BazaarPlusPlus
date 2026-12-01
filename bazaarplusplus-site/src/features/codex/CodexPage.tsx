@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Button, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
+import {
+  Button,
+  FilterPill,
+  Input,
+  SegmentedControl,
+  StatusPanel
+} from '@bazaarplusplus/ui';
 import {
   CardCatalog,
   CardChip,
@@ -9,6 +15,7 @@ import {
   cardStatsFromAttributes,
   cardTiers,
   fillTerm,
+  heroName,
   publishedCardSource,
   useCardCatalog,
   useCardDefinitions,
@@ -150,8 +157,8 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   const encountersMissing =
     needsEncounters && !encountersLoading && !encountersAvailable;
 
-  const healthIcon = icon('health') ?? icon('heart');
-  const goldIcon = icon('gold');
+  const healthIcon = icon('stat-health') ?? icon('health');
+  const goldIcon = icon('stat-coins') ?? icon('coins');
   const xpIcon = icon('xp');
 
   return (
@@ -159,12 +166,12 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
       <div className="grid gap-6">
         <div className="grid gap-1">
           <PageHeading title={copy.title} />
-          <p className="text-body text-text-2">{copy.subtitle}</p>
+          <p className="text-bpp-body text-bpp-text-2">{copy.subtitle}</p>
         </div>
 
         <section
           aria-label={copy.filtersLabel}
-          className="grid gap-4 rounded-panel border border-line bg-panel p-4"
+          className="grid gap-4 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-full overflow-x-auto">
@@ -188,7 +195,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
             </div>
 
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
-              <input
+              <Input
                 type="search"
                 value={query.q}
                 onChange={(event) => updateQuery({ q: event.target.value })}
@@ -198,7 +205,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                     : copy.searchPlaceholder
                 }
                 aria-label={copy.searchLabel}
-                className="h-9 w-full min-w-0 rounded-control border border-line bg-canvas px-3 text-body text-text-1 placeholder:text-text-2 focus:border-accent focus:outline-none"
+                className="w-full"
               />
               {hasActiveFilter && (
                 <Button variant="ghost" size="sm" onClick={resetFilters}>
@@ -208,39 +215,26 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
             </div>
           </div>
 
-          <div className="grid gap-2.5 border-t border-line pt-3">
+          <div className="grid gap-2.5 border-t border-bpp-line pt-3">
             {query.tab !== 'monsters' && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-micro font-semibold text-text-2">
+                <span className="mr-1 text-bpp-micro font-semibold text-bpp-text-2">
                   {copy.heroFilter}
                 </span>
-                <button
-                  type="button"
+                <FilterPill
+                  pressed={query.hero === 'all'}
                   onClick={() => updateQuery({ hero: 'all' })}
-                  aria-pressed={query.hero === 'all'}
-                  className={`inline-flex h-7 items-center gap-1 rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                    query.hero === 'all'
-                      ? 'border-accent bg-selected font-semibold text-text-1'
-                      : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                  }`}
                 >
                   {copy.allOption}
-                </button>
+                </FilterPill>
                 {CODEX_HEROES.map((hero) => {
                   const portrait =
                     hero === 'Common' ? null : heroIcon(hero, 'portrait');
-                  const active = query.hero === hero;
                   return (
-                    <button
+                    <FilterPill
                       key={hero}
-                      type="button"
+                      pressed={query.hero === hero}
                       onClick={() => updateQuery({ hero })}
-                      aria-pressed={active}
-                      className={`inline-flex h-7 items-center gap-1.5 rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                        active
-                          ? 'border-accent bg-selected font-semibold text-text-1'
-                          : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                      }`}
                     >
                       {portrait && (
                         <img
@@ -248,11 +242,11 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                           alt=""
                           width={16}
                           height={16}
-                          className="size-4 rounded-pill object-cover"
+                          className="size-4 rounded-bpp-pill object-cover"
                         />
                       )}
-                      <span>{copy.heroes[hero]}</span>
-                    </button>
+                      <span>{heroName(hero, locale)}</span>
+                    </FilterPill>
                   );
                 })}
               </div>
@@ -260,162 +254,109 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-micro font-semibold text-text-2">
+                <span className="mr-1 text-bpp-micro font-semibold text-bpp-text-2">
                   {copy.tierFilter}
                 </span>
-                <button
-                  type="button"
+                <FilterPill
+                  pressed={query.tier === 'all'}
                   onClick={() => updateQuery({ tier: 'all' })}
-                  aria-pressed={query.tier === 'all'}
-                  className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                    query.tier === 'all'
-                      ? 'border-accent bg-selected font-semibold text-text-1'
-                      : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                  }`}
                 >
                   {copy.allOption}
-                </button>
-                {cardTiers.map((tier) => {
-                  const active = query.tier === tier;
-                  return (
-                    <button
-                      key={tier}
-                      type="button"
-                      onClick={() => updateQuery({ tier })}
-                      aria-pressed={active}
-                      className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                        active
-                          ? 'border-accent bg-selected font-semibold text-text-1'
-                          : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                      }`}
-                    >
-                      {terms.tiers[tier]}
-                    </button>
-                  );
-                })}
+                </FilterPill>
+                {cardTiers.map((tier) => (
+                  <FilterPill
+                    key={tier}
+                    pressed={query.tier === tier}
+                    onClick={() => updateQuery({ tier })}
+                  >
+                    {terms.tiers[tier]}
+                  </FilterPill>
+                ))}
               </div>
 
               {query.tab === 'items' && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-micro font-semibold text-text-2">
+                  <span className="mr-1 text-bpp-micro font-semibold text-bpp-text-2">
                     {copy.sizeFilter}
                   </span>
-                  <button
-                    type="button"
+                  <FilterPill
+                    pressed={query.size === 'all'}
                     onClick={() => updateQuery({ size: 'all' })}
-                    aria-pressed={query.size === 'all'}
-                    className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                      query.size === 'all'
-                        ? 'border-accent bg-selected font-semibold text-text-1'
-                        : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                    }`}
                   >
                     {copy.allOption}
-                  </button>
-                  {SIZES.map((sz) => {
-                    const active = query.size === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => updateQuery({ size: sz })}
-                        aria-pressed={active}
-                        className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                          active
-                            ? 'border-accent bg-selected font-semibold text-text-1'
-                            : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                        }`}
-                      >
-                        {terms.card.sizes[sz] ?? sz}
-                      </button>
-                    );
-                  })}
+                  </FilterPill>
+                  {SIZES.map((sz) => (
+                    <FilterPill
+                      key={sz}
+                      pressed={query.size === sz}
+                      onClick={() => updateQuery({ size: sz })}
+                    >
+                      {terms.card.sizes[sz] ?? sz}
+                    </FilterPill>
+                  ))}
                 </div>
               )}
 
               {query.tab === 'monsters' && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-micro font-semibold text-text-2">
+                  <span className="mr-1 text-bpp-micro font-semibold text-bpp-text-2">
                     {copy.levelFilter}
                   </span>
-                  <button
-                    type="button"
+                  <FilterPill
+                    pressed={query.level === 'all'}
                     onClick={() => updateQuery({ level: 'all' })}
-                    aria-pressed={query.level === 'all'}
-                    className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                      query.level === 'all'
-                        ? 'border-accent bg-selected font-semibold text-text-1'
-                        : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                    }`}
                   >
                     {copy.allOption}
-                  </button>
-                  {MONSTER_LEVELS.map((lvl) => {
-                    const active = query.level === lvl;
-                    return (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => updateQuery({ level: lvl })}
-                        aria-pressed={active}
-                        className={`inline-flex h-7 items-center rounded-pill border px-2 text-micro font-medium tabular-nums transition-colors duration-(--t-fast) ${
-                          active
-                            ? 'border-accent bg-selected font-semibold text-text-1'
-                            : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                        }`}
-                      >
-                        {lvl}
-                      </button>
-                    );
-                  })}
+                  </FilterPill>
+                  {MONSTER_LEVELS.map((lvl) => (
+                    <FilterPill
+                      key={lvl}
+                      pressed={query.level === lvl}
+                      onClick={() => updateQuery({ level: lvl })}
+                      className="tabular-nums"
+                    >
+                      {lvl}
+                    </FilterPill>
+                  ))}
                 </div>
               )}
 
               {query.tab === 'events' && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-micro font-semibold text-text-2">
+                  <span className="mr-1 text-bpp-micro font-semibold text-bpp-text-2">
                     {copy.subKindFilter}
                   </span>
                   {(['all', 'event', 'pedestal'] as CodexEventSubKind[]).map(
-                    (sub) => {
-                      const active = query.subKind === sub;
-                      return (
-                        <button
-                          key={sub}
-                          type="button"
-                          onClick={() => updateQuery({ subKind: sub })}
-                          aria-pressed={active}
-                          className={`inline-flex h-7 items-center rounded-pill border px-2.5 text-micro font-medium transition-colors duration-(--t-fast) ${
-                            active
-                              ? 'border-accent bg-selected font-semibold text-text-1'
-                              : 'border-line bg-canvas text-text-2 hover:bg-hover hover:text-text-1'
-                          }`}
-                        >
-                          {sub === 'all'
-                            ? copy.allOption
-                            : terms.encounter.kinds[sub]}
-                        </button>
-                      );
-                    }
+                    (sub) => (
+                      <FilterPill
+                        key={sub}
+                        pressed={query.subKind === sub}
+                        onClick={() => updateQuery({ subKind: sub })}
+                      >
+                        {sub === 'all'
+                          ? copy.allOption
+                          : terms.encounter.kinds[sub]}
+                      </FilterPill>
+                    )
                   )}
                 </div>
               )}
 
-              <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-micro text-text-2">
+              <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-bpp-micro text-bpp-text-2">
                 <input
                   type="checkbox"
                   checked={query.showAll}
                   onChange={(event) =>
                     updateQuery({ showAll: event.target.checked })
                   }
-                  className="accent-accent"
+                  className="accent-bpp-accent"
                 />
                 <span>{copy.showAllVariants}</span>
               </label>
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-small text-text-2">
+          <div className="flex items-center justify-between text-bpp-small text-bpp-text-2">
             <span>{fillTerm(copy.resultCount, { n: totalMatches })}</span>
           </div>
         </section>
@@ -537,7 +478,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                 return (
                   <div
                     key={id}
-                    className="grid content-start gap-3 rounded-panel border border-line bg-panel p-4 transition-colors duration-(--t-fast) hover:border-accent"
+                    className="grid content-start gap-3 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4 transition-colors duration-(--bpp-t-fast) hover:border-bpp-accent"
                   >
                     <div className="flex items-start gap-3">
                       <button
@@ -567,11 +508,11 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                               </span>
                             )}
                           </div>
-                          <strong className="truncate text-body font-semibold text-text-1">
+                          <strong className="truncate text-bpp-body font-semibold text-bpp-text-1">
                             {definition.title}
                           </strong>
                           {definition.description && (
-                            <p className="line-clamp-2 text-small text-text-2">
+                            <p className="line-clamp-2 text-bpp-small text-bpp-text-2">
                               {definition.description}
                             </p>
                           )}
@@ -587,7 +528,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                     </div>
 
                     {monster && (
-                      <div className="grid gap-2 border-t border-line pt-2.5">
+                      <div className="grid gap-2 border-t border-bpp-line pt-2.5">
                         <ul className="bpp-monster-stats">
                           {monster.health > 0 && (
                             <li className="bpp-monster-stat">
@@ -668,7 +609,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                     )}
 
                     {shop && (
-                      <div className="bpp-shop-rules border-t border-line pt-2.5">
+                      <div className="bpp-shop-rules border-t border-bpp-line pt-2.5">
                         {shop.slots && (
                           <span className="bpp-encounter-meta-pill">
                             {fillTerm(terms.encounter.slots, { n: shop.slots })}
@@ -699,7 +640,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                     )}
 
                     {definition.options && definition.options.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 border-t border-line pt-2.5">
+                      <div className="flex flex-wrap gap-1.5 border-t border-bpp-line pt-2.5">
                         {definition.options.slice(0, 4).map((opt) => (
                           <span
                             key={opt.id}

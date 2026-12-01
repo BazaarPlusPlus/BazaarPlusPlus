@@ -94,13 +94,13 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
     {
       mark: '+',
       label: copy.added,
-      tone: 'text-success',
+      tone: 'text-bpp-success',
       values: added.map(cardName)
     },
     {
       mark: '↑',
       label: copy.tierUp,
-      tone: 'text-accent',
+      tone: 'text-bpp-accent',
       values: upgraded.map(
         (c) =>
           `${cardName(c)} ${tierName(locale, c.previousTier)}→${tierName(locale, c.tier)}`
@@ -109,20 +109,20 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
     {
       mark: '−',
       label: copy.left,
-      tone: 'text-text-3',
+      tone: 'text-bpp-text-3',
       values: left.map(cardName)
     }
   ].filter((row) => row.values.length > 0);
   if (rows.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-1.5 text-small">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-1.5 text-bpp-small">
       {rows.map((row) => (
         <div key={row.label} className="contents">
           <dt className={`font-medium whitespace-nowrap ${row.tone}`}>
             <span aria-hidden="true">{row.mark} </span>
             {row.label}
           </dt>
-          <dd className="text-text-2">{row.values.join(' · ')}</dd>
+          <dd className="text-bpp-text-2">{row.values.join(' · ')}</dd>
         </div>
       ))}
     </dl>
@@ -151,7 +151,7 @@ function RunHeroMark({
   return (
     <span
       aria-hidden="true"
-      className="size-3 shrink-0 rounded-pill"
+      className="size-3 shrink-0 rounded-bpp-pill"
       style={{ backgroundColor: getHeroColor(heroLabel) }}
     />
   );
@@ -211,7 +211,7 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
           />
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
-          <span className="min-w-0 truncate text-small text-text-3">
+          <span className="min-w-0 truncate text-bpp-small text-bpp-text-3">
             {battle.encounterId}
           </span>
         )}
@@ -416,7 +416,7 @@ export default function RunPage({ location, replacePage }: Props) {
     <PageLayout location={location} width="wide" busy={summary.isPending}>
       <a
         href={recordsHref}
-        className="w-fit text-small text-text-2 no-underline hover:text-text-1"
+        className="w-fit text-bpp-small text-bpp-text-2 no-underline hover:text-bpp-text-1"
       >
         ← {copy.allRecords}
       </a>
@@ -442,7 +442,7 @@ export default function RunPage({ location, replacePage }: Props) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <RunHeroMark heroKey={run.hero} heroLabel={hero} />
-              <h1 className="text-display leading-[1.3] font-semibold text-text-1">
+              <h1 className="text-bpp-display leading-[1.3] font-semibold text-bpp-text-1">
                 {hero}
               </h1>
               <RunOutcome
@@ -451,9 +451,9 @@ export default function RunPage({ location, replacePage }: Props) {
                 losses={run.losses}
               />
             </div>
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small tabular-nums">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-bpp-small tabular-nums">
               <RunFacts run={run} locale={locale} />
-              <span className="text-text-3">
+              <span className="text-bpp-text-3">
                 {date.format(run.ended_at_ms)}
               </span>
             </div>

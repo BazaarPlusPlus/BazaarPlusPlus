@@ -56,7 +56,7 @@ function PlatformHeader({
 }) {
   return (
     <div className="flex items-center gap-4">
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-panel border border-line bg-canvas">
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-bpp-panel border border-bpp-line bg-bpp-canvas">
         <img src={icon} alt="" aria-hidden="true" className="size-7" />
       </span>
       <div className="min-w-0">
@@ -64,7 +64,7 @@ function PlatformHeader({
           <SectionHeading>{title}</SectionHeading>
           {badge}
         </div>
-        <p className="mt-1 text-body text-text-3">{arch}</p>
+        <p className="mt-1 text-bpp-body text-bpp-text-3">{arch}</p>
       </div>
     </div>
   );
@@ -124,15 +124,17 @@ function DownloadCard({
       />
 
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-body text-text-3">{copy.versionLabel}</span>
+        <span className="text-bpp-body text-bpp-text-3">
+          {copy.versionLabel}
+        </span>
         {status === 'loading' ? (
-          <span className="inline-block h-5 w-20 self-center rounded-control bg-hover motion-safe:animate-pulse" />
+          <span className="inline-block h-5 w-20 self-center rounded-bpp-control bg-bpp-hover motion-safe:animate-pulse" />
         ) : download ? (
-          <span className="text-lg font-semibold text-accent tabular-nums">
+          <span className="text-lg font-semibold text-bpp-accent tabular-nums">
             v{download.version}
           </span>
         ) : (
-          <span className="text-body text-text-2">
+          <span className="text-bpp-body text-bpp-text-2">
             {copy.versionUnavailable}
           </span>
         )}
@@ -183,8 +185,8 @@ function DownloadCard({
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-body text-text-3">{label}</dt>
-      <dd className="min-w-0 text-body text-text-1">{children}</dd>
+      <dt className="text-bpp-body text-bpp-text-3">{label}</dt>
+      <dd className="min-w-0 text-bpp-body text-bpp-text-1">{children}</dd>
     </>
   );
 }
@@ -204,7 +206,7 @@ function FeedbackGroupButton({ copy }: { copy: DownloadPageCopy['android'] }) {
   return (
     <Button
       title={copy.feedbackCopy}
-      icon={copied ? <CheckIcon className="text-success" /> : <UsersIcon />}
+      icon={copied ? <CheckIcon className="text-bpp-success" /> : <UsersIcon />}
       onClick={() => {
         void navigator.clipboard
           ?.writeText(ANDROID_FEEDBACK_QQ_GROUP)
@@ -240,20 +242,20 @@ function AndroidChecksum({
   }, [status]);
 
   return (
-    <details className="min-w-0 text-sm text-text-2">
-      <summary className="min-h-(--touch-target) cursor-pointer py-2 hover:text-text-1 md:min-h-(--control-md)">
+    <details className="min-w-0 text-sm text-bpp-text-2">
+      <summary className="min-h-(--bpp-touch-target) cursor-pointer py-2 hover:text-bpp-text-1 md:min-h-(--bpp-control-md)">
         {copy.sha256Label}{' '}
-        <code className="ml-2 font-(family-name:--font-mono)">
+        <code className="ml-2 font-(family-name:--bpp-font-mono)">
           {hash.slice(0, 8)}…{hash.slice(-8)}
         </code>
       </summary>
       <div className="flex min-w-0 flex-col items-start gap-2 pb-2">
-        <code className="max-w-full font-(family-name:--font-mono) break-all select-all">
+        <code className="max-w-full font-(family-name:--bpp-font-mono) break-all select-all">
           {hash}
         </code>
         <Button
           size="sm"
-          className="max-md:min-h-(--touch-target)"
+          className="max-md:min-h-(--bpp-touch-target)"
           onClick={() => {
             void (async () => {
               try {
@@ -298,8 +300,8 @@ function AndroidCard({
         arch={androidCopy.arch}
         badge={<Badge tone="warn">{androidCopy.badge}</Badge>}
       />
-      <p className="flex items-start gap-2 text-sm text-text-2">
-        <AlertIcon className="mt-1 size-4 shrink-0 text-warning" />
+      <p className="flex items-start gap-2 text-sm text-bpp-text-2">
+        <AlertIcon className="mt-1 size-4 shrink-0 text-bpp-warning" />
         <span>{androidCopy.notice}</span>
       </p>
       <div className="grid gap-6 md:grid-cols-2">
@@ -307,13 +309,15 @@ function AndroidCard({
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
             <Fact label={copy.versionLabel}>
               {loading ? (
-                <span className="inline-block h-5 w-20 rounded-control bg-hover align-middle motion-safe:animate-pulse" />
+                <span className="inline-block h-5 w-20 rounded-bpp-control bg-bpp-hover align-middle motion-safe:animate-pulse" />
               ) : release ? (
-                <span className="text-lg font-semibold text-accent tabular-nums">
+                <span className="text-lg font-semibold text-bpp-accent tabular-nums">
                   v{release.version}
                 </span>
               ) : (
-                <span className="text-text-2">{copy.versionUnavailable}</span>
+                <span className="text-bpp-text-2">
+                  {copy.versionUnavailable}
+                </span>
               )}
             </Fact>
             {release && (
@@ -344,7 +348,7 @@ function AndroidCard({
               </>
             )}
           </dl>
-          <div className="flex flex-wrap items-center gap-2 max-md:[&>*]:min-h-(--touch-target)">
+          <div className="flex flex-wrap items-center gap-2 max-md:[&>*]:min-h-(--bpp-touch-target)">
             <Button
               variant="primary"
               href={release?.app.url ?? '#'}
@@ -369,7 +373,7 @@ function AndroidCard({
             <AndroidChecksum hash={release.app.sha256} copy={androidCopy} />
           )}
         </div>
-        <div className="min-w-0 border-t border-line pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+        <div className="min-w-0 border-t border-bpp-line pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
           <ol
             aria-label={androidCopy.stepsTitle}
             className="flex flex-col gap-3"
@@ -377,23 +381,23 @@ function AndroidCard({
             {androidCopy.steps.map((step, index) => (
               <li key={step.title} className="flex min-w-0 items-start gap-3">
                 <span
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-hover text-sm text-text-2 tabular-nums"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-bpp-hover text-sm text-bpp-text-2 tabular-nums"
                   aria-hidden="true"
                 >
                   {index + 1}
                 </span>
                 <div className="min-w-0">
-                  <p className="font-medium text-text-1">{step.title}</p>
-                  <p className="mt-1 text-sm text-text-2">{step.body}</p>
+                  <p className="font-medium text-bpp-text-1">{step.title}</p>
+                  <p className="mt-1 text-sm text-bpp-text-2">{step.body}</p>
                 </div>
               </li>
             ))}
           </ol>
           <details className="mt-3 text-sm">
-            <summary className="min-h-(--touch-target) cursor-pointer py-2 text-text-2 hover:text-text-1 md:min-h-(--control-md)">
+            <summary className="min-h-(--bpp-touch-target) cursor-pointer py-2 text-bpp-text-2 hover:text-bpp-text-1 md:min-h-(--bpp-control-md)">
               {androidCopy.limitsTitle}
             </summary>
-            <ul className="flex list-disc flex-col gap-2 pt-2 pl-5 text-text-2">
+            <ul className="flex list-disc flex-col gap-2 pt-2 pl-5 text-bpp-text-2">
               {androidCopy.limits.map((limit) => (
                 <li key={limit}>{limit}</li>
               ))}
@@ -407,9 +411,9 @@ function AndroidCard({
 
 function Banner({ children }: { children: ReactNode }) {
   return (
-    <p className="flex items-start gap-2 rounded-panel border border-warning-line bg-warning-subtle px-3 py-2.5 text-body leading-6 text-text-1">
+    <p className="flex items-start gap-2 rounded-bpp-panel border border-bpp-warning-line bg-bpp-warning-subtle px-3 py-2.5 text-bpp-body leading-6 text-bpp-text-1">
       <span aria-hidden="true" className="flex h-6 shrink-0 items-center">
-        <AlertIcon className="size-4 shrink-0 text-warning" />
+        <AlertIcon className="size-4 shrink-0 text-bpp-warning" />
       </span>
       <span>{children}</span>
     </p>
@@ -426,7 +430,7 @@ function FailureFallback({ copy }: { copy: DownloadPageCopy }) {
         href={GITHUB_RELEASE_URL}
         target="_blank"
         rel="noreferrer"
-        className="text-accent underline-offset-4 hover:underline"
+        className="text-bpp-accent underline-offset-4 hover:underline"
       >
         {copy.releaseFallbackLink}
       </a>
@@ -489,15 +493,15 @@ export default function DownloadPage({
       </section>
 
       <section className="panel flex flex-col gap-3 p-6">
-        <h2 className="text-body font-semibold text-text-1">
+        <h2 className="text-bpp-body font-semibold text-bpp-text-1">
           {copy.desktopNoteTitle}
         </h2>
-        <ul className="flex flex-col gap-2 text-body text-text-2">
+        <ul className="flex flex-col gap-2 text-bpp-body text-bpp-text-2">
           {copy.noteParagraphs.map((paragraph, index) => (
             <li key={index} className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="mt-2.5 size-1 shrink-0 rounded-full bg-text-3"
+                className="mt-2.5 size-1 shrink-0 rounded-full bg-bpp-text-3"
               />
               <span>{paragraph}</span>
             </li>

@@ -198,11 +198,14 @@ export default function HeroTrendPanel({
     <section className="hero-trend-panel panel grid min-w-0 content-start gap-3 p-3 sm:p-4">
       <div ref={chartRef} data-testid="daily-winrate-chart" className="min-w-0">
         {series.length > 0 && dayAxis.length === 1 ? (
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-3 text-sm">
-            <time dateTime={dayAxis[0]} className="font-semibold text-text-1">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-bpp-line pb-3 text-sm">
+            <time
+              dateTime={dayAxis[0]}
+              className="font-semibold text-bpp-text-1"
+            >
               {formatShortDate(dayAxis[0], locale)}
             </time>
-            <span className="text-text-2">{heroCopy.trend.singleDay}</span>
+            <span className="text-bpp-text-2">{heroCopy.trend.singleDay}</span>
           </div>
         ) : series.length > 0 ? (
           <svg
@@ -221,13 +224,13 @@ export default function HeroTrendPanel({
                     y1={y}
                     x2={chartWidth - CHART_PADDING.right}
                     y2={y}
-                    className="stroke-line"
+                    className="stroke-bpp-line"
                     strokeWidth="1"
                   />
                   <text
                     x={CHART_PADDING.left - 12}
                     y={y + 4}
-                    className="fill-text-3 font-sans text-sm tabular-nums"
+                    className="fill-bpp-text-3 font-bpp-sans text-sm tabular-nums"
                     textAnchor="end"
                   >
                     {tick}%
@@ -249,8 +252,10 @@ export default function HeroTrendPanel({
                     <text
                       x={x}
                       y={chartHeight - 12}
-                      className={`font-sans text-sm tabular-nums ${
-                        isLast ? 'fill-text-1 font-semibold' : 'fill-text-3'
+                      className={`font-bpp-sans text-sm tabular-nums ${
+                        isLast
+                          ? 'fill-bpp-text-1 font-semibold'
+                          : 'fill-bpp-text-3'
                       }`}
                       textAnchor="middle"
                     >
@@ -264,7 +269,7 @@ export default function HeroTrendPanel({
             {orderedSeries.map((heroSeries) => {
               const isFocused = heroSeries.hero === focusedSeries?.hero;
               const lineColor = isFocused
-                ? `color-mix(in srgb, ${heroSeries.color} 78%, var(--text-1))`
+                ? `color-mix(in srgb, ${heroSeries.color} 78%, var(--bpp-text-1))`
                 : heroSeries.color;
               const segments = heroSeries.segments.map((segment) => {
                 const points = segment.map(toChartPoint);
@@ -287,7 +292,7 @@ export default function HeroTrendPanel({
                   key={heroSeries.hero}
                   data-testid="daily-winrate-line"
                   data-hero={heroSeries.hero}
-                  className="transition-opacity duration-(--t-fast)"
+                  className="transition-opacity duration-(--bpp-t-fast)"
                 >
                   {segments.map(({ path }, segmentIndex) => (
                     <path
@@ -347,7 +352,7 @@ export default function HeroTrendPanel({
                         r={isFocused ? '4.5' : '3'}
                         fill={lineColor}
                         opacity={isFocused ? 1 : points.length === 1 ? 0.65 : 0}
-                        className="stroke-panel"
+                        className="stroke-bpp-panel"
                         strokeWidth="2"
                         onMouseEnter={() => showPoint(point)}
                         onMouseLeave={clearPoint}
@@ -372,7 +377,7 @@ export default function HeroTrendPanel({
                   y1={CHART_PADDING.top}
                   x2={hoveredPoint.x}
                   y2={chartBottom}
-                  className="stroke-text-3"
+                  className="stroke-bpp-text-3"
                   strokeOpacity="0.6"
                   strokeWidth="1"
                   strokeDasharray="2 3"
@@ -393,27 +398,27 @@ export default function HeroTrendPanel({
                   width={POINT_TOOLTIP_WIDTH}
                   height={POINT_TOOLTIP_HEIGHT}
                   rx="6"
-                  className="fill-selected stroke-line-strong"
+                  className="fill-bpp-selected stroke-bpp-line-strong"
                   strokeWidth="1"
                 />
                 <text
                   x={tooltipX + 12}
                   y={tooltipY + 22}
-                  className="fill-text-1 font-sans text-sm font-semibold"
+                  className="fill-bpp-text-1 font-bpp-sans text-sm font-semibold"
                 >
                   {getHeroDisplayName(hoveredPoint.hero, locale)}
                 </text>
                 <text
                   x={tooltipX + 12}
                   y={tooltipY + 42}
-                  className="fill-text-3 font-sans text-sm tabular-nums"
+                  className="fill-bpp-text-3 font-bpp-sans text-sm tabular-nums"
                 >
                   {formatShortDate(hoveredPoint.day, locale)}
                 </text>
                 <text
                   x={tooltipX + POINT_TOOLTIP_WIDTH - 14}
                   y={tooltipY + 42}
-                  className="fill-text-1 font-sans text-base font-semibold tabular-nums"
+                  className="fill-bpp-text-1 font-bpp-sans text-base font-semibold tabular-nums"
                   textAnchor="end"
                 >
                   {formatPercent(hoveredPoint.winRate)}
@@ -422,14 +427,16 @@ export default function HeroTrendPanel({
             ) : null}
           </svg>
         ) : (
-          <div className="flex h-full min-h-[220px] items-center justify-center text-body text-text-2">
+          <div className="flex h-full min-h-[220px] items-center justify-center text-bpp-body text-bpp-text-2">
             {heroCopy.snapshot.noData}
           </div>
         )}
       </div>
 
       {focusedSeries != null && focusedSeries.nullPointCount > 0 ? (
-        <p className="text-sm text-text-3">{heroCopy.coverage.noTrendValue}</p>
+        <p className="text-sm text-bpp-text-3">
+          {heroCopy.coverage.noTrendValue}
+        </p>
       ) : null}
 
       <div className="hero-trend-legend">
@@ -442,7 +449,7 @@ export default function HeroTrendPanel({
               onMouseEnter={() => onFocusHero(heroSeries.hero)}
               onFocus={() => onFocusHero(heroSeries.hero)}
               onClick={() => onFocusHero(heroSeries.hero)}
-              className="min-w-0 cursor-pointer rounded-control"
+              className="min-w-0 cursor-pointer rounded-bpp-control"
               aria-pressed={isFocused}
               aria-label={`${getHeroDisplayName(heroSeries.hero, locale)} ${formatNullablePercent(heroSeries.latestWinRate)}`}
             >

@@ -11,7 +11,7 @@ export default function FooterCredit({ locale }: { locale: Locale }) {
       <span>{copy.madeWith}</span>
       <svg
         aria-label={copy.love}
-        className="size-3.5 text-danger"
+        className="size-3.5 text-bpp-danger"
         fill="currentColor"
         role="img"
         viewBox="0 0 24 24"
@@ -20,7 +20,7 @@ export default function FooterCredit({ locale }: { locale: Locale }) {
       </svg>
       <span>{copy.by}</span>
       <a
-        className="text-text-2 underline-offset-4 transition-colors duration-(--t-fast) hover:text-text-1 hover:underline"
+        className="text-bpp-text-2 underline-offset-4 transition-colors duration-(--bpp-t-fast) hover:text-bpp-text-1 hover:underline"
         href={AUTHOR_URL}
         rel="noreferrer"
         target="_blank"
