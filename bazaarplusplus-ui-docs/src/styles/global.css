@@ -17,6 +17,7 @@ body {
 }
 .layout {
   @apply grid min-h-[calc(100vh-3.5rem)];
+  grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 48rem) {
   .layout {

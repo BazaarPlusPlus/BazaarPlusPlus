@@ -227,7 +227,7 @@
   .bpp-board:has(.bpp-card[data-frame='native']) {
     row-gap: var(--bpp-space-8);
   }
-  .bpp-board:has(.bpp-card-stats-top) {
+  .bpp-board:has(.bpp-card-stats-top, .bpp-card-stats[data-mode='flat']) {
     padding-block-start: var(--bpp-space-8);
   }
   .bpp-board-slot,
@@ -846,9 +846,6 @@
   }
   .bpp-card:has(> .bpp-card-stats) .bpp-card-change {
     inset: auto var(--bpp-space-4) var(--bpp-space-4) auto;
-  }
-  .bpp-card:has(> .bpp-card-stats[data-mode='flat']) .bpp-card-change {
-    inset: var(--bpp-space-4) auto auto var(--bpp-space-4);
   }
   .bpp-skill-strip,
   .bpp-card-chip {
@@ -2887,26 +2884,18 @@
     border-color: var(--bpp-card-ammo-loaded-border);
   }
 
-  /* Restrained flat stats badges for CSS-framed or named cards. */
+  /* Restrained flat stats badges for CSS-framed or named cards: gems/multicast on top, ammo at bottom. */
   .bpp-card-stats[data-mode='flat'] {
     position: absolute;
-    inset: auto var(--bpp-space-4) var(--bpp-space-4) var(--bpp-space-4);
+    inset: 0;
     z-index: 2;
     pointer-events: none;
     color: var(--bpp-text-1);
     font-weight: 600;
   }
   .bpp-card[data-name-layout='below'] > .bpp-card-stats[data-mode='flat'] {
-    position: static;
-    inset: auto;
-    padding: var(--bpp-space-4) var(--bpp-space-4) 0;
-    background: var(--bpp-card-name-fill);
-  }
-  .bpp-card[data-name-layout='beside'] > .bpp-card-stats[data-mode='flat'] {
-    grid-column: 2;
-    position: static;
-    inset: auto;
-    padding: 0 var(--bpp-space-12) var(--bpp-space-6);
+    inset: 0 0 auto 0;
+    aspect-ratio: var(--bpp-card-aspect);
   }
   .bpp-card-stats-flat {
     display: flex;
@@ -2915,6 +2904,35 @@
     align-items: center;
     gap: var(--bpp-space-2);
   }
+  .bpp-card-stats-flat-top {
+    position: absolute;
+    inset: 0 var(--bpp-space-2) auto var(--bpp-space-2);
+    translate: 0 -45%;
+  }
+  .bpp-card-stats-flat-bottom {
+    position: absolute;
+    inset: auto var(--bpp-space-2) 0 var(--bpp-space-2);
+    translate: 0 15%;
+  }
+  .bpp-card[data-name-layout='below'] .bpp-card-stats-flat-bottom {
+    inset-block-end: var(--bpp-space-4);
+    translate: none;
+  }
+  .bpp-card[data-name-layout='beside'] > .bpp-card-stats[data-mode='flat'] {
+    grid-column: 2;
+    position: static;
+    inset: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bpp-space-2);
+    padding: 0 var(--bpp-space-12) var(--bpp-space-6);
+  }
+  .bpp-card[data-name-layout='beside'] .bpp-card-stats-flat {
+    position: static;
+    inset: auto;
+    translate: none;
+  }
   .bpp-card-stat-pill {
     --bpp-stat-tone: var(--bpp-accent);
     display: inline-flex;
@@ -2922,13 +2940,15 @@
     gap: var(--bpp-space-2);
     padding: 1px var(--bpp-space-6);
     border: 1px solid
-      color-mix(in srgb, var(--bpp-stat-tone) 35%, var(--bpp-line));
+      color-mix(in srgb, var(--bpp-stat-tone) 45%, var(--bpp-line-strong));
     border-radius: var(--bpp-r-pill);
     background: color-mix(
       in srgb,
-      var(--bpp-stat-tone) 14%,
-      color-mix(in srgb, var(--bpp-bg-canvas) 88%, transparent)
+      var(--bpp-stat-tone) 18%,
+      var(--bpp-bg-canvas)
     );
+    box-shadow: 0 1px 3px
+      color-mix(in srgb, var(--bpp-bg-canvas) 80%, transparent);
     color: var(--bpp-text-1);
     font-size: 0.6875rem;
     font-weight: 600;
@@ -3245,6 +3265,10 @@
     align-items: stretch;
     gap: var(--bpp-space-12);
     --bpp-board-unit: 3.5rem;
+  }
+  .bpp-shop-item-grid:has(.bpp-card-stats) {
+    row-gap: var(--bpp-space-16);
+    padding-block-start: var(--bpp-space-8);
   }
   .bpp-shop-item-grid > .bpp-card {
     width: calc(var(--bpp-board-unit) * 1.45);

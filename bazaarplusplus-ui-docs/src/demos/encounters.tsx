@@ -38,8 +38,11 @@ export default function Encounters({ lang }: DemoProps) {
     detailSamples.find((s) => s.id === activeDetailId) ?? detailSamples[0];
 
   return (
-    <div className="grid gap-6">
-      <section className="grid gap-4" aria-labelledby="encounter-gallery">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
+      <section
+        className="grid min-w-0 gap-4"
+        aria-labelledby="encounter-gallery"
+      >
         <h2 className="text-bpp-title" id="encounter-gallery">
           {t('独立展示', 'Standalone tiles')}
         </h2>

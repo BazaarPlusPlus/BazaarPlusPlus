@@ -119,7 +119,7 @@ export default function BoardDemo({ lang }: DemoProps) {
     )
   );
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
       <div className="bpp-loadout">
         <section className="grid min-w-0 gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">

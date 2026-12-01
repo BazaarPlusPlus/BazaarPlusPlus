@@ -16,6 +16,11 @@ function tailwindColorUtility(name: string): string {
   return `*-bpp-${tw}`;
 }
 
+function formatTokenValue(raw: string): string {
+  const alias = /^\{([A-Za-z0-9][A-Za-z0-9_.-]*)\}$/.exec(raw);
+  return alias ? `var(--bpp-${alias[1]})` : raw;
+}
+
 export default function Foundations({ lang }: DemoProps) {
   const t = (zh: string, en: string) => translate(lang, zh, en);
   const groups: readonly (readonly [string, readonly FoundationEntry[]])[] = [
@@ -30,7 +35,7 @@ export default function Foundations({ lang }: DemoProps) {
           return {
             cssVar,
             utility: tailwindColorUtility(c.name),
-            value: c.value.dark,
+            value: formatTokenValue(c.value.dark),
             swatch: `var(${cssVar})`
           };
         })
@@ -89,20 +94,22 @@ export default function Foundations({ lang }: DemoProps) {
             key={e.cssVar}
             className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-bpp-line py-2 text-bpp-code font-bpp-mono"
           >
-            {e.swatch && (
-              <span
-                className="size-4 shrink-0 rounded-bpp-inner border border-bpp-line"
-                style={{ background: e.swatch }}
-              />
-            )}
-            <dt className="min-w-0 break-all">
-              {e.cssVar}
-              {e.utility && (
-                <span className="ml-2 text-bpp-code-small text-bpp-text-3">
-                  {e.utility}
-                </span>
+            <div className="flex min-w-0 items-center gap-2">
+              {e.swatch && (
+                <span
+                  className="size-4 shrink-0 rounded-bpp-inner border border-bpp-line"
+                  style={{ background: e.swatch }}
+                />
               )}
-            </dt>
+              <dt className="min-w-0 break-all">
+                {e.cssVar}
+                {e.utility && (
+                  <span className="ml-2 text-bpp-code-small text-bpp-text-3">
+                    {e.utility}
+                  </span>
+                )}
+              </dt>
+            </div>
             <dd className="ml-auto shrink-0 text-bpp-text-2">{e.value}</dd>
           </div>
         ))}

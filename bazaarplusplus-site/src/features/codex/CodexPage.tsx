@@ -163,18 +163,18 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
 
   return (
     <PageLayout location={location} width="wide">
-      <div className="grid gap-6">
-        <div className="grid gap-1">
+      <div className="grid min-w-0 grid-cols-1 gap-6">
+        <div className="grid min-w-0 gap-1">
           <PageHeading title={copy.title} />
           <p className="text-bpp-body text-bpp-text-2">{copy.subtitle}</p>
         </div>
 
         <section
           aria-label={copy.filtersLabel}
-          className="grid gap-4 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4"
+          className="grid min-w-0 grid-cols-1 gap-4 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="max-w-full overflow-x-auto">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 max-w-full overflow-x-auto">
               <SegmentedControl<CodexTab>
                 name="codex-tab"
                 label={copy.tabLabel}

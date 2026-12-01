@@ -58,49 +58,53 @@ export function CardStatsOverlay({
     const ammoIcon = usable(catalog?.icon('ammo'));
     return (
       <span className="bpp-card-stats" data-mode="flat" aria-hidden="true">
-        <span className="bpp-card-stats-flat">
-          {gems.map((gem) => {
-            const icon = usable(catalog?.icon(gem.kind));
-            return (
-              <span
-                key={gem.kind}
-                className="bpp-card-stat-pill"
-                data-stat={gem.kind}
-              >
-                {icon && (
+        {(gems.length > 0 || multicast !== null) && (
+          <span className="bpp-card-stats-flat bpp-card-stats-flat-top">
+            {gems.map((gem) => {
+              const icon = usable(catalog?.icon(gem.kind));
+              return (
+                <span
+                  key={gem.kind}
+                  className="bpp-card-stat-pill"
+                  data-stat={gem.kind}
+                >
+                  {icon && (
+                    <img
+                      className="bpp-card-stat-pill-icon"
+                      src={icon}
+                      alt=""
+                      width={12}
+                      height={12}
+                      decoding="async"
+                      loading="lazy"
+                      onError={() => markFailed(icon)}
+                    />
+                  )}
+                  <span>{gem.value}</span>
+                </span>
+              );
+            })}
+            {multicast !== null && (
+              <span className="bpp-card-stat-pill" data-stat="multicast">
+                {multicastIcon && (
                   <img
                     className="bpp-card-stat-pill-icon"
-                    src={icon}
+                    src={multicastIcon}
                     alt=""
                     width={12}
                     height={12}
                     decoding="async"
                     loading="lazy"
-                    onError={() => markFailed(icon)}
+                    onError={() => markFailed(multicastIcon)}
                   />
                 )}
-                <span>{gem.value}</span>
+                <span>×{multicast}</span>
               </span>
-            );
-          })}
-          {multicast !== null && (
-            <span className="bpp-card-stat-pill" data-stat="multicast">
-              {multicastIcon && (
-                <img
-                  className="bpp-card-stat-pill-icon"
-                  src={multicastIcon}
-                  alt=""
-                  width={12}
-                  height={12}
-                  decoding="async"
-                  loading="lazy"
-                  onError={() => markFailed(multicastIcon)}
-                />
-              )}
-              <span>×{multicast}</span>
-            </span>
-          )}
-          {ammo && (
+            )}
+          </span>
+        )}
+        {ammo && (
+          <span className="bpp-card-stats-flat bpp-card-stats-flat-bottom">
             <span className="bpp-card-stat-pill" data-stat="ammo">
               {ammoIcon && (
                 <img
@@ -118,8 +122,8 @@ export function CardStatsOverlay({
                 {ammo.current}/{ammo.max}
               </span>
             </span>
-          )}
-        </span>
+          </span>
+        )}
       </span>
     );
   }

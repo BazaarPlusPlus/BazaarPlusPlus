@@ -6,16 +6,19 @@ import type { ResolvedSpaLocation } from './router';
 
 export function LoadingScreen({ location }: { location: ResolvedSpaLocation }) {
   const copy = getSiteCopy(location.locale);
-  const loadingCopy = copy.common.loading;
+  const isCodex = location.route.page === 'codex';
+  const heading = isCodex ? copy.codex.title : copy.stats.heroes.title;
+  const title = isCodex ? copy.codex.loadingTitle : copy.common.loading.title;
+  const body = isCodex ? copy.codex.loadingBody : copy.common.loading.body;
 
   return (
     <PageLayout location={location} width="wide" busy>
-      <PageHeading title={copy.stats.heroes.title} />
+      <PageHeading title={heading} />
       <StatusPanel
         kind="loading"
-        title={loadingCopy.title}
-        body={loadingCopy.body}
-        progressLabel={loadingCopy.progressAriaLabel}
+        title={title}
+        body={body}
+        progressLabel={copy.common.loading.progressAriaLabel}
       />
     </PageLayout>
   );

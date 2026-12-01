@@ -196,7 +196,7 @@ export default function Cards({ lang }: DemoProps) {
                 'Flat list mode (restrained stat pills)'
               )}
             </h3>
-            <div className="grid max-w-md grid-cols-2 items-stretch gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
+            <div className="grid max-w-md grid-cols-2 items-stretch gap-3 pt-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
               {statsSamples.map((shown) => (
                 <CardTile
                   key={shown.id}

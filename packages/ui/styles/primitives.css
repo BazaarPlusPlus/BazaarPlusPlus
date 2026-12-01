@@ -572,6 +572,7 @@
     white-space: nowrap;
   }
   .bpp-select {
+    -webkit-appearance: none;
     appearance: none;
     padding-right: 32px;
     cursor: var(--bpp-cursor-interactive);
