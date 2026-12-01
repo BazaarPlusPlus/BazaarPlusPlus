@@ -388,18 +388,18 @@ public sealed class PveCombatSummaryBuilder
             if (_hasPendingHealth)
             {
                 var frameMin = Math.Min(_pendingPrevious, _pendingCurrent);
-                if (_pendingHealthAdjustments.Count > 0)
+                if (
+                    _pendingHealthAdjustments.Count > 0
+                    && (
+                        TryWalkAdjustments(clampZero: false, frameMin, out var walkMin)
+                        || (
+                            _pendingCurrent >= 0
+                            && TryWalkAdjustments(clampZero: true, frameMin, out walkMin)
+                        )
+                    )
+                )
                 {
-                    long cursor = _pendingPrevious;
-                    long walkMin = frameMin;
-                    for (var i = 0; i < _pendingHealthAdjustments.Count; i++)
-                    {
-                        cursor = Math.Max(0L, cursor + _pendingHealthAdjustments[i]);
-                        if (cursor < walkMin)
-                            walkMin = cursor;
-                    }
-                    if (cursor == _pendingCurrent)
-                        frameMin = (int)walkMin;
+                    frameMin = walkMin;
                 }
 
                 if (!_hasValue)
@@ -419,6 +419,32 @@ public sealed class PveCombatSummaryBuilder
             _hasPendingHealth = false;
             _pendingHealthAdjustments.Clear();
             _pendingFrameIndex = -1;
+        }
+
+        private bool TryWalkAdjustments(bool clampZero, int initialMin, out int walkMin)
+        {
+            long cursor = _pendingPrevious;
+            long min = initialMin;
+            for (var i = 0; i < _pendingHealthAdjustments.Count; i++)
+            {
+                cursor += _pendingHealthAdjustments[i];
+                if (clampZero && cursor < 0L)
+                    cursor = 0L;
+                if (cursor < min)
+                    min = cursor;
+            }
+
+            if (cursor != _pendingCurrent)
+            {
+                walkMin = initialMin;
+                return false;
+            }
+
+            walkMin =
+                min < int.MinValue ? int.MinValue
+                : min > int.MaxValue ? int.MaxValue
+                : (int)min;
+            return true;
         }
 
         private void AdvanceFrame(int frameIndex)

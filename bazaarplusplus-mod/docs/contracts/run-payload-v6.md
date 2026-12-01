@@ -74,9 +74,10 @@ Desktop and Android hosts: `day`, `hour`, `encounter_id`, `combat_kind` (`Combat
 `card_stats`. Optional summary fields are omitted from JSON when null or empty:
 `player_health_start`/`player_health_end`/`player_health_min` and
 `opponent_health_start`/`opponent_health_end`/`opponent_health_min` (tracked from `Attributes[Health]`
-`PreviousValue`/`CurrentValue` when a combatant's health changes, stepping reconciled intra-frame
-`Health` adjustments clamped `>= 0` to capture same-frame troughs and falling back to frame-boundary
-values when overheal clamping prevents reconciliation), `player_damage_taken_after_30s` and
+`PreviousValue`/`CurrentValue` when a combatant's health changes — which may go negative on overkill —
+stepping reconciled intra-frame `Health` adjustments to capture same-frame troughs, with a `>= 0`
+floor only when the frame's `CurrentValue` itself was clamped at `0`, and falling back to
+frame-boundary values when overheal clamping prevents reconciliation), `player_damage_taken_after_30s` and
 `opponent_damage_taken_after_30s` (incoming `Damage`/`Burn`/`Poison`/`Sandstorm` losses on `Health` or
 `Shield`, excluding shield removal and `Joy`, across frames with index `>= 600`; emitted including `0`
 when combat reaches frame 600 and omitted otherwise), `player_attribute_changes` (final in-combat

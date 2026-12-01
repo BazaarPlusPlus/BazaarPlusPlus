@@ -70,6 +70,16 @@ public static class GhostManifestProjection
             },
         };
 
+    internal static List<PvpBattleCardDocument>? BuildCardDocuments(
+        IReadOnlyList<BattleCardV6>? items,
+        IPvpBattleEvidenceBinding evidence
+    ) =>
+        items == null
+            ? null
+            : PvpBattleSnapshotsCodec.ToCardDocuments(
+                items.Select(item => MapCard(item, evidence)).OfType<PvpBattleCardSnapshot>()
+            );
+
     private static PvpBattleCardSetCapture BuildCapture(
         BattleCardSnapshotsV6? snapshots,
         string label,

@@ -90,7 +90,39 @@ public sealed class PveCombatSummaryBuilderTests
         Assert.Equal(1767, summary.PlayerHealthEnd);
         Assert.Equal(1743, summary.PlayerHealthMin);
 
-        // Overkill clamped at >= 0 (100 -> -150 -> 0).
+        // Real CombatSim overkill can emit a negative CurrentValue (63 -> -105 -> -42).
+        var negativeOverkill = new PveCombatSummaryBuilder("m", 4, 4, "Opponent", "Player", 800);
+        negativeOverkill.RecordPlayerAttributeUpdate(796, isPlayer: true, "Health", 63, -42);
+        negativeOverkill.RecordHealthAdjustment(796, isPlayer: true, "Sandstorm", "Health", -105);
+        var negativeOverkillSummary = negativeOverkill.Build();
+        Assert.Equal(63, negativeOverkillSummary.PlayerHealthStart);
+        Assert.Equal(-42, negativeOverkillSummary.PlayerHealthEnd);
+        Assert.Equal(-42, negativeOverkillSummary.PlayerHealthMin);
+
+        // Unclamped overkill with same-frame heal still captures the deeper negative trough (63 -> -105 -> +20 -> -22).
+        var negativeOverkillHeal = new PveCombatSummaryBuilder(
+            "m",
+            4,
+            4,
+            "Opponent",
+            "Player",
+            800
+        );
+        negativeOverkillHeal.RecordPlayerAttributeUpdate(796, isPlayer: true, "Health", 63, -22);
+        negativeOverkillHeal.RecordHealthAdjustment(
+            796,
+            isPlayer: true,
+            "Sandstorm",
+            "Health",
+            -105
+        );
+        negativeOverkillHeal.RecordHealthAdjustment(796, isPlayer: true, "Heal", "Health", 20);
+        var negativeOverkillHealSummary = negativeOverkillHeal.Build();
+        Assert.Equal(63, negativeOverkillHealSummary.PlayerHealthStart);
+        Assert.Equal(-22, negativeOverkillHealSummary.PlayerHealthEnd);
+        Assert.Equal(-42, negativeOverkillHealSummary.PlayerHealthMin);
+
+        // Overkill clamped at >= 0 by the frame boundary (100 -> -150 -> 0).
         var overkill = new PveCombatSummaryBuilder("m", 4, 4, "Opponent", "Player", 100);
         overkill.RecordPlayerAttributeUpdate(50, isPlayer: true, "Health", 100, 0);
         overkill.RecordHealthAdjustment(50, isPlayer: true, "Damage", "Health", -150);
