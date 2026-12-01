@@ -1,14 +1,14 @@
 /* @bazaarplusplus/ui primitive component styles. Uses tokens from tokens.css. */
 @layer components {
-  .mono {
-    font-family: var(--font-mono);
+  .bpp-mono {
+    font-family: var(--bpp-font-mono);
     font-size: 0.94em;
   }
-  .tnum {
+  .bpp-tnum {
     font-variant-numeric: tabular-nums;
   }
-  .selectable,
-  .selectable * {
+  .bpp-selectable,
+  .bpp-selectable * {
     -webkit-user-select: text;
     user-select: text;
   }
@@ -29,14 +29,14 @@
 
   .bpp-page-header {
     display: flex;
-    min-height: 36px;
+    min-height: var(--bpp-control-md);
     align-items: baseline;
-    gap: 12px;
+    gap: var(--bpp-space-12);
   }
   .bpp-page-title {
     margin: 0;
     overflow: hidden;
-    font-size: var(--type-display);
+    font-size: var(--bpp-type-display);
     font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.01em;
@@ -47,47 +47,48 @@
     outline: none;
   }
   .bpp-page-meta {
-    color: var(--text-3);
-    font-size: var(--type-body);
+    color: var(--bpp-text-3);
+    font-size: var(--bpp-type-body);
   }
   .bpp-page-actions {
     display: flex;
     flex: none;
     align-self: center;
     align-items: center;
-    gap: 8px;
+    gap: var(--bpp-space-8);
     margin-left: auto;
   }
   .bpp-section-title {
-    margin: 4px 0 -8px;
-    color: var(--text-3);
-    font-size: var(--type-small);
+    margin: var(--bpp-space-4) 0 calc(-1 * var(--bpp-space-8));
+    color: var(--bpp-text-3);
+    font-size: var(--bpp-type-small);
     font-weight: 500;
   }
   .bpp-panel {
-    border: 1px solid var(--line);
-    border-radius: var(--r-panel);
-    background: var(--bg-panel);
+    color-scheme: dark;
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-panel);
+    background: var(--bpp-bg-panel);
   }
   .bpp-panel-pad {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px;
+    gap: var(--bpp-space-12);
+    padding: var(--bpp-space-16);
   }
   .bpp-panel-title {
     margin: 0;
-    font-size: var(--type-body-strong);
+    font-size: var(--bpp-type-body-strong);
     font-weight: 600;
   }
   .bpp-row {
     display: flex;
     min-width: 0;
-    min-height: 52px;
+    min-height: var(--bpp-row-height);
     align-items: center;
-    gap: 16px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--line);
+    gap: var(--bpp-space-16);
+    padding: 0 var(--bpp-space-16);
+    border-bottom: 1px solid var(--bpp-line);
   }
   .bpp-row:last-child {
     border-bottom: 0;
@@ -97,14 +98,14 @@
     min-width: 0;
     flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bpp-space-2);
   }
   .bpp-row-title {
     font-weight: 500;
   }
   .bpp-row-description {
-    color: var(--text-3);
-    font-size: var(--type-caption);
+    color: var(--bpp-text-3);
+    font-size: var(--bpp-type-caption);
   }
 
   .bpp-btn {
@@ -112,90 +113,100 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--bpp-space-6);
     border: 1px solid transparent;
-    border-radius: var(--r-control);
+    border-radius: var(--bpp-r-control);
     font-weight: 500;
     line-height: 1;
     text-decoration: none;
     white-space: nowrap;
+    cursor: var(--bpp-cursor-interactive);
     transition:
-      background var(--t-fast) var(--ease),
-      border-color var(--t-fast) var(--ease),
-      color var(--t-fast) var(--ease);
+      background var(--bpp-t-fast) var(--bpp-ease),
+      border-color var(--bpp-t-fast) var(--bpp-ease),
+      color var(--bpp-t-fast) var(--bpp-ease),
+      translate var(--bpp-t-fast) var(--bpp-ease);
+  }
+  .bpp-btn:focus-visible {
+    outline: 2px solid var(--bpp-accent);
+    outline-offset: 2px;
+  }
+  .bpp-btn:active:not(:disabled, [aria-disabled='true']) {
+    translate: 0 1px;
   }
   .bpp-btn svg {
     flex: none;
   }
   .bpp-btn-md {
-    height: 36px;
-    padding: 0 12px;
-    font-size: var(--type-body);
+    height: var(--bpp-control-md);
+    padding: 0 var(--bpp-space-12);
+    font-size: var(--bpp-type-body);
   }
   .bpp-btn-md svg {
-    width: 16px;
-    height: 16px;
+    width: var(--bpp-icon-md);
+    height: var(--bpp-icon-md);
   }
   .bpp-btn-sm {
-    height: 30px;
-    padding: 0 8px;
-    font-size: var(--type-caption);
+    height: var(--bpp-control-sm);
+    padding: 0 var(--bpp-space-8);
+    font-size: var(--bpp-type-caption);
   }
   .bpp-btn-sm svg {
-    width: 14px;
-    height: 14px;
+    width: var(--bpp-icon-sm);
+    height: var(--bpp-icon-sm);
   }
   .bpp-btn-icon {
-    width: 36px;
-    height: 36px;
+    width: var(--bpp-control-md);
+    height: var(--bpp-control-md);
   }
   .bpp-btn-icon svg {
-    width: 16px;
-    height: 16px;
+    width: var(--bpp-icon-md);
+    height: var(--bpp-icon-md);
   }
   .bpp-btn-icon-sm {
-    width: 30px;
-    height: 30px;
+    width: var(--bpp-control-sm);
+    height: var(--bpp-control-sm);
   }
   .bpp-btn-icon-sm svg {
-    width: 14px;
-    height: 14px;
+    width: var(--bpp-icon-sm);
+    height: var(--bpp-icon-sm);
   }
   .bpp-btn-primary {
-    color: var(--on-accent);
-    background: var(--accent);
+    color: var(--bpp-on-accent);
+    background: var(--bpp-accent);
     font-weight: 600;
   }
   .bpp-btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--bpp-accent-hover);
   }
   .bpp-btn-secondary {
-    border-color: var(--line-strong);
-    color: var(--text-1);
-    background: var(--bg-panel);
+    border-color: var(--bpp-line-strong);
+    color: var(--bpp-text-1);
+    background: var(--bpp-bg-panel);
   }
   .bpp-btn-secondary:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--bpp-bg-hover);
   }
   .bpp-btn-ghost {
-    color: var(--text-2);
+    color: var(--bpp-text-2);
     background: transparent;
   }
   .bpp-btn-ghost:hover:not(:disabled) {
-    color: var(--text-1);
-    background: var(--bg-hover);
+    color: var(--bpp-text-1);
+    background: var(--bpp-bg-hover);
   }
   .bpp-btn-danger {
-    border-color: var(--danger-line);
-    color: var(--danger-text);
-    background: var(--danger-subtle);
+    border-color: var(--bpp-danger-line);
+    color: var(--bpp-danger-text);
+    background: var(--bpp-danger-subtle);
   }
   .bpp-btn-danger:hover:not(:disabled) {
-    background: var(--danger-line);
+    background: var(--bpp-danger-line);
   }
   .bpp-btn:disabled,
   .bpp-btn[aria-disabled='true'] {
     opacity: 0.45;
+    cursor: default;
   }
   .bpp-btn[data-busy] {
     opacity: 0.8;
@@ -215,31 +226,31 @@
   /* Pull the icon glyph to the shared edge using half the button-to-glyph width difference. */
   .bpp-page-header > .bpp-btn-icon-sm:first-child,
   .bpp-page-header > .bpp-btn-icon:first-child {
-    margin-left: -8px;
+    margin-left: calc(-1 * var(--bpp-space-8));
     align-self: center;
   }
   .bpp-row > .bpp-btn-ghost.bpp-btn-icon-sm:last-child,
   .bpp-dialog-header > .bpp-btn-ghost.bpp-btn-icon-sm:last-child {
-    margin-right: -8px;
+    margin-right: calc(-1 * var(--bpp-space-8));
   }
 
   .bpp-badge {
     display: inline-flex;
-    height: 24px;
+    height: var(--bpp-badge-height);
     flex: none;
     align-items: center;
-    gap: 6px;
-    padding: 0 8px;
-    border-radius: var(--r-pill);
-    color: var(--text-2);
-    background: var(--bg-hover);
-    font-size: var(--type-small);
+    gap: var(--bpp-space-6);
+    padding: 0 var(--bpp-space-8);
+    border-radius: var(--bpp-r-pill);
+    color: var(--bpp-text-2);
+    background: var(--bpp-bg-hover);
+    font-size: var(--bpp-type-small);
     font-weight: 500;
     white-space: nowrap;
   }
   .bpp-badge::before {
-    width: 6px;
-    height: 6px;
+    width: var(--bpp-space-6);
+    height: var(--bpp-space-6);
     border-radius: 50%;
     background: currentColor;
     content: '';
@@ -248,21 +259,21 @@
     display: none;
   }
   .bpp-badge-ok {
-    color: var(--success);
-    background: var(--success-subtle);
+    color: var(--bpp-success);
+    background: var(--bpp-success-subtle);
   }
   .bpp-badge-warn {
-    color: var(--warning);
-    background: var(--warning-subtle);
+    color: var(--bpp-warning);
+    background: var(--bpp-warning-subtle);
   }
   .bpp-badge-bad {
-    color: var(--danger-text);
-    background: var(--danger-subtle);
+    color: var(--bpp-danger-text);
+    background: var(--bpp-danger-subtle);
   }
   .bpp-badge-busy,
   .bpp-badge-accent {
-    color: var(--accent);
-    background: var(--accent-subtle);
+    color: var(--bpp-accent);
+    background: var(--bpp-accent-subtle);
   }
   .bpp-badge-busy::before {
     animation: bpp-pulse 1.2s ease-in-out infinite;
@@ -273,83 +284,91 @@
     }
   }
 
-  /* Run outcome tiers mirror the mod's HistoryPanelFormatter tiers. */
-  .bpp-outcome {
-    --tier: var(--text-2);
+  .bpp-filter-pill {
     display: inline-flex;
-    height: 24px;
+    flex: none;
     align-items: center;
-    gap: 6px;
-    padding: 0 8px;
-    border-radius: var(--r-pill);
-    color: var(--tier);
-    background: color-mix(in srgb, var(--tier) 14%, transparent);
-    font-size: var(--type-small);
+    justify-content: center;
+    gap: var(--bpp-space-4);
+    min-height: 1.75rem;
+    padding: var(--bpp-space-2) var(--bpp-space-8);
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-pill);
+    background: var(--bpp-bg-canvas);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-micro);
     font-weight: 500;
+    line-height: 1.25;
     white-space: nowrap;
+    cursor: var(--bpp-cursor-interactive);
+    transition:
+      background-color var(--bpp-t-fast) var(--bpp-ease),
+      color var(--bpp-t-fast) var(--bpp-ease),
+      border-color var(--bpp-t-fast) var(--bpp-ease);
   }
-  .bpp-outcome[data-tier='misfortune'] {
-    --tier: var(--text-2);
+  .bpp-filter-pill:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--bpp-bg-hover);
+    color: var(--bpp-text-1);
   }
-  .bpp-outcome[data-tier='bronze'] {
-    --tier: var(--tier-bronze);
+  .bpp-filter-pill[aria-pressed='true'] {
+    background: var(--bpp-bg-selected);
+    border-color: var(--bpp-accent);
+    color: var(--bpp-text-1);
+    font-weight: 600;
   }
-  .bpp-outcome[data-tier='silver'] {
-    --tier: var(--tier-silver);
+  .bpp-filter-pill:focus-visible {
+    outline: 2px solid var(--bpp-accent);
+    outline-offset: 2px;
   }
-  .bpp-outcome[data-tier='gold'] {
-    --tier: var(--accent);
-  }
-  .bpp-outcome[data-tier='diamond'] {
-    --tier: var(--tier-diamond);
-  }
-  .bpp-outcome[data-state='active'] {
-    --tier: var(--success);
+  .bpp-filter-pill:disabled,
+  .bpp-filter-pill[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .bpp-banner {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-panel);
-    background: var(--bg-panel);
-    font-size: var(--type-body);
+    gap: var(--bpp-space-8);
+    padding: var(--bpp-space-12);
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-panel);
+    background: var(--bpp-bg-panel);
+    font-size: var(--bpp-type-body);
   }
   .bpp-banner.is-warning {
-    border-color: var(--warning-line);
-    background: var(--warning-subtle);
+    border-color: var(--bpp-warning-line);
+    background: var(--bpp-warning-subtle);
   }
   .bpp-banner.is-error {
-    border-color: var(--danger-line);
-    background: var(--danger-subtle);
+    border-color: var(--bpp-danger-line);
+    background: var(--bpp-danger-subtle);
   }
   .bpp-banner.is-success {
-    border-color: var(--success-line);
-    background: var(--success-subtle);
+    border-color: var(--bpp-success-line);
+    background: var(--bpp-success-subtle);
   }
   .bpp-banner-icon {
     display: flex;
-    height: 30px;
+    height: var(--bpp-control-sm);
     align-items: center;
-    color: var(--text-2);
+    color: var(--bpp-text-2);
   }
-  .is-warning > .bpp-banner-icon {
-    color: var(--warning);
+  .bpp-banner.is-warning > .bpp-banner-icon {
+    color: var(--bpp-warning);
   }
-  .is-error > .bpp-banner-icon {
-    color: var(--danger);
+  .bpp-banner.is-error > .bpp-banner-icon {
+    color: var(--bpp-danger);
   }
-  .is-success > .bpp-banner-icon {
-    color: var(--success);
+  .bpp-banner.is-success > .bpp-banner-icon {
+    color: var(--bpp-success);
   }
   .bpp-banner-body {
     display: flex;
     min-width: 0;
     flex: 1;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--bpp-space-6);
     /* (control-sm 30px − one 24px line) / 2: the first line centres on the icon and actions. */
     padding: 3px 0;
   }
@@ -357,20 +376,26 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: var(--bpp-space-6);
   }
   .bpp-banner-diagnostic summary {
-    color: var(--text-2);
-    font-size: var(--type-caption);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-caption);
+    cursor: var(--bpp-cursor-interactive);
+  }
+  .bpp-banner-diagnostic summary:focus-visible {
+    outline: 2px solid var(--bpp-accent);
+    outline-offset: 2px;
+    border-radius: var(--bpp-r-inner);
   }
   .bpp-banner-diagnostic pre {
-    margin: 6px 0 0;
-    padding: 8px 12px;
-    border-radius: var(--r-control);
-    color: var(--text-2);
-    background: var(--bg-canvas);
-    font-family: var(--font-mono);
-    font-size: var(--type-code-small);
+    margin: var(--bpp-space-6) 0 0;
+    padding: var(--bpp-space-8) var(--bpp-space-12);
+    border-radius: var(--bpp-r-control);
+    color: var(--bpp-text-2);
+    background: var(--bpp-bg-canvas);
+    font-family: var(--bpp-font-mono);
+    font-size: var(--bpp-type-code-small);
     white-space: pre-wrap;
   }
 
@@ -395,18 +420,19 @@
     outline: none;
   }
   .bpp-dialog::backdrop {
-    background: var(--backdrop);
+    background: var(--bpp-backdrop);
   }
   .bpp-dialog-card {
+    color-scheme: dark;
     display: flex;
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 48px);
+    width: calc(100vw - 2 * var(--bpp-space-16));
+    max-height: calc(100vh - 2 * var(--bpp-space-24));
     flex-direction: column;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-dialog);
-    background: var(--bg-panel);
-    box-shadow: var(--shadow-float);
-    animation: bpp-float-in var(--t-base) var(--ease) both;
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-dialog);
+    background: var(--bpp-bg-panel);
+    box-shadow: var(--bpp-shadow-float);
+    animation: bpp-float-in var(--bpp-t-base) var(--bpp-ease) both;
   }
   .bpp-dialog-card.is-sm {
     max-width: 440px;
@@ -420,53 +446,53 @@
   .bpp-dialog-header {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 16px 16px 0;
+    gap: var(--bpp-space-12);
+    padding: var(--bpp-space-16) var(--bpp-space-16) 0;
   }
   .bpp-dialog-icon {
     display: flex;
-    width: 36px;
-    height: 36px;
+    width: var(--bpp-control-md);
+    height: var(--bpp-control-md);
     flex: none;
     align-items: center;
     justify-content: center;
-    border-radius: var(--r-panel);
-    color: var(--text-2);
-    background: var(--bg-hover);
+    border-radius: var(--bpp-r-panel);
+    color: var(--bpp-text-2);
+    background: var(--bpp-bg-hover);
   }
   .bpp-dialog-icon.is-accent {
-    color: var(--accent);
-    background: var(--accent-subtle);
+    color: var(--bpp-accent);
+    background: var(--bpp-accent-subtle);
   }
   .bpp-dialog-icon.is-danger {
-    color: var(--danger);
-    background: var(--danger-subtle);
+    color: var(--bpp-danger);
+    background: var(--bpp-danger-subtle);
   }
   .bpp-dialog-heading {
     display: flex;
     min-width: 0;
     flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bpp-space-2);
   }
   .bpp-dialog-title {
     margin: 0;
-    font-size: var(--type-title);
+    font-size: var(--bpp-type-title);
     font-weight: 600;
   }
   .bpp-dialog-subtitle {
     margin: 0;
-    color: var(--text-2);
-    font-size: var(--type-caption);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-caption);
   }
   .bpp-dialog-body {
     display: flex;
     min-height: 0;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--bpp-space-12);
     overflow: auto;
-    padding: 12px 16px 16px;
-    color: var(--text-2);
+    padding: var(--bpp-space-12) var(--bpp-space-16) var(--bpp-space-16);
+    color: var(--bpp-text-2);
   }
   .bpp-dialog-body p {
     margin: 0;
@@ -475,23 +501,29 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
-    padding: 12px 16px;
-    border-top: 1px solid var(--line);
+    gap: var(--bpp-space-8);
+    padding: var(--bpp-space-12) var(--bpp-space-16);
+    border-top: 1px solid var(--bpp-line);
   }
   .bpp-details {
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-panel);
-    color: var(--text-2);
-    background: var(--bg-canvas);
-    font-size: var(--type-caption);
+    padding: var(--bpp-space-8) var(--bpp-space-12);
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-panel);
+    color: var(--bpp-text-2);
+    background: var(--bpp-bg-canvas);
+    font-size: var(--bpp-type-caption);
   }
   .bpp-details summary {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--bpp-space-6);
     list-style: none;
+    cursor: var(--bpp-cursor-interactive);
+  }
+  .bpp-details summary:focus-visible {
+    outline: 2px solid var(--bpp-accent);
+    outline-offset: 2px;
+    border-radius: var(--bpp-r-inner);
   }
   .bpp-details summary::-webkit-details-marker {
     display: none;
@@ -500,31 +532,32 @@
     rotate: 90deg;
   }
   .bpp-details-chevron {
-    transition: rotate var(--t-fast) var(--ease);
+    transition: rotate var(--bpp-t-fast) var(--bpp-ease);
   }
 
   .bpp-input,
   .bpp-select {
-    height: 36px;
+    color-scheme: dark;
+    height: var(--bpp-control-md);
     min-width: 0;
-    padding: 0 12px;
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-control);
-    color: var(--text-1);
-    background: var(--bg-canvas);
-    font-size: var(--type-body);
+    padding: 0 var(--bpp-space-12);
+    border: 1px solid var(--bpp-line-control);
+    border-radius: var(--bpp-r-control);
+    color: var(--bpp-text-1);
+    background: var(--bpp-bg-canvas);
+    font-size: var(--bpp-type-body);
     transition:
-      border-color var(--t-fast) var(--ease),
-      box-shadow var(--t-fast) var(--ease);
+      border-color var(--bpp-t-fast) var(--bpp-ease),
+      box-shadow var(--bpp-t-fast) var(--bpp-ease);
   }
   .bpp-input::placeholder {
-    color: var(--text-3);
+    color: var(--bpp-text-3);
   }
   .bpp-input:focus,
   .bpp-select:focus {
-    border-color: var(--accent);
+    border-color: var(--bpp-accent);
     outline: none;
-    box-shadow: 0 0 0 3px var(--accent-subtle);
+    box-shadow: 0 0 0 3px var(--bpp-accent-subtle);
   }
   .bpp-input:disabled,
   .bpp-select:disabled {
@@ -534,13 +567,17 @@
     display: flex;
     align-items: center;
     overflow: hidden;
-    color: var(--text-2);
+    color: var(--bpp-text-2);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .bpp-select {
     appearance: none;
     padding-right: 32px;
+    cursor: var(--bpp-cursor-interactive);
+  }
+  .bpp-select:disabled {
+    cursor: default;
   }
   .bpp-select-wrap {
     position: relative;
@@ -549,8 +586,8 @@
   .bpp-select-wrap > svg {
     position: absolute;
     top: 50%;
-    right: 12px;
-    color: var(--text-3);
+    right: var(--bpp-space-12);
+    color: var(--bpp-text-3);
     pointer-events: none;
     translate: 0 -50%;
   }
@@ -558,11 +595,11 @@
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--bpp-space-6);
   }
   .bpp-field-label {
-    color: var(--text-2);
-    font-size: var(--type-small);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-small);
     font-weight: 500;
   }
   .bpp-field-row {
@@ -570,23 +607,24 @@
     min-width: 0;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--bpp-space-8);
   }
 
   .bpp-segmented-control {
     display: inline-flex;
     max-width: 100%;
     overflow-x: auto;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-control);
-    background: var(--bg-canvas);
+    gap: var(--bpp-space-2);
+    padding: var(--bpp-space-2);
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-control);
+    background: var(--bpp-bg-canvas);
   }
   .bpp-segmented-label {
     position: relative;
     display: inline-flex;
     flex: none;
+    cursor: var(--bpp-cursor-interactive);
   }
   .bpp-segmented-input {
     position: absolute;
@@ -595,27 +633,27 @@
   }
   .bpp-segmented-option {
     display: flex;
-    height: 30px;
+    height: var(--bpp-control-sm);
     align-items: center;
-    padding: 0 12px;
-    border-radius: var(--r-inner);
-    color: var(--text-2);
-    font-size: var(--type-small);
+    padding: 0 var(--bpp-space-12);
+    border-radius: var(--bpp-r-inner);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-small);
     font-weight: 500;
     white-space: nowrap;
     transition:
-      background var(--t-fast) var(--ease),
-      color var(--t-fast) var(--ease);
+      background var(--bpp-t-fast) var(--bpp-ease),
+      color var(--bpp-t-fast) var(--bpp-ease);
   }
   .bpp-segmented-label:hover .bpp-segmented-option {
-    color: var(--text-1);
+    color: var(--bpp-text-1);
   }
   .bpp-segmented-input:checked + .bpp-segmented-option {
-    color: var(--text-1);
-    background: var(--bg-selected);
+    color: var(--bpp-text-1);
+    background: var(--bpp-bg-selected);
   }
   .bpp-segmented-input:focus-visible + .bpp-segmented-option {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--bpp-accent);
   }
   .bpp-segmented-input:disabled + .bpp-segmented-option {
     opacity: 0.45;
@@ -625,44 +663,44 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
-    padding: 40px 16px;
-    color: var(--text-2);
+    gap: var(--bpp-space-8);
+    padding: 40px var(--bpp-space-16);
+    color: var(--bpp-text-2);
     text-align: center;
   }
   .bpp-status-panel.is-compact {
     flex-direction: row;
     justify-content: center;
-    padding: 16px;
+    padding: var(--bpp-space-16);
   }
   .bpp-status-panel-mark {
     display: flex;
-    color: var(--text-3);
+    color: var(--bpp-text-3);
   }
   .bpp-status-panel-mark svg {
-    width: 22px;
-    height: 22px;
+    width: var(--bpp-icon-lg);
+    height: var(--bpp-icon-lg);
   }
   .bpp-status-panel-mark.is-loading {
-    color: var(--text-2);
+    color: var(--bpp-text-2);
   }
   .bpp-status-panel-mark.is-error {
-    color: var(--danger);
+    color: var(--bpp-danger);
   }
   .bpp-status-panel.is-compact .bpp-status-panel-mark svg {
-    width: 16px;
-    height: 16px;
+    width: var(--bpp-icon-md);
+    height: var(--bpp-icon-md);
   }
   .bpp-status-panel-title {
-    margin: 4px 0 0;
-    color: var(--text-1);
-    font-size: var(--type-title);
+    margin: var(--bpp-space-4) 0 0;
+    color: var(--bpp-text-1);
+    font-size: var(--bpp-type-title);
     font-weight: 600;
     line-height: 1.4;
     text-wrap: balance;
   }
   .bpp-status-panel-title.is-page {
-    font-size: var(--type-display);
+    font-size: var(--bpp-type-display);
     line-height: 1.3;
   }
   .bpp-status-panel-body {
@@ -673,7 +711,24 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--bpp-space-8);
+    margin-top: var(--bpp-space-8);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bpp-spin,
+    .bpp-badge-busy::before,
+    .bpp-dialog-card {
+      animation-duration: 0.01ms;
+      animation-iteration-count: 1;
+    }
+    .bpp-btn,
+    .bpp-segmented-option,
+    .bpp-details-chevron,
+    .bpp-filter-pill,
+    .bpp-input,
+    .bpp-select {
+      transition-duration: 0.01ms;
+    }
   }
 }
