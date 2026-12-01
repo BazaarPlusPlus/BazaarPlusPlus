@@ -313,6 +313,9 @@ public sealed class BattleCardV6
 
     [Key(10)]
     public Dictionary<string, int> Attributes { get; set; } = new();
+
+    [Key(11)]
+    public List<string>? HiddenTags { get; set; }
 }
 
 [MessagePackObject]
@@ -335,6 +338,12 @@ public sealed class BattleReplayV6
 
     [Key(5)]
     public List<BattleCardV6>? PlayerStash { get; set; }
+
+    [Key(6)]
+    public int? PlayerUnlockedHandSockets { get; set; }
+
+    [Key(7)]
+    public int? PlayerUnlockedStashSockets { get; set; }
 }
 
 [MessagePackObject]

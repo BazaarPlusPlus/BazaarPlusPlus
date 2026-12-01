@@ -2,7 +2,9 @@ using System.Diagnostics;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using Il2CppBazaarGameClient.Domain.Models;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
+using Il2CppBazaarGameShared.Domain.Cards;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
@@ -104,9 +106,39 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
     public IReadOnlyList<PvpBattleCardSnapshot> PlayerBoard(PvpSnapshotSection section) =>
         section == PvpSnapshotSection.Hand ? PlayerHand() : PlayerSkills();
 
-    public IReadOnlyDictionary<string, int>? PlayerAttributes(INetMessage opening) => null;
+    // A copy: the live dictionary moves on through the combat, and the window keeps this one.
+    public IReadOnlyDictionary<string, int>? PlayerAttributes(INetMessage opening)
+    {
+        var live = Data.Run?.Player?.Attributes;
+        if (live == null)
+            return null;
+        var attributes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in live)
+            attributes[entry.Key.ToString()] = entry.Value;
+        var changes = AsGameSim(opening).Data?.Player?.Attributes;
+        if (changes != null)
+            foreach (var change in changes)
+                attributes[change.Key.ToString()] = change.Value;
+        return attributes;
+    }
 
-    public IReadOnlyList<PvpBattleCardSnapshot>? PlayerStash() => null;
+    public IReadOnlyList<PvpBattleCardSnapshot>? PlayerStash()
+    {
+        var player = Data.Run?.Player;
+        if (player == null || Data.Entities == null)
+            return null;
+        return PlayerSection(player, EInventorySection.Stash);
+    }
+
+    public int? PlayerUnlockedHandSockets() =>
+        Data.Run?.Player?.Hand?.Container is { } container
+            ? (int)(container.UnlockedSockets & 0x3FF)
+            : null;
+
+    public int? PlayerUnlockedStashSockets() =>
+        Data.Run?.Player?.Stash?.Container is { } container
+            ? (int)(container.UnlockedSockets & 0x3FF)
+            : null;
 
     public PvpReplayPart KeepReplayPart(PvpReplayStage stage, INetMessage message, string battleId)
     {
@@ -187,17 +219,20 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
     }
 
     // Walk Data.Entities to avoid the IL2CPP nullable inventory-section argument on Data.GetCards.
-    private static List<PvpBattleCardSnapshot> PlayerHand()
+    private static List<PvpBattleCardSnapshot> PlayerHand() =>
+        Data.Run?.Player is { } player ? PlayerSection(player, EInventorySection.Hand) : [];
+
+    private static List<PvpBattleCardSnapshot> PlayerSection(
+        Player player,
+        EInventorySection section
+    )
     {
-        var player = Data.Run?.Player;
         var cards = new List<PvpBattleCardSnapshot>();
-        if (player == null)
-            return cards;
         foreach (var card in Data.Entities.Values)
         {
             if (card == null || card.Owner?.Pointer != player.Pointer)
                 continue;
-            if (AndroidGameIds.Unboxed(() => card.Section) != EInventorySection.Hand)
+            if (AndroidGameIds.Unboxed(() => card.Section) != section)
                 continue;
             cards.Add(FromCard(card));
         }
@@ -278,8 +313,11 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
     private static SimUpdateCard? Update(GameSim data, string instanceId) =>
         data.Cards != null && data.Cards.TryGetValue(instanceId, out var update) ? update : null;
 
-    private static PvpBattleCardSnapshot FromCard(Card card) =>
-        new()
+    private static PvpBattleCardSnapshot FromCard(Card card)
+    {
+        var fallbackTemplate =
+            card.Template == null ? TryGetTemplate(card.TemplateId.ToString()) : null;
+        return new PvpBattleCardSnapshot
         {
             InstanceId = card.InstanceId.ToString(),
             TemplateId = card.TemplateId.ToString(),
@@ -293,8 +331,10 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
             Tier = card.Tier.ToString(),
             Enchant = Enchantment(card)?.ToString() ?? string.Empty,
             Tags = Tags(card.Tags),
+            HiddenTags = AndroidEffectiveCardTags.Read(card, fallbackTemplate).HiddenTagNames(),
             Attributes = Attributes(card.Attributes),
         };
+    }
 
     private static PvpBattleCardSnapshot FromOpening(
         string instanceId,
@@ -305,6 +345,7 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
     )
     {
         var existing = ExistingCard(instanceId);
+        var templateId = spawn?.TemplateId ?? existing?.TemplateId.ToString() ?? string.Empty;
         var attributes = new Dictionary<string, int>(StringComparer.Ordinal);
         if (update?.Attributes != null)
             foreach (var entry in update.Attributes)
@@ -318,10 +359,12 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
         var tier = update != null ? AndroidGameIds.Unboxed(() => update.Tier) : null;
         var enchantment = update != null ? AndroidGameIds.Unboxed(() => update.Enchantment) : null;
         var size = update != null ? AndroidGameIds.Unboxed(() => update.Size) : null;
+        var template = existing?.Template ?? TryGetTemplate(templateId);
+        var activeEnchantment = enchantment ?? (existing != null ? Enchantment(existing) : null);
         return new PvpBattleCardSnapshot
         {
             InstanceId = instanceId,
-            TemplateId = spawn?.TemplateId ?? existing?.TemplateId.ToString() ?? string.Empty,
+            TemplateId = templateId,
             Type = AndroidCardFacets.CapturedType(
                 spawn?.Type ?? existing?.Type ?? fallbackType ?? ECardType.Item
             ),
@@ -349,6 +392,14 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
                 update?.Tags != null ? Tags(update.Tags)
                 : existing != null ? Tags(existing.Tags)
                 : new List<string>(),
+            HiddenTags = AndroidEffectiveCardTags
+                .Read(
+                    update?.Tags ?? existing?.Tags,
+                    update?.HiddenTags ?? existing?.HiddenTags,
+                    template,
+                    activeEnchantment
+                )
+                .HiddenTagNames(),
             Attributes =
                 attributes.Count > 0 ? attributes
                 : existing != null ? Attributes(existing.Attributes)
@@ -362,6 +413,23 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
         try
         {
             return Data.GetCard(instanceId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // Static-data lookup is fallible on degraded and test paths (MEMORY.md).
+    private static ITCard? TryGetTemplate(string templateId)
+    {
+        if (!Guid.TryParse(templateId, out var id) || id == Guid.Empty)
+            return null;
+        try
+        {
+            if (!Data.IsManagerCreated())
+                return null;
+            return Data.GetStatic()?.GetCardById(Il2CppSystem.Guid.Parse(id.ToString()));
         }
         catch
         {

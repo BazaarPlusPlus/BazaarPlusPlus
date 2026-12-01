@@ -412,15 +412,96 @@ public sealed class BundleV6CodecTests
         True(
             RunBundleV6Contract.IsReplayable(beforeStash.Battles[0])
                 && beforeStash.Battles[0].Replay!.PlayerStash == null
+                && beforeStash.Battles[0].Replay!.PlayerUnlockedHandSockets == null
+                && beforeStash.Battles[0].Replay!.PlayerUnlockedStashSockets == null
                 && beforeStash.Battles[0].Replay!.PlayerAttributes!["HealthRegen"] == 12,
-            "a replay without the stash stays replayable and decodes the stash as null"
+            "a replay without the stash stays replayable and decodes the stash and sockets as null"
+        );
+        futureBattle[4] = replaySlots.Take(6).ToArray();
+        var beforeSockets = RunPayloadV6Codec.Decode(
+            Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
+        );
+        True(
+            RunBundleV6Contract.IsReplayable(beforeSockets.Battles[0])
+                && beforeSockets.Battles[0].Replay!.PlayerStash![0].InstanceId == "itm_stash"
+                && beforeSockets.Battles[0].Replay!.PlayerUnlockedHandSockets == null
+                && beforeSockets.Battles[0].Replay!.PlayerUnlockedStashSockets == null,
+            "a replay without unlocked sockets stays replayable and decodes them as null"
+        );
+        futureBattle[4] = replaySlots.Take(7).ToArray();
+        var beforeStashSockets = RunPayloadV6Codec.Decode(
+            Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
+        );
+        True(
+            RunBundleV6Contract.IsReplayable(beforeStashSockets.Battles[0])
+                && beforeStashSockets.Battles[0].Replay!.PlayerUnlockedHandSockets == 0x1F8
+                && beforeStashSockets.Battles[0].Replay!.PlayerUnlockedStashSockets == null,
+            "a replay with only hand unlocked sockets stays replayable and decodes stash sockets as null"
         );
         Equal(
             "itm_stash",
             future.Battles[0].Replay!.PlayerStash![0].InstanceId,
             "the stash decodes past an unknown trailing key"
         );
+        Equal(
+            0x1F8,
+            future.Battles[0].Replay!.PlayerUnlockedHandSockets,
+            "unlocked hand sockets decode past an unknown trailing key"
+        );
+        Equal(
+            0x3FF,
+            future.Battles[0].Replay!.PlayerUnlockedStashSockets,
+            "unlocked stash sockets decode past an unknown trailing key"
+        );
         futureBattle[4] = replaySlots;
+
+        var goldenCardSets = goldenDecoded.Battles[0].Snapshots!.CardSets;
+        True(
+            goldenCardSets[0].Items[0].HiddenTags!.SequenceEqual(["Burn", "Damage"]),
+            "populated BattleCardV6.HiddenTags round-trips"
+        );
+        True(
+            goldenCardSets[1].Items[0].HiddenTags != null
+                && goldenCardSets[1].Items[0].HiddenTags!.Count == 0,
+            "empty BattleCardV6.HiddenTags stays empty list distinct from null"
+        );
+        True(
+            goldenCardSets[2].Items[0].HiddenTags == null,
+            "null BattleCardV6.HiddenTags stays null"
+        );
+        True(
+            goldenDecoded.Battles[0].Replay!.PlayerStash![0].HiddenTags!.SequenceEqual(["Quest"]),
+            "PlayerStash BattleCardV6.HiddenTags round-trips"
+        );
+
+        var snapshots = (object[])futureBattle[3];
+        var cardSets = (object[])snapshots[0];
+        var firstSet = (object[])cardSets[0];
+        var firstSetItems = (object[])firstSet[3];
+        var originalCard = (object[])firstSetItems[0];
+        firstSetItems[0] = originalCard.Take(11).ToArray();
+        var beforeHiddenTags = RunPayloadV6Codec.Decode(
+            Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
+        );
+        True(
+            RunBundleV6Contract.IsReplayable(beforeHiddenTags.Battles[0])
+                && beforeHiddenTags.Battles[0].Snapshots!.CardSets[0].Items[0].HiddenTags == null,
+            "a BattleCardV6 without key 11 stays replayable and decodes HiddenTags as null"
+        );
+        firstSetItems[0] = originalCard.Append("future").ToArray();
+        var futureCard = RunPayloadV6Codec.Decode(
+            Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
+        );
+        True(
+            RunBundleV6Contract.IsReplayable(futureCard.Battles[0])
+                && futureCard
+                    .Battles[0]
+                    .Snapshots!.CardSets[0]
+                    .Items[0]
+                    .HiddenTags!.SequenceEqual(["Burn", "Damage"]),
+            "a BattleCardV6 with an unknown trailing key stays replayable and keeps HiddenTags"
+        );
+        firstSetItems[0] = originalCard;
 
         var run = (object[])graph[3];
         graph[3] = run.Append("future").ToArray();
@@ -824,8 +905,11 @@ public sealed class BundleV6CodecTests
                 Tier = "Bronze",
                 Tags = new List<string> { "Quest" },
                 Attributes = new Dictionary<string, int> { ["Quest_1"] = 2 },
+                HiddenTags = new List<string> { "Quest" },
             },
         ];
+        battle.Replay.PlayerUnlockedHandSockets = 0x1F8;
+        battle.Replay.PlayerUnlockedStashSockets = 0x3FF;
         battle.Facts = new BattleFactsV6
         {
             RecordedAtMs = 1_785_716_940_000,
@@ -892,6 +976,13 @@ public sealed class BundleV6CodecTests
                     {
                         ["damage"] = 100 + index,
                         ["cooldown"] = 2000 + index,
+                    },
+                    HiddenTags = index switch
+                    {
+                        0 => new List<string> { "Burn", "Damage" },
+                        1 => new List<string>(),
+                        2 => null,
+                        _ => new List<string> { "Shield" },
                     },
                 }
             );

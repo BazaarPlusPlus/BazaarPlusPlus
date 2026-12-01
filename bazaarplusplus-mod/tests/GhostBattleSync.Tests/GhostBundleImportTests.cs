@@ -73,6 +73,8 @@ public sealed class GhostBundleImportTests
                         SpawnMessageBytes = replay.SpawnMessageBytes,
                         CombatMessageBytes = replay.CombatMessageBytes,
                         DespawnMessageBytes = replay.DespawnMessageBytes,
+                        PlayerUnlockedHandSockets = 0x1F8,
+                        PlayerUnlockedStashSockets = 0x3FF,
                     },
                 },
             ],
@@ -194,6 +196,10 @@ public sealed class GhostBundleImportTests
             result.Payload?.BattleId != localId
             || cached.Payload?.BattleId != localId
             || cached.Payload.ReplayPayload.CombatMessageBytes.Length == 0
+            || result.Payload.ReplayPayload.PlayerUnlockedHandSockets != 0x1F8
+            || result.Payload.ReplayPayload.PlayerUnlockedStashSockets != 0x3FF
+            || cached.Payload.ReplayPayload.PlayerUnlockedHandSockets != 0x1F8
+            || cached.Payload.ReplayPayload.PlayerUnlockedStashSockets != 0x3FF
             || ReferenceEquals(result.Payload, cached.Payload)
         )
             throw new InvalidOperationException(

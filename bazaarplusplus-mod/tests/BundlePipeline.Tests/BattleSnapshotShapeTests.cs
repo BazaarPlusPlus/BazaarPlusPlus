@@ -170,6 +170,118 @@ public sealed class BattleSnapshotShapeTests : IDisposable
         );
     }
 
+    [Fact]
+    public void HiddenTagsDistinguishNullEmptyAndPopulatedAcrossStorageAndBundle()
+    {
+        var root = _root;
+        Directory.CreateDirectory(root);
+        var database = PathConstants.RunLogDatabase(root);
+        var store = new RunLogStore(new TestPaths(root));
+        store.CreateRun(
+            new RunLogCreateRequest
+            {
+                RunId = "run-hidden",
+                StartedAtUtc = PipelineInputs.Base,
+                Hero = "Vanessa",
+                GameMode = "Ranked",
+                PlayerAccountId = "account-001",
+                ModVersion = "6.0.0",
+            }
+        );
+        var catalog = new PvpBattleCatalog(new PvpBattleSqliteStore(database));
+        catalog.Save(
+            new PvpBattleManifest
+            {
+                BattleId = "battle-hidden",
+                RunId = "run-hidden",
+                RecordedAtUtc = PipelineInputs.Base.AddSeconds(30),
+                CombatKind = "PVPCombat",
+                Day = 2,
+                Hour = 5,
+                Participants = new PvpBattleParticipants { PlayerAccountId = "account-001" },
+                Outcome = new PvpBattleOutcome { Result = "win" },
+                Snapshots = new PvpBattleSnapshots
+                {
+                    PlayerHand = new PvpBattleCardSetCapture
+                    {
+                        Status = PvpBattleCaptureStatus.Captured,
+                        Source = PvpBattleCaptureSource.OpeningMessage,
+                        Items =
+                        [
+                            new PvpBattleCardSnapshot
+                            {
+                                InstanceId = "card-populated",
+                                TemplateId = "6a0c3f5e-0000-4000-8000-000000000011",
+                                Type = CardType.Item,
+                                Size = CardSize.Small,
+                                HiddenTags = ["Burn", "Damage"],
+                            },
+                            new PvpBattleCardSnapshot
+                            {
+                                InstanceId = "card-empty",
+                                TemplateId = "6a0c3f5e-0000-4000-8000-000000000012",
+                                Type = CardType.Item,
+                                Size = CardSize.Small,
+                                HiddenTags = [],
+                            },
+                            new PvpBattleCardSnapshot
+                            {
+                                InstanceId = "card-null",
+                                TemplateId = "6a0c3f5e-0000-4000-8000-000000000013",
+                                Type = CardType.Item,
+                                Size = CardSize.Small,
+                                HiddenTags = null,
+                            },
+                        ],
+                    },
+                    PlayerSkills = Missing(),
+                    OpponentHand = Missing(),
+                    OpponentSkills = Missing(),
+                },
+            }
+        );
+        var handJson = ReadColumns(database, "battle-hidden")[0];
+        Check.That(
+            handJson.Contains("\"hidden_tags\":[\"Burn\",\"Damage\"]", StringComparison.Ordinal)
+                && handJson.Contains("\"hidden_tags\":[]", StringComparison.Ordinal),
+            "Populated and empty hidden_tags serialize explicitly."
+        );
+        var loaded = catalog.TryLoad("battle-hidden")!.Snapshots.PlayerHand.Items;
+        Check.That(
+            loaded[0].HiddenTags!.SequenceEqual(["Burn", "Damage"])
+                && loaded[1].HiddenTags != null
+                && loaded[1].HiddenTags!.Count == 0
+                && loaded[2].HiddenTags == null,
+            "SQLite storage round-trips populated, empty, and null HiddenTags."
+        );
+
+        store.CompleteRun(
+            "run-hidden",
+            new RunLogCompletion
+            {
+                EndedAtUtc = PipelineInputs.Base.AddMinutes(5),
+                Status = "completed",
+            }
+        );
+        var composed = new RunPayloadComposer(
+            database,
+            Path.Combine(root, "replays"),
+            DesktopPvpBattleEvidence.Instance,
+            SqliteOpenOptions.Default
+        ).Compose("run-hidden", "account-001");
+        var cards = composed
+            .Payload.Battles.Single()
+            .Snapshots!.CardSets.Single(set => set.Label == "player_hand")
+            .Items;
+        Check.That(
+            cards[0].HiddenTags!.SequenceEqual(["Burn", "Damage"])
+                && cards[1].HiddenTags != null
+                && cards[1].HiddenTags!.Count == 0
+                && cards[2].HiddenTags == null,
+            "RunPayloadComposer preserves populated, empty, and null HiddenTags."
+        );
+    }
+
     private static PvpBattleSnapshots Snapshots() =>
         new()
         {

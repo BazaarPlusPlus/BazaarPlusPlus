@@ -137,6 +137,7 @@ public static class GhostManifestProjection
             Tier = item.Tier,
             Enchant = item.Enchant,
             Tags = item.Tags.ToList(),
+            HiddenTags = item.HiddenTags?.ToList(),
             Attributes = new Dictionary<string, int>(item.Attributes),
         };
     }

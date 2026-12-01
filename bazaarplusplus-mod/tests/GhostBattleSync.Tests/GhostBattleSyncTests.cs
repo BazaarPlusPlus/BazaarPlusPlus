@@ -479,12 +479,19 @@ public sealed class GhostBattleSyncTests
             manifest.Snapshots.PlayerHand.Items.Single().TemplateId == "A",
             "Recorder player_hand must remain on the manifest player side."
         );
+        Assert(
+            manifest
+                .Snapshots.PlayerHand.Items.Single()
+                .HiddenTags!.SequenceEqual(["Burn", "Damage"]),
+            "Ghost projection must preserve card HiddenTags."
+        );
         var placed = manifest.Snapshots.PlayerSkills.Items.Single();
         Assert(
             placed.Type == BazaarPlusPlus.Core.Cards.CardType.Item
                 && placed.Size == null
                 && placed.Section == null
-                && placed.Socket == null,
+                && placed.Socket == null
+                && placed.HiddenTags == null,
             "A Bundle card of size 0 reads as a card without a size; a type no facet names drops."
         );
         Assert(
@@ -513,7 +520,12 @@ public sealed class GhostBattleSyncTests
             Source = "Runtime",
             Items =
             [
-                new BattleCardV6 { InstanceId = templateId, TemplateId = templateId },
+                new BattleCardV6
+                {
+                    InstanceId = templateId,
+                    TemplateId = templateId,
+                    HiddenTags = label == "player_hand" ? ["Burn", "Damage"] : null,
+                },
                 new BattleCardV6
                 {
                     InstanceId = templateId + "-unnamed",

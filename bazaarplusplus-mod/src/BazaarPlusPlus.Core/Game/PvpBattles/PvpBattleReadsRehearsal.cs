@@ -56,6 +56,8 @@ public sealed class PvpBattleReadsRehearsal<TMessage>
                 reads.OpeningNumber(message, field);
             reads.PlayerAttributes(message);
             reads.PlayerStash();
+            reads.PlayerUnlockedHandSockets();
+            reads.PlayerUnlockedStashSockets();
             return true;
         });
         _messageSteps.Add(message => Done(reads.OpponentBoard(message, PvpSnapshotSection.Skills)));

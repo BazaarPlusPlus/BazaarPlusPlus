@@ -85,6 +85,8 @@ public sealed class PvpBattleReadsRehearsalTests
                 "opening OpponentVictories",
                 "player Attributes",
                 "player Stash",
+                "player UnlockedHandSockets",
+                "player UnlockedStashSockets",
                 "opponent Skills",
                 "serialize",
                 "opponent Hand",
@@ -264,6 +266,18 @@ public sealed class PvpBattleReadsRehearsalTests
         {
             reads.Add("player Stash");
             return inner.PlayerStash();
+        }
+
+        public int? PlayerUnlockedHandSockets()
+        {
+            reads.Add("player UnlockedHandSockets");
+            return inner.PlayerUnlockedHandSockets();
+        }
+
+        public int? PlayerUnlockedStashSockets()
+        {
+            reads.Add("player UnlockedStashSockets");
+            return inner.PlayerUnlockedStashSockets();
         }
 
         public PvpReplayPart KeepReplayPart(
