@@ -8,11 +8,11 @@ namespace BazaarPlusPlus.Android.GameInterop;
 
 internal static class AndroidEffectiveCardTags
 {
-    internal static EffectiveCardTags Read(Card card, ITCard? fallbackTemplate = null)
+    internal static EffectiveCardTags Read(Card card)
     {
         var item = card.TryCast<ItemCard>();
         var active = item == null ? null : AndroidGameIds.Unboxed(() => item.Enchantment);
-        return Read(card.Tags, card.HiddenTags, card.Template ?? fallbackTemplate, active);
+        return Read(card.Tags, card.HiddenTags, card.Template, active);
     }
 
     internal static EffectiveCardTags Read(

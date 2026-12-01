@@ -215,6 +215,12 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
     {
         var template = card.Template ?? TryGetCardTemplateSafe(card.TemplateId);
         var activeEnchantment = card is ItemCard item ? item.Enchantment : null;
+        var hiddenTags =
+            card.HiddenTags == null && template == null
+                ? null
+                : DesktopEffectiveCardTags
+                    .Read(card.Tags, card.HiddenTags, template, activeEnchantment)
+                    .HiddenTagNames();
         return new PvpBattleCardSnapshot
         {
             InstanceId = card.InstanceId.ToString(),
@@ -227,9 +233,7 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
             Tier = card.Tier.ToString(),
             Enchant = card.GetEnchantment().ToString(),
             Tags = card.Tags?.Select(tag => tag.ToString()).ToList() ?? new List<string>(),
-            HiddenTags = DesktopEffectiveCardTags
-                .Read(card.Tags, card.HiddenTags, template, activeEnchantment)
-                .HiddenTagNames(),
+            HiddenTags = hiddenTags,
             Attributes =
                 card.Attributes?.ToDictionary(entry => entry.Key.ToString(), entry => entry.Value)
                 ?? new Dictionary<string, int>(),
@@ -257,6 +261,18 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
             spawnedCard?.TemplateId ?? existingCard?.TemplateId.ToString() ?? string.Empty;
         var template = existingCard?.Template ?? TryGetCardTemplateSafe(templateId);
         var activeEnchantment = cardUpdate?.Enchantment ?? (existingCard as ItemCard)?.Enchantment;
+        var runtimeHiddenTags = cardUpdate?.HiddenTags ?? existingCard?.HiddenTags;
+        var hiddenTags =
+            runtimeHiddenTags == null && template == null
+                ? null
+                : DesktopEffectiveCardTags
+                    .Read(
+                        cardUpdate?.Tags ?? existingCard?.Tags,
+                        runtimeHiddenTags,
+                        template,
+                        activeEnchantment
+                    )
+                    .HiddenTagNames();
         var attributes =
             cardUpdate?.Attributes?.ToDictionary(
                 entry => entry.Key.ToString(),
@@ -288,14 +304,7 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
                 cardUpdate?.Tags?.Select(tag => tag.ToString()).ToList()
                 ?? existingCard?.Tags?.Select(tag => tag.ToString()).ToList()
                 ?? new List<string>(),
-            HiddenTags = DesktopEffectiveCardTags
-                .Read(
-                    cardUpdate?.Tags ?? existingCard?.Tags,
-                    cardUpdate?.HiddenTags ?? existingCard?.HiddenTags,
-                    template,
-                    activeEnchantment
-                )
-                .HiddenTagNames(),
+            HiddenTags = hiddenTags,
             Attributes =
                 attributes.Count > 0
                     ? attributes

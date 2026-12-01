@@ -315,8 +315,15 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
 
     private static PvpBattleCardSnapshot FromCard(Card card)
     {
-        var fallbackTemplate =
-            card.Template == null ? TryGetTemplate(card.TemplateId.ToString()) : null;
+        var template = card.Template ?? TryGetTemplate(card.TemplateId.ToString());
+        var runtimeHiddenTags = card.HiddenTags;
+        var enchantment = Enchantment(card);
+        var hiddenTags =
+            runtimeHiddenTags == null && template == null
+                ? null
+                : AndroidEffectiveCardTags
+                    .Read(card.Tags, runtimeHiddenTags, template, enchantment)
+                    .HiddenTagNames();
         return new PvpBattleCardSnapshot
         {
             InstanceId = card.InstanceId.ToString(),
@@ -329,9 +336,9 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
             ),
             Name = card.Template?.InternalName,
             Tier = card.Tier.ToString(),
-            Enchant = Enchantment(card)?.ToString() ?? string.Empty,
+            Enchant = enchantment?.ToString() ?? string.Empty,
             Tags = Tags(card.Tags),
-            HiddenTags = AndroidEffectiveCardTags.Read(card, fallbackTemplate).HiddenTagNames(),
+            HiddenTags = hiddenTags,
             Attributes = Attributes(card.Attributes),
         };
     }
@@ -361,6 +368,18 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
         var size = update != null ? AndroidGameIds.Unboxed(() => update.Size) : null;
         var template = existing?.Template ?? TryGetTemplate(templateId);
         var activeEnchantment = enchantment ?? (existing != null ? Enchantment(existing) : null);
+        var runtimeHiddenTags = update?.HiddenTags ?? existing?.HiddenTags;
+        var hiddenTags =
+            runtimeHiddenTags == null && template == null
+                ? null
+                : AndroidEffectiveCardTags
+                    .Read(
+                        update?.Tags ?? existing?.Tags,
+                        runtimeHiddenTags,
+                        template,
+                        activeEnchantment
+                    )
+                    .HiddenTagNames();
         return new PvpBattleCardSnapshot
         {
             InstanceId = instanceId,
@@ -392,14 +411,7 @@ internal sealed class AndroidPvpBattleReads : IPvpBattleReads<INetMessage>
                 update?.Tags != null ? Tags(update.Tags)
                 : existing != null ? Tags(existing.Tags)
                 : new List<string>(),
-            HiddenTags = AndroidEffectiveCardTags
-                .Read(
-                    update?.Tags ?? existing?.Tags,
-                    update?.HiddenTags ?? existing?.HiddenTags,
-                    template,
-                    activeEnchantment
-                )
-                .HiddenTagNames(),
+            HiddenTags = hiddenTags,
             Attributes =
                 attributes.Count > 0 ? attributes
                 : existing != null ? Attributes(existing.Attributes)
