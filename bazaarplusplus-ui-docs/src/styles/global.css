@@ -3,14 +3,17 @@
 @import '@bazaarplusplus/ui/theme.css';
 @import '@bazaarplusplus/ui/primitives.css';
 @import '@bazaarplusplus/ui/game.css';
+html {
+  color-scheme: dark;
+}
 body {
-  @apply bg-canvas text-text-1 font-sans text-body;
+  @apply bg-bpp-canvas text-bpp-text-1 font-bpp-sans text-bpp-body;
 }
 .docs-header {
   @apply sticky top-0 z-20 h-14;
 }
 .bpp-replay {
-  --replay-top: calc(3.5rem + var(--space-8));
+  --bpp-replay-top: calc(3.5rem + var(--bpp-space-8));
 }
 .layout {
   @apply grid min-h-[calc(100vh-3.5rem)];
@@ -25,26 +28,26 @@ body {
   }
 }
 .nav-link {
-  @apply rounded-control px-3 py-1.5 text-small text-text-2 hover:bg-hover hover:text-text-1;
+  @apply rounded-bpp-control px-3 py-1.5 text-bpp-small text-bpp-text-2 hover:bg-bpp-hover hover:text-bpp-text-1;
 }
 .nav-link[aria-current='page'] {
-  @apply bg-selected text-text-1 font-semibold;
+  @apply bg-bpp-selected text-bpp-text-1 font-semibold;
 }
 .index-grid {
-  @apply grid sm:grid-cols-2 lg:grid-cols-3 rounded-panel border border-line bg-panel p-2;
+  @apply grid sm:grid-cols-2 lg:grid-cols-3 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-2;
 }
 .gallery {
   @apply flex flex-wrap items-start gap-3;
 }
 .gallery > .bpp-card {
-  width: calc(var(--space-24) * 4);
+  width: calc(var(--bpp-space-24) * 4);
   max-width: 100%;
 }
 .gallery > .bpp-card[data-size='2'] {
-  width: calc(var(--space-24) * 8);
+  width: calc(var(--bpp-space-24) * 8);
 }
 .gallery > .bpp-card[data-size='3'] {
-  width: calc(var(--space-24) * 12);
+  width: calc(var(--bpp-space-24) * 12);
 }
 .named-card-gallery {
   @apply grid max-w-md gap-3;
@@ -62,7 +65,7 @@ body {
 }
 @media (width < 27rem) {
   .named-card-gallery {
-    max-width: calc(var(--space-24) * 9);
+    max-width: calc(var(--bpp-space-24) * 9);
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .named-card-gallery > [data-size='2'] {

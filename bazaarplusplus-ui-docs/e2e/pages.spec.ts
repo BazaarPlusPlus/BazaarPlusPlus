@@ -230,12 +230,47 @@ for (const [key, title, en] of pages) {
     await expect(
       page.getByRole('heading', { level: 1, name: title, exact: true })
     ).toBeVisible();
-    if (key === 'cards')
+    if (key === 'foundations') {
+      await expect(page.getByText('--bpp-bg-canvas')).toBeVisible();
+      await expect(page.getByText('--bpp-card-gem-damage')).toHaveCount(0);
+      await expect(page.getByText('--bpp-ingame-backdrop')).toHaveCount(0);
+    }
+    if (key === 'form-controls') {
+      await page.getByLabel('搜索卡牌').fill('飞鱼');
+      await page.getByLabel('品阶筛选').selectOption('Gold');
+      const burnPill = page.getByRole('button', { name: '灼烧' });
+      await expect(burnPill).toHaveAttribute('aria-pressed', 'false');
+      await burnPill.click();
+      await expect(burnPill).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('main')).toContainText(
+        '“飞鱼” · 黄金 · 武器、灼烧'
+      );
+    }
+    if (key === 'cards') {
       await expect
         .poll(() =>
           page.locator('canvas').first().getAttribute('width').then(Number)
         )
         .toBeGreaterThan(0);
+      const nativeStats = page.getByRole('region', {
+        name: '原生 2D 卡框（含高弹药折叠）'
+      });
+      await expect(
+        nativeStats.locator('.bpp-card-stats[data-mode="native"]')
+      ).toHaveCount(3);
+      await expect(
+        nativeStats.locator('.bpp-card-ammo[data-compact="true"]')
+      ).toHaveText('8/10');
+      const flatStats = page.getByRole('region', {
+        name: '列表模式（精简徽章）'
+      });
+      await expect(
+        flatStats.locator('.bpp-card-stats[data-mode="flat"]')
+      ).toHaveCount(3);
+      await expect(
+        flatStats.locator('.bpp-card-stat-pill').first()
+      ).toBeVisible();
+    }
     if (key === 'encounters') {
       const demo = page.getByRole('region', { name: '独立展示' });
       const pyro = demo.getByRole('button', { name: /^火灵/ });

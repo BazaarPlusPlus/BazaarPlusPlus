@@ -56,7 +56,7 @@ export default function RunDecisions({ lang }: DemoProps) {
   return (
     <div className="grid gap-6">
       <section className="grid gap-3" aria-labelledby="decision-actions">
-        <h2 id="decision-actions" className="text-title">
+        <h2 id="decision-actions" className="text-bpp-title">
           {t('动作标记', 'Decision actions')}
         </h2>
         <div className="flex flex-wrap gap-2">
@@ -82,10 +82,10 @@ export default function RunDecisions({ lang }: DemoProps) {
         </div>
       </section>
       <section
-        className="grid gap-3 border-t border-line pt-6"
+        className="grid gap-3 border-t border-bpp-line pt-6"
         aria-labelledby="run-stats"
       >
-        <h2 id="run-stats" className="text-title">
+        <h2 id="run-stats" className="text-bpp-title">
           {t('回放数值', 'Run stats')}
         </h2>
         <div className="flex flex-wrap gap-2">
@@ -107,10 +107,10 @@ export default function RunDecisions({ lang }: DemoProps) {
         </div>
       </section>
       <section
-        className="grid min-w-0 gap-3 border-t border-line pt-6"
+        className="grid min-w-0 gap-3 border-t border-bpp-line pt-6"
         aria-labelledby="day-changes"
       >
-        <h2 id="day-changes" className="text-title">
+        <h2 id="day-changes" className="text-bpp-title">
           {t('每日变更', 'Daily changes')}
         </h2>
         <DayChanges
@@ -158,13 +158,13 @@ export default function RunDecisions({ lang }: DemoProps) {
         />
       </section>
       <section
-        className="grid gap-3 border-t border-line pt-6"
+        className="grid gap-3 border-t border-bpp-line pt-6"
         aria-labelledby="hour-decisions"
       >
-        <h2 id="hour-decisions" className="text-title">
+        <h2 id="hour-decisions" className="text-bpp-title">
           {t('单小时决策', 'Decisions in one hour')}
         </h2>
-        <ol className="m-0 max-w-xl list-none p-0 text-small">
+        <ol className="m-0 max-w-xl list-none p-0 text-bpp-small">
           <DecisionHour
             day={day}
             hour={hour}

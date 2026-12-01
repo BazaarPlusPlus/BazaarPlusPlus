@@ -145,7 +145,7 @@ export default function BoardDemo({ lang }: DemoProps) {
           <SkillStrip cards={skills} frame={frameMode} {...skillLabels} />
         </section>
       </div>
-      <details className="border-t border-line pt-3 text-sm text-text-2">
+      <details className="border-t border-bpp-line pt-3 text-sm text-bpp-text-2">
         <summary className="cursor-pointer">
           {translate(
             lang,

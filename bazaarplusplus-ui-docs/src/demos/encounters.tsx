@@ -40,7 +40,7 @@ export default function Encounters({ lang }: DemoProps) {
   return (
     <div className="grid gap-6">
       <section className="grid gap-4" aria-labelledby="encounter-gallery">
-        <h2 className="text-title" id="encounter-gallery">
+        <h2 className="text-bpp-title" id="encounter-gallery">
           {t('独立展示', 'Standalone tiles')}
         </h2>
         <div className="flex flex-wrap items-start gap-3">
@@ -50,16 +50,16 @@ export default function Encounters({ lang }: DemoProps) {
         </div>
       </section>
       <section
-        className="grid gap-4 border-t border-line pt-6"
+        className="grid gap-4 border-t border-bpp-line pt-6"
         aria-labelledby="monster-detail-demo"
       >
-        <h2 className="text-title" id="monster-detail-demo">
+        <h2 className="text-bpp-title" id="monster-detail-demo">
           {t(
             '野怪详情（阵容、技能与掉落）',
             'Monster detail (board, skills, and drops)'
           )}
         </h2>
-        <div className="min-w-0 rounded-inner border border-line bg-canvas p-4">
+        <div className="min-w-0 rounded-bpp-inner border border-bpp-line bg-bpp-canvas p-4">
           <MonsterDetail
             encounter={pyro.encounter}
             definition={pyro.definition}
@@ -68,11 +68,11 @@ export default function Encounters({ lang }: DemoProps) {
         </div>
       </section>
       <section
-        className="grid min-w-0 gap-4 border-t border-line pt-6"
+        className="grid min-w-0 gap-4 border-t border-bpp-line pt-6"
         aria-labelledby="encounter-detail-demo"
       >
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h2 className="text-title" id="encounter-detail-demo">
+          <h2 className="text-bpp-title" id="encounter-detail-demo">
             {t(
               '训练师、商人、事件与祭坛详情',
               'Trainer, merchant, event, and pedestal detail'
@@ -91,7 +91,7 @@ export default function Encounters({ lang }: DemoProps) {
             />
           </div>
         </div>
-        <div className="min-w-0 rounded-inner border border-line bg-canvas p-4">
+        <div className="min-w-0 rounded-bpp-inner border border-bpp-line bg-bpp-canvas p-4">
           <EncounterDetail
             encounter={activeDetail.encounter}
             definition={activeDetail.definition}
@@ -100,13 +100,13 @@ export default function Encounters({ lang }: DemoProps) {
         </div>
       </section>
       <section
-        className="grid gap-4 border-t border-line pt-6"
+        className="grid gap-4 border-t border-bpp-line pt-6"
         aria-labelledby="encounter-compact"
       >
-        <h2 className="text-title" id="encounter-compact">
+        <h2 className="text-bpp-title" id="encounter-compact">
           {t('回放中的紧凑展示', 'Compact replay tiles')}
         </h2>
-        <ul className="flex flex-wrap gap-x-6 gap-y-3 rounded-inner bg-sidebar p-3">
+        <ul className="flex flex-wrap gap-x-6 gap-y-3 rounded-bpp-inner bg-bpp-sidebar p-3">
           {samples.map(({ id, encounter, meta }) => (
             <li key={id}>
               <EncounterTile compact encounter={encounter} meta={meta} />
@@ -115,10 +115,10 @@ export default function Encounters({ lang }: DemoProps) {
         </ul>
       </section>
       <section
-        className="grid gap-4 border-t border-line pt-6"
+        className="grid gap-4 border-t border-bpp-line pt-6"
         aria-labelledby="encounter-fallback"
       >
-        <h2 className="text-title" id="encounter-fallback">
+        <h2 className="text-bpp-title" id="encounter-fallback">
           {t('旧合成图与缺图', 'Composite art and missing art')}
         </h2>
         <div className="flex flex-wrap gap-3">
