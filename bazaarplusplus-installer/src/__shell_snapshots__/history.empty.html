@@ -58,8 +58,8 @@
 </div>
 </div>
 <div class="relative" data-dropdown="true">
-<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm" aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu">
-<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<button aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <rect width="18" height="12" x="3" y="8" rx="3">
 </rect>
 <path d="m8 4 3 4">
@@ -162,7 +162,7 @@
 </dd>
 </div>
 </dl>
-<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm" aria-expanded="false" aria-controls="history-storage-cleanup-content">
+<button aria-expanded="false" aria-controls="history-storage-cleanup-content" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-hard-drive" aria-hidden="true">
 </svg>
 <span>存储管理</span>
@@ -178,15 +178,17 @@
 <span class="bpp-row-description">保存对局结算时的截图文件</span>
 </div>
 <div class="flex flex-none items-center gap-2">
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="对局结算截图的清理时间范围">
+<span class="bpp-select-wrap">
+<select aria-label="对局结算截图的清理时间范围" class="bpp-select">
 <option value="before_this_month">本月以前</option>
 <option value="older_than_7_days">7 天前</option>
 <option value="all">全部</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
+</span>
 <button aria-label="预览清理对局结算截图" type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">预览清理</button>
 </div>
 </div>
@@ -196,15 +198,17 @@
 <span class="bpp-row-description">保存对局产生的各类数据文件</span>
 </div>
 <div class="flex flex-none items-center gap-2">
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="对局数据的清理时间范围">
+<span class="bpp-select-wrap">
+<select aria-label="对局数据的清理时间范围" class="bpp-select">
 <option value="before_this_month">本月以前</option>
 <option value="older_than_7_days">7 天前</option>
 <option value="all">全部</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
+</span>
 <button aria-label="预览清理对局数据" type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">预览清理</button>
 </div>
 </div>

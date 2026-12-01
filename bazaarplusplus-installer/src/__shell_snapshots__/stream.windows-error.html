@@ -58,8 +58,8 @@
 </div>
 </div>
 <div class="relative" data-dropdown="true">
-<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm" aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu">
-<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<button aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <rect width="18" height="12" x="3" y="8" rx="3">
 </rect>
 <path d="m8 4 3 4">
@@ -228,14 +228,24 @@
 </div>
 <div popover="manual" class="bpp-toast-viewport" aria-label="通知">
 <div role="alert" aria-live="assertive" class="bpp-toast is-error is-present">
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-exclamation-point lucide-alert-circle lucide-circle-alert bpp-toast-icon" aria-hidden="true">
+<svg aria-hidden="true" class="bpp-toast-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="10">
+</circle>
+<path d="m15 9-6 6">
+</path>
+<path d="m9 9 6 6">
+</path>
 </svg>
 <div class="bpp-toast-copy">
 <p class="bpp-toast-message">直播服务未能启动。请确认端口 17654 可用后重试。</p>
 <button type="button" class="bpp-toast-action">重启服务</button>
 </div>
-<button type="button" class="bpp-toast-close" aria-label="关闭">
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+<button aria-label="关闭" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-icon-sm bpp-toast-close">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
 </svg>
 </button>
 </div>

@@ -232,10 +232,18 @@ body {
   align-items: center;
   gap: 0.5em;
 }
-.bpp-history-run-hero {
-  font-size: 1.15em;
+.bpp-history-run-title .bpp-hero-badge {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1.1em;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.bpp-history-run-title .bpp-hero-badge-mark {
+  inline-size: 1.45em;
+  block-size: 1.45em;
 }
 .bpp-history-run-metrics {
   display: grid;
@@ -310,6 +318,24 @@ body {
   background: none;
   white-space: normal;
 }
+.bpp-history-run-metric .bpp-outcome svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+.bpp-history-run-metric .bpp-rank-badge {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bpp-text-2);
+  font-size: 0.95em;
+  font-weight: 400;
+}
+.bpp-history-run-metric .bpp-rank-badge .bpp-game-icon {
+  width: 1.15em;
+  height: 1.15em;
+}
 .bpp-history-run-chevron {
   width: 1em;
   height: 1em;
@@ -355,6 +381,9 @@ body {
   font-size: var(--bpp-type-caption);
 }
 .bpp-run-detail-stat-value {
+  display: flex;
+  min-height: 1.5em;
+  align-items: center;
   overflow: hidden;
   font-size: var(--bpp-type-title);
   font-weight: 600;
@@ -522,7 +551,7 @@ details[open] > .bpp-panel-summary > svg {
   background-color: var(--bpp-line-strong);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #4a4640;
+  background-color: var(--bpp-line-control);
 }
 
 .bpp-replay {

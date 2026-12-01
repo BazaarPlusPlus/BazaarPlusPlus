@@ -1,10 +1,4 @@
-import {
-  CloudDownload,
-  Download,
-  ExternalLink,
-  LoaderCircle,
-  RefreshCw
-} from 'lucide-react';
+import { CloudDownload, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { hasTauriRuntime } from '../api/runtime';
 import {
@@ -13,7 +7,8 @@ import {
   DialogBody,
   DialogCard,
   DialogFooter,
-  DialogHeader
+  DialogHeader,
+  SpinnerIcon
 } from '@bazaarplusplus/ui';
 import { useActiveModalDismissalPolicy } from '../components/ui/ModalCoordinator';
 import { ConfirmNote } from '../components/ui/ConfirmDialog';
@@ -67,7 +62,7 @@ export function ShellUpdateModal({
             updater.phase === 'downloading' ||
             updater.phase === 'installing' ||
             updater.phase === 'restarting' ? (
-              <LoaderCircle size={16} className="bpp-spin" />
+              <SpinnerIcon size={16} />
             ) : updater.phase === 'ready-to-restart' ||
               (updater.phase === 'failed' &&
                 updater.problem.code === 'updater_restart_failed') ? (

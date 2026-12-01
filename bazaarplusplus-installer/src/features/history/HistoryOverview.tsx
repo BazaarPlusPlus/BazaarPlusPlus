@@ -1,6 +1,6 @@
 import { ChevronDown, CloudUpload, HardDrive } from 'lucide-react';
 import { useState } from 'react';
-import { Button, buttonClassName } from '@bazaarplusplus/ui';
+import { Button, Select } from '@bazaarplusplus/ui';
 import {
   ConfirmDialog,
   ConfirmNote,
@@ -122,20 +122,20 @@ export function HistoryOverview({
               accent
             />
           </dl>
-          <button
-            type="button"
-            className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+          <Button
+            variant="ghost"
+            size="sm"
             aria-expanded={expanded}
             aria-controls="history-storage-cleanup-content"
             onClick={() => setExpanded((open) => !open)}
+            icon={<HardDrive />}
           >
-            <HardDrive aria-hidden="true" />
             <span>{t('storageCleanupTitle')}</span>
             <ChevronDown
               className="bpp-history-cleanup-chevron"
               aria-hidden="true"
             />
-          </button>
+          </Button>
         </div>
 
         <div
@@ -304,24 +304,20 @@ function CleanupRow({
         <span className="bpp-row-description">{description}</span>
       </div>
       <div className="flex flex-none items-center gap-2">
-        <div className="bpp-select-wrap">
-          <select
-            className="bpp-select"
-            aria-label={t('storageCleanupRangeLabel', { scope: label })}
-            value={preset}
-            disabled={busy}
-            onChange={(event) =>
-              setPreset(event.target.value as StorageCleanupPreset)
-            }
-          >
-            {PRESETS.map(({ preset: option, labelKey }) => (
-              <option key={option} value={option}>
-                {t(labelKey)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} aria-hidden="true" />
-        </div>
+        <Select
+          aria-label={t('storageCleanupRangeLabel', { scope: label })}
+          value={preset}
+          disabled={busy}
+          onChange={(event) =>
+            setPreset(event.target.value as StorageCleanupPreset)
+          }
+        >
+          {PRESETS.map(({ preset: option, labelKey }) => (
+            <option key={option} value={option}>
+              {t(labelKey)}
+            </option>
+          ))}
+        </Select>
         <Button
           disabled={busy}
           onClick={() => void onSelect(scope, preset)}
