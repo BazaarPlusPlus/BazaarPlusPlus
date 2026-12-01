@@ -113,7 +113,7 @@ export default function HeroOverviewDashboard({
                 onFocusHero={setFocusedHero}
               />
 
-              <section className="panel flex flex-col gap-4 p-4 sm:p-5">
+              <section className="bpp-panel flex min-w-0 flex-col gap-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-bpp-body font-semibold text-bpp-text-1">
                     {heroCopy.matchups.title}
@@ -155,7 +155,7 @@ export default function HeroOverviewDashboard({
 
           <section
             data-testid="ranking-panel"
-            className="panel overflow-hidden"
+            className="bpp-panel min-w-0 overflow-hidden"
           >
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-bpp-line px-3 py-3 sm:px-5">
               <div className="flex flex-wrap items-center gap-3">

@@ -11,13 +11,13 @@ import {
   StreamFrames,
   fillTerm,
   gameTerms,
+  heroName,
   useCardCatalog,
   type CardInput,
   type GameCard,
   type ReplayBattle,
   type ReplayCardRef,
-  type ReplayPlacedCard,
-  publishedCardSource
+  type ReplayPlacedCard
 } from '@bazaarplusplus/ui/game';
 
 import {
@@ -29,6 +29,7 @@ import {
 import { getSiteCopy } from '../../content/site-copy';
 import HeroBadge from '../../shared/components/HeroBadge';
 import PageLayout from '../../shared/components/PageLayout';
+import { siteCardSource } from '../../shared/lib/card-source';
 import { getHeroColor } from '../../shared/lib/heroes';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import {
@@ -40,7 +41,6 @@ import {
   ACCOUNT_QUERY,
   RunFacts,
   RunOutcome,
-  heroName,
   useSignedOutRedirect
 } from '../account/account-ui';
 import {
@@ -129,13 +129,7 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
-function RunHeroMark({
-  heroKey,
-  heroLabel
-}: {
-  heroKey: string | null;
-  heroLabel: string;
-}) {
+function RunHeroMark({ heroKey }: { heroKey: string | null }) {
   const { heroIcon } = useCardCatalog();
   const portrait = heroIcon(heroKey, 'portrait');
   if (portrait) {
@@ -152,7 +146,7 @@ function RunHeroMark({
     <span
       aria-hidden="true"
       className="size-3 shrink-0 rounded-bpp-pill"
-      style={{ backgroundColor: getHeroColor(heroLabel) }}
+      style={{ backgroundColor: getHeroColor(heroKey ?? '') }}
     />
   );
 }
@@ -198,21 +192,18 @@ function skillCards(set: CardSet): ReplayCardRef[] | null {
 
 function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
-  const { card, terms } = useCardCatalog();
+  const { card, name, terms } = useCardCatalog();
   const { battle } = step;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge dot={false}>{battle.pvp ? terms.pvp : copy.pve}</Badge>
         {battle.opponentHero && (
-          <HeroBadge
-            hero={heroName(battle.opponentHero)}
-            heroKey={battle.opponentHero}
-          />
+          <HeroBadge hero={battle.opponentHero} locale={locale} />
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
           <span className="min-w-0 truncate text-bpp-small text-bpp-text-3">
-            {battle.encounterId}
+            {name(battle.encounterId) ?? battle.encounterId}
           </span>
         )}
         {battle.outcome && (
@@ -276,7 +267,9 @@ function RunBody({
           battle.id,
           {
             encounterId: battle.encounterId,
-            opponentHero: battle.opponentHero && heroName(battle.opponentHero),
+            opponentHero: battle.opponentHero
+              ? heroName(battle.opponentHero, locale)
+              : null,
             opponentHeroKey: battle.opponentHero,
             opponentName: battle.opponentName,
             opponentRank: battle.opponentRank,
@@ -286,7 +279,7 @@ function RunBody({
             opponentSkills: skillCards(battle.opponentSkills),
             playerBoard: placedBoard(battle.hand),
             playerSkills: skillCards(battle.skills),
-            playerHero: heroName(detail.hero),
+            playerHero: heroName(detail.hero, locale),
             playerHeroKey: detail.hero,
             playerName: battle.playerName,
             playerLevel: battle.playerLevel,
@@ -296,7 +289,7 @@ function RunBody({
           }
         ])
       ),
-    [detail.hero, steps]
+    [detail.hero, locale, steps]
   );
   const names = useCallback(
     (id: string) => detail.cardNames.get(id) ?? null,
@@ -311,7 +304,7 @@ function RunBody({
     return (
       <>
         <section className="bpp-panel flex flex-col gap-3 p-4">
-          <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+          <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
             replay={path.data.replay}
             battles={battles}
@@ -349,7 +342,7 @@ function RunBody({
       </ol>
       {(detail.stream || detail.streamOmitted) && (
         <section className="bpp-panel flex flex-col gap-3 p-4">
-          <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+          <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <p>{status}</p>
         </section>
       )}
@@ -406,7 +399,7 @@ export default function RunPage({ location, replacePage }: Props) {
     summary.error instanceof AccountHttpError && summary.error.status === 404;
   // A Run that is gone (unlinked or deleted elsewhere) never shows its cached data.
   const run = notFound ? undefined : summary.data;
-  const hero = heroName(run?.hero ?? '—');
+  const hero = run?.hero ? heroName(run.hero, locale) : '—';
   const recordsHref = buildRouteHref('/records', locale);
   const date = new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: 'medium',
@@ -438,10 +431,10 @@ export default function RunPage({ location, replacePage }: Props) {
           />
         ))}
       {run && (
-        <CardCatalog source={publishedCardSource} locale={locale} key={runId}>
+        <CardCatalog source={siteCardSource} locale={locale} key={runId}>
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <RunHeroMark heroKey={run.hero} heroLabel={hero} />
+              <RunHeroMark heroKey={run.hero} />
               <h1 className="text-bpp-display leading-[1.3] font-semibold text-bpp-text-1">
                 {hero}
               </h1>

@@ -1,4 +1,6 @@
-import { getHeroColor, HEROES } from '../../shared/lib/heroes';
+import { HEROES } from '@bazaarplusplus/ui/game';
+
+import { getHeroColor } from '../../shared/lib/heroes';
 import {
   HERO_METRICS_SEGMENTS,
   type DatasetCoverage,

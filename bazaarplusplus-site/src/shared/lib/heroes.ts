@@ -1,17 +1,6 @@
-export const HEROES = [
-  'Stelle',
-  'Mak',
-  'Jules',
-  'Dooley',
-  'Karnok',
-  'Pygmalien',
-  'Vanessa',
-  'TheDragons'
-] as const;
+import { canonicalHeroId, type HeroId } from '@bazaarplusplus/ui/game';
 
-type HeroName = (typeof HEROES)[number];
-
-const HERO_COLORS: Record<HeroName, string> = {
+const HERO_COLORS: Record<HeroId, string> = {
   Stelle: '#ffeb18',
   Mak: '#bee65b',
   Jules: '#b434ec',
@@ -24,10 +13,7 @@ const HERO_COLORS: Record<HeroName, string> = {
 
 const FALLBACK_HERO_COLOR = '#95908a';
 
-function isHeroName(value: string): value is HeroName {
-  return (HEROES as readonly string[]).includes(value);
-}
-
 export function getHeroColor(hero: string): string {
-  return isHeroName(hero) ? HERO_COLORS[hero] : FALLBACK_HERO_COLOR;
+  const id = canonicalHeroId(hero);
+  return id ? HERO_COLORS[id] : FALLBACK_HERO_COLOR;
 }

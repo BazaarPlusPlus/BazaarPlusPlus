@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 @import '@bazaarplusplus/ui/tokens.css';
-@import './tokens.css';
+@import '@bazaarplusplus/ui/theme.css';
 @import '@bazaarplusplus/ui/primitives.css';
 @import '@bazaarplusplus/ui/game.css';
 
@@ -20,7 +20,7 @@
     background: var(--bpp-bg-canvas);
     color: var(--bpp-text-1);
     font-family: var(--bpp-font-ui);
-    font-size: 15px;
+    font-size: var(--bpp-type-body);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
   }
@@ -49,13 +49,6 @@
 ::selection {
   background: var(--bpp-accent-line);
   color: var(--bpp-text-1);
-}
-
-.panel {
-  min-width: 0;
-  background: var(--bpp-bg-panel);
-  border: 1px solid var(--bpp-line);
-  border-radius: var(--bpp-r-panel);
 }
 
 .bpp-run-hero-portrait {

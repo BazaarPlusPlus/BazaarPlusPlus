@@ -88,7 +88,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 <span
                   key={option.code}
                   aria-current="true"
-                  className="flex h-[30px] items-center rounded-bpp-inner bg-bpp-selected px-3 text-bpp-text-1"
+                  className="flex h-(--bpp-control-sm) items-center rounded-bpp-inner bg-bpp-selected px-3 text-bpp-text-1"
                 >
                   {option.label}
                 </span>
@@ -99,7 +99,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 key={option.code}
                 href={location.navigation.localeHrefs[option.code]}
                 hrefLang={option.code}
-                className="flex h-[30px] items-center rounded-bpp-inner px-3 text-bpp-text-2 no-underline transition-colors duration-(--bpp-t-fast) hover:text-bpp-text-1"
+                className="flex h-(--bpp-control-sm) items-center rounded-bpp-inner px-3 text-bpp-text-2 no-underline transition-colors duration-(--bpp-t-fast) hover:text-bpp-text-1"
               >
                 {option.label}
               </a>

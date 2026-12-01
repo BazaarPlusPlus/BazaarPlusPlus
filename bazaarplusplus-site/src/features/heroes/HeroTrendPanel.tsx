@@ -195,7 +195,7 @@ export default function HeroTrendPanel({
     : series;
 
   return (
-    <section className="hero-trend-panel panel grid min-w-0 content-start gap-3 p-3 sm:p-4">
+    <section className="hero-trend-panel bpp-panel grid min-w-0 content-start gap-3 p-3 sm:p-4">
       <div ref={chartRef} data-testid="daily-winrate-chart" className="min-w-0">
         {series.length > 0 && dayAxis.length === 1 ? (
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-bpp-line pb-3 text-sm">

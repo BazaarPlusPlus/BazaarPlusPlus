@@ -117,7 +117,7 @@ function SupportOption({
   action: ReactNode;
 }) {
   return (
-    <article className="panel flex flex-col gap-4 p-6">
+    <article className="bpp-panel flex min-w-0 flex-col gap-4 p-6">
       <div className="flex items-center justify-between gap-3">
         <SectionHeading>{title}</SectionHeading>
         <Badge dot={false}>{regionLabel}</Badge>
