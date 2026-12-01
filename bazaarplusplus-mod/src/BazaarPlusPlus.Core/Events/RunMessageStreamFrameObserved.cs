@@ -48,4 +48,39 @@ public sealed class PveCombatSummary
     public int XpThresholdsHit { get; set; }
 
     public Dictionary<string, Dictionary<string, int>>? CardStats { get; set; }
+
+    public int? PlayerHealthStart { get; set; }
+
+    public int? PlayerHealthEnd { get; set; }
+
+    public int? PlayerHealthMin { get; set; }
+
+    public int? OpponentHealthStart { get; set; }
+
+    public int? OpponentHealthEnd { get; set; }
+
+    public int? OpponentHealthMin { get; set; }
+
+    public int? PlayerDamageTakenAfter30s { get; set; }
+
+    public int? OpponentDamageTakenAfter30s { get; set; }
+
+    public Dictionary<string, int>? PlayerAttributeChanges { get; set; }
+
+    public List<PveCardQuestChange>? CardQuestChanges { get; set; }
+
+    public Dictionary<string, Dictionary<string, int>>? CardAttributeChanges { get; set; }
+}
+
+public sealed class PveCardQuestChange
+{
+    public string InstanceId { get; set; } = string.Empty;
+
+    public int QuestGroupIndex { get; set; }
+
+    public int QuestEntryIndex { get; set; }
+
+    public int? Progress { get; set; }
+
+    public bool Completed { get; set; }
 }
