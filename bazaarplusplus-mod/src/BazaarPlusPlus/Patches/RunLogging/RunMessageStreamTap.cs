@@ -85,7 +85,12 @@ internal static class RunMessageStreamTap
                 BppPatchHost.Services.EventBus.Publish(
                     new RunMessageStreamFrameObserved
                     {
-                        PveCombat = ExtractPveSummary(opening, combatSim.Data),
+                        PveCombat = ExtractPveSummary(
+                            opening.EncounterId,
+                            opening.Day,
+                            opening.Hour,
+                            combatSim.Data
+                        ),
                     }
                 );
             }
@@ -122,13 +127,18 @@ internal static class RunMessageStreamTap
         );
     }
 
-    private static PveCombatSummary ExtractPveSummary(PendingPveOpening opening, CombatSim combat)
+    internal static PveCombatSummary ExtractPveSummary(
+        string? encounterId,
+        int? day,
+        int? hour,
+        CombatSim combat
+    )
     {
         var frames = combat.Frames;
         var builder = new PveCombatSummaryBuilder(
-            opening.EncounterId,
-            opening.Day,
-            opening.Hour,
+            encounterId,
+            day,
+            hour,
             combat.Winner.ToString(),
             combat.Loser.ToString(),
             frames?.Count ?? 0
@@ -165,6 +175,11 @@ internal static class RunMessageStreamTap
                 if (frame == null)
                     continue;
 
+                // Match CombatSimHandler frame order: CardUpdates -> Player/Opponent -> Events.
+                FeedCardUpdates(builder, frame.CardUpdates);
+                FeedPlayerUpdate(builder, f, isPlayer: true, frame.PlayerUpdates);
+                FeedPlayerUpdate(builder, f, isPlayer: false, frame.OpponentUpdates);
+
                 var events = frame.Events;
                 if (events != null)
                 {
@@ -193,13 +208,15 @@ internal static class RunMessageStreamTap
                                     questCompleted.QuestEntryIndex
                                 );
                                 break;
+                            case CombatSimEventCardAttributeDeleted attributeDeleted:
+                                builder.RecordCardAttributeDeleted(
+                                    attributeDeleted.InstanceId.Value,
+                                    attributeDeleted.AttributeType.ToString()
+                                );
+                                break;
                         }
                     }
                 }
-
-                FeedPlayerUpdate(builder, f, isPlayer: true, frame.PlayerUpdates);
-                FeedPlayerUpdate(builder, f, isPlayer: false, frame.OpponentUpdates);
-                FeedCardUpdates(builder, frame.CardUpdates);
             }
         }
 
@@ -243,6 +260,7 @@ internal static class RunMessageStreamTap
                 if (attribute == null)
                     continue;
                 builder.RecordPlayerAttributeUpdate(
+                    frameIndex,
                     isPlayer,
                     attribute.AttributeType.ToString(),
                     attribute.PreviousValue,
@@ -267,9 +285,9 @@ internal static class RunMessageStreamTap
             if (attributes == null)
                 continue;
 
-            var instanceId = string.IsNullOrEmpty(entry.Key.Value)
-                ? cardUpdate!.CardInstanceId.Value
-                : entry.Key.Value;
+            var instanceId = string.IsNullOrEmpty(cardUpdate!.CardInstanceId.Value)
+                ? entry.Key.Value
+                : cardUpdate.CardInstanceId.Value;
             if (string.IsNullOrEmpty(instanceId))
                 continue;
 

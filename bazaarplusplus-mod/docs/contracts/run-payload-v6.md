@@ -74,17 +74,25 @@ Desktop and Android hosts: `day`, `hour`, `encounter_id`, `combat_kind` (`Combat
 `card_stats`. Optional summary fields are omitted from JSON when null or empty:
 `player_health_start`/`player_health_end`/`player_health_min` and
 `opponent_health_start`/`opponent_health_end`/`opponent_health_min` (tracked from `Attributes[Health]`
-`PreviousValue`/`CurrentValue` when a combatant's health changes), `player_damage_taken_after_30s` and
+`PreviousValue`/`CurrentValue` when a combatant's health changes, stepping reconciled intra-frame
+`Health` adjustments clamped `>= 0` to capture same-frame troughs and falling back to frame-boundary
+values when overheal clamping prevents reconciliation), `player_damage_taken_after_30s` and
 `opponent_damage_taken_after_30s` (incoming `Damage`/`Burn`/`Poison`/`Sandstorm` losses on `Health` or
 `Shield`, excluding shield removal and `Joy`, across frames with index `>= 600`; emitted including `0`
-when combat reaches frame 600 and omitted otherwise), `player_attribute_changes` (final values of
-persistent `EPlayerAttributeType` updates: `Gold`, `Experience`, `Income`, `HealthMax`, `HealthRegen`,
-`Prestige`, `Level`, `RerollCostModifier`, `Custom_*`), `card_quest_changes` (folded per
-`instance_id`/`quest_group_index`/`quest_entry_index` from `CombatSimEventCardQuestUpdated` and
-`CombatSimEventCardQuestCompleted` to final optional `progress` and `completed`), and
-`card_attribute_changes` (final values per `instance_id` of persistent `ECardAttributeType` updates:
-`BuyPrice`, `SellPrice`, `Counter`, `QuestCompletedCount`, `Tiny`, `Custom_*`, `Quest_*`). Its `seq`
-sits on the shared timeline between the opening and closing `NetMessageGameSim` frames.
+when combat reaches frame 600 and omitted otherwise), `player_attribute_changes` (final in-combat
+values of allowlisted `EPlayerAttributeType` updates: `Gold`, `Experience`, `Income`, `HealthMax`,
+`HealthRegen`, `Prestige`, `Level`, `RerollCostModifier`, `Custom_*`), `card_quest_changes` (folded
+per `instance_id`/`quest_group_index`/`quest_entry_index` from `CombatSimEventCardQuestUpdated` and
+`CombatSimEventCardQuestCompleted`, where `completed` is `true` if at least one completion event fired
+during this combat and `progress` is the latest observed `NewProgress`, including repeatable quest
+updates after completion), and `card_attribute_changes` (final in-combat values per `instance_id` of
+allowlisted `ECardAttributeType` updates: `BuyPrice`, `SellPrice`, `Counter`, `QuestCompletedCount`,
+`Tiny`, `Custom_*`, `Quest_*`, with keys deleted by `CombatSimEventCardAttributeDeleted` removed).
+Because `CombatSim` attribute updates carry no duration flag, allowlisted attribute maps record final
+in-combat values (which may include combat-only modifiers reverted by the closing `NetMessageGameSim`,
+while permanent buffs to excluded stats such as `DamageAmount` appear in the closing
+`NetMessageGameSim`). Its `seq` sits on the shared timeline between the opening and closing
+`NetMessageGameSim` frames.
 
 Rows of kind `stream_message` and `stream_command` are not events: they make up key `8`, below.
 

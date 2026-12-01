@@ -57,14 +57,14 @@ public sealed class PveCombatSummaryBuilderTests
         );
 
         // Player: 500 -> 350 -> 120 -> 340 -> 280
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 500, 350);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 350, 120);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 120, 340);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 340, 280);
+        builder.RecordPlayerAttributeUpdate(10, isPlayer: true, "Health", 500, 350);
+        builder.RecordPlayerAttributeUpdate(20, isPlayer: true, "Health", 350, 120);
+        builder.RecordPlayerAttributeUpdate(30, isPlayer: true, "Health", 120, 340);
+        builder.RecordPlayerAttributeUpdate(40, isPlayer: true, "Health", 340, 280);
 
         // Opponent: 400 -> 150 -> 0
-        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Health", 400, 150);
-        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Health", 150, 0);
+        builder.RecordPlayerAttributeUpdate(15, isPlayer: false, "Health", 400, 150);
+        builder.RecordPlayerAttributeUpdate(40, isPlayer: false, "Health", 150, 0);
 
         var summary = builder.Build();
 
@@ -78,10 +78,43 @@ public sealed class PveCombatSummaryBuilderTests
     }
 
     [Fact]
+    public void HealthExtremesCaptureReconciledIntraFrameTroughAndClampOverkill()
+    {
+        // Same-frame damage followed by larger heal: 1756 -> -13 -> +24 -> 1767 (trough 1743).
+        var intraFrame = new PveCombatSummaryBuilder("m", 4, 4, "Player", "Opponent", 100);
+        intraFrame.RecordHealthAdjustment(20, isPlayer: true, "Damage", "Health", -13);
+        intraFrame.RecordHealthAdjustment(20, isPlayer: true, "Heal", "Health", 24);
+        intraFrame.RecordPlayerAttributeUpdate(20, isPlayer: true, "Health", 1756, 1767);
+        var summary = intraFrame.Build();
+        Assert.Equal(1756, summary.PlayerHealthStart);
+        Assert.Equal(1767, summary.PlayerHealthEnd);
+        Assert.Equal(1743, summary.PlayerHealthMin);
+
+        // Overkill clamped at >= 0 (100 -> -150 -> 0).
+        var overkill = new PveCombatSummaryBuilder("m", 4, 4, "Opponent", "Player", 100);
+        overkill.RecordPlayerAttributeUpdate(50, isPlayer: true, "Health", 100, 0);
+        overkill.RecordHealthAdjustment(50, isPlayer: true, "Damage", "Health", -150);
+        var overkillSummary = overkill.Build();
+        Assert.Equal(100, overkillSummary.PlayerHealthStart);
+        Assert.Equal(0, overkillSummary.PlayerHealthEnd);
+        Assert.Equal(0, overkillSummary.PlayerHealthMin);
+
+        // Overheal that does not reconcile (500/500: +50 overheal then -100 -> 400) falls back to frame boundary.
+        var overheal = new PveCombatSummaryBuilder("m", 4, 4, "Player", "Opponent", 100);
+        overheal.RecordHealthAdjustment(10, isPlayer: true, "Heal", "Health", 50);
+        overheal.RecordHealthAdjustment(10, isPlayer: true, "Damage", "Health", -100);
+        overheal.RecordPlayerAttributeUpdate(10, isPlayer: true, "Health", 500, 400);
+        var overhealSummary = overheal.Build();
+        Assert.Equal(500, overhealSummary.PlayerHealthStart);
+        Assert.Equal(400, overhealSummary.PlayerHealthEnd);
+        Assert.Equal(400, overhealSummary.PlayerHealthMin);
+    }
+
+    [Fact]
     public void HealthExtremesIncludeInitialValueWhenOnlyHealed()
     {
         var builder = new PveCombatSummaryBuilder("m", 1, 1, "Player", "Opponent", 50);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 200, 260);
+        builder.RecordPlayerAttributeUpdate(10, isPlayer: true, "Health", 200, 260);
 
         var summary = builder.Build();
 
@@ -146,17 +179,17 @@ public sealed class PveCombatSummaryBuilderTests
         var builder = new PveCombatSummaryBuilder("monster-rich", 4, 4, "Player", "Opponent", 200);
 
         // Persistent player attributes folded to final value.
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Gold", 10, 12);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Gold", 12, 16);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Experience", 2, 4);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Income", 5, 6);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "HealthMax", 500, 550);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "HealthRegen", 0, 4);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Prestige", 20, 18);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Level", 3, 4);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "RerollCostModifier", 0, -2);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Custom_0", 0, 1);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Custom_19", 1, 3);
+        builder.RecordPlayerAttributeUpdate(1, isPlayer: true, "Gold", 10, 12);
+        builder.RecordPlayerAttributeUpdate(2, isPlayer: true, "Gold", 12, 16);
+        builder.RecordPlayerAttributeUpdate(3, isPlayer: true, "Experience", 2, 4);
+        builder.RecordPlayerAttributeUpdate(4, isPlayer: true, "Income", 5, 6);
+        builder.RecordPlayerAttributeUpdate(5, isPlayer: true, "HealthMax", 500, 550);
+        builder.RecordPlayerAttributeUpdate(6, isPlayer: true, "HealthRegen", 0, 4);
+        builder.RecordPlayerAttributeUpdate(7, isPlayer: true, "Prestige", 20, 18);
+        builder.RecordPlayerAttributeUpdate(8, isPlayer: true, "Level", 3, 4);
+        builder.RecordPlayerAttributeUpdate(9, isPlayer: true, "RerollCostModifier", 0, -2);
+        builder.RecordPlayerAttributeUpdate(10, isPlayer: true, "Custom_0", 0, 1);
+        builder.RecordPlayerAttributeUpdate(11, isPlayer: true, "Custom_19", 1, 3);
 
         // Combat-transient player attributes: excluded.
         foreach (
@@ -179,12 +212,12 @@ public sealed class PveCombatSummaryBuilderTests
             }
         )
         {
-            builder.RecordPlayerAttributeUpdate(isPlayer: true, transient, 0, 10);
+            builder.RecordPlayerAttributeUpdate(12, isPlayer: true, transient, 0, 10);
         }
 
         // Opponent persistent attributes are not player attribute changes.
-        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Gold", 0, 99);
-        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Custom_0", 0, 7);
+        builder.RecordPlayerAttributeUpdate(13, isPlayer: false, "Gold", 0, 99);
+        builder.RecordPlayerAttributeUpdate(13, isPlayer: false, "Custom_0", 0, 7);
 
         var changes = builder.Build().PlayerAttributeChanges;
         Assert.NotNull(changes);
@@ -256,7 +289,7 @@ public sealed class PveCombatSummaryBuilderTests
     }
 
     [Fact]
-    public void FiltersPersistentCardAttributesAndFoldsToFinalValues()
+    public void FiltersPersistentCardAttributesFoldsValuesAndRemovesDeletedAttributes()
     {
         var builder = new PveCombatSummaryBuilder("monster-cards", 5, 4, "Player", "Opponent", 300);
 
@@ -268,6 +301,12 @@ public sealed class PveCombatSummaryBuilderTests
         builder.RecordCardAttributeUpdate("itm_1", "Tiny", 1);
         builder.RecordCardAttributeUpdate("itm_1", "Custom_0", 7);
         builder.RecordCardAttributeUpdate("itm_1", "Quest_12", 5);
+        builder.RecordCardAttributeUpdate("itm_pruned", "Custom_1", 9);
+
+        // Delete one attribute on itm_1 and the sole attribute on itm_pruned.
+        builder.RecordCardAttributeDeleted("itm_1", "Counter");
+        builder.RecordCardAttributeDeleted("itm_pruned", "Custom_1");
+        builder.RecordCardAttributeDeleted("itm_missing", "SellPrice");
 
         // Combat-transient attributes excluded on both itm_1 and itm_2.
         foreach (
@@ -302,14 +341,21 @@ public sealed class PveCombatSummaryBuilderTests
         Assert.Single(changes!);
         Assert.True(changes.ContainsKey("itm_1"));
         Assert.False(changes.ContainsKey("itm_2"));
-        Assert.Equal(7, changes["itm_1"].Count);
+        Assert.False(changes.ContainsKey("itm_pruned"));
+        Assert.Equal(6, changes["itm_1"].Count);
+        Assert.False(changes["itm_1"].ContainsKey("Counter"));
         Assert.Equal(8, changes["itm_1"]["SellPrice"]);
         Assert.Equal(16, changes["itm_1"]["BuyPrice"]);
-        Assert.Equal(3, changes["itm_1"]["Counter"]);
         Assert.Equal(1, changes["itm_1"]["QuestCompletedCount"]);
         Assert.Equal(1, changes["itm_1"]["Tiny"]);
         Assert.Equal(7, changes["itm_1"]["Custom_0"]);
         Assert.Equal(5, changes["itm_1"]["Quest_12"]);
+
+        // Deleting every remaining attribute omits CardAttributeChanges completely.
+        var allDeleted = new PveCombatSummaryBuilder("m", 1, 1, "Player", "Opponent", 10);
+        allDeleted.RecordCardAttributeUpdate("itm_x", "Tiny", 1);
+        allDeleted.RecordCardAttributeDeleted("itm_x", "Tiny");
+        Assert.Null(allDeleted.Build().CardAttributeChanges);
     }
 
     [Fact]

@@ -273,11 +273,11 @@ public sealed class RunLoggingPipelineTests : IDisposable
         builder.AddGoldThreshold(0.5f);
         builder.RecordMonsterGoldReceived();
         builder.SetCardStat("itm_1", "DamageDealt", 900);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 600, 180);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 180, 260);
-        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Health", 800, 0);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Gold", 10, 14);
-        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Custom_2", 1, 2);
+        builder.RecordPlayerAttributeUpdate(10, isPlayer: true, "Health", 600, 180);
+        builder.RecordPlayerAttributeUpdate(20, isPlayer: true, "Health", 180, 260);
+        builder.RecordPlayerAttributeUpdate(610, isPlayer: false, "Health", 800, 0);
+        builder.RecordPlayerAttributeUpdate(30, isPlayer: true, "Gold", 10, 14);
+        builder.RecordPlayerAttributeUpdate(30, isPlayer: true, "Custom_2", 1, 2);
         builder.RecordHealthAdjustment(600, isPlayer: true, "Sandstorm", "Health", -45);
         builder.RecordHealthAdjustment(610, isPlayer: false, "Burn", "Shield", -30);
         builder.RecordCardQuestUpdated("itm_q", 0, 1, 4);

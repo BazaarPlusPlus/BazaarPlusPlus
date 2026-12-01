@@ -24,8 +24,8 @@ public sealed class PveCombatSummaryBuilder
     private int _xpThresholdsHit;
     private Dictionary<string, Dictionary<string, int>>? _cardStats;
 
-    private HealthExtremes _playerHealth;
-    private HealthExtremes _opponentHealth;
+    private readonly HealthExtremes _playerHealth = new();
+    private readonly HealthExtremes _opponentHealth = new();
 
     private bool _reached30s;
     private long _playerDamageTakenAfter30s;
@@ -84,6 +84,7 @@ public sealed class PveCombatSummaryBuilder
     }
 
     public void RecordPlayerAttributeUpdate(
+        int frameIndex,
         bool isPlayer,
         string? attributeName,
         int previousValue,
@@ -96,9 +97,9 @@ public sealed class PveCombatSummaryBuilder
         if (string.Equals(attributeName, "Health", StringComparison.Ordinal))
         {
             if (isPlayer)
-                _playerHealth.Record(previousValue, currentValue);
+                _playerHealth.RecordHealthUpdate(frameIndex, previousValue, currentValue);
             else
-                _opponentHealth.Record(previousValue, currentValue);
+                _opponentHealth.RecordHealthUpdate(frameIndex, previousValue, currentValue);
             return;
         }
 
@@ -109,8 +110,8 @@ public sealed class PveCombatSummaryBuilder
         _playerAttributeChanges[attributeName!] = currentValue;
     }
 
-    // Counts incoming damage (Direct Damage, Burn, Poison, Sandstorm) hitting Health or Shield
-    // on frames at or after 30 s (frameIndex >= 600). Excludes Shield removal, Joy, and gains.
+    // Tracks intra-frame Health adjustments for health_min reconciliation, and counts incoming
+    // damage (Damage, Burn, Poison, Sandstorm) hitting Health or Shield on frames >= 600 (30 s).
     public void RecordHealthAdjustment(
         int frameIndex,
         bool isPlayer,
@@ -119,6 +120,14 @@ public sealed class PveCombatSummaryBuilder
         int amount
     )
     {
+        if (string.Equals(attributeChanged, "Health", StringComparison.Ordinal))
+        {
+            if (isPlayer)
+                _playerHealth.RecordHealthAdjustment(frameIndex, amount);
+            else
+                _opponentHealth.RecordHealthAdjustment(frameIndex, amount);
+        }
+
         if (frameIndex < Post30sFrameIndex)
             return;
 
@@ -196,8 +205,31 @@ public sealed class PveCombatSummaryBuilder
         perCard[attributeName!] = currentValue;
     }
 
-    public PveCombatSummary Build() =>
-        new()
+    public void RecordCardAttributeDeleted(string? instanceId, string? attributeName)
+    {
+        if (
+            string.IsNullOrEmpty(instanceId)
+            || string.IsNullOrEmpty(attributeName)
+            || _cardAttributeChanges == null
+        )
+        {
+            return;
+        }
+
+        if (_cardAttributeChanges.TryGetValue(instanceId!, out var perCard))
+        {
+            perCard.Remove(attributeName!);
+            if (perCard.Count == 0)
+                _cardAttributeChanges.Remove(instanceId!);
+        }
+    }
+
+    public PveCombatSummary Build()
+    {
+        _playerHealth.Flush();
+        _opponentHealth.Flush();
+
+        return new PveCombatSummary
         {
             EncounterId = _encounterId,
             Day = _day,
@@ -230,6 +262,7 @@ public sealed class PveCombatSummaryBuilder
             CardQuestChanges = BuildSortedQuestChanges(_cardQuestChanges),
             CardAttributeChanges = CopySortedNestedMap(_cardAttributeChanges),
         };
+    }
 
     public static bool IsPersistentPlayerAttribute(string attributeName) =>
         attributeName
@@ -313,30 +346,88 @@ public sealed class PveCombatSummaryBuilder
         : value <= 0 ? 0
         : (int)value;
 
-    private struct HealthExtremes
+    private sealed class HealthExtremes
     {
         private bool _hasValue;
         private int _start;
         private int _end;
         private int _min;
 
+        private int _pendingFrameIndex = -1;
+        private bool _hasPendingHealth;
+        private int _pendingPrevious;
+        private int _pendingCurrent;
+        private readonly List<int> _pendingHealthAdjustments = new();
+
         public int? Start => _hasValue ? _start : null;
         public int? End => _hasValue ? _end : null;
         public int? Min => _hasValue ? _min : null;
 
-        public void Record(int previousValue, int currentValue)
+        public void RecordHealthUpdate(int frameIndex, int previousValue, int currentValue)
         {
-            if (!_hasValue)
+            AdvanceFrame(frameIndex);
+            if (!_hasPendingHealth)
             {
-                _start = previousValue;
-                _min = Math.Min(previousValue, currentValue);
-                _end = currentValue;
-                _hasValue = true;
+                _pendingPrevious = previousValue;
+                _pendingCurrent = currentValue;
+                _hasPendingHealth = true;
                 return;
             }
 
-            _min = Math.Min(_min, Math.Min(previousValue, currentValue));
-            _end = currentValue;
+            _pendingCurrent = currentValue;
+        }
+
+        public void RecordHealthAdjustment(int frameIndex, int amount)
+        {
+            AdvanceFrame(frameIndex);
+            _pendingHealthAdjustments.Add(amount);
+        }
+
+        public void Flush()
+        {
+            if (_hasPendingHealth)
+            {
+                var frameMin = Math.Min(_pendingPrevious, _pendingCurrent);
+                if (_pendingHealthAdjustments.Count > 0)
+                {
+                    long cursor = _pendingPrevious;
+                    long walkMin = frameMin;
+                    for (var i = 0; i < _pendingHealthAdjustments.Count; i++)
+                    {
+                        cursor = Math.Max(0L, cursor + _pendingHealthAdjustments[i]);
+                        if (cursor < walkMin)
+                            walkMin = cursor;
+                    }
+                    if (cursor == _pendingCurrent)
+                        frameMin = (int)walkMin;
+                }
+
+                if (!_hasValue)
+                {
+                    _start = _pendingPrevious;
+                    _min = frameMin;
+                    _end = _pendingCurrent;
+                    _hasValue = true;
+                }
+                else
+                {
+                    _min = Math.Min(_min, frameMin);
+                    _end = _pendingCurrent;
+                }
+            }
+
+            _hasPendingHealth = false;
+            _pendingHealthAdjustments.Clear();
+            _pendingFrameIndex = -1;
+        }
+
+        private void AdvanceFrame(int frameIndex)
+        {
+            if (_pendingFrameIndex != frameIndex)
+            {
+                Flush();
+                _pendingFrameIndex = frameIndex;
+            }
         }
     }
 

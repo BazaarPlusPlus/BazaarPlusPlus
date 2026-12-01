@@ -313,12 +313,19 @@ internal static class AndroidRunMessageStream
                 Il2CppClassPointerStore<CombatSimEventCardQuestUpdated>.NativeClassPtr;
             var questCompletedClass =
                 Il2CppClassPointerStore<CombatSimEventCardQuestCompleted>.NativeClassPtr;
+            var attributeDeletedClass =
+                Il2CppClassPointerStore<CombatSimEventCardAttributeDeleted>.NativeClassPtr;
 
             for (var f = 0; f < frames.Count; f++)
             {
                 var frame = frames[f];
                 if (frame == null)
                     continue;
+
+                // Match CombatSimHandler frame order: CardUpdates -> Player/Opponent -> Events.
+                FeedCardUpdates(builder, frame.CardUpdates);
+                FeedPlayerUpdate(builder, f, isPlayer: true, frame.PlayerUpdates);
+                FeedPlayerUpdate(builder, f, isPlayer: false, frame.OpponentUpdates);
 
                 var events = frame.Events;
                 if (events != null)
@@ -360,12 +367,19 @@ internal static class AndroidRunMessageStream
                                 questCompleted.QuestEntryIndex
                             );
                         }
+                        else if (
+                            evClass == attributeDeletedClass
+                            && ev.TryCast<CombatSimEventCardAttributeDeleted>()
+                                is { } attributeDeleted
+                        )
+                        {
+                            builder.RecordCardAttributeDeleted(
+                                attributeDeleted.InstanceId?.Value,
+                                attributeDeleted.AttributeType.ToString()
+                            );
+                        }
                     }
                 }
-
-                FeedPlayerUpdate(builder, f, isPlayer: true, frame.PlayerUpdates);
-                FeedPlayerUpdate(builder, f, isPlayer: false, frame.OpponentUpdates);
-                FeedCardUpdates(builder, frame.CardUpdates);
             }
         }
 
@@ -409,6 +423,7 @@ internal static class AndroidRunMessageStream
                 if (attribute == null)
                     continue;
                 builder.RecordPlayerAttributeUpdate(
+                    frameIndex,
                     isPlayer,
                     attribute.AttributeType.ToString(),
                     attribute.PreviousValue,
@@ -433,9 +448,9 @@ internal static class AndroidRunMessageStream
             if (attributes == null)
                 continue;
 
-            var instanceId = string.IsNullOrEmpty(entry.Key?.Value)
-                ? cardUpdate!.CardInstanceId?.Value
-                : entry.Key!.Value;
+            var instanceId = string.IsNullOrEmpty(cardUpdate!.CardInstanceId?.Value)
+                ? entry.Key?.Value
+                : cardUpdate.CardInstanceId!.Value;
             if (string.IsNullOrEmpty(instanceId))
                 continue;
 
