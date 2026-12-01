@@ -180,8 +180,10 @@ class Renderer {
     for (const entry of entries) {
       const face = this.faces.get(entry.target);
       if (!face) continue;
-      face.width = entry.contentRect.width;
-      face.height = entry.contentRect.height;
+      face.width =
+        face.canvas.clientWidth || Math.round(entry.contentRect.width);
+      face.height =
+        face.canvas.clientHeight || Math.round(entry.contentRect.height);
       face.dirty = true;
     }
     this.schedule();
@@ -267,6 +269,7 @@ class Renderer {
         clearTimeout(entry.evictTimer);
         entry.evictTimer = undefined;
       }
+      entry.refs++;
       // Touch LRU order.
       this.textures.delete(key);
       this.textures.set(key, entry);
@@ -274,7 +277,7 @@ class Renderer {
       const created: TextureEntry = {
         key,
         generation,
-        refs: 0,
+        refs: 1,
         ready: upload(gl, face.source, binding).then(
           (texture) => {
             if (
@@ -298,7 +301,6 @@ class Renderer {
       entry = created;
       this.pruneTextureLru(gl);
     }
-    entry.refs++;
     const acquired = entry;
     face.releaseTextures.push(() => {
       if (acquired.refs > 0) acquired.refs--;

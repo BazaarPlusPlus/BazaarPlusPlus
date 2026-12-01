@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vite-plus/test';
-import type { Enchantment, FxMaterial } from '../src/game/index';
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type { CardFx, Enchantment, FxMaterial } from '../src/game/index';
 import { fragment } from '../src/game/enchantment-fx/program';
 
 function material(
@@ -76,5 +78,263 @@ describe('PremiumCard program selection', () => {
     );
     expect(await fragment(atlas, 'Shiny', true)).toBeNull();
     expect(await fragment({ ...atlas, version: 2 }, 'Shiny', false)).toBeNull();
+  });
+});
+
+function createMockWebGL2() {
+  const deletedTextures: object[] = [];
+  const gl = {
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    COMPILE_STATUS: 3,
+    LINK_STATUS: 4,
+    ACTIVE_UNIFORMS: 5,
+    SAMPLER_2D: 6,
+    FLOAT_VEC2: 7,
+    FLOAT_VEC3: 8,
+    FLOAT_VEC4: 9,
+    TEXTURE_2D: 10,
+    RGBA: 11,
+    RGBA8: 12,
+    SRGB8_ALPHA8: 13,
+    UNSIGNED_BYTE: 14,
+    LINEAR: 15,
+    NEAREST: 16,
+    REPEAT: 17,
+    CLAMP_TO_EDGE: 18,
+    MIRRORED_REPEAT: 19,
+    TEXTURE_WRAP_S: 20,
+    TEXTURE_WRAP_T: 21,
+    TEXTURE_MAG_FILTER: 22,
+    TEXTURE_MIN_FILTER: 23,
+    TEXTURE_MAX_LEVEL: 24,
+    TEXTURE0: 25,
+    TRIANGLES: 26,
+    createShader: () => ({}),
+    shaderSource: () => undefined,
+    compileShader: () => undefined,
+    getShaderParameter: () => true,
+    deleteShader: () => undefined,
+    createProgram: () => ({}),
+    attachShader: () => undefined,
+    linkProgram: () => undefined,
+    getProgramParameter: (_program: unknown, pname: number) =>
+      pname === 5 ? 2 : true,
+    deleteProgram: () => undefined,
+    getActiveUniform: (_program: unknown, index: number) =>
+      index === 0
+        ? { type: 6, name: '_MainTex' }
+        : { type: 100, name: 'seconds' },
+    getUniformLocation: () => ({}),
+    createTexture: () => ({}),
+    deleteTexture: (texture: object | null) => {
+      if (texture) deletedTextures.push(texture);
+    },
+    bindTexture: () => undefined,
+    texImage2D: () => undefined,
+    texParameteri: () => undefined,
+    generateMipmap: () => undefined,
+    isContextLost: () => false,
+    viewport: () => undefined,
+    useProgram: () => undefined,
+    activeTexture: () => undefined,
+    uniform1i: () => undefined,
+    uniform1f: () => undefined,
+    uniform2fv: () => undefined,
+    uniform3fv: () => undefined,
+    uniform4fv: () => undefined,
+    drawArrays: () => undefined
+  };
+  return { gl, deletedTextures };
+}
+
+async function flushMicrotasks() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function makeFace(file: string, w: number, h: number) {
+  const canvas = document.createElement('canvas');
+  Object.defineProperty(canvas, 'clientWidth', {
+    configurable: true,
+    value: w
+  });
+  Object.defineProperty(canvas, 'clientHeight', {
+    configurable: true,
+    value: h
+  });
+  const mat: FxMaterial = {
+    ...material('Fiery', 'FIERY', 'small'),
+    textures: {
+      _MainTex: {
+        file,
+        size: [256, 512],
+        colorSpace: 1,
+        wrap: [1, 1],
+        filter: 1,
+        mipCount: 1,
+        st: [1, 1, 0, 0]
+      }
+    }
+  };
+  const source: CardFx = {
+    material: async () => mat,
+    texture: async () => new Blob()
+  };
+  return { canvas, source };
+}
+
+async function setupRendererMocks() {
+  vi.resetModules();
+  const { gl, deletedTextures } = createMockWebGL2();
+  const intersectionCallbacks: IntersectionObserverCallback[] = [];
+  const resizeCallbacks: ResizeObserverCallback[] = [];
+  const rafQueue: FrameRequestCallback[] = [];
+
+  class MockIntersectionObserver {
+    constructor(cb: IntersectionObserverCallback) {
+      intersectionCallbacks.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  class MockResizeObserver {
+    constructor(cb: ResizeObserverCallback) {
+      resizeCallbacks.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+  vi.stubGlobal('ResizeObserver', MockResizeObserver);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined
+  }));
+  vi.stubGlobal('createImageBitmap', async () => ({
+    close: () => undefined
+  }));
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  vi.stubGlobal('devicePixelRatio', 2);
+
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    (contextId: string) => {
+      if (contextId === 'webgl2')
+        return gl as unknown as WebGL2RenderingContext;
+      if (contextId === '2d')
+        return {
+          drawImage: () => undefined
+        } as unknown as CanvasRenderingContext2D;
+      return null;
+    }
+  );
+
+  const flushRaf = (ts = 100) => {
+    while (rafQueue.length > 0) {
+      const next = rafQueue.splice(0);
+      for (const cb of next) cb(ts);
+    }
+  };
+
+  const { observeFx } = await import('../src/game/enchantment-fx/renderer');
+
+  return {
+    observeFx,
+    deletedTextures,
+    intersectionCallbacks,
+    resizeCallbacks,
+    flushRaf
+  };
+}
+
+describe('Renderer regressions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('keeps canvas backing dimensions aligned to integer client size when ResizeObserver reports fractional contentRect', async () => {
+    const { observeFx, intersectionCallbacks, resizeCallbacks, flushRaf } =
+      await setupRendererMocks();
+    const { canvas, source } = makeFace('fractional.webp', 100, 169);
+    const stop = observeFx(canvas, source, 'Fiery', true);
+
+    try {
+      for (const cb of resizeCallbacks) {
+        cb(
+          [
+            {
+              target: canvas,
+              contentRect: { width: 100.333, height: 169.333 }
+            } as unknown as ResizeObserverEntry
+          ],
+          {} as ResizeObserver
+        );
+      }
+      for (const cb of intersectionCallbacks) {
+        cb(
+          [
+            {
+              target: canvas,
+              isIntersecting: true
+            } as unknown as IntersectionObserverEntry
+          ],
+          {} as IntersectionObserver
+        );
+      }
+      await flushMicrotasks();
+      flushRaf(100);
+
+      expect(canvas.width / canvas.clientWidth).toBe(2);
+      expect(canvas.height / canvas.clientHeight).toBe(2);
+    } finally {
+      stop?.();
+    }
+  });
+
+  it('does not self-evict active textures when more than 32 unique textures are mounted simultaneously', async () => {
+    const { observeFx, deletedTextures, intersectionCallbacks, flushRaf } =
+      await setupRendererMocks();
+    const stops: Array<(() => void) | undefined> = [];
+    const canvases: HTMLCanvasElement[] = [];
+
+    try {
+      for (let i = 0; i < 36; i++) {
+        const { canvas, source } = makeFace(`card-${i}.webp`, 100, 200);
+        canvases.push(canvas);
+        stops.push(observeFx(canvas, source, 'Fiery', true));
+      }
+      for (const cb of intersectionCallbacks) {
+        cb(
+          canvases.map(
+            (target) =>
+              ({
+                target,
+                isIntersecting: true
+              }) as unknown as IntersectionObserverEntry
+          ),
+          {} as IntersectionObserver
+        );
+      }
+      await flushMicrotasks();
+      // 36 faces at 12 draws per tick -> 3 rAF ticks draw every face.
+      for (let tick = 1; tick <= 5; tick++) flushRaf(tick * 100);
+
+      expect(deletedTextures).toHaveLength(0);
+      for (const canvas of canvases) {
+        expect(canvas.width).toBeGreaterThan(0);
+      }
+    } finally {
+      for (const stop of stops) stop?.();
+    }
   });
 });
