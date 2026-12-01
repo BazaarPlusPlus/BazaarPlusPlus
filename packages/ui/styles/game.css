@@ -986,6 +986,7 @@
     gap: var(--bpp-space-8);
     padding: var(--bpp-space-8) var(--bpp-space-12);
     border-bottom: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-dialog) var(--bpp-r-dialog) 0 0;
     background: var(--bpp-bg-panel);
   }
   .bpp-catalog-dialog-bar > .bpp-catalog-dialog-close {

@@ -32,7 +32,7 @@
   - **CSS 与 Tailwind 命名空间隔离**：所有生成的 CSS 自定义属性统一带 `--bpp-*` 前缀（含 `--bpp-cursor-interactive`），全局工具/组件类统一带 `.bpp-*` 前缀（如 `.bpp-mono`、`.bpp-tnum`、`.bpp-selectable`）；`packages/ui/styles/theme.css` 改为纯增量 `bpp-*` 映射（`--color-bpp-*`、`--radius-bpp-*`、`--font-bpp-*`、`--text-bpp-*`），移除 `--color-*: initial` 与 `--font-*: initial` 重置以保留宿主工程的 Tailwind 默认色板与字体；移除 `tokens.css` 中的 `:root { color-scheme: dark; }`，改由各产品全局样式自行声明 `html { color-scheme: dark; }`；`just design::check` 强制校验零颜色字面量、零未前缀类与零 `*: initial` 重置。
   - **补齐标准表单原语**：`@bazaarplusplus/ui` 新增导出 `FilterPill`、`Input`、`Select`、`Field`，替代各产品内联表单样式与重复筛选按钮。
   - **游戏领域单一真源（SSOT）**：`@bazaarplusplus/ui/game` 导出 `HEROES`、`canonicalHeroId`、`heroName`（统一中英文英雄名与 `Hero8`/`TheDragons` 规范化）以及 `GAME_ICON_KEYS` / `CARD_CHROME_KEYS`（单测与 `bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs` 逐项对齐）。
-  - **双模式卡牌数值与深模块拆分**：`CardStats` 支持 `native`（游戏原生 2D 宝石与弹药条，超 6 格自动折叠）与 `flat`（列表徽章）双模式；拆分纯 TS `catalog-store.ts`（有界 LRU 缓存与 `encounterArt.fullBleed` 读取）、`HoverPreview.tsx` 与 `replay-projection.ts`，并在 `CardCatalog` 中分离资源/FX 与多语言文本上下文以避免加载中文词典时重建 WebGL `CardFx`。
+  - **双模式卡牌数值与深模块拆分**：`CardStats` 支持 `native`（游戏原生 2D 宝石与弹药条，超 6 格自动折叠）与 `flat`（列表徽章）双模式；拆分纯 TS `catalog-store.ts`（有界 LRU 缓存与 `encounterArt.fullBleed` 读取）、`HoverPreview.tsx` 与 `replay-projection.ts`，并在 `CardCatalog` 中分离资源/FX 与多语言文本缓存与 memo 以避免加载中文词典时重建 WebGL `CardFx`。
 
 ### 2. 独立内部包 `@bpp/runs`（`packages/runs/`）
 

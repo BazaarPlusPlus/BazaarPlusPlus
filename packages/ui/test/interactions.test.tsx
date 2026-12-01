@@ -380,10 +380,15 @@ describe('HoverPreview fallback, lazy factory, and Escape dismissal', () => {
     expect(preview?.textContent).toContain('Lazy Preview Body');
     expect(factory).toHaveBeenCalled();
 
-    // WCAG 1.4.13: Escape dismisses open preview
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    // WCAG 1.4.13: Escape dismisses open preview without cancelling an enclosing dialog
+    const escapeEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      cancelable: true
     });
+    await act(async () => {
+      window.dispatchEvent(escapeEvent);
+    });
+    expect(escapeEvent.defaultPrevented).toBe(true);
     expect(document.querySelector('.bpp-card-preview')).toBeNull();
   });
 });

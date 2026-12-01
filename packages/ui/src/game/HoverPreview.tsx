@@ -51,8 +51,12 @@ function Preview({
 
     const supportsPopover = typeof panel.showPopover === 'function';
     if (supportsPopover) {
-      setFallback(false);
-      panel.showPopover();
+      try {
+        setFallback(false);
+        panel.showPopover();
+      } catch {
+        setFallback(true);
+      }
     } else {
       setFallback(true);
     }
@@ -91,7 +95,10 @@ function Preview({
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null;
     sizes?.observe(panel);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onDismiss();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onDismiss();
+      }
     };
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
