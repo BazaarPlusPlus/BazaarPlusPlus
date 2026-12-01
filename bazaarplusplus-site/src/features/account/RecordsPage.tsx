@@ -1,10 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, StatusPanel } from '@bazaarplusplus/ui';
-import {
-  CardCatalog,
-  RankBadge,
-  publishedCardSource
-} from '@bazaarplusplus/ui/game';
+import { CardCatalog, RankBadge } from '@bazaarplusplus/ui/game';
 import { useState } from 'react';
 
 import {
@@ -21,13 +17,13 @@ import PageLayout, {
   PageHeading,
   SectionHeading
 } from '../../shared/components/PageLayout';
+import { siteCardSource } from '../../shared/lib/card-source';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { loadMe, loadRuns, type AccountRecord } from './account-api';
 import {
   ACCOUNT_QUERY,
   RunOutcome,
   RunWinLoss,
-  heroName,
   runRatingDelta,
   useSignedOutRedirect
 } from './account-ui';
@@ -200,7 +196,7 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
               <tr key={row.hero} className="border-t border-bpp-line">
                 <td className="px-3 py-2 sm:px-4">
                   <HeroBadge
-                    hero={heroName(row.hero)}
+                    hero={row.hero}
                     locale={locale}
                     variant="portrait"
                   />
@@ -241,7 +237,7 @@ function RunRow({
       >
         <span className="min-w-0">
           <HeroBadge
-            hero={heroName(run.hero ?? '—')}
+            hero={run.hero ?? '—'}
             locale={locale}
             variant="portrait"
           />
@@ -410,7 +406,7 @@ function Records({ runs, locale }: { runs: AccountRecord[]; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
   return (
     <CardCatalog
-      source={publishedCardSource}
+      source={siteCardSource}
       locale={locale}
       preloadLocaleText={false}
     >

@@ -1,4 +1,4 @@
-import { HEROES } from '../../shared/lib/heroes';
+import { HEROES } from '@bazaarplusplus/ui/game';
 
 export type HeroMetricsStoredSegment = 'legend' | 'non_legend';
 

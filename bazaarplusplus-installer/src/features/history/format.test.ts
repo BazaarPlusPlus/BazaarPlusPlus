@@ -34,6 +34,7 @@ describe('History hero and rank labels', () => {
   });
 
   it.each([
+    ['Legend', '传奇', 'Legendary'],
     ['Legendary', '传奇', 'Legendary'],
     ['Gold 1', '黄金 1', 'Gold 1'],
     ['Diamond III', '钻石 III', 'Diamond III'],

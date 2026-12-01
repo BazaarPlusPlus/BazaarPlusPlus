@@ -1,12 +1,11 @@
-import { useEffect, useId, type InputHTMLAttributes } from 'react';
-import { Badge } from '@bazaarplusplus/ui';
+import { useEffect, type InputHTMLAttributes } from 'react';
+import { Badge, Field as UiField, Input } from '@bazaarplusplus/ui';
 import {
   RankBadge,
   RunOutcomeBadge,
   type RunOutcomeTier
 } from '@bazaarplusplus/ui/game';
 
-import aliasTable from '../../../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json';
 import type { AccountRoutePage, Locale } from '../../app/router';
 import {
   fillCopy,
@@ -15,12 +14,6 @@ import {
 } from '../../content/site-copy';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { errorCode, isSignedOut, type AccountRecord } from './account-api';
-
-const aliases = new Map(Object.entries(aliasTable.aliases));
-
-export function heroName(hero: string): string {
-  return aliases.get(hero) ?? hero;
-}
 
 /** Matches the mod's HistoryPanelFormatter.GetRunOutcomeTier, as the installer does. */
 function runOutcomeTier(
@@ -83,16 +76,19 @@ export function FormError({ children }: { children: string | null }) {
 
 export function Field({
   label,
+  className,
   ...input
 }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId();
   return (
-    <div className="bpp-field">
-      <label htmlFor={id} className="bpp-field-label">
-        {label}
-      </label>
-      <input id={id} className="bpp-input w-full" {...input} />
-    </div>
+    <UiField label={label}>
+      {(id) => (
+        <Input
+          id={id}
+          className={className ? `w-full ${className}` : 'w-full'}
+          {...input}
+        />
+      )}
+    </UiField>
   );
 }
 

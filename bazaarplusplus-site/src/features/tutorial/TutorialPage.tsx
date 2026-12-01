@@ -21,7 +21,7 @@ function FeatureCard({
   index: number;
 }) {
   return (
-    <article className="panel flex flex-col gap-3 p-5 sm:p-6">
+    <article className="bpp-panel flex min-w-0 flex-col gap-3 p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <h3 className="text-lg leading-snug font-semibold text-bpp-text-1">
           {feature.title}
@@ -59,7 +59,7 @@ function InstallationGuide({
     <section id="installation" className="grid scroll-mt-24 gap-5">
       <SectionHeading>{copy.heading}</SectionHeading>
 
-      <ol className="panel flex flex-col">
+      <ol className="bpp-panel flex min-w-0 flex-col">
         {copy.steps.map((step, index) => (
           <li
             key={step.title}
@@ -105,7 +105,7 @@ function HotkeyCard({ item }: { item: HotkeyItem }) {
   const secondaryBindings = hasBindingActions ? item.bindings.slice(1) : [];
 
   return (
-    <article className="panel flex flex-col gap-3 p-5">
+    <article className="bpp-panel flex min-w-0 flex-col gap-3 p-5">
       <div className="flex max-w-full flex-wrap items-center gap-2">
         {hasBindingActions && primaryBinding ? (
           <>
@@ -197,7 +197,7 @@ export default function TutorialPage({ location }: TutorialPageProps) {
 
   return (
     <InfoPageShell location={location} title={copy.title} intro={copy.intro}>
-      <section className="panel flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
+      <section className="bpp-panel flex min-w-0 flex-col gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
         <img
           src="/bazaarplusplus-icon.webp"
           alt=""

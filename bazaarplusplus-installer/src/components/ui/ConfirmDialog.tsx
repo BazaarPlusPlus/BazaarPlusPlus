@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { DownloadCloud, TriangleAlert } from 'lucide-react';
+import { DownloadCloud } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -7,7 +7,8 @@ import {
   DialogBody,
   DialogCard,
   DialogFooter,
-  DialogHeader
+  DialogHeader,
+  WarningIcon
 } from '@bazaarplusplus/ui';
 import { useActiveModalDismissalPolicy } from './ModalCoordinator';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -74,7 +75,7 @@ export function ConfirmDialog({
       activeDismissalPolicy,
       onClose
     });
-  const Icon = tone === 'danger' ? TriangleAlert : DownloadCloud;
+  const Icon = tone === 'danger' ? WarningIcon : DownloadCloud;
 
   return (
     <Dialog

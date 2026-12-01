@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { Select } from '@bazaarplusplus/ui';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { MessageKey } from '../../i18n/messages';
 import type {
@@ -111,20 +111,16 @@ function FilterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="bpp-select-wrap">
-      <select
-        className="bpp-select"
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={14} aria-hidden="true" />
-    </div>
+    <Select
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </Select>
   );
 }

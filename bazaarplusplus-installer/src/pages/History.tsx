@@ -13,6 +13,7 @@ import {
   StatusPanel,
   StatusBanner
 } from '@bazaarplusplus/ui';
+import { HeroBadge, RankBadge, RunOutcomeBadge } from '@bazaarplusplus/ui/game';
 import { PageShell } from '../components/ui/PageShell';
 import { ProblemBanner } from '../components/ui/ProblemBanner';
 import {
@@ -22,8 +23,10 @@ import {
   formatRank,
   formatRatingDelta,
   formatRunResultLabel,
+  heroColorVar,
   ratingDeltaTrend
 } from '../features/history/format';
+import { HistoryCardCatalog } from '../features/history/HistoryCardCatalog';
 import { HistoryFilters } from '../features/history/HistoryFilters';
 import { HistoryOverview } from '../features/history/HistoryOverview';
 import { isFiltered, UNFILTERED } from '../features/history/pagination';
@@ -78,7 +81,11 @@ export default function History() {
           endingGameProcess={page.endingGameProcess}
         />
       ) : (
-        <>
+        <HistoryCardCatalog
+          preloadLocaleText={false}
+          showProgress={false}
+          dialog={false}
+        >
           <HistoryOverview
             summary={page.state.data.summary}
             onCompleted={page.refresh}
@@ -206,7 +213,7 @@ export default function History() {
               </div>
             </nav>
           )}
-        </>
+        </HistoryCardCatalog>
       )}
     </PageShell>
   );
@@ -254,9 +261,12 @@ function RunRow({
       />
       <span className="bpp-history-run-info">
         <span className="bpp-history-run-title">
-          <span className="bpp-history-run-hero">
-            {formatHero(run.hero, locale)}
-          </span>
+          <HeroBadge
+            name={formatHero(run.hero, locale)}
+            heroKey={run.hero}
+            color={heroColorVar(run.hero)}
+            variant="portrait"
+          />
           <ChevronRight
             size={16}
             className="bpp-history-run-chevron"
@@ -271,13 +281,13 @@ function RunRow({
             <span className="bpp-history-run-metric-label">
               {t('runMetricWins')}
             </span>
-            <span
-              className="bpp-outcome"
-              data-tier={result.tier}
-              data-state={result.state}
-            >
-              {t(result.key)}
-            </span>
+            {result.tier ? (
+              <RunOutcomeBadge tier={result.tier} label={t(result.key)} />
+            ) : (
+              <span className="bpp-outcome" data-state={result.state}>
+                {t(result.key)}
+              </span>
+            )}
           </span>
           <span
             className="bpp-history-run-metric"
@@ -294,11 +304,13 @@ function RunRow({
                 </span>
               ) : null}
             </strong>
-            <span className="bpp-history-run-metric-label">
-              {run.final_player_rank
-                ? formatRank(run.final_player_rank, t)
-                : t('runStatRating')}
-            </span>
+            {run.final_player_rank ? (
+              <RankBadge rank={run.final_player_rank} />
+            ) : (
+              <span className="bpp-history-run-metric-label">
+                {t('runStatRating')}
+              </span>
+            )}
             <span className="bpp-history-run-days">
               {t('runMetricDays')} {run.final_day ?? '—'}
             </span>

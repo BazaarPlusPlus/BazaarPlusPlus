@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import type { Locale, ResolvedSpaLocation } from '../../app/router';
 import { getSiteCopy, type DownloadPageCopy } from '../../content/site-copy';
-import { AlertIcon, Badge, Button } from '@bazaarplusplus/ui';
+import { AlertIcon, Badge, Button, StatusBanner } from '@bazaarplusplus/ui';
 import {
   CheckIcon,
   DownloadIcon,
@@ -116,7 +116,7 @@ function DownloadCard({
   const online = gameStatus?.[platform === 'mac' ? 'macos' : 'windows'];
 
   return (
-    <article className="panel flex flex-col gap-6 p-6">
+    <article className="bpp-panel min-w-0 flex flex-col gap-6 p-6">
       <PlatformHeader
         icon={PLATFORM_ICONS[platform]}
         title={platformCopy.title}
@@ -245,12 +245,12 @@ function AndroidChecksum({
     <details className="min-w-0 text-sm text-bpp-text-2">
       <summary className="min-h-(--bpp-touch-target) cursor-pointer py-2 hover:text-bpp-text-1 md:min-h-(--bpp-control-md)">
         {copy.sha256Label}{' '}
-        <code className="ml-2 font-(family-name:--bpp-font-mono)">
+        <code className="ml-2 font-bpp-mono">
           {hash.slice(0, 8)}…{hash.slice(-8)}
         </code>
       </summary>
       <div className="flex min-w-0 flex-col items-start gap-2 pb-2">
-        <code className="max-w-full font-(family-name:--bpp-font-mono) break-all select-all">
+        <code className="max-w-full font-bpp-mono break-all select-all">
           {hash}
         </code>
         <Button
@@ -293,7 +293,7 @@ function AndroidCard({
   const androidCopy = copy.android;
 
   return (
-    <article className="panel flex flex-col gap-4 p-6">
+    <article className="bpp-panel min-w-0 flex flex-col gap-4 p-6">
       <PlatformHeader
         icon={androidIconDataUri}
         title={androidCopy.title}
@@ -409,32 +409,26 @@ function AndroidCard({
   );
 }
 
-function Banner({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-start gap-2 rounded-bpp-panel border border-bpp-warning-line bg-bpp-warning-subtle px-3 py-2.5 text-bpp-body leading-6 text-bpp-text-1">
-      <span aria-hidden="true" className="flex h-6 shrink-0 items-center">
-        <AlertIcon className="size-4 shrink-0 text-bpp-warning" />
-      </span>
-      <span>{children}</span>
-    </p>
-  );
-}
-
 function FailureFallback({ copy }: { copy: DownloadPageCopy }) {
   return (
-    <Banner>
-      {copy.versionFailed}
-      {' · '}
-      {copy.releaseFallbackPrefix}
-      <a
-        href={GITHUB_RELEASE_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="text-bpp-accent underline-offset-4 hover:underline"
-      >
-        {copy.releaseFallbackLink}
-      </a>
-    </Banner>
+    <StatusBanner
+      tone="warning"
+      message={
+        <p className="m-0">
+          {copy.versionFailed}
+          {' · '}
+          {copy.releaseFallbackPrefix}
+          <a
+            href={GITHUB_RELEASE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-bpp-accent underline-offset-4 hover:underline"
+          >
+            {copy.releaseFallbackLink}
+          </a>
+        </p>
+      }
+    />
   );
 }
 
@@ -492,7 +486,7 @@ export default function DownloadPage({
         />
       </section>
 
-      <section className="panel flex flex-col gap-3 p-6">
+      <section className="bpp-panel min-w-0 flex flex-col gap-3 p-6">
         <h2 className="text-bpp-body font-semibold text-bpp-text-1">
           {copy.desktopNoteTitle}
         </h2>

@@ -9,7 +9,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import type { StreamOverlayDisplayMode } from '../types/backend';
-import { Button, Badge, SegmentedControl } from '@bazaarplusplus/ui';
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  SegmentedControl
+} from '@bazaarplusplus/ui';
 import { PageShell } from '../components/ui/PageShell';
 import { useToast, type ToastTone } from '../components/ui/Toast';
 import { useStreamPage } from '../features/stream/useStreamPage';
@@ -190,8 +196,7 @@ export default function Stream() {
 
       <section className="bpp-panel bpp-panel-pad">
         <h3 className="bpp-panel-title">{t('streamOverlayConfig')}</h3>
-        <div className="bpp-field">
-          <span className="bpp-field-label">{t('streamDisplayModeLabel')}</span>
+        <Field label={t('streamDisplayModeLabel')}>
           <SegmentedControl
             className="self-start"
             label={t('streamDisplayModeLabel')}
@@ -204,44 +209,39 @@ export default function Stream() {
             }))}
             onChange={(mode) => void intents.changeDisplayMode(mode)}
           />
-        </div>
-        <div className="bpp-field">
-          <label htmlFor="stream-crop-code" className="bpp-field-label">
-            {t('streamCropCodeLabel')}
-          </label>
-          <div className="bpp-field-row">
-            <input
-              id="stream-crop-code"
-              type="text"
-              placeholder={t('streamCropCodePlaceholder')}
-              value={snapshot.crop.code}
-              disabled={!snapshot.crop.canEdit}
-              onChange={(event) => intents.setCropCode(event.target.value)}
-              className="bpp-input bpp-mono min-w-[180px] flex-1"
-            />
-            <Button
-              variant="primary"
-              onClick={() => void intents.submitCropCode()}
-              disabled={!snapshot.crop.canEdit}
-            >
-              {t('streamApplyCrop')}
-            </Button>
-            <Button
-              onClick={() => void intents.resetCropCode()}
-              disabled={!snapshot.crop.canEdit}
-            >
-              {t('streamResetCrop')}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={!snapshot.oneOff.canOpenSettings}
-              onClick={() => void intents.openSettings()}
-              icon={<Settings2 />}
-            >
-              {t('streamOpenSettings')}
-            </Button>
-          </div>
-        </div>
+        </Field>
+        <Field label={t('streamCropCodeLabel')} htmlFor="stream-crop-code" row>
+          <Input
+            id="stream-crop-code"
+            type="text"
+            placeholder={t('streamCropCodePlaceholder')}
+            value={snapshot.crop.code}
+            disabled={!snapshot.crop.canEdit}
+            onChange={(event) => intents.setCropCode(event.target.value)}
+            className="bpp-mono min-w-[180px] flex-1"
+          />
+          <Button
+            variant="primary"
+            onClick={() => void intents.submitCropCode()}
+            disabled={!snapshot.crop.canEdit}
+          >
+            {t('streamApplyCrop')}
+          </Button>
+          <Button
+            onClick={() => void intents.resetCropCode()}
+            disabled={!snapshot.crop.canEdit}
+          >
+            {t('streamResetCrop')}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={!snapshot.oneOff.canOpenSettings}
+            onClick={() => void intents.openSettings()}
+            icon={<Settings2 />}
+          >
+            {t('streamOpenSettings')}
+          </Button>
+        </Field>
       </section>
     </PageShell>
   );

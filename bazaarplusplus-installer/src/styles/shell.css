@@ -13,7 +13,7 @@
   z-index: 40;
   display: flex;
   flex: none;
-  height: 44px;
+  height: var(--bpp-titlebar-height);
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -444,21 +444,6 @@ html[data-bpp-platform='windows'] .bpp-header {
 }
 .bpp-toast-action:hover {
   color: var(--bpp-accent-hover);
-}
-.bpp-toast-close {
-  display: inline-flex;
-  width: 30px;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--bpp-r-control);
-  color: var(--bpp-text-2);
-  background: transparent;
-}
-.bpp-toast-close:hover {
-  color: var(--bpp-text-1);
-  background: var(--bpp-bg-hover);
 }
 .bpp-toast.is-prompt {
   grid-template-columns: auto minmax(0, 1fr);

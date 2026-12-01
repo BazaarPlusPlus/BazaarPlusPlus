@@ -1,8 +1,29 @@
-import { canonicalHeroId, heroName } from '@bazaarplusplus/ui/game';
+import {
+  canonicalHeroId,
+  heroName,
+  type HeroId,
+  type RunOutcomeTier
+} from '@bazaarplusplus/ui/game';
 import type { MessageKey } from '../../i18n/messages';
 import type { Locale } from '../../i18n/messages';
 import type { HistoryRunRow } from '../../types/backend';
 import type { Translate } from '../../i18n/LocaleProvider';
+
+const HERO_COLOR_VARS: Record<HeroId, string> = {
+  Stelle: 'var(--bpp-hero-stelle)',
+  Mak: 'var(--bpp-hero-mak)',
+  Jules: 'var(--bpp-hero-jules)',
+  Dooley: 'var(--bpp-hero-dooley)',
+  Karnok: 'var(--bpp-hero-karnok)',
+  Pygmalien: 'var(--bpp-hero-pygmalien)',
+  Vanessa: 'var(--bpp-hero-vanessa)',
+  TheDragons: 'var(--bpp-hero-dragons)'
+};
+
+export function heroColorVar(hero: string): string {
+  const id = canonicalHeroId(hero);
+  return id ? HERO_COLOR_VARS[id] : 'var(--bpp-hero-unknown)';
+}
 
 export function formatGameMode(mode: string, t: Translate): string {
   if (mode === 'Ranked') return t('runModeRanked');
@@ -23,6 +44,7 @@ const rankKeys: Record<string, MessageKey> = {
   diamond: 'rankDiamond',
   master: 'rankMaster',
   masters: 'rankMaster',
+  legend: 'rankLegendary',
   legendary: 'rankLegendary'
 };
 
@@ -102,8 +124,6 @@ export function formatDateTime(
   if (Number.isNaN(date.getTime())) return value;
   return dateTimeFormatters[locale].format(date);
 }
-
-type RunOutcomeTier = 'misfortune' | 'bronze' | 'silver' | 'gold' | 'diamond';
 
 export function formatRunResultLabel(
   run: Pick<HistoryRunRow, 'result' | 'victories' | 'losses'>

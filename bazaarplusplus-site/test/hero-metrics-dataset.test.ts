@@ -5,7 +5,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 
 import { loadHeroMetricsDataset } from '../src/features/heroes/hero-metrics-dataset';
-import { HEROES } from '../src/shared/lib/heroes';
+import { HEROES } from '@bazaarplusplus/ui/game';
 
 const DATES = [
   '2026-06-01',

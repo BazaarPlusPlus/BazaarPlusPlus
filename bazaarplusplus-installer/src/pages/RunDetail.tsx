@@ -1,10 +1,10 @@
+import type { ReactNode } from 'react';
 import { LocalDays } from '../features/history/LocalDays';
 import {
   ArrowLeft,
   FileQuestion,
   FolderOpen,
   Image as ImageIcon,
-  Loader2,
   RefreshCw,
   Trash2,
   Video
@@ -12,8 +12,20 @@ import {
 import { BattleBoards } from '../features/history/BattleBoards';
 import { HistoryCardCatalog } from '../features/history/HistoryCardCatalog';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Button, buttonClassName, StatusPanel } from '@bazaarplusplus/ui';
-import { fillTerm, gameTerms } from '@bazaarplusplus/ui/game';
+import {
+  Button,
+  buttonClassName,
+  SpinnerIcon,
+  StatusPanel
+} from '@bazaarplusplus/ui';
+import {
+  fillTerm,
+  gameTerms,
+  HeroBadge,
+  RankBadge,
+  RunOutcomeBadge,
+  useCardCatalog
+} from '@bazaarplusplus/ui/game';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { PageShell } from '../components/ui/PageShell';
 import { ProblemBanner } from '../components/ui/ProblemBanner';
@@ -30,6 +42,7 @@ import {
   formatRatingDelta,
   formatRunResultLabel,
   formatRunStatusKey,
+  heroColorVar,
   toneColorClass
 } from '../features/history/format';
 import {
@@ -147,89 +160,107 @@ export default function RunDetail() {
 
           {page.state.refresh.phase === 'refreshing' && (
             <p role="status" aria-live="polite" className="bpp-inline-status">
-              <Loader2 size={14} className="bpp-spin" aria-hidden="true" />
+              <SpinnerIcon size={14} />
               {t('runDetailRefreshing')}
             </p>
           )}
 
-          <section className="bpp-panel">
-            <div className="bpp-row">
-              <span
-                className="bpp-outcome"
-                data-tier={runResult?.tier}
-                data-state={runResult?.state}
-              >
-                {runResult ? t(runResult.key) : '-'}
-              </span>
-              <div className="bpp-row-copy bpp-selectable">
-                <span className="bpp-row-title">
-                  {t('runDetailPlayer')} {detail.run.player_name ?? '-'}
-                </span>
-                <span className="bpp-row-description bpp-tnum">
-                  {formatDateTime(detail.run.started_at_utc, locale)} –{' '}
-                  {formatDateTime(detail.run.ended_at_utc, locale)}
-                </span>
+          <HistoryCardCatalog catalogKey={detail.run.run_id}>
+            <section className="bpp-panel">
+              <div className="bpp-row">
+                <HeroBadge
+                  name={formatHero(detail.run.hero, locale)}
+                  heroKey={detail.run.hero}
+                  color={heroColorVar(detail.run.hero)}
+                  variant="portrait"
+                />
+                {runResult?.tier ? (
+                  <RunOutcomeBadge
+                    tier={runResult.tier}
+                    label={t(runResult.key)}
+                  />
+                ) : (
+                  <span className="bpp-outcome" data-state={runResult?.state}>
+                    {runResult ? t(runResult.key) : '-'}
+                  </span>
+                )}
+                <div className="bpp-row-copy bpp-selectable">
+                  <span className="bpp-row-title">
+                    {t('runDetailPlayer')} {detail.run.player_name ?? '-'}
+                  </span>
+                  <span className="bpp-row-description bpp-tnum">
+                    {formatDateTime(detail.run.started_at_utc, locale)} –{' '}
+                    {formatDateTime(detail.run.ended_at_utc, locale)}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={
+                    !detail.run.screenshot_id || screenshotAvailability.disabled
+                  }
+                  busy={screenshotAvailability.running}
+                  onClick={() => void page.revealScreenshot()}
+                  icon={<ImageIcon />}
+                >
+                  {t('openScreenshotLocation')}
+                </Button>
               </div>
-              <Button
-                size="sm"
-                disabled={
-                  !detail.run.screenshot_id || screenshotAvailability.disabled
-                }
-                busy={screenshotAvailability.running}
-                onClick={() => void page.revealScreenshot()}
-                icon={<ImageIcon />}
-              >
-                {t('openScreenshotLocation')}
-              </Button>
-            </div>
 
-            {screenshotFailure && (
-              <div className="px-4 pb-3">
-                <RunDetailProblemBanner
-                  problem={screenshotFailure}
-                  onRetry={() => void page.revealScreenshot()}
+              {screenshotFailure && (
+                <div className="px-4 pb-3">
+                  <RunDetailProblemBanner
+                    problem={screenshotFailure}
+                    onRetry={() => void page.revealScreenshot()}
+                  />
+                </div>
+              )}
+
+              <div className="bpp-run-detail-stats">
+                <StatBlock
+                  label={t('statWinLoss')}
+                  value={`${detail.run.victories ?? '-'} / ${detail.run.losses ?? '-'}`}
+                />
+                <StatBlock
+                  label={t('statFinalDay')}
+                  value={
+                    detail.run.final_day === null
+                      ? '-'
+                      : String(detail.run.final_day)
+                  }
+                />
+                <StatBlock
+                  label={t('statFinalRank')}
+                  title={
+                    detail.run.final_player_rank
+                      ? formatRank(detail.run.final_player_rank, t)
+                      : '-'
+                  }
+                  value={
+                    detail.run.final_player_rank ? (
+                      <RankBadge rank={detail.run.final_player_rank} />
+                    ) : (
+                      '-'
+                    )
+                  }
+                />
+                <StatBlock
+                  label={t('statFinalRating')}
+                  value={
+                    detail.run.final_player_rating === null
+                      ? '-'
+                      : [
+                          String(detail.run.final_player_rating),
+                          formatRatingDelta(
+                            detail.run.final_player_rating_delta
+                          )
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                  }
                 />
               </div>
-            )}
+            </section>
 
-            <div className="bpp-run-detail-stats">
-              <StatBlock
-                label={t('statWinLoss')}
-                value={`${detail.run.victories ?? '-'} / ${detail.run.losses ?? '-'}`}
-              />
-              <StatBlock
-                label={t('statFinalDay')}
-                value={
-                  detail.run.final_day === null
-                    ? '-'
-                    : String(detail.run.final_day)
-                }
-              />
-              <StatBlock
-                label={t('statFinalRank')}
-                value={
-                  detail.run.final_player_rank
-                    ? formatRank(detail.run.final_player_rank, t)
-                    : '-'
-                }
-              />
-              <StatBlock
-                label={t('statFinalRating')}
-                value={
-                  detail.run.final_player_rating === null
-                    ? '-'
-                    : [
-                        String(detail.run.final_player_rating),
-                        formatRatingDelta(detail.run.final_player_rating_delta)
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                }
-              />
-            </div>
-          </section>
-
-          <HistoryCardCatalog catalogKey={detail.run.run_id}>
             <LocalDays
               detail={detail}
               renderBattleActions={(battleId) => {
@@ -335,22 +366,13 @@ export default function RunDetail() {
                             }}
                           />
                         ) : (
-                          <tr key={battle.id}>
-                            <td>
-                              {battle.outcome &&
-                                t(
-                                  battle.outcome === 'win'
-                                    ? 'battleResultWin'
-                                    : 'battleResultLoss'
-                                )}
-                            </td>
-                            <td colSpan={5}>
-                              {terms.replay.kinds.monster}{' '}
-                              {battle.encounterId?.slice(0, 8)}{' '}
-                              {battle.hour !== null &&
-                                fillTerm(terms.replay.hour, { n: battle.hour })}
-                            </td>
-                          </tr>
+                          <FallbackMonsterRow
+                            key={battle.id}
+                            encounterId={battle.encounterId}
+                            outcome={battle.outcome}
+                            hour={battle.hour}
+                            terms={terms}
+                          />
                         )
                       )}
                     </tbody>
@@ -405,11 +427,52 @@ export default function RunDetail() {
   );
 }
 
-function StatBlock({ label, value }: { label: string; value: string }) {
+function FallbackMonsterRow({
+  encounterId,
+  outcome,
+  hour,
+  terms
+}: {
+  encounterId: string | null;
+  outcome: 'win' | 'loss' | null;
+  hour: number | null;
+  terms: (typeof gameTerms)['zh'];
+}) {
+  const { t } = useI18n();
+  const { name } = useCardCatalog();
+  const monsterLabel = encounterId
+    ? (name(encounterId) ?? encounterId.slice(0, 8))
+    : null;
+  return (
+    <tr>
+      <td>
+        {outcome &&
+          t(outcome === 'win' ? 'battleResultWin' : 'battleResultLoss')}
+      </td>
+      <td colSpan={5}>
+        {terms.replay.kinds.monster} {monsterLabel}{' '}
+        {hour !== null && fillTerm(terms.replay.hour, { n: hour })}
+      </td>
+    </tr>
+  );
+}
+
+function StatBlock({
+  label,
+  value,
+  title
+}: {
+  label: string;
+  value: ReactNode;
+  title?: string;
+}) {
   return (
     <div className="bpp-run-detail-stat">
       <span className="bpp-run-detail-stat-label">{label}</span>
-      <span title={value} className="bpp-run-detail-stat-value">
+      <span
+        title={title ?? (typeof value === 'string' ? value : undefined)}
+        className="bpp-run-detail-stat-value"
+      >
         {value}
       </span>
     </div>
@@ -457,15 +520,25 @@ function BattleRow({
           {t(battleResult.key)}
         </td>
         <td className="font-medium" title={battle.opponent_hero ?? undefined}>
-          {battle.opponent_hero
-            ? formatHero(battle.opponent_hero, locale)
-            : '-'}
+          {battle.opponent_hero ? (
+            <HeroBadge
+              name={formatHero(battle.opponent_hero, locale)}
+              heroKey={battle.opponent_hero}
+              color={heroColorVar(battle.opponent_hero)}
+            />
+          ) : (
+            '-'
+          )}
         </td>
         <td className="is-muted" title={battle.opponent_name ?? undefined}>
           {battle.opponent_name ?? '-'}
         </td>
         <td className="is-muted" title={battle.opponent_rank ?? undefined}>
-          {battle.opponent_rank ? formatRank(battle.opponent_rank, t) : '-'}
+          {battle.opponent_rank ? (
+            <RankBadge rank={battle.opponent_rank} />
+          ) : (
+            '-'
+          )}
         </td>
         <td className="is-num">
           {battle.opponent_rating === null ? '-' : battle.opponent_rating}

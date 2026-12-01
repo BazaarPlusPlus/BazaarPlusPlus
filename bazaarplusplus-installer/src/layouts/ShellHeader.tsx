@@ -451,35 +451,38 @@ function ShellSocialLinks({
         </svg>
       </QrSocialEntry>
       <div className="relative" data-dropdown>
-        <button
+        <Button
           ref={triggerRef}
-          type="button"
+          variant="ghost"
+          size="sm"
           onClick={onToggleBilibili}
-          className="bpp-btn bpp-btn-ghost bpp-btn-sm"
           aria-label={t('socialBilibili')}
           aria-expanded={showBilibili}
           aria-controls="shell-bilibili-menu"
           aria-haspopup="menu"
+          icon={
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="18" height="12" x="3" y="8" rx="3" />
+              <path d="m8 4 3 4" />
+              <path d="m16 4-3 4" />
+              <line x1="9" y1="13" x2="9.01" y2="13" />
+              <line x1="15" y1="13" x2="15.01" y2="13" />
+            </svg>
+          }
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect width="18" height="12" x="3" y="8" rx="3" />
-            <path d="m8 4 3 4" />
-            <path d="m16 4-3 4" />
-            <line x1="9" y1="13" x2="9.01" y2="13" />
-            <line x1="15" y1="13" x2="15.01" y2="13" />
-          </svg>
           <span className="whitespace-nowrap">{t('socialBilibili')}</span>
-        </button>
+        </Button>
         {showBilibili && (
           <div
             id="shell-bilibili-menu"

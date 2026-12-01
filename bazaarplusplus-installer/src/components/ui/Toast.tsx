@@ -1,11 +1,4 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  Info,
-  X,
-  type LucideIcon
-} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import {
   createContext,
   use,
@@ -16,7 +9,14 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Button } from '@bazaarplusplus/ui';
+import {
+  Button,
+  CloseIcon,
+  ErrorIcon,
+  InfoIcon,
+  SuccessIcon,
+  WarningIcon
+} from '@bazaarplusplus/ui';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 export type ToastTone = 'success' | 'info' | 'warning' | 'error';
@@ -190,12 +190,12 @@ function ToastItem({
   }
   const Icon =
     toast.tone === 'success'
-      ? CheckCircle2
+      ? SuccessIcon
       : toast.tone === 'warning'
-        ? AlertTriangle
+        ? WarningIcon
         : toast.tone === 'error'
-          ? AlertCircle
-          : Info;
+          ? ErrorIcon
+          : InfoIcon;
 
   return (
     <div
@@ -203,7 +203,7 @@ function ToastItem({
       aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
       className={`bpp-toast is-${toast.tone}${toast.present ? ' is-present' : ''}${toast.closing ? ' is-closing' : ''}`}
     >
-      <Icon size={16} className="bpp-toast-icon" aria-hidden="true" />
+      <Icon size={16} className="bpp-toast-icon" />
       <div className="bpp-toast-copy">
         <p className="bpp-toast-message">{toast.message}</p>
         {toast.action && (
@@ -219,14 +219,14 @@ function ToastItem({
           </button>
         )}
       </div>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         className="bpp-toast-close"
         onClick={onDismiss}
         aria-label={closeLabel}
-      >
-        <X size={16} />
-      </button>
+        icon={<CloseIcon size={16} />}
+      />
     </div>
   );
 }

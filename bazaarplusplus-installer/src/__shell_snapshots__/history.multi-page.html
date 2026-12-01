@@ -58,8 +58,8 @@
 </div>
 </div>
 <div class="relative" data-dropdown="true">
-<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm" aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu">
-<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<button aria-label="B 站" aria-expanded="false" aria-controls="shell-bilibili-menu" aria-haspopup="menu" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <rect width="18" height="12" x="3" y="8" rx="3">
 </rect>
 <path d="m8 4 3 4">
@@ -162,7 +162,7 @@
 </dd>
 </div>
 </dl>
-<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm" aria-expanded="false" aria-controls="history-storage-cleanup-content">
+<button aria-expanded="false" aria-controls="history-storage-cleanup-content" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-hard-drive" aria-hidden="true">
 </svg>
 <span>存储管理</span>
@@ -178,15 +178,17 @@
 <span class="bpp-row-description">保存对局结算时的截图文件</span>
 </div>
 <div class="flex flex-none items-center gap-2">
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="对局结算截图的清理时间范围">
+<span class="bpp-select-wrap">
+<select aria-label="对局结算截图的清理时间范围" class="bpp-select">
 <option value="before_this_month">本月以前</option>
 <option value="older_than_7_days">7 天前</option>
 <option value="all">全部</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
+</span>
 <button aria-label="预览清理对局结算截图" type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">预览清理</button>
 </div>
 </div>
@@ -196,15 +198,17 @@
 <span class="bpp-row-description">保存对局产生的各类数据文件</span>
 </div>
 <div class="flex flex-none items-center gap-2">
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="对局数据的清理时间范围">
+<span class="bpp-select-wrap">
+<select aria-label="对局数据的清理时间范围" class="bpp-select">
 <option value="before_this_month">本月以前</option>
 <option value="older_than_7_days">7 天前</option>
 <option value="all">全部</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
+</span>
 <button aria-label="预览清理对局数据" type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">预览清理</button>
 </div>
 </div>
@@ -223,8 +227,8 @@
 </div>
 </div>
 <div class="bpp-history-filters">
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="英雄">
+<span class="bpp-select-wrap">
+<select aria-label="英雄" class="bpp-select">
 <option value="">全部英雄</option>
 <option value="Dooley">杜利</option>
 <option value="Jules">朱尔斯</option>
@@ -233,37 +237,45 @@
 <option value="Stelle">斯黛拉</option>
 <option value="Vanessa">凡妮莎</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="时间">
+</span>
+<span class="bpp-select-wrap">
+<select aria-label="时间" class="bpp-select">
 <option value="all">全部时间</option>
 <option value="today">今天</option>
 <option value="last_7_days">近 7 天</option>
 <option value="last_30_days">近 30 天</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="结果">
+</span>
+<span class="bpp-select-wrap">
+<select aria-label="结果" class="bpp-select">
 <option value="all">全部结果</option>
 <option value="win">十胜</option>
 <option value="loss">未达十胜</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
-<div class="bpp-select-wrap">
-<select class="bpp-select" aria-label="关键卡">
+</span>
+<span class="bpp-select-wrap">
+<select aria-label="关键卡" class="bpp-select">
 <option value="">全部关键卡</option>
 <option value="card-marlon">马龙鱼</option>
 <option value="card-pufferfish">Pufferfish</option>
 </select>
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
 </svg>
-</div>
+</span>
 </div>
 <div class="bpp-history-run-list">
 <a class="bpp-history-run-card" href="/history/run-1" data-discover="true">
@@ -276,7 +288,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -284,7 +306,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -308,7 +334,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -316,12 +352,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1502 (+10)">
 <strong class="bpp-history-run-metric-value">1502<span class="bpp-history-rating-delta" data-trend="up">+10</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -341,7 +383,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -349,7 +401,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -373,7 +429,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -381,12 +447,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1504 (+8)">
 <strong class="bpp-history-run-metric-value">1504<span class="bpp-history-rating-delta" data-trend="up">+8</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -406,7 +478,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -414,7 +496,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -438,7 +524,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -446,12 +542,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1506 (+6)">
 <strong class="bpp-history-run-metric-value">1506<span class="bpp-history-rating-delta" data-trend="up">+6</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -471,7 +573,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -479,7 +591,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -503,7 +619,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -511,12 +637,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1508 (+4)">
 <strong class="bpp-history-run-metric-value">1508<span class="bpp-history-rating-delta" data-trend="up">+4</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -536,7 +668,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -544,7 +686,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -568,7 +714,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -576,12 +732,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1510 (+2)">
 <strong class="bpp-history-run-metric-value">1510<span class="bpp-history-rating-delta" data-trend="up">+2</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -601,7 +763,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -609,7 +781,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -633,7 +809,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -641,12 +827,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1512 (±0)">
 <strong class="bpp-history-run-metric-value">1512<span class="bpp-history-rating-delta" data-trend="flat">±0</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -666,7 +858,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -674,7 +876,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -698,7 +904,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -706,12 +922,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1514 (-2)">
 <strong class="bpp-history-run-metric-value">1514<span class="bpp-history-rating-delta" data-trend="down">-2</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -731,7 +953,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -739,7 +971,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -763,7 +999,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -771,12 +1017,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1516 (-4)">
 <strong class="bpp-history-run-metric-value">1516<span class="bpp-history-rating-delta" data-trend="down">-4</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -796,7 +1048,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -804,7 +1066,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -828,7 +1094,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -836,12 +1112,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1518 (-6)">
 <strong class="bpp-history-run-metric-value">1518<span class="bpp-history-rating-delta" data-trend="down">-6</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -861,7 +1143,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -869,7 +1161,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -893,7 +1189,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -901,12 +1207,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1520 (-8)">
 <strong class="bpp-history-run-metric-value">1520<span class="bpp-history-rating-delta" data-trend="down">-8</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -926,7 +1238,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -934,7 +1256,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -958,7 +1284,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -966,12 +1302,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1522 (-10)">
 <strong class="bpp-history-run-metric-value">1522<span class="bpp-history-rating-delta" data-trend="down">-10</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -991,7 +1333,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -999,7 +1351,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1023,7 +1379,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1031,12 +1397,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1524 (-12)">
 <strong class="bpp-history-run-metric-value">1524<span class="bpp-history-rating-delta" data-trend="down">-12</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -1056,7 +1428,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1064,7 +1446,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1088,7 +1474,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1096,12 +1492,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1526 (-14)">
 <strong class="bpp-history-run-metric-value">1526<span class="bpp-history-rating-delta" data-trend="down">-14</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1121,7 +1523,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1129,7 +1541,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1153,7 +1569,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1161,12 +1587,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1528 (-16)">
 <strong class="bpp-history-run-metric-value">1528<span class="bpp-history-rating-delta" data-trend="down">-16</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1186,7 +1618,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1194,7 +1636,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1218,7 +1664,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1226,12 +1682,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1530 (-18)">
 <strong class="bpp-history-run-metric-value">1530<span class="bpp-history-rating-delta" data-trend="down">-18</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -1251,7 +1713,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1259,7 +1731,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1283,7 +1759,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1291,12 +1777,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1532 (-20)">
 <strong class="bpp-history-run-metric-value">1532<span class="bpp-history-rating-delta" data-trend="down">-20</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1316,7 +1808,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1324,7 +1826,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1348,7 +1854,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1356,12 +1872,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1534 (-22)">
 <strong class="bpp-history-run-metric-value">1534<span class="bpp-history-rating-delta" data-trend="down">-22</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1381,7 +1903,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1389,7 +1921,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1413,7 +1949,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1421,12 +1967,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1536 (-24)">
 <strong class="bpp-history-run-metric-value">1536<span class="bpp-history-rating-delta" data-trend="down">-24</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -1446,7 +1998,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1454,7 +2016,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1478,7 +2044,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1486,12 +2062,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1538 (-26)">
 <strong class="bpp-history-run-metric-value">1538<span class="bpp-history-rating-delta" data-trend="down">-26</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1511,7 +2093,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1519,7 +2111,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1543,7 +2139,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1551,12 +2157,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1540 (-28)">
 <strong class="bpp-history-run-metric-value">1540<span class="bpp-history-rating-delta" data-trend="down">-28</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1576,7 +2188,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1584,7 +2206,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1608,7 +2234,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1616,12 +2252,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1542 (-30)">
 <strong class="bpp-history-run-metric-value">1542<span class="bpp-history-rating-delta" data-trend="down">-30</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -1641,7 +2283,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1649,7 +2301,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1673,7 +2329,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1681,12 +2347,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1544 (-32)">
 <strong class="bpp-history-run-metric-value">1544<span class="bpp-history-rating-delta" data-trend="down">-32</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1706,7 +2378,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">马克</span>
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1714,7 +2396,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1738,7 +2424,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">斯黛拉</span>
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1746,12 +2442,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1546 (-34)">
 <strong class="bpp-history-run-metric-value">1546<span class="bpp-history-rating-delta" data-trend="down">-34</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>
@@ -1771,7 +2473,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">朱尔斯</span>
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1779,7 +2491,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1803,7 +2519,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">凡妮莎</span>
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1811,12 +2537,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">4</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="bronze">青铜胜利</span>
+<span class="bpp-outcome" data-tier="bronze">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>青铜胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1548 (-36)">
 <strong class="bpp-history-run-metric-value">1548<span class="bpp-history-rating-delta" data-trend="down">-36</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 8</span>
 </span>
 </span>
@@ -1836,7 +2568,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">皮格马利翁</span>
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1844,7 +2586,11 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 — · 段位分 —">
 <strong class="bpp-history-run-metric-value">—</strong>
@@ -1868,7 +2614,17 @@
 </div>
 <span class="bpp-history-run-info">
 <span class="bpp-history-run-title">
-<span class="bpp-history-run-hero">杜利</span>
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">杜利</span>
+</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right bpp-history-run-chevron" aria-label="查看详情">
 </svg>
 </span>
@@ -1876,12 +2632,18 @@
 <span class="bpp-history-run-metric">
 <strong class="bpp-history-run-metric-value bpp-history-run-wins">10</strong>
 <span class="bpp-history-run-metric-label">胜场</span>
-<span class="bpp-outcome" data-tier="gold">黄金胜利</span>
+<span class="bpp-outcome" data-tier="gold">
+<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3">
+</path>
+</svg>黄金胜利</span>
 </span>
 <span class="bpp-history-run-metric" title="段位 黄金 · 段位分 1550 (-38)">
 <strong class="bpp-history-run-metric-value">1550<span class="bpp-history-rating-delta" data-trend="down">-38</span>
 </strong>
-<span class="bpp-history-run-metric-label">黄金</span>
+<span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
+<span class="bpp-rank-name" title="黄金">黄金</span>
+</span>
 <span class="bpp-history-run-days">天数 12</span>
 </span>
 </span>

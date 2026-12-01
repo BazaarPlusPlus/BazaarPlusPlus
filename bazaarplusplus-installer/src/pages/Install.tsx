@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Star } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useLocation } from 'react-router-dom';
 import { PageShell } from '../components/ui/PageShell';
-import { StatusPanel } from '@bazaarplusplus/ui';
+import { SpinnerIcon, StatusPanel } from '@bazaarplusplus/ui';
 import { useAppBootstrap } from '../features/about/AppBootstrapProvider';
 import { GameAssetsPanel } from '../features/install/GameAssetsPanel';
 import { InstallActionsPanel } from '../features/install/InstallActionsPanel';
@@ -166,7 +166,7 @@ export default function Install() {
           )}
           {snapshot.refresh.phase === 'refreshing' && (
             <p role="status" aria-live="polite" className="bpp-inline-status">
-              <Loader2 size={14} className="bpp-spin" aria-hidden="true" />
+              <SpinnerIcon size={14} />
               {t('installRefreshing')}
             </p>
           )}

@@ -256,7 +256,7 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(column)}
-        className={`inline-flex min-w-max cursor-pointer items-center gap-1.5 rounded-[4px] whitespace-nowrap transition-colors duration-(--bpp-t-fast) ${
+        className={`inline-flex min-w-max cursor-pointer items-center gap-1.5 rounded-bpp-inner whitespace-nowrap transition-colors duration-(--bpp-t-fast) ${
           isActive ? 'text-bpp-text-1' : 'text-bpp-text-3 hover:text-bpp-text-1'
         }`}
       >

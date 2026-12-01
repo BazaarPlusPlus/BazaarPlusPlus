@@ -1,4 +1,5 @@
-import { BookOpen, ExternalLink, TriangleAlert } from 'lucide-react';
+import { BookOpen, ExternalLink } from 'lucide-react';
+import { WarningIcon } from '@bazaarplusplus/ui';
 import { ConfirmDialog, ConfirmNote } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { isWindowsPlatform } from '../shared/platform';
@@ -55,7 +56,7 @@ export function InstallConfirmModal({
         </a>
       </ConfirmNote>
 
-      <ConfirmNote tone="warning" icon={<TriangleAlert size={16} />}>
+      <ConfirmNote tone="warning" icon={<WarningIcon size={16} />}>
         <p>
           {t(
             isWindowsPlatform()

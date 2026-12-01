@@ -53,9 +53,15 @@ function CardDialogHost({
 
 export function HistoryCardCatalog({
   catalogKey,
+  preloadLocaleText = true,
+  showProgress = true,
+  dialog = true,
   children
 }: {
   catalogKey?: string;
+  preloadLocaleText?: boolean;
+  showProgress?: boolean;
+  dialog?: boolean;
   children: ReactNode;
 }) {
   const { locale, t } = useI18n();
@@ -65,9 +71,10 @@ export function HistoryCardCatalog({
       key={catalogKey}
       source={source}
       locale={locale}
-      dialogHost={CardDialogHost}
+      preloadLocaleText={preloadLocaleText}
+      dialogHost={dialog ? CardDialogHost : undefined}
     >
-      {progress && (
+      {showProgress && progress && (
         <p role="status" className="m-0 text-bpp-small text-bpp-text-3">
           {t('cardCatalogExporting', {
             percent: Math.floor(

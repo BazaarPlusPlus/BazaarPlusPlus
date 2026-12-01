@@ -16,17 +16,16 @@ import {
   cardTiers,
   fillTerm,
   heroName,
-  publishedCardSource,
   useCardCatalog,
   useCardDefinitions,
   useEncounterCatalog,
-  type CardSize,
-  type CardSource
+  type CardSize
 } from '@bazaarplusplus/ui/game';
 
 import type { ResolvedSpaLocation } from '../../app/router';
 import { getSiteCopy } from '../../content/site-copy';
 import PageLayout, { PageHeading } from '../../shared/components/PageLayout';
+import { siteCardSource } from '../../shared/lib/card-source';
 import {
   CODEX_HEROES,
   CODEX_TABS,
@@ -60,15 +59,6 @@ const SIZE_TO_SLOTS: Record<string, CardSize> = {
   Large: 3
 };
 
-function resolveCodexSource(): CardSource {
-  const customBase = (import.meta.env as Record<string, string | undefined>)
-    .VITE_CARD_CATALOG_BASE;
-  if (customBase) return { base: customBase };
-  return publishedCardSource;
-}
-
-const codexSource = resolveCodexSource();
-
 export type CodexPageProps = {
   location: ResolvedSpaLocation;
   onReplaceSearch: (nextSearch: string) => void;
@@ -79,7 +69,7 @@ export default function CodexPage({
   onReplaceSearch
 }: CodexPageProps) {
   return (
-    <CardCatalog source={codexSource} locale={location.locale}>
+    <CardCatalog source={siteCardSource} locale={location.locale}>
       <CodexContent location={location} onReplaceSearch={onReplaceSearch} />
     </CardCatalog>
   );
@@ -164,14 +154,11 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   return (
     <PageLayout location={location} width="wide">
       <div className="grid min-w-0 grid-cols-1 gap-6">
-        <div className="grid min-w-0 gap-1">
-          <PageHeading title={copy.title} />
-          <p className="text-bpp-body text-bpp-text-2">{copy.subtitle}</p>
-        </div>
+        <PageHeading title={copy.title} intro={copy.subtitle} compact />
 
         <section
           aria-label={copy.filtersLabel}
-          className="grid min-w-0 grid-cols-1 gap-4 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4"
+          className="bpp-panel grid min-w-0 grid-cols-1 gap-4 p-4"
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 max-w-full overflow-x-auto">
@@ -478,7 +465,7 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                 return (
                   <div
                     key={id}
-                    className="grid content-start gap-3 rounded-bpp-panel border border-bpp-line bg-bpp-panel p-4 transition-colors duration-(--bpp-t-fast) hover:border-bpp-accent"
+                    className="bpp-panel grid min-w-0 content-start gap-3 p-4 transition-colors duration-(--bpp-t-fast) hover:border-bpp-accent"
                   >
                     <div className="flex items-start gap-3">
                       <button

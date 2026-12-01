@@ -218,7 +218,7 @@ export function LocalDays({
       {failed && <p role="status">{terms.replay.error}</p>}
       {unified ? (
         <section className="bpp-panel flex flex-col gap-3 p-4">
-          <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+          <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
             replay={replay}
             battles={battles}
@@ -244,7 +244,7 @@ export function LocalDays({
           </ol>
           {input.section.state === 'available' && !failed && (
             <section className="bpp-panel flex flex-col gap-3 p-4">
-              <h2 className="m-0 text-base">{terms.replay.decisions}</h2>
+              <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
               <p>
                 {replay === undefined
                   ? t('runDetailLoading')

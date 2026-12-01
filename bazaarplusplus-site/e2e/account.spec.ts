@@ -422,7 +422,7 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/records/${SAMPLE_RUN_ID}`);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stelle');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('斯黛拉');
   await expect(page.getByRole('main')).toContainText('白银胜利');
   await expect(page.getByRole('main')).toContainText('8 胜 3 负');
 
@@ -430,7 +430,7 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
   await expect(steps).toHaveCount(7);
   await expect(page.getByText('当天决策')).toHaveCount(0);
   await expect(steps.nth(0)).toContainText('第 1 天');
-  await expect(steps.nth(0)).toContainText('Pygmalien');
+  await expect(steps.nth(0)).toContainText('皮格马利翁');
   await expect(steps.nth(0)).toContainText('负');
   // The first observed board has nothing to compare with.
   await expect(steps.nth(0).locator('dl')).toHaveCount(0);
