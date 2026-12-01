@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from './cx';
 import { AlertIcon, CompassIcon, InboxIcon, SpinnerIcon } from './icons';
 
 export type StatusPanelKind = 'loading' | 'empty' | 'error' | 'not-found';
 
-export interface StatusPanelProps {
+export interface StatusPanelProps extends Omit<
+  HTMLAttributes<HTMLElement>,
+  'title'
+> {
   kind: StatusPanelKind;
   /** Replaces the kind's default mark; loading always spins. */
   icon?: ReactNode;
@@ -19,7 +22,6 @@ export interface StatusPanelProps {
   headingLevel?: 1 | 2 | 3;
   /** Accessible name of the loading mark, which then reads as a progress bar. */
   progressLabel?: string;
-  className?: string;
 }
 
 const DEFAULT_MARK = {
@@ -38,7 +40,8 @@ export function StatusPanel({
   framed = true,
   headingLevel = 2,
   progressLabel,
-  className
+  className,
+  ...rest
 }: StatusPanelProps) {
   const loading = kind === 'loading';
   const error = kind === 'error';
@@ -67,8 +70,9 @@ export function StatusPanel({
   if (compact) {
     return (
       <div
-        role="status"
-        aria-live="polite"
+        {...rest}
+        role={rest.role ?? 'status'}
+        aria-live={rest['aria-live'] ?? 'polite'}
         aria-busy={loading || undefined}
         className={classes}
       >
@@ -82,8 +86,9 @@ export function StatusPanel({
   const pageTitle = headingLevel === 1;
   return (
     <section
-      role={kind === 'empty' ? undefined : 'status'}
-      aria-live={kind === 'empty' ? undefined : 'polite'}
+      {...rest}
+      role={rest.role ?? (kind === 'empty' ? undefined : 'status')}
+      aria-live={rest['aria-live'] ?? (kind === 'empty' ? undefined : 'polite')}
       aria-busy={loading || undefined}
       className={classes}
     >

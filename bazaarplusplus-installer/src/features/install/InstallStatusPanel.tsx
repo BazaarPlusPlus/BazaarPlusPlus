@@ -81,7 +81,7 @@ export function InstallStatusPanel({
           <span
             className={
               selectedPath
-                ? 'bpp-kv-value mono selectable'
+                ? 'bpp-kv-value bpp-mono bpp-selectable'
                 : 'bpp-kv-value is-empty'
             }
             title={selectedPath ?? undefined}
@@ -110,7 +110,7 @@ export function InstallStatusPanel({
           </span>
 
           <span className="bpp-kv-key">{t('applicationVersionHeading')}</span>
-          <span className="bpp-kv-value tnum">
+          <span className="bpp-kv-value bpp-tnum">
             {appVersion}
             <Badge tone="neutral" dot={false} className="ml-2">
               {import.meta.env.DEV ? t('developmentBuild') : t('stableBuild')}

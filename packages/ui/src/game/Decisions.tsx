@@ -10,10 +10,10 @@ import type {
   ReplayCardRef,
   ReplayMoment,
   ReplayPlacedCard,
-  ReplayStep,
   ReplayVisit,
   StreamFrameLike
 } from './replay-types';
+import { playbackSteps, projectDayViews } from './replay-projection';
 import {
   MomentPanel,
   RunReplay,
@@ -46,29 +46,6 @@ export type ReplayBattle = {
   pvp?: boolean;
   outcome: 'win' | 'loss' | null;
 };
-
-function tierRank(tier: string | null): number {
-  return tier == null
-    ? -1
-    : cardTiers.indexOf(tier as (typeof cardTiers)[number]);
-}
-
-function recordedEnchantment(step: ReplayStep): ReplayCardRef | null {
-  const before = step.card;
-  if (step.verb !== 'enchanted' || step.status !== null || !before) return null;
-
-  const snapshot = step.moment?.snapshot;
-  const sameCard = (card: ReplayCardRef) =>
-    card.instanceId === before.instanceId;
-  const after =
-    snapshot?.board?.find(sameCard) ?? snapshot?.stash?.find(sameCard);
-  const enchant =
-    enchantments.find((name) => name === step.result) ??
-    enchantments.find(
-      (name) => name === after?.enchant && name !== before.enchant
-    );
-  return enchant ? { ...(after ?? before), enchant } : null;
-}
 
 function presentPlaced(
   cards: readonly ReplayPlacedCard[] | null | undefined,
@@ -120,50 +97,13 @@ function presentMoment(
   };
 }
 
-/** Group visits chronologically by Day, attaching leading/mid-run `day === null` visits to their adjacent Day. */
-function groupVisitsByDay(replay: readonly ReplayVisit[]) {
-  const firstNumbered =
-    replay.find((r) => r.visit.day !== null)?.visit.day ?? null;
-  if (firstNumbered === null) return null;
-  const order: number[] = [];
-  const byDay = new Map<number, number[]>();
-  let currentDay = firstNumbered;
-  replay.forEach((rv, index) => {
-    if (rv.visit.day !== null) currentDay = rv.visit.day;
-    let bucket = byDay.get(currentDay);
-    if (!bucket) {
-      bucket = [];
-      byDay.set(currentDay, bucket);
-      order.push(currentDay);
-    }
-    bucket.push(index);
-  });
-  return order.map((day) => ({ day, visitIndices: byDay.get(day) ?? [] }));
-}
-
-function playbackSteps({ visit, steps }: ReplayVisit) {
-  if (visit.kind !== 'pvp') return steps;
-  const battle = steps.findIndex(
-    (step) => step.verb === 'pvp' && step.status === null
-  );
-  if (battle < 0) return steps;
-  return steps.filter(
-    (step, index) =>
-      index >= battle ||
-      step.verb !== 'chose' ||
-      step.card?.type !== 'PvpEncounter' ||
-      step.status !== null ||
-      step.result !== null ||
-      step.amount !== null
-  );
-}
-
 /** The whole Run replayed Day-by-Day and step by step; the panel shows the board or combat after the selected step. */
 export function DecisionReplay({
   replay,
   battles,
   names,
-  renderBattleActions
+  renderBattleActions,
+  className
 }: {
   replay: readonly ReplayVisit[];
   battles: ReadonlyMap<string, ReplayBattle>;
@@ -171,6 +111,7 @@ export function DecisionReplay({
   names?: (templateId: string) => string | null;
   /** Optional product-specific actions for a battle (e.g. local video reveal/delete in installer). */
   renderBattleActions?: (battleId: string) => ReactNode;
+  className?: string;
 }) {
   const { card, heroIcon, terms } = useCardCatalog();
   const labels = terms.replay;
@@ -411,146 +352,48 @@ export function DecisionReplay({
   ]);
 
   const { dayViews, dayBattles } = useMemo(() => {
-    const groups = groupVisitsByDay(replay);
-    if (!groups) return { dayViews: undefined, dayBattles: [] };
+    const projected = projectDayViews(replay, battles);
+    if (!projected) return { dayViews: undefined, dayBattles: [] };
 
-    let wins = 0;
-    let losses = 0;
-    let prevBoard: Map<string, ReplayCardRef> | null = null;
-    let prevBoardDay: number | null = null;
-    let prevSkills: Map<string, ReplayCardRef> | null = null;
-    const matchedBattles: { id: string | null; battle?: ReplayBattle }[] = [];
-    const out: ReplayDayView[] = [];
+    const toDiff = (c: ReplayCardRef): ReplayDayDiffCard => {
+      const g = display(c);
+      return { id: c.instanceId, card: g, title: g.name };
+    };
+    const toSkillDiff = (c: ReplayCardRef): ReplayDayDiffCard => {
+      const g = display({ ...c, type: 'Skill' });
+      return { id: c.instanceId, card: g, title: g.name };
+    };
 
-    for (const { day, visitIndices } of groups) {
-      // Find this day's PvP battle (preferred for tab header and W-L) or fallback to any battle.
-      let pvpBattleId: string | null = null;
-      let pvpBattle: ReplayBattle | undefined;
-      for (const vi of visitIndices) {
-        const v = replay[vi].visit;
-        if (!v.battleId) continue;
-        const b = battles.get(v.battleId);
-        if (b && (v.kind === 'pvp' || b.pvp)) {
-          pvpBattleId = v.battleId;
-          pvpBattle = b;
-        }
-      }
-      if (!pvpBattle) {
-        for (const [id, b] of battles) {
-          if (b.day === day && b.pvp !== false) {
-            pvpBattleId = id;
-            pvpBattle = b;
-            break;
-          }
-        }
-      }
-      matchedBattles.push({ id: pvpBattleId, battle: pvpBattle });
-
-      if (pvpBattle?.outcome === 'win') wins += 1;
-      else if (pvpBattle?.outcome === 'loss') losses += 1;
-
-      // Latest snapshot stats & board/skills for this day.
-      let lastLevel: number | null = pvpBattle?.playerLevel ?? null;
-      let lastHealth: number | null = null;
-      let endBoard: readonly ReplayCardRef[] | null =
-        pvpBattle?.playerBoard ?? null;
-      let endSkills: readonly ReplayCardRef[] | null =
-        pvpBattle?.playerSkills ?? null;
-      const enchantChanges = new Map<string, ReplayCardRef>();
-
-      for (const vi of visitIndices) {
-        for (const s of replay[vi].steps) {
-          const enchanted = recordedEnchantment(s);
-          if (enchanted) enchantChanges.set(enchanted.instanceId, enchanted);
-          const snap = s.moment?.snapshot;
-          if (!snap) continue;
-          if (snap.level !== null) lastLevel = snap.level;
-          if (snap.health !== null) lastHealth = snap.health;
-          if (!pvpBattle?.playerBoard && snap.board) endBoard = snap.board;
-          if (!pvpBattle?.playerSkills && snap.skills) endSkills = snap.skills;
-        }
-      }
-
-      const added: ReplayDayDiffCard[] = [];
-      const upgraded: ReplayDayDiffCard[] = [];
-      const skillsGained: ReplayDayDiffCard[] = [];
-      const removed: ReplayDayDiffCard[] = [];
-
-      if (endBoard) {
-        const currMap = new Map<string, ReplayCardRef>();
-        for (const c of endBoard) {
-          currMap.set(c.instanceId, c);
-          if (prevBoard !== null) {
-            const prior = prevBoard.get(c.instanceId);
-            if (!prior) {
-              const g = display(c);
-              added.push({ id: c.instanceId, card: g, title: g.name });
-            } else {
-              if (tierRank(c.tier) > tierRank(prior.tier)) {
-                const g = display(c);
-                upgraded.push({ id: c.instanceId, card: g, title: g.name });
-              }
-              if (
-                prevBoardDay === day - 1 &&
-                c.enchant !== prior.enchant &&
-                enchantments.some((name) => name === c.enchant) &&
-                !enchantChanges.has(c.instanceId)
-              ) {
-                enchantChanges.set(c.instanceId, c);
-              }
-            }
-          }
-        }
-        if (prevBoard !== null) {
-          for (const [id, prior] of prevBoard) {
-            if (!currMap.has(id)) {
-              const g = display(prior);
-              removed.push({ id, card: g, title: g.name });
-            }
-          }
-        }
-        prevBoard = currMap;
-        prevBoardDay = day;
-      }
-
-      if (endSkills) {
-        const currSkills = new Map<string, ReplayCardRef>();
-        for (const c of endSkills) {
-          currSkills.set(c.instanceId, c);
-          if (prevSkills === null || !prevSkills.has(c.instanceId)) {
-            const g = display({ ...c, type: 'Skill' });
-            skillsGained.push({ id: c.instanceId, card: g, title: g.name });
-          }
-        }
-        prevSkills = currSkills;
-      }
-
-      const oppKey = pvpBattle?.opponentHeroKey ?? pvpBattle?.opponentHero;
-      out.push({
-        key: `day-${day}`,
-        label: fillTerm(terms.day, { n: day }),
-        visitIndices,
+    const matchedBattles = projected.map((d) => ({
+      id: d.pvpBattleId,
+      battle: d.pvpBattle
+    }));
+    const out: ReplayDayView[] = projected.map((d) => {
+      const oppKey = d.pvpBattle?.opponentHeroKey ?? d.pvpBattle?.opponentHero;
+      return {
+        key: `day-${d.day}`,
+        label: fillTerm(terms.day, { n: d.day }),
+        visitIndices: d.visitIndices,
         opponentLabel:
-          pvpBattle?.opponentName ?? pvpBattle?.opponentHero ?? null,
+          d.pvpBattle?.opponentName ?? d.pvpBattle?.opponentHero ?? null,
         opponentEmblem: heroIcon(oppKey, 'emblem'),
-        opponentRank: pvpBattle?.opponentRank,
-        opponentRankLabel: pvpBattle?.opponentRankLabel,
-        outcome: pvpBattle?.outcome ?? null,
-        outcomeLabel: pvpBattle?.outcome ? terms[pvpBattle.outcome] : null,
-        level: lastLevel,
-        health: lastHealth,
-        record: wins + losses > 0 ? `${wins}–${losses}` : null,
-        added,
-        upgraded,
-        enchanted: Array.from(enchantChanges.values(), (c) => {
-          const g = display(c);
-          return { id: c.instanceId, card: g, title: g.name };
-        }),
-        skills: skillsGained,
-        removed,
-        actions: pvpBattleId ? renderBattleActions?.(pvpBattleId) : undefined
-      });
-    }
+        opponentRank: d.pvpBattle?.opponentRank,
+        opponentRankLabel: d.pvpBattle?.opponentRankLabel,
+        outcome: d.pvpBattle?.outcome ?? null,
+        outcomeLabel: d.pvpBattle?.outcome ? terms[d.pvpBattle.outcome] : null,
+        level: d.level,
+        health: d.health,
+        record: d.record,
+        added: d.added.map(toDiff),
+        upgraded: d.upgraded.map(toDiff),
+        enchanted: d.enchanted.map(toDiff),
+        skills: d.skills.map(toSkillDiff),
+        removed: d.removed.map(toDiff),
+        actions: d.pvpBattleId
+          ? renderBattleActions?.(d.pvpBattleId)
+          : undefined
+      };
+    });
 
     return { dayViews: out, dayBattles: matchedBattles };
   }, [replay, battles, display, heroIcon, renderBattleActions, terms]);
@@ -575,6 +418,7 @@ export function DecisionReplay({
 
   return (
     <RunReplay
+      className={className}
       visits={views}
       days={dayViews}
       dayLabels={dayLabels}

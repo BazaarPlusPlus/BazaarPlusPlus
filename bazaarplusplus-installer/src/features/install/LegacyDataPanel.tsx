@@ -71,7 +71,7 @@ export function LegacyDataPanel({
       {data.roots.map((root) => (
         <div className="bpp-row" key={root.name}>
           <div className="bpp-row-copy">
-            <span className="bpp-row-title font-mono">{root.name}</span>
+            <span className="bpp-row-title font-bpp-mono">{root.name}</span>
             <span className="bpp-row-description">
               {t('legacyRootSize', {
                 size: formatBytes(root.size_bytes, locale),

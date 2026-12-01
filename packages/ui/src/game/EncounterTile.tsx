@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { cx } from '../cx';
 import {
   CardArt,
   TierLabel,
@@ -16,11 +17,13 @@ type EncounterArtwork = Pick<
 export function EncounterArt({
   encounter,
   compact = false,
-  fallback
+  fallback,
+  className
 }: {
   encounter: EncounterArtwork;
   compact?: boolean;
   fallback?: ReactNode;
+  className?: string;
 }) {
   const { art, encounterArt, encounterKind, tier } = encounter;
   const [failed, setFailed] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export function EncounterArt({
   const layers = pair !== failed ? encounterArt : undefined;
   return (
     <span
-      className={`bpp-encounter-art ${tierClass(tier)}`}
+      className={cx('bpp-encounter-art', tierClass(tier), className)}
       data-compact={compact || undefined}
       data-layered={!!layers || undefined}
       aria-hidden="true"
@@ -78,13 +81,15 @@ export function EncounterTile({
   encounter,
   compact = false,
   meta,
-  fallback
+  fallback,
+  className
 }: {
   encounter: EncounterArtwork &
     Pick<GameCard, 'name' | 'tierLabel' | 'onOpen' | 'preview'>;
   compact?: boolean;
   meta?: string | null;
   fallback?: ReactNode;
+  className?: string;
 }) {
   const Tile = encounter.onOpen ? 'button' : 'span';
   const { hover, panel } = usePreview(encounter.preview);
@@ -93,7 +98,7 @@ export function EncounterTile({
       <Tile
         type={encounter.onOpen ? 'button' : undefined}
         onClick={encounter.onOpen}
-        className="bpp-encounter-tile"
+        className={cx('bpp-encounter-tile', className)}
         data-compact={compact || undefined}
         {...hover}
       >

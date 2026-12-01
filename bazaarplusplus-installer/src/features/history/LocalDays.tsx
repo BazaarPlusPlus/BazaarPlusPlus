@@ -175,7 +175,7 @@ export function LocalDays({
                 {
                   encounterId: b.encounter_id,
                   opponentHero: b.opponent_hero
-                    ? formatHero(b.opponent_hero, t)
+                    ? formatHero(b.opponent_hero, locale)
                     : null,
                   opponentHeroKey: b.opponent_hero,
                   opponentName: b.opponent_name,
@@ -186,7 +186,7 @@ export function LocalDays({
                   playerBoard: b.player_board?.map(toPlaced) ?? null,
                   playerSkills: b.player_skills?.map(toCardRef) ?? null,
                   playerHero: detail.run.hero
-                    ? formatHero(detail.run.hero, t)
+                    ? formatHero(detail.run.hero, locale)
                     : null,
                   playerHeroKey: detail.run.hero,
                   playerName: detail.run.player_name,
@@ -208,7 +208,7 @@ export function LocalDays({
               ]
         )
       ),
-    [detail.run.hero, detail.run.player_name, fights, t]
+    [detail.run.hero, detail.run.player_name, fights, locale]
   );
   const failed = replay === null || input.section.state === 'unreadable';
   const unified =

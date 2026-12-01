@@ -16,6 +16,7 @@ const families: Record<string, string[]> = {
   'segmented-control': ['SegmentedControl'],
   'status-banner': ['StatusBanner'],
   'status-panel': ['StatusPanel'],
+  'form-controls': ['FilterPill', 'Input', 'Select', 'Field'],
   icons: [
     'AlertIcon',
     'CloseIcon',
@@ -63,7 +64,12 @@ test('each public visual export belongs to a live demo', () => {
             'useOptionalCardCatalog',
             'cardStatsFromAttributes',
             'resolveShopOfferPool',
-            'StreamFrames'
+            'StreamFrames',
+            'HEROES',
+            'canonicalHeroId',
+            'heroName',
+            'GAME_ICON_KEYS',
+            'CARD_CHROME_KEYS'
           ].includes(k)
       )
       .sort()

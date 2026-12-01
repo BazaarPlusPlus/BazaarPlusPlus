@@ -1,3 +1,4 @@
+import { canonicalHeroId, heroName } from '@bazaarplusplus/ui/game';
 import type { MessageKey } from '../../i18n/messages';
 import type { Locale } from '../../i18n/messages';
 import type { HistoryRunRow } from '../../types/backend';
@@ -10,21 +11,9 @@ export function formatGameMode(mode: string, t: Translate): string {
   return mode;
 }
 
-// Normalize spaces and case so canonical ids and display names resolve to the same key.
-const heroKeys: Record<string, MessageKey> = {
-  vanessa: 'heroVanessa',
-  pygmalien: 'heroPygmalien',
-  dooley: 'heroDooley',
-  mak: 'heroMak',
-  jules: 'heroJules',
-  stelle: 'heroStelle',
-  karnok: 'heroKarnok',
-  thedragons: 'heroTheDragons'
-};
-
-export function formatHero(hero: string, t: Translate): string {
-  const key = heroKeys[hero.replace(/\s+/g, '').toLowerCase()];
-  return key ? t(key) : hero;
+export function formatHero(hero: string, locale: Locale): string {
+  const id = canonicalHeroId(hero);
+  return id ? heroName(id, locale) : hero;
 }
 
 const rankKeys: Record<string, MessageKey> = {
@@ -163,9 +152,9 @@ export function formatBattleResult(result: string): {
 }
 
 export function toneColorClass(tone: 'ok' | 'bad' | undefined): string {
-  if (tone === 'ok') return 'text-success';
-  if (tone === 'bad') return 'text-danger';
-  return 'text-text-3';
+  if (tone === 'ok') return 'text-bpp-success';
+  if (tone === 'bad') return 'text-bpp-danger';
+  return 'text-bpp-text-3';
 }
 
 export function formatRunStatusKey(status: string): MessageKey {

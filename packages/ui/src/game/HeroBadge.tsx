@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import { cx } from '../cx';
 import { useOptionalCardCatalog, type HeroIconVariant } from './catalog';
 import { HeroPlaceholderIcon } from './game-icons';
 
@@ -9,6 +10,7 @@ export function HeroBadge({
   color,
   variant = 'emblem',
   selected = false,
+  className,
   children
 }: {
   name: string;
@@ -16,6 +18,7 @@ export function HeroBadge({
   color?: string;
   variant?: HeroIconVariant;
   selected?: boolean;
+  className?: string;
   children?: ReactNode;
 }) {
   const catalog = useOptionalCardCatalog();
@@ -29,12 +32,12 @@ export function HeroBadge({
     );
   return (
     <span
-      className="bpp-hero-badge"
+      className={cx('bpp-hero-badge', className)}
       title={name}
       data-hero-badge={heroKey}
       data-variant={variant}
       data-selected={selected || undefined}
-      style={{ '--hero-badge-color': color } as CSSProperties}
+      style={{ '--bpp-hero-badge-color': color } as CSSProperties}
     >
       <span className="bpp-hero-badge-mark" aria-hidden="true">
         {art && art !== failedArt ? (

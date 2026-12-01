@@ -5,18 +5,26 @@
 @import '@bazaarplusplus/ui/game.css';
 @import './shell.css';
 
+html {
+  color-scheme: dark;
+}
+
+:root {
+  --bpp-cursor-interactive: default;
+}
+
 ::selection {
-  background: var(--accent-line);
-  color: var(--text-1);
+  background: var(--bpp-accent-line);
+  color: var(--bpp-text-1);
 }
 
 html[data-bpp-platform='windows'] {
-  --font-ui:
+  --bpp-font-ui:
     'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI',
     'Microsoft YaHei', 'Noto Sans SC', sans-serif;
 }
 html[data-bpp-platform='windows'][data-bpp-noto-sans-sc='ready'] {
-  --font-ui:
+  --bpp-font-ui:
     'Noto Sans SC', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI',
     sans-serif;
 }
@@ -28,12 +36,12 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--bg-canvas);
-  color: var(--text-1);
-  font-family: var(--font-ui);
+  background: var(--bpp-bg-canvas);
+  color: var(--bpp-text-1);
+  font-family: var(--bpp-font-ui);
 }
 body {
-  font-size: var(--type-body);
+  font-size: var(--bpp-type-body);
   line-height: 1.6;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -50,7 +58,7 @@ body {
   align-items: center;
   gap: 12px;
   padding: 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bpp-line);
 }
 .bpp-install-status-logo {
   width: 40px;
@@ -70,13 +78,13 @@ body {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: var(--type-title);
+  font-size: var(--bpp-type-title);
   font-weight: 600;
 }
 .bpp-install-status-description {
   margin: 0;
-  color: var(--text-2);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-2);
+  font-size: var(--bpp-type-caption);
 }
 
 .bpp-history-overview-bar {
@@ -100,8 +108,8 @@ body {
   gap: 8px;
 }
 .bpp-history-stat-label {
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
 }
 .bpp-history-stat-reading {
   display: flex;
@@ -110,19 +118,19 @@ body {
   margin: 0;
 }
 .bpp-history-stat-value {
-  font-size: var(--type-title);
+  font-size: var(--bpp-type-title);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .bpp-history-stat.is-accent .bpp-history-stat-value {
-  color: var(--accent);
+  color: var(--bpp-accent);
 }
 .bpp-history-stat-detail {
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
 }
 .bpp-history-cleanup-chevron {
-  transition: rotate var(--t-fast) var(--ease);
+  transition: rotate var(--bpp-t-fast) var(--bpp-ease);
 }
 [aria-expanded='true'] > .bpp-history-cleanup-chevron {
   rotate: 180deg;
@@ -130,7 +138,7 @@ body {
 .bpp-history-cleanup-reveal {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--t-base) var(--ease);
+  transition: grid-template-rows var(--bpp-t-base) var(--bpp-ease);
 }
 .bpp-history-overview.is-open .bpp-history-cleanup-reveal {
   grid-template-rows: 1fr;
@@ -140,7 +148,7 @@ body {
   overflow: hidden;
 }
 .bpp-history-overview.is-open .bpp-history-cleanup-content {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--bpp-line);
 }
 .bpp-history-cleanup-content > .bpp-banner {
   margin: 12px 16px 0;
@@ -148,8 +156,8 @@ body {
 .bpp-history-cleanup-outcome {
   margin: 0;
   padding: 0 16px 12px;
-  color: var(--success);
-  font-size: var(--type-caption);
+  color: var(--bpp-success);
+  font-size: var(--bpp-type-caption);
 }
 .bpp-history-filters {
   display: flex;
@@ -166,18 +174,18 @@ body {
   display: flex;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
+  border: 1px solid var(--bpp-line);
+  border-radius: var(--bpp-r-panel);
   color: inherit;
-  background: var(--bg-panel);
+  background: var(--bpp-bg-panel);
   text-decoration: none;
   transition:
-    border-color var(--t-fast) var(--ease),
-    background var(--t-fast) var(--ease);
+    border-color var(--bpp-t-fast) var(--bpp-ease),
+    background var(--bpp-t-fast) var(--bpp-ease);
 }
 .bpp-history-run-card:hover {
-  border-color: var(--line-strong);
-  background: var(--bg-hover);
+  border-color: var(--bpp-line-strong);
+  background: var(--bpp-bg-hover);
 }
 .bpp-history-run-card:focus-visible {
   outline-offset: 2px;
@@ -190,8 +198,8 @@ body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-right: 1px solid var(--line);
-  background: var(--bg-canvas);
+  border-right: 1px solid var(--bpp-line);
+  background: var(--bpp-bg-canvas);
 }
 .bpp-history-run-preview-image {
   display: block;
@@ -204,7 +212,7 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 0.5em;
-  color: var(--text-3);
+  color: var(--bpp-text-3);
   font-size: 1.5cqw;
 }
 .bpp-history-run-info {
@@ -250,25 +258,25 @@ body {
   letter-spacing: -0.02em;
 }
 .bpp-history-run-wins {
-  color: var(--accent);
+  color: var(--bpp-accent);
 }
 .bpp-history-rating-delta {
   margin-inline-start: 0.3em;
   font-size: 0.55em;
   font-weight: 600;
   letter-spacing: 0;
-  color: var(--text-2);
+  color: var(--bpp-text-2);
 }
 .bpp-history-rating-delta[data-trend='up'] {
-  color: var(--success);
+  color: var(--bpp-success);
 }
 .bpp-history-rating-delta[data-trend='down'] {
-  color: var(--danger);
+  color: var(--bpp-danger);
 }
 .bpp-history-run-metric-label,
 .bpp-history-run-days,
 .bpp-history-run-footer {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
   font-size: 1em;
   font-weight: 400;
 }
@@ -307,10 +315,10 @@ body {
   height: 1em;
   flex: none;
   margin-left: auto;
-  color: var(--text-2);
+  color: var(--bpp-text-2);
 }
 .bpp-history-run-card:hover .bpp-history-run-chevron {
-  color: var(--text-1);
+  color: var(--bpp-text-1);
 }
 .bpp-history-run-preview-empty svg {
   width: 1.5em;
@@ -321,15 +329,15 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
   font-variant-numeric: tabular-nums;
 }
 
 .bpp-run-detail-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--bpp-line);
 }
 .bpp-run-detail-stat {
   display: flex;
@@ -337,18 +345,18 @@ body {
   flex-direction: column;
   gap: 2px;
   padding: 12px 16px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--bpp-line);
 }
 .bpp-run-detail-stat:last-child {
   border-right: 0;
 }
 .bpp-run-detail-stat-label {
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
 }
 .bpp-run-detail-stat-value {
   overflow: hidden;
-  font-size: var(--type-title);
+  font-size: var(--bpp-type-title);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -361,9 +369,9 @@ body {
 }
 .bpp-table th {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-3);
-  font-size: var(--type-small);
+  border-bottom: 1px solid var(--bpp-line);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-small);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -371,7 +379,7 @@ body {
 .bpp-table td {
   overflow: hidden;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bpp-line);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -379,13 +387,13 @@ body {
   border-bottom: 0;
 }
 .bpp-table tbody tr:hover td {
-  background: var(--bg-hover);
+  background: var(--bpp-bg-hover);
 }
 .bpp-table .is-num {
   font-variant-numeric: tabular-nums;
 }
 .bpp-table .is-muted {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
 }
 
 .bpp-credit-list {
@@ -398,13 +406,13 @@ body {
 .bpp-credit-group {
   margin: 0;
   padding: 10px 16px 6px;
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
   font-weight: 600;
 }
 .bpp-credit-list + .bpp-credit-group,
 div + div > .bpp-credit-group {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--bpp-line);
 }
 .bpp-credit-item {
   display: flex;
@@ -413,7 +421,7 @@ div + div > .bpp-credit-group {
   justify-content: space-between;
   gap: 12px;
   padding: 7px 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bpp-line);
 }
 .bpp-credit-name {
   display: inline-flex;
@@ -421,19 +429,19 @@ div + div > .bpp-credit-group {
   align-items: center;
   gap: 4px;
   overflow: hidden;
-  color: var(--text-1);
+  color: var(--bpp-text-1);
   font-weight: 500;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 a.bpp-credit-name:hover {
-  color: var(--accent);
+  color: var(--bpp-accent);
 }
 .bpp-credit-role {
   flex: none;
-  color: var(--text-3);
-  font-size: var(--type-caption);
+  color: var(--bpp-text-3);
+  font-size: var(--bpp-type-caption);
 }
 .bpp-panel-summary {
   display: flex;
@@ -447,7 +455,7 @@ a.bpp-credit-name:hover {
   display: none;
 }
 details[open] > .bpp-panel-summary {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bpp-line);
 }
 details[open] > .bpp-panel-summary > svg {
   rotate: 180deg;
@@ -474,7 +482,7 @@ details[open] > .bpp-panel-summary > svg {
     cursor: text;
   }
 
-  /* Chrome is not selectable; opt real content back in with .selectable. */
+  /* Chrome is not selectable; opt real content back in with .bpp-selectable. */
   :root {
     -webkit-user-select: none;
     user-select: none;
@@ -487,7 +495,7 @@ details[open] > .bpp-panel-summary > svg {
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--bpp-accent);
     outline-offset: 2px;
   }
 
@@ -498,7 +506,7 @@ details[open] > .bpp-panel-summary > svg {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--bpp-line-strong) transparent;
 }
 ::-webkit-scrollbar {
   width: 10px;
@@ -511,15 +519,16 @@ details[open] > .bpp-panel-summary > svg {
   border: 2px solid transparent;
   border-radius: 10px;
   background-clip: padding-box;
-  background-color: var(--line-strong);
+  background-color: var(--bpp-line-strong);
 }
 ::-webkit-scrollbar-thumb:hover {
   background-color: #4a4640;
 }
 
 .bpp-replay {
-  --replay-height: calc(
-    100dvh - var(--titlebar-height) - var(--replay-top) - var(--space-16)
+  --bpp-replay-height: calc(
+    100dvh - var(--bpp-titlebar-height) - var(--bpp-replay-top) -
+      var(--bpp-space-16)
   );
 }
 

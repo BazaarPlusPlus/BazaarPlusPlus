@@ -1,7 +1,6 @@
 import {
   memo,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,6 +9,8 @@ import {
   type ReactNode
 } from 'react';
 import { Button } from '../Button';
+import { cx } from '../cx';
+import { useIsomorphicLayoutEffect } from '../useIsomorphicLayoutEffect';
 import { Board, SkillStrip } from './Board';
 import type { GameCard } from './Card';
 import { useOptionalCardCatalog } from './catalog';
@@ -133,7 +134,8 @@ export function RunReplay({
   next,
   days,
   dayLabels,
-  renderEmptyDay
+  renderEmptyDay,
+  className
 }: {
   visits: readonly ReplayVisitView[];
   /** The panel for one step, by visit and step position, with its day and hour label. */
@@ -144,6 +146,7 @@ export function RunReplay({
   dayLabels?: ReplayDayLabels;
   /** Optional right-hand panel content when the selected day has zero stream steps. */
   renderEmptyDay?: (dayIndex: number) => ReactNode;
+  className?: string;
 }) {
   const locale = useOptionalCardCatalog()?.locale;
   const [store] = useState(createStore);
@@ -214,7 +217,7 @@ export function RunReplay({
     [visits]
   );
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const replay = replayRef.current;
     if (!replay) return;
     // Run metadata above the replay varies by host and can take up part of the viewport.
@@ -225,7 +228,7 @@ export function RunReplay({
       const top = Math.max(0, Math.ceil(replay.getBoundingClientRect().top));
       if (top === viewportTop) return;
       viewportTop = top;
-      replay.style.setProperty('--replay-viewport-top', `${top}px`);
+      replay.style.setProperty('--bpp-replay-viewport-top', `${top}px`);
     };
     const schedule = (event?: Event) => {
       if (event?.target instanceof Node && replay.contains(event.target))
@@ -251,7 +254,7 @@ export function RunReplay({
     };
   }, []);
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (momentRef.current) momentRef.current.scrollTop = 0;
     if (showingEmptyDay) return;
     const moved = store.takeMoved();
@@ -300,7 +303,7 @@ export function RunReplay({
   return (
     <div
       ref={replayRef}
-      className="bpp-replay"
+      className={cx('bpp-replay', className)}
       data-alternatives={hasAlternatives || undefined}
     >
       <div className="bpp-replay-grid">

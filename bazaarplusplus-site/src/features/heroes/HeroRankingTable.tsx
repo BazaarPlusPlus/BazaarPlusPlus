@@ -68,12 +68,12 @@ const RANKING_COLUMNS: RankingColumn[] = [
     width: '152px',
     initialDirection: 'asc',
     headerClassName:
-      'sticky left-0 z-20 border-r border-line bg-panel px-3 py-2.5 text-left',
+      'sticky left-0 z-20 border-r border-bpp-line bg-bpp-panel px-3 py-2.5 text-left',
     value: (row) => row.hero,
     renderCell: (row, context) => {
       const selected = row.hero === context.focusedHero;
       return (
-        <td className="sticky left-0 z-10 h-11 border-r border-line bg-panel px-3 transition-colors duration-(--t-fast) group-hover:bg-hover">
+        <td className="sticky left-0 z-10 h-11 border-r border-bpp-line bg-bpp-panel px-3 transition-colors duration-(--bpp-t-fast) group-hover:bg-bpp-hover">
           <button
             type="button"
             onClick={() => context.onFocusHero(row.hero)}
@@ -105,15 +105,15 @@ const RANKING_COLUMNS: RankingColumn[] = [
       return (
         <td className={CELL}>
           <span className="inline-flex items-center justify-end gap-2.5">
-            <span className="font-medium text-text-1">
+            <span className="font-medium text-bpp-text-1">
               {renderRate(row.tenWinRate, context.noValueLabel)}
             </span>
             <span
               aria-hidden="true"
-              className="hidden h-1.5 w-10 overflow-hidden rounded-full bg-hover sm:block"
+              className="hidden h-1.5 w-10 overflow-hidden rounded-full bg-bpp-hover sm:block"
             >
               <span
-                className="block h-full rounded-full bg-accent"
+                className="block h-full rounded-full bg-bpp-accent"
                 style={{ width: `${rateRatio * 100}%` }}
               />
             </span>
@@ -130,7 +130,7 @@ const RANKING_COLUMNS: RankingColumn[] = [
     headerClassName: HEADER_CELL,
     value: (row) => row.runsCompleted,
     renderCell: (row, context) => (
-      <td className={`${CELL} text-text-2`}>
+      <td className={`${CELL} text-bpp-text-2`}>
         {formatInteger(row.runsCompleted, context.locale)}
       </td>
     )
@@ -143,7 +143,7 @@ const RANKING_COLUMNS: RankingColumn[] = [
     headerClassName: HEADER_CELL,
     value: (row) => row.runShare,
     renderCell: (row, context) => (
-      <td className={`${CELL} text-text-2`}>
+      <td className={`${CELL} text-bpp-text-2`}>
         {renderRate(row.runShare, context.noValueLabel)}
       </td>
     )
@@ -156,7 +156,7 @@ const RANKING_COLUMNS: RankingColumn[] = [
     headerClassName: HEADER_CELL,
     value: (row) => row.tenWinCount,
     renderCell: (row, context) => (
-      <td className={`${CELL} text-text-1`}>
+      <td className={`${CELL} text-bpp-text-1`}>
         {formatInteger(row.tenWinCount, context.locale)}
       </td>
     )
@@ -170,7 +170,7 @@ const RANKING_COLUMNS: RankingColumn[] = [
     value: (row) => row.avgRunDays10w,
     renderCell: (row, context) => (
       <td
-        className={`${CELL} text-text-2`}
+        className={`${CELL} text-bpp-text-2`}
         aria-label={
           row.avgRunDays10w == null ? context.noValueLabel : undefined
         }
@@ -195,7 +195,7 @@ const RANKING_COLUMNS: RankingColumn[] = [
     headerClassName: HEADER_CELL,
     value: (row) => row[key],
     renderCell: (row, context) => (
-      <td className={`${CELL} text-text-2`}>
+      <td className={`${CELL} text-bpp-text-2`}>
         {renderRate(row[key], context.noValueLabel)}
       </td>
     )
@@ -256,8 +256,8 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(column)}
-        className={`inline-flex min-w-max cursor-pointer items-center gap-1.5 rounded-[4px] whitespace-nowrap transition-colors duration-(--t-fast) ${
-          isActive ? 'text-text-1' : 'text-text-3 hover:text-text-1'
+        className={`inline-flex min-w-max cursor-pointer items-center gap-1.5 rounded-[4px] whitespace-nowrap transition-colors duration-(--bpp-t-fast) ${
+          isActive ? 'text-bpp-text-1' : 'text-bpp-text-3 hover:text-bpp-text-1'
         }`}
       >
         <span className="whitespace-nowrap">{label}</span>
@@ -265,8 +265,8 @@ function SortableHeader({
           aria-hidden="true"
           className="flex flex-col text-[0.55rem] leading-[0.7]"
         >
-          <span className={isAsc ? 'text-accent' : 'opacity-40'}>▲</span>
-          <span className={isDesc ? 'text-accent' : 'opacity-40'}>▼</span>
+          <span className={isAsc ? 'text-bpp-accent' : 'opacity-40'}>▲</span>
+          <span className={isDesc ? 'text-bpp-accent' : 'opacity-40'}>▼</span>
         </span>
       </button>
     </th>
@@ -328,7 +328,7 @@ export default function HeroRankingTable({
             <col key={column.key} style={{ width: column.width }} />
           ))}
         </colgroup>
-        <thead className="text-sm font-medium text-text-3">
+        <thead className="text-sm font-medium text-bpp-text-3">
           <tr>
             {RANKING_COLUMNS.map((column) => (
               <SortableHeader
@@ -346,7 +346,7 @@ export default function HeroRankingTable({
           {sortedRows.map((row) => (
             <tr
               key={row.hero}
-              className="group border-t border-line text-body text-text-1 transition-colors duration-(--t-fast) hover:bg-hover"
+              className="group border-t border-bpp-line text-bpp-body text-bpp-text-1 transition-colors duration-(--bpp-t-fast) hover:bg-bpp-hover"
             >
               {RANKING_COLUMNS.map((column) => (
                 <Fragment key={column.key}>

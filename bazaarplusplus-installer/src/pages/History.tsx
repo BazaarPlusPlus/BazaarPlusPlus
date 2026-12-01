@@ -255,7 +255,7 @@ function RunRow({
       <span className="bpp-history-run-info">
         <span className="bpp-history-run-title">
           <span className="bpp-history-run-hero">
-            {formatHero(run.hero, t)}
+            {formatHero(run.hero, locale)}
           </span>
           <ChevronRight
             size={16}

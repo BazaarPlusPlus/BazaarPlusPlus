@@ -839,16 +839,57 @@ fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
 struct EncounterArt {
     background: String,
     portrait: String,
+    full_bleed: bool,
+}
+
+/// Detect encounter portraits cropped by hard vertical frame edges on both sides.
+/// Some portraits carry 1px sprite padding or a protruding limb past the crop rail,
+/// so we check the outer 10% margin on each side for a contiguous vertical alpha cliff
+/// spanning at least 15% of the image height.
+fn portrait_is_full_bleed(rgba: &[u8], width: usize, height: usize) -> bool {
+    const ALPHA_THRESHOLD: u8 = 16;
+    const MARGIN_PERCENT: usize = 10;
+    const MIN_RUN_PERCENT: usize = 15;
+    if width == 0 || height == 0 {
+        return false;
+    }
+    let alpha = |x: usize, y: usize| rgba[(y * width + x) * 4 + 3];
+    let has_hard_edge = |xs: std::ops::Range<usize>, outside_left: bool| {
+        for x in xs {
+            let mut run = 0usize;
+            for y in 0..height {
+                let opaque = alpha(x, y) > ALPHA_THRESHOLD;
+                let outside = if outside_left {
+                    x == 0 || alpha(x - 1, y) <= ALPHA_THRESHOLD
+                } else {
+                    x + 1 == width || alpha(x + 1, y) <= ALPHA_THRESHOLD
+                };
+                if opaque && outside {
+                    run += 1;
+                    if run * 100 >= height * MIN_RUN_PERCENT {
+                        return true;
+                    }
+                } else {
+                    run = 0;
+                }
+            }
+        }
+        false
+    };
+    let margin = (width * MARGIN_PERCENT / 100).max(1);
+    has_hard_edge(0..margin, true) && has_hard_edge((width - margin)..width, false)
 }
 
 fn encounter_layers(out: &Path, bg: &Image, fg: &Image) -> Result<EncounterArt> {
     let size = ENCOUNTER_HEIGHT;
     let bg = encode_webp(&cover_square_rgb(bg, size), size, size, false)?;
     let (rgba, width, height) = fit_rgba(fg, size);
+    let full_bleed = portrait_is_full_bleed(&rgba, width, height);
     let fg = encode_webp(&rgba, width, height, true)?;
     Ok(EncounterArt {
         background: crate::write_immutable(out, "", ".webp", &bg)?,
         portrait: crate::write_immutable(out, "", ".webp", &fg)?,
+        full_bleed,
     })
 }
 
@@ -1986,9 +2027,14 @@ fn card_index(
                 layer_name(value, "background"),
                 layer_name(value, "portrait"),
             ) {
+                let full_bleed = value
+                    .get("fullBleed")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(false);
                 encounters.entry(id.clone()).or_insert(EncounterArt {
                     background,
                     portrait,
+                    full_bleed,
                 });
             }
         }
@@ -2061,16 +2107,14 @@ fn card_index(
         parts.push((
             "encounterArt",
             object(&mut encounters.iter().map(|(id, layers)| {
-                (
-                    id.as_str(),
-                    object(
-                        &mut [
-                            ("background", json_string(&layers.background, true)),
-                            ("portrait", json_string(&layers.portrait, true)),
-                        ]
-                        .into_iter(),
-                    ),
-                )
+                let mut fields = vec![
+                    ("background", json_string(&layers.background, true)),
+                    ("portrait", json_string(&layers.portrait, true)),
+                ];
+                if layers.full_bleed {
+                    fields.push(("fullBleed", "true".to_owned()));
+                }
+                (id.as_str(), object(&mut fields.into_iter()))
             })),
         ));
     }
@@ -2356,5 +2400,132 @@ mod tests {
         };
         let (_, hw, hh) = normalize_skill_frame(&huge);
         assert_eq!((hw, hh), (SKILL_FRAME_OUTPUT_SIZE, SKILL_FRAME_OUTPUT_SIZE));
+    }
+
+    #[test]
+    fn portrait_full_bleed_detects_hard_cropped_edges_and_skips_cutouts() {
+        let (w, h) = (100usize, 100usize);
+        let blank = || vec![0u8; w * h * 4];
+        let set_opaque = |rgba: &mut [u8], x: usize, y: usize| {
+            rgba[(y * w + x) * 4 + 3] = 255;
+        };
+
+        // Cutout silhouette centered inside the canvas: no vertical edge near left/right.
+        let mut cutout = blank();
+        for y in 20usize..80 {
+            let half = 30usize.saturating_sub(y.abs_diff(50));
+            for x in (50 - half)..=(50 + half) {
+                set_opaque(&mut cutout, x, y);
+            }
+        }
+        assert!(!portrait_is_full_bleed(&cutout, w, h));
+
+        // Hard edge on only the left side: not full-bleed.
+        let mut left_only = cutout.clone();
+        for y in 40..80 {
+            for x in 0..25 {
+                set_opaque(&mut left_only, x, y);
+            }
+        }
+        assert!(!portrait_is_full_bleed(&left_only, w, h));
+
+        // Hard-cropped full-bleed portrait touching both leftmost and rightmost columns.
+        let mut full_bleed = blank();
+        for y in 30..100 {
+            for x in 0..w {
+                set_opaque(&mut full_bleed, x, y);
+            }
+        }
+        assert!(portrait_is_full_bleed(&full_bleed, w, h));
+
+        // Hard-cropped portrait with 1px left padding and a small right protrusion past the
+        // vertical crop rail (within the outer 10% margin), matching Lord of the Wastes.
+        let mut inset = blank();
+        for y in 40..80 {
+            for x in 1..94 {
+                set_opaque(&mut inset, x, y);
+            }
+        }
+        for y in 55..62 {
+            for x in 94..w {
+                set_opaque(&mut inset, x, y);
+            }
+        }
+        assert!(portrait_is_full_bleed(&inset, w, h));
+
+        // Empty image never panics or triggers full-bleed.
+        assert!(!portrait_is_full_bleed(&[], 0, 0));
+    }
+
+    #[test]
+    fn card_index_emits_full_bleed_only_when_true_and_preserves_it_for_retired_ids() {
+        let bg = "aaaaaaaaaaaaaaaaaaaa.webp";
+        let fg = "bbbbbbbbbbbbbbbbbbbb.webp";
+        let previous = json!({
+            "cards": { "retired-full": "1.webp", "retired-cutout": "2.webp" },
+            "names": { "retired-full": "Retired Full", "retired-cutout": "Retired Cutout" },
+            "encounterArt": {
+                "retired-full": { "background": bg, "portrait": fg, "fullBleed": true },
+                "retired-cutout": { "background": bg, "portrait": fg }
+            }
+        });
+        let cards = BTreeMap::from([
+            ("cur-full".to_owned(), "3.webp".to_owned()),
+            ("cur-cutout".to_owned(), "4.webp".to_owned()),
+        ]);
+        let encounters = BTreeMap::from([
+            (
+                "cur-full".to_owned(),
+                EncounterArt {
+                    background: bg.to_owned(),
+                    portrait: fg.to_owned(),
+                    full_bleed: true,
+                },
+            ),
+            (
+                "cur-cutout".to_owned(),
+                EncounterArt {
+                    background: bg.to_owned(),
+                    portrait: fg.to_owned(),
+                    full_bleed: false,
+                },
+            ),
+        ]);
+        let index = card_index(
+            &ExtractedArt {
+                cards: &cards,
+                heroes: &BTreeMap::new(),
+                icons: &BTreeMap::new(),
+                card_chrome: &BTreeMap::new(),
+                encounters: &encounters,
+            },
+            &rows(
+                &[("cur-full", "Cur Full"), ("cur-cutout", "Cur Cutout")],
+                &["cur-full", "cur-cutout"],
+            ),
+            Some(&previous),
+            [None, None, None],
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            None,
+        );
+        let parsed: Json = serde_json::from_str(&index).unwrap();
+        assert_eq!(parsed["version"], 4);
+        assert_eq!(
+            parsed["encounterArt"]["cur-full"],
+            json!({ "background": bg, "portrait": fg, "fullBleed": true })
+        );
+        assert_eq!(
+            parsed["encounterArt"]["cur-cutout"],
+            json!({ "background": bg, "portrait": fg })
+        );
+        assert_eq!(
+            parsed["encounterArt"]["retired-full"],
+            json!({ "background": bg, "portrait": fg, "fullBleed": true })
+        );
+        assert_eq!(
+            parsed["encounterArt"]["retired-cutout"],
+            json!({ "background": bg, "portrait": fg })
+        );
     }
 }

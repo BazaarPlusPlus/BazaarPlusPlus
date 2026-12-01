@@ -34,7 +34,7 @@ export default function PageLayout({
       </main>
 
       <footer className={container}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-6 text-sm text-text-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-bpp-line py-6 text-sm text-bpp-text-3">
           <FooterCredit locale={location.locale} />
           {footerMeta}
         </div>
@@ -69,13 +69,13 @@ export function PageHeading({
         className={`flex max-w-3xl min-w-0 flex-col ${compact ? 'gap-1.5' : 'gap-3'}`}
       >
         <h1
-          className={`text-display leading-[1.3] font-semibold tracking-[-0.01em] text-balance text-text-1 ${reserveIntro ? 'min-h-[2lh] sm:min-h-lh' : ''}`}
+          className={`text-bpp-display leading-[1.3] font-semibold tracking-[-0.01em] text-balance text-bpp-text-1 ${reserveIntro ? 'min-h-[2lh] sm:min-h-lh' : ''}`}
         >
           {title}
         </h1>
         {intro ? (
           <p
-            className={`max-w-[62ch] text-body text-text-2 ${reserveIntro ? 'min-h-[2lh] sm:min-h-lh' : ''}`}
+            className={`max-w-[62ch] text-bpp-body text-bpp-text-2 ${reserveIntro ? 'min-h-[2lh] sm:min-h-lh' : ''}`}
           >
             {intro}
           </p>
@@ -100,7 +100,7 @@ export function SectionHeading({
   return (
     <h2
       id={id}
-      className="text-lg leading-[1.4] font-semibold text-balance text-text-1"
+      className="text-lg leading-[1.4] font-semibold text-balance text-bpp-text-1"
     >
       {children}
     </h2>

@@ -87,10 +87,10 @@ function AboutBootstrapContent({ bootstrap }: { bootstrap: AppBootstrap }) {
             <ExternalLink aria-hidden="true" />
           </a>
         </div>
-        <div className="bpp-kv selectable">
+        <div className="bpp-kv bpp-selectable">
           <span className="bpp-kv-key">{t('aboutAppLabel')}</span>
           <span
-            className="bpp-kv-value tnum"
+            className="bpp-kv-value bpp-tnum"
             aria-label={`${t('aboutAppLabel')} ${bootstrap.app_version}`}
           >
             v{bootstrap.app_version}
@@ -98,7 +98,7 @@ function AboutBootstrapContent({ bootstrap }: { bootstrap: AppBootstrap }) {
           <span />
           <span className="bpp-kv-key">{t('aboutBppLabel')}</span>
           <span
-            className="bpp-kv-value tnum"
+            className="bpp-kv-value bpp-tnum"
             aria-label={`${t('aboutBppLabel')} ${bppVersionLabel}`}
           >
             {bppVersionLabel}

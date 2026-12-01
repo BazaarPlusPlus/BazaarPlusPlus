@@ -16,6 +16,8 @@ export {
   DialogHeader,
   type DialogProps
 } from './Dialog';
+export { Field, type FieldProps } from './Field';
+export { FilterPill, type FilterPillProps } from './FilterPill';
 export {
   AlertIcon,
   CloseIcon,
@@ -27,12 +29,14 @@ export {
   SuccessIcon,
   WarningIcon
 } from './icons';
-export { PageHeader } from './PageHeader';
+export { Input, type InputProps } from './Input';
+export { PageHeader, type PageHeaderProps } from './PageHeader';
 export {
   SegmentedControl,
   type SegmentedControlOption,
   type SegmentedControlProps
 } from './SegmentedControl';
+export { Select, type SelectProps } from './Select';
 export {
   StatusBanner,
   type StatusBannerProps,

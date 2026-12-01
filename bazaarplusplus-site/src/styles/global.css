@@ -6,8 +6,9 @@
 
 @layer base {
   html {
-    background: var(--bg-canvas);
-    scrollbar-color: var(--line-strong) transparent;
+    color-scheme: dark;
+    background: var(--bpp-bg-canvas);
+    scrollbar-color: var(--bpp-line-strong) transparent;
     scrollbar-gutter: stable;
     /* Pulling past the top on macOS/iOS exposes the canvas above the sticky header. */
     overscroll-behavior-y: none;
@@ -16,16 +17,16 @@
   body {
     min-height: 100vh;
     overscroll-behavior-y: none;
-    background: var(--bg-canvas);
-    color: var(--text-1);
-    font-family: var(--font-ui);
+    background: var(--bpp-bg-canvas);
+    color: var(--bpp-text-1);
+    font-family: var(--bpp-font-ui);
     font-size: 15px;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--bpp-accent);
     outline-offset: 2px;
   }
 
@@ -39,31 +40,31 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border: 2px solid var(--bg-canvas);
+    background: var(--bpp-line-strong);
+    border: 2px solid var(--bpp-bg-canvas);
     border-radius: 10px;
   }
 }
 
 ::selection {
-  background: var(--accent-line);
-  color: var(--text-1);
+  background: var(--bpp-accent-line);
+  color: var(--bpp-text-1);
 }
 
 .panel {
   min-width: 0;
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
+  background: var(--bpp-bg-panel);
+  border: 1px solid var(--bpp-line);
+  border-radius: var(--bpp-r-panel);
 }
 
 .bpp-run-hero-portrait {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line-strong);
-  background: var(--bg-hover);
+  border-radius: var(--bpp-r-pill);
+  border: 1px solid var(--bpp-line-strong);
+  background: var(--bpp-bg-hover);
   object-fit: cover;
 }
 .hero-trend-panel {
@@ -72,20 +73,20 @@
 .hero-trend-legend {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6);
+  gap: var(--bpp-space-6);
   min-inline-size: 0;
 }
 .hero-trend-legend .bpp-hero-badge {
   display: grid;
   inline-size: 100%;
   block-size: auto;
-  min-block-size: var(--touch-target);
+  min-block-size: var(--bpp-touch-target);
   grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-6);
+  column-gap: var(--bpp-space-6);
   row-gap: 0;
-  padding-block: var(--space-4);
-  padding-inline: var(--space-4) var(--space-6);
-  border-radius: var(--r-control);
+  padding-block: var(--bpp-space-4);
+  padding-inline: var(--bpp-space-4) var(--bpp-space-6);
+  border-radius: var(--bpp-r-control);
   text-align: start;
 }
 .hero-trend-legend .bpp-hero-badge-mark {
@@ -93,7 +94,7 @@
 }
 .hero-trend-legend .bpp-hero-badge-value {
   grid-column: 2;
-  font-size: var(--type-micro);
+  font-size: var(--bpp-type-micro);
 }
 @container hero-trend-panel (width >= 40rem) {
   .hero-trend-legend {
@@ -102,7 +103,7 @@
 }
 @container hero-trend-panel (width >= 50rem) {
   .hero-trend-legend .bpp-hero-badge {
-    min-block-size: var(--control-md);
+    min-block-size: var(--bpp-control-md);
     grid-template-columns: auto minmax(0, 1fr) max-content;
   }
   .hero-trend-legend .bpp-hero-badge-mark {
@@ -110,7 +111,7 @@
   }
   .hero-trend-legend .bpp-hero-badge-value {
     grid-column: auto;
-    font-size: var(--type-small);
+    font-size: var(--bpp-type-small);
   }
 }
 
@@ -126,10 +127,10 @@
 
 /* Keep the replay panel and its steps below the sticky site navigation. */
 .bpp-replay {
-  --replay-top: 7rem;
+  --bpp-replay-top: 7rem;
 }
 @media (min-width: 640px) {
   .bpp-replay {
-    --replay-top: calc(var(--row-height) + var(--space-8));
+    --bpp-replay-top: calc(var(--bpp-row-height) + var(--bpp-space-8));
   }
 }

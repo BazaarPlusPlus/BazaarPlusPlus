@@ -33,11 +33,11 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 - Every tinted fill is its hue at 14% (`-subtle`) and every tinted border is its hue at 32% (`-line`). A status fill pairs with its own text and border: `success` on `success-subtle` with `success-line`, `warning` on `warning-subtle` with `warning-line`, and `danger-text` on `danger-subtle` with `danger-line`. Keep `danger` itself for icons and dots; as small text on its own tint it falls under 4.5:1.
 - Run-outcome pills use `tier-bronze`, `tier-silver`, `accent` (gold), `tier-diamond`, `text-2` (misfortune) and `success` (an active run). Each pill is the tier colour as text on a 14% tint of itself.
 - Hero colours (`hero-stelle` … `hero-dragons`, `hero-unknown`) are only for dots and chart series. Several are too dark to stand alone on the chip fill, so a dot always sits beside the hero's code or name in `text-1`.
-- Never write a colour literal in a component. Reference the token: `var(--accent)`, or Tailwind's `bg-panel`, `text-text-2`, `border-line`, `bg-accent/10`.
+- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just design::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
 
 ## Typography
 
-- Use system UI faces only (`--font-ui`): -apple-system, Segoe UI Variable Text and the PingFang / Microsoft YaHei / Noto Sans SC fallbacks for Chinese. **Fonts are never loaded from a CDN**, so the app renders on mainland networks. On Windows the installer can download Noto Sans SC in the background and moves it to the front of the stack once it is ready.
+- Use system UI faces only (`--bpp-font-ui`): -apple-system, Segoe UI Variable Text and the PingFang / Microsoft YaHei / Noto Sans SC fallbacks for Chinese. **Fonts are never loaded from a CDN**, so the app renders on mainland networks. On Windows the installer can download Noto Sans SC in the background and moves it to the front of the stack once it is ready.
 - One scale serves the installer and the site: five sizes (13, 14, 15, 18, 24) and two working weights (500, 600) over 400. Text is sized for reading Chinese comfortably at desktop distance: nothing in the product is smaller than 13px, and all running text is 15px.
 
 | Style | Size / line / weight | Use |
@@ -52,9 +52,9 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 | `micro` | 13 / 1.2 / 500 | Rail labels only |
 | `code`, `code-small` | 14 and 13, mono | Paths, ports, diagnostics |
 
-- Each style's size is the CSS variable `--type-<style>` (`font-size: var(--type-caption)`). `just design::check` rejects a px font size in `bundle.css`.
-- Use `--font-mono` only for paths, addresses, ports and diagnostics that must be checked character by character. Inline `.mono` is 0.94em.
-- Set numbers in tables and stats with tabular figures (`.tnum`).
+- Each style's size is the CSS variable `--bpp-type-<style>` (`font-size: var(--bpp-type-caption)`). `just design::check` rejects px font sizes, hardcoded colour literals, undefined or unprefixed `var()` references, and unprefixed root classes in `packages/ui/styles/{primitives,game}.css`, as well as `*: initial` resets in `packages/ui/styles/theme.css`.
+- Use `--bpp-font-mono` only for paths, addresses, ports and diagnostics that must be checked character by character. Inline `.bpp-mono` is 0.94em.
+- Set numbers in tables and stats with tabular figures (`.bpp-tnum`).
 - The root stays at 16px so Tailwind's rem scale is standard.
 
 ## Spacing, size and radius
@@ -82,7 +82,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
   - On macOS the title bar is the window's overlay title bar. It leaves 78px for the traffic lights (14px in full screen) and the whole bar is a drag region except its controls.
   - On Windows the window is frameless, with in-app window controls on the right (46px wide; close hovers `window-close` with white).
 - The rail lists the pages Install, History, Stream and About, with Support and the language toggle at its foot. Each item is a 22px icon over a 13px `micro` label, and the active item is `bg-selected` with an `accent` icon.
-- **Site:** a sticky header with the app icon, primary navigation and a language toggle over centred content, built from the same tokens through the generated Tailwind bridge (`tailwind-theme.css`), which the installer imports too.
+- **Site:** a sticky header with the app icon, primary navigation and a language toggle over centred content, built from the same tokens through the generated additive Tailwind bridge (`packages/ui/styles/theme.css`), which the installer and UI docs import too.
 
 ## Elevation and borders
 
@@ -91,8 +91,8 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 
 ## Motion
 
-- Use `--ease` (cubic-bezier(0.2, 0, 0, 1)) with `--t-fast` (100ms) for hover, press and colour changes, and `--t-base` (160ms) for anything entering: routes, dialogs, menus, toasts.
-- Route changes are instant, and new content fades in from 0.55 opacity over `--t-base`. Dialogs and menus enter with opacity plus a scale from 0.98, and toasts slide 4px.
+- Use `--bpp-ease` (cubic-bezier(0.2, 0, 0, 1)) with `--bpp-t-fast` (100ms) for hover, press and colour changes, and `--bpp-t-base` (160ms) for anything entering: routes, dialogs, menus, toasts.
+- Route changes are instant, and new content fades in from 0.55 opacity over `--bpp-t-base`. Dialogs and menus enter with opacity plus a scale from 0.98, and toasts slide 4px.
 - Busy is always the Loader2 spinner (0.8s linear), and a busy badge dot pulses (1.2s). There are no progress bars, except the Android App launcher's download progress (see **Android App**).
 - Respect `prefers-reduced-motion`: interface animations and transitions collapse to 1ms. Animated game art displays a still frame.
 

@@ -162,7 +162,7 @@ export default function Demo({ lang }: DemoProps) {
   return (
     <div className="grid gap-8">
       <section className="grid gap-6" aria-labelledby="game-asset-icons">
-        <h2 id="game-asset-icons" className="text-title">
+        <h2 id="game-asset-icons" className="text-bpp-title">
           {t('游戏原生图标', 'Game asset icons')}
         </h2>
         {visibleNativeIconGroups.map(([id, zh, en, keys]) => {
@@ -179,7 +179,7 @@ export default function Demo({ lang }: DemoProps) {
                   return (
                     <li
                       key={name}
-                      className="flex min-w-0 items-center gap-2 border-b border-line py-2"
+                      className="flex min-w-0 items-center gap-2 border-b border-bpp-line py-2"
                     >
                       <span className="grid size-6 shrink-0 place-items-center">
                         {src && (
@@ -192,7 +192,7 @@ export default function Demo({ lang }: DemoProps) {
                           />
                         )}
                       </span>
-                      <code className="wrap-anywhere text-small text-text-2">
+                      <code className="wrap-anywhere text-bpp-small text-bpp-text-2">
                         {name}
                       </code>
                     </li>
@@ -204,12 +204,12 @@ export default function Demo({ lang }: DemoProps) {
         })}
       </section>
       <section className="grid gap-4" aria-labelledby="hero-icons">
-        <h2 id="hero-icons" className="text-title">
+        <h2 id="hero-icons" className="text-bpp-title">
           {t('英雄图标', 'Hero icons')}
         </h2>
         <ul className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4 xl:grid-cols-8">
           {Object.entries(pinned.heroes).map(([hero, variants]) => (
-            <li key={hero} className="grid gap-2 border-b border-line py-2">
+            <li key={hero} className="grid gap-2 border-b border-bpp-line py-2">
               <span className="flex h-10 items-center gap-2">
                 {(['portrait', 'emblem'] as const).map((variant) => {
                   const src = variants.includes(variant)
@@ -233,7 +233,7 @@ export default function Demo({ lang }: DemoProps) {
                   );
                 })}
               </span>
-              <code className="wrap-anywhere text-small text-text-2">
+              <code className="wrap-anywhere text-bpp-small text-bpp-text-2">
                 {hero}
               </code>
             </li>
@@ -248,18 +248,18 @@ export default function Demo({ lang }: DemoProps) {
           ] as const
         ).map(([heading, icons]) => (
           <section key={heading} className="min-w-0" aria-label={heading}>
-            <div className="flex items-baseline justify-between gap-3 border-b border-line pb-2">
-              <h2 className="text-title">{heading}</h2>
-              <span className="shrink-0 text-small text-text-2">
+            <div className="flex items-baseline justify-between gap-3 border-b border-bpp-line pb-2">
+              <h2 className="text-bpp-title">{heading}</h2>
+              <span className="shrink-0 text-bpp-small text-bpp-text-2">
                 16 / 24 px
               </span>
             </div>
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-bpp-line">
               {icons.map(([Icon, zh, en, useZh, useEn]) => (
                 <li key={en} className="flex items-center gap-3 py-3">
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="font-semibold">{t(zh, en)}</span>
-                    <span className="text-small text-text-2">
+                    <span className="text-bpp-small text-bpp-text-2">
                       {t(useZh, useEn)}
                     </span>
                   </span>
@@ -272,7 +272,7 @@ export default function Demo({ lang }: DemoProps) {
         ))}
       </div>
       <section className="grid gap-3">
-        <h2 className="text-title">
+        <h2 className="text-bpp-title">
           {t('警告与错误的用法提案', 'Proposed warning and error usage')}
         </h2>
         <StatusBanner

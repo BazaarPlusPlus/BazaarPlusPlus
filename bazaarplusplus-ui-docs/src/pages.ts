@@ -8,6 +8,7 @@ export const pages = [
   ['segmented-control', '分段选择器', 'Segmented control'],
   ['status-banner', '状态条', 'Status banner'],
   ['status-panel', '状态面板', 'Status panel'],
+  ['form-controls', '表单控件', 'Form controls'],
   ['icons', '图标', 'Icons'],
   ['cards', '卡牌', 'Cards'],
   ['encounters', '遭遇与怪物', 'Encounters and monsters'],

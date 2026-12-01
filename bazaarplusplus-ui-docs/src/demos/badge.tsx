@@ -25,7 +25,7 @@ export default function Demo({ lang }: DemoProps) {
         name={t('杜利', 'Dooley')}
         heroKey="Dooley"
         variant="portrait"
-        color="var(--hero-dooley)"
+        color="var(--bpp-hero-dooley)"
         selected
       >
         50.3%

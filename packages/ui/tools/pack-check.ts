@@ -229,15 +229,29 @@ export default defineConfig({
 @import '@bazaarplusplus/ui/tokens.css';
 @import '@bazaarplusplus/ui/theme.css';
 @import '@bazaarplusplus/ui/styles.css';
+
+:root {
+  --accent: #ff00ff;
+}
 `,
         'src/main.tsx': `import './app.css';
 import { createRoot } from 'react-dom/client';
-import { Badge, Button, PageHeader } from '@bazaarplusplus/ui';
+import {
+  Badge,
+  Button,
+  Field,
+  FilterPill,
+  Input,
+  PageHeader,
+  Select
+} from '@bazaarplusplus/ui';
 import {
   CardCatalog,
   CardDetail,
   CardTile,
+  HEROES,
   createCardCatalogClient,
+  heroName,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 
@@ -247,7 +261,19 @@ function Cards() {
   const { card } = useCardCatalog();
   const sample = card({ templateId: 'demo', tier: 'Gold', enchant: 'Shiny' });
   return (
-    <div className="bg-panel text-accent-text rounded-panel p-4">
+    <div className="bg-bpp-panel text-bpp-text-1 text-bpp-body rounded-bpp-panel p-4">
+      <div className="bg-white text-black bg-blue-500">Tailwind defaults</div>
+      <Field label="Search">
+        {(id) => <Input id={id} placeholder={heroName(HEROES[0], 'en')} />}
+      </Field>
+      <Select aria-label="Hero" defaultValue={HEROES[0]}>
+        {HEROES.map((hero) => (
+          <option key={hero} value={hero}>
+            {heroName(hero, 'en')}
+          </option>
+        ))}
+      </Select>
+      <FilterPill pressed>Active</FilterPill>
       <CardTile card={sample} />
       <CardDetail
         card={sample}
@@ -322,12 +348,40 @@ createRoot(document.getElementById('root')!).render(
       'utf8'
     );
     assert.ok(
-      tailwindCss.includes('--bg-panel'),
-      'Tailwind consumer CSS should include design tokens'
+      tailwindCss.includes('--bpp-bg-panel'),
+      'Tailwind consumer CSS should include --bpp-* design tokens'
     );
+    for (const utility of [
+      '.bg-bpp-panel',
+      '.text-bpp-text-1',
+      '.text-bpp-body',
+      '.rounded-bpp-panel'
+    ]) {
+      assert.ok(
+        tailwindCss.includes(utility),
+        `Tailwind consumer CSS should emit additive utility ${utility}`
+      );
+    }
+    for (const defaultUtility of ['.bg-white', '.text-black', '.bg-blue-500']) {
+      assert.ok(
+        tailwindCss.includes(defaultUtility),
+        `Tailwind consumer CSS must preserve default utility ${defaultUtility}`
+      );
+    }
     assert.ok(
       tailwindCss.includes('.bpp-btn'),
       'Tailwind consumer CSS should include primitive classes'
+    );
+    const primaryBtnRule = tailwindCss.match(/\.bpp-btn-primary\{[^}]+\}/)?.[0];
+    assert.ok(primaryBtnRule, 'Expected .bpp-btn-primary rule in emitted CSS');
+    assert.ok(
+      primaryBtnRule.includes('var(--bpp-accent)'),
+      '.bpp-btn-primary must read var(--bpp-accent)'
+    );
+    assert.equal(
+      primaryBtnRule.includes('var(--accent)'),
+      false,
+      'External --accent must not hijack .bpp-btn-primary'
     );
     assert.ok(
       tailwindCss.includes('.bpp-card'),

@@ -536,6 +536,86 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
   }
 };
 
+/** Localized fallback labels for GameData hiddenTags not present in Card Text `tagLabels`. */
+export const hiddenTagLabels: Readonly<
+  Record<GameLocale, Readonly<Record<string, string>>>
+> = {
+  en: {
+    Burn: 'Burn',
+    Poison: 'Poison',
+    Shield: 'Shield',
+    Heal: 'Heal',
+    Regen: 'Regeneration',
+    Damage: 'Damage',
+    Freeze: 'Freeze',
+    Slow: 'Slow',
+    Haste: 'Haste',
+    Crit: 'Crit',
+    Ammo: 'Ammo',
+    Economy: 'Economy',
+    Gold: 'Gold',
+    Health: 'Health',
+    HealthMax: 'Max Health',
+    Lifesteal: 'Lifesteal',
+    Cooldown: 'Cooldown',
+    Charge: 'Charge',
+    Multicast: 'Multicast',
+    Value: 'Value',
+    Income: 'Income',
+    ShieldReference: 'Shield',
+    DamageReference: 'Damage',
+    BurnReference: 'Burn',
+    PoisonReference: 'Poison',
+    HealReference: 'Heal',
+    RegenReference: 'Regeneration',
+    FreezeReference: 'Freeze',
+    SlowReference: 'Slow',
+    HasteReference: 'Haste',
+    AmmoReference: 'Ammo',
+    PotionReference: 'Potion',
+    CritReference: 'Crit',
+    HealthReference: 'Health',
+    ValueReference: 'Value'
+  },
+  zh: {
+    Burn: '灼烧',
+    Poison: '中毒',
+    Shield: '护盾',
+    Heal: '治疗',
+    Regen: '再生',
+    Damage: '伤害',
+    Freeze: '冻结',
+    Slow: '减速',
+    Haste: '加速',
+    Crit: '暴击',
+    Ammo: '弹药',
+    Economy: '经济',
+    Gold: '金币',
+    Health: '生命',
+    HealthMax: '最大生命',
+    Lifesteal: '吸血',
+    Cooldown: '冷却',
+    Charge: '充能',
+    Multicast: '多重施放',
+    Value: '价值',
+    Income: '收入',
+    ShieldReference: '护盾',
+    DamageReference: '伤害',
+    BurnReference: '灼烧',
+    PoisonReference: '中毒',
+    HealReference: '治疗',
+    RegenReference: '再生',
+    FreezeReference: '冻结',
+    SlowReference: '减速',
+    HasteReference: '加速',
+    AmmoReference: '弹药',
+    PotionReference: '药水',
+    CritReference: '暴击',
+    HealthReference: '生命',
+    ValueReference: '价值'
+  }
+};
+
 /** Fills `{name}` placeholders; an unknown one stays as written. */
 export function fillTerm(
   template: string,

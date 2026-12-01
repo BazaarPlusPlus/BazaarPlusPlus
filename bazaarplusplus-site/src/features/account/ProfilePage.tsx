@@ -84,15 +84,15 @@ function BindCodePanel({
 
   return (
     <div className="grid min-w-0 gap-4">
-      <div className="grid gap-1 text-body text-text-2">
+      <div className="grid gap-1 text-bpp-body text-bpp-text-2">
         <p>{copy.bindIntro}</p>
         <p>{copy.bindSteps}</p>
       </div>
       {live ? (
         <>
-          <div className="grid min-w-0 gap-2 rounded-control border border-line bg-canvas p-3">
+          <div className="grid min-w-0 gap-2 rounded-bpp-control border border-bpp-line bg-bpp-canvas p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-small font-medium text-text-2">
+              <span className="text-bpp-small font-medium text-bpp-text-2">
                 {copy.bindCode}
               </span>
               <Badge dot={false}>
@@ -104,7 +104,7 @@ function BindCodePanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <output
                 aria-label={copy.bindCode}
-                className="font-mono text-lg font-semibold tracking-widest text-text-1 tabular-nums select-all"
+                className="font-bpp-mono text-lg font-semibold tracking-widest text-bpp-text-1 tabular-nums select-all"
               >
                 {shown}
               </output>
@@ -278,10 +278,10 @@ function GameAccount({
       {me.game ? (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="grid min-w-0 gap-1">
-            <span className="text-lg font-semibold break-words text-text-1">
+            <span className="text-lg font-semibold break-words text-bpp-text-1">
               {me.game.user_name ?? '—'}
             </span>
-            <span className="text-small text-text-3">
+            <span className="text-bpp-small text-bpp-text-3">
               {fillCopy(copy.linkedAt, {
                 date: date.format(me.game.linked_at_ms)
               })}
@@ -441,7 +441,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
           <section className="bpp-panel bpp-panel-pad">
             <h2 className="bpp-panel-title">{copy.websiteAccount}</h2>
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <p className="min-w-0 text-body break-words text-text-2">
+              <p className="min-w-0 text-bpp-body break-words text-bpp-text-2">
                 {me.data.email}
               </p>
               <div className="flex flex-wrap items-center gap-1">

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../Button';
+import { cx } from '../cx';
+import { FilterPill } from '../FilterPill';
 import { CardTile, SkillTile, TierLabel, type GameCard } from './Card';
 import {
   useCardDefinitions,
@@ -12,8 +14,9 @@ import {
   resolveShopOfferPool
 } from './encounter-logic';
 import type { EncounterDefinition } from './encounter-types';
+import { canonicalHeroId, HEROES, heroName } from './heroes';
 import { MonsterDetail } from './MonsterDetail';
-import { fillTerm, gameTerms, type GameLocale } from './terms';
+import { fillTerm, gameTerms, hiddenTagLabels, type GameLocale } from './terms';
 import { enchantments, type CardSize } from './types';
 
 const INITIAL_POOL_LIMIT = 24;
@@ -21,119 +24,6 @@ const SIZE_TO_SLOTS: Record<string, CardSize> = {
   Small: 1,
   Medium: 2,
   Large: 3
-};
-
-const KNOWN_HEROES = [
-  'Vanessa',
-  'Pygmalien',
-  'Dooley',
-  'Jules',
-  'Mak',
-  'Stelle',
-  'Karnok',
-  'Hero8'
-] as const;
-
-const HERO_LABELS: Record<GameLocale, Record<string, string>> = {
-  en: {
-    Vanessa: 'Vanessa',
-    Pygmalien: 'Pygmalien',
-    Dooley: 'Dooley',
-    Jules: 'Jules',
-    Mak: 'Mak',
-    Stelle: 'Stelle',
-    Karnok: 'Karnok',
-    Hero8: 'The Dragons',
-    Common: 'Neutral'
-  },
-  zh: {
-    Vanessa: '瓦内莎',
-    Pygmalien: '皮格马利翁',
-    Dooley: '杜利',
-    Jules: '朱尔斯',
-    Mak: '马克',
-    Stelle: '斯黛尔',
-    Karnok: '卡诺克',
-    Hero8: '龙裔',
-    Common: '中立'
-  }
-};
-
-const HIDDEN_TAG_LABELS: Record<GameLocale, Record<string, string>> = {
-  en: {
-    Burn: 'Burn',
-    Poison: 'Poison',
-    Shield: 'Shield',
-    Heal: 'Heal',
-    Regen: 'Regeneration',
-    Damage: 'Damage',
-    Freeze: 'Freeze',
-    Slow: 'Slow',
-    Haste: 'Haste',
-    Crit: 'Crit',
-    Ammo: 'Ammo',
-    Economy: 'Economy',
-    Gold: 'Gold',
-    Health: 'Health',
-    HealthMax: 'Max Health',
-    Lifesteal: 'Lifesteal',
-    Cooldown: 'Cooldown',
-    Charge: 'Charge',
-    Multicast: 'Multicast',
-    Value: 'Value',
-    Income: 'Income',
-    ShieldReference: 'Shield',
-    DamageReference: 'Damage',
-    BurnReference: 'Burn',
-    PoisonReference: 'Poison',
-    HealReference: 'Heal',
-    RegenReference: 'Regeneration',
-    FreezeReference: 'Freeze',
-    SlowReference: 'Slow',
-    HasteReference: 'Haste',
-    AmmoReference: 'Ammo',
-    PotionReference: 'Potion',
-    CritReference: 'Crit',
-    HealthReference: 'Health',
-    ValueReference: 'Value'
-  },
-  zh: {
-    Burn: '灼烧',
-    Poison: '中毒',
-    Shield: '护盾',
-    Heal: '治疗',
-    Regen: '再生',
-    Damage: '伤害',
-    Freeze: '冻结',
-    Slow: '减速',
-    Haste: '加速',
-    Crit: '暴击',
-    Ammo: '弹药',
-    Economy: '经济',
-    Gold: '金币',
-    Health: '生命',
-    HealthMax: '最大生命',
-    Lifesteal: '吸血',
-    Cooldown: '冷却',
-    Charge: '充能',
-    Multicast: '多重施放',
-    Value: '价值',
-    Income: '收入',
-    ShieldReference: '护盾',
-    DamageReference: '伤害',
-    BurnReference: '灼烧',
-    PoisonReference: '中毒',
-    HealReference: '治疗',
-    RegenReference: '再生',
-    FreezeReference: '冻结',
-    SlowReference: '减速',
-    HasteReference: '加速',
-    AmmoReference: '弹药',
-    PotionReference: '药水',
-    CritReference: '暴击',
-    HealthReference: '生命',
-    ValueReference: '价值'
-  }
 };
 
 function formatShopTag(
@@ -147,15 +37,10 @@ function formatShopTag(
   return (
     tagLabels[raw] ||
     tagLabels[normalized] ||
-    HIDDEN_TAG_LABELS[locale][raw] ||
-    HIDDEN_TAG_LABELS[locale][normalized] ||
+    hiddenTagLabels[locale][raw] ||
+    hiddenTagLabels[locale][normalized] ||
     normalized
   );
-}
-
-function heroLabel(hero: string, locale: GameLocale, fallbackCommon: string) {
-  if (hero === 'Common') return fallbackCommon;
-  return HERO_LABELS[locale][hero] ?? hero;
 }
 
 export function EncounterDetail({
@@ -163,7 +48,8 @@ export function EncounterDetail({
   definition,
   titleId,
   preview = false,
-  locale = 'zh'
+  locale = 'en',
+  className
 }: {
   encounter: GameCard;
   definition?: EncounterDefinition;
@@ -171,6 +57,7 @@ export function EncounterDetail({
   /** Compact summary for hover preview boxes. */
   preview?: boolean;
   locale?: GameLocale;
+  className?: string;
 }) {
   const catalog = useOptionalCardCatalog();
   const activeLocale = catalog?.locale ?? locale;
@@ -183,6 +70,7 @@ export function EncounterDetail({
         titleId={titleId}
         preview={preview}
         locale={activeLocale}
+        className={className}
       />
     );
   }
@@ -194,6 +82,7 @@ export function EncounterDetail({
       titleId={titleId}
       preview={preview}
       locale={activeLocale}
+      className={className}
     />
   );
 }
@@ -203,13 +92,15 @@ function NonMonsterEncounterDetail({
   definition,
   titleId,
   preview,
-  locale
+  locale,
+  className
 }: {
   encounter: GameCard;
   definition?: EncounterDefinition;
   titleId?: string;
   preview: boolean;
   locale: GameLocale;
+  className?: string;
 }) {
   const catalog = useOptionalCardCatalog();
   const terms = catalog?.terms ?? gameTerms[locale];
@@ -236,8 +127,16 @@ function NonMonsterEncounterDetail({
 
   const availableHeroes = useMemo(() => {
     const raw = definition?.heroes ?? [];
-    if (!raw.length || raw.includes('Common')) return [...KNOWN_HEROES];
-    return raw.filter((h) => h !== 'Common');
+    if (!raw.length || raw.some((h) => h.toLowerCase() === 'common')) {
+      return [...HEROES];
+    }
+    const out: string[] = [];
+    for (const h of raw) {
+      if (h.toLowerCase() === 'common') continue;
+      const canonical = canonicalHeroId(h) ?? h;
+      if (!out.includes(canonical)) out.push(canonical);
+    }
+    return out;
   }, [definition?.heroes]);
 
   const effectiveHero =
@@ -296,7 +195,7 @@ function NonMonsterEncounterDetail({
 
   return (
     <article
-      className="bpp-encounter-detail"
+      className={cx('bpp-encounter-detail', className)}
       data-kind={kind}
       data-preview={preview || undefined}
     >
@@ -320,10 +219,10 @@ function NonMonsterEncounterDetail({
           )}
           {definition?.heroes &&
             definition.heroes.length > 0 &&
-            !definition.heroes.includes('Common') && (
+            !definition.heroes.some((h) => h.toLowerCase() === 'common') && (
               <ul className="bpp-detail-tags">
                 {definition.heroes.map((h) => (
-                  <li key={h}>{heroLabel(h, locale, encTerms.commonHero)}</li>
+                  <li key={h}>{heroName(h, locale)}</li>
                 ))}
               </ul>
             )}
@@ -370,12 +269,7 @@ function NonMonsterEncounterDetail({
               <h3>{encTerms.options}</h3>
               <ul className="bpp-encounter-options">
                 {definition.options.map((opt) => {
-                  const stepArt = catalog?.card({
-                    templateId: opt.id,
-                    tier: null,
-                    enchant: null,
-                    name: opt.title
-                  }).art;
+                  const stepArt = catalog?.art(opt.id) ?? null;
                   const nextEnc = opt.nextEncounterId
                     ? allEncounters?.[opt.nextEncounterId.toLowerCase()]
                     : undefined;
@@ -517,30 +411,26 @@ function NonMonsterEncounterDetail({
                   role="group"
                   aria-label={encTerms.heroFilter}
                 >
-                  <button
-                    type="button"
-                    className="bpp-shop-hero-pill"
-                    aria-pressed={effectiveHero === null}
+                  <FilterPill
+                    pressed={effectiveHero === null}
                     onClick={() => {
                       setSelectedHero(null);
                       setExpandedPool(false);
                     }}
                   >
                     {encTerms.allHeroes}
-                  </button>
+                  </FilterPill>
                   {availableHeroes.map((hero) => (
-                    <button
+                    <FilterPill
                       key={hero}
-                      type="button"
-                      className="bpp-shop-hero-pill"
-                      aria-pressed={effectiveHero === hero}
+                      pressed={effectiveHero === hero}
                       onClick={() => {
                         setSelectedHero(hero);
                         setExpandedPool(false);
                       }}
                     >
-                      {heroLabel(hero, locale, encTerms.commonHero)}
-                    </button>
+                      {heroName(hero, locale)}
+                    </FilterPill>
                   ))}
                 </div>
               )}

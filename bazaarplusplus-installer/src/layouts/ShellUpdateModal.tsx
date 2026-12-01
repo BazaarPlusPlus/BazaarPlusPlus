@@ -81,7 +81,7 @@ export function ShellUpdateModal({
         <DialogBody>
           {updater.phase === 'available' && (
             <>
-              <p className="text-text-1">
+              <p className="text-bpp-text-1">
                 {t('updateModalBody', { version: updater.version })}
               </p>
               {mainlandDownloadUrl && (
@@ -92,10 +92,10 @@ export function ShellUpdateModal({
               )}
               {updater.notes && (
                 <div className="flex flex-col gap-1.5">
-                  <p className="text-text-3 text-sm font-semibold">
+                  <p className="text-bpp-text-3 text-sm font-semibold">
                     {t('updateNotesLabel')}
                   </p>
-                  <p className="bpp-confirm-target max-h-44 overflow-y-auto whitespace-pre-wrap font-sans text-body leading-6 text-text-2">
+                  <p className="bpp-confirm-target max-h-44 overflow-y-auto whitespace-pre-wrap font-bpp-sans text-bpp-body leading-6 text-bpp-text-2">
                     {updater.notes}
                   </p>
                 </div>
@@ -186,7 +186,7 @@ function MainlandMirrorNote({
 
   return (
     <ConfirmNote tone="neutral" icon={<CloudDownload size={16} />}>
-      <p className="text-text-1">{t('updateMainlandDownloadTitle')}</p>
+      <p className="text-bpp-text-1">{t('updateMainlandDownloadTitle')}</p>
       <p>{t(hintKey)}</p>
       <a
         href={url}
@@ -236,10 +236,10 @@ export function UpdateDownloadProgress({
         aria-valuemax={total ?? undefined}
         aria-valuenow={accessibleValue}
         aria-valuetext={status}
-        className="h-1.5 w-full overflow-hidden rounded-full bg-hover"
+        className="h-1.5 w-full overflow-hidden rounded-full bg-bpp-hover"
       >
         <div
-          className={`h-full rounded-full bg-accent transition-[width] duration-200 ${
+          className={`h-full rounded-full bg-bpp-accent transition-[width] duration-200 ${
             percent === null ? 'w-1/3 animate-pulse' : ''
           }`}
           style={percent === null ? undefined : { width: `${percent}%` }}
@@ -248,7 +248,7 @@ export function UpdateDownloadProgress({
       <p
         role="status"
         aria-live="polite"
-        className="m-0 mt-3 text-sm tabular-nums text-text-2"
+        className="m-0 mt-3 text-sm tabular-nums text-bpp-text-2"
       >
         {status}
       </p>

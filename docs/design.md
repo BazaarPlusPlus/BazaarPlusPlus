@@ -26,9 +26,9 @@ Android App 是启动器：一页里显示游戏、状态和下一步操作，�
 
 ## 改动流程
 
-- 改 token 或标志：改 `design/` 里对应的文件，运行 `just design::build`，把重新生成的 `packages/ui/styles/tokens.css`、`packages/ui/styles/theme.css`、Android 资源和复制出的标志一起提交。`just design::check` 会拦下过期的生成文件、`packages/ui/styles/{primitives,game}.css` 里没有对应 token 的 `var()` 或 px 字号，以及与 `hero-*` token 不一致的 site 英雄颜色。
+- 改 token 或标志：改 `design/` 里对应的文件，运行 `just design::build`，把重新生成的 `packages/ui/styles/tokens.css`、`packages/ui/styles/theme.css`、Android 资源和复制出的标志一起提交。`just design::check` 会拦下过期的生成文件、`packages/ui/styles/theme.css` 中的 `*: initial` 重置、`packages/ui/styles/{primitives,game}.css` 里没有 `--bpp-*` 前缀或未定义的 `var()`、颜色字面量、px 字号、未带 `bpp-` 前缀的根类名，以及与 `hero-*` token 不一致的 site 英雄颜色。
 - 同一个变更里跑 `just ui::check ui::test ui::pack-check`，以及 installer、site、ui-docs（改动 token 时还需 Android App、mod 与 server）的 check 和 test；installer 的外壳快照（`src/__shell_snapshots__/`）用 `BPP_UPDATE_GOLDENS=1` 重新生成并逐个核对。
-- 组件里不写颜色、字号或尺寸字面量：共享组件样式写在 `packages/ui/styles/` 的 `@layer components` 内；页面布局用 `var(--token)` 或 `@bazaarplusplus/ui/theme.css` 映射出的 Tailwind v4 工具类（`bg-panel`、`text-text-2`、`border-line`、`rounded-control`、`text-body`）。`text-<样式>` 只设字号，不设行高；Tailwind 自带的 `text-sm`、`text-lg` 仍可用。
+- 组件里不写颜色、字号或尺寸字面量：共享组件样式写在 `packages/ui/styles/` 的 `@layer components` 内；页面布局用 `var(--bpp-*)` 或 `@bazaarplusplus/ui/theme.css` 映射出的增量 Tailwind v4 工具类（`bg-bpp-panel`、`text-bpp-text-2`、`border-bpp-line`、`rounded-bpp-control`、`text-bpp-body`），工具类 `.bpp-mono` / `.bpp-tnum` 同样带 `bpp-` 前缀。`text-bpp-<样式>` 只设字号，不设行高；Tailwind 自带的 `bg-white`、`text-sm`、`text-lg` 等默认工具类完整保留。
 - 改了 `packages/ui/` 就跑 `just ui::check ui::test ui::pack-check` 以及 installer、site、ui-docs 的 check 与 test；`packages/ui/test/styles-classes.test.ts` 与各产品的 `bundle-classes` 测试会拦下样式表里未定义的 `bpp-*` 类名。
 
 ## 约定

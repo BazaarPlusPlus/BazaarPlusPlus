@@ -42,15 +42,15 @@ const SUPPORTER_SKELETON_WIDTHS = [
 
 function tierClassName(tier: number): string {
   if (tier >= 4) {
-    return 'border-accent-line bg-accent-subtle font-semibold text-text-1';
+    return 'border-bpp-accent-line bg-bpp-accent-subtle font-semibold text-bpp-text-1';
   }
   if (tier === 3) {
-    return 'border-line-strong bg-panel font-medium text-text-1';
+    return 'border-bpp-line-strong bg-bpp-panel font-medium text-bpp-text-1';
   }
   if (tier === 2) {
-    return 'border-line bg-panel text-text-2';
+    return 'border-bpp-line bg-bpp-panel text-bpp-text-2';
   }
-  return 'border-dashed border-line-strong text-text-2';
+  return 'border-dashed border-bpp-line-strong text-bpp-text-2';
 }
 
 type SupportersBodyProps = {
@@ -76,7 +76,7 @@ function SupportersBody({
         {SUPPORTER_SKELETON_WIDTHS.map((width, index) => (
           <li
             key={index}
-            className={`h-9 ${width} rounded-full bg-hover motion-safe:animate-pulse`}
+            className={`h-9 ${width} rounded-full bg-bpp-hover motion-safe:animate-pulse`}
           />
         ))}
       </ul>
@@ -84,11 +84,11 @@ function SupportersBody({
   }
 
   if (isError) {
-    return <p className="text-body text-text-2">{copy.errorNote}</p>;
+    return <p className="text-bpp-body text-bpp-text-2">{copy.errorNote}</p>;
   }
 
   if (ordered.length === 0) {
-    return <p className="text-body text-text-2">{copy.emptyNote}</p>;
+    return <p className="text-bpp-body text-bpp-text-2">{copy.emptyNote}</p>;
   }
 
   return (
@@ -96,7 +96,7 @@ function SupportersBody({
       {ordered.map((supporter, index) => (
         <li
           key={`${supporter.name}:${index}`}
-          className={`inline-flex h-9 items-center rounded-full border px-3.5 text-body ${tierClassName(supporter.tier)}`}
+          className={`inline-flex h-9 items-center rounded-full border px-3.5 text-bpp-body ${tierClassName(supporter.tier)}`}
         >
           {supporter.name}
         </li>
@@ -122,7 +122,7 @@ function SupportOption({
         <SectionHeading>{title}</SectionHeading>
         <Badge dot={false}>{regionLabel}</Badge>
       </div>
-      <p className="text-body text-text-2">{description}</p>
+      <p className="text-bpp-body text-bpp-text-2">{description}</p>
       <div className="mt-auto pt-2">{action}</div>
     </article>
   );
@@ -183,7 +183,7 @@ export default function SupportPage({ location }: SupportPageProps) {
           <SectionHeading id={supportersHeadingId}>
             {copy.supporters.heading}
           </SectionHeading>
-          <p className="max-w-2xl text-body text-text-2">
+          <p className="max-w-2xl text-bpp-body text-bpp-text-2">
             {copy.supporters.intro}
           </p>
         </header>
@@ -195,7 +195,7 @@ export default function SupportPage({ location }: SupportPageProps) {
           ordered={orderedSupporters}
         />
 
-        <p className="text-sm text-text-3">{copy.supporters.unnamedNote}</p>
+        <p className="text-sm text-bpp-text-3">{copy.supporters.unnamedNote}</p>
       </section>
 
       {wechatOpen ? (
@@ -211,7 +211,7 @@ export default function SupportPage({ location }: SupportPageProps) {
             <DialogBody>
               <div className="flex justify-center">
                 <div
-                  className="flex size-56 items-center justify-center rounded-panel bg-white p-3"
+                  className="flex size-56 items-center justify-center rounded-bpp-panel bg-white p-3"
                   dangerouslySetInnerHTML={{ __html: wechatPayQrSvg }}
                   aria-label={copy.wechat.qrAriaLabel}
                   role="img"

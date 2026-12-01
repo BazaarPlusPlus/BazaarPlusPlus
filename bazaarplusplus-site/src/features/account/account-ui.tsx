@@ -75,7 +75,7 @@ export function errorMessage(locale: Locale, error: unknown): string {
 
 export function FormError({ children }: { children: string | null }) {
   return children ? (
-    <p role="alert" className="text-small text-danger-text">
+    <p role="alert" className="text-bpp-small text-bpp-danger-text">
       {children}
     </p>
   ) : null;
@@ -138,25 +138,25 @@ export function RunWinLoss({
       >
         <span className="inline-flex items-baseline justify-center gap-1 px-2">
           <strong
-            className={`min-w-[2ch] text-right ${(run.victories ?? 0) > 0 ? 'text-success' : 'text-text-3'}`}
+            className={`min-w-[2ch] text-right ${(run.victories ?? 0) > 0 ? 'text-bpp-success' : 'text-bpp-text-3'}`}
           >
             {wins}
           </strong>{' '}
-          <span className="text-micro">{copy.winCountLabel}</span>
+          <span className="text-bpp-micro">{copy.winCountLabel}</span>
         </span>
-        <span className="inline-flex items-baseline justify-center gap-1 border-l border-line-strong px-2">
+        <span className="inline-flex items-baseline justify-center gap-1 border-l border-bpp-line-strong px-2">
           <strong
-            className={`min-w-[2ch] text-right ${(run.losses ?? 0) > 0 ? 'text-danger-text' : 'text-text-3'}`}
+            className={`min-w-[2ch] text-right ${(run.losses ?? 0) > 0 ? 'text-bpp-danger-text' : 'text-bpp-text-3'}`}
           >
             {losses}
           </strong>{' '}
-          <span className="text-micro">{copy.lossCountLabel}</span>
+          <span className="text-bpp-micro">{copy.lossCountLabel}</span>
         </span>
       </Badge>
     );
   }
   return (
-    <span className="text-body-medium whitespace-nowrap text-text-1">
+    <span className="text-bpp-body-medium whitespace-nowrap text-bpp-text-1">
       {fillCopy(copy.winLoss, { wins, losses })}
     </span>
   );
@@ -179,7 +179,7 @@ export function RunFacts({
     <>
       <RunWinLoss run={run} locale={locale} />
       <RankBadge rank={run.final_player_rank} />
-      {rating != null && <span className="text-text-2">{rating}</span>}
+      {rating != null && <span className="text-bpp-text-2">{rating}</span>}
     </>
   );
 }

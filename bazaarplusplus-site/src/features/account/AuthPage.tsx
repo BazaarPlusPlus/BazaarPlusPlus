@@ -32,16 +32,16 @@ function AuthCard({
   return (
     <PageLayout location={location}>
       <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
-        <h1 className="text-display leading-[1.3] font-semibold text-text-1">
+        <h1 className="text-bpp-display leading-[1.3] font-semibold text-bpp-text-1">
           {title}
         </h1>
         <div className="bpp-panel bpp-panel-pad">{children}</div>
-        <nav className="flex justify-center gap-6 text-small">
+        <nav className="flex justify-center gap-6 text-bpp-small">
           {links.map((link) => (
             <a
               key={link.href}
               href={link.href}
-              className="text-text-2 no-underline hover:text-text-1"
+              className="text-bpp-text-2 no-underline hover:text-bpp-text-1"
             >
               {link.label}
             </a>
@@ -190,7 +190,9 @@ function CodeFlow({
         {sent ? (
           <>
             <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 truncate text-body-medium">{email}</span>
+              <span className="min-w-0 truncate text-bpp-body-medium">
+                {email}
+              </span>
               <Button
                 size="sm"
                 variant="ghost"
@@ -205,7 +207,7 @@ function CodeFlow({
                 {copy.changeEmail}
               </Button>
             </div>
-            <p role="status" className="text-small text-text-2">
+            <p role="status" className="text-bpp-small text-bpp-text-2">
               {fillCopy(
                 purpose === 'register' ? copy.registerSent : copy.resetSent,
                 { email }

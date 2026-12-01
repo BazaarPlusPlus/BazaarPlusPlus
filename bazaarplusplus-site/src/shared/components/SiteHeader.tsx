@@ -25,7 +25,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
   return (
     <header
       aria-label={commonCopy.brand.name}
-      className="sticky top-0 z-30 border-b border-line bg-sidebar"
+      className="sticky top-0 z-30 border-b border-bpp-line bg-bpp-sidebar"
     >
       <div
         className={`${pageContainerClassName('wide')} flex flex-wrap items-center gap-x-6 gap-y-2 py-2.5`}
@@ -33,7 +33,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
         <a
           href={location.navigation.homeHref}
           aria-label={commonCopy.homeAriaLabel}
-          className="order-1 flex w-fit items-center gap-2.5 rounded-control text-text-1 no-underline"
+          className="order-1 flex w-fit items-center gap-2.5 rounded-bpp-control text-bpp-text-1 no-underline"
         >
           <img
             src="/bazaarplusplus-icon.webp"
@@ -44,7 +44,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
             decoding="sync"
             fetchPriority="high"
           />
-          <span className="text-body font-semibold">
+          <span className="text-bpp-body font-semibold">
             {commonCopy.brand.name}
           </span>
         </a>
@@ -64,10 +64,10 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 key={item.page}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex h-9 shrink-0 items-center rounded-control px-2 text-body font-medium no-underline transition-colors duration-(--t-fast) sm:px-3 ${
+                className={`inline-flex h-9 shrink-0 items-center rounded-bpp-control px-2 text-bpp-body font-medium no-underline transition-colors duration-(--bpp-t-fast) sm:px-3 ${
                   active
-                    ? 'bg-selected text-text-1'
-                    : 'text-text-2 hover:bg-hover hover:text-text-1'
+                    ? 'bg-bpp-selected text-bpp-text-1'
+                    : 'text-bpp-text-2 hover:bg-bpp-hover hover:text-bpp-text-1'
                 }`}
               >
                 {label}
@@ -79,7 +79,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
         <div
           role="group"
           aria-label={commonCopy.languageLabel}
-          className="order-2 ml-auto inline-flex items-center gap-0.5 rounded-control border border-line bg-canvas p-0.5 text-sm font-medium sm:order-3 sm:ml-0"
+          className="order-2 ml-auto inline-flex items-center gap-0.5 rounded-bpp-control border border-bpp-line bg-bpp-canvas p-0.5 text-sm font-medium sm:order-3 sm:ml-0"
         >
           {LOCALE_OPTIONS.map((option) => {
             const active = option.code === locale;
@@ -88,7 +88,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 <span
                   key={option.code}
                   aria-current="true"
-                  className="flex h-[30px] items-center rounded-inner bg-selected px-3 text-text-1"
+                  className="flex h-[30px] items-center rounded-bpp-inner bg-bpp-selected px-3 text-bpp-text-1"
                 >
                   {option.label}
                 </span>
@@ -99,7 +99,7 @@ export default function SiteHeader({ location }: SiteHeaderProps) {
                 key={option.code}
                 href={location.navigation.localeHrefs[option.code]}
                 hrefLang={option.code}
-                className="flex h-[30px] items-center rounded-inner px-3 text-text-2 no-underline transition-colors duration-(--t-fast) hover:text-text-1"
+                className="flex h-[30px] items-center rounded-bpp-inner px-3 text-bpp-text-2 no-underline transition-colors duration-(--bpp-t-fast) hover:text-bpp-text-1"
               >
                 {option.label}
               </a>

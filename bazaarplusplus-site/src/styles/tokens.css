@@ -1,14 +1,11 @@
 /* The Tailwind bridge: utilities resolve to the :root tokens that global.css
-   imports before this file (bg-panel, text-text-2, border-line, text-body).
+   imports before this file (bg-bpp-panel, text-bpp-text-2, border-bpp-line, text-bpp-body).
    design/build.ts generates it into @bazaarplusplus/ui/theme.css. See docs/design.md. */
 @import '@bazaarplusplus/ui/theme.css';
 
 /* The site's own theme values, beside the generated bridge. */
 @theme inline {
-  --color-black: #000;
-  --color-white: #fff;
-
-  --animate-dialog-in: dialog-in var(--t-base) var(--ease) both;
+  --animate-dialog-in: dialog-in var(--bpp-t-base) var(--bpp-ease) both;
 
   @keyframes dialog-in {
     from {

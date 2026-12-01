@@ -11,6 +11,13 @@ export {
   type Enchantment,
   type EncounterArtLayers
 } from './types';
+export {
+  CARD_CHROME_KEYS,
+  GAME_ICON_KEYS,
+  type CardChromeKey,
+  type GameIconKey
+} from './catalog-keys';
+export { canonicalHeroId, HEROES, heroName, type HeroId } from './heroes';
 export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
 export { EncounterArt, EncounterTile } from './EncounterTile';
 export { MonsterDetail } from './MonsterDetail';

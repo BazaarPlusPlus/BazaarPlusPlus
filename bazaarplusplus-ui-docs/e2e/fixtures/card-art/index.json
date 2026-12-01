@@ -567,7 +567,8 @@
     },
     "224ba8a9-3781-4403-8bfc-527b4e64b8aa": {
       "background": "9d0cec59a21a1f843e5b.webp",
-      "portrait": "731d4a97795b7e0d8700.webp"
+      "portrait": "731d4a97795b7e0d8700.webp",
+      "fullBleed": true
     },
     "246ba7e6-f593-4a3c-a57a-c23c77b9532b": {
       "background": "adf53f008e8d15f92765.webp",
@@ -579,7 +580,8 @@
     },
     "265d1068-e90d-49c4-8013-ed2e856ead8f": {
       "background": "f7fed7ea5b4fe62f74dc.webp",
-      "portrait": "87b6bff22f9c12efd322.webp"
+      "portrait": "87b6bff22f9c12efd322.webp",
+      "fullBleed": true
     },
     "2b0437f4-6977-4f84-aeb6-6545cbf5632d": {
       "background": "346518878276e31a6b36.webp",
@@ -587,7 +589,8 @@
     },
     "2b3bbe43-06b7-4dcd-b486-a9d9b337ace1": {
       "background": "215f23935aba8bd4a285.webp",
-      "portrait": "e27eb30c844a4dc890cf.webp"
+      "portrait": "e27eb30c844a4dc890cf.webp",
+      "fullBleed": true
     },
     "323e2c05-f077-4774-84a5-9e89d8d1c9b9": {
       "background": "0b50960d2f7e42cdf926.webp",
@@ -615,7 +618,8 @@
     },
     "3e871bbb-fb25-417f-8643-cb43456c3fc7": {
       "background": "eb83628ac1a52a53bbf4.webp",
-      "portrait": "094701f0f58acbd1ac4f.webp"
+      "portrait": "094701f0f58acbd1ac4f.webp",
+      "fullBleed": true
     },
     "412fb3ec-88de-40b4-a475-10e583189d8a": {
       "background": "31345e28afb510082e85.webp",
@@ -639,7 +643,8 @@
     },
     "49717d0f-71de-4291-8af6-d9c41ad3f438": {
       "background": "68021cbfb4e388306ce9.webp",
-      "portrait": "788641fe913083b78c32.webp"
+      "portrait": "788641fe913083b78c32.webp",
+      "fullBleed": true
     },
     "4a9ccdf5-8f2b-478f-9060-2b5dc14fc0f0": {
       "background": "adf53f008e8d15f92765.webp",
@@ -715,7 +720,8 @@
     },
     "845d2051-cca0-4533-947a-aa290f364e0a": {
       "background": "40b2a39cdd45ad99e07e.webp",
-      "portrait": "fdbab6dc63edb1bdf03c.webp"
+      "portrait": "fdbab6dc63edb1bdf03c.webp",
+      "fullBleed": true
     },
     "85db60ee-3619-4e39-bfb2-2f4ac56f172b": {
       "background": "e373d197e520bdde19e9.webp",
@@ -771,7 +777,8 @@
     },
     "9fc8b5a3-f522-4999-b310-26a0fadc7708": {
       "background": "4a4aabc08fae65045600.webp",
-      "portrait": "011d6ab223c52a7e6cdc.webp"
+      "portrait": "011d6ab223c52a7e6cdc.webp",
+      "fullBleed": true
     },
     "a04b33a7-eb29-456a-9a7c-63dd8553b872": {
       "background": "11e61c0ccdc7319003a4.webp",
@@ -807,7 +814,8 @@
     },
     "aef5e7d8-ea0b-4e7e-8f3d-6e7ba492fa10": {
       "background": "45cbf4fecd7c2c49997d.webp",
-      "portrait": "fd64cb3bfc8ade49c707.webp"
+      "portrait": "fd64cb3bfc8ade49c707.webp",
+      "fullBleed": true
     },
     "af395a8a-f327-4ebf-96a3-58f6016976b7": {
       "background": "7aaa7aa36f4da40ceb75.webp",
@@ -823,15 +831,18 @@
     },
     "be111234-2b9f-4e30-b0d6-368c49780faa": {
       "background": "e4057d3fa8c6ea54cf7b.webp",
-      "portrait": "8d282fd8ddca67534567.webp"
+      "portrait": "8d282fd8ddca67534567.webp",
+      "fullBleed": true
     },
     "bfe9db96-a189-4bdf-84e5-fc1743ff8569": {
       "background": "1d0fcee14e7acca1d6a2.webp",
-      "portrait": "f35e867bfa3edfba472c.webp"
+      "portrait": "f35e867bfa3edfba472c.webp",
+      "fullBleed": true
     },
     "c28b6e9c-dd6d-4bb7-97e7-14aee53e528b": {
       "background": "2a5a2d0ac55447b1eab4.webp",
-      "portrait": "72f3bf248ddb24ee50b9.webp"
+      "portrait": "72f3bf248ddb24ee50b9.webp",
+      "fullBleed": true
     },
     "c5326dd7-3e82-45c5-9a6c-81965a78bf89": {
       "background": "4850b52ad810b1571191.webp",
@@ -863,7 +874,8 @@
     },
     "e3b894b0-a078-4b1d-8793-ac6459a8361a": {
       "background": "2961ac72c3e9850538b0.webp",
-      "portrait": "ea26c737b7cd9b539437.webp"
+      "portrait": "ea26c737b7cd9b539437.webp",
+      "fullBleed": true
     },
     "e51634b6-ce99-4038-97e4-b9d86bdddae0": {
       "background": "6a0bb8c025481ff65bf2.webp",
@@ -887,7 +899,8 @@
     },
     "f1892cf4-3dcb-4d41-b137-d670f44a65f8": {
       "background": "48282d5496c070af54ea.webp",
-      "portrait": "c82fe5a88d7adc159dc5.webp"
+      "portrait": "c82fe5a88d7adc159dc5.webp",
+      "fullBleed": true
     },
     "f79e72dc-7f9b-4e7e-b14e-d4896fcf004f": {
       "background": "00d0392a851cfcf4f197.webp",
@@ -899,11 +912,13 @@
     },
     "fc59e9b3-88be-450c-b2dc-65d58a33d1d0": {
       "background": "fdda77ae4467c10ab6c0.webp",
-      "portrait": "e2ecd4d3e29b434ac3d5.webp"
+      "portrait": "e2ecd4d3e29b434ac3d5.webp",
+      "fullBleed": true
     },
     "fd862d85-66cd-431f-a85a-07742cbc2e1b": {
       "background": "bfc71141d4e442e9f925.webp",
-      "portrait": "bdae1402941aec5b4e14.webp"
+      "portrait": "bdae1402941aec5b4e14.webp",
+      "fullBleed": true
     }
   },
   "names": {

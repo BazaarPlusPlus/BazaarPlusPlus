@@ -119,7 +119,7 @@ export default function BoardDemo({ lang }: DemoProps) {
     )
   );
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
       <div className="bpp-loadout">
         <section className="grid min-w-0 gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -145,7 +145,7 @@ export default function BoardDemo({ lang }: DemoProps) {
           <SkillStrip cards={skills} frame={frameMode} {...skillLabels} />
         </section>
       </div>
-      <details className="border-t border-line pt-3 text-sm text-text-2">
+      <details className="border-t border-bpp-line pt-3 text-sm text-bpp-text-2">
         <summary className="cursor-pointer">
           {translate(
             lang,

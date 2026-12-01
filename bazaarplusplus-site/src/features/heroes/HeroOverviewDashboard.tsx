@@ -100,7 +100,7 @@ export default function HeroOverviewDashboard({
           <section className="grid min-w-0 gap-4">
             <div className="flex flex-col gap-1">
               <SectionHeading>{heroCopy.trend.title}</SectionHeading>
-              <p className="text-body text-text-2">
+              <p className="text-bpp-body text-bpp-text-2">
                 {WINDOW_LABELS['7d']} {heroCopy.trend.winrateTrend}
               </p>
             </div>
@@ -115,7 +115,7 @@ export default function HeroOverviewDashboard({
 
               <section className="panel flex flex-col gap-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-body font-semibold text-text-1">
+                  <h3 className="text-bpp-body font-semibold text-bpp-text-1">
                     {heroCopy.matchups.title}
                   </h3>
                   {focusedTrendSeries ? (
@@ -157,7 +157,7 @@ export default function HeroOverviewDashboard({
             data-testid="ranking-panel"
             className="panel overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-3 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-bpp-line px-3 py-3 sm:px-5">
               <div className="flex flex-wrap items-center gap-3">
                 <SectionHeading>{heroCopy.snapshot.title}</SectionHeading>
                 <Badge dot={false}>{heroCopy.snapshot.label}</Badge>
@@ -170,7 +170,7 @@ export default function HeroOverviewDashboard({
                   className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 max-sm:[&_.bpp-segmented-option]:px-1.5"
                 >
                   <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
-                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-bpp-text-2 max-sm:min-w-14">
                       {scopeCopy.window}
                     </p>
                     <SegmentedControl
@@ -185,7 +185,7 @@ export default function HeroOverviewDashboard({
                     />
                   </div>
                   <div className="flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2">
-                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-text-2 max-sm:min-w-14">
+                    <p className="shrink-0 text-sm font-medium whitespace-nowrap text-bpp-text-2 max-sm:min-w-14">
                       {scopeCopy.segment}
                     </p>
                     <SegmentedControl
@@ -204,13 +204,13 @@ export default function HeroOverviewDashboard({
             </div>
 
             {failedWindowDays.length > 0 && rankingHasRows ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-5 py-2.5 text-body text-text-2">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-bpp-line px-5 py-2.5 text-bpp-body text-bpp-text-2">
                 <span
                   aria-hidden="true"
-                  className="size-1.5 shrink-0 rounded-full bg-warning"
+                  className="size-1.5 shrink-0 rounded-full bg-bpp-warning"
                 />
                 {coverageCopy.someDaysUnavailable}{' '}
-                <span className="text-text-3 tabular-nums">
+                <span className="text-bpp-text-3 tabular-nums">
                   {loadedWindowDays.length > 0
                     ? `${formatShortDate(loadedWindowDays[0], locale)} – ${formatShortDate(
                         loadedWindowDays.at(-1)!,
@@ -268,7 +268,7 @@ function MatchupList({
   noValueLabel: string;
 }) {
   if (rows.length === 0) {
-    return <p className="text-body text-text-2">{matchupCopy.empty}</p>;
+    return <p className="text-bpp-body text-bpp-text-2">{matchupCopy.empty}</p>;
   }
 
   return (
@@ -292,7 +292,7 @@ function MatchupList({
             </div>
             <span className="flex min-w-0 items-center justify-end gap-1 sm:justify-start sm:gap-2.5">
               <span
-                className="shrink-0 text-right text-body font-medium text-text-1 tabular-nums sm:min-w-[7ch]"
+                className="shrink-0 text-right text-bpp-body font-medium text-bpp-text-1 tabular-nums sm:min-w-[7ch]"
                 aria-label={noValue ? noValueLabel : undefined}
               >
                 {row.isLowSample ? '—' : formatNullablePercent(row.winRate)}
@@ -302,16 +302,16 @@ function MatchupList({
               ) : (
                 <span
                   aria-hidden="true"
-                  className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-hover sm:block"
+                  className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bpp-hover sm:block"
                 >
                   <span
-                    className="block h-full rounded-full bg-text-3"
+                    className="block h-full rounded-full bg-bpp-text-3"
                     style={{ width: `${(row.winRate ?? 0) * 100}%` }}
                   />
                 </span>
               )}
             </span>
-            <span className="text-sm text-text-3 tabular-nums">
+            <span className="text-sm text-bpp-text-3 tabular-nums">
               {formatInteger(row.decided, locale)} {matchupCopy.sample}
             </span>
           </li>

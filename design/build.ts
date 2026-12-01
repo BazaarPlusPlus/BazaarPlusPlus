@@ -92,6 +92,9 @@ const COPIES = [
   }))
 ];
 const INGAME_PREFIX = 'ingame-';
+const CARD_PREFIX = 'card-';
+const CSS_VAR_PREFIX = 'bpp-';
+const EXTRA_WEB_VARS = [`${CSS_VAR_PREFIX}cursor-interactive`] as const;
 const INGAME_TARGETS = [
   {
     file: 'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs',
@@ -158,60 +161,76 @@ function readTokens(): DesignTokens {
   return JSON.parse(fs.readFileSync(tokensPath, 'utf8')) as DesignTokens;
 }
 
-function cssValue(token: DesignToken, theme: string): string {
-  const raw =
-    typeof token.value === 'string' ? token.value : token.value[theme];
-  const alias = /^\{([A-Za-z0-9][A-Za-z0-9_.-]*)\}$/.exec(raw);
-  return alias ? `var(--${alias[1]})` : raw;
+function rawTokenValue(token: DesignToken, theme: string): string {
+  return typeof token.value === 'string' ? token.value : token.value[theme];
 }
 
-function buildTokensCss(tokens: DesignTokens): string {
+function cssValue(token: DesignToken, theme: string): string {
+  const raw = rawTokenValue(token, theme);
+  const alias = /^\{([A-Za-z0-9][A-Za-z0-9_.-]*)\}$/.exec(raw);
+  return alias ? `var(--${CSS_VAR_PREFIX}${alias[1]})` : raw;
+}
+
+export function buildTokensCss(tokens: DesignTokens): string {
   const theme = tokens.color.themes[0].id;
   const lines = [
     '/* BazaarPlusPlus design tokens, generated from design/tokens.json by',
     '   `just design::build`. Do not edit: change design/tokens.json and rebuild. */',
-    ':root {',
-    `  color-scheme: ${theme};`
+    ':root {'
   ];
+  let firstSection = true;
+  const pushSection = (title: string): void => {
+    if (!firstSection) lines.push('');
+    firstSection = false;
+    lines.push(`  /* ${title} */`);
+  };
   for (const family of FAMILIES) {
-    const list = tokens[family]?.tokens ?? [];
+    const list = (tokens[family]?.tokens ?? []).filter(
+      (token) => !token.name.startsWith(INGAME_PREFIX)
+    );
     if (list.length === 0) continue;
-    lines.push('', `  /* ${FAMILY_TITLES[family]} */`);
+    pushSection(FAMILY_TITLES[family]);
     for (const token of list) {
-      if (token.name.startsWith(INGAME_PREFIX)) continue;
-      lines.push(`  --${token.name}: ${cssValue(token, theme)};`);
+      lines.push(
+        `  --${CSS_VAR_PREFIX}${token.name}: ${cssValue(token, theme)};`
+      );
     }
   }
-  lines.push('', '  /* Type */');
+  pushSection('Type');
   for (const [key, stack] of Object.entries(tokens.type.families)) {
-    lines.push(`  --font-${key}: ${stack};`);
+    lines.push(`  --${CSS_VAR_PREFIX}font-${key}: ${stack};`);
   }
   for (const style of typeStyles(tokens)) {
-    lines.push(`  --type-${style.name}: ${style.size}px;`);
+    lines.push(`  --${CSS_VAR_PREFIX}type-${style.name}: ${style.size}px;`);
   }
+  pushSection('Interaction');
+  lines.push(`  --${CSS_VAR_PREFIX}cursor-interactive: pointer;`);
   lines.push('}', '');
   return lines.join('\n');
 }
 
-// Strip bg- so Tailwind exposes bg-canvas.
+// Strip bg- so Tailwind exposes bg-bpp-canvas.
 function tailwindColorName(token: string): string {
   return token.startsWith('bg-') ? token.slice('bg-'.length) : token;
 }
 
-// Tailwind inline utilities resolve :root tokens. Keep Tailwind's default text sizes alongside the generated styles.
-function buildTailwindTheme(tokens: DesignTokens): string {
+// Additive Tailwind v4 theme bridge reading :root --bpp-* tokens without resetting host defaults.
+export function buildTailwindTheme(tokens: DesignTokens): string {
   const lines = [
     '/* BazaarPlusPlus Tailwind bridge, generated from design/tokens.json by',
     '   `just design::build`. Do not edit: change design/tokens.json and rebuild.',
-    '   Utilities read the :root tokens of tokens.css: bg-panel, text-text-2,',
-    '   border-line, rounded-control, text-body. */',
-    '@theme inline {',
-    '  --color-*: initial;'
+    '   Additive utilities read :root tokens from tokens.css: bg-bpp-panel,',
+    '   text-bpp-text-2, border-bpp-line, rounded-bpp-control, text-bpp-body. */',
+    '@theme inline {'
   ];
   for (const token of tokens.color.tokens) {
-    if (token.name.startsWith(INGAME_PREFIX)) continue;
+    if (
+      token.name.startsWith(INGAME_PREFIX) ||
+      token.name.startsWith(CARD_PREFIX)
+    )
+      continue;
     lines.push(
-      `  --color-${tailwindColorName(token.name)}: var(--${token.name});`
+      `  --color-${CSS_VAR_PREFIX}${tailwindColorName(token.name)}: var(--${CSS_VAR_PREFIX}${token.name});`
     );
   }
   lines.push('');
@@ -220,42 +239,173 @@ function buildTailwindTheme(tokens: DesignTokens): string {
       throw new Error(`radius token ${token.name} needs the r- prefix`);
     }
     lines.push(
-      `  --radius-${token.name.slice('r-'.length)}: var(--${token.name});`
+      `  --radius-${CSS_VAR_PREFIX}${token.name.slice('r-'.length)}: var(--${CSS_VAR_PREFIX}${token.name});`
     );
   }
   lines.push(
     '',
-    '  --font-*: initial;',
-    '  --font-sans: var(--font-ui);',
-    '  --font-mono: var(--font-mono);',
+    `  --font-${CSS_VAR_PREFIX}sans: var(--${CSS_VAR_PREFIX}font-ui);`,
+    `  --font-${CSS_VAR_PREFIX}mono: var(--${CSS_VAR_PREFIX}font-mono);`,
     ''
   );
   for (const style of typeStyles(tokens)) {
-    lines.push(`  --text-${style.name}: var(--type-${style.name});`);
+    lines.push(
+      `  --text-${CSS_VAR_PREFIX}${style.name}: var(--${CSS_VAR_PREFIX}type-${style.name});`
+    );
   }
   lines.push('}', '');
   return lines.join('\n');
 }
 
-function tokenNames(tokens: DesignTokens): Set<string> {
-  const names = new Set<string>();
+function stripCommentsPreserveLines(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
+    comment.replace(/[^\n]/g, ' ')
+  );
+}
+
+export function tokenNames(tokens: DesignTokens): Set<string> {
+  const names = new Set<string>(EXTRA_WEB_VARS);
   for (const family of FAMILIES) {
-    for (const token of tokens[family]?.tokens ?? []) names.add(token.name);
+    for (const token of tokens[family]?.tokens ?? []) {
+      if (token.name.startsWith(INGAME_PREFIX)) continue;
+      names.add(`${CSS_VAR_PREFIX}${token.name}`);
+    }
   }
-  for (const key of Object.keys(tokens.type.families)) names.add(`font-${key}`);
-  for (const style of typeStyles(tokens)) names.add(`type-${style.name}`);
+  for (const key of Object.keys(tokens.type.families)) {
+    names.add(`${CSS_VAR_PREFIX}font-${key}`);
+  }
+  for (const style of typeStyles(tokens)) {
+    names.add(`${CSS_VAR_PREFIX}type-${style.name}`);
+  }
   return names;
+}
+
+export function findUndefinedStyleVars(
+  css: string,
+  known: ReadonlySet<string>
+): string[] {
+  const text = stripCommentsPreserveLines(css);
+  const declared = new Set(
+    [...text.matchAll(/(?:^|[;{\s])--(bpp-[\w-]+)\s*:/g)].map(
+      (match) => match[1]
+    )
+  );
+  return [...new Set([...text.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]))]
+    .filter(
+      (name) =>
+        !name.startsWith(CSS_VAR_PREFIX) ||
+        (!known.has(name) && !declared.has(name))
+    )
+    .sort();
 }
 
 function undefinedStyleVars(tokens: DesignTokens, relPath: string): string[] {
   const css = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-  const declared = new Set(
-    [...css.matchAll(/(?:^|[;{\s])--([\w-]+)\s*:/g)].map((match) => match[1])
-  );
-  const known = tokenNames(tokens);
-  return [...new Set([...css.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]))]
-    .filter((name) => !known.has(name) && !declared.has(name))
-    .sort();
+  return findUndefinedStyleVars(css, tokenNames(tokens));
+}
+
+export function colorLiterals(
+  css: string,
+  file = 'packages/ui/styles/game.css'
+): string[] {
+  const problems: string[] = [];
+  const text = stripCommentsPreserveLines(css);
+  const pattern =
+    /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\s*\(/g;
+  text.split('\n').forEach((line, index) => {
+    const scrubbed = line.replace(/url\([^)]*\)/g, 'url()');
+    for (const match of scrubbed.matchAll(pattern)) {
+      problems.push(
+        `${file}:${index + 1} uses hardcoded color literal ${match[0]}; use a --bpp-* token or color-mix()`
+      );
+    }
+  });
+  return problems;
+}
+
+export function unprefixedClasses(
+  css: string,
+  file = 'packages/ui/styles/primitives.css'
+): string[] {
+  const problems: string[] = [];
+  const text = stripCommentsPreserveLines(css);
+  const stack: ('keyframes' | 'other')[] = [];
+  let headerStart = 0;
+  let quote: string | null = null;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === ';') {
+      headerStart = i + 1;
+      continue;
+    }
+    if (ch === '}') {
+      stack.pop();
+      headerStart = i + 1;
+      continue;
+    }
+    if (ch === '{') {
+      const rawHeader = text.slice(headerStart, i);
+      const trimmed = rawHeader.trim();
+      const inKeyframes = stack.includes('keyframes');
+      if (trimmed.startsWith('@')) {
+        stack.push(
+          /^@(?:-webkit-)?keyframes\b/i.test(trimmed) ? 'keyframes' : 'other'
+        );
+      } else {
+        stack.push('other');
+        if (!inKeyframes && trimmed.length > 0) {
+          const masked = rawHeader.replace(/\[[^\]]*\]/g, (attr) =>
+            attr.replace(/[^\n]/g, '_')
+          );
+          const leadingOffset = headerStart;
+          for (const chunkMatch of masked.matchAll(/[^\s>+~,()]+/g)) {
+            const chunk = chunkMatch[0];
+            const classes = [...chunk.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(
+              (m) => ({
+                name: m[1],
+                offset: leadingOffset + chunkMatch.index + m.index
+              })
+            );
+            if (classes.length === 0) continue;
+            if (!classes.some((c) => c.name.startsWith(CSS_VAR_PREFIX))) {
+              for (const cls of classes) {
+                const line = text.slice(0, cls.offset).split('\n').length;
+                problems.push(
+                  `${file}:${line} defines unprefixed class .${cls.name}; prefix with .bpp- or compound onto a .bpp-* selector`
+                );
+              }
+            }
+          }
+        }
+      }
+      headerStart = i + 1;
+    }
+  }
+  return problems;
+}
+
+export function themeInitialResets(
+  css: string,
+  file = TAILWIND_THEME
+): string[] {
+  const text = stripCommentsPreserveLines(css);
+  if (/:\s*initial\b/.test(text)) {
+    return [`${file} must not reset Tailwind namespaces with ': initial'`];
+  }
+  return [];
 }
 
 export function pxFontSizes(
@@ -263,14 +413,12 @@ export function pxFontSizes(
   file = 'packages/ui/styles/primitives.css'
 ): string[] {
   const problems: string[] = [];
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-    comment.replace(/[^\n]/g, ' ')
-  );
+  const text = stripCommentsPreserveLines(css);
   text.split('\n').forEach((line, index) => {
     const value = /(?:^|[;{\s])font-size\s*:\s*([^;}]*)/.exec(line)?.[1];
     if (value && /\d(?:\.\d+)?px\b/.test(value)) {
       problems.push(
-        `${file}:${index + 1} sets font-size: ${value.trim()}; use a --type-* token`
+        `${file}:${index + 1} sets font-size: ${value.trim()}; use a --bpp-type-* token`
       );
     }
   });
@@ -285,9 +433,9 @@ function resolveColor(
   const token = tokens.color.tokens.find((entry) => entry.name === name);
   if (!token || seen.has(name)) return undefined;
   seen.add(name);
-  const value = cssValue(token, tokens.color.themes[0].id);
-  const alias = /^var\(--([\w-]+)\)$/.exec(value);
-  return alias ? resolveColor(tokens, alias[1], seen) : value.toLowerCase();
+  const raw = rawTokenValue(token, tokens.color.themes[0].id);
+  const alias = /^\{([A-Za-z0-9][A-Za-z0-9_.-]*)\}$/.exec(raw);
+  return alias ? resolveColor(tokens, alias[1], seen) : raw.toLowerCase();
 }
 
 function pascalCase(name: string): string {
@@ -327,7 +475,9 @@ const androidName = (name: string): string => `bpp_${name.replace(/-/g, '_')}`;
 const appColors = (tokens: DesignTokens): DesignToken[] =>
   tokens.color.tokens.filter(
     (token) =>
-      !token.name.startsWith(INGAME_PREFIX) && !token.name.startsWith('hero-')
+      !token.name.startsWith(INGAME_PREFIX) &&
+      !token.name.startsWith('hero-') &&
+      !token.name.startsWith(CARD_PREFIX)
   );
 
 function typeStyles(tokens: DesignTokens): AppTypeStyle[] {
@@ -709,17 +859,24 @@ function main(argv: readonly string[]): void {
     }
   }
 
+  const themeCssPath = path.join(repoRoot, TAILWIND_THEME);
+  if (fs.existsSync(themeCssPath)) {
+    problems.push(
+      ...themeInitialResets(
+        fs.readFileSync(themeCssPath, 'utf8'),
+        TAILWIND_THEME
+      )
+    );
+  }
   for (const relPath of UI_COMPONENT_STYLES) {
+    const styleCss = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
     const missing = undefinedStyleVars(tokens, relPath);
     if (missing.length > 0) {
       problems.push(`${relPath} reads undefined tokens: ${missing.join(', ')}`);
     }
-    problems.push(
-      ...pxFontSizes(
-        fs.readFileSync(path.join(repoRoot, relPath), 'utf8'),
-        relPath
-      )
-    );
+    problems.push(...pxFontSizes(styleCss, relPath));
+    problems.push(...colorLiterals(styleCss, relPath));
+    problems.push(...unprefixedClasses(styleCss, relPath));
   }
   problems.push(...heroMismatches(tokens));
   problems.push(...supporterMismatches(tokens));

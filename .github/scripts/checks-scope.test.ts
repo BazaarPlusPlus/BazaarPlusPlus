@@ -157,6 +157,10 @@ test('shared inputs select owners and every contract consumer', () => {
       ['installer', 'installer-windows', 'mod', 'release']
     ],
     [
+      'bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs',
+      ['installer', 'installer-windows', 'ui']
+    ],
+    [
       'bazaarplusplus-installer/static/support/wechat-pay.svg',
       ['installer-frontend', 'site']
     ],

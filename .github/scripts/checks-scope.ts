@@ -234,6 +234,9 @@ export const SHARED_INPUTS: [string, string[]][] = [
   // Site browser goldens render the pinned hero portraits from the UI docs.
   ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
   ['bazaarplusplus-site/package.json', ['release']],
+  // Card catalog icon and chrome keys (AGENTS.md): packages/ui pins its
+  // GameIconKey and CardChromeKey sets to Rust extract.rs.
+  ['bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs', ['ui']],
   ['bazaarplusplus-installer/static/support/', ['site']],
   ['bazaarplusplus-installer/src-tauri/resources/', ['mod']],
   ['bazaarplusplus-installer/scripts/headless.ts', ['mod']],
