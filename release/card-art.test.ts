@@ -286,3 +286,39 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   await expect(publishCardArt(dir, store)).rejects.toThrow(portrait);
   expect(store.order).not.toContain('index.json');
 });
+
+test('encounterArt preserves optional boolean fullBleed and rejects non-boolean values', async () => {
+  const dir = artDirectory([]);
+  const file = path.join(dir, 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const store = memoryStore();
+  const layer = (bytes: string) => {
+    const digest = createHash('sha256')
+      .update(bytes)
+      .digest('hex')
+      .slice(0, 20);
+    const filename = `${digest}.webp`;
+    store.objects.set(filename, { bytes: Buffer.from(bytes), etag: digest });
+    return filename;
+  };
+  const background = layer('full bleed scene background');
+  const portrait = layer('full bleed character portrait');
+  index.encounterArt = {
+    lord: { background, portrait, fullBleed: true }
+  };
+  fs.writeFileSync(file, JSON.stringify(index));
+
+  await expect(publishCardArt(dir, store)).resolves.toBe(16);
+  const published = JSON.parse(
+    store.objects.get('index.json')!.bytes.toString('utf8')
+  );
+  expect(published.encounterArt.lord.fullBleed).toBe(true);
+
+  index.encounterArt = {
+    lord: { background, portrait, fullBleed: 'yes' }
+  };
+  fs.writeFileSync(file, JSON.stringify(index));
+  await expect(publishCardArt(dir, store)).rejects.toThrow(
+    'invalid encounter art layers: lord'
+  );
+});

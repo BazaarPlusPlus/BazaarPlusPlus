@@ -64,7 +64,10 @@ const index = JSON.parse(raw.toString()) as {
   icons?: Files;
   cardChrome?: Files;
   heroes?: Record<string, { portrait?: string; emblem?: string }>;
-  encounterArt?: Record<string, { background: string; portrait: string }>;
+  encounterArt?: Record<
+    string,
+    { background: string; portrait: string; fullBleed?: boolean }
+  >;
 };
 const { fx: fxIndex, icons, cardChrome, heroes } = index;
 if (!fxIndex || !Object.keys(fxIndex).length)

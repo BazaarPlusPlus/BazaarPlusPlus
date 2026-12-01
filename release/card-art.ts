@@ -123,7 +123,10 @@ interface CardArtIndex {
   heroes?: Record<string, { portrait: string; emblem: string }>;
   icons?: Record<string, string>;
   cardChrome?: Record<string, string>;
-  encounterArt?: Record<string, { background: string; portrait: string }>;
+  encounterArt?: Record<
+    string,
+    { background: string; portrait: string; fullBleed?: boolean }
+  >;
   text?: Partial<Record<(typeof locales)[number], string>>;
   encounters?: Partial<Record<(typeof locales)[number], string>>;
   game?: Partial<CardArtSource>;
@@ -296,10 +299,14 @@ export async function publishCardArt(
     for (const [id, layers] of Object.entries(index.encounterArt)) {
       if (
         !layers ||
+        typeof layers !== 'object' ||
+        Array.isArray(layers) ||
         typeof layers.background !== 'string' ||
         !artFile.test(layers.background) ||
         typeof layers.portrait !== 'string' ||
-        !artFile.test(layers.portrait)
+        !artFile.test(layers.portrait) ||
+        (layers.fullBleed !== undefined &&
+          typeof layers.fullBleed !== 'boolean')
       )
         throw new Error(`invalid encounter art layers: ${id}`);
       extraArtFiles.add(layers.background);
