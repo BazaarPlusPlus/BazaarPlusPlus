@@ -44,10 +44,10 @@ export function GameAssetsPanel() {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent}
-              className="mt-2 block h-1.5 overflow-hidden rounded-full bg-hover"
+              className="mt-2 block h-1.5 overflow-hidden rounded-full bg-bpp-hover"
             >
               <span
-                className="block h-full rounded-full bg-accent transition-[width]"
+                className="block h-full rounded-full bg-bpp-accent transition-[width]"
                 style={{ width: `${percent}%` }}
               />
             </span>
@@ -66,7 +66,7 @@ export function GameAssetsPanel() {
       {status.exportedAtMs !== null && (
         <div className="bpp-kv">
           <span className="bpp-kv-key">{t('gameAssetsExportedAt')}</span>
-          <span className="bpp-kv-value tnum">
+          <span className="bpp-kv-value bpp-tnum">
             {formatDateTime(
               new Date(status.exportedAtMs).toISOString(),
               locale
@@ -74,7 +74,7 @@ export function GameAssetsPanel() {
           </span>
           <span />
           <span className="bpp-kv-key">{t('gameAssetsSize')}</span>
-          <span className="bpp-kv-value tnum">
+          <span className="bpp-kv-value bpp-tnum">
             {t('gameAssetsSizeValue', {
               files: status.files,
               size: formatBytes(status.bytes, locale)

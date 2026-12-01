@@ -52,7 +52,7 @@ export function HistoryFilters({
           { value: ALL, label: t('historyFilterAllHeroes') },
           ...heroOptions.map((hero) => ({
             value: hero,
-            label: formatHero(hero, t)
+            label: formatHero(hero, locale)
           }))
         ]}
         onChange={(hero) =>

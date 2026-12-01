@@ -19,6 +19,7 @@ describe('History hero and rank labels', () => {
   it.each([
     ['The Dragons', '双龙', 'The Dragons'],
     ['TheDragons', '双龙', 'The Dragons'],
+    ['Hero8', '双龙', 'The Dragons'],
     ['Vanessa', '凡妮莎', 'Vanessa'],
     ['Pygmalien', '皮格马利翁', 'Pygmalien'],
     ['Dooley', '杜利', 'Dooley'],
@@ -28,8 +29,8 @@ describe('History hero and rank labels', () => {
     ['Karnok', '卡诺克', 'Karnok'],
     ['SomeNewHero', 'SomeNewHero', 'SomeNewHero']
   ])('presents hero %s in each locale', (hero, zh, en) => {
-    expect(formatHero(hero, zhT)).toBe(zh);
-    expect(formatHero(hero, enT)).toBe(en);
+    expect(formatHero(hero, 'zh')).toBe(zh);
+    expect(formatHero(hero, 'en')).toBe(en);
   });
 
   it.each([

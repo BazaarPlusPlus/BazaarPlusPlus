@@ -68,7 +68,7 @@ export function HistoryCardCatalog({
       dialogHost={CardDialogHost}
     >
       {progress && (
-        <p role="status" className="m-0 text-small text-text-3">
+        <p role="status" className="m-0 text-bpp-small text-bpp-text-3">
           {t('cardCatalogExporting', {
             percent: Math.floor(
               (progress.done * 100) / Math.max(progress.total, 1)

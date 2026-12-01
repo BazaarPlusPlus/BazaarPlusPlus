@@ -163,7 +163,7 @@ export function ConfirmNote({
 }
 
 export function ConfirmTarget({ children }: { children: ReactNode }) {
-  return <div className="bpp-confirm-target selectable">{children}</div>;
+  return <div className="bpp-confirm-target bpp-selectable">{children}</div>;
 }
 
 export function requestConfirmDialogDismiss({

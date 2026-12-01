@@ -127,7 +127,7 @@ export default function Stream() {
         <div className="bpp-field-row">
           <div
             id="stream-obs-url"
-            className={`bpp-input is-readonly selectable flex-1 ${snapshot.oneOff.obsUrl ? 'mono' : ''}`}
+            className={`bpp-input is-readonly bpp-selectable flex-1 ${snapshot.oneOff.obsUrl ? 'bpp-mono' : ''}`}
             aria-label={t('streamObsUrlLabel')}
           >
             {snapshot.oneOff.obsUrl ?? t('streamObsPlaceholder')}
@@ -217,7 +217,7 @@ export default function Stream() {
               value={snapshot.crop.code}
               disabled={!snapshot.crop.canEdit}
               onChange={(event) => intents.setCropCode(event.target.value)}
-              className="bpp-input mono min-w-[180px] flex-1"
+              className="bpp-input bpp-mono min-w-[180px] flex-1"
             />
             <Button
               variant="primary"
@@ -299,7 +299,7 @@ function InfoMetric({
     <>
       <span className="bpp-kv-key">{label}</span>
       <span
-        className={`bpp-kv-value selectable ${mono ? 'mono' : 'tnum'}`}
+        className={`bpp-kv-value bpp-selectable ${mono ? 'bpp-mono' : 'bpp-tnum'}`}
         title={value}
       >
         {value}

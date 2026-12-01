@@ -35,14 +35,14 @@ export function ResetDataFailureDetails({ paths }: { paths: string[] }) {
   };
 
   return (
-    <details className="bpp-details selectable">
+    <details className="bpp-details bpp-selectable">
       <summary>
         <ChevronRight size={14} className="bpp-details-chevron" />
         <ListX size={14} />
         {t('resetDataFailureDetails')}
       </summary>
       <div className="mt-3 flex flex-col gap-3">
-        <ul className="m-0 max-h-32 overflow-auto pl-4 font-mono leading-relaxed">
+        <ul className="m-0 max-h-32 overflow-auto pl-4 font-bpp-mono leading-relaxed">
           {paths.map((path) => (
             <li key={path} className="break-all">
               {path}

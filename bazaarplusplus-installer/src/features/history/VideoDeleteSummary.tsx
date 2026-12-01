@@ -14,7 +14,7 @@ export interface VideoDeleteTarget {
 export function VideoDeleteSummary({ target }: { target: VideoDeleteTarget }) {
   const { locale, t } = useI18n();
   return (
-    <div className="bpp-confirm-target selectable">
+    <div className="bpp-confirm-target bpp-selectable">
       <dl className="bpp-video-delete-summary">
         <dt>{t('deleteVideoRunDate')}</dt>
         <dd>{formatDateTime(target.runStartedAt, locale)}</dd>

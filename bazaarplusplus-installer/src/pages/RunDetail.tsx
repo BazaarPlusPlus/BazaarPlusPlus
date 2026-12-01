@@ -75,7 +75,7 @@ export default function RunDetail() {
     );
 
   const pageTitle =
-    (detail ? formatHero(detail.run.hero, t) : undefined) ??
+    (detail ? formatHero(detail.run.hero, locale) : undefined) ??
     (page.state.phase === 'initial-loading'
       ? t('runDetailLoading')
       : page.state.phase === 'not-found'
@@ -161,11 +161,11 @@ export default function RunDetail() {
               >
                 {runResult ? t(runResult.key) : '-'}
               </span>
-              <div className="bpp-row-copy selectable">
+              <div className="bpp-row-copy bpp-selectable">
                 <span className="bpp-row-title">
                   {t('runDetailPlayer')} {detail.run.player_name ?? '-'}
                 </span>
-                <span className="bpp-row-description tnum">
+                <span className="bpp-row-description bpp-tnum">
                   {formatDateTime(detail.run.started_at_utc, locale)} –{' '}
                   {formatDateTime(detail.run.ended_at_utc, locale)}
                 </span>
@@ -252,7 +252,8 @@ export default function RunDetail() {
                         opponent:
                           [
                             b.opponent_name,
-                            b.opponent_hero && formatHero(b.opponent_hero, t)
+                            b.opponent_hero &&
+                              formatHero(b.opponent_hero, locale)
                           ]
                             .filter(Boolean)
                             .join(' · ') || '-',
@@ -325,7 +326,7 @@ export default function RunDetail() {
                                   [
                                     target.opponent_name,
                                     target.opponent_hero &&
-                                      formatHero(target.opponent_hero, t)
+                                      formatHero(target.opponent_hero, locale)
                                   ]
                                     .filter(Boolean)
                                     .join(' · ') || '-',
@@ -437,7 +438,7 @@ function BattleRow({
       day: battle.day ?? '-',
       opponent:
         battle.opponent_name ??
-        (battle.opponent_hero ? formatHero(battle.opponent_hero, t) : '-')
+        (battle.opponent_hero ? formatHero(battle.opponent_hero, locale) : '-')
     });
 
   const retryFailure = () => {
@@ -456,7 +457,9 @@ function BattleRow({
           {t(battleResult.key)}
         </td>
         <td className="font-medium" title={battle.opponent_hero ?? undefined}>
-          {battle.opponent_hero ? formatHero(battle.opponent_hero, t) : '-'}
+          {battle.opponent_hero
+            ? formatHero(battle.opponent_hero, locale)
+            : '-'}
         </td>
         <td className="is-muted" title={battle.opponent_name ?? undefined}>
           {battle.opponent_name ?? '-'}
@@ -471,7 +474,7 @@ function BattleRow({
         <td>
           {battle.video ? (
             <div className="flex items-center justify-end gap-2">
-              <span className="text-text-3 tnum text-sm selectable">
+              <span className="text-bpp-text-3 bpp-tnum text-sm bpp-selectable">
                 {formatDuration(battle.video.duration_ms, locale)} ·{' '}
                 {formatBytes(battle.video.file_size_bytes, locale)}
               </span>
@@ -507,7 +510,7 @@ function BattleRow({
             <span
               title={t('noVideo')}
               aria-label={t('noVideo')}
-              className="flex justify-end text-text-3"
+              className="flex justify-end text-bpp-text-3"
             >
               <FileQuestion size={14} />
             </span>
@@ -557,7 +560,7 @@ function BattleVideoActions({
       day: battle.day ?? '-',
       opponent:
         battle.opponent_name ??
-        (battle.opponent_hero ? formatHero(battle.opponent_hero, t) : '-')
+        (battle.opponent_hero ? formatHero(battle.opponent_hero, locale) : '-')
     });
   const retryFailure = () => {
     if (!battle.video || !failure) return;
@@ -572,7 +575,7 @@ function BattleVideoActions({
     <div className="flex flex-wrap items-center gap-2">
       {battle.video && (
         <>
-          <span className="text-text-3 tnum text-sm selectable">
+          <span className="text-bpp-text-3 bpp-tnum text-sm bpp-selectable">
             {formatDuration(battle.video.duration_ms, locale)} ·{' '}
             {formatBytes(battle.video.file_size_bytes, locale)}
           </span>
