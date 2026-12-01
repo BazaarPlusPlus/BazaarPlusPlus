@@ -2,9 +2,11 @@
 #pragma warning disable CS0436
 using System.Runtime.CompilerServices;
 using BazaarGameShared;
+using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Infra.Messages;
 using BazaarGameShared.Infra.Messages.CombatSimEvents;
 using BazaarPlusPlus.Core.Events;
+using BazaarPlusPlus.Game.RunLogging;
 using MessagePack;
 
 namespace BazaarPlusPlus.Patches.RunLogging;
@@ -122,70 +124,166 @@ internal static class RunMessageStreamTap
 
     private static PveCombatSummary ExtractPveSummary(PendingPveOpening opening, CombatSim combat)
     {
-        var goldHits = 0;
-        var xpHits = 0;
         var frames = combat.Frames;
-        var frameCount = frames?.Count ?? 0;
-        if (frames != null)
+        var builder = new PveCombatSummaryBuilder(
+            opening.EncounterId,
+            opening.Day,
+            opening.Hour,
+            combat.Winner.ToString(),
+            combat.Loser.ToString(),
+            frames?.Count ?? 0
+        );
+
+        if (combat.OpponentHealthThresholdsForGold is { Count: > 0 } goldThresholds)
         {
-            for (var f = 0; f < frames.Count; f++)
-            {
-                var events = frames[f]?.Events;
-                if (events == null)
-                    continue;
-                for (var e = 0; e < events.Count; e++)
-                {
-                    if (events[e] is CombatSimEventMonsterGoldReceived)
-                        goldHits++;
-                    else if (events[e] is CombatSimEventMonsterXpReceived)
-                        xpHits++;
-                }
-            }
+            for (var i = 0; i < goldThresholds.Count; i++)
+                builder.AddGoldThreshold(goldThresholds[i]);
         }
 
-        Dictionary<string, Dictionary<string, int>>? cardStats = null;
+        if (combat.OpponentHealthThresholdsForXp is { Count: > 0 } xpThresholds)
+        {
+            for (var i = 0; i < xpThresholds.Count; i++)
+                builder.AddXpThreshold(xpThresholds[i]);
+        }
+
         if (combat.CardStats is { Count: > 0 } rawStats)
         {
-            cardStats = new Dictionary<string, Dictionary<string, int>>(
-                rawStats.Count,
-                StringComparer.Ordinal
-            );
             foreach (var entry in rawStats)
             {
                 if (entry.Value is not { Count: > 0 })
                     continue;
-                var perCard = new Dictionary<string, int>(
-                    entry.Value.Count,
-                    StringComparer.Ordinal
-                );
                 foreach (var stat in entry.Value)
-                    perCard[stat.Key.ToString()] = stat.Value;
-                if (perCard.Count > 0)
-                    cardStats[entry.Key] = perCard;
+                    builder.SetCardStat(entry.Key, stat.Key.ToString(), stat.Value);
             }
-            if (cardStats.Count == 0)
-                cardStats = null;
         }
 
-        return new PveCombatSummary
+        if (frames != null)
         {
-            EncounterId = opening.EncounterId,
-            Day = opening.Day,
-            Hour = opening.Hour,
-            Winner = combat.Winner.ToString(),
-            Loser = combat.Loser.ToString(),
-            FrameCount = frameCount,
-            OpponentHealthThresholdsForGold = combat.OpponentHealthThresholdsForGold
-                is { Count: > 0 } goldThresholds
-                ? new List<float>(goldThresholds)
-                : null,
-            OpponentHealthThresholdsForXp = combat.OpponentHealthThresholdsForXp
-                is { Count: > 0 } xpThresholds
-                ? new List<float>(xpThresholds)
-                : null,
-            GoldThresholdsHit = goldHits,
-            XpThresholdsHit = xpHits,
-            CardStats = cardStats,
-        };
+            for (var f = 0; f < frames.Count; f++)
+            {
+                var frame = frames[f];
+                if (frame == null)
+                    continue;
+
+                var events = frame.Events;
+                if (events != null)
+                {
+                    for (var e = 0; e < events.Count; e++)
+                    {
+                        switch (events[e])
+                        {
+                            case CombatSimEventMonsterGoldReceived:
+                                builder.RecordMonsterGoldReceived();
+                                break;
+                            case CombatSimEventMonsterXpReceived:
+                                builder.RecordMonsterXpReceived();
+                                break;
+                            case CombatSimEventCardQuestUpdated questUpdated:
+                                builder.RecordCardQuestUpdated(
+                                    questUpdated.InstanceId,
+                                    questUpdated.QuestGroupIndex,
+                                    questUpdated.QuestEntryIndex,
+                                    questUpdated.NewProgress
+                                );
+                                break;
+                            case CombatSimEventCardQuestCompleted questCompleted:
+                                builder.RecordCardQuestCompleted(
+                                    questCompleted.InstanceId,
+                                    questCompleted.QuestGroupIndex,
+                                    questCompleted.QuestEntryIndex
+                                );
+                                break;
+                        }
+                    }
+                }
+
+                FeedPlayerUpdate(builder, f, isPlayer: true, frame.PlayerUpdates);
+                FeedPlayerUpdate(builder, f, isPlayer: false, frame.OpponentUpdates);
+                FeedCardUpdates(builder, frame.CardUpdates);
+            }
+        }
+
+        return builder.Build();
+    }
+
+    private static void FeedPlayerUpdate(
+        PveCombatSummaryBuilder builder,
+        int frameIndex,
+        bool isPlayer,
+        CombatSimPlayerUpdate? update
+    )
+    {
+        if (update == null)
+            return;
+
+        var adjustments = update.HealthAdjustments;
+        if (adjustments != null)
+        {
+            for (var i = 0; i < adjustments.Count; i++)
+            {
+                var adjustment = adjustments[i];
+                if (adjustment == null)
+                    continue;
+                builder.RecordHealthAdjustment(
+                    frameIndex,
+                    isPlayer,
+                    adjustment.DamageType.ToString(),
+                    adjustment.AttributeChanged.ToString(),
+                    adjustment.Amount
+                );
+            }
+        }
+
+        var attributes = update.Attributes;
+        if (attributes != null)
+        {
+            foreach (var entry in attributes)
+            {
+                var attribute = entry.Value;
+                if (attribute == null)
+                    continue;
+                builder.RecordPlayerAttributeUpdate(
+                    isPlayer,
+                    attribute.AttributeType.ToString(),
+                    attribute.PreviousValue,
+                    attribute.CurrentValue
+                );
+            }
+        }
+    }
+
+    private static void FeedCardUpdates(
+        PveCombatSummaryBuilder builder,
+        Dictionary<InstanceId, CombatSimCardUpdate>? cardUpdates
+    )
+    {
+        if (cardUpdates == null)
+            return;
+
+        foreach (var entry in cardUpdates)
+        {
+            var cardUpdate = entry.Value;
+            var attributes = cardUpdate?.Attributes;
+            if (attributes == null)
+                continue;
+
+            var instanceId = string.IsNullOrEmpty(entry.Key.Value)
+                ? cardUpdate!.CardInstanceId.Value
+                : entry.Key.Value;
+            if (string.IsNullOrEmpty(instanceId))
+                continue;
+
+            foreach (var attrEntry in attributes)
+            {
+                var attribute = attrEntry.Value;
+                if (attribute == null)
+                    continue;
+                builder.RecordCardAttributeUpdate(
+                    instanceId,
+                    attribute.AttributeType.ToString(),
+                    attribute.CurrentValue
+                );
+            }
+        }
     }
 }

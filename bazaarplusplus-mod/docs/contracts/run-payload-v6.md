@@ -67,11 +67,24 @@ Run can carry a newer game version than its `run_started` event, so `run_resumed
 size-budget event trimming alongside terminal lifecycle events.
 
 A `pve_combat_recorded` event carries a lightweight summary extracted from a PvE `NetMessageCombatSim`
-(when preceded by a matching `Combat`-state `NetMessageGameSim`): `day`, `hour`, `encounter_id`,
-`combat_kind` (`Combat`), `winner`, `loser`, `frame_count`, `duration_ms` (`frame_count * 50`),
-`opponent_health_thresholds_for_gold`, `opponent_health_thresholds_for_xp`, `gold_thresholds_hit`,
-`xp_thresholds_hit`, and optional `card_stats`. Its `seq` sits on the shared timeline between the
-opening and closing `NetMessageGameSim` frames.
+(when preceded by a matching `Combat`-state `NetMessageGameSim`) via `PveCombatSummaryBuilder` on both
+Desktop and Android hosts: `day`, `hour`, `encounter_id`, `combat_kind` (`Combat`), `winner`, `loser`,
+`frame_count`, `duration_ms` (`frame_count * 50`), `opponent_health_thresholds_for_gold`,
+`opponent_health_thresholds_for_xp`, `gold_thresholds_hit`, `xp_thresholds_hit`, and optional
+`card_stats`. Optional summary fields are omitted from JSON when null or empty:
+`player_health_start`/`player_health_end`/`player_health_min` and
+`opponent_health_start`/`opponent_health_end`/`opponent_health_min` (tracked from `Attributes[Health]`
+`PreviousValue`/`CurrentValue` when a combatant's health changes), `player_damage_taken_after_30s` and
+`opponent_damage_taken_after_30s` (incoming `Damage`/`Burn`/`Poison`/`Sandstorm` losses on `Health` or
+`Shield`, excluding shield removal and `Joy`, across frames with index `>= 600`; emitted including `0`
+when combat reaches frame 600 and omitted otherwise), `player_attribute_changes` (final values of
+persistent `EPlayerAttributeType` updates: `Gold`, `Experience`, `Income`, `HealthMax`, `HealthRegen`,
+`Prestige`, `Level`, `RerollCostModifier`, `Custom_*`), `card_quest_changes` (folded per
+`instance_id`/`quest_group_index`/`quest_entry_index` from `CombatSimEventCardQuestUpdated` and
+`CombatSimEventCardQuestCompleted` to final optional `progress` and `completed`), and
+`card_attribute_changes` (final values per `instance_id` of persistent `ECardAttributeType` updates:
+`BuyPrice`, `SellPrice`, `Counter`, `QuestCompletedCount`, `Tiny`, `Custom_*`, `Quest_*`). Its `seq`
+sits on the shared timeline between the opening and closing `NetMessageGameSim` frames.
 
 Rows of kind `stream_message` and `stream_command` are not events: they make up key `8`, below.
 

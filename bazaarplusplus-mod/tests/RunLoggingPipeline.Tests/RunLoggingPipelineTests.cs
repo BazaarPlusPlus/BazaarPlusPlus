@@ -239,8 +239,113 @@ public sealed class RunLoggingPipelineTests : IDisposable
                 ) == 2
                 && h.Count(
                     "SELECT json_extract(payload_json, '$.card_stats.itm_1.DamageDealt') FROM run_events WHERE run_id='run-pve' AND kind='pve_combat_recorded'"
-                ) == 250,
-            "pve_combat_recorded persists winner, duration, threshold hits, and card_stats."
+                ) == 250
+                && h.Text(
+                    "SELECT COALESCE(json_type(payload_json, '$.player_health_start'), 'absent') FROM run_events WHERE run_id='run-pve' AND kind='pve_combat_recorded'"
+                ) == "absent"
+                && h.Text(
+                    "SELECT COALESCE(json_type(payload_json, '$.player_damage_taken_after_30s'), 'absent') FROM run_events WHERE run_id='run-pve' AND kind='pve_combat_recorded'"
+                ) == "absent",
+            "pve_combat_recorded persists winner, duration, threshold hits, and card_stats while omitting unset optional fields."
+        );
+        module.Stop();
+    }
+
+    [Fact]
+    public void PveCombatSummaryPersistsEnhancedFieldsWithExactSnakeCaseKeys()
+    {
+        var h = new Harness(Path.Combine(_root, "pve-summary-enhanced"));
+        var bus = new InMemoryBppEventBus();
+        var module = h.CreateModule(bus);
+        module.Start();
+
+        h.Probe.Basics = Basics(day: 5, hour: 4, victories: 2, losses: 0);
+        h.Activate(bus, "run-pve-rich");
+
+        var builder = new PveCombatSummaryBuilder(
+            "monster-lich",
+            day: 5,
+            hour: 4,
+            winner: "Player",
+            loser: "Opponent",
+            frameCount: 640
+        );
+        builder.AddGoldThreshold(0.5f);
+        builder.RecordMonsterGoldReceived();
+        builder.SetCardStat("itm_1", "DamageDealt", 900);
+        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 600, 180);
+        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Health", 180, 260);
+        builder.RecordPlayerAttributeUpdate(isPlayer: false, "Health", 800, 0);
+        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Gold", 10, 14);
+        builder.RecordPlayerAttributeUpdate(isPlayer: true, "Custom_2", 1, 2);
+        builder.RecordHealthAdjustment(600, isPlayer: true, "Sandstorm", "Health", -45);
+        builder.RecordHealthAdjustment(610, isPlayer: false, "Burn", "Shield", -30);
+        builder.RecordCardQuestUpdated("itm_q", 0, 1, 4);
+        builder.RecordCardQuestCompleted("itm_q", 0, 1);
+        builder.RecordCardQuestCompleted("itm_q", 1, 0);
+        builder.RecordCardAttributeUpdate("itm_1", "SellPrice", 12);
+        builder.RecordCardAttributeUpdate("itm_1", "Cooldown", 1500);
+
+        bus.Publish(new RunMessageStreamFrameObserved { PveCombat = builder.Build() });
+        Check.That(
+            module.FlushPendingWrites(TimeSpan.FromSeconds(2)),
+            "FlushPendingWrites drains enhanced pve_combat_recorded event."
+        );
+
+        const string where =
+            "FROM run_events WHERE run_id='run-pve-rich' AND kind='pve_combat_recorded'";
+        Check.That(
+            h.Count($"SELECT json_extract(payload_json, '$.player_health_start') {where}") == 600
+                && h.Count($"SELECT json_extract(payload_json, '$.player_health_end') {where}")
+                    == 260
+                && h.Count($"SELECT json_extract(payload_json, '$.player_health_min') {where}")
+                    == 180
+                && h.Count($"SELECT json_extract(payload_json, '$.opponent_health_start') {where}")
+                    == 800
+                && h.Count($"SELECT json_extract(payload_json, '$.opponent_health_end') {where}")
+                    == 0
+                && h.Count($"SELECT json_extract(payload_json, '$.opponent_health_min') {where}")
+                    == 0
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.player_damage_taken_after_30s') {where}"
+                ) == 45
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.opponent_damage_taken_after_30s') {where}"
+                ) == 30
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.player_attribute_changes.Gold') {where}"
+                ) == 14
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.player_attribute_changes.Custom_2') {where}"
+                ) == 2
+                && h.Text(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[0].instance_id') {where}"
+                ) == "itm_q"
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[0].quest_group_index') {where}"
+                ) == 0
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[0].quest_entry_index') {where}"
+                ) == 1
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[0].progress') {where}"
+                ) == 4
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[0].completed') {where}"
+                ) == 1
+                && h.Text(
+                    $"SELECT COALESCE(json_type(payload_json, '$.card_quest_changes[1].progress'), 'absent') {where}"
+                ) == "absent"
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_quest_changes[1].completed') {where}"
+                ) == 1
+                && h.Count(
+                    $"SELECT json_extract(payload_json, '$.card_attribute_changes.itm_1.SellPrice') {where}"
+                ) == 12
+                && h.Text(
+                    $"SELECT COALESCE(json_type(payload_json, '$.card_attribute_changes.itm_1.Cooldown'), 'absent') {where}"
+                ) == "absent",
+            "pve_combat_recorded persists all enhanced summary fields under exact snake_case keys."
         );
         module.Stop();
     }

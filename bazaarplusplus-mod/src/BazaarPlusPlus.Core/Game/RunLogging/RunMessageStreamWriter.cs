@@ -97,6 +97,23 @@ internal sealed class RunMessageStreamWriter
                     GoldThresholdsHit = pve.GoldThresholdsHit,
                     XpThresholdsHit = pve.XpThresholdsHit,
                     CardStats = pve.CardStats is { Count: > 0 } ? pve.CardStats : null,
+                    PlayerHealthStart = pve.PlayerHealthStart,
+                    PlayerHealthEnd = pve.PlayerHealthEnd,
+                    PlayerHealthMin = pve.PlayerHealthMin,
+                    OpponentHealthStart = pve.OpponentHealthStart,
+                    OpponentHealthEnd = pve.OpponentHealthEnd,
+                    OpponentHealthMin = pve.OpponentHealthMin,
+                    PlayerDamageTakenAfter30s = pve.PlayerDamageTakenAfter30s,
+                    OpponentDamageTakenAfter30s = pve.OpponentDamageTakenAfter30s,
+                    PlayerAttributeChanges = pve.PlayerAttributeChanges is { Count: > 0 }
+                        ? pve.PlayerAttributeChanges
+                        : null,
+                    CardQuestChanges = pve.CardQuestChanges is { Count: > 0 } questChanges
+                        ? MapCardQuestChanges(questChanges)
+                        : null,
+                    CardAttributeChanges = pve.CardAttributeChanges is { Count: > 0 }
+                        ? pve.CardAttributeChanges
+                        : null,
                 }
             );
             return;
@@ -116,5 +133,26 @@ internal sealed class RunMessageStreamWriter
         );
         if (frame.CommandNumber is { } commandNumber && entry != null)
             _commandSeqs[commandNumber] = entry.Seq;
+    }
+
+    private static List<RunLogCardQuestChange> MapCardQuestChanges(
+        List<PveCardQuestChange> questChanges
+    )
+    {
+        var mapped = new List<RunLogCardQuestChange>(questChanges.Count);
+        foreach (var change in questChanges)
+        {
+            mapped.Add(
+                new RunLogCardQuestChange
+                {
+                    InstanceId = change.InstanceId,
+                    QuestGroupIndex = change.QuestGroupIndex,
+                    QuestEntryIndex = change.QuestEntryIndex,
+                    Progress = change.Progress,
+                    Completed = change.Completed,
+                }
+            );
+        }
+        return mapped;
     }
 }
