@@ -1,4 +1,5 @@
 #nullable enable
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace BazaarPlusPlus.Storage.RunLog;
@@ -71,4 +72,42 @@ public sealed class RunLogEvent
     public int? XpThresholdsHit { get; set; }
 
     public Dictionary<string, Dictionary<string, int>>? CardStats { get; set; }
+
+    public int? PlayerHealthStart { get; set; }
+
+    public int? PlayerHealthEnd { get; set; }
+
+    public int? PlayerHealthMin { get; set; }
+
+    public int? OpponentHealthStart { get; set; }
+
+    public int? OpponentHealthEnd { get; set; }
+
+    public int? OpponentHealthMin { get; set; }
+
+    // SnakeCaseNamingStrategy omits the underscore before digits, so pin the contract key explicitly.
+    [JsonProperty("player_damage_taken_after_30s")]
+    public int? PlayerDamageTakenAfter30s { get; set; }
+
+    [JsonProperty("opponent_damage_taken_after_30s")]
+    public int? OpponentDamageTakenAfter30s { get; set; }
+
+    public Dictionary<string, int>? PlayerAttributeChanges { get; set; }
+
+    public List<RunLogCardQuestChange>? CardQuestChanges { get; set; }
+
+    public Dictionary<string, Dictionary<string, int>>? CardAttributeChanges { get; set; }
+}
+
+public sealed class RunLogCardQuestChange
+{
+    public string InstanceId { get; set; } = string.Empty;
+
+    public int QuestGroupIndex { get; set; }
+
+    public int QuestEntryIndex { get; set; }
+
+    public int? Progress { get; set; }
+
+    public bool Completed { get; set; }
 }

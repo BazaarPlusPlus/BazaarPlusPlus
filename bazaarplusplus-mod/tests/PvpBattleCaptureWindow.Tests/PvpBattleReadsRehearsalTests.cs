@@ -5,7 +5,7 @@ namespace BazaarPlusPlus.Tests.PvpBattles;
 
 public sealed class PvpBattleReadsRehearsalTests
 {
-    private const int PlayerSteps = 10;
+    private const int PlayerSteps = 13;
 
     [Fact]
     public void ThePlayersReadsRunOneAFrameOnceThePlayerIsReadable()
@@ -35,6 +35,9 @@ public sealed class PvpBattleReadsRehearsalTests
                 "player Income",
                 "player Gold",
                 "player Victories",
+                "player Stash",
+                "player UnlockedHandSockets",
+                "player UnlockedStashSockets",
             ],
             h.Reads
         );
@@ -84,7 +87,6 @@ public sealed class PvpBattleReadsRehearsalTests
                 "opening OpponentPrestige",
                 "opening OpponentVictories",
                 "player Attributes",
-                "player Stash",
                 "opponent Skills",
                 "serialize",
                 "opponent Hand",
@@ -93,6 +95,20 @@ public sealed class PvpBattleReadsRehearsalTests
         );
         Assert.Empty(h.Scripted.LateReads);
         Assert.True(h.Rehearsal.IsDone);
+    }
+
+    [Fact]
+    public void AThrowingPlayerStashStillRehearsesUnlockedSockets()
+    {
+        var h = new Harness(attempts: 2) { Readable = true };
+        h.Scripted.PlayerStashCards = () => throw new InvalidOperationException("stash unreadable");
+
+        for (var i = 0; i < PlayerSteps + 1; i++)
+            h.Tick();
+
+        Assert.Equal(2, h.Reads.Count(read => read == "player Stash"));
+        Assert.Contains("player UnlockedHandSockets", h.Reads);
+        Assert.Contains("player UnlockedStashSockets", h.Reads);
     }
 
     [Fact]
@@ -264,6 +280,18 @@ public sealed class PvpBattleReadsRehearsalTests
         {
             reads.Add("player Stash");
             return inner.PlayerStash();
+        }
+
+        public int? PlayerUnlockedHandSockets()
+        {
+            reads.Add("player UnlockedHandSockets");
+            return inner.PlayerUnlockedHandSockets();
+        }
+
+        public int? PlayerUnlockedStashSockets()
+        {
+            reads.Add("player UnlockedStashSockets");
+            return inner.PlayerUnlockedStashSockets();
         }
 
         public PvpReplayPart KeepReplayPart(

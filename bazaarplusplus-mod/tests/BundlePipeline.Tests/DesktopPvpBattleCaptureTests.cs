@@ -117,6 +117,41 @@ public sealed class DesktopPvpBattleCaptureTests
     }
 
     [Fact]
+    public static void OpponentOpeningCardsCaptureSortedEmptyAndNullHiddenTags()
+    {
+        var opening = Opening(ERunState.PVPCombat);
+        opening.Data.Events.Add(Spawned("opp-tagged", EContainerSocketId.Socket_0));
+        opening.Data.Events.Add(Spawned("opp-empty", EContainerSocketId.Socket_1));
+        opening.Data.Events.Add(Spawned("opp-unreadable", EContainerSocketId.Socket_2));
+        opening.Data.Cards["opp-tagged"] = new SimUpdateCard
+        {
+            InstanceId = "opp-tagged",
+            HiddenTags = [EHiddenTag.Unsellable, EHiddenTag.Burn, EHiddenTag.Damage],
+        };
+        opening.Data.Cards["opp-empty"] = new SimUpdateCard
+        {
+            InstanceId = "opp-empty",
+            HiddenTags = [],
+        };
+
+        var hand = Capture(opening).Manifest.Snapshots.OpponentHand.Items;
+
+        Check.That(
+            hand[0].HiddenTags is { } tagged
+                && tagged.SequenceEqual(["Burn", "Damage", "Unsellable"]),
+            "Opponent opening card hidden tags are captured and sorted ordinally."
+        );
+        Check.That(
+            hand[1].HiddenTags is { Count: 0 },
+            "An opponent opening card with an explicit empty HiddenTags set captures an empty list."
+        );
+        Check.That(
+            hand[2].HiddenTags == null,
+            "An opponent opening card with no HiddenTags update, no live card, and no template preserves null."
+        );
+    }
+
+    [Fact]
     public static void AnEmptyOpponentNameLeavesTheOtherOpponentFields()
     {
         var opening = Opening(ERunState.PVPCombat);

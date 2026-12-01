@@ -90,6 +90,7 @@ public static class PvpBattleSnapshotsCodec
             Tier = card.Tier,
             Enchant = card.Enchant,
             Tags = new List<string>(card.Tags),
+            HiddenTags = card.HiddenTags == null ? null : new List<string>(card.HiddenTags),
             Attributes = new Dictionary<string, int>(card.Attributes),
         };
 
@@ -126,6 +127,7 @@ public static class PvpBattleSnapshotsCodec
             Tier = card.Tier,
             Enchant = card.Enchant,
             Tags = new List<string>(card.Tags),
+            HiddenTags = card.HiddenTags == null ? null : new List<string>(card.HiddenTags),
             Attributes = new Dictionary<string, int>(card.Attributes),
         };
         return true;

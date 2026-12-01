@@ -180,8 +180,12 @@ public sealed class BundlePipelineTests : IDisposable
             runOnly.Payload.Battles[0].Replay?.PlayerAttributes?["HealthRegen"] == 12
                 && runOnly.Payload.Battles[0].Replay?.PlayerStash
                     is [{ InstanceId: "itm_stash", Tier: "Bronze" } stashCard]
-                && stashCard.Attributes["Quest_1"] == 2,
-            "The recorded player attributes and stash travel from the Replay Payload into the Bundle."
+                && stashCard.Attributes["Quest_1"] == 2
+                && stashCard.HiddenTags != null
+                && stashCard.HiddenTags.SequenceEqual(["Quest"])
+                && runOnly.Payload.Battles[0].Replay?.PlayerUnlockedHandSockets == 0x1F8
+                && runOnly.Payload.Battles[0].Replay?.PlayerUnlockedStashSockets == 0x3FF,
+            "The recorded player attributes, stash, and unlocked sockets travel from the Replay Payload into the Bundle."
         );
         Check.That(
             runOnly.Payload.Run.ServerBuildId == "server-build-13176"
@@ -1534,8 +1538,11 @@ internal static class SealInputs
                         Section = "Stash",
                         Tier = "Bronze",
                         Attributes = new Dictionary<string, int> { ["Quest_1"] = 2 },
+                        HiddenTags = ["Quest"],
                     },
                 ],
+                PlayerUnlockedHandSockets = 0x1F8,
+                PlayerUnlockedStashSockets = 0x3FF,
             }
         );
 

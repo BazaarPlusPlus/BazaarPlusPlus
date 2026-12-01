@@ -1,12 +1,14 @@
 #nullable enable
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared;
+using BazaarGameShared.Domain.Cards;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages;
 using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Cards;
 using BazaarPlusPlus.GameInterop.Heroes;
+using BazaarPlusPlus.GameInterop.StaticCards;
 using MessagePack;
 using TheBazaar;
 
@@ -130,6 +132,16 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
             .Select(CreateSnapshot)
             .ToList();
 
+    public int? PlayerUnlockedHandSockets() =>
+        Data.Run?.Player?.Hand?.Container is { } container
+            ? (int)(container.UnlockedSockets & 0x3FF)
+            : null;
+
+    public int? PlayerUnlockedStashSockets() =>
+        Data.Run?.Player?.Stash?.Container is { } container
+            ? (int)(container.UnlockedSockets & 0x3FF)
+            : null;
+
     // A copy: the live dictionary moves on through the combat, and the window keeps this one.
     public IReadOnlyDictionary<string, int>? PlayerAttributes(INetMessage opening)
     {
@@ -201,6 +213,14 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
 
     private static PvpBattleCardSnapshot CreateSnapshot(Card card)
     {
+        var template = card.Template ?? TryGetCardTemplateSafe(card.TemplateId);
+        var activeEnchantment = card is ItemCard item ? item.Enchantment : null;
+        var hiddenTags =
+            card.HiddenTags == null && template == null
+                ? null
+                : DesktopEffectiveCardTags
+                    .Read(card.Tags, card.HiddenTags, template, activeEnchantment)
+                    .HiddenTagNames();
         return new PvpBattleCardSnapshot
         {
             InstanceId = card.InstanceId.ToString(),
@@ -213,6 +233,7 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
             Tier = card.Tier.ToString(),
             Enchant = card.GetEnchantment().ToString(),
             Tags = card.Tags?.Select(tag => tag.ToString()).ToList() ?? new List<string>(),
+            HiddenTags = hiddenTags,
             Attributes =
                 card.Attributes?.ToDictionary(entry => entry.Key.ToString(), entry => entry.Value)
                 ?? new Dictionary<string, int>(),
@@ -236,6 +257,22 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
     {
         var existingCard = TryGetExistingCardSafe(instanceId);
         var existingSkill = existingCard as SkillCard;
+        var templateId =
+            spawnedCard?.TemplateId ?? existingCard?.TemplateId.ToString() ?? string.Empty;
+        var template = existingCard?.Template ?? TryGetCardTemplateSafe(templateId);
+        var activeEnchantment = cardUpdate?.Enchantment ?? (existingCard as ItemCard)?.Enchantment;
+        var runtimeHiddenTags = cardUpdate?.HiddenTags ?? existingCard?.HiddenTags;
+        var hiddenTags =
+            runtimeHiddenTags == null && template == null
+                ? null
+                : DesktopEffectiveCardTags
+                    .Read(
+                        cardUpdate?.Tags ?? existingCard?.Tags,
+                        runtimeHiddenTags,
+                        template,
+                        activeEnchantment
+                    )
+                    .HiddenTagNames();
         var attributes =
             cardUpdate?.Attributes?.ToDictionary(
                 entry => entry.Key.ToString(),
@@ -246,8 +283,7 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
         return new PvpBattleCardSnapshot
         {
             InstanceId = instanceId,
-            TemplateId =
-                spawnedCard?.TemplateId ?? existingCard?.TemplateId.ToString() ?? string.Empty,
+            TemplateId = templateId,
             Type = DesktopCardFacets.CapturedType(
                 spawnedCard?.Type ?? existingCard?.Type ?? fallbackType ?? ECardType.Item
             ),
@@ -268,6 +304,7 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
                 cardUpdate?.Tags?.Select(tag => tag.ToString()).ToList()
                 ?? existingCard?.Tags?.Select(tag => tag.ToString()).ToList()
                 ?? new List<string>(),
+            HiddenTags = hiddenTags,
             Attributes =
                 attributes.Count > 0
                     ? attributes
@@ -286,6 +323,27 @@ internal sealed class DesktopPvpBattleReads : IPvpBattleReads<INetMessage>
         try
         {
             return Data.GetCard(instanceId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // Static-data lookup is fallible on degraded and test paths (MEMORY.md).
+    private static ITCard? TryGetCardTemplateSafe(string templateId) =>
+        Guid.TryParse(templateId, out var id) ? TryGetCardTemplateSafe(id) : null;
+
+    private static ITCard? TryGetCardTemplateSafe(Guid templateId)
+    {
+        if (templateId == Guid.Empty)
+            return null;
+        try
+        {
+            return BppStaticDataAccess.GetCardTemplate(
+                BppStaticDataAccess.TryGetReadyManagerObject(),
+                templateId
+            );
         }
         catch
         {

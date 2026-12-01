@@ -18,4 +18,9 @@ public sealed class PvpReplayPayload
 
     // Stash cards are captured at combat open because their quests and auras can affect replay.
     public List<PvpBattleCardDocument>? PlayerStash { get; set; }
+
+    // 10-bit bitmasks (bit i = Socket_i unlocked) captured at combat open; null when unreadable.
+    public int? PlayerUnlockedHandSockets { get; set; }
+
+    public int? PlayerUnlockedStashSockets { get; set; }
 }

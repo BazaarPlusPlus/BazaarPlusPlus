@@ -225,6 +225,18 @@ public sealed class PvpBattleCaptureWindow<TMessage>
         {
             battle.PlayerAttributes = PlayerAttributes(opening, battleId);
             battle.PlayerStash = PlayerStash(battleId);
+            battle.PlayerUnlockedHandSockets = Number(
+                _reads.PlayerUnlockedHandSockets,
+                PvpBattleReadSide.Player,
+                "UnlockedHandSockets",
+                battleId
+            );
+            battle.PlayerUnlockedStashSockets = Number(
+                _reads.PlayerUnlockedStashSockets,
+                PvpBattleReadSide.Player,
+                "UnlockedStashSockets",
+                battleId
+            );
         }
         return battle;
     }
@@ -579,6 +591,8 @@ public sealed class PvpBattleCaptureWindow<TMessage>
             DespawnMessageBytes = bytes[(int)PvpReplayStage.Despawn],
             PlayerAttributes = battle.PlayerAttributes,
             PlayerStash = battle.PlayerStash,
+            PlayerUnlockedHandSockets = battle.PlayerUnlockedHandSockets,
+            PlayerUnlockedStashSockets = battle.PlayerUnlockedStashSockets,
         };
     }
 
@@ -626,6 +640,10 @@ public sealed class PvpBattleCaptureWindow<TMessage>
         public Dictionary<string, int>? PlayerAttributes { get; set; }
 
         public List<PvpBattleCardDocument>? PlayerStash { get; set; }
+
+        public int? PlayerUnlockedHandSockets { get; set; }
+
+        public int? PlayerUnlockedStashSockets { get; set; }
 
         public PvpBattleParticipants Participants { get; } = new();
 

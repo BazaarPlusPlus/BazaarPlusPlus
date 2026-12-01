@@ -1,5 +1,6 @@
 #nullable enable
 using System.Net;
+using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
@@ -73,6 +74,36 @@ public sealed class GhostBundleImportTests
                         SpawnMessageBytes = replay.SpawnMessageBytes,
                         CombatMessageBytes = replay.CombatMessageBytes,
                         DespawnMessageBytes = replay.DespawnMessageBytes,
+                        PlayerStash =
+                        [
+                            new BattleCardV6
+                            {
+                                InstanceId = "stash-1",
+                                TemplateId = "tpl-stash-1",
+                                Type = FakePvpBattleEvidence.Instance.CardEnumValue(
+                                    PvpCardEnum.CardType,
+                                    "Item"
+                                ),
+                                Size = FakePvpBattleEvidence.Instance.CardEnumValue(
+                                    PvpCardEnum.CardSize,
+                                    "Small"
+                                ),
+                                Section = FakePvpBattleEvidence.Instance.CardEnumValue(
+                                    PvpCardEnum.InventorySection,
+                                    "Stash"
+                                ),
+                                Socket = FakePvpBattleEvidence.Instance.CardEnumValue(
+                                    PvpCardEnum.ContainerSocket,
+                                    "Socket_2"
+                                ),
+                                Name = "Stash Coin",
+                                Tags = ["Economy"],
+                                HiddenTags = ["Active", "Gold"],
+                                Attributes = new Dictionary<string, int> { ["SellPrice"] = 4 },
+                            },
+                        ],
+                        PlayerUnlockedHandSockets = 0x1F8,
+                        PlayerUnlockedStashSockets = 0x3FF,
                     },
                 },
             ],
@@ -194,6 +225,19 @@ public sealed class GhostBundleImportTests
             result.Payload?.BattleId != localId
             || cached.Payload?.BattleId != localId
             || cached.Payload.ReplayPayload.CombatMessageBytes.Length == 0
+            || result.Payload.ReplayPayload.PlayerUnlockedHandSockets != 0x1F8
+            || result.Payload.ReplayPayload.PlayerUnlockedStashSockets != 0x3FF
+            || cached.Payload.ReplayPayload.PlayerUnlockedHandSockets != 0x1F8
+            || cached.Payload.ReplayPayload.PlayerUnlockedStashSockets != 0x3FF
+            || result.Payload.ReplayPayload.PlayerStash?.Count != 1
+            || cached.Payload.ReplayPayload.PlayerStash?.Count != 1
+            || result.Payload.ReplayPayload.PlayerStash[0].InstanceId != "stash-1"
+            || cached.Payload.ReplayPayload.PlayerStash[0].InstanceId != "stash-1"
+            || cached.Payload.ReplayPayload.PlayerStash[0].Section != "Stash"
+            || cached.Payload.ReplayPayload.PlayerStash[0].Socket != "Socket_2"
+            || !cached
+                .Payload.ReplayPayload.PlayerStash[0]
+                .HiddenTags!.SequenceEqual(["Active", "Gold"])
             || ReferenceEquals(result.Payload, cached.Payload)
         )
             throw new InvalidOperationException(

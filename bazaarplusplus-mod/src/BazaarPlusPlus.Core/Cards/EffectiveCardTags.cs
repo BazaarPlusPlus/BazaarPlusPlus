@@ -24,6 +24,15 @@ public sealed class EffectiveCardTags
             .Concat(HiddenTags?.Select(tag => tag.ToString()) ?? Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
 
+    // Always returns a non-null sorted list so captured-but-empty stays distinct from null (not captured).
+    public List<string> HiddenTagNames() =>
+        HiddenTags == null
+            ? new List<string>()
+            : HiddenTags
+                .Select(tag => tag.ToString())
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList();
+
     private static IReadOnlyCollection<T>? Merge<T>(params IReadOnlyCollection<T>?[] sources)
     {
         var merged = new HashSet<T>();
