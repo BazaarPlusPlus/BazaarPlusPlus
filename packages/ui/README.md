@@ -15,7 +15,7 @@ bun add @bazaarplusplus/ui react@^19 react-dom@^19
 
 ## Styles
 
-All component styles live inside `@layer components`, so Tailwind utilities always override them cleanly and apps without Tailwind can import the same stylesheets directly.
+All component styles live inside `@layer components` and consume `--bpp-*` CSS custom properties, so host styles and Tailwind utilities never collide with library tokens.
 
 ### With Tailwind CSS v4
 
@@ -26,13 +26,15 @@ All component styles live inside `@layer components`, so Tailwind utilities alwa
 @import '@bazaarplusplus/ui/styles.css';
 ```
 
+`@bazaarplusplus/ui/theme.css` is **additive**: it registers `bg-bpp-*`, `text-bpp-*`, `border-bpp-*`, `rounded-bpp-*`, `font-bpp-sans`, `font-bpp-mono`, and typography utilities (`text-bpp-body`, `text-bpp-title`, etc.) without resetting Tailwind's default color or font scales (`bg-white`, `text-black`, `bg-blue-500`, etc. remain intact).
+
 Or import only what you use:
 
-- `@bazaarplusplus/ui/tokens.css` — `:root` CSS custom properties
-- `@bazaarplusplus/ui/theme.css` — Tailwind CSS v4 `@theme inline` bridge (colors, spacing, radii, typography, shadows, motion)
-- `@bazaarplusplus/ui/primitives.css` — primitive component classes (`Button`, `Badge`, `Dialog`, `PageHeader`, `SegmentedControl`, `StatusBanner`, `StatusPanel`)
+- `@bazaarplusplus/ui/tokens.css` — `:root` `--bpp-*` CSS custom properties
+- `@bazaarplusplus/ui/theme.css` — additive Tailwind CSS v4 `@theme inline` bridge (`bg-bpp-panel`, `text-bpp-text-1`, `rounded-bpp-panel`, `text-bpp-body`, etc.)
+- `@bazaarplusplus/ui/primitives.css` — primitive component classes (`Badge`, `Button`, `Dialog`, `Field`, `FilterPill`, `Input`, `PageHeader`, `SegmentedControl`, `Select`, `StatusBanner`, `StatusPanel`)
 - `@bazaarplusplus/ui/game.css` — *The Bazaar* game component classes (imports `primitives.css`)
-- `@bazaarplusplus/ui/styles.css` — full stylesheet (`primitives.css` + `game.css`)
+- `@bazaarplusplus/ui/styles.css` — full stylesheet (`tokens.css` + `game.css`)
 
 ### Without Tailwind CSS
 
@@ -46,15 +48,39 @@ Or import only what you use:
 ### Primitives (`@bazaarplusplus/ui`)
 
 ```tsx
-import { Badge, Button, Dialog, DialogBody, DialogCard, DialogFooter, PageHeader, SegmentedControl, StatusBanner, StatusPanel } from '@bazaarplusplus/ui';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogCard,
+  DialogFooter,
+  Field,
+  FilterPill,
+  Input,
+  PageHeader,
+  SegmentedControl,
+  Select,
+  StatusBanner,
+  StatusPanel
+} from '@bazaarplusplus/ui';
 
 export function Example() {
   return (
-    <PageHeader
-      title="Example"
-      meta={<Badge tone="accent">Ready</Badge>}
-      action={<Button variant="primary">Continue</Button>}
-    />
+    <div className="bg-bpp-panel text-bpp-text-1 rounded-bpp-panel p-4">
+      <PageHeader
+        title="Example"
+        headingLevel={1}
+        meta={<Badge tone="accent">Ready</Badge>}
+        action={<Button variant="primary">Continue</Button>}
+      />
+      <Field label="Search">{(id) => <Input id={id} placeholder="Filter cards…" />}</Field>
+      <Select aria-label="Tier" defaultValue="Gold">
+        <option value="Gold">Gold</option>
+        <option value="Diamond">Diamond</option>
+      </Select>
+      <FilterPill pressed>Active filter</FilterPill>
+    </div>
   );
 }
 ```
@@ -69,8 +95,11 @@ import {
   CardCatalog,
   CardDetail,
   CardTile,
+  canonicalHeroId,
   createCardCatalogClient,
   DecisionReplay,
+  HEROES,
+  heroName,
   publishedCardSource,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
@@ -91,7 +120,9 @@ export function BoardExample() {
 ```
 
 - Pass `client={createCardCatalogClient({ fetch })}` to isolate caching or provide a custom fetcher.
-- Use `<HeroBadge name="Vanessa" variant="portrait" />` inside the catalog for a hero portrait and label. Set `preloadLocaleText={false}` on a catalog that only displays art and icons.
+- Hero helpers (`HEROES`, `canonicalHeroId`, `heroName`) normalize GameData aliases (such as `Hero8` / `dra` -> `TheDragons`) and return official localized names in `'en'` and `'zh'`.
+- Typed asset key catalogs (`GAME_ICON_KEYS`, `CARD_CHROME_KEYS`, `GameIconKey`, `CardChromeKey`) match the card-catalog extractor 1:1 and power `catalog.icon()` and `catalog.chrome()`.
+- Use `<HeroBadge name={heroName('Vanessa', 'en')} heroKey="Vanessa" variant="portrait" />` inside the catalog for a hero portrait and label. Set `preloadLocaleText={false}` on a catalog that only displays art and icons.
 - Use `<EncounterTile encounter={card(input)} />` for encounter and monster identities. `compact` fits a replay row. The catalog prefers a separate background and portrait when present and can render earlier composite art.
 - `DecisionAction` labels a recorded action. `DecisionHour` renders ordered visits in a list, and `RunStat` shows a labeled value or change. Use the `detail` variant of `RunStat` inside a description list.
 - Pass `showAllEnchantments` and `onShowAllEnchantmentsChange` to `<CardDetail>` for SSR-safe controlled state instead of shared `localStorage`.

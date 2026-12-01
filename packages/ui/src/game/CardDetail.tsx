@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { cx } from '../cx';
 import { FxFace } from './enchantment-fx/Face';
 import {
   CardArt,
@@ -115,7 +116,8 @@ export function CardDetail({
   titleId,
   preview = false,
   showAllEnchantments,
-  onShowAllEnchantmentsChange
+  onShowAllEnchantmentsChange,
+  className
 }: {
   card: GameCard;
   definition?: CardDefinition;
@@ -130,6 +132,7 @@ export function CardDetail({
   showAllEnchantments?: boolean;
   /** Called when the user toggles the "all enchantments" switch in controlled mode. */
   onShowAllEnchantmentsChange?: (next: boolean) => void;
+  className?: string;
 }) {
   const catalog = useOptionalCardCatalog();
   const cooldownIcon = catalog?.icon('cooldown') ?? null;
@@ -183,7 +186,7 @@ export function CardDetail({
   const sizeName = effectiveSize ? SIZE_NAMES[effectiveSize] : definition?.size;
   const isSkill = card.isSkill || definition?.type === 'Skill';
   return (
-    <article className="bpp-card-detail">
+    <article className={cx('bpp-card-detail', className)}>
       <header className="bpp-detail-head">
         {card.encounterKind ? (
           <EncounterArt encounter={card} />
@@ -226,7 +229,8 @@ export function CardDetail({
                       decoding="async"
                     />
                   )}
-                  {labels.cooldown} {attrs.CooldownMax / 1000}
+                  {labels.cooldown}{' '}
+                  {Number((attrs.CooldownMax / 1000).toFixed(2))}
                   {labels.seconds}
                 </span>
               )}

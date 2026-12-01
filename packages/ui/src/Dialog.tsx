@@ -1,11 +1,45 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
 import { CloseIcon } from './icons';
+import { useIsomorphicLayoutEffect } from './useIsomorphicLayoutEffect';
+
+let scrollLockCount = 0;
+let savedOverflow = '';
+let savedPaddingRight = '';
+
+function acquireScrollLock() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (scrollLockCount === 0) {
+    savedOverflow = document.body.style.overflow;
+    savedPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth =
+      window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      const computedPadding =
+        Number.parseFloat(getComputedStyle(document.body).paddingRight) || 0;
+      document.body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
+    }
+  }
+  scrollLockCount += 1;
+}
+
+function releaseScrollLock() {
+  if (typeof document === 'undefined') return;
+  if (scrollLockCount <= 0) return;
+  scrollLockCount -= 1;
+  if (scrollLockCount === 0) {
+    document.body.style.overflow = savedOverflow;
+    document.body.style.paddingRight = savedPaddingRight;
+  }
+}
 
 export interface DialogProps {
   onClose: () => void;
   labelledBy?: string;
+  ariaLabel?: string;
+  describedBy?: string;
   /** Controls Escape and backdrop clicks. Disable while the dialog guards work that must finish. */
   dismissible?: boolean;
   /** Focus the dialog itself instead of its first control. */
@@ -16,11 +50,14 @@ export interface DialogProps {
 
 /**
  * Mount to open and unmount to close. Escape and backdrop clicks call onClose.
- * The dialog locks page scroll and restores focus to the opener on close.
+ * The dialog locks page scroll (reference-counted across nested dialogs) and
+ * restores focus to the opener on close.
  */
 export function Dialog({
   onClose,
   labelledBy,
+  ariaLabel,
+  describedBy,
   dismissible = true,
   focusContainerOnOpen = false,
   className,
@@ -37,18 +74,17 @@ export function Dialog({
 
   // A layout effect, so the cleanup runs while the dialog is still in the
   // document: close() and the focus return both need it attached.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    acquireScrollLock();
     if (!el.open) {
       el.showModal();
       if (focusContainerOnOpen) el.focus({ preventScroll: true });
     }
     return () => {
       if (el.open) el.close();
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
     // Opening is a mount-time side effect; the dialog must not reopen or steal
@@ -63,7 +99,9 @@ export function Dialog({
       ref={ref}
       className={cx('bpp-dialog', className)}
       tabIndex={focusContainerOnOpen ? -1 : undefined}
+      aria-label={ariaLabel}
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       onCancel={(event) => {
         // Escape fires `cancel`; the parent owns the close so its state stays in sync.
         event.preventDefault();
@@ -102,7 +140,8 @@ export function DialogHeader({
   tone = 'neutral',
   onClose,
   closeDisabled = false,
-  closeLabel
+  closeLabel,
+  className
 }: {
   titleId: string;
   title: ReactNode;
@@ -112,9 +151,10 @@ export function DialogHeader({
   onClose?: () => void;
   closeDisabled?: boolean;
   closeLabel?: string;
+  className?: string;
 }) {
   return (
-    <div className="bpp-dialog-header">
+    <div className={cx('bpp-dialog-header', className)}>
       {icon && (
         <span className={`bpp-dialog-icon is-${tone}`} aria-hidden="true">
           {icon}
@@ -141,15 +181,27 @@ export function DialogHeader({
 }
 
 export function DialogBody({
+  ref,
+  className,
+  children
+}: {
+  ref?: Ref<HTMLDivElement>;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div ref={ref} className={cx('bpp-dialog-body', className)}>
+      {children}
+    </div>
+  );
+}
+
+export function DialogFooter({
   className,
   children
 }: {
   className?: string;
   children: ReactNode;
 }) {
-  return <div className={cx('bpp-dialog-body', className)}>{children}</div>;
-}
-
-export function DialogFooter({ children }: { children: ReactNode }) {
-  return <div className="bpp-dialog-footer">{children}</div>;
+  return <div className={cx('bpp-dialog-footer', className)}>{children}</div>;
 }

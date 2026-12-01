@@ -9,6 +9,8 @@ import type { Enchantment } from '../types';
 
 const MAX_FACE_EDGE = 640;
 const MAX_FACE_PIXELS = 256 * 1024;
+const MAX_CACHED_TEXTURES = 32;
+const TEXTURE_GRACE_MS = 15_000;
 
 function compile(gl: WebGL2RenderingContext, source: string, type: number) {
   const shader = gl.createShader(type);
@@ -60,7 +62,7 @@ async function upload(
     if (binding.default !== 'black' && binding.default !== 'white')
       throw new Error('Unknown default FX texture');
     const texture = gl.createTexture();
-    if (!texture) throw new Error('WebGL unavailable');
+    if (!texture || gl.isContextLost()) throw new Error('WebGL unavailable');
     const channel = binding.default === 'white' ? 255 : 0;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(
@@ -131,6 +133,14 @@ async function upload(
   }
 }
 
+type TextureEntry = {
+  key: string;
+  generation: number;
+  refs: number;
+  ready: Promise<WebGLTexture>;
+  evictTimer?: ReturnType<typeof setTimeout>;
+};
+
 type Face = {
   canvas: HTMLCanvasElement;
   source: CardFx;
@@ -139,6 +149,8 @@ type Face = {
   visible: boolean;
   loading: boolean;
   dirty: boolean;
+  width: number;
+  height: number;
   draw?: (time: number) => void;
   releaseTextures: Array<() => void>;
   lastDraw: number;
@@ -148,9 +160,10 @@ class Renderer {
   buffer = document.createElement('canvas');
   gl: WebGL2RenderingContext | null | undefined;
   faces = new Map<Element, Face>();
+  faceList: Face[] = [];
   motion = matchMedia('(prefers-reduced-motion: reduce)');
   programs = new Map<string, ReturnType<typeof link>>();
-  textures = new Map<string, { refs: number; ready: Promise<WebGLTexture> }>();
+  textures = new Map<string, TextureEntry>();
   generation = 0;
   frame = 0;
   nextFace = 0;
@@ -166,7 +179,10 @@ class Renderer {
   sizes = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const face = this.faces.get(entry.target);
-      if (face) face.dirty = true;
+      if (!face) continue;
+      face.width = entry.contentRect.width;
+      face.height = entry.contentRect.height;
+      face.dirty = true;
     }
     this.schedule();
   });
@@ -175,10 +191,10 @@ class Renderer {
       event.preventDefault();
       this.generation++;
       this.programs.clear();
-      this.textures.clear();
+      this.clearTextures(false);
       for (const face of this.faces.values()) {
         for (const release of face.releaseTextures.splice(0)) release();
-        face.canvas.width = 0;
+        face.canvas.width = face.canvas.height = 0;
         face.draw = undefined;
         face.dirty = true;
         face.loading = false;
@@ -190,31 +206,156 @@ class Renderer {
         if (face.visible) void this.prepare(face);
     });
   }
+  clearTextures(deleteGpu: boolean) {
+    const gl = deleteGpu ? this.gl : null;
+    for (const entry of this.textures.values()) {
+      if (entry.evictTimer !== undefined) {
+        clearTimeout(entry.evictTimer);
+        entry.evictTimer = undefined;
+      }
+      if (gl && !gl.isContextLost()) {
+        void entry.ready.then(
+          (texture) =>
+            gl.isContextLost() ? undefined : gl.deleteTexture(texture),
+          () => undefined
+        );
+      }
+    }
+    this.textures.clear();
+  }
+  evictTextureEntry(entry: TextureEntry, gl: WebGL2RenderingContext) {
+    if (entry.evictTimer !== undefined) {
+      clearTimeout(entry.evictTimer);
+      entry.evictTimer = undefined;
+    }
+    if (this.textures.get(entry.key) === entry) {
+      this.textures.delete(entry.key);
+    }
+    void entry.ready.then(
+      (texture) => (gl.isContextLost() ? undefined : gl.deleteTexture(texture)),
+      () => undefined
+    );
+  }
+  pruneTextureLru(gl: WebGL2RenderingContext) {
+    if (this.textures.size <= MAX_CACHED_TEXTURES) return;
+    for (const entry of this.textures.values()) {
+      if (this.textures.size <= MAX_CACHED_TEXTURES) break;
+      if (entry.refs === 0) {
+        this.evictTextureEntry(entry, gl);
+      }
+    }
+  }
+  acquireTexture(
+    gl: WebGL2RenderingContext,
+    face: Face,
+    binding: FxTexture
+  ): Promise<WebGLTexture> {
+    const key =
+      'default' in binding
+        ? binding.default
+        : JSON.stringify([
+            binding.file,
+            binding.colorSpace,
+            binding.wrap,
+            binding.filter,
+            binding.mipCount
+          ]);
+    const generation = this.generation;
+    let entry = this.textures.get(key);
+    if (entry && entry.generation === generation) {
+      if (entry.evictTimer !== undefined) {
+        clearTimeout(entry.evictTimer);
+        entry.evictTimer = undefined;
+      }
+      // Touch LRU order.
+      this.textures.delete(key);
+      this.textures.set(key, entry);
+    } else {
+      const created: TextureEntry = {
+        key,
+        generation,
+        refs: 0,
+        ready: upload(gl, face.source, binding).then(
+          (texture) => {
+            if (
+              this.generation !== generation ||
+              this.textures.get(key) !== created
+            ) {
+              if (!gl.isContextLost()) gl.deleteTexture(texture);
+              throw new Error('Stale FX texture');
+            }
+            return texture;
+          },
+          (error: unknown) => {
+            if (this.textures.get(key) === created) {
+              this.textures.delete(key);
+            }
+            throw error;
+          }
+        )
+      };
+      this.textures.set(key, created);
+      entry = created;
+      this.pruneTextureLru(gl);
+    }
+    entry.refs++;
+    const acquired = entry;
+    face.releaseTextures.push(() => {
+      if (acquired.refs > 0) acquired.refs--;
+      if (acquired.refs > 0) return;
+      if (
+        acquired.generation !== this.generation ||
+        this.textures.get(key) !== acquired
+      ) {
+        return;
+      }
+      this.pruneTextureLru(gl);
+      if (this.textures.get(key) !== acquired) return;
+      acquired.evictTimer = setTimeout(() => {
+        acquired.evictTimer = undefined;
+        if (
+          acquired.refs === 0 &&
+          acquired.generation === this.generation &&
+          this.textures.get(key) === acquired
+        ) {
+          this.evictTextureEntry(acquired, gl);
+        }
+      }, TEXTURE_GRACE_MS);
+    });
+    return acquired.ready;
+  }
   preference = () => {
     for (const face of this.faces.values()) face.dirty = true;
     this.schedule();
   };
+  hasPendingWork() {
+    if (document.hidden) return false;
+    for (const face of this.faces.values()) {
+      if (
+        face.visible &&
+        face.draw &&
+        (face.dirty || !(face.still || this.motion.matches))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
   schedule = () => {
-    const needed =
-      !document.hidden &&
-      [...this.faces.values()].some(
-        (face) =>
-          face.visible &&
-          face.draw &&
-          (face.dirty || !(face.still || this.motion.matches))
-      );
+    const needed = this.hasPendingWork();
     if (needed && !this.frame)
       this.frame = requestAnimationFrame((timestamp) => {
         this.frame = 0;
-        const faces = [...this.faces.values()];
+        const faces = this.faceList;
+        const count = faces.length;
         const deadline = performance.now() + 6;
         let draws = 0;
         // Resume at the next face when a tick exhausts its copy budget.
-        for (let i = 0; i < faces.length; i++) {
-          const index = this.nextFace % faces.length;
-          this.nextFace = (index + 1) % faces.length;
+        for (let i = 0; i < count; i++) {
+          const index = this.nextFace % count;
+          this.nextFace = (index + 1) % count;
           const face = faces[index];
-          if (!face.visible || !face.draw) continue;
+          if (!face || !face.visible || !face.draw) continue;
           const still = face.still || this.motion.matches;
           if (!face.dirty && (still || timestamp - face.lastDraw < 32))
             continue;
@@ -259,60 +400,55 @@ class Renderer {
           if (type === gl.SAMPLER_2D) {
             const binding = material.textures[name];
             if (!binding) throw new Error('Missing FX texture ' + name);
-            const key =
-              'default' in binding
-                ? binding.default
-                : JSON.stringify([
-                    binding.file,
-                    binding.colorSpace,
-                    binding.wrap,
-                    binding.filter,
-                    binding.mipCount
-                  ]);
-            const entry = this.textures.get(key) ?? {
-              refs: 0,
-              ready: upload(gl, face.source, binding)
+            return {
+              location,
+              texture: await this.acquireTexture(gl, face, binding)
             };
-            this.textures.set(key, entry);
-            entry.refs++;
-            face.releaseTextures.push(() => {
-              if (--entry.refs) return;
-              if (this.textures.get(key) === entry) this.textures.delete(key);
-              void entry.ready.then(
-                (texture) => gl.deleteTexture(texture),
-                () => {}
-              );
-            });
-            return { location, texture: await entry.ready };
           }
           if (name === 'seconds') return { location };
-          const value =
+          const rawValue =
             name === 'aspect'
               ? { small: 0.5, medium: 1, large: 1.5 }[material.size]
               : name.endsWith('_ST')
                 ? material.textures[name.slice(0, -3)]?.st
                 : material.values[name];
-          if (typeof value !== 'number' && !Array.isArray(value))
+          if (typeof rawValue !== 'number' && !Array.isArray(rawValue))
             throw new Error('Missing FX uniform ' + name);
+          const value = Array.isArray(rawValue)
+            ? type === gl.FLOAT_VEC2
+              ? rawValue.slice(0, 2)
+              : type === gl.FLOAT_VEC3
+                ? rawValue.slice(0, 3)
+                : rawValue
+            : rawValue;
           return { location, value, type };
         })
       );
       if (!current()) return;
       const main = material.textures['_MainTex'];
       if (!main || 'default' in main) return;
-      const ctx = face.canvas.getContext('2d');
+      const ctx = face.canvas.getContext('2d', { alpha: false });
       if (!ctx) return;
       face.draw = (seconds) => {
+        if (gl.isContextLost()) return;
         const { canvas } = face;
-        const { clientWidth, clientHeight } = canvas;
+        let w = face.width;
+        let h = face.height;
+        if (w <= 0 || h <= 0) {
+          w = canvas.clientWidth;
+          h = canvas.clientHeight;
+          face.width = w;
+          face.height = h;
+        }
+        if (w <= 0 || h <= 0) return;
         // Match the display density within the shared renderer's copy budget.
         const scale = Math.min(
           devicePixelRatio,
-          MAX_FACE_EDGE / Math.max(clientWidth, clientHeight),
-          Math.sqrt(MAX_FACE_PIXELS / (clientWidth * clientHeight))
+          MAX_FACE_EDGE / Math.max(w, h),
+          Math.sqrt(MAX_FACE_PIXELS / (w * h))
         );
-        const width = Math.max(1, Math.round(clientWidth * scale));
-        const height = Math.max(1, Math.round(clientHeight * scale));
+        const width = Math.max(1, Math.round(w * scale));
+        const height = Math.max(1, Math.round(h * scale));
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         if (this.buffer.width < width) this.buffer.width = width;
@@ -329,9 +465,9 @@ class Renderer {
             if (binding.type === gl.FLOAT_VEC4)
               gl.uniform4fv(binding.location, binding.value);
             if (binding.type === gl.FLOAT_VEC3)
-              gl.uniform3fv(binding.location, binding.value.slice(0, 3));
+              gl.uniform3fv(binding.location, binding.value);
             if (binding.type === gl.FLOAT_VEC2)
-              gl.uniform2fv(binding.location, binding.value.slice(0, 2));
+              gl.uniform2fv(binding.location, binding.value);
           } else gl.uniform1f(binding.location, binding.value ?? seconds);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -357,13 +493,18 @@ class Renderer {
       this.motion.addEventListener('change', this.preference);
       document.addEventListener('visibilitychange', this.schedule);
     }
+    face.width = face.canvas.clientWidth;
+    face.height = face.canvas.clientHeight;
     this.faces.set(face.canvas, face);
+    this.faceList.push(face);
     this.intersections.observe(face.canvas);
     this.sizes.observe(face.canvas);
     return () => {
       this.intersections.unobserve(face.canvas);
       this.sizes.unobserve(face.canvas);
       this.faces.delete(face.canvas);
+      const listIndex = this.faceList.indexOf(face);
+      if (listIndex >= 0) this.faceList.splice(listIndex, 1);
       for (const release of face.releaseTextures.splice(0)) release();
       face.canvas.width = face.canvas.height = 0;
       this.schedule();
@@ -372,12 +513,12 @@ class Renderer {
         this.sizes.disconnect();
         this.motion.removeEventListener('change', this.preference);
         document.removeEventListener('visibilitychange', this.schedule);
+        this.generation++;
         for (const { program } of this.programs.values())
           this.gl?.deleteProgram(program);
         this.buffer.width = this.buffer.height = 0;
-        this.textures.clear();
+        this.clearTextures(true);
         this.programs.clear();
-        this.generation++;
       }
     };
   }
@@ -402,6 +543,8 @@ export function observeFx(
     still,
     visible: false,
     dirty: true,
+    width: canvas.clientWidth,
+    height: canvas.clientHeight,
     releaseTextures: [],
     lastDraw: 0,
     loading: false

@@ -1,3 +1,4 @@
+import { cx } from '../cx';
 import { CoinsIcon, HeartIcon, LevelIcon, SwordsIcon } from './game-icons';
 
 const icons = {
@@ -14,12 +15,14 @@ export function RunStat({
   label,
   missingLabel = '—',
   tone,
-  variant = 'inline'
+  variant = 'inline',
+  className
 }: {
   kind: keyof typeof icons;
   value: string | number | null;
   missingLabel?: string;
   tone?: 'gain' | 'loss';
+  className?: string;
 } & (
   | { variant: 'detail'; label: string; displayValue?: never }
   | { variant?: 'inline'; label?: string; displayValue?: string | number }
@@ -35,7 +38,7 @@ export function RunStat({
     'data-tone': tone,
     'data-missing': value === null || undefined,
     'data-variant': variant,
-    className: 'bpp-run-stat'
+    className: cx('bpp-run-stat', className)
   };
   if (variant === 'detail')
     return (

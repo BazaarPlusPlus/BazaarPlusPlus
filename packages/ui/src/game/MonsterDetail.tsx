@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { cx } from '../cx';
 import { Board, SkillStrip } from './Board';
 import { CardChip, TierLabel, type GameCard } from './Card';
 import { useOptionalCardCatalog } from './catalog';
@@ -12,7 +13,8 @@ export function MonsterDetail({
   definition,
   titleId,
   preview = false,
-  locale = 'zh'
+  locale = 'en',
+  className
 }: {
   encounter: GameCard;
   definition?: EncounterDefinition;
@@ -20,6 +22,7 @@ export function MonsterDetail({
   /** Compact summary for hover preview boxes. */
   preview?: boolean;
   locale?: GameLocale;
+  className?: string;
 }) {
   const catalog = useOptionalCardCatalog();
   const terms = catalog?.terms ?? gameTerms[locale];
@@ -85,13 +88,13 @@ export function MonsterDetail({
     return out;
   }, [monster, boardCards, skillCards]);
 
-  const healthIcon = catalog?.icon('health') ?? catalog?.icon('heart');
-  const goldIcon = catalog?.icon('gold');
+  const healthIcon = catalog?.icon('stat-health') ?? catalog?.icon('health');
+  const goldIcon = catalog?.icon('stat-coins') ?? catalog?.icon('coins');
   const xpIcon = catalog?.icon('xp');
 
   return (
     <article
-      className="bpp-encounter-detail bpp-monster-detail"
+      className={cx('bpp-encounter-detail bpp-monster-detail', className)}
       data-preview={preview || undefined}
     >
       <header className="bpp-encounter-detail-head">

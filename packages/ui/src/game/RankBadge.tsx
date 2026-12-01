@@ -1,4 +1,5 @@
 import { Badge } from '../Badge';
+import { cx } from '../cx';
 import { useOptionalCardCatalog } from './catalog';
 import { rankLabel } from './terms';
 
@@ -15,12 +16,14 @@ export function RankBadge({
   rank,
   label,
   rating,
-  compact = false
+  compact = false,
+  className
 }: {
   rank?: string | null;
   label?: string | null;
   rating?: number | null;
   compact?: boolean;
+  className?: string;
 }) {
   const catalog = useOptionalCardCatalog();
   const rankText = rank?.trim();
@@ -33,7 +36,10 @@ export function RankBadge({
   const icon = iconKey ? catalog?.icon(iconKey) : null;
   const emblem = icon && (
     <img
-      className="bpp-game-icon"
+      className={cx(
+        'bpp-game-icon',
+        compact && rating == null ? className : undefined
+      )}
       src={icon}
       alt={compact ? (name ?? '') : ''}
       title={name}
@@ -45,7 +51,7 @@ export function RankBadge({
   );
   if (compact && emblem && rating == null) return emblem;
   return (
-    <Badge dot={false} className="bpp-rank-badge">
+    <Badge dot={false} className={cx('bpp-rank-badge', className)}>
       {emblem}
       {name && (
         <span className="bpp-rank-name" title={name}>

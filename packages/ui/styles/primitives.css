@@ -583,6 +583,10 @@
     position: relative;
     display: inline-flex;
   }
+  .bpp-select-wrap > .bpp-select {
+    flex: 1;
+    width: 100%;
+  }
   .bpp-select-wrap > svg {
     position: absolute;
     top: 50%;

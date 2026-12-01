@@ -1,11 +1,12 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type PointerEvent,
-  type ReactNode
-} from 'react';
+import { useState, type ReactNode } from 'react';
+import { cx } from '../cx';
+import { CardStatsOverlay, describeCardStats } from './CardStats';
+import { usePreview, type PreviewContent } from './HoverPreview';
+import { useOptionalCardCatalog } from './catalog';
+import type { GameIconKey } from './catalog-keys';
+import { FxFace } from './enchantment-fx/Face';
+import type { CardFx } from './enchantment-fx/program';
+import { DiffNewIcon, DiffUpgradeIcon } from './game-icons';
 import type {
   CardFrameMode,
   CardSize,
@@ -15,13 +16,9 @@ import type {
   EncounterArtLayers
 } from './types';
 
-import type { CardFx } from './enchantment-fx/program';
-import { FxFace } from './enchantment-fx/Face';
-import { useOptionalCardCatalog } from './catalog';
-import { DiffNewIcon, DiffUpgradeIcon } from './game-icons';
-import { gameTerms } from './terms';
+export { usePreview };
 
-const ENCHANT_ICON: Partial<Record<Enchantment, string>> = {
+const ENCHANT_ICON: Partial<Record<Enchantment, GameIconKey>> = {
   Deadly: 'crit',
   Fiery: 'burn',
   Golden: 'coins',
@@ -51,101 +48,12 @@ export type GameCard = {
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;
   onOpen?: () => void;
-  /** Shown near the tile on mouse hover or keyboard focus. */
-  preview?: ReactNode;
+  /** Shown near the tile on mouse hover or keyboard focus. Pass a factory to defer rendering. */
+  preview?: PreviewContent;
   change?: 'new' | 'tier-up' | null;
   /** Optional numeric card-face stats: attribute gems, multicast, and ammo. */
   stats?: CardStats;
 };
-
-type PreviewPlacement = 'beside' | 'vertical';
-
-function Preview({
-  anchor,
-  placement,
-  children
-}: {
-  anchor: HTMLElement;
-  placement: PreviewPlacement;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const panel = ref.current;
-    if (!panel) return;
-    const row = anchor.closest('.bpp-skill-strip, .bpp-day-summary-diffs');
-    panel.showPopover();
-    const place = () => {
-      const gap = 8;
-      const box = anchor.getBoundingClientRect();
-      const { offsetWidth: width, offsetHeight: height } = panel;
-      if (placement === 'vertical') {
-        const bounds = row?.getBoundingClientRect() ?? box;
-        const belowTop = Math.max(gap, bounds.bottom + gap);
-        const aboveBottom = Math.min(innerHeight - gap, bounds.top - gap);
-        const belowSpace = innerHeight - gap - belowTop;
-        const aboveSpace = aboveBottom - gap;
-        const fullHeight = panel.scrollHeight + height - panel.clientHeight;
-        const below = belowSpace >= fullHeight || belowSpace >= aboveSpace;
-        panel.style.maxHeight = `${Math.max(0, below ? belowSpace : aboveSpace)}px`;
-        panel.style.left = `${Math.max(gap, Math.min(box.left, innerWidth - width - gap))}px`;
-        panel.style.top = `${below ? belowTop : aboveBottom - panel.offsetHeight}px`;
-        return;
-      }
-      const left =
-        box.right + gap + width <= innerWidth
-          ? box.right + gap
-          : Math.max(gap, box.left - gap - width);
-      const top = Math.max(gap, Math.min(box.top, innerHeight - height - gap));
-      panel.style.left = `${left}px`;
-      panel.style.top = `${top}px`;
-    };
-    place();
-    // The definition may arrive after the panel opens.
-    const sizes = new ResizeObserver(place);
-    sizes.observe(panel);
-    addEventListener('scroll', place, true);
-    addEventListener('resize', place);
-    return () => {
-      sizes.disconnect();
-      removeEventListener('scroll', place, true);
-      removeEventListener('resize', place);
-      if (panel.matches(':popover-open')) panel.hidePopover();
-    };
-  }, [anchor, placement]);
-  return (
-    <div ref={ref} popover="manual" aria-hidden className="bpp-card-preview">
-      {children}
-    </div>
-  );
-}
-
-export function usePreview(
-  preview: ReactNode | undefined,
-  placement: PreviewPlacement = 'beside'
-) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (!preview) return { hover: {}, panel: null };
-  const handlers = {
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === 'mouse') setAnchor(event.currentTarget);
-    },
-    onPointerLeave: () => setAnchor(null),
-    onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (event.currentTarget.matches(':focus-visible'))
-        setAnchor(event.currentTarget);
-    },
-    onBlur: () => setAnchor(null)
-  };
-  return {
-    hover: handlers,
-    panel: anchor && (
-      <Preview anchor={anchor} placement={placement}>
-        {preview}
-      </Preview>
-    )
-  };
-}
 
 export function CardArt({
   src,
@@ -222,127 +130,23 @@ function tileName(parts: string[], card: GameCard, title?: string) {
   return card.preview ? { 'aria-label': text } : { title: title ?? text };
 }
 
-function describeCardStats(
-  stats: CardStats | undefined,
-  locale: 'en' | 'zh'
-): string | undefined {
-  if (!stats) return undefined;
-  const labels = gameTerms[locale].stats;
-  const parts: string[] = [];
-  for (const gem of stats.gems ?? []) {
-    parts.push(`${labels[gem.kind]} ${gem.value}`);
-  }
-  if (stats.multicast && stats.multicast > 1) {
-    parts.push(`${labels.multicast} ×${stats.multicast}`);
-  }
-  if (stats.ammo && stats.ammo.max > 0) {
-    parts.push(`${labels.ammo} ${stats.ammo.current}/${stats.ammo.max}`);
-  }
-  return parts.length ? parts.join(locale === 'zh' ? '、' : ', ') : undefined;
-}
-
-function CardStatsOverlay({ stats }: { stats: CardStats }) {
-  const catalog = useOptionalCardCatalog();
-  const gems = stats.gems ?? [];
-  const multicast =
-    stats.multicast && stats.multicast > 1 ? stats.multicast : null;
-  const ammo = stats.ammo && stats.ammo.max > 0 ? stats.ammo : null;
-  if (!gems.length && !multicast && !ammo) return null;
-
-  const multicastPlate = catalog?.chrome('multicast-plate') ?? null;
-  const ammoBar = catalog?.chrome('ammo-bar') ?? null;
-  const pipGlow = catalog?.chrome('ammo-pip-glow') ?? null;
-  const pipEmpty = catalog?.chrome('ammo-pip-empty') ?? null;
-
-  return (
-    <span className="bpp-card-stats" aria-hidden="true">
-      {(gems.length > 0 || multicast !== null) && (
-        <span className="bpp-card-stats-top">
-          {gems.length > 0 && (
-            <span className="bpp-card-gems" data-count={gems.length}>
-              {gems.map((gem) => {
-                const texture = catalog?.chrome(`gem-${gem.kind}`) ?? null;
-                return (
-                  <span
-                    key={gem.kind}
-                    className="bpp-card-gem"
-                    data-gem={gem.kind}
-                    data-textured={texture ? 'true' : undefined}
-                    style={
-                      texture
-                        ? { backgroundImage: `url(${texture})` }
-                        : undefined
-                    }
-                  >
-                    {gem.value}
-                  </span>
-                );
-              })}
-            </span>
-          )}
-          {multicast !== null && (
-            <span
-              className="bpp-card-multicast"
-              data-textured={multicastPlate ? 'true' : undefined}
-            >
-              {multicastPlate && (
-                <img
-                  className="bpp-card-multicast-bg"
-                  src={multicastPlate}
-                  alt=""
-                  decoding="async"
-                />
-              )}
-              <span className="bpp-card-multicast-label">×{multicast}</span>
-            </span>
-          )}
-        </span>
-      )}
-      {ammo && (
-        <span
-          className="bpp-card-ammo"
-          data-textured={ammoBar ? 'true' : undefined}
-          style={ammoBar ? { borderImageSource: `url(${ammoBar})` } : undefined}
-        >
-          {Array.from({ length: ammo.max }, (_, index) => {
-            const loaded = index < ammo.current;
-            const pipSrc = loaded ? pipGlow : pipEmpty;
-            return pipSrc ? (
-              <img
-                key={index}
-                className="bpp-card-ammo-pip"
-                src={pipSrc}
-                alt=""
-                decoding="async"
-              />
-            ) : (
-              <span
-                key={index}
-                className="bpp-card-ammo-pip"
-                data-loaded={loaded ? 'true' : undefined}
-              />
-            );
-          })}
-        </span>
-      )}
-    </span>
-  );
-}
-
 export function CardTile({
   card,
   title,
   nameLayout,
   compact = false,
-  frame = 'auto'
+  frame = 'auto',
+  className
 }: {
   card: GameCard;
   title?: string;
   nameLayout?: 'below' | 'beside';
   compact?: boolean;
   frame?: CardFrameMode;
+  className?: string;
 }) {
-  const Element = card.onOpen ? 'button' : 'span';
+  const interactive = Boolean(card.onOpen);
+  const Element = interactive ? 'button' : 'span';
   const catalog = useOptionalCardCatalog();
   const { hover, panel } = usePreview(card.preview);
   const compactBeside = compact && nameLayout === 'beside';
@@ -353,10 +157,14 @@ export function CardTile({
         null)
       : null;
   const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
+  const chromeMode: 'native' | 'flat' = nativeFrame ? 'native' : 'flat';
   const statsDescription = describeCardStats(
     card.stats,
     catalog?.locale ?? 'en'
   );
+  const hiddenLabel = interactive
+    ? card.tierLabel
+    : [card.tierLabel, statsDescription].filter(Boolean).join(' · ');
   const enchantment = (
     <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
   );
@@ -364,14 +172,14 @@ export function CardTile({
     <>
       <Element
         {...hover}
-        type={card.onOpen ? 'button' : undefined}
+        type={interactive ? 'button' : undefined}
         onClick={card.onOpen}
         data-size={card.size ?? undefined}
         data-name-layout={nameLayout}
         data-compact={compactBeside || undefined}
         data-frame={nativeFrame ? 'native' : undefined}
-        className={`bpp-card ${tierClass(card.tier)}`}
-        aria-description={statsDescription}
+        className={cx('bpp-card', tierClass(card.tier), className)}
+        aria-description={interactive ? statsDescription : undefined}
         {...tileName(
           [card.name, card.tierLabel, card.enchantLabel],
           card,
@@ -399,17 +207,24 @@ export function CardTile({
             alt=""
             aria-hidden="true"
             decoding="async"
+            loading="lazy"
             onError={() => setFailedFrame(nativeFrame)}
           />
         )}
-        {card.stats && <CardStatsOverlay stats={card.stats} />}
+        {card.stats && (
+          <CardStatsOverlay stats={card.stats} mode={chromeMode} />
+        )}
         {nameLayout && (
           <span className="bpp-card-name">
-            {card.name}
+            {nameLayout === 'below' ? (
+              <span className="bpp-card-name-text">{card.name}</span>
+            ) : (
+              card.name
+            )}
             {compactBeside && enchantment}
           </span>
         )}
-        <TierLabel label={card.tierLabel} />
+        <TierLabel label={hiddenLabel} />
         {!compactBeside && enchantment}
         {card.change && (
           <span
@@ -435,12 +250,14 @@ export function SkillTile({
   card,
   title,
   showName = false,
-  frame = 'auto'
+  frame = 'auto',
+  className
 }: {
   card: GameCard;
   title?: string;
   showName?: boolean;
   frame?: CardFrameMode;
+  className?: string;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
   const catalog = useOptionalCardCatalog();
@@ -451,7 +268,7 @@ export function SkillTile({
       ? (catalog?.chrome(`frame-${card.tier.toLowerCase()}-skill`) ?? null)
       : null;
   const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
-  const tileClass = `bpp-skill-tile ${tierClass(card.tier)}`;
+  const tileClass = cx('bpp-skill-tile', tierClass(card.tier));
   const art = (
     <>
       <CardArt
@@ -466,6 +283,7 @@ export function SkillTile({
           alt=""
           aria-hidden="true"
           decoding="async"
+          loading="lazy"
           onError={() => setFailedFrame(nativeFrame)}
         />
       )}
@@ -478,7 +296,7 @@ export function SkillTile({
         type={card.onOpen ? 'button' : undefined}
         onClick={card.onOpen}
         data-frame={!showName && nativeFrame ? 'native' : undefined}
-        className={showName ? 'bpp-skill-entry' : tileClass}
+        className={cx(showName ? 'bpp-skill-entry' : tileClass, className)}
         {...tileName([card.name, card.tierLabel], card, title)}
       >
         {showName ? (
@@ -505,18 +323,20 @@ export function SkillTile({
 export function CardChip({
   card,
   title,
-  placeholder = false
+  placeholder = false,
+  className
 }: {
   card: GameCard;
   title: string;
   placeholder?: boolean;
+  className?: string;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
   return (
     <Element
       type={card.onOpen ? 'button' : undefined}
       onClick={card.onOpen}
-      className={`bpp-card-chip ${tierClass(card.tier)}`}
+      className={cx('bpp-card-chip', tierClass(card.tier), className)}
       title={title}
     >
       {(card.art || placeholder) && (

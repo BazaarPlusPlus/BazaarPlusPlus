@@ -43,7 +43,7 @@ export function StatusBanner({
       {...bannerProps}
       role={role ?? (error ? 'alert' : 'status')}
       aria-live={ariaLive ?? (error ? 'assertive' : 'polite')}
-      className={cx('bpp-banner selectable', `is-${tone}`, className)}
+      className={cx('bpp-banner bpp-selectable', `is-${tone}`, className)}
     >
       {leading && (
         <span className="bpp-banner-icon" aria-hidden="true">

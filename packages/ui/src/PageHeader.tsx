@@ -1,23 +1,35 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
+import { cx } from './cx';
 
-export function PageHeader({
-  title,
-  leading,
-  meta,
-  action
-}: {
+export interface PageHeaderProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'title'
+> {
   title: string;
+  /** Heading level for the page title (default `2`). */
+  headingLevel?: 1 | 2 | 3;
   /** Rendered before the title, e.g. a back button. */
   leading?: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
-}) {
+}
+
+export function PageHeader({
+  title,
+  headingLevel = 2,
+  leading,
+  meta,
+  action,
+  className,
+  ...rest
+}: PageHeaderProps) {
+  const Heading = `h${headingLevel}` as const;
   return (
-    <div className="bpp-page-header">
+    <div {...rest} className={cx('bpp-page-header', className)}>
       {leading}
-      <h2 data-page-heading tabIndex={-1} className="bpp-page-title">
+      <Heading data-page-heading tabIndex={-1} className="bpp-page-title">
         {title}
-      </h2>
+      </Heading>
       {meta && <span className="bpp-page-meta">{meta}</span>}
       {action && <div className="bpp-page-actions">{action}</div>}
     </div>

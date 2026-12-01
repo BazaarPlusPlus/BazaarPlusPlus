@@ -4,6 +4,7 @@ import type {
   EncounterDefinition,
   ShopGroup
 } from './encounter-types';
+import { canonicalHeroId } from './heroes';
 import {
   cardTiers,
   type CardGem,
@@ -68,17 +69,27 @@ function overlaps(
   return required.some((item) => values.includes(item));
 }
 
+function normalizeHeroTag(hero: string): string {
+  if (hero.trim().toLowerCase() === 'common') return 'Common';
+  return canonicalHeroId(hero) ?? hero;
+}
+
 function matchesHero(
   group: ShopGroup,
   cardHeroes: readonly string[],
   selectedHero: string | null
 ): boolean {
   const scope = group.heroScope ?? 'selected';
-  const heroes = cardHeroes.length ? cardHeroes : ['Common'];
-  const matchesTarget = (hero: string) =>
-    group.onlyHero
-      ? heroes.length === 1 && heroes[0] === hero
-      : heroes.includes(hero);
+  const heroes = (cardHeroes.length ? cardHeroes : ['Common']).map(
+    normalizeHeroTag
+  );
+  const targetSelected = selectedHero ? normalizeHeroTag(selectedHero) : null;
+  const matchesTarget = (hero: string) => {
+    const target = normalizeHeroTag(hero);
+    return group.onlyHero
+      ? heroes.length === 1 && heroes[0] === target
+      : heroes.includes(target);
+  };
 
   if (scope === 'neutral') {
     return heroes.includes('Common');
@@ -88,19 +99,19 @@ function matchesHero(
     return group.heroesAny.some(matchesTarget);
   }
   if (scope === 'all') {
-    return selectedHero ? matchesTarget(selectedHero) : true;
+    return targetSelected ? matchesTarget(targetSelected) : true;
   }
   if (scope === 'excludeSelected') {
-    if (!selectedHero) return true;
-    return !heroes.includes(selectedHero);
+    if (!targetSelected) return true;
+    return !heroes.includes(targetSelected);
   }
   if (scope === 'commonAndSelected') {
-    if (!selectedHero) return true;
-    return heroes.includes('Common') || matchesTarget(selectedHero);
+    if (!targetSelected) return true;
+    return heroes.includes('Common') || matchesTarget(targetSelected);
   }
   // Default: 'selected'
-  if (!selectedHero) return true;
-  return matchesTarget(selectedHero);
+  if (!targetSelected) return true;
+  return matchesTarget(targetSelected);
 }
 
 function matchesGroup(

@@ -1,3 +1,4 @@
+import { cx } from '../cx';
 import { CardTile, SkillTile, tierClass, type GameCard } from './Card';
 import { cardTiers, type CardFrameMode, type CardSize } from './types';
 
@@ -15,16 +16,20 @@ export function Board({
   cards,
   emptyLabel,
   missingLabel,
-  frame = 'auto'
-}: Observation<BoardCard> & { frame?: CardFrameMode }) {
-  if (!cards) return <div className="bpp-board-state">{missingLabel}</div>;
+  frame = 'auto',
+  className
+}: Observation<BoardCard> & { frame?: CardFrameMode; className?: string }) {
+  if (!cards)
+    return (
+      <div className={cx('bpp-board-state', className)}>{missingLabel}</div>
+    );
   const placements = cards.map((card) => {
     const span = Math.min(3, Math.max(1, card.size));
     const start = Math.min(slotCount - span, Math.max(0, card.slot ?? 0));
     return { card, start, span };
   });
   return (
-    <div className="bpp-board">
+    <div className={cx('bpp-board', className)}>
       {Array.from({ length: slotCount }, (_, slot) => {
         const occupied = placements.some(
           ({ start, span }) => slot >= start && slot < start + span
@@ -60,15 +65,17 @@ export function SkillStrip({
   missingLabel,
   label,
   compact = false,
-  frame = 'auto'
+  frame = 'auto',
+  className
 }: Observation<Skill> & {
   label: string;
   compact?: boolean;
   frame?: CardFrameMode;
+  className?: string;
 }) {
   if (!cards?.length)
     return (
-      <span className="bpp-skill-state">
+      <span className={cx('bpp-skill-state', className)}>
         {cards ? emptyLabel : missingLabel}
       </span>
     );
@@ -84,7 +91,7 @@ export function SkillStrip({
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling even when skill tiles are static.
       tabIndex={0}
       aria-label={label}
-      className="bpp-skill-strip"
+      className={cx('bpp-skill-strip', className)}
       data-compact={compact || undefined}
     >
       {ranked.map((card) => (
