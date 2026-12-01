@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarGameClient.Domain.Models.Cards;
+using BazaarGameShared.Domain.Cards;
 using BazaarGameShared.Domain.Cards.Item;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Cards;
@@ -8,13 +9,26 @@ namespace BazaarPlusPlus.GameInterop.Cards;
 
 internal static class DesktopEffectiveCardTags
 {
-    internal static EffectiveCardTags Read(Card card)
+    internal static EffectiveCardTags Read(Card card) =>
+        Read(
+            card.Tags,
+            card.HiddenTags,
+            card.Template,
+            card is ItemCard item ? item.Enchantment : null
+        );
+
+    internal static EffectiveCardTags Read(
+        IEnumerable<ECardTag>? runtimeTags,
+        IEnumerable<EHiddenTag>? runtimeHiddenTags,
+        ITCard? template,
+        EEnchantmentType? activeEnchantment
+    )
     {
         IEnumerable<ECardTag>? enchantmentTags = null;
         IEnumerable<EHiddenTag>? enchantmentHiddenTags = null;
         if (
-            card is ItemCard { Enchantment: { } active }
-            && card.Template is TCardItem { Enchantments: not null } itemTemplate
+            activeEnchantment is { } active
+            && template is TCardItem { Enchantments: not null } itemTemplate
             && itemTemplate.Enchantments.TryGetValue(active, out var enchantment)
         )
         {
@@ -23,11 +37,11 @@ internal static class DesktopEffectiveCardTags
         }
 
         return new EffectiveCardTags(
-            Tags(card.Tags),
-            Tags(card.Template?.Tags),
+            Tags(runtimeTags),
+            Tags(template?.Tags),
             Tags(enchantmentTags),
-            HiddenTags(card.HiddenTags),
-            HiddenTags(card.Template?.HiddenTags),
+            HiddenTags(runtimeHiddenTags),
+            HiddenTags(template?.HiddenTags),
             HiddenTags(enchantmentHiddenTags)
         );
     }

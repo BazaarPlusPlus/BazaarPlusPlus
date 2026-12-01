@@ -325,6 +325,77 @@ public sealed class PvpBattleCaptureWindowTests
         AssertOneUnreadable(h, "player", "Stash", capture);
     }
 
+    [Fact]
+    public void UnlockedHandSocketsThatThrowLeaveOnlyHandMaskNull()
+    {
+        using var h = new WindowHarness();
+        h.Reads.PlayerUnlockedHandSocketsMask = () =>
+            throw new InvalidOperationException("unreadable");
+
+        var capture = h.Battle();
+
+        var replay = Assert.IsType<PvpReplayPayload>(capture.Replay);
+        Assert.Null(replay.PlayerUnlockedHandSockets);
+        Assert.Equal(0x3FF, replay.PlayerUnlockedStashSockets);
+        AssertOneUnreadable(h, "player", "UnlockedHandSockets", capture);
+    }
+
+    [Fact]
+    public void UnlockedStashSocketsThatThrowLeaveOnlyStashMaskNull()
+    {
+        using var h = new WindowHarness();
+        h.Reads.PlayerUnlockedStashSocketsMask = () =>
+            throw new InvalidOperationException("unreadable");
+
+        var capture = h.Battle();
+
+        var replay = Assert.IsType<PvpReplayPayload>(capture.Replay);
+        Assert.Equal(0x0FF, replay.PlayerUnlockedHandSockets);
+        Assert.Null(replay.PlayerUnlockedStashSockets);
+        AssertOneUnreadable(h, "player", "UnlockedStashSockets", capture);
+    }
+
+    [Fact]
+    public void HiddenTagsAreClonedOnBoardsAndPreservedOnStash()
+    {
+        using var h = new WindowHarness();
+        var handCard = ScriptedBattleReads.Card("hand-1");
+        handCard.HiddenTags = ["Burn", "Damage"];
+        var emptyCard = ScriptedBattleReads.Card("hand-2");
+        emptyCard.HiddenTags = [];
+        var stashCard = ScriptedBattleReads.Card("stash-1");
+        stashCard.HiddenTags = ["Quest"];
+        h.Reads.PlayerBoards[PvpSnapshotSection.Hand] = () => [handCard, emptyCard];
+        h.Reads.PlayerStashCards = () => [stashCard];
+
+        var capture = h.Battle();
+        handCard.HiddenTags.Add("Mutated");
+        stashCard.HiddenTags.Add("Mutated");
+
+        Assert.Equal(["Burn", "Damage"], capture.Manifest.Snapshots.PlayerHand.Items[0].HiddenTags);
+        Assert.NotNull(capture.Manifest.Snapshots.PlayerHand.Items[1].HiddenTags);
+        Assert.Empty(capture.Manifest.Snapshots.PlayerHand.Items[1].HiddenTags!);
+        Assert.Equal(["Quest"], capture.Replay!.PlayerStash![0].HiddenTags);
+    }
+
+    [Fact]
+    public void EffectiveCardTagsHiddenTagNamesSortsAndReturnsEmptyListWhenNone()
+    {
+        var empty = new EffectiveCardTags(null, null, null, null, null, null);
+        Assert.NotNull(empty.HiddenTagNames());
+        Assert.Empty(empty.HiddenTagNames());
+
+        var merged = new EffectiveCardTags(
+            null,
+            null,
+            null,
+            [CardHiddenTag.Unsellable],
+            [CardHiddenTag.Damage, CardHiddenTag.Burn],
+            [CardHiddenTag.Burn, CardHiddenTag.Active]
+        );
+        Assert.Equal(["Active", "Burn", "Damage", "Unsellable"], merged.HiddenTagNames());
+    }
+
     [Theory]
     [InlineData(PvpOpeningText.EncounterId, "battle")]
     [InlineData(PvpOpeningText.OpponentName, "opponent")]
@@ -515,6 +586,8 @@ public sealed class PvpBattleCaptureWindowTests
             replay.PlayerAttributes
         );
         Assert.Equal(["stash-1"], replay.PlayerStash!.Select(card => card.InstanceId));
+        Assert.Equal(0x0FF, replay.PlayerUnlockedHandSockets);
+        Assert.Equal(0x3FF, replay.PlayerUnlockedStashSockets);
     }
 
     [Fact]

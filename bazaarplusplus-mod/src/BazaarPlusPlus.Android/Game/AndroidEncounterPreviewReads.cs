@@ -3,7 +3,6 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.EncounterPreview;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
-using Il2CppBazaarGameShared.Domain.Cards.Item;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 
@@ -38,33 +37,7 @@ internal sealed class AndroidEncounterPreviewReads(AndroidEncounterPreview previ
         {
             if (!seen.Add(card.Pointer) || !Guid.TryParse(card.TemplateId.ToString(), out var id))
                 return;
-            var template = card.Template;
-            var item = card.TryCast<ItemCard>();
-            var itemTemplate = template?.TryCast<TCardItem>();
-            var active = item == null ? null : AndroidGameIds.Unboxed(() => item.Enchantment);
-            var enchantmentTags = new HashSet<CardTag>();
-            var enchantmentHiddenTags = new HashSet<CardHiddenTag>();
-            if (
-                active is { } type
-                && itemTemplate != null
-                && itemTemplate.TryGetEnchantmentTemplate(type, out var enchantment)
-                && enchantment != null
-            )
-            {
-                enchantmentTags = AndroidCardFacets.Tag.ToFacetSet(Materialize(enchantment.Tags));
-                enchantmentHiddenTags = AndroidCardFacets.HiddenTag.ToFacetSet(
-                    Materialize(enchantment.HiddenTags)
-                );
-            }
-            var effectiveTags = new EffectiveCardTags(
-                AndroidCardFacets.Tag.ToFacetSet(Materialize(card.Tags)),
-                AndroidCardFacets.Tag.ToFacetSet(Materialize(template?.Tags)),
-                enchantmentTags,
-                AndroidCardFacets.HiddenTag.ToFacetSet(Materialize(card.HiddenTags)),
-                AndroidCardFacets.HiddenTag.ToFacetSet(Materialize(template?.HiddenTags)),
-                enchantmentHiddenTags
-            );
-            cards.Add(new EncounterInventoryCard(id, effectiveTags));
+            cards.Add(new EncounterInventoryCard(id, AndroidEffectiveCardTags.Read(card)));
         }
         foreach (var card in Data.Entities.Values)
             if (
@@ -80,16 +53,6 @@ internal sealed class AndroidEncounterPreviewReads(AndroidEncounterPreview previ
                 if (skill != null)
                     Add(skill);
         return new(cards);
-    }
-
-    private static HashSet<T> Materialize<T>(Il2CppSystem.Collections.Generic.HashSet<T>? source)
-        where T : unmanaged
-    {
-        var values = new HashSet<T>();
-        if (source != null)
-            foreach (var value in source)
-                values.Add(value);
-        return values;
     }
 
     // The game's tooltip formatter already supplies colors and sprites.

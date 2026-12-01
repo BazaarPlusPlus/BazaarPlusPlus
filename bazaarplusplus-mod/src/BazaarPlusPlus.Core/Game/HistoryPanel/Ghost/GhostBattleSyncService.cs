@@ -324,6 +324,8 @@ public sealed class GhostBattleSyncService
                 CombatMessageBytes = battle.Replay.CombatMessageBytes.ToArray(),
                 DespawnMessageBytes = battle.Replay.DespawnMessageBytes.ToArray(),
                 PlayerAttributes = battle.Replay.PlayerAttributes,
+                PlayerUnlockedHandSockets = battle.Replay.PlayerUnlockedHandSockets,
+                PlayerUnlockedStashSockets = battle.Replay.PlayerUnlockedStashSockets,
             };
             evidence.VerifyReplay(replay);
             var manifest = GhostManifestProjection.BuildRecorderPerspectiveManifest(

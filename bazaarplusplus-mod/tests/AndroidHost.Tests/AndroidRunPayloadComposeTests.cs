@@ -40,7 +40,25 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
     {
         CompletedRunWithBattles(("battle-1", 1), ("battle-2", 2));
         var replays = new CombatReplayPayloadStore(Replays);
-        replays.Save(ReplayMessages.Payload("battle-1"));
+        var replay1 = ReplayMessages.Payload("battle-1");
+        replay1.PlayerAttributes = new Dictionary<string, int> { ["HealthRegen"] = 7 };
+        replay1.PlayerStash =
+        [
+            new PvpBattleCardDocument
+            {
+                InstanceId = "stash-item",
+                TemplateId = Guid.Empty.ToString(),
+                Type = "Item",
+                Size = "Small",
+                Section = "Stash",
+                Tier = "Bronze",
+                Enchant = string.Empty,
+                HiddenTags = ["Quest"],
+            },
+        ];
+        replay1.PlayerUnlockedHandSockets = 0x1F8;
+        replay1.PlayerUnlockedStashSockets = 0x3FF;
+        replays.Save(replay1);
         replays.Save(ReplayMessages.Payload("battle-2"));
 
         var composition = Composer().Compose(RunId, AccountId);
@@ -49,6 +67,13 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
         Assert.Empty(composition.ReplayFailures);
         Assert.Equal(new[] { "battle-1" }, payload.ReplayableBattleIds);
         Assert.Equal(new[] { "battle-2" }, payload.Degradation.ReplayOmittedBattleIds);
+        var firstReplay = payload.Battles[0].Replay!;
+        Assert.Equal(7, firstReplay.PlayerAttributes!["HealthRegen"]);
+        var stashCard = Assert.Single(firstReplay.PlayerStash!);
+        Assert.Equal("stash-item", stashCard.InstanceId);
+        Assert.Equal(["Quest"], stashCard.HiddenTags);
+        Assert.Equal(0x1F8, firstReplay.PlayerUnlockedHandSockets);
+        Assert.Equal(0x3FF, firstReplay.PlayerUnlockedStashSockets);
         var final = payload.Battles[1];
         Assert.True(final.Facts.IsFinalBattle);
         Assert.Equal(1, final.Participants.Player.HandItemCount);
@@ -62,11 +87,15 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
         Assert.Equal(2, item.Size);
         Assert.Equal(0, item.Section);
         Assert.Equal(3, item.Socket);
+        Assert.Equal(["Burn", "Damage"], item.HiddenTags);
         var effect = hand.Items.Single(card => card.InstanceId == "effect");
         Assert.Equal((int)ECardType.SocketEffect, effect.Type);
+        Assert.NotNull(effect.HiddenTags);
+        Assert.Empty(effect.HiddenTags!);
         var skills = final.Snapshots!.CardSets.Single(set => set.Label == "player_skills");
         Assert.Equal("LiveRetry", skills.Source);
         Assert.Null(skills.Items.Single().Section);
+        Assert.Null(skills.Items.Single().HiddenTags);
         Assert.Equal(
             "Missing",
             final.Snapshots.CardSets.Single(set => set.Label == "opponent_skills").Status
@@ -173,13 +202,13 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
                 PlayerHand = Set(
                     PvpBattleCaptureStatus.Captured,
                     PvpBattleCaptureSource.OpeningMessage,
-                    Card("item", "Item", "Medium", "Hand", "Socket_3"),
-                    Card("effect", "SocketEffect", "Small", "Hand", "Socket_0")
+                    Card("item", "Item", "Medium", "Hand", "Socket_3", ["Burn", "Damage"]),
+                    Card("effect", "SocketEffect", "Small", "Hand", "Socket_0", [])
                 ),
                 PlayerSkills = Set(
                     PvpBattleCaptureStatus.Captured,
                     PvpBattleCaptureSource.LiveRetry,
-                    Card("skill", "Skill", "Medium", null, null)
+                    Card("skill", "Skill", "Medium", null, null, null)
                 ),
                 OpponentHand = Set(
                     PvpBattleCaptureStatus.CapturedEmpty,
@@ -214,7 +243,8 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
         string type,
         string size,
         string? section,
-        string? socket
+        string? socket,
+        IList<string>? hiddenTags = null
     ) =>
         new()
         {
@@ -226,6 +256,7 @@ public sealed class AndroidRunPayloadComposeTests : IDisposable
             Socket = socket,
             Tier = "Bronze",
             Enchant = string.Empty,
+            HiddenTags = hiddenTags,
         };
 
     private sealed class DataRoot(string path) : IPathProvider

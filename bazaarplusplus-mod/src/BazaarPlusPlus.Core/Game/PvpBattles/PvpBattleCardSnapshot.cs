@@ -26,6 +26,8 @@ public sealed class PvpBattleCardSnapshot
 
     public IList<string> Tags { get; set; } = new List<string>();
 
+    public IList<string>? HiddenTags { get; set; }
+
     public IDictionary<string, int> Attributes { get; set; } = new Dictionary<string, int>();
 
     public PvpBattleCardSnapshot Clone()
@@ -42,6 +44,7 @@ public sealed class PvpBattleCardSnapshot
             Tier = Tier,
             Enchant = Enchant,
             Tags = new List<string>(Tags),
+            HiddenTags = HiddenTags == null ? null : new List<string>(HiddenTags),
             Attributes = new Dictionary<string, int>(Attributes),
         };
     }

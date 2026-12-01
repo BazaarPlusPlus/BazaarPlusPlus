@@ -90,27 +90,38 @@ budget runs, so they remain when trimming drops a Battle's snapshots. Manifest p
 normalization is a separate operation and does not copy nullable payload values blindly.
 
 `BattleCardSnapshotsV6` contains the four captured card sets. `BattleCardV6` preserves stable
-template and instance identity, type/size/location, display metadata, tags, and integer attributes.
-`Size` is the size the card held on the board, not its template's: a Tiny item (`GLOSSARY.md`) keeps
-its `TemplateId`, records a `Size` one step below its template's, and carries `Tiny` = 1 in its
-attributes. A consumer takes the card's width from `Size`.
+template and instance identity, type/size/location, display metadata, tags, integer attributes, and
+hidden tags. `Size` is the size the card held on the board, not its template's: a Tiny item
+(`GLOSSARY.md`) keeps its `TemplateId`, records a `Size` one step below its template's, and carries
+`Tiny` = 1 in its attributes. A consumer takes the card's width from `Size`. Key `11`, `HiddenTags`,
+is the card's effective `EHiddenTag` member names (runtime, template, and active-enchantment hidden
+tags merged and sorted ordinally). It is `null` when not captured (and absent from a payload sealed
+before the key existed) and `[]` when captured and empty. Both Desktop and Android Hosts capture it
+for board, skill, and stash cards.
 
 `BattleReplayV6` uses keys `0..3` for replay version and the native Spawn, Combat, and Despawn
 MessagePack byte sequences. Key `4`, `PlayerAttributes`, is the recording player's attributes as the
 combat opened, keyed by the game's `EPlayerAttributeType` member name. The Spawn message carries
 only the attributes that changed for that player (the game merges them into its own state), so the
 map is the game's live player state with the Spawn message's player changes already applied; a
-consumer does not overlay them again. It is `null` when the recording host does not read it (the
-Android Host) or the read failed, and absent from a payload sealed before the key existed. It does
-not take part in the replayable predicate.
+consumer does not overlay them again. Both Desktop and Android Hosts read it; it is `null` when the
+read failed (or on older Android payloads captured before Android parity), and absent from a payload
+sealed before the key existed. It does not take part in the replayable predicate.
 
 Key `5`, `PlayerStash`, is the cards in the recording player's stash as the combat opened, as
 `BattleCardV6` values read from the live game state like the `player_hand` set. Stash cards can act
 in a combat (quest progress, auras) though no board set holds them. They are not a fifth card set:
 the replayable predicate requires exactly the four sets, so a shipped mod would treat a fifth as
-not replayable. Like key `4` it is `null` when not read (the Android Host) or the read failed, absent
-from a payload sealed before the key existed, outside the replayable predicate, and trimmed with the
-replay by the size budget.
+not replayable. Both Desktop and Android Hosts read it; like key `4`, it is `null` when the read
+failed (or on older Android payloads captured before Android parity), absent from a payload sealed
+before the key existed, outside the replayable predicate, and trimmed with the replay by the size
+budget.
+
+Keys `6` (`PlayerUnlockedHandSockets`) and `7` (`PlayerUnlockedStashSockets`) are 10-bit integer
+bitmasks (`bit i` = `Socket_i` unlocked, masked to `0x3FF`) read from the recording player's live
+Hand and Stash containers as the combat opened. Both Desktop and Android Hosts read them; each is
+`null` when unreadable, absent from a payload sealed before the keys existed, outside the replayable
+predicate, and trimmed with the replay by the size budget.
 
 `PayloadDegradationV6` uses keys `0..3` for categories, replay-omitted Battle IDs, omitted event
 count, and whether a requested Screenshot was omitted. The size budget drops, in order,

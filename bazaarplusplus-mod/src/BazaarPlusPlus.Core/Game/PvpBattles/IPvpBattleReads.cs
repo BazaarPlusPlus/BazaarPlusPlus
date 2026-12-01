@@ -29,6 +29,11 @@ public interface IPvpBattleReads<TMessage>
     // Stash cards can affect combat through quests and auras even though they appear on no board.
     IReadOnlyList<PvpBattleCardSnapshot>? PlayerStash();
 
+    // 10-bit bitmasks (bit i = Socket_i unlocked) from the player's Hand and Stash containers.
+    int? PlayerUnlockedHandSockets();
+
+    int? PlayerUnlockedStashSockets();
+
     PvpReplayPart KeepReplayPart(PvpReplayStage stage, TMessage message, string battleId);
 }
 

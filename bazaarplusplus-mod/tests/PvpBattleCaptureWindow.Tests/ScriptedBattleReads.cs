@@ -108,6 +108,10 @@ internal sealed class ScriptedBattleReads : IPvpBattleReads<FakeMessage>
     public Func<IReadOnlyList<PvpBattleCardSnapshot>?> PlayerStashCards { get; set; } =
         () => [Card("stash-1")];
 
+    public Func<int?> PlayerUnlockedHandSocketsMask { get; set; } = () => 0x0FF;
+
+    public Func<int?> PlayerUnlockedStashSocketsMask { get; set; } = () => 0x3FF;
+
     public Func<PvpReplayStage, FakeMessage, string, PvpReplayPart> Part { get; set; } =
         (_, message, _) => PvpReplayPart.Serialized(Bytes(message.Name));
 
@@ -162,6 +166,10 @@ internal sealed class ScriptedBattleReads : IPvpBattleReads<FakeMessage>
     }
 
     public IReadOnlyList<PvpBattleCardSnapshot>? PlayerStash() => PlayerStashCards();
+
+    public int? PlayerUnlockedHandSockets() => PlayerUnlockedHandSocketsMask();
+
+    public int? PlayerUnlockedStashSockets() => PlayerUnlockedStashSocketsMask();
 
     public PvpReplayPart KeepReplayPart(PvpReplayStage stage, FakeMessage message, string battleId)
     {

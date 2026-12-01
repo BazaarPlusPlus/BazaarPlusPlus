@@ -53,5 +53,7 @@ public sealed class PvpBattleCardDocument
 
     public IList<string> Tags { get; set; } = new List<string>();
 
+    public IList<string>? HiddenTags { get; set; }
+
     public IDictionary<string, int> Attributes { get; set; } = new Dictionary<string, int>();
 }

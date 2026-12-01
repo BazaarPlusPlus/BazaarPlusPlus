@@ -46,6 +46,9 @@ public sealed class PvpBattleReadsRehearsal<TMessage>
             _playerSteps.Add(() => Done(reads.PlayerText(field)));
         foreach (var field in Values<PvpPlayerNumber>())
             _playerSteps.Add(() => Done(reads.PlayerNumber(field)));
+        _playerSteps.Add(() => Done(reads.PlayerStash()));
+        _playerSteps.Add(() => Done(reads.PlayerUnlockedHandSockets()));
+        _playerSteps.Add(() => Done(reads.PlayerUnlockedStashSockets()));
 
         // An unused game sim rarely carries an opponent hand, so try that read after the cheap facts.
         _messageSteps.Add(message =>
@@ -55,7 +58,6 @@ public sealed class PvpBattleReadsRehearsal<TMessage>
             foreach (var field in Values<PvpOpeningNumber>())
                 reads.OpeningNumber(message, field);
             reads.PlayerAttributes(message);
-            reads.PlayerStash();
             return true;
         });
         _messageSteps.Add(message => Done(reads.OpponentBoard(message, PvpSnapshotSection.Skills)));

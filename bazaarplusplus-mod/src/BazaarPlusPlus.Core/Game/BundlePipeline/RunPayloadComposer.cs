@@ -209,6 +209,8 @@ public sealed class RunPayloadComposer
                     DespawnMessageBytes = loaded.Payload.DespawnMessageBytes.ToArray(),
                     PlayerAttributes = loaded.Payload.PlayerAttributes,
                     PlayerStash = loaded.Payload.PlayerStash?.Select(MapCard).ToList(),
+                    PlayerUnlockedHandSockets = loaded.Payload.PlayerUnlockedHandSockets,
+                    PlayerUnlockedStashSockets = loaded.Payload.PlayerUnlockedStashSockets,
                 };
             }
             catch (Exception ex)
@@ -335,6 +337,7 @@ public sealed class RunPayloadComposer
             Enchant = Limit(source.Enchant),
             Tags = source.Tags.Select(tag => Limit(tag) ?? string.Empty).ToList(),
             Attributes = new Dictionary<string, int>(source.Attributes),
+            HiddenTags = source.HiddenTags?.Select(tag => Limit(tag) ?? string.Empty).ToList(),
         };
 
     private static List<BundleBattleProjectionV6> BuildProjections(
