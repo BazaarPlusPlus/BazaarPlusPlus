@@ -74,7 +74,6 @@ export class MessageStream {
     if (frame.message === null) return null;
     let found = this.decoded.get(frame.seq);
     if (found) {
-      // Most recently used last.
       this.decoded.delete(frame.seq);
       this.decoded.set(frame.seq, found);
     } else {
@@ -143,7 +142,6 @@ export class MessageStream {
   async exportFrames(): Promise<string[]> {
     const parts: string[] = ['['];
     for (const [i, frame] of this.frames.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- batches yield in order.
       if (i > 0 && i % EXPORT_BATCH === 0) await pause();
       parts.push(`${i ? ',\n' : ''}${this.readableFrame(frame)}`);
     }

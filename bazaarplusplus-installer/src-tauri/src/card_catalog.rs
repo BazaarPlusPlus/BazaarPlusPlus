@@ -1,7 +1,3 @@
-//! The card catalog History shows: names, Card Text, art and Enchantment FX, exported from the
-//! installed game by the `card-catalog` crate (ADR 0024) and served to the page as `bppcard://`
-//! (ADR 0025). Nothing here uses the network.
-
 use crate::services::game_path::GamePathAcceptance;
 use crate::services::selected_game_installation::SelectedGameInstallationState;
 use anyhow::Context as _;
@@ -45,7 +41,6 @@ pub struct CardCatalogProgress {
     pub total: u32,
 }
 
-/// The game files one export reads, and the revision they produce.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct GameInputs {
     data_dir: PathBuf,
@@ -117,7 +112,6 @@ fn game_inputs(game: &Path, cache: &Path) -> Option<GameInputs> {
     })
 }
 
-/// Files, bytes and export time of the catalog on disk.
 fn usage(dir: &Path) -> (u32, u64, Option<i64>) {
     let (mut files, mut bytes) = (0u32, 0u64);
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -168,7 +162,6 @@ impl CardCatalogState {
         if let Some(export) = &mut running.child {
             match export.child.try_wait() {
                 Ok(None) => {}
-                // A finished export recorded its own revision.
                 Ok(Some(status)) if status.success() => running.child = None,
                 _ => {
                     running.failed = Some(export.revision.clone());
@@ -360,7 +353,6 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
     let previous = args.out_dir.join("index.json");
     let reported = std::cell::Cell::new(usize::MAX);
     let report = |done: usize, total: usize| {
-        // One line per percent is enough for a progress bar.
         let percent = done * 100 / total.max(1);
         if reported.replace(percent) != percent {
             let mut stdout = std::io::stdout().lock();
@@ -380,7 +372,6 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
         publication: false,
         require_fx: false,
         progress: Some(&report),
-        // Half the cores: the export runs beside the game and the installer.
         threads: std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4)),
     })?;
     prune_locale_files(&args.out_dir, "text-", &summary.text)?;

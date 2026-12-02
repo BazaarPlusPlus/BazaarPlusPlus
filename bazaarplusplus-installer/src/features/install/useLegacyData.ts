@@ -3,7 +3,6 @@ import { commandClient } from '../../api/commandClient';
 import type { InstallState } from '../../types/backend';
 import { createLegacyDataWorkflow } from './legacyDataWorkflow';
 
-/** Redetection matters because reinstall can change which Data Root the mod writes. */
 export function useLegacyData(installState: InstallState | null) {
   const workflow = useMemo(
     () => createLegacyDataWorkflow({ commands: commandClient }),

@@ -5,7 +5,6 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Game.CosmeticNames;
 
-// A single observer avoids reading the feature switch and locale once per enabled cosmetic.
 internal sealed class CosmeticNameOverlayObserver : MonoBehaviour
 {
     private static readonly List<CosmeticNameOverlay> Overlays = new();

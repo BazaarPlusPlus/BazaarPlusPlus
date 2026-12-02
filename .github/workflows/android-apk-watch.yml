@@ -1,21 +1,5 @@
 name: Android APK watch
 
-# Watches the publisher's official Android APK. When it no longer matches the
-# android-publisher entry of the Snapshot Lock, captures it as the new entry
-# (ADR 0008) and publishes the inputs to the private bucket. A manual run with
-# play_apks captures a Google Play build instead (ADR 0019): its base and split
-# APKs, pulled from a device and stored with `game-libs.ts upload-apks`, become
-# the android-play entry, through the same capture, publish, check and pull
-# request steps. A separate job checks the public Play listing for new versions.
-# Only the publisher run writes the Game Status. When only the
-# game's content changed (same libil2cpp.so and global-metadata.dat), it opens
-# a pull request with the lock alone. When the game code changed, it checks
-# that the Android Mod still builds against the new interop and opens a pull
-# request with the lock alone; a release that bumps VERSION in its own pull
-# request adapts the Android App to the new game (docs/release.md "Android
-# 发布顺序", ADR 0016). Once the lock or its open pull request records the
-# official APK, it writes the public Android Game Status.
-
 on:
   schedule:
     - cron: '17 */4 * * *'
@@ -98,7 +82,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
-      # The release modules this job runs import only node built-ins.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
@@ -113,7 +96,6 @@ jobs:
           if [[ "$FORCE" == true ]]; then state=changed; fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "Official APK: $state (force: $FORCE)" >> "$GITHUB_STEP_SUMMARY"
-      # Keeps the ETag the bytes came with; the lock records its value.
       - if: steps.compare.outputs.state == 'changed'
         name: Download the official APK
         id: download
@@ -179,10 +161,6 @@ jobs:
             '' \
             '- N/A' > "$RUNNER_TEMP/body.md"
           gh pr create --base master --head "$BRANCH" --title "chore(mod): record the official Android APK's ETag" --body-file "$RUNNER_TEMP/body.md"
-      # Captures on Linux x64, where the Patcher generates the interop, with the
-      # locked toolchain; the lock is written last. change is unchanged for the
-      # locked APKs, content when the game code is the locked one and code
-      # otherwise (release/android-adaptation.ts captureKind).
       - if: steps.download.outputs.kind == 'capture' || steps.play.outcome == 'success'
         name: Capture the new Android entry
         id: capture
@@ -302,10 +280,6 @@ jobs:
           - Improved: Android supports game $GAME.
           EOF
           gh pr create --base master --head "$BRANCH" --title "chore(mod): capture Android game $GAME" ${UPDATE_ASSIGNEE:+--assignee="$UPDATE_ASSIGNEE"} --body-file "$RUNNER_TEMP/body.md"
-      # The lock on master records the official APK (unchanged, or the same
-      # bytes under a new ETag), or the capture above recorded it for the lock
-      # pull request, open or just opened. The download page compares it with
-      # the Android Platform Release Manifest's game.
       - if: >-
           env.PLAY_APKS == '' && (
           steps.compare.outputs.state == 'unchanged' ||

@@ -1,17 +1,10 @@
 /**
- * Export the desktop app icon as the Android App's adaptive launcher icon.
- *
- * The desktop icon (bazaarplusplus-installer/src-tauri/icons/app-icon.png) is
- * artwork on a dark squircle whose fill is a vertical gradient. An adaptive
+ * The source artwork sits on a dark squircle with a vertical gradient. An adaptive
  * icon needs two layers that the launcher masks itself, so:
  *
  * - background: the squircle's gradient, extended over the whole 108dp layer;
  * - foreground: the icon with the squircle's rim feathered away, scaled so the
  *   artwork fits the 66dp safe zone every launcher mask keeps.
- *
- * Both are written for every density as res/mipmap-*\/ic_launcher_{background,foreground}.png,
- * and res/mipmap-anydpi/ic_launcher.xml records the source's sha256, which
- * `just design::check` compares with the desktop icon to catch a stale export.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';

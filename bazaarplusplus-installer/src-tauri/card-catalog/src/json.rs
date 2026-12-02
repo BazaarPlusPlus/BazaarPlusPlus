@@ -51,7 +51,6 @@ impl Num {
     }
 }
 
-/// Lowercase hex of a digest.
 pub fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -189,14 +188,12 @@ fn write(out: &mut String, v: &Value) {
     }
 }
 
-/// Sorted keys, no spaces, non-ASCII kept.
 pub fn canonical(v: &Value) -> String {
     let mut out = String::new();
     write(&mut out, v);
     out
 }
 
-/// A JSON object's members in source order.
 pub fn ordered_object(text: &str) -> Result<Vec<(String, Value)>> {
     struct Ordered;
     impl<'de> Visitor<'de> for Ordered {

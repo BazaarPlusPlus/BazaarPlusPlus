@@ -71,7 +71,6 @@ export const RUNTIME_FACTS = 'bpp-runtime.json';
 export const RUNTIME_SCHEMA_VERSION = 1;
 export const CARRIED_RELEASE_DIR = 'bpp-release';
 export const CARRIED_RELEASE_FILE = 'release.json';
-// LemonLoader's asset root inside the game's AssetManager.
 const ASSET_ROOT = 'assets/LemonLoader';
 export const INTEROP_ASSET_ROOT = `${ASSET_ROOT}/runtime/interop`;
 export const UPDATER_ASSET = `${ASSET_ROOT}/deployment/Plugins/BazaarPlusPlus.Updater.dll`;

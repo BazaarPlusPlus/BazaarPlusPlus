@@ -184,7 +184,6 @@ async function newBindCode(harness: Harness, cookie: string): Promise<string> {
   return (await response.json<{ code: string }>()).code;
 }
 
-// Registers, generates a Bind Code on the site, and links it from the mod.
 async function linkedAccount(
   harness: Harness,
   email: string,
@@ -293,7 +292,6 @@ describe('website registration, login, and password reset', () => {
     expect(harness.sent[0].subject).toBe(`BazaarPlusPlus 注册验证码：${code}`);
     expect(harness.sent[0].html).toContain(`>${code}</td>`);
 
-    // A short password is rejected before the code is spent.
     const short = await webPost(harness, '/api/register/confirm', {
       email: 'new@example.com',
       code,
@@ -322,7 +320,6 @@ describe('website registration, login, and password reset', () => {
       expect(setCookie).toContain(attribute);
     }
 
-    // PBKDF2-SHA256 at 100 000 iterations runs in workerd and is stored self-describing.
     const stored = await env.DB.prepare(
       `SELECT password_hash FROM bpp_accounts WHERE email = 'new@example.com'`
     ).first<{ password_hash: string }>();
@@ -337,7 +334,6 @@ describe('website registration, login, and password reset', () => {
       game: null
     });
 
-    // The code is spent; an existing email gets 200 and no code.
     expect(
       (
         await webPost(harness, '/api/register/confirm', {
@@ -378,12 +374,10 @@ describe('website registration, login, and password reset', () => {
     });
     expect(confirmed.status).toBe(409);
     expect(await errorCode(confirmed)).toBe('email_already_registered');
-    // The session insert shared the batch and rolled back with the account insert.
     expect(await count(`SELECT COUNT(*) AS c FROM bpp_web_sessions`)).toBe(
       sessionsBefore
     );
     expect(await accountIdOf('race@example.com')).toBe('winner');
-    // The challenge is consumed in the same batch, so the rollback kept the code.
     expect(
       await count(
         `SELECT COUNT(*) AS c FROM bpp_email_challenges
@@ -423,7 +417,6 @@ describe('website registration, login, and password reset', () => {
       { ...harness.bindings, DB: failingDb }
     );
     expect(failed.status).toBe(503);
-    // The old session still works: nothing was written.
     expect((await webGet(harness, '/api/me', cookie)).status).toBe(200);
 
     const retried = await webPost(harness, '/api/password/reset/confirm', body);
@@ -439,7 +432,6 @@ describe('website registration, login, and password reset', () => {
       `SELECT COUNT(*) AS c FROM bpp_web_sessions WHERE account_id = ?1`,
       accountId
     );
-    // The reset commits after the login checked the old hash, before its insert.
     const racingDb = interleavedDb(/INSERT INTO bpp_web_sessions/, () =>
       env.DB.prepare(
         `UPDATE bpp_accounts SET password_hash = 'replaced' WHERE account_id = ?1`
@@ -493,7 +485,6 @@ describe('website registration, login, and password reset', () => {
     expect(await good.json()).toEqual({ email: 'login@example.com' });
     expect((await webGet(harness, '/api/me', cookieOf(good))).status).toBe(200);
 
-    // Both failures cost exactly one PBKDF2 derive, so timing does not reveal the email.
     const derive = vi.spyOn(crypto.subtle, 'deriveBits');
     for (const body of [
       { email: 'login@example.com', password: 'wrong password!' },
@@ -639,7 +630,6 @@ describe('Turnstile on register start, login, and reset start', () => {
     ['/api/login', { email: 'bot@example.com', password: PASSWORD }]
   ] as const;
 
-  // Answers every route without touching D1, email, or the per-email limiter.
   function sealedHarness(overrides: Partial<Env> = {}): {
     harness: Harness;
     loginLimits: () => number;
@@ -720,7 +710,6 @@ describe('Turnstile on register start, login, and reset start', () => {
 
   test('a token solved for another form gets captcha_failed', async () => {
     const { harness } = sealedHarness();
-    // A login token replayed on the sign-up and reset forms, and the reverse.
     for (const [path, fields] of STARTS) {
       const other = path === '/api/login' ? 'register' : 'login';
       const response = await webPost(harness, path, {
@@ -873,7 +862,6 @@ describe('Bind Codes and linking from the mod', () => {
     const code = await newBindCode(harness, cookie);
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    // Malformed codes fail before the official API is called.
     const malformed = await modPost(
       harness,
       '/account/bind',
@@ -900,7 +888,6 @@ describe('Bind Codes and linking from the mod', () => {
     );
     expect(await errorCode(unknown)).toBe('invalid_bind_code');
 
-    // Spaces, dashes, and lowercase are normalized.
     fetchSpy.mockResolvedValueOnce(officialSummary('acct-alpha', 'Alice'));
     const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `;
     const bound = await modPost(
@@ -936,7 +923,6 @@ describe('Bind Codes and linking from the mod', () => {
     expect(meBody.game.user_name).toBe('Alice');
     expect(meBody.game.linked_at_ms).toBeGreaterThan(0);
 
-    // The spent code cannot link again.
     fetchSpy.mockResolvedValueOnce(officialSummary('acct-alpha', 'Alice'));
     expect(
       await errorCode(
@@ -985,7 +971,6 @@ describe('Bind Codes and linking from the mod', () => {
     const cookie = await register(harness, 'loser@example.com');
     const code = await newBindCode(harness, cookie);
 
-    // Hide the winner from the pre-check once, as if it linked in between.
     let hidden = false;
     const db = new Proxy(env.DB, {
       get(target, property) {
@@ -1135,7 +1120,6 @@ describe('records read from Bundles', () => {
         run_length: expect.any(Number)
       }
     ]);
-    // The stored range is exactly the Run segment, ahead of the Screenshot.
     const [facts] = rows.results;
     const ranged = await env.BUNDLE_BUCKET.get(facts.object_key, {
       range: {
@@ -1149,7 +1133,6 @@ describe('records read from Bundles', () => {
   test('a linked account sees its own Bundles from before the link, within the R2 window, with terminal facts', async () => {
     const harness = makeHarness();
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    // Uploaded before the player linked: the records still include it.
     await upload(harness, {
       bundleId: '01J00000000000000000002001',
       runId: 'run-before-link',
@@ -1187,7 +1170,6 @@ describe('records read from Bundles', () => {
         runBytes
       });
     }
-    // Older than the 8-day R2 lifecycle: its object may already be gone.
     await env.DB.prepare(
       `UPDATE bundles SET stored_at_ms = ?1 WHERE run_id = 'run-expired'`
     )
@@ -1223,7 +1205,6 @@ describe('records read from Bundles', () => {
       }
     }
 
-    // Ghost discovery and retention see these rows as ordinary Bundles.
     await pruneExpiredBundles(env.DB, Date.now() + 20 * 24 * 60 * 60 * 1000);
     expect(await count(`SELECT COUNT(*) AS c FROM bundles`)).toBe(0);
     expect(await (await webGet(harness, '/api/runs', cookie)).json()).toEqual({
@@ -1266,7 +1247,6 @@ describe('website account API', () => {
         )
       ).status
     ).toBe(403);
-    // A token solved on the preview host passes there.
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       Response.json({
         success: true,
@@ -1393,7 +1373,6 @@ describe('website account API', () => {
     }
     expect((await webGet(harness, '/api/runs/run-owned')).status).toBe(401);
 
-    // The D1 row outlives its object by up to a week; a gone object is not found.
     const { object_key } = (await env.DB.prepare(
       `SELECT object_key FROM bundles WHERE run_id = 'run-owned'`
     ).first<{ object_key: string }>())!;
@@ -1452,7 +1431,6 @@ describe('website account API', () => {
       )
     ).toBe(1);
 
-    // The website session stays signed in and shows no records.
     const me = await webGet(harness, '/api/me', linked.cookie);
     expect(me.status).toBe(200);
     expect(await me.json()).toMatchObject({ game: null });
@@ -1462,7 +1440,6 @@ describe('website account API', () => {
     expect(
       (await webGet(harness, '/api/runs/run-unlinked', linked.cookie)).status
     ).toBe(404);
-    // A fresh Bind Code can link again.
     await newBindCode(harness, linked.cookie);
   });
 

@@ -133,7 +133,6 @@ def test_missing_lock_observation_does_not_steal_a_new_claim(
             nonlocal observations, future
             observations += 1
             if observations == 2:
-                # A previous stale contender has moved the old claim away.
                 original_rename(lock_dir, tmp_path / ".retired")
                 age = original_age()
                 future = executor.submit(acquire_fresh)

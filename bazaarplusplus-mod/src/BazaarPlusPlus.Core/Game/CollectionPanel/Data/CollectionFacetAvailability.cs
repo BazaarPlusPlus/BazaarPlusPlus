@@ -3,7 +3,6 @@ using BazaarPlusPlus.Core.Cards;
 
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
-// The catalog is immutable, so one scan supplies facets for every refresh.
 public sealed class CollectionFacetAvailabilitySnapshot
 {
     public static readonly CollectionFacetAvailabilitySnapshot Empty = new(

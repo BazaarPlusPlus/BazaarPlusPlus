@@ -23,7 +23,6 @@ from tests.pipeline_fixtures import (
     golden_day_bundles,
 )
 
-# The settle lag leaves the current day incomplete, so the window contains one day.
 CLOCK = datetime(2026, 8, 11, 0, 30, tzinfo=UTC)
 WALL_CLOCK_DOWNLOAD_FIELDS = ("download_latency_ms_p50", "download_latency_ms_p95")
 
@@ -43,7 +42,6 @@ def test_one_bundle_day_reproduces_the_committed_snapshots_and_run_report(
                 clock=fixed_clock(CLOCK),
             ),
             clock=fixed_clock(CLOCK),
-            # Fixed DuckDB resources keep the snapshot bytes reproducible.
             duckdb_memory_limit="1GB",
             duckdb_threads=1,
         ).run(heal_days=2, publish=False)
@@ -55,8 +53,6 @@ def test_one_bundle_day_reproduces_the_committed_snapshots_and_run_report(
     heroes = (tmp_path / "snapshots/heroes/latest.json").read_bytes()
     builds = (tmp_path / "snapshots/builds/latest.json").read_bytes()
     build_payload = json.loads(builds)
-    # Invalid layouts must not dilute the valid identity's statistics or poison
-    # the entire snapshot consumed by the mod. Hero population stays independent.
     assert build_payload["heroes"]["Dooley"]["builds"][0][2][:3] == [2, 2, 10000]
     for hero in build_payload["heroes"].values():
         for build in hero["builds"]:

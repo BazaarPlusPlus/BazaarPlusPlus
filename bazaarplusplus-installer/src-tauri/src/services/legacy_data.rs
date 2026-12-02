@@ -383,7 +383,6 @@ mod tests {
             InstalledModDataRoot::ReinstallRequired
         );
 
-        // 5.7.0 shipped the contract without `dataRootDirectoryName`.
         write(
             &contract,
             br#"{ "formatVersion": 1, "historyDatabaseUserVersion": 3 }"#,

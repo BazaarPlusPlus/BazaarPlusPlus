@@ -76,8 +76,6 @@ function Svg({
   );
 }
 
-// --- Card diff badges ---
-
 export function DiffNewIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
@@ -101,8 +99,6 @@ export function DiffUpgradeIcon(props: GameIconProps) {
     />
   );
 }
-
-// --- Battle outcomes ---
 
 export function BattleOutcomeIcon({
   outcome,
@@ -159,8 +155,6 @@ export function HeroPlaceholderIcon(props: GameIconProps) {
     </Svg>
   );
 }
-
-// --- Replay action & visit icons ---
 
 export function ShopIcon(props: GameIconProps) {
   return (

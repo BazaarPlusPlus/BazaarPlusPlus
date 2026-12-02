@@ -113,7 +113,6 @@ test('a visible face recovers after context loss and releases its backing store 
     const face = document.querySelector('canvas');
     if (!face) throw new Error('Missing face');
     let buffer: HTMLCanvasElement | undefined;
-    // Capture the detached renderer canvas to exercise the real context-loss events.
     const original = document.createElement.bind(document);
     document.createElement = (tag: string) => {
       const element = original(tag);

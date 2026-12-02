@@ -1,5 +1,3 @@
-//! Content-addressed backups let Repair resume after interruption without removing unknown or modified copies.
-
 use anyhow::{bail, Context as _};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -391,11 +389,9 @@ pub(super) mod tests {
         add_duplicate(game.path(), &app);
         let digest = fingerprint(&app.join(DUPLICATE)).unwrap();
         let backups = game.path().join(BACKUPS);
-        // A process exit after recording the intended destination but before moving.
         write_current(&backups, &digest).unwrap();
         normalize(game.path()).unwrap();
         assert_eq!(children(&backups).unwrap().len(), 2);
-        // A process exit after moving, before cleanup. Both backups are intact.
         let old = game.path().join("old");
         fs::create_dir(&old).unwrap();
         fs::write(old.join("preserved"), b"old").unwrap();
@@ -502,7 +498,6 @@ pub(super) mod tests {
             .unwrap()
             .trim()
             .to_string();
-        // Cleanup was interrupted after the verified redundant directory was renamed.
         let tombstone = backups.join(format!(".delete-{current}.app"));
         fs::create_dir(&tombstone).unwrap();
         fs::write(tombstone.join("last-file"), b"partly deleted contents").unwrap();

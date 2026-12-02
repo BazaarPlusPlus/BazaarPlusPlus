@@ -134,7 +134,6 @@ describe('Decision Path projection', () => {
   test('an offer keeps each card and price as it was shown', async () => {
     const entries = await project([
       ...opening(),
-      // The price changes after the offer was shown.
       message(3, gameSim({ prices: { itm_a: 9 } }))
     ]);
     const [offer] = only(entries, 'offer');
@@ -223,7 +222,6 @@ describe('Decision Path projection', () => {
       command(5, 'SendSelectItem', { instanceId: 'itm_b' }),
       message(6, netError('Not enough gold'), 5),
       command(7, 'SendSelectItem', { instanceId: 'itm_b' }),
-      // An unrelated purchase does not confirm this command.
       command(8, 'SendSelectItem', { instanceId: 'itm_b' }),
       message(9, gameSim({ events: [events.purchased('itm_x', 1)] }), 8)
     ]);
@@ -239,7 +237,6 @@ describe('Decision Path projection', () => {
         0,
         expect.stringContaining('Not enough gold')
       ],
-      // Nothing answered, so no change was observed either.
       ['bought', 'no-response', null, null, null],
       ['bought', 'attempted', null, 0, null]
     ]);
@@ -313,7 +310,6 @@ describe('Decision Path projection', () => {
     ]);
     const actions = only(entries, 'action');
     expect(actions.find((a) => a.verb === 'reconnect')?.outcome).toBe('done');
-    // Gold is measured against the new baseline, not the state before the reconnect.
     expect(actions.at(-1)).toMatchObject({
       outcome: 'done',
       gold: -7,
@@ -354,9 +350,7 @@ describe('Decision Path projection', () => {
     const buy = only(entries, 'action').find(
       (a) => a.command === 'SendSelectItem'
     );
-    // The purchase event is still evidence; the gold change is not trusted.
     expect(buy).toMatchObject({ outcome: 'done', gold: null });
-    // No offer is read from the suspended state; the baseline shows one again.
     expect(only(entries, 'offer').map((o) => o.frames)).toEqual([[2], [7]]);
     expect(only(entries, 'reconnect').map((o) => o.frames)).toEqual([[7]]);
   });
@@ -456,7 +450,6 @@ describe('Decision Path projection', () => {
           gold: 20,
           health: 300,
           state: 'Encounter',
-          // The same card, now at another price.
           selection: ['itm_a'],
           cards: [{ id: 'itm_a', templateId: 'aaaa', price: 7 }]
         }),
@@ -479,7 +472,6 @@ describe('Decision Path projection', () => {
     const entries = await project([
       ...opening(),
       command(3, 'SendSelectItem', { instanceId: 'itm_a' }),
-      // A message the server sent on its own, before the answer.
       message(4, gameSim({ gold: 30 })),
       message(
         5,
@@ -502,7 +494,6 @@ describe('Decision Path projection', () => {
       command(5, 'SendCommitToPedestal', { cardId: 'itm_b' }),
       message(6, gameSim({ events: [events.upgraded('itm_b', 'Gold')] }), 5),
       command(7, 'SendReRollSelection'),
-      // A card spawned elsewhere; the offer did not change.
       message(
         8,
         gameSim({ events: [events.dealt('itm_x', 'xxxx')], current: SHOP }),

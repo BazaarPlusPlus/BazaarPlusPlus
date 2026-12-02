@@ -1,6 +1,3 @@
-//! Encounter, Monster, Trainer, Merchant and Pedestal definitions read from `GameData.db`
-//! and `zh-CN.bytes`, written as content-addressed `encounters-<locale>-<digest>.json` files.
-
 use crate::json::{canonical, hex, ordered_object};
 use crate::text::{
     load_translations, resolve_step_description, strip, text_column, GameCards, LOCALES, TIER_ORDER,
@@ -1772,7 +1769,6 @@ mod tests {
 
         let zh: Value =
             serde_json::from_slice(&std::fs::read(out_dir.join(&files["zh"])).unwrap()).unwrap();
-        // Monster board item gets Fiery burn (9), Tiny size (2 -> 1), and Ammo (3/3).
         let pyro = &zh["encounters"]["combat-pyro"];
         assert_eq!(pyro["kind"], "monster");
         assert_eq!(pyro["title"], "火灵");
@@ -1782,7 +1778,6 @@ mod tests {
         assert_eq!(pyro["monster"]["board"][0]["stats"]["ammo"]["max"], 3);
         assert_eq!(pyro["monster"]["skills"][0]["templateId"], "skill-1");
 
-        // Trainer & Merchant classification + redundant hero group collapse.
         assert_eq!(zh["encounters"]["trainer-adira"]["kind"], "trainer");
         assert_eq!(
             zh["encounters"]["trainer-adira"]["shop"]["forcedTiers"],
@@ -1797,20 +1792,17 @@ mod tests {
             1
         );
 
-        // Event step placeholder + cost resolution.
         let opt = &zh["encounters"]["event-apoth"]["options"][0];
         assert_eq!(opt["title"], "强化药膏");
         assert_eq!(opt["description"], "己方物品永久获得5 护盾");
         assert_eq!(opt["cost"], 4);
 
-        // Pedestal.
         assert_eq!(zh["encounters"]["pedestal-tomb"]["kind"], "pedestal");
         assert_eq!(
             zh["encounters"]["pedestal-tomb"]["pedestal"]["enchantment"],
             "Icy"
         );
 
-        // Previous retention when an encounter is dropped from GameData.
         let db2 = test_db(&[], &[]);
         let gc2 = read_game_cards(&db2).unwrap();
         let prev_map: Map<String, Value> = files

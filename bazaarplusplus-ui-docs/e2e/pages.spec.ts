@@ -375,7 +375,6 @@ for (const [key, title, en] of pages) {
         icon.boundingBox(),
         frameOverlay.boundingBox()
       ]);
-      // Native skill frames keep the circular art at full tile size and wrap outside it as an outer ring.
       expect(iconBox!.width).toBeCloseTo(frameBox!.width, 0);
       expect(overlayBox!.width / frameBox!.width).toBeCloseTo(1.58, 1);
       expect(
@@ -837,7 +836,6 @@ test('all enchantments render WebGL effects and Tiny reduces width by one slot',
   await page.goto('/cards');
   const tiles = page.locator('.gallery').nth(1).locator('.bpp-card');
   await expect(tiles).toHaveCount(17);
-  // IntersectionObserver prepares each canvas once it enters the viewport.
   for (let i = 0; i < 17; i++) {
     const tile = tiles.nth(i);
     // eslint-disable-next-line no-await-in-loop

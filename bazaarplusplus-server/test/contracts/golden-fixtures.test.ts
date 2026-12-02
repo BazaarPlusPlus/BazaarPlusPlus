@@ -38,7 +38,6 @@ async function upload(bytes: Uint8Array): Promise<Response> {
     'Content-Type': 'application/x-bpp-bundle-v6',
     'Content-Length': String(bytes.byteLength),
     'Content-Digest': await contentDigest(bytes),
-    // A fixed request id keeps error goldens stable.
     'CF-Ray': 'golden-vector'
   });
   return worker.fetch(uploadRequest(bytes, headers), env);

@@ -246,7 +246,6 @@ public sealed class HistoryTouchLayout
             metrics.Target(104f),
             target
         );
-        // Use only the leftover height for status so it cannot shrink the boards below their chosen scale.
         if (!Compact)
             Status = new TouchRect(
                 Detail.Left,
@@ -272,7 +271,6 @@ public sealed class HistoryTouchLayout
         CardHeight = nativeHeight * CardScale;
         CarpetWidth = SocketWidth * SocketCount;
         var carpetLeft = Detail.Left + (Detail.Width - CarpetWidth) / 2f;
-        // Keep titles outside the two boards so the boards can face each other across a small gap.
         UpperBoardTitle = new TouchRect(carpetLeft, boardTop, CarpetWidth, BoardTitleHeight);
         UpperBoard = new TouchRect(carpetLeft, UpperBoardTitle.Bottom, CarpetWidth, CardHeight);
         LowerBoard = Compact

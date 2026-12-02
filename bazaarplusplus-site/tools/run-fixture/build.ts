@@ -139,7 +139,6 @@ function main() {
     ) || '[]'
   ) as Array<Record<string, unknown>>;
 
-  // --- The values to replace, each with its placeholder.
   const replace = new Map<string, string>();
   const ids = new Set<string>();
   const put = (original: unknown, placeholder: string, id = true) => {

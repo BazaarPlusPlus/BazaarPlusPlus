@@ -1,8 +1,3 @@
-/**
- * Development only: puts sampled cloud runs into a Data Root's history
- * database, or takes them out again, so History can be checked on desktop or
- * Android without playing. Entry point: `just history-sample`.
- */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

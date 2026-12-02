@@ -20,7 +20,6 @@ export interface Reply {
   text: string;
   html?: string;
 }
-/** Timing marks mix elapsed work, queue delay, and Bundle count. */
 export type Marks = Record<string, number>;
 export interface Hooks {
   mark?: (step: string, value?: number) => void;
@@ -44,7 +43,6 @@ export async function replyFor(
   const data = new Data(env, signal);
   if (command.kind === '解绑') return { text: await data.unbind(job.memberId) };
   const now = Date.now();
-  // All pages see one fixed upload cutoff.
   const window = queryWindow(job.timestamp);
   if (command.kind === '绑定')
     return {
@@ -76,7 +74,6 @@ export async function replyFor(
   let cursor: Awaited<ReturnType<Data['page']>>['next_after'] = null;
   do {
     const page = await data.page(player.account_id, window.from, now, cursor);
-    // Each prefetched Bundle can retain up to 8 MB.
     const downloads = new Map<number, Promise<Uint8Array>>();
     const download = (i: number) => {
       const ref = page.items[i];

@@ -1,5 +1,3 @@
-//! The mod can self-update beyond the bundled version. Repair must preserve a compatible newer Managed Payload (ADR-0009).
-
 use anyhow::{anyhow, bail, Context as _};
 use std::collections::HashSet;
 use std::io::Read;

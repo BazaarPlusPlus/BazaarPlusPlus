@@ -4,7 +4,6 @@ import { expect, test } from 'vite-plus/test';
 
 import { runGit } from './git-command.ts';
 
-// Renamed scripts can break scheduled or release jobs that run long after merge.
 const root = path.resolve(import.meta.dirname, '..');
 const tracked = runGit(['ls-files', '-z'], { cwd: root })
   .split('\0')
@@ -54,7 +53,6 @@ function referencedScripts(): ScriptReference[] {
         if (/[*{}<>]/.test(script.replace(/\$\{\{[^}]*\}\}/g, ''))) continue;
         let target = script;
         while (PREFIX.test(target)) target = target.replace(PREFIX, '');
-        // Publishable package manifests declare built dist/ outputs in exports/main/types.
         if (
           /(^|\/)package\.json$/.test(file) &&
           pattern === QUOTED_PATH &&

@@ -25,7 +25,6 @@ export function recordedEnchantment(step: ReplayStep): ReplayCardRef | null {
   return enchant ? { ...(after ?? before), enchant } : null;
 }
 
-/** Group visits chronologically by Day, attaching leading/mid-run `day === null` visits to their adjacent Day. */
 export function groupVisitsByDay(replay: readonly ReplayVisit[]) {
   const firstNumbered =
     replay.find((r) => r.visit.day !== null)?.visit.day ?? null;
@@ -80,7 +79,6 @@ export type ProjectedDay = {
   removed: readonly ReplayCardRef[];
 };
 
-/** Pure non-JSX projection of Day tabs, W–L records, and end-of-day board/skill diffs. */
 export function projectDayViews(
   replay: readonly ReplayVisit[],
   battles: ReadonlyMap<string, ReplayBattle>

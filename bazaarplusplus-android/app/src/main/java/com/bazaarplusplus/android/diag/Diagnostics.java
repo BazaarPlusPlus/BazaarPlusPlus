@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/** MediaStore lets the App put exports in Downloads without requesting storage permission. */
 public final class Diagnostics {
     static final String[] LOADER_LOGS = {"MelonLoader/MelonLoader/Latest.log", "MelonLoader/Latest.log"};
 

@@ -709,7 +709,6 @@ class DefaultStreamWorkflow implements StreamWorkflow {
   }
 }
 
-/** Compare the whole snapshot so new status fields cannot silently go stale. */
 function structurallyEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (

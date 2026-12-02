@@ -126,7 +126,6 @@ public sealed class RunLogEndedRun
     public string? ModVersion { get; set; }
 }
 
-// PayloadJson is the stored JSON, verbatim.
 public sealed class RunLogStoredEvent
 {
     public long Seq { get; set; }

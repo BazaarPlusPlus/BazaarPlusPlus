@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Build properties -->
   <PropertyGroup>
     <AssemblyName>BazaarPlusPlus</AssemblyName>
     <Description>BazaarPlusPlus - Game Enhancement Mod</Description>
@@ -42,7 +41,6 @@
     />
   </ItemGroup>
 
-  <!-- Embedded resources -->
   <ItemGroup>
     <EmbeddedResource
       Include="Game\Supporters\supporter-list.json"
@@ -74,7 +72,6 @@
     />
   </ItemGroup>
 
-  <!-- Project paths -->
   <PropertyGroup>
     <ProjectRoot>$(MSBuildThisFileDirectory)</ProjectRoot>
     <BPPInstallerSourcePath>$(ProjectRoot)/../../../bazaarplusplus-installer/src-tauri/resources</BPPInstallerSourcePath>
@@ -109,7 +106,6 @@
       Condition="'$(IsWindowsHost)' == 'true' and '$(WindowsReplayPlugin)' == '' and Exists('$(InstallerWindowsReplayPlugin)')"
       >$(InstallerWindowsReplayPlugin)</WindowsReplayPlugin>
   </PropertyGroup>
-  <!-- Package references -->
   <ItemGroup>
     <PackageReference Include="BepInEx.Analyzers" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Core" />
@@ -143,7 +139,6 @@
     />
   </ItemGroup>
 
-  <!-- Game assembly references -->
   <ItemGroup>
     <Reference Include="spine-csharp" HintPath="$(ManagedPath)/spine-csharp.dll" />
     <Reference Include="spine-unity" HintPath="$(ManagedPath)/spine-unity.dll" />
@@ -202,7 +197,6 @@
     </Reference>
   </ItemGroup>
 
-  <!-- Publicize all game assemblies -->
   <PropertyGroup>
     <PublicizeAll>true</PublicizeAll>
   </PropertyGroup>
@@ -213,7 +207,6 @@
     <DoNotPublicize Include="BazaarPlusPlus.Core" />
     <DoNotPublicize Include="spine-csharp;spine-unity" />
   </ItemGroup>
-  <!-- Debug build -->
   <Target
     Name="CopyToBepInExPlugins"
     DependsOnTargets="CollectPayloadFiles"
@@ -312,7 +305,6 @@
     />
   </Target>
 
-  <!-- Build all -->
   <Target Name="BuildAll" DependsOnTargets="EnsureRemoteEmbeddedData">
     <MSBuild
       Projects="$(MSBuildProjectFile)"

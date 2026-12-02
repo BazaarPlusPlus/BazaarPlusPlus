@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// The two contract files change together. Data repair leaves both unchanged (mod ADR-0011).
 export const MOD_HISTORY_DATABASE_CONTRACT_PATH =
   'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json';
 export const INSTALLER_HISTORY_DATABASE_COMPATIBILITY_PATH =

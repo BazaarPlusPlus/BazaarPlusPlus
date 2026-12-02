@@ -10,7 +10,6 @@ import type {
   StoredObjectHead
 } from '../r2-store.ts';
 
-// beforePut lets tests interleave a competing R2 writer or simulate a lost response.
 export class MemoryStore implements ObjectStore {
   objects = new Map<string, StoredObject>();
   writes: string[] = [];

@@ -9,7 +9,6 @@ use crate::history::final_board::FINAL_BOARD_ITEMS;
 use crate::history::instant::{optional_utc_column, utc_column};
 use crate::history::mapper::{map_battle_row, BattleFields, BattleVideoFields};
 
-/// Keep schema mismatches typed so History can display the found and supported versions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryReadError {
     UnsupportedSchema { found: i64, supported: String },

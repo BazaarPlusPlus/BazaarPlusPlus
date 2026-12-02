@@ -30,7 +30,6 @@ const SIZE_NAMES: Record<CardSize, string> = {
   3: 'Large'
 };
 
-// One choice for every card detail and preview on the page, remembered across visits.
 const ALL_ENCHANTMENTS = 'bpp.card-detail.all-enchantments';
 const subscribers = new Set<() => void>();
 let showAll: boolean | undefined;

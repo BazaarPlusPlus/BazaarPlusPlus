@@ -130,7 +130,6 @@ export function Button(props: ButtonProps) {
   return (
     <button
       {...buttonProps}
-      // oxlint-disable-next-line react/button-has-type -- `type` defaults to "button" above.
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}

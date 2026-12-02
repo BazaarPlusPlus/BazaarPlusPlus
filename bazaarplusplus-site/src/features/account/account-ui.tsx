@@ -158,7 +158,6 @@ export function RunWinLoss({
   );
 }
 
-/** Wins and losses, final rank, and rating with its change. */
 export function RunFacts({
   run,
   locale

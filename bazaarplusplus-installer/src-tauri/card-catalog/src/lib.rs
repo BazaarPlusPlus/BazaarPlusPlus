@@ -1,6 +1,3 @@
-//! Card Art, Card Text and Enchantment FX read from an installed The Bazaar (ADR 0020,
-//! 0021, 0022). The publication pipeline and the desktop app both run this crate.
-
 mod addressables;
 mod common_strings;
 mod encounters;

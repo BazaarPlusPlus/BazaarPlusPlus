@@ -1,9 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// The workspace CLI, CI release-secrets.ts and local-config.ts share this table
-// of names, scopes and signing staging filenames. It contains no secret values.
-
 export type GithubSecretScope =
   | 'repository-secret'
   | 'repository-variable'

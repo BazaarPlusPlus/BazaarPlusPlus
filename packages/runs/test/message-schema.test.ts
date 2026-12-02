@@ -233,11 +233,9 @@ describe('Game Message Schema generator', () => {
         { stdio: 'ignore' }
       );
       const extraction = JSON.parse(readFileSync(out, 'utf8')) as Extraction;
-      // Qualified names keep the two ERank types and nested generic arguments apart.
       expect(Object.keys(extraction.types)).toContain(
         'BazaarGameShared.TempoNet.Enums.ERank'
       );
-      // Read-only assertions: the extraction is merged below exactly as extracted.
       const aura =
         extraction.types[
           'BazaarGameShared.Infra.Messages.CombatSimEvents.CombatSimEventEffectAuraExecuted'

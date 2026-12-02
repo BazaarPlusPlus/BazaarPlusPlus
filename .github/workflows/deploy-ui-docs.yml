@@ -45,8 +45,6 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
-      # PR checks already ran Playwright E2E; master pushes keep typecheck, build
-      # and unit tests before production deploy, while manual dispatches run full E2E.
       - if: github.event_name != 'push'
         run: bun run playwright install --with-deps chromium
         working-directory: bazaarplusplus-ui-docs

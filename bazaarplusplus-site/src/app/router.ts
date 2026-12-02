@@ -52,7 +52,6 @@ export type SecondaryNavigationPage = Extract<
   { group: 'secondary' }
 >['page'];
 
-/** Pages that the account flow replaces each other with. */
 export type AccountRoutePage = 'login' | 'register' | 'reset' | 'account';
 
 type ResolvedRoute =
@@ -158,7 +157,6 @@ function resolveRoute(pathname: string): ResolvedRoute {
   );
 }
 
-/** A same-origin href in the given locale, for links between pages. */
 export function buildRouteHref(pathname: string, locale: Locale): string {
   const search = new URLSearchParams();
   if (locale !== DEFAULT_LOCALE) {
@@ -172,7 +170,6 @@ export function runHref(runId: string, locale: Locale): string {
   return buildRouteHref(`/records/${encodeURIComponent(runId)}`, locale);
 }
 
-/** The navigation item a page sits under: account pages belong to My records. */
 export function navigationPage(page: SpaPage): SpaPage {
   return page === 'account' || page === 'run' ? 'records' : page;
 }

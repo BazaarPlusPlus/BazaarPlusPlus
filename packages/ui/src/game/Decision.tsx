@@ -222,7 +222,6 @@ export function DecisionOptions({
   );
 }
 
-/** An hour's visits in recording order. By default each decision row is read-only. */
 export function DecisionHour({
   day,
   hour,

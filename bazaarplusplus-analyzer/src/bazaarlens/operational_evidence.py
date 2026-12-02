@@ -285,7 +285,6 @@ class RunEvidence:
             self.parquet_write_seconds += update.timings.get("parquet_write_seconds", 0.0)
             self.fact_finalize_seconds += update.timings.get("fact_finalize_seconds", 0.0)
         if update.error is not None:
-            # The driver checks lock ownership and runtime limits before writing any failure evidence.
             return
         hour = update.source_hour
         if (commit := update.commit) is not None:

@@ -3,7 +3,6 @@ using BazaarPlusPlus.Core.Cards;
 
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
-// Keep visible ordering independent of Card Facet integer values.
 public static class CollectionFilterEngine
 {
     public static List<CollectionCardVm> Apply(

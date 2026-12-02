@@ -8,7 +8,6 @@ import android.content.res.Resources;
 
 import java.io.File;
 
-/** The game sees its package identity, while writable paths must stay within the App's UID and sandbox. */
 final class GameContext extends ContextWrapper {
     private final InstalledGame game;
     private final Resources resources;

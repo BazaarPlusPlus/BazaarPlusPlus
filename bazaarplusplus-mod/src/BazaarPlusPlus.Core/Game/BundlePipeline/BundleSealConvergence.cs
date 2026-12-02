@@ -268,10 +268,8 @@ public readonly struct BundleSealFailureDecision
     public BundleSealFailureCause Cause { get; }
     public BundleSealFailureLog Log { get; }
 
-    // Bounded, stable: persisted as last_error_code and logged as the public category.
     public string Code { get; }
 
-    // Bounded diagnostic persisted as last_error_detail; the full exception goes to the log.
     public string? Detail { get; }
 
     public int Attempts { get; }
@@ -294,7 +292,6 @@ public static class BundleSealFailurePolicy
     private const int MaximumDetailLength = 512;
     private const int MaximumVisitedExceptions = 64;
 
-    // The runtime could not bind or initialize code: the same process cannot succeed by retrying.
     public static BundleSealFailureCause Classify(Exception? exception) =>
         Classify(exception, out _);
 

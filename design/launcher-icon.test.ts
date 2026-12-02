@@ -70,7 +70,6 @@ test('decodePngToRgba reads 16-bit RGBA PNGs and encodePng round-trips RGB and R
   const decoded = decodePngToRgba(png16);
   assert.equal(decoded.width, 16);
   assert.equal(decoded.height, 16);
-  // Center pixel is bright amber artwork; corner is dark background.
   const center = (8 * 16 + 8) * 4;
   assert.equal(decoded.data[center], 240);
   assert.equal(decoded.data[center + 1], 180);
@@ -118,7 +117,6 @@ test('exportLauncherIcon handles a 16-bit RGBA icon and writes all densities plu
   );
   assert.equal(mdpiFront.width, 108);
   assert.equal(mdpiFront.height, 108);
-  // Outer corners of the foreground layer are transparent; center has opaque artwork.
   assert.equal(mdpiFront.data[3], 0);
   assert.equal(mdpiFront.data[(54 * 108 + 54) * 4 + 3], 255);
 

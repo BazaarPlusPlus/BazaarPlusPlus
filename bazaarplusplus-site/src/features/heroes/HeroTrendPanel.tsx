@@ -50,7 +50,6 @@ function trendPath(points: ChartPoint[]): string {
     const from = points[index];
     return (point.y - from.y) / (point.x - from.x);
   });
-  // Monotone tangents keep the curve within adjacent recorded values.
   const tangents = points.map((_, index) => {
     const before = slopes[index - 1];
     const after = slopes[index];

@@ -326,7 +326,6 @@ describe('Renderer regressions', () => {
         );
       }
       await flushMicrotasks();
-      // 36 faces at 12 draws per tick -> 3 rAF ticks draw every face.
       for (let tick = 1; tick <= 5; tick++) flushRaf(tick * 100);
 
       expect(deletedTextures).toHaveLength(0);

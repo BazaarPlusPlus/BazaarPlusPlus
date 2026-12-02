@@ -7,7 +7,6 @@ public sealed class RunMessageStreamFrameObserved
     // Keep the game's original MessagePack bytes for the Run Message Stream.
     public byte[]? Message { get; set; }
 
-    // A response message links to the originating CommandNumber.
     public int? RespondsToCommand { get; set; }
 
     // Command numbers are unique for the host process lifetime.
@@ -18,7 +17,6 @@ public sealed class RunMessageStreamFrameObserved
     // The stream contract keys arguments by the game's parameter names.
     public string? CommandArgsJson { get; set; }
 
-    // Present when a PvE NetMessageCombatSim is summarized instead of stored in full (ADR-0028).
     public PveCombatSummary? PveCombat { get; set; }
 
     // Frames held before this command belong to no run.

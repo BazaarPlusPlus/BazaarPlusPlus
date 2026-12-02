@@ -17,7 +17,6 @@ import { publishedCardSource } from '../../packages/ui/src/game/catalog';
 import { encounters } from '../src/demo-data/encounters';
 
 const origin = publishedCardSource.base;
-// The specs serve this directory in place of the published set.
 const dir = 'e2e/fixtures/card-art/';
 const local = process.argv[2];
 async function fetchFile(name: string) {
@@ -135,7 +134,6 @@ for (const id of ids) {
     tier: zh.cards[id].startingTier
   });
 }
-// One real skill per starting tier for the skill strip.
 const skillIds = Object.keys(index.cards).sort();
 const skills = cardTiers.flatMap((tier) => {
   const id = skillIds.find(
@@ -157,7 +155,6 @@ const skills = cardTiers.flatMap((tier) => {
   ];
 });
 
-// Collect every catalog entry the shared replay can ask for, including offers.
 const catalogIds = new Set([
   ...ids,
   ...skills.map((skill) => skill.id),
@@ -351,7 +348,6 @@ writeFileSync(
     2
   ) + '\n'
 );
-// Definitions for every pinned card and skill: the detail demo and the hover previews read them.
 writeFileSync(
   'src/demo-data/definition.json',
   JSON.stringify(

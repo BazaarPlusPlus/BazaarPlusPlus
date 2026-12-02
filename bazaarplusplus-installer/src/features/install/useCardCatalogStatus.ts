@@ -4,10 +4,6 @@ import type { CardCatalogStatus } from '../../types/backend';
 
 const EXPORT_POLL_MS = 1000;
 
-/**
- * The game assets the installer exports from the installed game. Reading the status starts an
- * export when the game has changed; while one runs the status is read again every second.
- */
 export function useCardCatalogStatus() {
   const [status, setStatus] = useState<CardCatalogStatus | null>(null);
   const [rebuilds, setRebuilds] = useState(0);
@@ -23,9 +19,7 @@ export function useCardCatalogStatus() {
         setStatus(next);
         if (next.progress)
           timer = setTimeout(() => void poll(false), EXPORT_POLL_MS);
-      } catch {
-        // Cards keep the names their Battle snapshots recorded.
-      }
+      } catch {}
     };
     void poll(rebuilds > 0);
     return () => {

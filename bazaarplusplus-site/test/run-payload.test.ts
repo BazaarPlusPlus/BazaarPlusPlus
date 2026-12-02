@@ -110,7 +110,6 @@ describe('Run payload decoder', () => {
         }
       ]
     });
-    // Key 8 keeps all six fields of every frame, the message as its bytes.
     expect(run.platform).toBe('desktop');
     expect(run.streamOmitted).toBe(false);
     expect(run.cardNames.get('00000000-0000-0000-0000-000000000001')).toBe(

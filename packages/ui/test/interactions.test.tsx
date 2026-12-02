@@ -196,7 +196,6 @@ describe('Dialog nested scroll lock & accessibility', () => {
       expect(document.body.style.overflow).toBe('hidden');
       expect(document.body.style.paddingRight).toBe('15px');
 
-      // Mount a nested second dialog; padding must not double.
       await render(
         <>
           <Dialog onClose={() => {}} ariaLabel="Outer">
@@ -210,7 +209,6 @@ describe('Dialog nested scroll lock & accessibility', () => {
       expect(document.body.style.overflow).toBe('hidden');
       expect(document.body.style.paddingRight).toBe('15px');
 
-      // Unmount Inner while Outer stays open -> scroll stays locked.
       await render(
         <Dialog onClose={() => {}} ariaLabel="Outer">
           <p>Outer</p>
@@ -219,7 +217,6 @@ describe('Dialog nested scroll lock & accessibility', () => {
       expect(document.body.style.overflow).toBe('hidden');
       expect(document.body.style.paddingRight).toBe('15px');
 
-      // Unmount Outer -> scroll restored.
       await render(null);
       expect(document.body.style.overflow).toBe('');
       expect(document.body.style.paddingRight).toBe('');
@@ -295,7 +292,6 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
     );
 
     const tiles = container.querySelectorAll('.bpp-card');
-    // Native mode: gem <img> + value, compact ammo (10 > 6)
     const nativeStats = tiles[0].querySelector('.bpp-card-stats')!;
     expect(nativeStats.getAttribute('data-mode')).toBe('native');
     const gem = nativeStats.querySelector('.bpp-card-gem')!;
@@ -312,14 +308,12 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
       '5/10'
     );
 
-    // Fire error on gem <img> -> drops data-textured & falls back to CSS gem
     await act(async () => {
       gemImg.dispatchEvent(new Event('error'));
     });
     expect(gem.getAttribute('data-textured')).toBeNull();
     expect(gem.querySelector('img.bpp-card-gem-bg')).toBeNull();
 
-    // Flat mode (frame="css")
     const flatStats = tiles[1].querySelector('.bpp-card-stats')!;
     expect(flatStats.getAttribute('data-mode')).toBe('flat');
     expect(flatStats.querySelectorAll('.bpp-card-stat-pill')).toHaveLength(3);
@@ -329,7 +323,6 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
         ?.getAttribute('src')
     ).toBe('/c/' + damageIcon);
 
-    // Non-interactive <span> card omits aria-description and puts stats in .bpp-tier-label
     expect(tiles[2].tagName).toBe('SPAN');
     expect(tiles[2].getAttribute('aria-description')).toBeNull();
     expect(tiles[2].querySelector('.bpp-tier-label')?.textContent).toContain(
@@ -367,7 +360,6 @@ describe('HoverPreview fallback, lazy factory, and Escape dismissal', () => {
       Object.defineProperty(enter, 'pointerType', { value: 'mouse' });
       btn.dispatchEvent(enter);
     });
-    // Still delayed before 160ms
     expect(document.querySelector('.bpp-card-preview')).toBeNull();
 
     await act(async () => {
@@ -496,20 +488,17 @@ describe('CardCatalog stability, fullBleed, skeleton, and dialog stack', () => {
     expect(seenFx.length).toBeGreaterThan(0);
     const fxBeforeZh = seenFx.at(-1);
 
-    // Check fullBleed behavior: enc1 explicit true, enc2 legacy fallback true, enc3 explicit false
     const portraits = container.querySelectorAll('.bpp-encounter-portrait');
     expect(portraits[0]?.getAttribute('data-full-bleed')).toBe('true');
     expect(portraits[1]?.getAttribute('data-full-bleed')).toBe('true');
     expect(portraits[2]?.getAttribute('data-full-bleed')).toBeNull();
 
-    // Open dialog while zhText is still pending -> shows .bpp-detail-skeleton
     await act(async () => {
       container.querySelector<HTMLElement>('.bpp-card')!.click();
     });
     expect(document.querySelector('.bpp-detail-skeleton')).not.toBeNull();
     expect(document.querySelector('.bpp-catalog-dialog-bar')).not.toBeNull();
 
-    // Now resolve zhText -> CardFx reference stays strictly identical!
     await act(async () => {
       resolveZh(
         Response.json({
@@ -539,7 +528,6 @@ describe('CardCatalog stability, fullBleed, skeleton, and dialog stack', () => {
     expect(document.querySelector('.bpp-detail-skeleton')).toBeNull();
     expect(document.querySelector('dialog h2')?.textContent).toBe('弯刀');
 
-    // Scroll dialog body, then open another item on stack -> scrollTop resets to 0 and Back button appears
     const body = document.querySelector<HTMLElement>('.bpp-dialog-body')!;
     body.scrollTop = 120;
     await act(async () => {
@@ -579,7 +567,6 @@ describe('CardCatalog stability, fullBleed, skeleton, and dialog stack', () => {
     await mountRev('r2', 2);
     await mountRev('r3', 3);
 
-    // r1 was evicted when r3 was inserted (maxEntries = 2), so mounting r1 fetches again.
     await mountRev('r1', 4);
   });
 });

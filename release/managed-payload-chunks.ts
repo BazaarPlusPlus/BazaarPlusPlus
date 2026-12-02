@@ -16,8 +16,6 @@ import { readZipEntries } from './payload-zip.ts';
 import { putImmutable } from './r2-store.ts';
 import type { ObjectStore } from './r2-store.ts';
 
-// Format changes must land with every parser in the root AGENTS.md Contracts table.
-
 export const CHUNK_INDEX_HEADER = 'bpp-managed-payload-chunks 1';
 export const FASTCDC_ALGORITHM = 'fastcdc-gear32-v1';
 export const CHUNK_COMPRESSION = 'deflate-raw';
@@ -325,7 +323,6 @@ export function renderChunkIndex(index: ManagedPayloadChunkIndex): string {
       )
   ];
   const text = `${lines.join('\n')}\n`;
-  // Self-check every rendered index through the strict parser.
   parseChunkIndex(text);
   return text;
 }
@@ -618,8 +615,6 @@ export function writeManagedPayloadChunkIndex({
   };
 }
 
-// Re-derives compressed chunks from the verified Managed Payload zip and proves
-// every chunk matches the signed chunk index before uploading anything to R2.
 export function verifyAndExtractChunksForUpload(
   zipBytes: Buffer,
   chunkIndexBytes: Buffer

@@ -436,7 +436,6 @@ mod fresh_install_acceptance {
             assert!(crate::services::detect::read_installed_bpp_version(&game).is_none());
             return;
         }
-        // The committed Steam golden compares paths because signing changes hashes.
         let manifest = crate::goldens::tree_manifest(&game);
         crate::goldens::write_run_manifest(
             "fresh_install_writes_payload_and_signed_trampoline_without_quitting_steam",

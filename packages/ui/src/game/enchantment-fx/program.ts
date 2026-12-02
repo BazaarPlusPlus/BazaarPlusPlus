@@ -62,7 +62,6 @@ export async function fragment(
     keywords.includes('_ISTINY_ON') !== tinyMode
   )
     return null;
-  // The flow-map switches share the same non-premium fragment for these programs.
   const supported = new Set([
     size,
     status,

@@ -42,7 +42,6 @@ async function uploadAndDiscover(
   return response.json();
 }
 
-// The mod consumes this same contract in bazaarplusplus-mod/tests/ModApi.Tests/GhostSummaryContractTests.cs.
 test('the discovery response exactly matches the Mod-compatible nested summary contract', async () => {
   const row = responseContract.battles[0];
   vi.spyOn(Date, 'now').mockReturnValue(row.recorded_at_ms + 1000);

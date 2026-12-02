@@ -162,7 +162,6 @@ function isWindowsTauriRuntime() {
   return hasTauriRuntime() && isWindowsPlatform();
 }
 
-/** Keep native polling hooks unmounted off Windows. */
 function WindowsWindowControls() {
   const [isWindowsRuntime] = useState(isWindowsTauriRuntime);
   if (!isWindowsRuntime) return null;

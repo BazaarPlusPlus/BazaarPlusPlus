@@ -170,7 +170,6 @@ export async function ingestBundle(
   env: Env,
   requestId: string
 ): Promise<{ status: 200 | 201; receipt: BundleReceipt }> {
-  // Counted before any header or body is read, so a flood costs one limiter call each.
   let rateLimit: RateLimitOutcome;
   try {
     rateLimit = await env.BUNDLE_UPLOAD_RATE_LIMITER.limit({
@@ -203,7 +202,6 @@ export async function ingestBundle(
   const manifestReadAt = Date.now();
   const { descriptor } = opened;
   if (descriptor.battles.length === 0) {
-    // Validate the rest of the Bundle first, so a corrupt upload still gets its format error.
     await opened.body.pipeTo(new WritableStream<Uint8Array>());
     await opened.digest;
     throw apiError('run_without_battles', 'Bundle has no Battle projection');

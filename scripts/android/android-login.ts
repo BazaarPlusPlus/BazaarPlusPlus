@@ -145,7 +145,6 @@ const failures: Record<string, string> = {
   cancelled: 'The development login request was cancelled.'
 };
 
-// setup-device uses the same restart and request in manual mode.
 export async function signIn(
   serial: string,
   {

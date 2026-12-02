@@ -1006,7 +1006,6 @@ mod tests {
         let report =
             super::remove_dir_with_retry(&crate::services::paths::bpp_data_dir(tmp.path()));
 
-        // Restore permissions so the tempdir cleanup succeeds even if the test fails.
         let _ =
             std::fs::set_permissions(&unwritable_subdir, std::fs::Permissions::from_mode(0o700));
 

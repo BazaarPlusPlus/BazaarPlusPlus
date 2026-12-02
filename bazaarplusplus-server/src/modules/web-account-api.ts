@@ -189,7 +189,6 @@ function readEmail(body: Record<string, unknown>): string {
   return email;
 }
 
-// Passwords are not trimmed: every character counts.
 function readPassword(body: Record<string, unknown>): string {
   if (typeof body.password !== 'string') {
     throw apiError('invalid_body', 'password must be a string', {
@@ -314,8 +313,6 @@ interface EmailChallengeRow {
 }
 
 interface VerifiedChallenge {
-  // Marks the challenge consumed; it changes one row only while the challenge
-  // is still unconsumed, unexpired and under its attempt cap.
   readonly consume: D1PreparedStatement;
   // SQL true once this request's `consume` ran (binds ?5 = challenge id, ?6 = now).
   readonly consumedGuard: string;
@@ -455,7 +452,6 @@ async function handleRegisterConfirm(
   );
   let results: D1Result[];
   try {
-    // One batch: the code is spent only if the account is created with it.
     results = await env.DB.batch([
       challenge.consume,
       env.DB.prepare(
@@ -465,7 +461,6 @@ async function handleRegisterConfirm(
       session.statement
     ]);
   } catch {
-    // The batch rolled back whole; a concurrent registration took the email.
     const existing = await findAccountByEmail(env.DB, email).catch(() => null);
     if (existing !== null) {
       throw apiError(
@@ -475,7 +470,6 @@ async function handleRegisterConfirm(
     }
     throw apiError('storage_unavailable', 'Failed to create account');
   }
-  // A concurrent confirm spent the code first.
   if ((results[1]?.meta?.changes ?? 0) !== 1) throw invalidVerificationCode();
   return signedIn(email, session.cookie, requestId);
 }
@@ -570,8 +564,6 @@ async function handleResetConfirm(
   );
   let results: D1Result[];
   try {
-    // One batch: the code is spent only together with the new password. It also
-    // signs out every other browser, since the old password may have leaked.
     results = await env.DB.batch([
       challenge.consume,
       env.DB.prepare(
@@ -593,7 +585,6 @@ async function handleResetConfirm(
   } catch {
     throw apiError('storage_unavailable', 'Failed to reset password');
   }
-  // A concurrent confirm spent the code first.
   if ((results[1]?.meta?.changes ?? 0) !== 1) throw invalidVerificationCode();
   return signedIn(email, session.cookie, requestId);
 }
@@ -630,9 +621,6 @@ async function handleGetMe(
   return jsonResponse(body, { status: 200, requestId });
 }
 
-// A record is a Bundle that claims the linked game account, is still in R2,
-// and carries its terminal facts (ADR 0008). The list, the single Run and its
-// payload all use this predicate, so none can name a Bundle that is gone.
 const RECORD_PREDICATE = `uploader_account_id = ?1
   AND stored_at_ms >= ?2
   AND ended_at_ms IS NOT NULL`;
@@ -729,7 +717,6 @@ async function handleGetRun(
   return jsonResponse({ run }, { status: 200, requestId });
 }
 
-// Reads the Run segment straight out of the stored Bundle.
 async function handleGetRunPayload(
   request: Request,
   env: Env,
@@ -776,7 +763,6 @@ async function handleBindCode(
   const code = generateBindCode();
   const expiresAtMs = now + BIND_CODE_TTL_MS;
   try {
-    // One live code per account: a new code replaces the previous one.
     await env.DB.prepare(
       `INSERT INTO bpp_bind_codes (code_hash, account_id, created_at_ms, expires_at_ms)
        VALUES (?1, ?2, ?3, ?4)
@@ -801,8 +787,6 @@ async function handleBindCode(
   );
 }
 
-// Records are the game account's Bundles; they stay as Ghost data and stop
-// showing here once the link is gone (ADR 0008).
 async function handleUnlink(
   request: Request,
   env: Env,
@@ -842,7 +826,6 @@ async function handleDeleteAccount(
     throw apiError('invalid_credentials', 'Email or password is wrong');
   }
   try {
-    // Deleting the account cascades to sessions and Bind Codes.
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM bpp_email_challenges WHERE email = ?1`).bind(
         session.email

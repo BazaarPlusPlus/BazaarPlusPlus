@@ -19,7 +19,6 @@ export const cardSource = import.meta.env.DEV
   : publishedCardSource;
 const sizes: Record<string, CardSize> = { Small: 1, Medium: 2, Large: 3 };
 export const pinned = manifest.cards;
-/** CardDetail for a pinned card or skill: the detail demo and every hover preview. */
 export function detail(
   lang: Locale,
   shown: GameCard,

@@ -109,7 +109,6 @@ function matchesHero(
     if (!targetSelected) return true;
     return heroes.includes('Common') || matchesTarget(targetSelected);
   }
-  // Default: 'selected'
   if (!targetSelected) return true;
   return matchesTarget(targetSelected);
 }

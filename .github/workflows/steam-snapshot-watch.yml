@@ -1,8 +1,5 @@
 name: Steam snapshot watch
 
-# Watches the Steam branch of every Snapshot Lock channel (root ADR 0015), each
-# on its own: a channel that fails does not stop the others.
-
 on:
   schedule:
     - cron: '43 */3 * * *'

@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Cache the digest because hashing the installed game can read hundreds of megabytes. */
 public final class GameCodeHashCache {
     public interface Computer {
         GameCodeHash compute(List<String> apks) throws IOException;

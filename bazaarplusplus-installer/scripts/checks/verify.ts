@@ -123,7 +123,6 @@ export function verificationSteps({
 
   return (
     [
-      // Run static checks first to catch quick failures before the Rust test build.
       bunStep('frontend', 'Check formatting', 'format:check'),
       bunStep('frontend', 'Lint TypeScript and scripts', 'lint'),
       {
@@ -178,7 +177,6 @@ export function verificationSteps({
       ),
       bunStep('frontend', 'Type-check TypeScript', 'typecheck'),
       bunStep('frontend', 'Run frontend tests', 'test:unit', ['src']),
-      // Windows also runs script tests because native shims, paths, and packaging differ by platform.
       bunStep('scripts', 'Run script tests', 'test:unit', ['scripts']),
       bunStep('frontend', 'Check documentation', 'docs:check'),
       {

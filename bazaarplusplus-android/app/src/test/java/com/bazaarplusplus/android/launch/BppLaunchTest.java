@@ -266,7 +266,6 @@ public class BppLaunchTest {
         return PlatformManifest.decode(root.toString(), ReleaseOrigin.PUBLIC);
     }
 
-    /** Only the publisher statement varies, so Play provides a known-valid adaptation in signature tests. */
     final class Release {
         final byte[] interop;
         final byte[] payload;
@@ -759,7 +758,6 @@ public class BppLaunchTest {
         byte[] modNew = modOld.clone();
         modNew[modNew.length - 1] ^= (byte) 0xff;
 
-        // Seed installed 6.0.0 Mods on disk.
         File external = dirs().external;
         Files.createDirectories(new File(external, "MelonLoader/Mods").toPath());
         Files.createDirectories(new File(external, "MelonLoader/UserLibs").toPath());
@@ -789,7 +787,6 @@ public class BppLaunchTest {
         }
         byte[] fullZip = read(zipFile);
 
-        // Build chunk index + compressed chunks.
         FastCdcChunker.Params params = new FastCdcChunker.Params(512, 2048, 8192);
         Map<String, byte[]> filesMap = new TreeMap<>();
         filesMap.put("MelonLoader/Mods/BazaarPlusPlus.Core.dll", modNew);
@@ -898,7 +895,6 @@ public class BppLaunchTest {
         assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
         assertArrayEquals(shared, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/UserLibs/Shared.dll")));
 
-        // Now force chunk failure and clear Updates/ -> must seamlessly fall back to full zip!
         com.bazaarplusplus.android.io.AtomicFiles.deleteTree(dirs().updates);
         fetchedUrls.clear();
         failChunks[0] = true;

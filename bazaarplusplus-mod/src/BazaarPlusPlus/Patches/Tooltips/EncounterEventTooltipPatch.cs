@@ -1,5 +1,5 @@
 #nullable enable
-#pragma warning disable CS0436, Harmony003
+#pragma warning disable CS0436
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.Cards;

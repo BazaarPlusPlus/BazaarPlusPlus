@@ -162,7 +162,6 @@ test('codex browses items, monsters, trainers, and events and preserves query ac
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('游戏图鉴');
   await expect(page.getByRole('button', { name: /打火机/ })).toBeVisible();
 
-  // Switch to Monsters tab and open Pyro's MonsterDetail dialog
   await page.locator('label', { hasText: '野怪' }).click();
   await expect(page).toHaveURL(/\/codex\?tab=monsters/);
   await expect(page.getByText('火灵')).toBeVisible();
@@ -172,7 +171,6 @@ test('codex browses items, monsters, trainers, and events and preserves query ac
   await expect(dialog.getByText('野怪阵容')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Switch to Trainers tab and verify live skill offer pool inside dialog
   await page.locator('label', { hasText: '训练师' }).click();
   await expect(page.getByText('阿迪拉')).toBeVisible();
   await page.getByRole('button', { name: '详情' }).click();
@@ -180,7 +178,6 @@ test('codex browses items, monsters, trainers, and events and preserves query ac
   await expect(trainerDialog.getByText('烈焰之心')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Switch locale to EN while staying on Trainers tab
   await page
     .locator('header [role="group"]')
     .getByRole('link', { name: 'EN' })

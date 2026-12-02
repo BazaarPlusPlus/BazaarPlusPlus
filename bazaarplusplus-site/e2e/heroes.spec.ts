@@ -29,7 +29,6 @@ async function openHeroes(
   await settle(page);
 }
 
-/** Clicks a scope option where a user clicks: its visible text, not the hidden radio. */
 async function chooseScope(page: Page, label: string) {
   await page.getByRole('radiogroup').getByText(label, { exact: true }).click();
 }
@@ -67,7 +66,6 @@ async function rankingHeroes(page: Page): Promise<string[]> {
     );
 }
 
-/** Click each header once to capture its initial sort direction and null ordering. */
 async function sortOrderLines(
   page: Page,
   headers?: string[]
@@ -189,7 +187,6 @@ test.describe('route states', () => {
       await expect(
         page.getByRole('link', { name: 'Xinyu YANG' })
       ).toBeVisible();
-      // React Query retries a 5xx twice before it shows the error state.
       expect(routes.hits.metrics).toBe(3);
 
       metrics = { json: heroSnapshot('latest') };

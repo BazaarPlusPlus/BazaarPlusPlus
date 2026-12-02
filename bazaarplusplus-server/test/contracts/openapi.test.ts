@@ -71,7 +71,6 @@ describe('the OpenAPI document', () => {
   });
 });
 
-// Goldens are real handler output, so a schema that rejects one is a stale document.
 test.each([
   ['/bundles', 'GET', collectionPage],
   ['/bazaardb/bundles', 'GET', bazaarDbPage],

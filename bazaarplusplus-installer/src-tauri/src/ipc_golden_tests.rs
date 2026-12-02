@@ -1,5 +1,3 @@
-//! Exercise the service layer directly because IPC would make these goldens depend on the host's Steam installation.
-
 use std::path::{Path, PathBuf};
 
 use chrono::{FixedOffset, TimeZone as _};
@@ -336,7 +334,6 @@ fn list_history_runs() {
             ..HistoryRunFilter::default()
         })),
     );
-    // The SQL result rule and the row's derived `result` are one rule.
     for (result, name) in [
         (HistoryResultFilter::Win, "win"),
         (HistoryResultFilter::Loss, "loss"),

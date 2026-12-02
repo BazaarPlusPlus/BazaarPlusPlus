@@ -3092,7 +3092,6 @@ mod tests {
             .join(crate::config::BAZAAR_DATA_DIRECTORY);
 
         let conn = Connection::open(&fixture.database_path).unwrap();
-        // A seal-eligible Ranked run with no Bundle yet is protected.
         for (run_id, game_mode, ended_at) in [
             ("run-a", "Normal", "2026-06-10T10:00:00Z"),
             ("run-b", "Normal", "2026-06-10T10:01:00Z"),

@@ -126,7 +126,6 @@ function Login({ location, replacePage }: Props) {
   );
 }
 
-/** Register and reset: an email step, then the emailed code with a new password. */
 function CodeFlow({
   location,
   replacePage,

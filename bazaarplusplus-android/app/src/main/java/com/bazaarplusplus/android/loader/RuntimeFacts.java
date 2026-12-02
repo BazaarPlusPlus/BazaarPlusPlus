@@ -3,7 +3,6 @@ package com.bazaarplusplus.android.loader;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** release/android-app.ts {@code stageAndroidAppRuntime} owns the packaged runtime metadata. */
 public final class RuntimeFacts {
     public final String loaderTag;
     public final String nonManagedPayloadDigest;

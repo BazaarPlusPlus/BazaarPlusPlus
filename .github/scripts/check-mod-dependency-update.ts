@@ -1,9 +1,4 @@
 /**
- * Keep dependency bots from changing Mod runtime inputs (ADR-0010).
- *
- * The NuGet allowlist controls direct updates; this checks the resulting diff,
- * including transitive lockfile churn. It does not certify game compatibility.
- *
  * Self-contained (Node built-ins only): `.github/workflows/checks.yml` checks
  * out this file from `$BASE_SHA` into `$RUNNER_TEMP` and runs it there so a
  * PR cannot tamper with its own boundary check.

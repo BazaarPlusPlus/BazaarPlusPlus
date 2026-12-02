@@ -1,8 +1,3 @@
-/**
- * Development only: opens Main Overlay Panels in the running desktop game and
- * saves a capture of each, taken inside the game (no screen-recording
- * permission). Entry point: `just mod::ui-shots`.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';

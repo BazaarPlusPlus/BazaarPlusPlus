@@ -15,7 +15,6 @@ export function historyUnavailableGuidance(
   return null;
 }
 
-/** Accept any selected directory because History may have no current database there. */
 export function useHistoryUnavailableGuidance(
   active: boolean
 ): HistoryUnavailableGuidance {

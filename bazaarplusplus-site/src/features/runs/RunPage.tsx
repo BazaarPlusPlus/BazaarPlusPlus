@@ -238,7 +238,6 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
-/** Unified Day-by-Day replay when a Run Message Stream exists, falling back to battle DayCards. */
 function RunBody({
   detail,
   steps,

@@ -160,7 +160,6 @@ public sealed class IncrementalStagingTests : IDisposable
         Assert.True(result.DownloadedBytes < bundle.ZipBytes.Length);
         Assert.DoesNotContain(bundle.Release.Url.AbsoluteUri, server.RequestedUrls);
         Assert.Contains(bundle.Release.ChunkIndex!.Url.AbsoluteUri, server.RequestedUrls);
-        // Only the small number of modified chunks were requested, far fewer than total chunks.
         var chunkRequests = server.RequestedUrls.Count(u =>
             u.EndsWith(".deflate", StringComparison.Ordinal)
         );
@@ -169,11 +168,9 @@ public sealed class IncrementalStagingTests : IDisposable
             $"Expected partial chunk downloads, got {chunkRequests} of {bundle.Chunks.Count}."
         );
 
-        // No temporary chunk pack left inside Updates/<version>/.
         var stagedDir = Path.Combine(Updates, Version);
         Assert.False(File.Exists(Path.Combine(stagedDir, ".chunks.tmp")));
 
-        // Run the real Updater swap and verify exact bytes on disk.
         var log = new List<string>();
         var outcome = new ManagedPayloadSwap(
             InstallRoot,
@@ -195,7 +192,6 @@ public sealed class IncrementalStagingTests : IDisposable
     [Fact]
     public async Task Incremental_falls_back_to_full_zip_when_no_local_seeds_match()
     {
-        // Fresh directory with no matching files -> threshold exceeded -> automatic full-zip fallback.
         Directory.CreateDirectory(InstallPath("BepInEx/plugins"));
         var bundle = BuildReleaseBundle(
             Version,

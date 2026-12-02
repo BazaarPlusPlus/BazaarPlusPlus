@@ -989,7 +989,6 @@ mod tests {
         );
         let payload_current = readiness.mod_state.ready;
 
-        // The real game's files vary by machine and build, so the committed golden covers owned Payload paths.
         let manifest = crate::goldens::tree_manifest(game.path());
         crate::goldens::write_run_manifest("copied_steam_bundle_repair_acceptance", &manifest);
         let inventory: serde_json::Value = serde_json::from_str(
@@ -1176,7 +1175,6 @@ mod tests {
             probe("intel-unity", &macho_image(X86_64, Some(UNITY))),
             (true, false)
         );
-        // The Steam build ships as a universal x86_64 + arm64 binary.
         for wide in [false, true] {
             let slices = [
                 macho_image(X86_64, Some(UNITY)),

@@ -1,6 +1,5 @@
 import { launch, type Browser } from '@cloudflare/puppeteer';
 
-/** Started as soon as a command will reply with an image, so the launch overlaps the data work. */
 export const openBrowser = (binding: Fetcher): Promise<Browser> =>
   launch(binding);
 
@@ -18,7 +17,6 @@ export async function render(
     await document.fonts.ready;
   });
   mark('content');
-  // JPEG keeps the QQ upload under 1 MB, several times smaller than PNG.
   const main = await page.$('main');
   if (!main) throw new Error('The report has no main element');
   return new Uint8Array(await main.screenshot({ type: 'jpeg', quality: 85 }));

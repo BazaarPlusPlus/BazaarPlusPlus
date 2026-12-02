@@ -4,7 +4,6 @@ using System.Text;
 
 namespace BazaarPlusPlus.Updater;
 
-// Keep the [BPP][Updater] log format compatible with BppLog without loading the mod.
 internal sealed class UpdaterLog
 {
     private readonly Action<string> _info;

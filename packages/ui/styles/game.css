@@ -299,7 +299,6 @@
     position: relative;
     box-sizing: border-box;
     overflow: hidden;
-    /* Keep the tier colour full-strength through most of the frame. */
     border: 3px solid transparent;
     background:
       linear-gradient(var(--bpp-card-fill), var(--bpp-card-fill)) padding-box,
@@ -432,7 +431,6 @@
   .bpp-card-name .bpp-enchant {
     font-size: var(--bpp-type-micro);
   }
-  /* A dark inner rim parts the frame from the art. */
   .bpp-card-face::after {
     content: '';
     position: absolute;
@@ -449,7 +447,6 @@
       0 0 0 1px var(--bpp-bg-canvas),
       0 2px 10px color-mix(in srgb, var(--bpp-tier) 45%, transparent);
   }
-  /* Hover lifts the card above its neighbours on fine-pointer devices; keyboard focus always shows its ring. */
   button.bpp-card:focus-visible,
   button.bpp-skill-tile:focus-visible {
     z-index: 1;
@@ -492,8 +489,6 @@
     overflow-wrap: break-word;
     hyphens: auto;
   }
-  /* A tile shows only art: the frame carries the tier and the material carries the
-     enchantment. Their words stay for screen readers and the title. */
   .bpp-card .bpp-tier-label,
   .bpp-card > .bpp-enchant,
   .bpp-skill-tile .bpp-tier-label,
@@ -660,7 +655,6 @@
     height: 100%;
     object-fit: cover;
     object-position: center top;
-    /* Let the silhouette extend beyond the rails above the arch. */
     clip-path: polygon(
       0 0,
       100% 0,
@@ -687,7 +681,6 @@
     color: var(--bpp-text-2);
     font-size: var(--bpp-type-micro);
   }
-  /* A gem leads the enchantment name when its game icon is unavailable. */
   .bpp-enchant {
     --bpp-gem: var(--bpp-enchant-mark, var(--bpp-enchant, var(--bpp-text-2)));
   }
@@ -729,7 +722,6 @@
     height: 1.05em;
     object-fit: contain;
     flex: none;
-    /* Match the visible glyphs inside the adjacent line box. */
     translate: 0 -0.08em;
   }
   .bpp-inline-icon {
@@ -950,7 +942,6 @@
     border: var(--bpp-space-2) solid var(--bpp-tier, var(--bpp-line-strong));
   }
 
-  /* The hover preview is a read-only CardDetail in the top layer. */
   .bpp-card-preview {
     color-scheme: dark;
     position: fixed;
@@ -1059,7 +1050,6 @@
     gap: var(--bpp-space-12);
     align-items: center;
   }
-  /* The card's own enchantment sits in the header's top corner. */
   .bpp-detail-head > .bpp-enchant {
     flex: none;
     white-space: nowrap;
@@ -1119,7 +1109,6 @@
     margin: var(--bpp-space-4) 0;
     line-height: 1.75;
   }
-  /* Numbers keep a quarter-em from the Chinese around them, as CJK typesetting does. */
   .bpp-effect-value {
     margin-inline: 0.2em;
     color: var(--bpp-tier);
@@ -1157,8 +1146,6 @@
   .bpp-detail-toggle input {
     accent-color: var(--bpp-accent);
   }
-  /* One row per enchantment: its pill, then its tags and effect lines beside it. Rows share
-     the pill column, so every effect starts at the same edge. */
   .bpp-detail-enchants {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -1386,7 +1373,6 @@
     overflow: auto;
   }
 
-  /* Thumbnails keep the item's slot proportions: small 1:2, medium 2:2, large 3:2. */
   .bpp-card-chip-art[data-size='1'],
   .bpp-detail-art[data-size='1'] {
     aspect-ratio: 1 / 2;
@@ -1402,8 +1388,6 @@
     width: auto;
   }
 
-  /* Wide replay keeps the day header and step detail beside the scrolling timeline.
-     In a single column the detail stays above the timeline as the page scrolls. */
   .bpp-replay {
     /* A host with a sticky header moves --bpp-replay-top below it. */
     --bpp-replay-top: var(--bpp-space-8);
@@ -1586,7 +1570,6 @@
     .bpp-replay-grid {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
-      /* Keep the controls usable when the replay first enters the viewport. */
       --bpp-replay-grid-height: min(
         var(--bpp-replay-height),
         max(
@@ -1903,8 +1886,6 @@
     }
   }
 
-  /* A tile outside a board keeps the game's card frame: 1:2, 2:2 or 3:2 by size. The frame
-     itself takes the ratio, so tiles of every size in a row share one height. */
   .bpp-card[data-size]:not([data-name-layout]) {
     aspect-ratio: var(--bpp-card-aspect);
     height: auto;
@@ -1920,7 +1901,6 @@
     height: 100%;
   }
 
-  /* Day-by-Day navigation strip, summary bar, visit cards, remaining offers, and combat panel. */
   .bpp-outcome-badge {
     display: inline-flex;
     align-items: center;
@@ -2059,7 +2039,6 @@
     display: flex;
     gap: var(--bpp-space-12);
     min-width: 0;
-    /* The scrollport clips in both axes. Leave room for the lifted frame and glow. */
     padding: var(--bpp-space-16) var(--bpp-space-4) var(--bpp-space-8);
     /* Keep classic scrollbars in the same space whether or not this day overflows. */
     overflow-x: scroll;
@@ -2465,7 +2444,6 @@
     }
   }
 
-  /* Normalized native 2D game card frames, skill frames, and card-face stats. */
   .bpp-card[data-frame='native'] {
     --bpp-card-inset-x: 7%;
     overflow: visible;
@@ -2552,8 +2530,6 @@
     opacity: 1;
   }
 
-  /* Normalized native 2D skill frames: the tile keeps the full circular art intact and the
-     normalized frame wraps outside it as an outer ring (inner opening is ~62% of the frame). */
   .bpp-skill-tile[data-frame='native'] {
     --bpp-skill-outline-width: 0px;
     overflow: visible;
@@ -2665,7 +2641,6 @@
     outline-offset: 2px;
   }
 
-  /* Card-face stats: board-unified 2D gems, hanging multicast shield, 9-slice ammo bar, and flat badge mode. */
   .bpp-card:has(> .bpp-card-stats) {
     overflow: visible;
     isolation: isolate;
@@ -2884,7 +2859,6 @@
     border-color: var(--bpp-card-ammo-loaded-border);
   }
 
-  /* Restrained flat stats badges for CSS-framed or named cards: gems/multicast on top, ammo at bottom. */
   .bpp-card-stats[data-mode='flat'] {
     position: absolute;
     inset: 0;
@@ -2992,7 +2966,6 @@
     --bpp-stat-tone: var(--bpp-card-ammo-line);
   }
 
-  /* ── Encounter, Monster, Trainer & Merchant detail views ──────────────── */
   .bpp-encounter-detail,
   .bpp-monster-detail {
     display: grid;

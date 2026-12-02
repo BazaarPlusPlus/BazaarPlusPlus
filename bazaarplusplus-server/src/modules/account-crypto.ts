@@ -165,8 +165,6 @@ export async function hashPassword(password: string): Promise<string> {
   return `${PASSWORD_HASH_PREFIX}$${PBKDF2_ITERATIONS}$${toBase64Url(salt)}$${toBase64Url(hash)}`;
 }
 
-// A null stored hash verifies against the dummy hash and returns false, so an
-// unknown email costs the same PBKDF2 as a wrong password.
 export async function verifyPassword(
   password: string,
   stored: string | null

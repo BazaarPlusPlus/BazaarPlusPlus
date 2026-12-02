@@ -108,7 +108,6 @@ final class LauncherSession {
         });
     }
 
-    /** Decode on a separate thread so cover art never delays a launch check. */
     void loadCover(Context context, int minHeight) {
         if (coverRequested) return;
         coverRequested = true;

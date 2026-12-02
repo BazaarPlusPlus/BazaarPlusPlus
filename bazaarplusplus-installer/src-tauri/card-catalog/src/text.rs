@@ -1,8 +1,3 @@
-//! Card Text: each item's and skill's localized definition, per locale (ADR 0021).
-//!
-//! The output is byte-for-byte what the publication pipeline has always written, so a
-//! file's digest names the same content wherever it was produced.
-
 use crate::json::{canonical, hex, ordered_object, Num};
 use anyhow::{anyhow, bail, Context, Result};
 use md5::{Digest, Md5};

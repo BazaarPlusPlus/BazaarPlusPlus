@@ -47,7 +47,6 @@ public sealed class CollectionCardVm
         new Dictionary<CardEnchantment, CollectionCardEnchantmentFacets>();
     public bool IsPackage { get; init; }
 
-    // Filter clicks rerun the search predicate for every card. Cache derivations from the immutable fields to avoid repeated scans and allocations.
     private string? _normalizedSearchCorpus;
     private string? _compactSearchCorpus;
     private string[]? _initialismKeys;

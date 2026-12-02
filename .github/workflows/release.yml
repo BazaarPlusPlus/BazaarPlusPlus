@@ -1,25 +1,5 @@
 name: Delivery / Product release
 
-# One Product Release build per platform on hosted runners: release::prepare,
-# release::build and release::upload, in one job so build and upload share a
-# host and the Payload lock (docs/release.md, docs/adr/0004-pinned-game-assembly-snapshots.md).
-# Android runs on ubuntu-latest: it builds the Android App with Gradle around
-# the staged runtime, signs it and the Interop Package's interop statement with
-# the Android release keystore (docs/adr/0009-android-release-key.md) and
-# streams the App, the Interop Package and the Managed Payload zip to R2
-# (docs/adr/0012-android-app.md).
-# The mainland-mirror job then runs release::mirror for each uploaded
-# platform: it pushes the R2 download to the Mainland Mirror host over rsync,
-# checks the served bytes and records the address (docs/adr/0002-mainland-mirror-check.md).
-# It is a separate job so a failed push can be re-run alone: a rebuild would
-# produce bytes the immutable R2 upload refuses. promote is not here: it stays
-# a local, manual command once every platform's mirror is recorded.
-# Signing secrets and variables live in the `release` GitHub Environment; the
-# repository variable CLOUDFLARE_ACCOUNT_ID and the repository secret
-# CLOUDFLARE_API_TOKEN (the operator token) are shared with other workflows;
-# release/github-secrets.json names every one, its scope and its local source,
-# and .github/scripts/release-secrets.ts checks them from that table. The R2
-# S3 pair is derived from CLOUDFLARE_API_TOKEN (release/r2-store.ts).
 on:
   workflow_dispatch:
     inputs:
@@ -72,15 +52,12 @@ jobs:
       # Not PLATFORM: MSBuild reads environment variables as properties, and Platform=android
       # moves every project output to bin/android/, where the Android Payload never looks.
       RELEASE_PLATFORM: ${{ matrix.platform }}
-      # prepare: a dry run stops after release::prepare; release: build and upload too.
       STAGE: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run == true) && 'prepare' || 'release' }}
       REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Each platform uploads an immutable candidate keyed by its 12-char commit
-      # SHA (ADR 0027); the dispatched ref or tag must still match VERSION.
       - name: Require the requested version to equal VERSION
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
@@ -93,7 +70,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      # The secret catalog runs in Bun; check before installing platform toolchains.
       - name: Require the release secrets
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -130,13 +106,9 @@ jobs:
           rustc --version
           rustup show active-toolchain
 
-      # The Managed Payload zip is signed with the installer's pinned Tauri CLI.
       - if: matrix.platform == 'android'
         name: Install the Tauri CLI
         run: bun install --frozen-lockfile
-      # The Android App builds with the JDK and the SDK packages its toolchain
-      # lock pins, as the android job of checks.yml does; apksigner and zipalign
-      # come from the same build-tools.
       - if: matrix.platform == 'android' && env.STAGE == 'release'
         id: android-lock
         name: Read the Android App toolchain lock
@@ -156,10 +128,6 @@ jobs:
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$platform" "$tools"
       - run: just release::check
-      # The product compiles against this platform's online Snapshot Lock entry,
-      # and Android against the entry of each game source (ADR 0019); a null
-      # entry fails here, naming the snapshot to capture. The operator token
-      # reads the private store for this step only.
       - name: Fetch the Game Assembly Snapshots (android, the Interop Snapshots)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -171,8 +139,6 @@ jobs:
           else
             just mod::fetch "$RELEASE_PLATFORM" online
           fi
-      # Daily CI defers Windows and wall-clock/preview-channel checks here.
-      # dry_run retains its payload-preparation-only contract.
       - name: Verify the desktop Mod before release
         if: env.STAGE == 'release' && matrix.platform != 'android'
         env:
@@ -200,10 +166,6 @@ jobs:
             artifacts/verification/
             bazaarplusplus-mod/artifacts/tests/
           if-no-files-found: ignore
-      # prepare reuses the committed native recorder inputs when
-      # release/native-recorder-input.ts finds them fresh and rebuilds them on
-      # this runner otherwise; a rebuild changes tracked files, which the next
-      # step turns into a named failure instead of an unpublishable dirty build.
       - name: Prepare the Payload
         run: |
           just release::prepare "$RELEASE_PLATFORM" | tee "$RUNNER_TEMP/prepare.log"
@@ -226,8 +188,6 @@ jobs:
           retention-days: 7
       - if: env.STAGE == 'prepare'
         run: echo "Dry run stopped after release::prepare for $RELEASE_PLATFORM; nothing was signed or uploaded." >> "$GITHUB_STEP_SUMMARY"
-      # bundle.ts reads signing material as files from BPP_SIGNING_SECRETS_DIR,
-      # the same layout `bun scripts/workspace.ts run signing` stages locally.
       - if: env.STAGE == 'release'
         name: Stage the signing secrets
         env:
@@ -272,8 +232,6 @@ jobs:
       - if: env.STAGE == 'release' && matrix.platform != 'android'
         name: Build and sign the installer
         run: just release::build "$RELEASE_PLATFORM"
-      # Android build reads the private snapshot store only when the fetched
-      # Interop Snapshot or Loader Release is missing under game-libs/.
       - if: env.STAGE == 'release' && matrix.platform == 'android'
         name: Build the Managed Payload zip, the Android App and the Interop Package
         env:
@@ -288,8 +246,6 @@ jobs:
         run: |
           just release::upload "$RELEASE_PLATFORM" | tee "$RUNNER_TEMP/upload.log"
           grep -E '^Uploaded ' "$RUNNER_TEMP/upload.log" >> "$GITHUB_STEP_SUMMARY" || true
-      # The installer and its artifact manifest, for inspection; R2 holds the
-      # copy promote reads.
       - if: env.STAGE == 'release' && matrix.platform != 'android'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -301,11 +257,6 @@ jobs:
             bazaarplusplus-installer/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.tar.gz*
           if-no-files-found: error
           retention-days: 14
-      # The build receipt and the artifacts (about 110 MB), for build_only
-      # acceptance on a clean AVD and for inspection: the Android App APK, and
-      # per Game Adaptation the Interop Package with its interop statement and
-      # signature and the Managed Payload zip with its signature. No key
-      # material is under target/android/.
       - if: env.STAGE == 'release' && matrix.platform == 'android'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -331,6 +282,7 @@ jobs:
             security delete-keychain "$BPP_RELEASE_KEYCHAIN" || true
           fi
 
+  # A mirror retry must reuse the immutable bytes from the platform job.
   mainland-mirror:
     name: Mainland mirror ${{ matrix.platform }}
     needs: platform

@@ -1,11 +1,5 @@
 name: Steam snapshot channel
 
-# One channel of steam-snapshot-watch.yml. When its Steam branch moves past the
-# Snapshot Lock, it downloads the Game Assembly Snapshots of the entries behind
-# and publishes them to the private bucket. If the game version or the
-# assemblies changed, it opens one pull request with the lock alone. A person
-# merges it.
-
 on:
   workflow_call:
     inputs:
@@ -184,10 +178,7 @@ jobs:
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
           tool: just@1.58.0
-      # Every project resolves the online entry; mod::matrix fetches its own channel.
       - run: just mod::fetch "$BPP_CI_PLATFORM" online
-      # The product compiles and tests against online. A preview channel only has
-      # to compile (ADR 0004).
       - if: env.STEAM_CHANNEL == 'online'
         run: just verify mod::check mod::test
       - if: env.STEAM_CHANNEL != 'online'

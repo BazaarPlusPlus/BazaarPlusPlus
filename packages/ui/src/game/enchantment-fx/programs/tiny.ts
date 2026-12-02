@@ -1,7 +1,3 @@
-// Medium (2->1 slot) and Large (3->2 slots) Tiny enchantment shader:
-// preserves the card's original art aspect inside the narrower frame via _TinyScalar
-// and _TinyOffsetter, frames out-of-bounds margins with a radial blur, pulses dual
-// holographic shrink echoes, and animates floating 3D isometric _TinyBlocks cubes.
 export default `uniform sampler2D _Shared_Smoke, _TinyBlocks;
 uniform float _TinyScalar, _TinyOffsetterX, _TinyOffsetterY;
 uniform float _TinyBlurFeather, _TinyBlurStrength, _TinyTransitionWidth;

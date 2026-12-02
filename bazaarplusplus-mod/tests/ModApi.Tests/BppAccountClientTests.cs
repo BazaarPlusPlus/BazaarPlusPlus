@@ -41,7 +41,6 @@ public sealed class BppAccountClientTests
                 handler
             ) ?? throw new InvalidOperationException("valid session");
 
-        // 1. bind 200
         responses.Enqueue(
             Json(HttpStatusCode.OK, """{"user_name":"Alice","email_masked":"a***@example.com"}""")
         );
@@ -57,7 +56,6 @@ public sealed class BppAccountClientTests
         Assert.Equal("Alice", bind.UserName);
         Assert.Equal("a***@example.com", bind.EmailMasked);
 
-        // 2. bind 400 invalid_bind_code
         responses.Enqueue(
             Json(
                 HttpStatusCode.BadRequest,
@@ -75,7 +73,6 @@ public sealed class BppAccountClientTests
         Assert.False(invalid.Succeeded);
         Assert.Equal("invalid_bind_code", invalid.ErrorCode);
 
-        // 3. bind 409 game_account_already_bound
         responses.Enqueue(
             Json(
                 HttpStatusCode.Conflict,

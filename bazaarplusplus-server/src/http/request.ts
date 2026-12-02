@@ -45,7 +45,6 @@ function ipv6Prefix64(address: string): string | null {
   return `${prefix.map((group) => Number.parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
-// The per-client key every rate-limit binding counts on.
 export function clientRateLimitKey(request: Request): string {
   const address = request.headers.get('CF-Connecting-IP');
   if (address === null || address === '') return 'unknown';

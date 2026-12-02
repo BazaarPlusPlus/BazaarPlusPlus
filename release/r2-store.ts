@@ -141,7 +141,6 @@ const encode = (value: string): string =>
 export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 const ACCOUNT_ID = /^[a-f0-9]{32}$/i;
 const REQUEST_TIMEOUT_MS = 120000;
-// Multi-gigabyte transfers need more time than buffered requests.
 const FILE_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const TOKEN_ID = /^[a-f0-9]{32}$/;
 

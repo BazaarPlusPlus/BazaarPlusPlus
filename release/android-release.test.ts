@@ -616,7 +616,6 @@ test('a release builds and signs its Android App and Interop Package, then strea
     updaterSha256: UPDATER_SHA256
   });
 
-  // The carried release supports offline launch and omits the APK's own digest.
   const appPath = path.join(paths.root, manifest.app.path);
   const carried = JSON.parse(
     String(
@@ -692,7 +691,6 @@ test('a release builds and signs its Android App and Interop Package, then strea
   expect(fs.existsSync(path.dirname(f.exportedKeys[0]))).toBe(false);
   expect(fs.existsSync(paths.work)).toBe(false);
 
-  // The Updater ships only inside the App.
   const zipEntries = zipNames(
     path.join(paths.root, publisher.managedPayload.path)
   );
@@ -736,7 +734,6 @@ test('a release builds and signs its Android App and Interop Package, then strea
     candidateFragmentKey(current, buildId, KEY),
     candidateCurrentKey(current, KEY)
   ]);
-  // Content-addressed chunks upload before any immutable versioned release object.
   expect(store.writes.slice(0, chunkWrites.length)).toEqual(chunkWrites);
   expect(store.objects.get(cand(androidAppKey(current)))!.bytes).toEqual(
     fs.readFileSync(apk)
@@ -817,7 +814,6 @@ test('the next release ships its own App, keeps the stored Interop Package, and 
   const nextChunkWrites = nextWrites.filter((key) =>
     key.startsWith(`${MANAGED_CHUNKS_PREFIX}/`)
   );
-  // Only the changed BazaarPlusPlus.version chunk is new; unchanged DLL chunks are reused in R2.
   expect(nextChunkWrites).toHaveLength(1);
   expect(
     nextWrites.filter((key) => !key.startsWith(`${MANAGED_CHUNKS_PREFIX}/`))
@@ -836,7 +832,6 @@ test('the next release ships its own App, keeps the stored Interop Package, and 
   expect(fragment.nonManagedPayloadDigest).toBe(
     promotedFragment.nonManagedPayloadDigest
   );
-  // selfUpdatable is evaluated authoritatively against the live Platform Release Manifest at promote time.
   const promotedNext = await promote(f, store);
   expect(promotedNext.platform.downloads[KEY].selfUpdatable).toBe(true);
 });

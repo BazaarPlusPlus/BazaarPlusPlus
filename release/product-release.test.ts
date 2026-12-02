@@ -245,7 +245,6 @@ test('recording a mirror pushes the uploaded installer, proves its bytes and rec
   expect(store.writes.slice(start)).toEqual([
     candidateMirrorRecordKey(data.version, buildId, 'darwin-aarch64')
   ]);
-  // A re-run before promotion pushes again; the mirror keeps its copy and the record is unchanged.
   await record(data, store, 'macos');
   expect(network.pushes).toHaveLength(2);
   expect(store.writes).toHaveLength(start + 1);
@@ -528,7 +527,6 @@ test('platforms can promote the same product version from different commits, rec
     ).gitCommit
   ).toBe(data.commits.b);
 
-  // Confirming an already-published mixed-commit latest.json splits cleanly and fills missing mod endpoints.
   store.objects.delete(modManifestPath('darwin-aarch64'));
   const confirmed = await promote(data, store);
   expect(confirmed.gitCommits).toEqual(latest.gitCommits);
@@ -619,7 +617,6 @@ test('same-version publication refuses changed release facts', async () => {
     await upload(data, store, 'macos'),
     await upload(data, store, 'windows')
   ];
-  // Candidate URLs are rejected directly by final release manifest builders.
   expect(() =>
     buildLatestManifest({
       version: data.version,
@@ -930,7 +927,6 @@ test('a promotion that lands during the mirror check refuses the record and keep
   expect(published.downloads['windows-x86_64'].mainlandUrl).toBe(
     mirrorUrl('windows', next.version, buildId)
   );
-  // Once promoted, the published address wins over a record that changed after it.
   store.objects.set('3.1.2/windows-x86_64/mirror/mainland.json', {
     bytes: Buffer.from(
       JSON.stringify({
@@ -1153,7 +1149,6 @@ test('an Android mirror serves the App APK, stays recordable after latest.json m
     await store.get(candidateMirrorRecordKey(data.version, buildId, ANDROID))
   ).toBeNull();
   network.served.delete(file);
-  // latest.json already names this version; it never freezes Android's mirror.
   expect(await record(data, store, 'android')).toMatchObject({
     platform: ANDROID,
     url,
@@ -1232,7 +1227,6 @@ test('upload and promote refuse an Android App another key signed, in both layer
     `signed by ${other}, not the release key ${ANDROID_RELEASE_SIGNER_SHA256}`
   );
   expect(await store.get(`latest/${ANDROID}.json`)).toBeNull();
-  // A new pinned certificate still has to match the already-promoted App.
   await promoteAndroid(data, store, { releaseSignerSha256: other });
   await uploadAndroid(store, {
     version: '3.1.3',
@@ -1494,14 +1488,11 @@ test('a desktop fragment carries its signed Managed Payload and the self-update 
 test('an unpromoted version can be rebuilt from a new commit without bumping VERSION, while keeping the other platform candidate', async () => {
   const data = fixture('6.5.0');
   const store = new MemoryStore();
-  // First attempt on commit a: Windows succeeds and mirrors, macOS uploads a broken build.
   await upload(data, store, 'windows', 'a');
   await record(data, store, 'windows');
   await upload(data, store, 'macos', 'a');
-  // Fix lands in commit b: only macOS rebuilds, uploads, and mirrors under the same 6.5.0 version.
   await upload(data, store, 'macos', 'b');
   await record(data, store, 'macos', { build: data.commits.b });
-  // Final version prefix is still completely empty before promote.
   expect(
     [...store.objects.keys()].filter((key) => key.startsWith('6.5.0/'))
   ).toEqual([]);
@@ -1521,7 +1512,6 @@ test('an unpromoted version can be rebuilt from a new commit without bumping VER
   expect(latest.downloads['darwin-aarch64'].mainlandUrl).toBe(
     mirrorUrl('macos', '6.5.0', data.commits.b)
   );
-  // Once promoted, uploading another commit for 6.5.0 or confirming with a wrong --build is refused.
   await expect(upload(data, store, 'macos', 'c')).rejects.toThrow(
     /already published 6\.5\.0 from commit/
   );
@@ -1549,7 +1539,6 @@ test('promoted.json commits the candidate before CopyObject so crash recovery re
   ).toBe(true);
   expect(await store.get('latest/darwin-aarch64.json')).toBeNull();
 
-  // Neither a new candidate upload nor a new mirror write can race the committed promotion.
   await expect(upload(data, store, 'macos', 'b')).rejects.toThrow(
     /promotion is already committed to build/
   );
@@ -1557,13 +1546,11 @@ test('promoted.json commits the candidate before CopyObject so crash recovery re
     /promotion has already started/
   );
 
-  // Explicit conflicting --build is rejected on retry.
   store.beforeCopy = undefined;
   await expect(
     promoteOne(data, store, 'macos', { build: 'b'.repeat(12) })
   ).rejects.toThrow(/promotion is already committed to build/);
 
-  // Even if current.json were absent/stale, retrying promote resumes buildA cleanly.
   store.objects.delete(candidateCurrentKey('6.5.2', 'darwin-aarch64'));
   const resumed = await promoteOne(data, store, 'macos');
   expect(resumed.platform.version).toBe('6.5.2');
@@ -1656,7 +1643,6 @@ test('selfUpdatable is evaluated authoritatively at promote time against the liv
   const p15 = await promoteOne(v15, store, 'windows');
   expect(p15.platform.downloads['windows-x86_64'].selfUpdatable).toBe(false);
 
-  // Promoting 6.5.2 compares against live 6.5.1 (different digest) -> selfUpdatable MUST be false.
   const p2 = await promoteOne(v2, store, 'windows');
   expect(p2.platform.downloads['windows-x86_64'].selfUpdatable).toBe(false);
 });

@@ -3,8 +3,6 @@ import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
 import { WORKSPACE_ROOT } from './product.ts';
 
-// Workflows must call documented CLI verbs instead of inline bun -e / bun -p scripts that import release modules directly.
-
 const WORKFLOWS = path.join(WORKSPACE_ROOT, '.github', 'workflows');
 const BUN_EVAL = /\bbun\s+(?:-e|--eval|-p|--print)\s+(["'])([\s\S]*?)\1/g;
 const RELEASE_REF = /\.\/release\/|game-libs\.lock\.json/;

@@ -23,7 +23,6 @@ body {
   .layout {
     grid-template-columns: minmax(min-content, 16%) minmax(0, 1fr);
   }
-  /* The directory stays beside the page and scrolls on its own. */
   .docs-nav {
     @apply sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto;
   }

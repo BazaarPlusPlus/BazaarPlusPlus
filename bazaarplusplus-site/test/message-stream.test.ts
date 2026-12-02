@@ -72,7 +72,6 @@ describe('Run Message Stream translation of a real Run (sanitized)', () => {
     const messages = stream.frames.filter((f) => f.message !== null);
     const decoded = messages.map((f) => stream.message(f));
     expect(decoded.filter((d) => !d?.ok || d.flags.length > 0)).toEqual([]);
-    // Every input scalar is in the translation.
     const lost = messages.filter((frame, i) => {
       const d = decoded[i];
       return (
@@ -86,7 +85,6 @@ describe('Run Message Stream translation of a real Run (sanitized)', () => {
     expect(lost).toEqual([]);
     const blocks = new Set(decoded.map((d) => (d?.ok ? d.blocks : -1)));
     expect(messages).toHaveLength(378);
-    // Plain, single-block and multi-block frames are all in the Run.
     expect([...blocks].sort((a, b) => a - b)).toEqual([0, 1, 2]);
   });
 
@@ -126,7 +124,6 @@ describe('Run Message Stream translation of a real Run (sanitized)', () => {
       corrupt
     );
     expect(shown.Message.$error).not.toBe('');
-    // The other frames still translate.
     expect(
       broken.message(
         broken.frames.find((f) => f.message && f.seq !== target.seq)!
