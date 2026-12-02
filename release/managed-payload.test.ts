@@ -17,8 +17,6 @@ import { platformInventory } from './payload-inventory.ts';
 import { readZipEntries } from './payload-zip.ts';
 import { WORKSPACE_ROOT } from './product.ts';
 
-// The mod's parser reads the same manifest golden.
-
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -85,7 +83,6 @@ test('the shared Managed Payload Manifest golden is what the writer renders', ()
   );
   if (process.env.BPP_UPDATE_GOLDENS === '1') write(golden, produced);
   expect(produced).toBe(fs.readFileSync(golden, 'utf8'));
-  // Ordinal order: 'BazaarPlusPlus.Core.dll' sorts before 'BazaarPlusPlus.dll'.
   expect(
     parseManagedPayloadManifest(produced).files.map((f) => f.path)
   ).toEqual([

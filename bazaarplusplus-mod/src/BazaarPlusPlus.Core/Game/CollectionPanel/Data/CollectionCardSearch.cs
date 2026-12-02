@@ -5,7 +5,6 @@ using BazaarPlusPlus.Core.Cards;
 
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
-// Normalize once per filter pass to avoid sweeping the query again for every card.
 public readonly struct CollectionSearchTerms
 {
     public static readonly CollectionSearchTerms Empty = new(

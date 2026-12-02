@@ -1,5 +1,3 @@
-// Seeds `count` Bundles stored and available at one instant. Even-numbered
-// Bundles carry a Screenshot, so the BazaarDB feed sees half of the backlog.
 export async function seedBundleBacklog(
   db: D1Database,
   count: number,

@@ -980,7 +980,6 @@ internal sealed class NativePostCombatImpactTooltipView : IPostCombatImpactToolt
             flexibleWidth: 1f
         );
         labelText.alignment = TextAlignmentOptions.MidlineLeft;
-        // Keep controlled group titles literal even when the row is constrained.
         labelText.overflowMode = TextOverflowModes.Overflow;
         if (!hasSecondaryMetric)
         {

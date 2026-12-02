@@ -1,5 +1,4 @@
 #nullable enable
-// The record reader needs System.Text.Json, which netstandard2.1 does not supply.
 #if NET
 using System.Text.Json;
 
@@ -23,7 +22,6 @@ public sealed class LaunchRecord
     // Any field change requires a schema version bump.
     public const int SchemaVersion = 1;
 
-    // A record is a few hundred bytes; anything this large was not written by the App.
     private const int MaxBytes = 64 * 1024;
 
     private LaunchRecord(

@@ -11,7 +11,6 @@ import type { ServiceScope } from './auth';
 import type { RouteDefinition } from './route-shell';
 import { ApiErrorResponse } from './schemas';
 
-// Pinned so the docs page cannot change under a deploy; bump deliberately.
 const SCALAR_SCRIPT =
   'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.74.0';
 

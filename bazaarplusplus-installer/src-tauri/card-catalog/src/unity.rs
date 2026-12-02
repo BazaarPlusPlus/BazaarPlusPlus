@@ -9,8 +9,6 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::rc::Rc;
 
-// ---------- byte reader ----------
-
 pub struct Cursor<'a> {
     pub b: &'a [u8],
     pub p: usize,
@@ -80,8 +78,6 @@ impl<'a> Cursor<'a> {
         self.p = self.p.div_ceil(n) * n;
     }
 }
-
-// ---------- UnityFS ----------
 
 struct Block {
     unc_off: u64,
@@ -234,8 +230,6 @@ impl Bundle {
     }
 }
 
-// ---------- type trees ----------
-
 #[derive(Debug)]
 pub struct TypeNode {
     pub ty: String,
@@ -286,7 +280,6 @@ fn parse_tree(c: &mut Cursor<'_>, version: u32) -> Result<TypeNode> {
             common(v & 0x7fff_ffff)
         }
     };
-    // Build the tree from levels.
     fn build(
         raw: &[(u8, u8, u32, u32, u32)],
         i: &mut usize,
@@ -429,8 +422,6 @@ fn read_value(node: &TypeNode, c: &mut Cursor<'_>) -> Result<Value> {
     Ok(v)
 }
 
-// ---------- SerializedFile ----------
-
 pub struct ObjectInfo {
     pub start: u64,
     pub size: u32,
@@ -564,8 +555,6 @@ impl Serialized {
         read_value(tree, &mut c)
     }
 }
-
-// ---------- environment ----------
 
 /// Every node across the loaded bundles by its file name, for PPtr and stream resolution.
 pub struct Env {

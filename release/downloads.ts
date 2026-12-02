@@ -1,4 +1,3 @@
-// Browser-safe Product Release facts shared by the website, installer and writer.
 export const RELEASE_BASE_URL = 'https://cdn.bazaarplusplus.com/installer';
 
 export const DOWNLOAD_PLATFORM_KEYS = Object.freeze({
@@ -15,7 +14,6 @@ export function platformManifestPath(platformKey: string): string {
   return `latest/${platformKey}.json`;
 }
 
-// The mod and installer use separate URLs for the same Platform Release Manifest.
 export function modManifestPath(platformKey: string): string {
   return `latest/mod/${platformKey}.json`;
 }
@@ -74,7 +72,6 @@ export type ManagedPayloadDownload = {
   chunkIndex?: ManagedPayloadChunkIndexDownload;
 };
 
-// The Android App verifies the interop statement's base64 SHA256withRSA signature before loading the zip.
 export type InteropPackageDownload = {
   url: string;
   size: number;

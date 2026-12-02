@@ -3,7 +3,6 @@ import path from 'node:path';
 
 export { RELEASE_BASE_URL } from './downloads.ts';
 
-/** A product version, `major.minor.patch`, as assertProductVersion accepts. */
 export type ProductVersion = string;
 
 export const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '..');

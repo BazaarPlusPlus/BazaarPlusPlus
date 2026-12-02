@@ -1,9 +1,5 @@
 name: Delivery / Site
 
-# Preview deploys follow master; production deploys only on dispatch and wait
-# for the site-production environment approval. The account id and the
-# operator token are the repository variable and secret every workflow shares
-# (release/github-secrets.json).
 on:
   workflow_dispatch:
     inputs:
@@ -79,7 +75,6 @@ jobs:
             echo "::error::VITE_TURNSTILE_SITE_KEY is empty; a build without it uses Cloudflare's test key, which the production server rejects."
             exit 1
           fi
-      # PR checks already ran full site::ci before merge; preview pushes only build.
       - if: github.event_name == 'push'
         run: just site::build
       - if: github.event_name != 'push'

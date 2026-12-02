@@ -157,8 +157,6 @@ export interface DesktopPlatformManifest {
   downloads: Record<string, DesktopDownload>;
 }
 
-// Dual-platform latest.json keeps a single gitCommit when lockstep platforms share one
-// commit, and switches to per-platform gitCommits when they diverge (ADR 0027).
 export interface ReleaseManifest {
   version: ProductVersion;
   gitCommit?: string;
@@ -473,7 +471,6 @@ export function installerFileName(installerUrl: string): string {
   return fileName;
 }
 
-// The download the Mainland Mirror serves: the desktop installer or the Android App APK.
 export function mirrorArtifact(fragment: PlatformFragment): ReleaseArtifact {
   return fragment.kind === 'android-app' ? fragment.app : fragment.installer;
 }
@@ -557,13 +554,11 @@ export function androidAppVersionCode(version: ProductVersion): number {
 
 const ANDROID_PLATFORM = DOWNLOAD_PLATFORM_KEYS.android;
 
-// Published APK keys are immutable.
 export function androidAppKey(version: ProductVersion): string {
   assertProductVersion(version);
   return `${version}/${ANDROID_PLATFORM}/app/BazaarPlusPlus_${version}_${ANDROID_PLATFORM}.apk`;
 }
 
-// Content addressing lets releases share the same Interop Package.
 export function interopPackageKey(zipSha256: string): string {
   if (!SHA256.test(zipSha256 ?? ''))
     throw new Error(`Invalid Interop Package digest: ${zipSha256}`);
@@ -1348,8 +1343,6 @@ export function validateCandidateFragment<F extends PlatformFragment>(
   );
 }
 
-// Rewrites a verified candidate fragment's versioned URLs to their final immutable
-// <version>/<platform>/... keys and applies the authoritative selfUpdatable flag.
 export function finalizeCandidateFragment<F extends PlatformFragment>(
   candidate: F,
   { baseUrl, selfUpdatable }: FinalizeCandidateFragmentOptions

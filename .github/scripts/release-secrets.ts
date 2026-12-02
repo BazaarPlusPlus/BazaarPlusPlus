@@ -14,13 +14,6 @@ import type {
   GithubSecretsTable
 } from '../../release/github-secrets.ts';
 
-// The GitHub secrets and variables .github/workflows/release.yml consumes:
-// which ones a run needs and how the signing ones reach desktop packaging and
-// Android release signing. The names, scopes, local sources and staged file
-// layout live in release/github-secrets.json and release/github-secrets.ts.
-// Values are never printed; release-secrets.test.ts beside this file is the
-// executable specification.
-
 const USAGE =
   'Usage: release-secrets.ts check <macos|windows|android> <prepare|release> | stage <macos|windows|android> <directory> | names';
 

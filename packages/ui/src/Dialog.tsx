@@ -89,7 +89,6 @@ export function Dialog({
     };
     // Opening is a mount-time side effect; the dialog must not reopen or steal
     // focus again when props change.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

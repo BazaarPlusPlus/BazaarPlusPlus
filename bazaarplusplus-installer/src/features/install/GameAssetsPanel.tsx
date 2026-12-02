@@ -16,7 +16,6 @@ function state(status: CardCatalogStatus): [BadgeTone, MessageKey] {
     : ['neutral', 'gameAssetsMissing'];
 }
 
-/** Card names, Card Text, art and Enchantment FX exported from the installed game for History. */
 export function GameAssetsPanel() {
   const { t, locale } = useI18n();
   const { status, rebuild } = useCardCatalogStatus();

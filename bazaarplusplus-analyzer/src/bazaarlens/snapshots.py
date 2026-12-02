@@ -147,7 +147,6 @@ class SnapshotRunner:
             _validate_counts(product, counts)
         except OSError, ValueError, TypeError, KeyError:
             return None
-        # A hit skips DuckDB, but keeps the same fact-integrity checks as a build.
         self.store.hour_paths(seal.source_day for seal in window.seals)
         return BuiltSnapshot(product.name, product.public_key, content, counts)
 

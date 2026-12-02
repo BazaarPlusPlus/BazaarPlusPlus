@@ -118,7 +118,6 @@ const ANDROID_MARK = `${ANDROID_RES}/drawable/bpp_mark.xml`;
 const EMAIL_MARK = 'bazaarplusplus-server/src/modules/email-mark.g.ts';
 const EMAIL_MARK_SCALE = 3;
 const markPath = path.join(designDir, 'assets', 'Logos', 'bpp-mark.svg');
-// The exported adaptive icon records the desktop icon's digest so this check can detect a stale export.
 const APP_ICON = 'bazaarplusplus-installer/src-tauri/icons/app-icon.png';
 const ANDROID_LAUNCHER_ICON = `${ANDROID_RES}/mipmap-anydpi/ic_launcher.xml`;
 const heroesPath = path.join(
@@ -209,12 +208,10 @@ export function buildTokensCss(tokens: DesignTokens): string {
   return lines.join('\n');
 }
 
-// Strip bg- so Tailwind exposes bg-bpp-canvas.
 function tailwindColorName(token: string): string {
   return token.startsWith('bg-') ? token.slice('bg-'.length) : token;
 }
 
-// Additive Tailwind v4 theme bridge reading :root --bpp-* tokens without resetting host defaults.
 export function buildTailwindTheme(tokens: DesignTokens): string {
   const lines = [
     '/* BazaarPlusPlus Tailwind bridge, generated from design/tokens.json by',
@@ -553,7 +550,6 @@ function buildAndroidMark(svg: string): string {
   ].join('\n');
 }
 
-/** Rasterises the mark's straight-edged paths, 8x8 samples per pixel, painted in order. */
 function rasterizeMark(svg: string, scale: number): Raster {
   const box = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
   const paths = [

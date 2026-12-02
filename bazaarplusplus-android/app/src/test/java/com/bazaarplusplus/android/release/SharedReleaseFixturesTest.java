@@ -30,7 +30,6 @@ public class SharedReleaseFixturesTest {
     static final File RELEASE = new File("../../release");
     static final File INTEROP = new File(RELEASE, "fixtures/android-interop");
 
-    /** The inputs release/android-interop.test.ts signs the shared fixtures with. */
     static final String ZIP = "1" + "0".repeat(63);
     static final GameCodeHash GAME = new GameCodeHash("2" + "0".repeat(63), "3" + "0".repeat(63));
 

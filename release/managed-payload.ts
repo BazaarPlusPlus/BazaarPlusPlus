@@ -16,8 +16,6 @@ import { releasePlatform } from './release-platforms.ts';
 import type { BuildPlatform } from './release-platforms.ts';
 import type { ProductVersion } from './product.ts';
 
-// Format changes must land with every parser in the root AGENTS.md Contracts table.
-
 export interface ManagedPayloadFile {
   path: string;
   size: number;

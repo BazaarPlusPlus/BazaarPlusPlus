@@ -92,7 +92,6 @@ export function readable(value: Translated): Json {
   return value.map(readable);
 }
 
-/** JSON.stringify, except that a bigint prints as its exact digits. */
 export function stringifyJson(value: Json, indent = 2): string {
   const pad = (depth: number) => '\n' + ' '.repeat(indent * depth);
   function write(v: Json, depth: number): string {

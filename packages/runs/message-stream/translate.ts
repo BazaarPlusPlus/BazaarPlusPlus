@@ -106,7 +106,6 @@ type ObjectLayout = {
   keysOf: Map<string, Set<number>>;
 };
 
-/** Looks types up in one schema; built once per schema. */
 export class SchemaIndex {
   private readonly parsed = new Map<string, TypeExpr>();
   private readonly enums = new Map<string, Map<bigint, string[]>>();
@@ -400,7 +399,6 @@ export function translateMessage(
   return { value, flags: ctx.flags };
 }
 
-/** Counts non-nil scalars, map keys included, for the no-loss check. */
 export function countInputLeaves(value: MpValue): number {
   if (value === null) return 0;
   if (Array.isArray(value))
@@ -413,7 +411,6 @@ export function countInputLeaves(value: MpValue): number {
   return 1;
 }
 
-/** Counts the input scalars a translation holds; a union case holds its tag. */
 export function countOutputLeaves(value: Translated): number {
   if (value === null) return 0;
   if (value instanceof RawValue) return countInputLeaves(value.value);

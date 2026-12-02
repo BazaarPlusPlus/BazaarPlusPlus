@@ -138,10 +138,8 @@ test('keyset, BazaarDB, and Ghost reads stay bounded with a large live backlog',
 });
 
 test('a linked account reads its records by a seek on its uploader index', async () => {
-  // Deleting the Bundles cascades to the Ghost rows the previous test added.
   await env.DB.prepare(`DELETE FROM bundles`).run();
   await seedBundleBacklog(env.DB, 500, NOW - 60_000);
-  // Other uploaders and old rows of the same uploader stay outside the seek.
   await env.DB.prepare(
     `UPDATE bundles SET uploader_account_id = 'someone-else'
      WHERE bundle_id < '01J9' || printf('%022d', 200)`

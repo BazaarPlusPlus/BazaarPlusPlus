@@ -158,8 +158,6 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
     await record(uploadRequest(conflicting.body, conflicting.headers));
   }
 
-  // Account route error codes exercised through real HTTP requests: the mod's
-  // routes through the default entry, the website's through WebApi.
   const jsonPost = (path: string, body: unknown) =>
     request(path, {
       method: 'POST',
@@ -292,7 +290,6 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
       accountEnv
     );
 
-    // A well-formed code reaches the official check before the code lookup.
     const bind = { bind_code: 'ABCDEFGH', ...claim('acct-err-1') };
     fetchSpy.mockResolvedValueOnce(new Response('denied', { status: 401 }));
     await record(jsonPost('/account/bind', bind), accountEnv);

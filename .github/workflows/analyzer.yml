@@ -1,26 +1,5 @@
 name: Operations / Analyzer
 
-# Production analyzer V6 runs. Each run restores the Data Root from
-# analyzer-state/ in the private Bundle bucket, heals settled Source Hours,
-# publishes both consumer snapshots to metrics/v6/ in the public bucket
-# (https://cdn.bazaarplusplus.com/metrics/v6) and mirrors the Data Root back. Snapshots
-# still advance once per Complete Source Day; the periodic schedule keeps each
-# run's intake small. The Bundle Server token lives in the `analyzer` GitHub
-# Environment and the Cloudflare operator token is a repository secret
-# (release/github-secrets.json); see
-# bazaarplusplus-analyzer/docs/architecture.md, Production runs.
-
-# GitHub runs scheduled workflows on a best-effort basis and drops many of
-# these scheduled events. A dropped run is not lost: the next run that fires
-# ingests every settled Source Hour since the last one, so collection only
-# arrives in larger batches, and snapshots still advance once per Complete
-# Source Day. The Mod API Worker also dispatches this workflow at 01:00 and
-# 12:00 UTC, so the run daily-report.yml calls at 01:50 has little left to
-# ingest (bazaarplusplus-server/docs/adr/0005-workflow-dispatch.md).
-#
-# daily-report.yml calls this workflow before its report and reads two
-# outputs: `day`, the window.end this run analyzed, and `highlights`, that
-# day's Daily Highlights.
 on:
   schedule:
     - cron: '23 */3 * * *'
@@ -154,8 +133,6 @@ jobs:
           [ "$PUBLISH" = true ] || args+=(--no-publish)
           uv run --locked --no-dev bazaarlens "${args[@]}"
 
-      # The window.end this run analyzed, even when a later stage such as
-      # retention failed.
       - id: window
         if: always() && steps.analyze.outcome != 'skipped'
         name: Name the analyzed day
@@ -180,8 +157,6 @@ jobs:
           json=$(uv run --locked --no-dev bazaarlens highlights --day "$DAY")
           echo "json=$json" >> "$GITHUB_OUTPUT"
 
-      # Retention deletions are mirrored only after a fully successful run; a
-      # failed one uploads the hours it committed and deletes nothing.
       - if: steps.analyze.outcome == 'success'
         name: Mirror the Data Root
         run: bash .github/scripts/analyzer-state.sh push

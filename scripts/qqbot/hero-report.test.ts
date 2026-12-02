@@ -12,8 +12,6 @@ import {
   type Highlights
 } from './hero-report.ts';
 
-// The analyzer's shared goldens: heroes/latest.json and the Daily Highlights of
-// the same one-day window.
 const analyzer = path.resolve(
   import.meta.dirname,
   '../../bazaarplusplus-analyzer'

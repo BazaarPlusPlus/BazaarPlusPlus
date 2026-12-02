@@ -123,9 +123,7 @@ function resolveLocale() {
   const candidates = [];
   try {
     candidates.push(new URLSearchParams(window.location.search).get('lang'));
-  } catch {
-    // A query locale is optional.
-  }
+  } catch {}
   candidates.push(...(navigator.languages || []), navigator.language);
 
   for (const candidate of candidates) {

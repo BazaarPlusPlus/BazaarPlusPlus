@@ -107,7 +107,6 @@ test('the shared FastCDC golden vectors match the reference implementation', () 
       const data = Buffer.concat([prefix, prngBytes(item.seed, item.length)]);
       const boundaries = fastCdcBoundaries(data, item.params);
       const chunks = chunkBytes(data, item.params);
-      // Verify boundaries reconstruct exact input and honor [minSize, maxSize] for non-tail chunks.
       expect(Buffer.concat(chunks).equals(data)).toBe(true);
       for (let i = 0; i < chunks.length - 1; i++) {
         expect(chunks[i].length).toBeGreaterThanOrEqual(item.params.minSize);
@@ -195,7 +194,6 @@ test('the shared chunk index golden parses cleanly and round-trips through defla
     parsed.files.find((f) => f.path === 'BepInEx/plugins/Sub File.dll')
   ).toBeDefined();
 
-  // Reassemble every file from compressed chunks and verify exact byte identity.
   for (const file of parsed.files) {
     const parts = file.chunks.map((idx) => {
       const record = parsed.chunks[idx];
@@ -251,13 +249,11 @@ test('parseChunkIndex rejects malformed headers, bounds, base64, and file mismat
       valid.replace(/^manifest-base64 .+$/m, 'manifest-base64 not valid!')
     )
   ).toThrow(/base64/);
-  // Corrupt a file line's chunk index to point out of range
   expect(() =>
     parseChunkIndex(
       valid.replace(/^(file [a-f0-9]{64} \d+) [0-9,]+ /m, '$1 9999 ')
     )
   ).toThrow(/out of range/);
-  // Raw deflate decompression bomb check
   const sample = compressChunk(Buffer.alloc(1024, 0x41));
   expect(() => decompressChunk(sample, 100)).toThrow();
 });
@@ -375,7 +371,6 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     )
   ).toBe(false);
 
-  // Verify verifyAndExtractChunksForUpload rejects tampered index
   expect(() =>
     verifyAndExtractChunksForUpload(
       zipBuf,
@@ -385,7 +380,6 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     )
   ).toThrow();
 
-  // Promote succeeds when all chunks are stored and materializes final chunk index + .sig
   await promotePlatform({
     version: '6.5.0',
     platform: 'macos',
@@ -407,7 +401,6 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     )
   ).toBe(true);
 
-  // Delete one chunk from R2 -> verifyManagedChunksStored / promote rejects
   const oneChunkKey = managedChunkKey(
     writtenIndex.index.chunks[0].compressedSha256
   );
@@ -416,7 +409,6 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
     verifyManagedChunksStored(store, [writtenIndex.index])
   ).rejects.toThrow(/missing or differs/);
 
-  // Re-upload restores only the single missing chunk
   const built = buildChunkIndexFromZip(zipBuf);
   const extracted = verifyAndExtractChunksForUpload(
     zipBuf,
@@ -427,7 +419,6 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
   expect(res.reused).toBe(extracted.size - 1);
   await verifyManagedChunksStored(store, [writtenIndex.index]);
 
-  // Verify fragment validation rejects cross-origin chunksBaseUrl
   expect(() =>
     buildPlatformFragment({
       manifest: {

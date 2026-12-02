@@ -16,7 +16,6 @@ from tests.pipeline_fixtures import (
 
 
 def test_seven_day_build_records_bounded_rss_and_local_contract_state(tmp_path: Path) -> None:
-    # Run just after midnight so the earliest fixture day is still within source retention.
     now = datetime(2026, 8, 11, 0, 30, tzinfo=UTC)
     server = BundleServer(daily_bundles(date(2026, 8, 4), 7), now=now)
     with httpx.Client(transport=httpx.MockTransport(server)) as client:

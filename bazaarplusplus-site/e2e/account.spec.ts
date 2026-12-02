@@ -17,7 +17,6 @@ import {
 
 const EMAIL = 'player@example.test';
 const PASSWORD = 'correct horse';
-// Microphone: its art answers 404, so the card shows its name.
 const BROKEN_ART = 'a176e286-6309-4652-ab61-afcb7fbfa7de';
 
 async function expectNoHorizontalScroll(page: Page) {
@@ -70,7 +69,6 @@ test('a signed-out player signs in with email and password', async ({
     'The email or password is incorrect.'
   );
 
-  // The failed sign-in spent its token; the widget reset and issued a new one.
   await expect
     .poll(() => page.evaluate(() => window.turnstileStub.resets))
     .toBe(1);
@@ -241,7 +239,6 @@ test('an unlinked profile generates a bind code that links in the game', async (
     page.getByText('暂未检测到绑定。请在游戏里提交绑定码后再检查。')
   ).toBeVisible();
 
-  // The bind finishes in the game; checking again refreshes the profile.
   me = LINKED_ME;
   await checkBinding.click();
   await expect(page.getByRole('main')).toContainText('SamplePlayer');
@@ -335,13 +332,11 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
     page.getByRole('img', { name: 'Rating over 6 runs in the last 8 days' })
   ).toBeVisible();
   await expect(main).toContainText('1,218');
-  // Hero table: a header row and Stelle, Vanessa, TheDragons by runs.
   const heroRows = main.getByRole('row');
   await expect(heroRows).toHaveCount(4);
   await expect(heroRows.nth(1)).toContainText(/Stelle\s*3\s*7\.0\s*1/);
   await expect(heroRows.nth(3)).toContainText(/The Dragons\s*1\s*10\.0\s*1/);
 
-  // Days newest first; the late upload sorts by when it ended.
   const history = main.getByRole('region', { name: 'Run history' });
   const days = history.getByRole('heading', { level: 3 });
   await expect(days).toHaveCount(3);
@@ -432,14 +427,12 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
   await expect(steps.nth(0)).toContainText('第 1 天');
   await expect(steps.nth(0)).toContainText('皮格马利翁');
   await expect(steps.nth(0)).toContainText('负');
-  // The first observed board has nothing to compare with.
   await expect(steps.nth(0).locator('dl')).toHaveCount(0);
 
   await expect(steps.nth(1)).toContainText('PvE');
   await expect(steps.nth(1)).toContainText('未记录阵容');
   await expect(steps.nth(1).locator('dl')).toHaveText('+ 新增Keen Eye');
 
-  // Compared with day 1, the last observed board, across the Missing day 2.
   await expect(steps.nth(2).locator('dl')).toHaveText(
     [
       '+ 新增Flute · Saxophone',
@@ -447,7 +440,6 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
       '− 离场Microphone'
     ].join('')
   );
-  // A PvE fight known only from its event: no board, and day 5 still compares with day 3.
   await expect(steps.nth(3)).toContainText('第 4 天');
   await expect(steps.nth(3)).toContainText('PvE');
   await expect(steps.nth(3)).toContainText('enc-tide-turner');
@@ -462,7 +454,6 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
     'src',
     /^https:\/\/cdn\.bazaarplusplus\.com\/card-art\/\d{20}\.webp$/
   );
-  // The socket effect in the hand set is not a board item.
   await expect(board.getByLabel(/^Socket/)).toHaveCount(0);
   await expect(board.getByRole('img', { name: 'Microphone' })).toHaveCount(0);
   await expect(board.getByLabel('Microphone · 青铜')).toHaveText(
@@ -499,7 +490,6 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(
     main.getByRole('heading', { name: 'Run replay', level: 2 })
   ).toBeVisible();
-  // Unified Day-by-Day view replaces duplicate day cards when a stream exists.
   await expect(main.locator('li.bpp-day-card')).toHaveCount(0);
   const dayTabs = decisions.locator('.bpp-day-tabs');
   await expect(
@@ -540,7 +530,6 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
     page.getByRole('dialog', { name: 'Mantis Shrimp' })
   ).toBeVisible();
   await page.keyboard.press('Escape');
-  // Each reroll is its own step with its own fee; the shop keeps its net gold.
   const rerolled = shop
     .locator('.bpp-decision-row')
     .filter({ hasText: 'Rerolled' });
@@ -549,7 +538,6 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
     rerolled.locator('[title="Cost 2 gold"] .bpp-run-stat-value')
   ).toHaveText('2');
   await expect(shop).toContainText('net −6 gold');
-  // The encounter choice that led into the shop is a step of its own.
   await expect(
     shop.locator('.bpp-decision-row').filter({ hasText: 'Chose' }).first()
   ).toContainText('Ande');
@@ -563,7 +551,6 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(
     decisions.locator('.bpp-visit[data-kind="pvp"]').first()
   ).toContainText('Win');
-  // Day 3 holds the Zoarcid upgrade; switching tabs reveals it.
   await dayTabs.getByRole('button', { name: /^Day 3\b/ }).click();
   const upgrade = decisions
     .locator('.bpp-decision-row')
@@ -618,7 +605,6 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await bought.click();
   async function checkWidth(width: number) {
     await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
-    // Wide: decisions lead on the left; narrow: the snapshot stacks above.
     const [box, list] = await Promise.all([
       panel.boundingBox(),
       decisions.locator('.bpp-replay-steps').boundingBox()
@@ -695,7 +681,6 @@ test('after unlinking, a Run viewed before shows only that it is gone', async ({
 
   await page.goto(`/records/${SAMPLE_RUN_ID}?lang=en`);
   await expect(page.getByRole('main').locator('ol > li')).toHaveCount(7);
-  // Client-side navigation keeps the query cache.
   await page.getByRole('link', { name: '← All runs' }).click();
   await page.getByRole('link', { name: 'My account' }).click();
   await page.getByRole('button', { name: 'Unlink' }).click();

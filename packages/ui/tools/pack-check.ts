@@ -62,12 +62,10 @@ function setupConsumer(
 }
 
 function main() {
-  // 1. Build publishable dist/ output.
   run('bun', ['run', 'build'], uiRoot);
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-ui-pack-check-'));
   try {
-    // 2. Stage a publish copy with dev-only @bpp/source condition stripped.
     const stageDir = path.join(scratch, 'stage');
     fs.mkdirSync(stageDir, { recursive: true });
     const rawManifest = JSON.parse(
@@ -93,7 +91,6 @@ function main() {
       recursive: true
     });
 
-    // 3. Pack tarball and inspect its exact entries.
     run('bun', ['pm', 'pack', '--destination', scratch], stageDir);
     const tarballs = fs
       .readdirSync(scratch)
@@ -197,7 +194,6 @@ function main() {
       2
     );
 
-    // 4. Consumer A: External React 19 + Tailwind CSS v4 + Vite app using both entrypoints.
     const tailwindConsumer = setupConsumer(
       scratch,
       'consumer-tailwind',
@@ -395,7 +391,6 @@ createRoot(document.getElementById('root')!).render(
       `Expected split shader chunks in Tailwind consumer build, got ${tailwindJsAssets.length} JS files`
     );
 
-    // 5. Consumer B: External React 19 + plain CSS (no Tailwind, primitives only).
     const plainConsumer = setupConsumer(
       scratch,
       'consumer-plain',

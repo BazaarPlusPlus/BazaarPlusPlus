@@ -35,7 +35,6 @@ pub(crate) fn stored_path_inputs(dir: &str, absolute: &std::path::Path) -> Vec<S
     .collect()
 }
 
-/// Each PNG has a distinct colour so the response identifies which path the caller resolved.
 pub(crate) fn write_stored_path_targets(
     root: &std::path::Path,
     dir: &str,

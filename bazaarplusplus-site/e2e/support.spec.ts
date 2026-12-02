@@ -78,7 +78,6 @@ test.describe('supporters', () => {
       page.getByText('感谢每一位支持 BazaarPlusPlus 的朋友。')
     ).toBeVisible();
     await expect(page.getByText('也感谢所有未署名的支持者。')).toBeVisible();
-    // e2e/fixtures/supporters.json holds one supporter per tier, so the shuffle cannot reorder.
     await expect(supporterList(page, '支持者名单')).toHaveText([
       'Tier4',
       'Tier3',

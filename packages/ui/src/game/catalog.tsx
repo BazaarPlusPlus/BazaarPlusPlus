@@ -355,7 +355,6 @@ export function CardCatalog({
 }) {
   const internals = internalsOf(client);
   const index = useIndex(internals, source).data;
-  // Names in Chinese come from the Chinese Card Text, so it loads with the page.
   const zhText = useCardText(
     internals,
     preloadLocaleText && locale === 'zh' ? source : null,

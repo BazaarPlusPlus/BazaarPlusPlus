@@ -1,12 +1,3 @@
-/**
- * The Android host's device loop (`just mod::android-*`).
- *
- * Drives one device or emulator with the official game and the debug Android
- * App, launching the game from the App's launcher as a player does (ADR 0012):
- * builds, deploys the build's files to their MelonLoader Payload paths,
- * switches patch mode or settings, relaunches, captures evidence, and runs the
- * three-level smoke over all of it. Never installs, uninstalls, or clears data.
- */
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -5,7 +5,6 @@ import type {
 } from '../../message-stream/schema';
 import { SCHEMA_ROOT } from '../../message-stream/schema';
 
-/** What extract.cs prints for one assembly. */
 export type Extraction = {
   assembly: string;
   mode: 'attributes' | 'names';
@@ -319,7 +318,6 @@ export function mergeSource(
   return fromModel(model);
 }
 
-/** The schema as the generator writes it: sorted, with `sources` left out where inherited. */
 export function normalizeSchema(schema: GameMessageSchema): GameMessageSchema {
   return fromModel(toModel(schema));
 }

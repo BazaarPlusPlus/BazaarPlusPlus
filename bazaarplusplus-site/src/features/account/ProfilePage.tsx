@@ -256,7 +256,6 @@ function GameAccount({
     mutationFn: () => postAccount('unlink'),
     onSuccess: () => {
       setConfirm(false);
-      // Unlinking hides the Records: drop their pages instead of refetching them.
       for (const key of ['runs', 'run', 'run-detail', 'run-decisions']) {
         queryClient.removeQueries({ queryKey: [...ACCOUNT_QUERY, key] });
       }
@@ -384,7 +383,6 @@ export default function ProfilePage({ location, replacePage }: Props) {
     queryFn: ({ signal }) => loadMe(signal),
     staleTime: 0,
     retry: false,
-    // A bind finishes in the game; coming back to the tab shows it.
     refetchOnWindowFocus: true
   });
   function leave() {

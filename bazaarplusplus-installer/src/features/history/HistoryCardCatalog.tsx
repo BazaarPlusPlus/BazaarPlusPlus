@@ -10,10 +10,6 @@ import { ModalSource } from '../../components/ui/ModalCoordinator';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useCardCatalogStatus } from '../install/useCardCatalogStatus';
 
-/**
- * The card catalog exported from the installed game, served as `bppcard://`. Browser Preview
- * reads the published set instead.
- */
 function useCardSource() {
   const { status } = useCardCatalogStatus();
   const revision = status?.revision ?? null;

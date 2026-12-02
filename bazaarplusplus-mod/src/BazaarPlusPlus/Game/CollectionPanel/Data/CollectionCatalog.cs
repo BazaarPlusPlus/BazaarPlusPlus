@@ -24,7 +24,6 @@ internal sealed class CollectionCatalog
             cardMapProvider ?? throw new ArgumentNullException(nameof(cardMapProvider));
     }
 
-    // The closed-panel warmup checks this every frame without allocating a build result.
     public bool IsCacheWarm()
     {
         var source = BppStaticDataAccess.TryGetReadyManagerObject();

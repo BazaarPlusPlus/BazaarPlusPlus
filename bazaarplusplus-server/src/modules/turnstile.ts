@@ -1,7 +1,6 @@
 import type { Env } from '../env';
 import { apiError } from '../errors';
 
-// Hardcoded verification endpoint; never accept a client-supplied URL.
 export const TURNSTILE_SITEVERIFY_URL =
   'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
@@ -15,15 +14,8 @@ function captchaFailed(): ReturnType<typeof apiError> {
   return apiError('captcha_failed', 'Bot check failed');
 }
 
-/** The form a token was solved for; the site sets it as the widget's `action`. */
 export type TurnstileAction = 'login' | 'register' | 'reset';
 
-/**
- * Checks the body's `turnstile_token` with Cloudflare siteverify, or throws
- * captcha_failed, captcha_unavailable, or internal_error (secret missing or
- * rejected). The token must have been solved for this form's `action`, on the
- * host this request came to.
- */
 export async function verifyTurnstile(
   request: Request,
   env: Env,

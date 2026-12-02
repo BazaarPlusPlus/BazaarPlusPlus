@@ -62,7 +62,6 @@ function page(title: string, top: string, head: string, body: string): string {
 }
 const stat = (title: string, value: string, tone = '') =>
   `<div class="stat"><b${tone ? ` class="${tone}"` : ''}>${value}</b><small>${title}</small></div>`;
-// Stretch the square art to the in-game card proportions. The enchantment is separate from the art.
 function cardHtml(c: Card, names: Names, art: CardArt): string {
   const name = !art[c.id] && c.name ? escape(nameOf(c.name, names)) : '';
   const enchant = c.enchant ? `<b>${escape(nameOf(c.enchant, names))}</b>` : '';
@@ -73,7 +72,6 @@ function cardHtml(c: Card, names: Names, art: CardArt): string {
 }
 const row = (head: string, cards: Card[] | null, names: Names, art: CardArt) =>
   `<div class="row">${head}<div class="stage">${cards ? cards.map((c) => cardHtml(c, names, art)).join('') : '<p>这局未保留最终阵容</p>'}</div></div>`;
-// Build snapshots omit card names, so their boards rely on Card Art.
 function layoutCards(snapshot: BuildSnapshot, layout: number[][]): Card[] {
   return layout
     .map(([card, slot, tier, enchant, size]) => ({

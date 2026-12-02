@@ -161,7 +161,6 @@ export function manualScope(inputs?: ManualInputs): ChecksPlan {
   );
 }
 
-// AGENTS.md owns the contracts. Every classification also checks executable references.
 export const SHARED_INPUTS: [string, string[]][] = [
   [
     'bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json',
@@ -175,8 +174,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
     ['site', 'mod', 'installer', 'bot']
   ],
   ['bazaarplusplus-mod/docs/contracts/', ['server', 'analyzer', 'bot', 'site']],
-  // Launch Record (AGENTS.md): the mod's Android Host and Updater read the
-  // Android App's golden.
   ['bazaarplusplus-android/contracts/', ['mod']],
   [
     'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/',
@@ -190,7 +187,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/local-stream-command.json',
     ['installer']
   ],
-  // Battle snapshot JSON (AGENTS.md): installer History reads the mod's golden.
   [
     'bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/battle-snapshots.golden.txt',
     ['installer']
@@ -208,9 +204,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
     ['installer', 'release', 'android']
   ],
-  // The site's Game Message Schema generator takes its default snapshots from the lock.
   ['bazaarplusplus-mod/build/game-libs.lock.json', ['release', 'site']],
-  // Untracked snapshots that the site's Game Message Schema generator reads.
   ['bazaarplusplus-mod/game-libs/', ['site']],
   // release/snapshot-lock.test.ts pins GAME_VERSION_PATTERN to the first and
   // release/game-libs-interop.test.ts evaluates the second against a captured
@@ -229,13 +223,10 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-site/test/fixtures/run-stream.payload.b64',
     ['installer', 'ui-docs']
   ],
-  // scripts/vite-plus.test.ts pins its vite-plus version to root package.json.
   ['bazaarplusplus-ui-docs/package.json', ['release']],
   // Site browser goldens render the pinned hero portraits from the UI docs.
   ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
   ['bazaarplusplus-site/package.json', ['release']],
-  // Card catalog icon and chrome keys (AGENTS.md): packages/ui pins its
-  // GameIconKey and CardChromeKey sets to Rust extract.rs.
   ['bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs', ['ui']],
   ['bazaarplusplus-installer/static/support/', ['site']],
   ['bazaarplusplus-installer/src-tauri/resources/', ['mod']],
@@ -244,8 +235,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
     ['mod', 'release']
   ],
-  // Release signing public key (AGENTS.md): Updater.Tests pins
-  // ReleaseSigningKey.PublicKeyLine to plugins.updater.pubkey.
   ['bazaarplusplus-installer/src-tauri/tauri.conf.json', ['mod']],
   ...[
     'package.json',
@@ -259,9 +248,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
     `bazaarplusplus-installer/${file}`,
     ['release']
   ]),
-  // The desktop app icon is the Android App's launcher icon too
-  // (design/launcher-icon.ts exports it, and the release lane's design::check
-  // fails a stale export).
   [
     'bazaarplusplus-installer/src-tauri/icons/app-icon.png',
     ['android', 'release']
@@ -405,7 +391,6 @@ const RELEASE_INPUTS: [string, string[]][] = [
     ['release', 'android', 'installer', 'installer-windows', 'mod']
   ],
   ['release/fixtures/managed-payload/', ['release', 'android', 'mod']],
-  // Transitively imported by both mod/scripts and installer/scripts.
   ['release/product.ts', ['release', 'mod', 'installer', 'installer-windows']],
   [
     'release/game-assembly-snapshot.ts',
@@ -420,14 +405,12 @@ const RELEASE_INPUTS: [string, string[]][] = [
     'release/snapshot-files.ts',
     ['release', 'mod', 'installer', 'installer-windows']
   ],
-  // Transitively imported by mod/scripts only.
   ['release/game-libs.ts', ['release', 'mod']],
   ['release/android-adaptation.ts', ['release', 'mod']],
   ['release/game-status.ts', ['release', 'mod']],
   ['release/android-apk.ts', ['release', 'mod']],
   ['release/interop-snapshot.ts', ['release', 'mod']],
   ['release/official-apk.ts', ['release', 'mod']],
-  // Transitively imported by installer/scripts only.
   [
     'release/release-platforms.ts',
     ['release', 'installer', 'installer-windows']
@@ -457,7 +440,6 @@ const RELEASE_INPUTS: [string, string[]][] = [
     'release/managed-payload-chunks.ts',
     ['release', 'installer', 'installer-windows']
   ],
-  // Root release CLI, orchestration and metadata only.
   ['release/android-app.ts', ['release']],
   ['release/android-interop.ts', ['release']],
   ['release/android-release.ts', ['release']],

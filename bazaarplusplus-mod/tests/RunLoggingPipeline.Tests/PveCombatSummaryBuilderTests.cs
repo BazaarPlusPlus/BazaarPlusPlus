@@ -56,13 +56,11 @@ public sealed class PveCombatSummaryBuilderTests
             frameCount: 250
         );
 
-        // Player: 500 -> 350 -> 120 -> 340 -> 280
         builder.RecordPlayerAttributeUpdate(10, isPlayer: true, "Health", 500, 350);
         builder.RecordPlayerAttributeUpdate(20, isPlayer: true, "Health", 350, 120);
         builder.RecordPlayerAttributeUpdate(30, isPlayer: true, "Health", 120, 340);
         builder.RecordPlayerAttributeUpdate(40, isPlayer: true, "Health", 340, 280);
 
-        // Opponent: 400 -> 150 -> 0
         builder.RecordPlayerAttributeUpdate(15, isPlayer: false, "Health", 400, 150);
         builder.RecordPlayerAttributeUpdate(40, isPlayer: false, "Health", 150, 0);
 
@@ -210,7 +208,6 @@ public sealed class PveCombatSummaryBuilderTests
     {
         var builder = new PveCombatSummaryBuilder("monster-rich", 4, 4, "Player", "Opponent", 200);
 
-        // Persistent player attributes folded to final value.
         builder.RecordPlayerAttributeUpdate(1, isPlayer: true, "Gold", 10, 12);
         builder.RecordPlayerAttributeUpdate(2, isPlayer: true, "Gold", 12, 16);
         builder.RecordPlayerAttributeUpdate(3, isPlayer: true, "Experience", 2, 4);
@@ -271,23 +268,18 @@ public sealed class PveCombatSummaryBuilderTests
     {
         var builder = new PveCombatSummaryBuilder("monster-q", 2, 4, "Player", "Opponent", 180);
 
-        // Updated multiple times, not completed.
         builder.RecordCardQuestUpdated("itm_b", 0, 1, 1);
         builder.RecordCardQuestUpdated("itm_b", 0, 1, 3);
 
-        // Updated then completed.
         builder.RecordCardQuestUpdated("itm_a", 0, 0, 2);
         builder.RecordCardQuestUpdated("itm_a", 0, 0, 5);
         builder.RecordCardQuestCompleted("itm_a", 0, 0);
 
-        // Completed without prior progress event.
         builder.RecordCardQuestCompleted("itm_a", 1, 0);
 
-        // Completed then updated again (repeatable quest) stays completed.
         builder.RecordCardQuestCompleted("itm_c", 0, 0);
         builder.RecordCardQuestUpdated("itm_c", 0, 0, 1);
 
-        // Empty instance IDs ignored.
         builder.RecordCardQuestUpdated("", 0, 0, 9);
         builder.RecordCardQuestCompleted(null, 0, 0);
 
@@ -335,7 +327,6 @@ public sealed class PveCombatSummaryBuilderTests
         builder.RecordCardAttributeUpdate("itm_1", "Quest_12", 5);
         builder.RecordCardAttributeUpdate("itm_pruned", "Custom_1", 9);
 
-        // Delete one attribute on itm_1 and the sole attribute on itm_pruned.
         builder.RecordCardAttributeDeleted("itm_1", "Counter");
         builder.RecordCardAttributeDeleted("itm_pruned", "Custom_1");
         builder.RecordCardAttributeDeleted("itm_missing", "SellPrice");
@@ -383,7 +374,6 @@ public sealed class PveCombatSummaryBuilderTests
         Assert.Equal(7, changes["itm_1"]["Custom_0"]);
         Assert.Equal(5, changes["itm_1"]["Quest_12"]);
 
-        // Deleting every remaining attribute omits CardAttributeChanges completely.
         var allDeleted = new PveCombatSummaryBuilder("m", 1, 1, "Player", "Opponent", 10);
         allDeleted.RecordCardAttributeUpdate("itm_x", "Tiny", 1);
         allDeleted.RecordCardAttributeDeleted("itm_x", "Tiny");

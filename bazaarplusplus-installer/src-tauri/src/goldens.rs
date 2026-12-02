@@ -28,7 +28,6 @@ pub(crate) fn assert_golden(relative: &str, actual: &str) {
     );
 }
 
-/// Normalize both spellings because JSON escapes Windows path separators.
 pub(crate) fn json(value: &impl Serialize, roots: &[(&Path, &str)]) -> String {
     let mut text = serde_json::to_string_pretty(value).unwrap();
     for (root, placeholder) in roots {

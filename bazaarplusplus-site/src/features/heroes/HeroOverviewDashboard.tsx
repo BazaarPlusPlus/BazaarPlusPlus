@@ -60,7 +60,6 @@ export default function HeroOverviewDashboard({
     [dataset, focusedHero, selectedSegment, selectedWindow]
   );
 
-  // Keep the resolved hero so a scope change does not reset the focus.
   if (analysis.focus.hero !== focusedHero) {
     setFocusedHero(analysis.focus.hero);
   }

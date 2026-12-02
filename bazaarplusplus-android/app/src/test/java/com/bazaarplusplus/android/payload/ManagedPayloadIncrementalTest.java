@@ -161,7 +161,6 @@ public class ManagedPayloadIncrementalTest {
         assertTrue("fetched " + chunkFetches + " of " + bundle.chunks.size(),
                 chunkFetches > 0 && chunkFetches < bundle.chunks.size() / 2);
         assertFalse(progressUpdates.isEmpty());
-        // Old installed files were deleted because removeInstalledOnPublish=true.
         assertFalse(new File(external, "MelonLoader/Mods/Removed.dll").exists());
         assertFalse(new File(external, ManagedPayloadStaging.INSTALLED_MANIFEST).exists());
 
@@ -177,7 +176,6 @@ public class ManagedPayloadIncrementalTest {
         assertTrue(new File(stagedDir, "manifest.txt").isFile());
         assertTrue(new File(stagedDir, "manifest.txt.minisig").isFile());
 
-        // Second run seeds from Updates/6.4.5/files/ and fetches 0 chunks!
         requestedUrls.clear();
         ManagedPayloadIncremental.Outcome retry = ManagedPayloadIncremental.tryStage(
                 bundle.managedPayload, "6.4.5", external, updates, false,
@@ -208,7 +206,6 @@ public class ManagedPayloadIncrementalTest {
         targetFiles.put("MelonLoader/Mods/BazaarPlusPlus.Core.dll", coreNew);
         FixtureRelease bundle = buildBundle("6.4.5", targetFiles, 50 * 1024);
 
-        // Corrupt chunk delivery -> fallback without deleting installed mods!
         ManagedPayloadIncremental.Outcome failed = ManagedPayloadIncremental.tryStage(
                 bundle.managedPayload, "6.4.5", external, updates, true,
                 (url, identity) -> {

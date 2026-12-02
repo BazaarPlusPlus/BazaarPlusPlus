@@ -107,7 +107,6 @@ export function createCardCatalogClient(
   return client;
 }
 
-// One shared cache per page when no custom client is passed.
 export const defaultClient = createCardCatalogClient();
 
 export function internalsOf(client: CardCatalogClient): ClientInternals {
@@ -218,7 +217,6 @@ export function requestResource<T>(
 ): Promise<T> {
   const found = ensureEntry(internals, key, load);
   return (startEntry(found) as Promise<T>).catch((error: unknown) => {
-    // A failed request is tried again the next time something asks for it.
     if (internals.entries.get(key) === found) internals.entries.delete(key);
     throw error;
   });

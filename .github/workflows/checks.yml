@@ -33,7 +33,6 @@ concurrency:
   # Let master finish the post-job cache save even when another merge arrives.
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
 
-# Explicit platform jobs let the summary verify each selected native result.
 jobs:
   classify:
     name: Classify changes
@@ -231,7 +230,6 @@ jobs:
           tool: just@1.58.0
       - name: Install Installer Bun dependencies
         run: bun install --frozen-lockfile
-      # Consume committed bindings; native inputs also select real generation.
       - name: Verify Installer
         run: just installer::check-subset frontend
 
@@ -276,8 +274,6 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Install Installer Bun dependencies
         run: bun install --frozen-lockfile
-      # Real binding generation precedes the diff check. Windows also repeats
-      # script tests; both platforms use an empty source resource bundle.
       - name: Verify Installer
         run: just installer::check-subset native
 
@@ -348,7 +344,6 @@ jobs:
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
           tool: just@1.58.0
-      # A null online entry fails here, naming the snapshot to capture.
       - name: Fetch the online snapshot
         run: just mod::fetch "$BPP_CI_PLATFORM" online
       - run: just verify mod::check mod::test
@@ -370,7 +365,6 @@ jobs:
           name: combat-impact-corpus-${{ env.BPP_CI_PLATFORM }}
           path: bazaarplusplus-mod/artifacts/combat-impact-corpus/*.json
           if-no-files-found: error
-      # Compatibility is a snapshot-update and release gate, not a daily gate.
       - if: needs.classify.outputs.compatibility == 'true'
         run: just mod::matrix staging ptr
 
@@ -389,10 +383,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps: *mod-steps
 
-  # The Android host compiles against the Interop Snapshot, which the Linux runner can fetch;
-  # only suites that need no Managed snapshot run here (`just mod::test-core`). It builds and
-  # tests once per Android source (docs/adr/0019-android-launcher-adaptations.md); MSBuild reads
-  # BppAndroidSource from the environment (build/InteropPath.props).
   mod-android:
     name: Mod (android, ubuntu-latest)
     needs: classify
@@ -421,7 +411,6 @@ jobs:
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
           tool: just@1.58.0
-      # A null entry fails here, naming the snapshot to capture.
       - name: Fetch the Interop Snapshots and Loader Release
         run: |
           just mod::fetch android publisher
@@ -440,8 +429,6 @@ jobs:
             bazaarplusplus-mod/artifacts/tests/
           if-no-files-found: warn
 
-  # The Android App needs no game files or private store: lint, both APKs without a staged
-  # runtime, and the JVM unit tests. The SDK packages come from the toolchain lock.
   android:
     name: Android App (ubuntu-latest)
     needs: classify

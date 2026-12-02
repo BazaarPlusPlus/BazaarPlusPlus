@@ -64,7 +64,6 @@ async function loadNotoSansSc() {
 
 const start = () => void loadNotoSansSc();
 
-/** Keep the optional font outside the bundle and start loading it after the first frame. */
 export function scheduleNotoSansScLoad() {
   if (scheduled || typeof window === 'undefined') return;
   scheduled = true;

@@ -80,7 +80,6 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
             : 1
           : undefined
     })),
-    // Check the crystal scales not represented by the gallery's Shielded card.
     ...['Small', 'Medium', 'Large']
       .filter((size) => size !== shieldedGallerySize)
       .map((size) => ({
@@ -190,7 +189,6 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
         });
       }
 
-      // Tiny on a Small card must stay disabled (canvas stays 0px wide).
       const smallDescriptor: FxMaterial = await (
         await fetch(smallMaterial)
       ).json();

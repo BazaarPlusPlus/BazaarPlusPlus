@@ -101,19 +101,16 @@ public sealed class BppAccountFlowTests
             Assert.False(state.BppAccountFormExpanded);
             Assert.True(Model().BppAccountActionVisible);
 
-            // Opening the form shows the bind code input; an empty code never reaches the server.
             coordinator.ToggleBppAccountForm();
             Assert.True(state.BppAccountFormExpanded);
             await coordinator.TryBindBppAccountAsync("   ");
             Assert.Equal(0, authReads);
             Assert.True(state.BppAccountFormExpanded);
 
-            // Switching game account closes the form immediately.
             currentAccount = "acct-2";
             coordinator.Tick(2f);
             Assert.False(state.BppAccountFormExpanded);
 
-            // invalid_bind_code and game_account_already_bound keep the input open with a banner.
             currentAccount = "acct-1";
             coordinator.Tick(4f);
             coordinator.ToggleBppAccountForm();
@@ -137,7 +134,6 @@ public sealed class BppAccountFlowTests
             Assert.True(state.BppAccountFormExpanded);
             Assert.Contains("another BPP Account", state.BppAccountBannerMessage);
 
-            // A valid bind code posts the trimmed code with the game token; the banner names the linked account.
             responses.Enqueue(
                 Json(
                     HttpStatusCode.OK,
@@ -161,7 +157,6 @@ public sealed class BppAccountFlowTests
             Assert.Equal("jwe.secret.token", bindRequest.Body["game_token"]!.ToString());
             Assert.Equal("acct-1", bindRequest.Body["game_account_id"]!.ToString());
 
-            // The mod keeps no link state, so Bind opens again; account_mismatch tells the player to restart the game.
             coordinator.ToggleBppAccountForm();
             Assert.True(state.BppAccountFormExpanded);
             responses.Enqueue(
@@ -173,7 +168,6 @@ public sealed class BppAccountFlowTests
             await coordinator.TryBindBppAccountAsync(BindCode);
             Assert.Contains("restart the game", state.BppAccountBannerMessage);
 
-            // Privacy: the game token and bind codes never enter BppLog.
             BppLog.Flush();
             Assert.NotEmpty(logSink.Messages);
             foreach (var rendered in logSink.Messages)

@@ -8,7 +8,6 @@ import type {
   LegacyDataWorkflow
 } from './legacyDataWorkflow';
 
-/** History's reinstall link targets this anchor. */
 export const LEGACY_DATA_SECTION_ID = 'legacy-data';
 
 export function LegacyDataPanel({

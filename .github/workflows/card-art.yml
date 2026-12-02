@@ -1,11 +1,5 @@
 name: Card Art
 
-# Keeps the public Card Art set (root ADR 0020) in step with the game. Every
-# six hours it compares the Steam online buildid and both GameData and translation ETags
-# with the published card-art/index.json. When either moved, it downloads the
-# art bundles, extracts them and publishes the new set. A failure only fails
-# this workflow; the next run tries again.
-
 on:
   schedule:
     - cron: '17 */6 * * *'
@@ -38,7 +32,6 @@ jobs:
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
           tool: just@1.58.0
-      # Only the two Steam steps read the login (ADR 0015).
       - name: Compare Steam and GameData with the published set
         id: stale
         env:

@@ -1,6 +1,3 @@
-//! Enchantment FX: the inputs of the non-premium PremiumCard vertex and fragment programs
-//! (ADR 0022), one immutable descriptor per card material.
-
 use crate::json::canonical;
 use crate::resample::{resize, Filter};
 use crate::texture::{py_round, texture_raw, Raw};
@@ -123,16 +120,13 @@ fn number(v: &Value) -> Json {
     }
 }
 
-/// A shader property's type and defaults.
 #[derive(Clone)]
 pub struct ShaderProperty {
-    /// 0 colour, 1 vector, otherwise a scalar.
     pub kind: i64,
     pub defaults: [Json; 4],
     pub default_texture: Option<String>,
 }
 
-/// What a texture binding records; `key` identifies the texture object.
 #[derive(Clone)]
 pub struct TextureInfo {
     pub key: (String, i64),
@@ -148,7 +142,6 @@ pub struct TextureInfo {
 
 pub struct Slot {
     pub texture: Option<TextureInfo>,
-    /// Scale x, y and offset x, y.
     pub transform: [Json; 4],
 }
 
@@ -159,7 +152,6 @@ pub struct Material {
     pub keywords: Vec<String>,
 }
 
-/// Summary metadata for one written Enchantment FX descriptor.
 pub struct Described {
     pub file: String,
     pub size: String,
@@ -169,7 +161,6 @@ pub struct Described {
 
 type TextureCache = HashMap<(String, i64, String), Map<String, Json>>;
 
-/// Writes descriptors; textures other than the illustration are encoded through `encode`.
 pub struct Describer {
     properties: HashMap<String, ShaderProperty>,
     values: Vec<String>,
@@ -272,7 +263,6 @@ impl Describer {
         Ok(Json::Object(entry))
     }
 
-    /// Write the material's descriptor and return its file name and summary metadata.
     pub fn describe_meta(
         &self,
         material: &Material,
@@ -352,7 +342,6 @@ impl Describer {
     }
 }
 
-/// Reads card materials from the bundles and describes them.
 pub struct MaterialExporter {
     shader: (String, i64),
     describer: Describer,
@@ -384,13 +373,10 @@ impl MaterialExporter {
         })
     }
 
-    /// Shared descriptor writer for worker threads.
     pub fn describer(&self) -> &Describer {
         &self.describer
     }
 
-    /// Everything a descriptor needs from the bundles: the material's values and the raw
-    /// pixels of its profile textures. Describing it needs no bundle access.
     pub fn prepare(
         &self,
         env: &Env,
@@ -491,7 +477,6 @@ pub struct Prepared {
 }
 
 impl Describer {
-    /// The descriptor for a prepared material, encoding its textures here.
     pub fn describe_prepared(
         &self,
         prepared: &Prepared,

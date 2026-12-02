@@ -396,7 +396,6 @@ public sealed class BundlePipelineTests : IDisposable
         BppLog.Flush();
         LogPrivacy.Verify(logLines);
 
-        // The golden comes first so a pipeline regression shows as an artifact diff.
         var goldenMismatch = artifacts.GoldenMismatch();
         Check.That(goldenMismatch == null, goldenMismatch ?? string.Empty);
     }
@@ -1039,7 +1038,6 @@ public sealed class BundlePipelineTests : IDisposable
         var paths = new TestPaths(dataRoot);
         var store = new RunLogStore(paths);
 
-        // 1. Non-oversized run: verify provenance, NetMessageError in stream, and pve_combat_recorded seq interleaving.
         CreateRun(store, "run-pve-err", minute: 10, screenshotRequested: false);
         var seq = 0L;
         store.AppendEvent(
@@ -1121,7 +1119,6 @@ public sealed class BundlePipelineTests : IDisposable
         );
         CompleteRun(store, "run-pve-err", minute: 11);
 
-        // 2. Oversized run with run_resumed between trimmable padding events: verify run_resumed survives trimming.
         const int EventEntropy = 180_000;
         const int EventCount = 18;
         CreateRun(store, "run-budget-resume", minute: 20, screenshotRequested: false);

@@ -9,7 +9,6 @@ import type {
   InstallWorkflowIntents
 } from './installWorkflow';
 
-/** Fold these destructive actions away during ordinary use. */
 export function InstallActionsPanel({
   snapshot,
   intents

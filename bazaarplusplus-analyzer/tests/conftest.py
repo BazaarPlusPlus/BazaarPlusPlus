@@ -7,8 +7,6 @@ import pytest
 from bazaarlens.facts.store import FactStore
 from tests.pipeline_fixtures import heal_from_bundles
 
-# Heal each store once per session because the production driver runs once per Source Day.
-
 
 @pytest.fixture(scope="session")
 def _seven_sealed_days(tmp_path_factory: pytest.TempPathFactory) -> Path:

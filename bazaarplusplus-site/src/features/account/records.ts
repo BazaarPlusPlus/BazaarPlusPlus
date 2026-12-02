@@ -35,7 +35,6 @@ function average(values: number[]): number {
     : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-/** Newest first, by when each Run ended. */
 function newestFirst(runs: readonly AccountRecord[]): AccountRecord[] {
   return [...runs].sort(
     (a, b) => b.ended_at_ms - a.ended_at_ms || (a.run_id < b.run_id ? 1 : -1)
@@ -85,7 +84,6 @@ export function recordStats(runs: readonly AccountRecord[]): RecordStats {
   };
 }
 
-/** Runs grouped by the local calendar day they ended, newest day first. */
 export function groupByDay(runs: readonly AccountRecord[]): RecordDay[] {
   const days: RecordDay[] = [];
   for (const run of newestFirst(runs)) {

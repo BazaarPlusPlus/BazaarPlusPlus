@@ -17,7 +17,6 @@ export function FilterPill({
   return (
     <button
       {...buttonProps}
-      // oxlint-disable-next-line react/button-has-type -- `type` defaults to "button" above.
       type={type}
       aria-pressed={pressed ?? ariaPressed}
       className={cx('bpp-filter-pill', className)}

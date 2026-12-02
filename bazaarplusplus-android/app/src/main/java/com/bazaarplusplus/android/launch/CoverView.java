@@ -10,10 +10,8 @@ import com.bazaarplusplus.android.R;
 
 public final class CoverView extends ImageView {
     static final float WIDE = 1.2f;
-    /** Fractions chosen to center the hunter's face in the library hero. */
     static final float HERO_FOCUS_X = 0.70f;
     static final float HERO_FOCUS_Y = 0.30f;
-    /** The crop keeps the promotional capsule's logo centered. */
     static final float PROMO_FOCUS_X = 0.53f;
 
     private CoverArt.Images art;

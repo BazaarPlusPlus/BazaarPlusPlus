@@ -1,6 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The shared core every host references (ADR-0012): no Unity, loader, or game assembly.
-       Both targets compile the same sources into same-named, same-version outputs. -->
   <PropertyGroup>
     <AssemblyName>BazaarPlusPlus.Core</AssemblyName>
     <RootNamespace>BazaarPlusPlus.Core</RootNamespace>
@@ -11,7 +9,6 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
-  <!-- The Desktop Host binds the game's own Newtonsoft.Json (ADR-0010). -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
     <BppReferenceGameLibraries>true</BppReferenceGameLibraries>
   </PropertyGroup>
@@ -55,7 +52,6 @@
     />
   </ItemGroup>
 
-  <!-- The Collection source catalog every host filters with (EmbeddedCollectionSourceCatalog). -->
   <ItemGroup>
     <EmbeddedResource Include="Data/CollectionSources/collection-sources.json" />
   </ItemGroup>
@@ -64,7 +60,6 @@
     <EmbeddedResource Include="Game/ChineseTranslations/zh-CN.overrides.json" />
   </ItemGroup>
 
-  <!-- The end-of-run screenshot's PNG and its Bundle JPEG, on every host. -->
   <ItemGroup>
     <PackageReference Include="SixLabors.ImageSharp" />
   </ItemGroup>

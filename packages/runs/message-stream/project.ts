@@ -162,7 +162,6 @@ type RunState = {
   inventory: Map<string, CardState>;
 };
 
-/** What one decoded message showed, for pairing with its command. */
 type Evidence = {
   purchased: Map<string, number>;
   sold: Map<string, number>;
@@ -494,7 +493,6 @@ function applyRun(state: RunState, run: Translated | undefined) {
   state.hour = int(field(run, 'Hour')) ?? state.hour;
 }
 
-/** Applies a GameStateSync: the whole state is replaced, a new baseline. */
 function applySync(state: RunState, data: Translated | undefined) {
   Object.assign(state, newState());
   state.playerKnown = true;
@@ -838,7 +836,6 @@ function settle(pending: Pending, state: RunState) {
   entry.health = pending.health;
 }
 
-/** Adds one paired response's change; an unreadable response makes the sum unknown. */
 function attribute(
   pending: Pending,
   before: { gold: number | null; health: number | null; known: boolean },
@@ -878,7 +875,6 @@ function parseArgs(frame: StreamFrame): Record<string, unknown> {
 
 const STATE_PARTS = ['Run', 'Player', 'Cards', 'CurrentState', 'Events'];
 
-/** Yields to the browser between chunks so a long Run does not block a phone's main thread. */
 const CHUNK = 64;
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -930,7 +926,6 @@ export async function projectDecisions(
   };
 
   for (const [i, frame] of stream.frames.entries()) {
-    // oxlint-disable-next-line no-await-in-loop -- the fold is sequential; this only yields.
     if (yieldEvery > 0 && i > 0 && i % yieldEvery === 0) await pause();
     if (frame.command !== null) {
       const entry: Extract<DecisionEntry, { kind: 'action' }> = {
@@ -1212,7 +1207,6 @@ export async function projectDecisions(
   }
 
   for (const battle of battles) {
-    // A Battle sits right after the message that entered its combat.
     const anchor =
       battle.seq === null
         ? (stream.frames.find((f) => f.timestampMs >= battle.recordedAtMs)

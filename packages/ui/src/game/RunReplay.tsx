@@ -536,7 +536,6 @@ function DaySummaryBar({
   );
 }
 
-/** A known hour groups only consecutive visits on the same day. */
 function groupVisitHours(
   visits: readonly ReplayVisitView[],
   visitIndices: readonly number[],

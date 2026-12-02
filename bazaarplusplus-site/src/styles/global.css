@@ -118,7 +118,6 @@
   }
 }
 
-/* Keep the replay panel and its steps below the sticky site navigation. */
 .bpp-replay {
   --bpp-replay-top: 7rem;
 }

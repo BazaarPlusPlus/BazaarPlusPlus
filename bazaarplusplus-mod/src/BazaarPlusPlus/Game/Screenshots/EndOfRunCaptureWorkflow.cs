@@ -228,7 +228,6 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
             _bufferedHeroName = heroName;
     }
 
-    // Cache by hero so the per-frame capture tick avoids repeated string canonicalization.
     private string CanonicalHeroId(EHero hero)
     {
         if (_canonicalHeroId != null && _canonicalHeroIdSource == hero)

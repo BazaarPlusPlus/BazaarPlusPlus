@@ -1,5 +1,3 @@
-//! Use an in-process snapshot to avoid `tasklist.exe` startup, console flashes, and Defender scans.
-
 #[cfg(target_os = "windows")]
 use anyhow::Context as _;
 

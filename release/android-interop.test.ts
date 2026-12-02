@@ -20,7 +20,6 @@ const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'android-interop');
 const fixture = (name: string): string => path.join(FIXTURES, name);
 const updating = process.env.BPP_UPDATE_GOLDENS === '1';
 
-// Synthetic digests: the fixture names no real game build.
 const INPUTS = Object.freeze({
   zipSha256: `1${'0'.repeat(63)}`,
   il2cppSha256: `2${'0'.repeat(63)}`,

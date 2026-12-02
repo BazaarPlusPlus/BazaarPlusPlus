@@ -392,7 +392,6 @@ async fn thumbnails_work_when_the_database_appears_after_an_empty_startup() {
         .prepare_history_thumbnails_with(&server, || panic!("running OBS must not be rebound"))
         .await
         .unwrap();
-    // An unbound OBS repository must not be consulted for History's image path.
     let router = history_router(
         &runtime,
         &thumbnails,
@@ -490,7 +489,6 @@ async fn history_preparation_keeps_start_errors_visible_to_stream_status() {
     );
 }
 
-/// Distinct PNGs identify which path each stream caller resolved.
 struct StoredPathGames {
     temp: tempfile::TempDir,
     outside: PathBuf,

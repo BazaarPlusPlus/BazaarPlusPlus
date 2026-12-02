@@ -3,7 +3,6 @@ using BazaarPlusPlus.Core.Cards;
 
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
-// Unify the filter options at the UI boundary to avoid allocating a union for every card.
 public readonly record struct CollectionKeywordFacetOption
 {
     private CollectionKeywordFacetOption(CardHiddenTag? keyword, CollectionMechanic? mechanic)

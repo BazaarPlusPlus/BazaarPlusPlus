@@ -81,7 +81,6 @@ public sealed class LiveBuildTouchLayout
                 CardHeight + TagHeight + Gap * 2f
             );
             Close = chrome.CloseAt(Sidebar);
-            // The player holds the device near the foot of the sidebar. Keep the pager and board switch within reach.
             var libraryTop = Close.Bottom + Gap;
             var actionHeight =
                 (body.Bottom - libraryTop - metrics.Dp(InfoDp) - target - Gap * 3f) / 2f;

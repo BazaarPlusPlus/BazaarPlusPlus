@@ -126,7 +126,6 @@ export function getUpdaterUiContract(
           restartFailure ? 'retry-restart' : 'retry-install',
           restartFailure ? 'updateRetryRestart' : 'updateRetry',
           false,
-          // After a restart failure the update is already installed.
           !restartFailure
         )
       };

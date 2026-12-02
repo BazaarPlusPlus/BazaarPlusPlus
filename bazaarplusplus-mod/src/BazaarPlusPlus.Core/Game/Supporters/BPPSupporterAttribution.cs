@@ -58,10 +58,8 @@ public sealed class BPPSupporterAttribution
         return line.ToString();
     }
 
-    // This value mirrors the ingame-ink-muted design token.
     public const string MutedHex = "B0A187";
 
-    // The design check pins these copies to the ingame-supporter-* tokens because Core cannot read the generated theme.
     public static string TierHex(int tier) =>
         tier switch
         {

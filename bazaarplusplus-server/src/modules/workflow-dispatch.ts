@@ -1,15 +1,10 @@
 import { logError, logEvent } from '../observability';
 
-// GitHub drops or delays many scheduled workflow runs, so this Worker's Cron
-// Triggers start these workflows instead (docs/adr/0005-workflow-dispatch.md). Every key is also a
-// `crons` entry in wrangler.toml.
 export const WORKFLOW_DISPATCHES: Readonly<
   Record<string, { workflow: string; inputs: Record<string, string> }>
 > = {
-  // Seals the previous UTC day so the report's own analyzer run is short.
   '0 1 * * *': { workflow: 'analyzer.yml', inputs: {} },
   '0 12 * * *': { workflow: 'analyzer.yml', inputs: {} },
-  // Reaches the QQ groups near 10:00 Beijing time.
   '50 1 * * *': { workflow: 'daily-report.yml', inputs: { send: 'report' } }
 };
 

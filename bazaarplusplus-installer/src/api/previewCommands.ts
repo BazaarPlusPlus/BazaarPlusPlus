@@ -21,7 +21,6 @@ async function previewRun(): Promise<HistoryRunDetail | null> {
   return (await import('./preview-run.json')).default as HistoryRunDetail;
 }
 
-// Browser Preview reads the published catalog; there is no export to run.
 const previewCardCatalog = {
   revision: 'published',
   current: true,
@@ -50,7 +49,6 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
     endGameProcess: async () => false,
     getStreamStatus: async () => idleStreamStatus,
     ensureStreamSession: async () => idleStreamStatus,
-    // Browser Preview serves no images, so History shows its unavailable notice.
     prepareHistoryThumbnails: async () => {
       throw new SemanticProblemError({
         code: 'history_thumbnails_unavailable',

@@ -1,6 +1,3 @@
-//! The whole Card Art set: art files (items, skills, encounters, steps, heroes),
-//! Card Text, Enchantment FX and the index naming them.
-
 use crate::addressables;
 use crate::encounters::{write_encounters, PreviousEncounters};
 use crate::fx::{Described, MaterialExporter, Prepared};
@@ -71,7 +68,6 @@ enum CardChromeKind {
 
 /// Canonical card chrome key → (Unity Sprite `m_Name`, normalization mode).
 const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
-    // 2D item frames (5 tiers × 3 sizes)
     (
         "frame-bronze-1",
         "Card_PreviewFrame_Bronze_Small_TUI",
@@ -177,7 +173,6 @@ const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
             target_w: ITEM_FRAME_LARGE_WIDTH,
         },
     ),
-    // 2D skill frames (5 tiers)
     (
         "frame-bronze-skill",
         "Card_PreviewFrame_Bronze_Skill_TUI",
@@ -203,7 +198,7 @@ const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
         "Card_PreviewFrame_Legendary_Skill_TUI",
         CardChromeKind::SkillFrame,
     ),
-    // 2D beveled attribute gems (126x64)
+    // The game's beveled attribute gems are 126x64.
     (
         "gem-damage",
         "Card_PreviewGem_Damage_TUI",
@@ -239,7 +234,7 @@ const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
         "Card_PreviewGem_Lifesteal_TUI",
         CardChromeKind::Native,
     ),
-    // Ammo bar (9-slice 512x106, border 62.4 px each side), pips and multicast banner
+    // The game's ammo bar is a 512x106 9-slice sprite with 62.4 px borders on each side.
     ("ammo-bar", "Ammo_Bar_TUI", CardChromeKind::Native),
     (
         "ammo-pip-glow",
@@ -289,7 +284,6 @@ const HERO_FIXED_BUNDLES: [&str; 9] = [
 
 /// Canonical UI/status/keyword icon key → Unity Sprite `m_Name`.
 const UI_ICONS: [(&str, &str); 47] = [
-    // Inline keyword & status icons (fonts_assets_all.bundle)
     ("ammo", "Ammo"),
     ("burn", "Burn"),
     ("caution", "Caution"),
@@ -323,7 +317,6 @@ const UI_ICONS: [(&str, &str); 47] = [
     ("transform", "Transform"),
     ("upgrade", "Upgrade"),
     ("warning", "Warning"),
-    // Player stat & trophy icons (ui_sprite_atlas / ui_gameplay)
     ("stat-health", "Icon_Stat_Health_TUI"),
     ("xp", "Icon_Stat_XP_TUI"),
     ("stat-coins", "Icon_Stat_Coins_TUI"),
@@ -333,7 +326,6 @@ const UI_ICONS: [(&str, &str); 47] = [
     ("trophy-silver", "UI_Profile_Trophy_Silver"),
     ("trophy-gold", "UI_Profile_Trophy_Gold"),
     ("trophy-diamond", "Trophy_Diamond_TUI"),
-    // Rank badges (ranks_assets_all.bundle)
     ("rank-bronze", "Icon_Rank_Bronze_TUI"),
     ("rank-silver", "Icon_Rank_Silver_TUI"),
     ("rank-gold", "Icon_Rank_Gold_TUI"),
@@ -1128,7 +1120,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         card_arts.push((template_id, bucket, art_key));
     }
 
-    // --- Pass 1: Items, Skills, Enchantment FX, and any EncounterSteps in card_*/skills ---
     {
         let bundle_paths = bundles(inputs.data_dir)?;
         let mut env = Env::new();
@@ -1346,7 +1337,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    // --- Pass 2: Encounters & remaining EncounterSteps (separate Env bounds peak RSS) ---
     let mut layers_by_art = HashMap::new();
     {
         let enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
@@ -1503,7 +1493,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    // --- Pass 3: Hero Icons + Official UI/Status/Keyword/Rank Icons ---
     let mut heroes: BTreeMap<String, HeroIcons> = BTreeMap::new();
     let mut icons: BTreeMap<String, String> = BTreeMap::new();
     {
@@ -1719,7 +1708,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    // --- Pass 4: Normalized 2D Card Frames, Skill Frames, Gems, Ammo & Multicast ---
     let mut card_chrome: BTreeMap<String, String> = BTreeMap::new();
     {
         let chrome_bundles = card_chrome_bundles(inputs.data_dir)?;
@@ -2344,14 +2332,12 @@ mod tests {
 
     #[test]
     fn normalize_item_frame_aligns_windows_and_handles_oversized_inputs() {
-        // Bronze-like (246x490) and Legendary-like (246x512) share the same inner aperture.
         let bronze = frame_fixture(246, 490, 20, 25, 225, 450);
         let legendary = frame_fixture(246, 512, 20, 36, 225, 460);
         let (b_px, bw, bh) = normalize_item_frame(&bronze, ITEM_FRAME_SMALL_WIDTH);
         let (l_px, lw, lh) = normalize_item_frame(&legendary, ITEM_FRAME_SMALL_WIDTH);
         assert_eq!((bw, bh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
         assert_eq!((lw, lh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
-        // Both inner windows start at exact (ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP).
         let alpha = |px: &[u8], x: usize, y: usize| px[(y * bw + x) * 4 + 3];
         assert_eq!(alpha(&b_px, ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP), 0);
         assert_eq!(
@@ -2363,7 +2349,6 @@ mod tests {
             alpha(&l_px, ITEM_FRAME_BLEED_X, ITEM_FRAME_BLEED_TOP - 1),
             255
         );
-        // Oversized future sprite must clamp safely without panicking.
         let oversized = frame_fixture(300, 600, 40, 60, 245, 485);
         let (_, ow, oh) = normalize_item_frame(&oversized, ITEM_FRAME_SMALL_WIDTH);
         assert_eq!((ow, oh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
@@ -2371,7 +2356,6 @@ mod tests {
 
     #[test]
     fn normalize_skill_frame_centers_asymmetric_frames_without_panicking() {
-        // Silver-like wide frame (454x386) with an off-center circular hole (r=150 at (227, 189)).
         let (w, h) = (454usize, 386usize);
         let mut rgba = vec![255u8; w * h * 4];
         for y in 0..h {
@@ -2389,10 +2373,8 @@ mod tests {
             rgba,
         });
         assert_eq!((ow, oh), (SKILL_FRAME_OUTPUT_SIZE, SKILL_FRAME_OUTPUT_SIZE));
-        // Center is transparent; outer ring at r=86 (scaled from ~165) is opaque.
         assert_eq!(out[(128 * ow + 128) * 4 + 3], 0);
         assert_eq!(out[(128 * ow + (128 + 86)) * 4 + 3], 255);
-        // Oversized future skill frame must clamp safely without panicking.
         let huge = Image {
             width: 600,
             height: 600,
@@ -2410,7 +2392,6 @@ mod tests {
             rgba[(y * w + x) * 4 + 3] = 255;
         };
 
-        // Cutout silhouette centered inside the canvas: no vertical edge near left/right.
         let mut cutout = blank();
         for y in 20usize..80 {
             let half = 30usize.saturating_sub(y.abs_diff(50));
@@ -2420,7 +2401,6 @@ mod tests {
         }
         assert!(!portrait_is_full_bleed(&cutout, w, h));
 
-        // Hard edge on only the left side: not full-bleed.
         let mut left_only = cutout.clone();
         for y in 40..80 {
             for x in 0..25 {
@@ -2429,7 +2409,6 @@ mod tests {
         }
         assert!(!portrait_is_full_bleed(&left_only, w, h));
 
-        // Hard-cropped full-bleed portrait touching both leftmost and rightmost columns.
         let mut full_bleed = blank();
         for y in 30..100 {
             for x in 0..w {
@@ -2453,7 +2432,6 @@ mod tests {
         }
         assert!(portrait_is_full_bleed(&inset, w, h));
 
-        // Empty image never panics or triggers full-bleed.
         assert!(!portrait_is_full_bleed(&[], 0, 0));
     }
 

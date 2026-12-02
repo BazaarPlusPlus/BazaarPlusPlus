@@ -1001,7 +1001,6 @@ function fakeR2() {
   return { fetchImpl, requests, objects };
 }
 
-// The private bucket holds the game's own files and must stay separate from public releases (ADR 0007).
 test('the game-libs store reads and writes the private game-libs bucket, never the public one', async () => {
   const r2 = fakeR2();
   vi.stubGlobal('fetch', r2.fetchImpl);
@@ -1196,7 +1195,6 @@ test('android-game-status writes the android-publisher entry as game-status/andr
 
 test('steam-capture prints the snapshot directory and writes the lock in its two-space format', async () => {
   const { workspaceRoot, modRoot, lock } = workspace();
-  // Seed out-of-order entries so the test exercises lock formatting.
   const seeded = emptyLock();
   write(
     path.join(workspaceRoot, GAME_LIBS_LOCK_PATH),

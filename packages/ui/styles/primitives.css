@@ -211,7 +211,6 @@
   .bpp-btn[data-busy] {
     opacity: 0.8;
   }
-  /* Both labels share one grid cell so the button keeps the wider width. */
   .bpp-busy-label {
     display: inline-grid;
   }
@@ -223,7 +222,6 @@
     visibility: hidden;
   }
 
-  /* Pull the icon glyph to the shared edge using half the button-to-glyph width difference. */
   .bpp-page-header > .bpp-btn-icon-sm:first-child,
   .bpp-page-header > .bpp-btn-icon:first-child {
     margin-left: calc(-1 * var(--bpp-space-8));

@@ -474,7 +474,6 @@ const cli = (f: Fixture, args: string[], env: NodeJS.ProcessEnv = {}) =>
       env: {
         ...process.env,
         BPP_CONFIG_HOME: f.home,
-        // Fail closed if a test forgets its gh stub.
         BPP_GH_BIN: path.join(f.directory, 'missing-gh'),
         GH_TOKEN: 'not-a-github-token',
         ...env

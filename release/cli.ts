@@ -85,7 +85,6 @@ export interface ReleaseMainOptions {
   hostPlatform?: string;
   createStore?: () => ObjectStore;
   createGameLibsStore?: typeof gameLibsStoreFromEnvironment;
-  /** Downloads the release artifact for mirror and checks every mirror. */
   fetchImpl?: FetchImpl;
   runRsync?: RunRsync;
   log?: (message: string) => void;

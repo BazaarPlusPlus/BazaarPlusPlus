@@ -253,9 +253,6 @@ async function readLatest(store: ObjectStore): Promise<ReleaseManifest | null> {
   ) as ReleaseManifest | null;
 }
 
-// A promoted (or promotion-committed) version cannot receive a candidate from
-// a different commit, and an older version cannot be uploaded after a newer one
-// is promoted on the same platform. Re-uploading the exact same commit stays idempotent.
 async function assertVersionNotPromoted(
   store: ObjectStore,
   version: ProductVersion,
@@ -384,7 +381,6 @@ function objectKey(url: string, baseUrl: string): string {
   return decodeURIComponent(url.slice(base.length));
 }
 
-// Authoritative selfUpdatable is computed against the live Platform Release Manifest at promote time.
 function selfUpdatableAgainstPromoted(
   existing: PlatformManifest | null,
   platform: string,
@@ -653,7 +649,6 @@ export async function uploadAndroidPlatform({
   ];
   for (const [record, file, contentType] of uploads) {
     const key = objectKey(record.url, baseUrl);
-    // HEAD lets another adaptation reuse a stored Interop Package without sending it again.
     const stored = interops.includes(record as (typeof interops)[number])
       ? await store.head(key)
       : null;
@@ -744,8 +739,6 @@ async function assertMirrorRecordable(
     );
 }
 
-// Push, prove the served bytes, then record: the address is derived from the
-// mirror host, the version, the build id and the file name, never typed by an operator.
 export async function recordMainlandMirror({
   version,
   platform,
@@ -1185,8 +1178,6 @@ async function materializePlatformPromotion(
   const copied = new Set<string>();
   for (const record of fragmentArtifacts(candidateFragment)) {
     const sourceKey = objectKey(record.url, baseUrl);
-    // Content-addressed objects (e.g. android/interop/<sha256>.zip) already live
-    // at their final key and are never copied onto themselves.
     if (!sourceKey.startsWith(prefix)) continue;
     const destKey = finalKeyFromCandidate(version, buildId, sourceKey);
     if (copied.has(destKey)) continue;

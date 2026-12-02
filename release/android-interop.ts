@@ -6,8 +6,6 @@ import { execFileSync } from 'node:child_process';
 import { assertProductVersion } from './product.ts';
 import type { ProductVersion } from './product.ts';
 
-// The Android App verifies that the signed statement binds the package to its game code and purpose (ADR 0012).
-
 const SHA256 = /^[a-f0-9]{64}$/;
 const STATEMENT_HEADER = 'bpp-interop-v1';
 
@@ -184,7 +182,6 @@ export function exportReleaseKey({
   return { keyFile, certificateFile };
 }
 
-// Export the key into a fresh temporary directory and remove it before returning.
 export function signWithReleaseKey({
   statement,
   signing,

@@ -151,7 +151,6 @@ export function sampleRecords(now = Date.now()) {
   const at = (daysAgo: number, hour: number) =>
     today.getTime() - daysAgo * 24 * HOUR_MS + hour * HOUR_MS;
   return [
-    // The newest is the sample Run, whose detail the Run page can open.
     runSummary({
       ended_at_ms: at(0, 0),
       victories: 10,
@@ -177,7 +176,6 @@ export function sampleRecords(now = Date.now()) {
       final_player_rating: 1190,
       final_player_rating_delta: 30
     }),
-    // Uploaded late: listed after a newer Run.
     runSummary({
       run_id: 'run-4',
       ended_at_ms: at(1, 4),

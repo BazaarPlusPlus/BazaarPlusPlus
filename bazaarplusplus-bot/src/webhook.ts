@@ -60,7 +60,6 @@ export default {
           messageId: d.id,
           groupId: d.group_openid,
           memberId: author.member_openid,
-          // A bare @ may arrive without content; it asks for the sender's stats.
           content: typeof d.content === 'string' ? d.content : '',
           timestamp
         };

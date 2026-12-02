@@ -45,16 +45,13 @@ public sealed class RunLogEvent
     // Present on stream_message. The game's raw MessagePack is stored in base64.
     public string? Message { get; set; }
 
-    // Present on stream_message when it came from a recorded stream_command response.
     public long? RespondsToSeq { get; set; }
 
-    // Present on stream_command.
     public string? Command { get; set; }
 
     // Present on stream_command. Arguments are keyed by parameter name.
     public JObject? CommandArgs { get; set; }
 
-    // Present on pve_combat_recorded.
     public string? Winner { get; set; }
 
     public string? Loser { get; set; }

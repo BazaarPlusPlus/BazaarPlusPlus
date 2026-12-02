@@ -6,8 +6,6 @@ export interface RecordedD1Query {
   result: D1Result;
 }
 
-// Observe all() and batch() at the D1 seam while executing native statements.
-// The caller restores the spies with vi.restoreAllMocks() after each test.
 export function recordD1(db: D1Database): RecordedD1Query[] {
   const queries: RecordedD1Query[] = [];
   const prepared = new WeakMap<

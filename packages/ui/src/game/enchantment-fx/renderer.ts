@@ -270,7 +270,6 @@ class Renderer {
         entry.evictTimer = undefined;
       }
       entry.refs++;
-      // Touch LRU order.
       this.textures.delete(key);
       this.textures.set(key, entry);
     } else {
@@ -352,7 +351,6 @@ class Renderer {
         const count = faces.length;
         const deadline = performance.now() + 6;
         let draws = 0;
-        // Resume at the next face when a tick exhausts its copy budget.
         for (let i = 0; i < count; i++) {
           const index = this.nextFace % count;
           this.nextFace = (index + 1) % count;
@@ -443,7 +441,6 @@ class Renderer {
           face.height = h;
         }
         if (w <= 0 || h <= 0) return;
-        // Match the display density within the shared renderer's copy budget.
         const scale = Math.min(
           devicePixelRatio,
           MAX_FACE_EDGE / Math.max(w, h),

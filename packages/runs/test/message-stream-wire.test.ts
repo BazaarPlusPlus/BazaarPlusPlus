@@ -98,7 +98,6 @@ describe('Message wire format', () => {
 
   test('a block count that disagrees with its header fails', () => {
     const frame = wrapLz4BlockArray(message, [10]);
-    // Drop the second block's bin from the array header count.
     frame[0] = 0x92;
     expect(() => unwrapMessage(frame)).toThrow('Trailing MessagePack bytes');
   });
