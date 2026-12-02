@@ -4,6 +4,8 @@ using System.Reflection;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarGameShared.TempoNet.Models;
 using HarmonyLib;
+using TheBazaar;
+using TheBazaar.AppFramework;
 
 namespace BazaarPlusPlus.GameInterop;
 
@@ -13,8 +15,11 @@ internal static class BppClientCacheBridge
         (Type Type, string MemberName, BindingFlags Flags),
         MemberAccessor
     > MemberAccessors = new();
-    private static Type? _clientCacheType;
-    private static bool _clientCacheTypeResolved;
+    private static readonly Observable<PlayerRankResponse>? LegacyRank =
+        ReadStaticMember(typeof(ClientCache), "Rank") as Observable<PlayerRankResponse>;
+    private static readonly Type? AccountSessionType = typeof(ClientCache).Assembly.GetType(
+        "TheBazaar.Auth.AccountSessionCoordinator"
+    );
 
     public static string? TryGetProfileUsername()
     {
@@ -60,31 +65,25 @@ internal static class BppClientCacheBridge
         rating = null;
         rankEnum = null;
 
-        if (!TryGetObservableValue("Rank", out var hasData, out var value) || !hasData)
-            return false;
-
-        if (value is PlayerRankResponse response)
+        if (LegacyRank != null)
         {
+            if (!LegacyRank.HasData)
+                return false;
+
+            var response = LegacyRank.Value;
             rankEnum = response.Rank;
             rating = response.Rating;
-            rank = response.Rank.ToString();
-            return !string.IsNullOrWhiteSpace(rank) || rating.HasValue;
         }
-
-        var rankValue = ReadMember(value, "Rank");
-        if (rankValue is ERank directRank)
+        else
         {
-            rankEnum = directRank;
-            rank = directRank.ToString();
+            var session = GetAccountSession();
+            var standing = ReadMember(session, "RankStanding");
+            if (Enum.TryParse(ReadMember(standing, "Rank")?.ToString(), out ERank parsedRank))
+                rankEnum = parsedRank;
+            rating = ReadNullableIntMember(ReadMember(session, "RatingRanking"), "Score");
         }
-        else if (rankValue != null && Enum.TryParse(rankValue.ToString(), out ERank parsedRank))
-        {
-            rankEnum = parsedRank;
-            rank = parsedRank.ToString();
-        }
-
-        rating = ReadNullableIntMember(value, "Rating");
-        return !string.IsNullOrWhiteSpace(rank) || rating.HasValue;
+        rank = rankEnum?.ToString();
+        return rankEnum.HasValue || rating.HasValue;
     }
 
     public static bool TryGetPlayerRankSnapshot(out string? rank, out int? rating)
@@ -103,19 +102,52 @@ internal static class BppClientCacheBridge
 
     public static IDisposable SubscribeRankRefreshed(Action<string?, int?> onRefreshed)
     {
-        Action<PlayerRankResponse> listener = response =>
-            onRefreshed(response.Rank.ToString(), response.Rating);
-        TheBazaar.ClientCache.Rank.Subscribe(listener);
-        return new RankSubscription(listener);
+        if (LegacyRank != null)
+        {
+            Action<PlayerRankResponse> listener = response =>
+                onRefreshed(response.Rank.ToString(), response.Rating);
+            LegacyRank.Subscribe(listener);
+            return new RankSubscription(() => LegacyRank.Unsubscribe(listener));
+        }
+
+        // The SDK replaces RatingRanking on sync, then the coordinator publishes the profile.
+        // Profile-only changes must not complete a Run with its pre-refresh rating.
+        var previousRanking = ReadMember(GetAccountSession(), "RatingRanking");
+        Action<PlayerProfile> profileUpdated = _ =>
+        {
+            var ranking = ReadMember(GetAccountSession(), "RatingRanking");
+            if (ReferenceEquals(previousRanking, ranking))
+                return;
+            previousRanking = ranking;
+            if (ranking != null && TryGetPlayerRankSnapshot(out var rank, out var rating))
+                onRefreshed(rank, rating);
+        };
+        ClientCache.Profile.Subscribe(profileUpdated);
+        return new RankSubscription(() => ClientCache.Profile.Unsubscribe(profileUpdated));
     }
 
-    private sealed class RankSubscription(Action<PlayerRankResponse> listener) : IDisposable
+    private sealed class RankSubscription(Action unsubscribe) : IDisposable
     {
-        public void Dispose() => TheBazaar.ClientCache.Rank.Unsubscribe(listener);
+        public void Dispose() => unsubscribe();
     }
+
+    private static object? GetAccountSession() =>
+        AccountSessionType != null
+        && Services._serviceMap.TryGetValue(AccountSessionType, out var session)
+            ? session
+            : null;
 
     public static bool TryGetPlayerLeaderboardPosition(out int? position)
     {
+        if (LegacyRank == null)
+        {
+            position = ReadNullableIntMember(
+                ReadMember(GetAccountSession(), "RatingRanking"),
+                "Position"
+            );
+            return position.HasValue;
+        }
+
         position = null;
 
         if (!TryGetObservableValue("Leaderboard", out var hasData, out var value) || !hasData)
@@ -142,11 +174,7 @@ internal static class BppClientCacheBridge
 
         try
         {
-            var clientCacheType = TryGetClientCacheType();
-            if (clientCacheType == null)
-                return false;
-
-            var observable = ReadStaticMember(clientCacheType, memberName);
+            var observable = ReadStaticMember(typeof(ClientCache), memberName);
             if (observable == null)
                 return false;
 
@@ -179,18 +207,6 @@ internal static class BppClientCacheBridge
             | BindingFlags.Instance
             | BindingFlags.Static;
         return GetMemberAccessor(type, memberName, flags).GetValue(instance);
-    }
-
-    private static Type? TryGetClientCacheType()
-    {
-        if (_clientCacheTypeResolved)
-            return _clientCacheType;
-
-        _clientCacheType = AccessTools.TypeByName("TheBazaar.ClientCache");
-        if (_clientCacheType != null)
-            _clientCacheTypeResolved = true;
-
-        return _clientCacheType;
     }
 
     private static MemberAccessor GetMemberAccessor(
