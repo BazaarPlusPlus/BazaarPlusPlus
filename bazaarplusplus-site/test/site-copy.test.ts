@@ -19,12 +19,12 @@ function collectStrings(value: unknown): string[] {
 }
 
 describe('site copy', () => {
-  test('uses Chinese punctuation in Chinese copy', () => {
+  test('uses full-width Chinese punctuation in Chinese copy', () => {
     const strings = collectStrings(getSiteCopy('zh'));
-    const stringsWithAsciiCommas = strings.filter((value) =>
-      value.includes(',')
+    const stringsWithAsciiPunctuation = strings.filter((value) =>
+      /[,?!;]/.test(value)
     );
 
-    expect(stringsWithAsciiCommas).toEqual([]);
+    expect(stringsWithAsciiPunctuation).toEqual([]);
   });
 });
