@@ -246,6 +246,12 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // Keep shell snapshots deterministic and offline: preview card catalog uses
+  // publishedCardSource, which otherwise races against live CDN fetches.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(null, { status: 404 })))
+  );
   vi.stubGlobal(
     'ResizeObserver',
     class {
