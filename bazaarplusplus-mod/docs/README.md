@@ -20,7 +20,7 @@ Every record in [adr/](adr/) is accepted; filenames carry the topic, and [MEMORY
 
 Each layer owns one thing, and links rather than restating: `AGENTS.md` owns process, `MEMORY.md` knowledge, `ARCHITECTURE.md` structure, `adr/` rationale, GitHub issues the work.
 
-**Work goes to GitHub issues** ([issue tracker](../../docs/agents/issue-tracker.md)). Task plans, feature requests, bugs, acceptance checklists, implementation orders, and "pending confirmation" notes are issues. A document here describes how the system is, not what someone intends to do next.
+**Work goes to GitHub issues.** Task plans, feature requests, bugs, acceptance checklists, implementation orders, and "pending confirmation" notes are issues. A document here describes how the system is, not what someone intends to do next.
 
 **Knowledge lands in its destination directly; there is no drafts buffer.** A design record, root-cause analysis, or decision analysis produced mid-session distills straight into MEMORY, an ADR, or ARCHITECTURE in the same session; remaining work goes to a GitHub issue; nothing is parked in the tree awaiting a later sweep.
 

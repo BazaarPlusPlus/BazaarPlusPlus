@@ -10,9 +10,9 @@ public class DocsHygieneTests
     // These files use dense one-line entries. Bytes capture their per-turn cost better than line count.
     private static readonly (string Path, int MaxBytes)[] AlwaysLoadedBudgets =
     {
-        ("AGENTS.md", 9 * 1024),
+        ("AGENTS.md", 1 * 1024),
         ("GLOSSARY.md", 13 * 1024),
-        ("docs/MEMORY.md", 10 * 1024),
+        ("docs/MEMORY.md", 4 * 1024),
         ("docs/ARCHITECTURE.md", 14 * 1024),
         ("docs/README.md", 6 * 1024),
     };

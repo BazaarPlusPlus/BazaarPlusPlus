@@ -130,7 +130,7 @@ LemonLoader 用**游戏**的 `lastUpdateTime` 作为部署 revision 和 interop 
 
 - 所有下载（Android App APK、interop 包、Managed Payload zip）先写到临时文件，校验大小与 sha256 后再改名；interop 包还要验证签名。校验不通过的文件删除，不留下。
 - Android App 需要 interop 包或 Managed Payload zip 时，先看 APK 有没有同一 sha256 的文件（携带版本）。有就从 APK 复制，校验规则相同；没有才下载。清单指向更新的版本时，仍然要下载。
-- Managed Payload：Android App 按 Core 的 `ManagedPayloadStager` 定下的布局暂存到 Data Root 的 `Updates/<版本>/`（先解压到 `Updates/.download-<版本>-<随机>/`，再一次改名发布）。Android App 只解压 `manifest.txt`、`manifest.txt.minisig` 和 `files/MelonLoader/Mods/<文件名>`、`files/MelonLoader/UserLibs/<文件名>` 这几种条目，名字里不能有路径分隔符或 `..`；有任何别的条目就拒绝整个 zip。Updater 在 BPP 启动的装载阶段验证 minisign 签名和每个文件的哈希，然后换入（mod [ADR-0014](../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。minisign 只由 Updater 验证：API 30 没有 Ed25519，而 Updater 已经带着验证实现和钉住的公钥。全新安装时 Updater 读不到已安装清单，按"无"处理，可以换入；刚换入的 UserLibs 当次启动就能加载（2026-11-01 在 `bpp_host_spike` 上验证：`updater.swap.applied from=none to=6.0.0`，Data Root 的数据库被创建）。
+- Managed Payload：Android App 按 Core 的 `ManagedPayloadStager` 定下的布局暂存到 Data Root 的 `Updates/<版本>/`（先解压到 `Updates/.download-<版本>-<随机>/`，再一次改名发布）。Android App 只解压 `manifest.txt`、`manifest.txt.minisig` 和 `files/MelonLoader/Mods/<文件名>`、`files/MelonLoader/UserLibs/<文件名>` 这几种条目，名字里不能有路径分隔符或 `..`；有任何别的条目就拒绝整个 zip。Updater 在 BPP 启动的装载阶段验证 minisign 签名和每个文件的哈希，然后换入（mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。minisign 只由 Updater 验证：API 30 没有 Ed25519，而 Updater 已经带着验证实现和钉住的公钥。全新安装时 Updater 读不到已安装清单，按"无"处理，可以换入；刚换入的 UserLibs 当次启动就能加载（2026-11-01 在 `bpp_host_spike` 上验证：`updater.swap.applied from=none to=6.0.0`，Data Root 的数据库被创建）。
 - 启动前，Android App 删除 `Updates/` 下自己这次没有暂存的版本，这样 Updater 只会换入与这次 interop 对应的 Mods。
 - Updater 拒绝一份暂存时会删除它，游戏照常启动但没有新的 Mods。Android App 记住自己暂存的版本；下次启动时，如果已安装的 Managed Payload 版本仍低于它、暂存目录也不在了，就告诉用户"上次安装 Mods 失败"，并提供诊断导出，然后再暂存一次。
 - 有新版 Android App 时，启动器只提醒（`app.url`），不拦 BPP 启动，也不拦原版启动（#777）。2026-11-12 起只在新版的 `nonManagedPayloadDigest` 与 Android App 自己的不同时才提醒（[ADR 0019](0019-android-launcher-adaptations.md)）：只改启动器的版本不提醒。平台清单的 `nonManagedPayloadDigest` 和 Android App 自己的不同时也是这样：启动照常暂存 Managed Payload，Updater 按上文的比较拒绝替换，这次启动继续用已安装的 Mods；没有已安装的 Mods 时，游戏不带 Mods 运行。启动失败时，用户自己安装新版 Android App；Android App 不保留上一版 Release 做回退。
@@ -166,4 +166,4 @@ LemonLoader 用**游戏**的 `lastUpdateTime` 作为部署 revision 和 interop 
 - [ADR 0009](0009-android-release-key.md)：签名对象改为 Android App 和 interop 声明，换成 2026-11-01 生成的新密钥。
 - [ADR 0010](0010-android-release-platform.md)：被本记录取代。
 - [ADR 0011](0011-separate-mod-update-endpoint.md)：Android 的 mod 入口与官网入口不变，Android App APK 的规则由本记录定义。
-- mod [ADR-0014](../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)：Android 上 Managed Payload 由 Android App 暂存，不再由 APK 携带，mod 在 Android App 里不自己暂存。
+- mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)：Android 上 Managed Payload 由 Android App 暂存，不再由 APK 携带，mod 在 Android App 里不自己暂存。
