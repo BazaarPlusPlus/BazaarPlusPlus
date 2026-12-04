@@ -119,4 +119,20 @@ describe('repo-wide documentation hygiene', () => {
   test('README_en.md mirrors README.md section for section', () => {
     expect(headingLevels('README_en.md')).toEqual(headingLevels('README.md'));
   });
+
+  test('root AGENTS.md stays within a strict 1024-byte always-loaded budget', () => {
+    const bytes = fs.statSync(path.join(root, 'AGENTS.md')).size;
+    expect(bytes).toBeLessThanOrEqual(1024);
+  });
+
+  test('every workspace skill disables implicit model auto-invocation', () => {
+    const skillFiles = tracked.filter((file) =>
+      /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(file)
+    );
+    const autoLoaded = skillFiles.filter((file) => {
+      const text = fs.readFileSync(path.join(root, file), 'utf8');
+      return !/^disable-model-invocation:\s*true$/m.test(text);
+    });
+    expect(autoLoaded).toEqual([]);
+  });
 });

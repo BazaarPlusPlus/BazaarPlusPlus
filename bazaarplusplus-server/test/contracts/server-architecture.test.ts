@@ -7,6 +7,12 @@ import { ROUTES } from '../../src/http/routes';
 import worker from '../../src/index';
 import wranglerToml from '../../wrangler.toml?raw';
 
+const queryPlansModules = import.meta.glob<string>('../query-plans.test.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+});
+
 const srcModules = import.meta.glob<string>('../../src/**/*.ts', {
   query: '?raw',
   import: 'default',
@@ -200,5 +206,13 @@ describe('server architecture contracts', () => {
       poisonedEnv
     );
     expect(uploadRes.status).toBe(429);
+  });
+
+  test('query-plans.test.ts inspects recorded D1 queries from live handlers for SELECT plans, never hardcoded SQL literals', () => {
+    const queryPlansTest = queryPlansModules['../query-plans.test.ts'];
+    expect(queryPlansTest).toBeDefined();
+    expect(queryPlansTest).not.toMatch(
+      /\bawait\s+plan\s*\(\s*\{\s*sql:\s*[`'"]\s*SELECT\b/i
+    );
   });
 });

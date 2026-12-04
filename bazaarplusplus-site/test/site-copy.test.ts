@@ -22,7 +22,7 @@ describe('site copy', () => {
   test('uses full-width Chinese punctuation in Chinese copy', () => {
     const strings = collectStrings(getSiteCopy('zh'));
     const stringsWithAsciiPunctuation = strings.filter((value) =>
-      /[,?!;]/.test(value)
+      /[,?!;()<]/.test(value)
     );
 
     expect(stringsWithAsciiPunctuation).toEqual([]);
