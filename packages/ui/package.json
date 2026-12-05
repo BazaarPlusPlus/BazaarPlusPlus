@@ -66,6 +66,6 @@
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
-    "vite-plus": "1.7.0"
+    "vite-plus": "1.8.0"
   }
 }
