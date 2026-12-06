@@ -27,6 +27,7 @@ Get the package for your platform from the [download page](https://bazaarplusplu
 
 - **Windows / macOS**: close the game, run the installer, then launch the game once. The **Card Collection** button on the main menu means it worked. The installer also repairs, uninstalls, and updates.
 - **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 11+), and start the game from BazaarPlusPlus. Feedback: QQ group 1083470305.
+- **Linux / Fedora (unofficial community build)**: a community-maintained RPM at [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases). Not an official release; report problems on that fork's Issues.
 
 ## Features
 

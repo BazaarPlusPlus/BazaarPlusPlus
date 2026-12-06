@@ -28,6 +28,9 @@ export type {
 export type DownloadPlatform = Exclude<ReleasePlatform, 'android'>;
 export const GITHUB_RELEASE_URL =
   'https://github.com/BazaarPlusPlus/BazaarPlusPlus/releases/latest';
+// Unofficial community fork; not built, signed or updated by BazaarPlusPlus.
+export const COMMUNITY_LINUX_URL =
+  'https://github.com/yceachan/BazaarPlusPlus/releases';
 
 export type PlatformDownload = {
   version: string;
