@@ -27,6 +27,7 @@ BazaarPlusPlus 不改变游戏平衡，只做信息增强与记录：卡牌图�
 
 - **Windows / macOS**：关闭游戏后运行安装器，再启动一次游戏；主菜单出现「卡牌图鉴」按钮即安装成功。安装器同时负责修复、卸载和更新。
 - **Android（实验版）**：先安装官方版 The Bazaar，再安装 BazaarPlusPlus 的 APK（arm64，Android 11+），从 BazaarPlusPlus 启动游戏。问题反馈：QQ 群 1083470305。
+- **Linux / Fedora（非官方社区版）**：社区维护的 RPM，见 [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases)。非官方发布，问题请到该 fork 的 Issues 反馈。
 
 ## 功能
 

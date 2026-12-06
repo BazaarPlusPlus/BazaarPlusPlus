@@ -164,6 +164,11 @@ export type DownloadPageCopy = {
     limitsTitle: string;
     limits: string[];
   };
+  community: {
+    title: string;
+    linux: string;
+    linkLabel: string;
+  };
   desktopNoteTitle: string;
   noteParagraphs: string[];
 };
@@ -791,6 +796,12 @@ const zh: LocalizedSiteCopy = {
         '游戏更新后需等待适配。'
       ]
     },
+    community: {
+      title: '社区版（非官方）',
+      linux:
+        'Linux / Fedora：社区维护的 RPM，BPP 团队不提供支持，问题请到该 fork 的 Issues 反馈。',
+      linkLabel: 'yceachan/BazaarPlusPlus'
+    },
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
     noteParagraphs: [
       '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本',
@@ -1294,6 +1305,12 @@ const en: LocalizedSiteCopy = {
         'Sign-in is stored separately. No separate BazaarPlusPlus account is needed.',
         'After game updates, wait for BazaarPlusPlus to adapt.'
       ]
+    },
+    community: {
+      title: 'Community builds (unofficial)',
+      linux:
+        "Linux / Fedora: a community-maintained RPM. The BPP team doesn't support it; report problems on that fork's Issues.",
+      linkLabel: 'yceachan/BazaarPlusPlus'
     },
     desktopNoteTitle: 'Windows and macOS install notes',
     noteParagraphs: [

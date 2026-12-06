@@ -14,6 +14,7 @@ import InfoPageShell from '../../shared/components/InfoPageShell';
 import { SectionHeading } from '../../shared/components/PageLayout';
 import {
   ANDROID_SOURCES,
+  COMMUNITY_LINUX_URL,
   GITHUB_RELEASE_URL,
   gameReleaseNumber,
   loadAndroidGameStatus,
@@ -409,6 +410,27 @@ function AndroidCard({
   );
 }
 
+function CommunityBuilds({ copy }: { copy: DownloadPageCopy['community'] }) {
+  return (
+    <section className="bpp-panel min-w-0 flex flex-col gap-2 p-6">
+      <h2 className="text-bpp-body font-semibold text-bpp-text-1">
+        {copy.title}
+      </h2>
+      <p className="m-0 text-bpp-body text-bpp-text-2">
+        {copy.linux}{' '}
+        <a
+          href={COMMUNITY_LINUX_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-bpp-accent underline-offset-4 hover:underline"
+        >
+          {copy.linkLabel}
+        </a>
+      </p>
+    </section>
+  );
+}
+
 function FailureFallback({ copy }: { copy: DownloadPageCopy }) {
   return (
     <StatusBanner
@@ -502,6 +524,8 @@ export default function DownloadPage({
           ))}
         </ul>
       </section>
+
+      <CommunityBuilds copy={copy.community} />
     </InfoPageShell>
   );
 }
