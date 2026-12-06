@@ -4,7 +4,7 @@ version = "0.3.0"
 description = "Single-process analyzer publishing two Analyzer consumer snapshots"
 requires-python = "==3.15.*"
 dependencies = [
-    "boto3==1.44.9",
+    "boto3==1.44.13",
     "click==8.5.1",
     "duckdb==2.0.1",
     "httpx==0.29.0",
@@ -24,7 +24,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.6",
-    "ty==0.0.107",
+    "ty==0.0.113",
 ]
 
 [build-system]
