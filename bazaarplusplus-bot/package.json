@@ -23,10 +23,10 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
     "@cloudflare/workers-types": "5.20261128.1",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",
-    "oxlint-tsgolint": "^7.0.2008",
+    "oxlint-tsgolint": "^7.0.2009",
     "playwright": "1.65.1",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
