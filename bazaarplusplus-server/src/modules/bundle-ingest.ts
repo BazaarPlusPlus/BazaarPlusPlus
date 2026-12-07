@@ -5,7 +5,7 @@ import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
 import { clientRateLimitKey } from '../http/request';
 import type { BundleReceipt } from '../http/schemas';
-import { MAX_BUNDLE_BYTES } from '../limits';
+import { MAX_BUNDLE_BYTES, R2_RETENTION_MS } from '../limits';
 import { logError, logEvent } from '../observability';
 import {
   type CommitOutcome,
@@ -205,6 +205,11 @@ export async function ingestBundle(
     await opened.body.pipeTo(new WritableStream<Uint8Array>());
     await opened.digest;
     throw apiError('run_without_battles', 'Bundle has no Battle projection');
+  }
+  if (descriptor.createdAtMs < startedAt - R2_RETENTION_MS) {
+    await opened.body.pipeTo(new WritableStream<Uint8Array>());
+    await opened.digest;
+    throw apiError('bundle_too_old', 'Bundle was created outside R2 retention');
   }
   let existing: CommitOutcome | null;
   try {

@@ -57,6 +57,10 @@ export async function contentDigest(bytes: Uint8Array): Promise<string> {
   return `sha-256=:${base64(await sha256(bytes))}:`;
 }
 
+// Uploads are rejected once created_at_ms leaves R2 retention. A test that
+// uploads this default either pins Date.now here or passes a fresh createdAtMs.
+export const FIXTURE_CREATED_AT_MS = 1_785_628_800_000;
+
 export async function makeBundleFixture(
   options: BundleFixtureOptions = {}
 ): Promise<{
@@ -68,7 +72,7 @@ export async function makeBundleFixture(
   const runId = options.runId ?? 'run-001';
   const uploader = options.uploaderAccountId ?? 'account-uploader';
   const opponent = options.opponentAccountId ?? uploader;
-  const createdAtMs = options.createdAtMs ?? 1_785_628_800_000;
+  const createdAtMs = options.createdAtMs ?? FIXTURE_CREATED_AT_MS;
   const run =
     options.runBytes ?? new Uint8Array([0x1f, 0x8b, 0x08, 0, 5, 4, 3, 2, 1]);
   const screenshot =

@@ -1,12 +1,17 @@
 import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import worker from '../../src/index';
 import {
   contentDigest,
+  FIXTURE_CREATED_AT_MS,
   makeBundleFixture,
   uploadRequest
 } from '../fixtures/bundle';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXTURE_CREATED_AT_MS);
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -87,9 +92,13 @@ describe('Bundle ingest fault recovery', () => {
   );
 
   test('keeps an R2-only object after D1 failure and recovers it on retry', async () => {
+    // R2 stamps the orphan with the real clock, so this test runs on it.
+    vi.mocked(Date.now).mockRestore();
+    const createdAtMs = Date.now();
     const fixture = await makeBundleFixture({
       bundleId: '01J00000000000000000000701',
-      runId: 'recovery-orphan-run'
+      runId: 'recovery-orphan-run',
+      createdAtMs
     });
     const failingEnv = {
       ...env,
@@ -106,7 +115,8 @@ describe('Bundle ingest fault recovery', () => {
       failingEnv
     );
     expect(failed.status).toBe(503);
-    const key = 'bundles/2026-08-02/01J00000000000000000000701.bundle';
+    const day = new Date(createdAtMs).toISOString().slice(0, 10);
+    const key = `bundles/${day}/01J00000000000000000000701.bundle`;
     const orphan = await env.BUNDLE_BUCKET.head(key);
     if (orphan === null) throw new Error('expected an R2-only orphan object');
     expect(
@@ -120,7 +130,7 @@ describe('Bundle ingest fault recovery', () => {
       ).first()
     ).toBeNull();
 
-    const recoveredAt = orphan.uploaded.getTime() + 10 * 86_400_000;
+    const recoveredAt = orphan.uploaded.getTime() + 7 * 86_400_000;
     const now = vi.spyOn(Date, 'now').mockReturnValue(recoveredAt);
     const recovered = await worker.fetch(
       uploadRequest(fixture.body, fixture.headers),

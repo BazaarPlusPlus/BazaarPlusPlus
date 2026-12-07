@@ -1064,7 +1064,10 @@ describe('records read from Bundles', () => {
     harness: Harness,
     options: Parameters<typeof makeBundleFixture>[0]
   ): Promise<void> {
-    const fixture = await makeBundleFixture(options);
+    const fixture = await makeBundleFixture({
+      createdAtMs: Date.now(),
+      ...options
+    });
     const response = await worker.fetch(
       uploadRequest(fixture.body, fixture.headers),
       harness.bindings
@@ -1318,6 +1321,7 @@ describe('website account API', () => {
     );
     const runBytes = new Uint8Array([0x1f, 0x8b, 0x08, 9, 8, 7]);
     const fixture = await makeBundleFixture({
+      createdAtMs: Date.now(),
       bundleId: '01J00000000000000000003001',
       runId: 'run-owned',
       uploaderAccountId: 'acct-own',
@@ -1390,6 +1394,7 @@ describe('website account API', () => {
     const harness = makeHarness();
     const linked = await linkedAccount(harness, 'unlink@example.com', 'acct-u');
     const fixture = await makeBundleFixture({
+      createdAtMs: Date.now(),
       bundleId: '01J00000000000000000004001',
       runId: 'run-unlinked',
       uploaderAccountId: 'acct-u',

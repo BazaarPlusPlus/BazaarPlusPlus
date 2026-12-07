@@ -347,18 +347,22 @@ describe('GET /ghost-battles', () => {
   test('keeps both uploader directions when both players upload the same Battle', async () => {
     const accountA = 'ghost-direction-a';
     const accountB = 'ghost-direction-b';
+    // Older than the Ghost lookback, still inside upload retention.
+    const seedCreatedAtMs = Date.now() - 6 * 86_400_000;
     const fixtures = [
       await makeBundleFixture({
         bundleId: '01J00000000000000000000231',
         runId: 'ghost-direction-seed-a',
         uploaderAccountId: accountA,
-        battleId: 'ghost-direction-seed-a'
+        battleId: 'ghost-direction-seed-a',
+        createdAtMs: seedCreatedAtMs
       }),
       await makeBundleFixture({
         bundleId: '01J00000000000000000000232',
         runId: 'ghost-direction-seed-b',
         uploaderAccountId: accountB,
-        battleId: 'ghost-direction-seed-b'
+        battleId: 'ghost-direction-seed-b',
+        createdAtMs: seedCreatedAtMs
       }),
       await makeBundleFixture({
         bundleId: '01J00000000000000000000233',
