@@ -210,7 +210,7 @@ const HERO_TOKENS: Record<string, string> = {
   TheDragons: 'dragons'
 };
 const heroColor = (hero: string | null) =>
-  `--hero-color: var(--hero-${(hero && HERO_TOKENS[hero]) || 'unknown'})`;
+  `--hero-color: var(--bpp-hero-${(hero && HERO_TOKENS[hero]) || 'unknown'})`;
 const hero = (id: string | null) =>
   id
     ? `<span class="hero" style="${heroColor(id)}"><span class="dot"></span>${escape(heroName(id))}</span>`
