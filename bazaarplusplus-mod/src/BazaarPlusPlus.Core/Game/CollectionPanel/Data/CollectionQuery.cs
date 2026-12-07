@@ -114,15 +114,8 @@ public static class CollectionQuery
             new CollectionFilterContext
             {
                 OfferedCardIds = offeredCardIds,
-                ApplyHeroFilter =
-                    !filter.AllHeroesSelected
-                    && (
-                        !hasSelectedSource
-                        || (
-                            filter.ActiveTab == CollectionTabKind.Skills
-                            && !sourceResolution.Source!.HasAllHeroesOfferSegment
-                        )
-                    ),
+                // A selected source's offer pool already applies its own hero rule.
+                ApplyHeroFilter = !filter.AllHeroesSelected && !hasSelectedSource,
                 DayMaximumTier = dayMaximumTier,
                 SuppressDayGate =
                     offeredCardIds != null && sourceResolution.Source!.SuppressDayGate,

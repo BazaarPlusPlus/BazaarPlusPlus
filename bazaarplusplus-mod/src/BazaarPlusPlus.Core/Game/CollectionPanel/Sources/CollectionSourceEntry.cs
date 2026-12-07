@@ -57,19 +57,6 @@ public sealed class CollectionSourceEntry
 
     public bool SuppressDayGate { get; }
 
-    public bool HasAllHeroesOfferSegment
-    {
-        get
-        {
-            foreach (var segment in OfferSegments)
-            {
-                if (segment.Rule.HeroMode == CollectionSourceHeroMode.AllHeroes)
-                    return true;
-            }
-            return false;
-        }
-    }
-
     public string Group { get; }
 
     public int Order { get; }

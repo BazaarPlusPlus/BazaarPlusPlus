@@ -69,6 +69,7 @@ internal static class CollectionCardVmProjection
             IsEnchantable = enchantments.Count > 0,
             Enchantments = enchantments,
             IsPackage = classification.IsPackage,
+            IsGuidOnly = template.SpawningEligibility == ESpawnEligibility.GuidOnly,
             SearchText = CollectionCardSearch.BuildCorpus(
                 new CollectionCardVm
                 {

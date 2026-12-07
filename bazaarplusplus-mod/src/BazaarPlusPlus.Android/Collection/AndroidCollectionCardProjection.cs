@@ -87,6 +87,7 @@ internal static class AndroidCollectionCardProjection
             IsEnchantable = enchantments.Count > 0,
             Enchantments = enchantments,
             IsPackage = isPackage,
+            IsGuidOnly = template.SpawningEligibility == ESpawnEligibility.GuidOnly,
             SearchText = CollectionCardSearch.BuildCorpus(
                 new CollectionCardVm
                 {

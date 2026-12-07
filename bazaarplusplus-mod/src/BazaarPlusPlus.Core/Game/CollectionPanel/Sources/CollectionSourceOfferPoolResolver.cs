@@ -32,7 +32,7 @@ public static class CollectionSourceOfferPoolResolver
         CollectionCardVm card
     )
     {
-        if (card.Type != CardTypeFor(source.Kind))
+        if (card.Type != CardTypeFor(source.Kind) || card.IsGuidOnly)
             return false;
 
         foreach (var segment in source.OfferSegments)

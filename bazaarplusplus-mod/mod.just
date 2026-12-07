@@ -10,6 +10,8 @@ published_projects := "src/BazaarPlusPlus.Core/BazaarPlusPlus.Core.csproj src/Ba
 steam_tool := "tools/SteamSnapshot/SteamSnapshot.csproj"
 # Development only; it holds the bundle_sync token, so its package graph stays locked too.
 sampler_tool := "tools/HistorySampler/HistorySampler.csproj"
+# Development only; compares the Collection source catalog with GameData.
+source_audit_tool := "tools/SourceCatalogAudit/SourceCatalogAudit.csproj"
 
 # Check formatting, compile without deploying, and validate the NuGet and snapshot lock files.
 check: fmt-check build locks-check lock-check
@@ -89,6 +91,10 @@ fmt:
     dotnet tool restore
     dotnet csharpier format .
 
+# Compare collection-sources.json with GameData (downloaded when omitted); exits 1 on any finding: [GameData.db[.zip]] [--catalog <path>].
+source-audit *args:
+    dotnet run --project {{ source_audit_tool }} -- "$@"
+
 # Fail on C# files that the repo-pinned CSharpier would reformat.
 fmt-check:
     dotnet tool restore
@@ -96,11 +102,11 @@ fmt-check:
 
 # Rewrite the committed NuGet lock files; review every changed packages.lock.json.
 locks:
-    for project in {{ published_projects }} {{ steam_tool }} {{ sampler_tool }}; do dotnet restore "$project" --force-evaluate; done
+    for project in {{ published_projects }} {{ steam_tool }} {{ sampler_tool }} {{ source_audit_tool }}; do dotnet restore "$project" --force-evaluate; done
 
 # Validate the committed NuGet lock files without rewriting them.
 locks-check:
-    for project in {{ published_projects }} {{ steam_tool }} {{ sampler_tool }}; do dotnet restore "$project" --locked-mode; done
+    for project in {{ published_projects }} {{ steam_tool }} {{ sampler_tool }} {{ source_audit_tool }}; do dotnet restore "$project" --locked-mode; done
 
 # Refresh the remote embedded seeds without building; [-p:Name=Value ...].
 fetch-data *args:
