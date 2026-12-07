@@ -9,7 +9,7 @@ import {
 } from '../../app/router';
 import { fillCopy, getSiteCopy } from '../../content/site-copy';
 import PageLayout from '../../shared/components/PageLayout';
-import { postAccount } from './account-api';
+import { loadMe, postAccount } from './account-api';
 import { ACCOUNT_QUERY, Field, FormError, errorMessage } from './account-ui';
 import { useTurnstile } from './turnstile';
 
@@ -52,11 +52,19 @@ function AuthCard({
   );
 }
 
+/** A linked player lands on the records, an unlinked one on the profile to link. */
 function useSignIn(replacePage: Props['replacePage']) {
   const queryClient = useQueryClient();
-  return () => {
+  return async () => {
     queryClient.removeQueries({ queryKey: ACCOUNT_QUERY });
-    replacePage('account');
+    const me = await queryClient
+      .fetchQuery({
+        queryKey: [...ACCOUNT_QUERY, 'me'],
+        queryFn: ({ signal }) => loadMe(signal),
+        retry: false
+      })
+      .catch(() => null);
+    replacePage(me?.game ? 'records' : 'account');
   };
 }
 

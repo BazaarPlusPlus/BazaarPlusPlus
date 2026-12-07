@@ -50,7 +50,8 @@ test('a signed-out player signs in with email and password', async ({
     'POST logout': () => {
       signedIn = false;
       return { json: { ok: true } };
-    }
+    },
+    'GET runs': () => ({ json: { runs: [] } })
   });
 
   await page.goto('/account?lang=en');
@@ -85,9 +86,11 @@ test('a signed-out player signs in with email and password', async ({
   });
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/account\?lang=en$/);
+  await expect(page).toHaveURL(/\/records\?lang=en$/);
   expect(tokens).toHaveLength(2);
   expect(new Set(tokens).size).toBe(2);
+
+  await page.goto('/account?lang=en');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'My account'
   );
@@ -173,7 +176,8 @@ test('a player resets the password with an emailed code', async ({ page }) => {
       reset = true;
       return { json: { email: EMAIL } };
     },
-    'GET me': () => (reset ? { json: LINKED_ME } : SIGNED_OUT)
+    'GET me': () => (reset ? { json: LINKED_ME } : SIGNED_OUT),
+    'GET runs': () => ({ json: { runs: [] } })
   });
 
   await page.goto('/reset?lang=en');
@@ -191,7 +195,7 @@ test('a player resets the password with an emailed code', async ({ page }) => {
   );
   await page.getByLabel('Verification code').fill('654321');
   await page.getByRole('button', { name: 'Save new password' }).click();
-  await expect(page).toHaveURL(/\/account\?lang=en$/);
+  await expect(page).toHaveURL(/\/records\?lang=en$/);
 });
 
 test('an unlinked profile generates a bind code that links in the game', async ({

@@ -140,14 +140,15 @@ export const LINKED_ME = {
 const HOUR_MS = 3_600_000;
 
 /**
- * Six Records over three local days (today, yesterday, three days ago),
+ * Six Records over three UTC days (today, yesterday, three days ago),
  * listed in upload order with one late upload, as the server returns them:
  * 6 runs, 37 wins (6.2 on average), two ten-win Runs, rating change +27.
  */
 export function sampleRecords(now = Date.now()) {
   const today = new Date(now);
-  today.setHours(12, 0, 0, 0);
-  // Noon plus a few hours stays inside its local day, across a DST change too.
+  // UTC, as the browser's timezoneId in playwright.config.ts: the test runner's
+  // own time zone may already be on another day.
+  today.setUTCHours(12, 0, 0, 0);
   const at = (daysAgo: number, hour: number) =>
     today.getTime() - daysAgo * 24 * HOUR_MS + hour * HOUR_MS;
   return [
