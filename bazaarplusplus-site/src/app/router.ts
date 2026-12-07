@@ -52,7 +52,12 @@ export type SecondaryNavigationPage = Extract<
   { group: 'secondary' }
 >['page'];
 
-export type AccountRoutePage = 'login' | 'register' | 'reset' | 'account';
+export type AccountRoutePage =
+  | 'login'
+  | 'register'
+  | 'reset'
+  | 'account'
+  | 'records';
 
 type ResolvedRoute =
   | RouteDefinition
