@@ -34,9 +34,9 @@
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "wrangler": "^4.164.0",
-    "vite-plus": "1.7.0"
+    "vite-plus": "1.9.0"
   },
   "engines": {
     "bun": "1.4.4"
