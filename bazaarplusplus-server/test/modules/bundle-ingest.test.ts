@@ -1,13 +1,19 @@
 import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import worker from '../../src/index';
+import { R2_RETENTION_MS } from '../../src/limits';
 import {
   contentDigest,
+  FIXTURE_CREATED_AT_MS,
   makeBundleFixture,
   uploadRequest
 } from '../fixtures/bundle';
 import { expectGolden } from '../fixtures/golden';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXTURE_CREATED_AT_MS);
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -121,6 +127,36 @@ describe('POST /bundles', () => {
         `SELECT
            (SELECT count(*) FROM bundles WHERE bundle_id = '01J00000000000000000000007') AS bundles,
            (SELECT count(*) FROM bundle_uploaders WHERE player_account_id = 'account-no-battles') AS uploaders`
+      ).first()
+    ).toEqual({ bundles: 0, uploaders: 0 });
+  });
+
+  test('rejects a Bundle created outside R2 retention before storage', async () => {
+    const fixture = await makeBundleFixture({
+      bundleId: '01J00000000000000000000009',
+      runId: 'run-009',
+      uploaderAccountId: 'account-too-old',
+      createdAtMs: FIXTURE_CREATED_AT_MS - R2_RETENTION_MS - 1
+    });
+    const response = await worker.fetch(
+      uploadRequest(fixture.body, fixture.headers),
+      env
+    );
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'bundle_too_old', retryable: false }
+    });
+    expect(
+      await env.BUNDLE_BUCKET.head(
+        'bundles/2026-07-24/01J00000000000000000000009.bundle'
+      )
+    ).toBeNull();
+    expect(
+      await env.DB.prepare(
+        `SELECT
+           (SELECT count(*) FROM bundles WHERE bundle_id = '01J00000000000000000000009') AS bundles,
+           (SELECT count(*) FROM bundle_uploaders WHERE player_account_id = 'account-too-old') AS uploaders`
       ).first()
     ).toEqual({ bundles: 0, uploaders: 0 });
   });

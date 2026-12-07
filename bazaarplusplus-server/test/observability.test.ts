@@ -135,6 +135,7 @@ test('structured logs omit caller identities, secrets, bodies and presigned URLs
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const account = 'sensitive-account-must-not-be-logged';
   const fixture = await makeBundleFixture({
+    createdAtMs: Date.now(),
     bundleId: '01J00000000000000000000811',
     runId: 'observability-run',
     uploaderAccountId: account,

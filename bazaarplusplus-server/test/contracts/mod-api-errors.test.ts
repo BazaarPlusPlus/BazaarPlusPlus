@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import contract from '../../contracts/mod-api-errors.json';
 import apiReference from '../../docs/api-reference.md?raw';
@@ -7,13 +7,17 @@ import type { Env } from '../../src/env';
 import { ApiErrorResponse } from '../../src/http/schemas';
 import worker from '../../src/index';
 import { handleWebApiRequest } from '../../src/modules/web-account-api';
+import { R2_RETENTION_MS } from '../../src/limits';
 import {
   contentDigest,
+  FIXTURE_CREATED_AT_MS,
   makeBundleFixture,
   sealBundle,
   sha256Hex,
   uploadRequest
 } from '../fixtures/bundle';
+
+afterEach(() => vi.restoreAllMocks());
 
 test('the API error table exactly projects the server-owned error contract', () => {
   const rows = [
@@ -33,6 +37,7 @@ test('the API error table exactly projects the server-owned error contract', () 
 });
 
 test('real HTTP failures emit exactly the declared codes, statuses, and retry flags', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXTURE_CREATED_AT_MS);
   const observed = new Map<
     string,
     { code: string; status: number; retryable: boolean }
@@ -144,6 +149,12 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
     battles: []
   });
   await record(uploadRequest(withoutBattles.body, withoutBattles.headers));
+  const tooOld = await makeBundleFixture({
+    bundleId: '01J00000000000000000000004',
+    runId: 'run-too-old',
+    createdAtMs: FIXTURE_CREATED_AT_MS - R2_RETENTION_MS - 1
+  });
+  await record(uploadRequest(tooOld.body, tooOld.headers));
 
   const stored = await worker.fetch(
     uploadRequest(fixture.body, fixture.headers),

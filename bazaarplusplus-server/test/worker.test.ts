@@ -241,7 +241,8 @@ describe('route shell outcomes', () => {
       .mockImplementation(() => undefined);
     const fixture = await makeBundleFixture({
       bundleId: '01J00000000000000000000901',
-      runId: 'shell-unclassified-run'
+      runId: 'shell-unclassified-run',
+      createdAtMs: Date.now()
     });
     const headers = new Headers(fixture.headers);
     headers.set('CF-Ray', 'error-ray');

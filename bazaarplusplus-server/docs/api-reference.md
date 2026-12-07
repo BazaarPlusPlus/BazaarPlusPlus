@@ -91,6 +91,7 @@ The machine-readable owner is [`contracts/mod-api-errors.json`](../contracts/mod
 | 422 | `bundle_digest_mismatch` | `false` | Complete digest mismatch |
 | 422 | `segment_digest_mismatch` | `false` | Run or Screenshot digest mismatch |
 | 422 | `run_without_battles` | `false` | Bundle has no Battle projection |
+| 422 | `bundle_too_old` | `false` | Bundle was created outside R2 retention |
 | 429 | `rate_limited` | `true` | Request rate exceeded |
 | 500 | `internal_error` | `true` | Unclassified server error or invalid service configuration |
 | 502 | `game_api_unavailable` | `true` | Official game API is unavailable or timed out |
@@ -246,6 +247,8 @@ First logical commit returns `201`:
 An identical stored Bundle returns `200` with `outcome: "duplicate"`.
 
 A Bundle whose `run.projection.battles` is empty returns `422 run_without_battles` before any storage access. The Bundle V6 format allows an empty list, but such a Run gives Ghost discovery nothing, and almost all are Runs the player left before the first fight, which would count as zero-win Runs in hero outcome rates.
+
+A Bundle whose `created_at_ms` is more than 8 days before the server receives it returns `422 bundle_too_old` before any storage access. The same 8 days is the R2 retention, so such a Run would already be gone had it arrived on time; accepting it would keep it, and its `bundles/<created day>/` folder, for another 8 days.
 
 Conflicts preserve the first immutable identity:
 

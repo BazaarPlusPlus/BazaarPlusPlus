@@ -181,6 +181,12 @@
       "meaning": "Bundle has no Battle projection"
     },
     {
+      "code": "bundle_too_old",
+      "status": 422,
+      "retryable": false,
+      "meaning": "Bundle was created outside R2 retention"
+    },
+    {
       "code": "rate_limited",
       "status": 429,
       "retryable": true,

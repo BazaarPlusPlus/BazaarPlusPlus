@@ -46,6 +46,7 @@ export const API_ERROR_CODES = [
   'bundle_digest_mismatch',
   'segment_digest_mismatch',
   'run_without_battles',
+  'bundle_too_old',
   'rate_limited',
   'internal_error',
   'game_api_unavailable',
