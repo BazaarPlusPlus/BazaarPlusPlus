@@ -377,19 +377,19 @@ public sealed class CollectionSourceFilteringTests
         );
         var currentCatalog = BuildCatalog(currentCatalogJson);
         AssertEqual(
-            74,
+            76,
             currentCatalog.Count,
-            "Current source catalog should include the 74 verified sources."
+            "Current source catalog should include the 76 verified sources."
         );
         AssertEqual(
-            51,
+            52,
             currentCatalog.Count(entry => entry.Kind == CollectionSourceKind.Merchant),
-            "Current source catalog should include the 51 verified merchants."
+            "Current source catalog should include the 52 verified merchants."
         );
         AssertEqual(
-            23,
+            24,
             currentCatalog.Count(entry => entry.Kind == CollectionSourceKind.Trainer),
-            "Current source catalog should include the 23 verified trainers."
+            "Current source catalog should include the 24 verified trainers."
         );
         AssertTrue(
             currentCatalog.Any(entry =>

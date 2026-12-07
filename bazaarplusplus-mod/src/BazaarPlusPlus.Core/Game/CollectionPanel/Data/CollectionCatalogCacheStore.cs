@@ -11,7 +11,7 @@ namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 /// <summary>Persist Card Facet names because their integer values have no stable meaning (ADR-0015).</summary>
 public sealed class CollectionCatalogCacheStore
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
     public const int MaxCacheFileBytes = 32 * 1024 * 1024;
 
     private static readonly UTF8Encoding Utf8NoBom = new(
@@ -238,6 +238,7 @@ public sealed class CollectionCatalogCacheStore
         public bool IsEnchantable { get; set; }
         public List<EnchantmentWire>? Enchantments { get; set; }
         public bool IsPackage { get; set; }
+        public bool IsGuidOnly { get; set; }
 
         public static CardWire From(CollectionCardVm card) =>
             new()
@@ -265,6 +266,7 @@ public sealed class CollectionCatalogCacheStore
                     })
                     .ToList(),
                 IsPackage = card.IsPackage,
+                IsGuidOnly = card.IsGuidOnly,
             };
 
         public CollectionCardVm ToVm() =>
@@ -293,6 +295,7 @@ public sealed class CollectionCatalogCacheStore
                     )
                 ),
                 IsPackage = IsPackage,
+                IsGuidOnly = IsGuidOnly,
             };
     }
 

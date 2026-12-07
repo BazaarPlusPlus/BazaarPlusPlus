@@ -230,7 +230,9 @@
       "description": "Sells Ammo items",
       "portraitTemplateId": "816e6ba0-8f5f-412e-9756-8e1901dd9d49",
       "sourceTemplateIds": [
-        "816e6ba0-8f5f-412e-9756-8e1901dd9d49"
+        "816e6ba0-8f5f-412e-9756-8e1901dd9d49",
+        "91586550-41b0-4bc0-8739-d2268f04b703",
+        "db0dbc04-7652-46e6-84bf-a616f4a8e384"
       ],
       "offerSegments": [
         {
@@ -719,6 +721,7 @@
       "description": "Sells Health and Shield items",
       "portraitTemplateId": "a4fa13f8-6beb-4b6c-839b-60af167628d9",
       "sourceTemplateIds": [
+        "6f5c1ce2-19c1-4df8-bc5a-242a0f5b5189",
         "a4fa13f8-6beb-4b6c-839b-60af167628d9"
       ],
       "offerSegments": [
@@ -793,6 +796,33 @@
             "heroMode": "SelectedHero",
             "enchantmentTypesAny": [
               "Toxic"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "Merchant",
+      "group": "tag-type-specialist",
+      "order": 20,
+      "name": "Laurel",
+      "availableHeroes": [
+        "Jules"
+      ],
+      "description": "Sells Heated and Chilled items",
+      "portraitTemplateId": "a8c54f28-4d97-49fc-8186-0ab412d3577a",
+      "sourceTemplateIds": [
+        "a8c54f28-4d97-49fc-8186-0ab412d3577a"
+      ],
+      "offerSegments": [
+        {
+          "key": "normal",
+          "kind": "Normal",
+          "rule": {
+            "heroMode": "SelectedHero",
+            "hiddenTagsAny": [
+              "HeatedReference",
+              "ChilledReference"
             ]
           }
         }
@@ -889,6 +919,7 @@
       "description": "Sells Small and Large items. Buys your Medium items at +2 value",
       "portraitTemplateId": "214fe1d5-c583-4766-99c5-c621598c83ce",
       "sourceTemplateIds": [
+        "0e5caade-789e-4184-92dc-d1ab03fcf926",
         "214fe1d5-c583-4766-99c5-c621598c83ce",
         "b8f55bb0-536e-4d5f-a328-d38f88c6d479"
       ],
@@ -971,7 +1002,8 @@
       "description": "Sells Aquatic items",
       "portraitTemplateId": "1a21931f-6183-4251-914b-c8f83dc58a30",
       "sourceTemplateIds": [
-        "1a21931f-6183-4251-914b-c8f83dc58a30"
+        "1a21931f-6183-4251-914b-c8f83dc58a30",
+        "2e2f894d-209c-47e0-905a-63b3b59c8aa8"
       ],
       "offerSegments": [
         {
@@ -1078,13 +1110,13 @@
     },
     {
       "kind": "Merchant",
-      "group": "all-hero",
-      "order": 0,
+      "group": "tag-type-specialist",
+      "order": 21,
       "name": "Prospero",
       "availableHeroes": [
         "Pygmalien"
       ],
-      "description": "Sells Economic items from any hero",
+      "description": "Sells Economic items",
       "portraitTemplateId": "bcdaa6d4-9057-4ea1-8110-a2dae217c55f",
       "sourceTemplateIds": [
         "bcdaa6d4-9057-4ea1-8110-a2dae217c55f"
@@ -1094,14 +1126,12 @@
           "key": "normal",
           "kind": "Normal",
           "rule": {
-            "heroMode": "AllHeroes",
+            "heroMode": "SelectedHero",
             "hiddenTagsAny": [
               "EconomyReference",
               "Gold",
               "Income",
-              "Value",
-              "BuyPrice",
-              "SellPrice"
+              "Value"
             ]
           }
         }
@@ -1149,6 +1179,7 @@
       "portraitTemplateId": "323e2c05-f077-4774-84a5-9e89d8d1c9b9",
       "sourceTemplateIds": [
         "323e2c05-f077-4774-84a5-9e89d8d1c9b9",
+        "342fcc56-26a4-479b-8707-46ddfb5adef2",
         "e7cac33d-864c-45c9-8a3e-c3218aa0febe"
       ],
       "offerSegments": [
@@ -1409,7 +1440,9 @@
             "heroMode": "SelectedHero",
             "hiddenTagGroupsAny": [
               "Haste",
-              "Slow",
+              "Slow"
+            ],
+            "hiddenTagsAny": [
               "Cooldown"
             ]
           }
@@ -1452,6 +1485,7 @@
       "description": "Sells items. Always sells discounted items",
       "portraitTemplateId": "e3b894b0-a078-4b1d-8793-ac6459a8361a",
       "sourceTemplateIds": [
+        "42bd0dae-7215-48cf-a526-437289e7f8d1",
         "e3b894b0-a078-4b1d-8793-ac6459a8361a"
       ],
       "offerSegments": [
@@ -2043,6 +2077,8 @@
         "Jules",
         "Karnok",
         "Mak",
+        "Pygmalien",
+        "Stelle",
         "Vanessa",
         "TheDragons"
       ],
@@ -2119,6 +2155,31 @@
           "rule": {
             "heroMode": "FixedHero",
             "hero": "Mak"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "Trainer",
+      "group": "trainer",
+      "order": 22,
+      "name": "Zurphin's Safari",
+      "availableHeroes": [],
+      "description": "Sells Monster Skills",
+      "portraitTemplateId": "b81a1c81-0a16-462a-8247-04653354b79d",
+      "sourceTemplateIds": [
+        "b81a1c81-0a16-462a-8247-04653354b79d"
+      ],
+      "offerSegments": [
+        {
+          "key": "normal",
+          "kind": "Normal",
+          "rule": {
+            "heroMode": "NeutralOnly",
+            "startingTier": {
+              "mode": "AtMost",
+              "tier": "Gold"
+            }
           }
         }
       ]

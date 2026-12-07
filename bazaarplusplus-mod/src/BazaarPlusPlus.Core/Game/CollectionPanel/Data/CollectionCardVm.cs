@@ -47,6 +47,9 @@ public sealed class CollectionCardVm
         new Dictionary<CardEnchantment, CollectionCardEnchantmentFacets>();
     public bool IsPackage { get; init; }
 
+    // SpawningEligibility GuidOnly: only an explicit id spawns the card, so no shop rule offers it.
+    public bool IsGuidOnly { get; init; }
+
     private string? _normalizedSearchCorpus;
     private string? _compactSearchCorpus;
     private string[]? _initialismKeys;

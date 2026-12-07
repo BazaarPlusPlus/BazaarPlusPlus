@@ -102,8 +102,9 @@ function matchesHero(
     return targetSelected ? matchesTarget(targetSelected) : true;
   }
   if (scope === 'excludeSelected') {
-    if (!targetSelected) return true;
-    return !heroes.includes(targetSelected);
+    // Stickybeans sells other Heroes' items only, never Common ones.
+    if (heroes.includes('Common')) return false;
+    return !targetSelected || !heroes.includes(targetSelected);
   }
   if (scope === 'commonAndSelected') {
     if (!targetSelected) return true;

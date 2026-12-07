@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Development only, never in a Payload: compares the Collection Panel's source catalog
+       (collection-sources.json) with the game's GameData.db. The catalog side runs Core's own
+       parser and offer pool resolver, so the comparison sees what the panel shows. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>BazaarPlusPlus.SourceCatalogAudit</RootNamespace>
+    <AssemblyName>BazaarPlusPlus.SourceCatalogAudit</AssemblyName>
+    <BppRequiresManagedPath>false</BppRequiresManagedPath>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference
+      Include="../../src/BazaarPlusPlus.Core/BazaarPlusPlus.Core.csproj"
+      SetTargetFramework="TargetFramework=net10.0"
+    />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <PackageReference Include="Newtonsoft.Json" />
+  </ItemGroup>
+</Project>
