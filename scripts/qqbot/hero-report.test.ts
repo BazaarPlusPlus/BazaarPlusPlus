@@ -142,3 +142,20 @@ test('an empty day shows no average and no peak hour', () => {
   expect(overview).not.toContain('NaN');
   expect(overview).not.toContain('高峰');
 });
+
+test('every CSS variable the images use is defined', () => {
+  const report = buildReport(snapshot);
+  for (const html of [
+    renderOverview(report, highlights, 3),
+    renderHeroes(report, highlights, 3),
+    renderPlayers(highlights)
+  ]) {
+    const defined = new Set(
+      [...html.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])
+    );
+    const used = new Set(
+      [...html.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])
+    );
+    expect([...used].filter((name) => !defined.has(name))).toEqual([]);
+  }
+});

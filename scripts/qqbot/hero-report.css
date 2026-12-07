@@ -3,24 +3,24 @@
 }
 body {
   margin: 0;
-  background: var(--bg-canvas);
-  color: var(--text-1);
-  font-family: var(--font-ui);
+  background: var(--bpp-bg-canvas);
+  color: var(--bpp-text-1);
+  font-family: var(--bpp-font-ui);
   font-variant-numeric: tabular-nums;
 }
 main {
   display: flex;
   width: 720px;
   flex-direction: column;
-  gap: var(--space-24);
-  padding-bottom: var(--space-24);
-  background: var(--bg-canvas);
+  gap: var(--bpp-space-24);
+  padding-bottom: var(--bpp-space-24);
+  background: var(--bpp-bg-canvas);
 }
 section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
-  padding: 0 var(--space-24);
+  gap: var(--bpp-space-12);
+  padding: 0 var(--bpp-space-24);
 }
 
 .banner {
@@ -29,7 +29,7 @@ section {
   height: 220px;
   flex-direction: column;
   justify-content: space-between;
-  padding: var(--space-24);
+  padding: var(--bpp-space-24);
   background-position: center 30%;
   background-size: cover;
 }
@@ -40,7 +40,7 @@ section {
     180deg,
     rgba(17, 16, 15, 0.35) 0%,
     rgba(17, 16, 15, 0.55) 55%,
-    var(--bg-canvas) 100%
+    var(--bpp-bg-canvas) 100%
   );
   content: '';
 }
@@ -50,14 +50,14 @@ section {
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--bpp-space-8);
   font-size: 15px;
   font-weight: 600;
   line-height: 1.6;
 }
 .brand svg {
-  width: var(--icon-lg);
-  height: var(--icon-lg);
+  width: var(--bpp-icon-lg);
+  height: var(--bpp-icon-lg);
 }
 .title {
   display: flex;
@@ -72,7 +72,7 @@ h1 {
   letter-spacing: -0.01em;
 }
 .date {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
   font-size: 15px;
   line-height: 1.6;
 }
@@ -88,31 +88,31 @@ h2 {
   justify-content: space-between;
 }
 .note {
-  color: var(--text-3);
+  color: var(--bpp-text-3);
   font-size: 14px;
   line-height: 1.5;
 }
 
 .panel {
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  background: var(--bg-panel);
+  border: 1px solid var(--bpp-line);
+  border-radius: var(--bpp-r-panel);
+  background: var(--bpp-bg-panel);
 }
 
 .tiles {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-12);
+  gap: var(--bpp-space-12);
 }
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-16);
+  gap: var(--bpp-space-4);
+  padding: var(--bpp-space-16);
 }
 .tile .label {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.5;
@@ -123,32 +123,32 @@ h2 {
   line-height: 1.2;
 }
 .tile .sub {
-  color: var(--text-3);
+  color: var(--bpp-text-3);
   font-size: 14px;
   line-height: 1.5;
 }
 
 .delta {
-  color: var(--text-3);
+  color: var(--bpp-text-3);
 }
 .delta.up {
-  color: var(--success);
+  color: var(--bpp-success);
 }
 .delta.down {
-  color: var(--danger-text);
+  color: var(--bpp-danger-text);
 }
 
 .chart {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: var(--space-12);
-  padding: var(--space-24) var(--space-16) var(--space-16);
+  gap: var(--bpp-space-12);
+  padding: var(--bpp-space-24) var(--bpp-space-16) var(--bpp-space-16);
 }
 .day {
   display: grid;
-  gap: var(--space-4);
-  color: var(--text-2);
+  gap: var(--bpp-space-4);
+  color: var(--bpp-text-2);
   font-size: 13px;
   line-height: 1.2;
   text-align: center;
@@ -161,41 +161,41 @@ h2 {
   position: absolute;
   bottom: 0;
   width: 100%;
-  border-radius: var(--r-inner) var(--r-inner) 0 0;
-  background: var(--bg-selected);
+  border-radius: var(--bpp-r-inner) var(--bpp-r-inner) 0 0;
+  background: var(--bpp-bg-selected);
 }
 .bar-count {
   position: absolute;
   right: 0;
-  bottom: calc(100% + var(--space-4));
+  bottom: calc(100% + var(--bpp-space-4));
   left: 0;
 }
 .day.today {
-  color: var(--text-1);
+  color: var(--bpp-text-1);
   font-weight: 600;
 }
 .day.today .bar {
-  background: var(--accent);
+  background: var(--bpp-accent);
 }
 
 .callouts {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-12);
+  gap: var(--bpp-space-12);
 }
 .callout {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-16);
+  gap: var(--bpp-space-4);
+  padding: var(--bpp-space-16);
   border-left: 3px solid var(--hero-color);
 }
 .callout.flat {
   justify-content: center;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--bpp-line);
 }
 .callout .label {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -205,7 +205,7 @@ h2 {
   line-height: 1.4;
 }
 .callout .value {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -217,8 +217,8 @@ table {
 th,
 td {
   height: 48px;
-  padding: 0 var(--space-16);
-  border-bottom: 1px solid var(--line);
+  padding: 0 var(--bpp-space-16);
+  border-bottom: 1px solid var(--bpp-line);
   text-align: left;
   white-space: nowrap;
 }
@@ -226,8 +226,8 @@ tr:last-child td {
   border-bottom: 0;
 }
 th {
-  height: var(--control-md);
-  color: var(--text-3);
+  height: var(--bpp-control-md);
+  color: var(--bpp-text-3);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.5;
@@ -243,18 +243,18 @@ td {
   font-weight: 600;
 }
 .muted {
-  color: var(--text-2);
+  color: var(--bpp-text-2);
 }
 .hero {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--bpp-space-8);
 }
 .dot {
   width: 8px;
   height: 8px;
   flex-shrink: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--bpp-r-pill);
   background: var(--hero-color);
 }
 .player {
@@ -268,20 +268,20 @@ td {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-12);
+  gap: var(--bpp-space-12);
 }
 .track {
   width: 96px;
-  height: var(--progress-height);
+  height: var(--bpp-progress-height);
   overflow: hidden;
-  border-radius: var(--r-pill);
-  background: var(--bg-hover);
+  border-radius: var(--bpp-r-pill);
+  background: var(--bpp-bg-hover);
 }
 .fill {
   display: block;
   height: 100%;
-  border-radius: var(--r-pill);
-  background: var(--accent);
+  border-radius: var(--bpp-r-pill);
+  background: var(--bpp-accent);
 }
 .meter > span:last-child {
   min-width: 56px;
@@ -290,8 +290,8 @@ td {
 footer {
   display: flex;
   justify-content: space-between;
-  padding: 0 var(--space-24);
-  color: var(--text-3);
+  padding: 0 var(--bpp-space-24);
+  color: var(--bpp-text-3);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -300,8 +300,8 @@ footer {
   display: flex;
   height: 140px;
   align-items: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-16);
+  gap: var(--bpp-space-4);
+  padding: var(--bpp-space-16);
 }
 .hour {
   display: flex;
@@ -310,8 +310,8 @@ footer {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-6);
-  color: var(--text-3);
+  gap: var(--bpp-space-6);
+  color: var(--bpp-text-3);
   font-size: 13px;
   line-height: 1.2;
 }
@@ -325,10 +325,10 @@ footer {
   bottom: 0;
   width: 100%;
   border-radius: 2px 2px 0 0;
-  background: var(--bg-selected);
+  background: var(--bpp-bg-selected);
 }
 .hour.peak .bar {
-  background: var(--accent);
+  background: var(--bpp-accent);
 }
 .hour .tick {
   height: 16px;
@@ -343,17 +343,17 @@ footer {
 .picks-table th[scope='row'],
 .picks-table td {
   height: auto;
-  padding: var(--space-8) var(--space-16);
+  padding: var(--bpp-space-8) var(--bpp-space-16);
 }
 .picks-table th[scope='row'] {
-  color: var(--text-1);
+  color: var(--bpp-text-1);
 }
 .picks-table tr:last-child th[scope='row'] {
   border-bottom: 0;
 }
 .pick-list {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--bpp-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -361,7 +361,7 @@ footer {
 .pick-list li {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-8);
+  gap: var(--bpp-space-8);
 }
 .pick-list li > span:first-child {
   overflow-wrap: anywhere;
@@ -371,7 +371,7 @@ footer {
 .records {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-12);
+  gap: var(--bpp-space-12);
 }
 .records .value {
   overflow: hidden;
