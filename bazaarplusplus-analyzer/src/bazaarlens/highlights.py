@@ -6,8 +6,6 @@ from bazaarlens.analysis import AnalysisResources, AnalysisWindow, open_analysis
 from bazaarlens.facts.admission import LEGEND_RANK
 from bazaarlens.facts.store import FactStore, parse_source_day
 
-PERFECT_LEADERS = 5
-
 _NAMES = """
 CREATE TEMP VIEW player_names AS
 SELECT player_account_id, arg_max(player_display_name, recorded_at_utc) AS name
@@ -155,8 +153,7 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
             connection,
             """
             SELECT count(DISTINCT player_account_id) AS players,
-                   count(*) FILTER (WHERE ten_win) AS ten_win_runs,
-                   count(*) FILTER (WHERE victories=10 AND losses=0) AS perfect_runs
+                   count(*) FILTER (WHERE ten_win) AS ten_win_runs
             FROM day_runs
             """,
         )[0]
@@ -169,17 +166,6 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
                 GROUP BY h
                 """
             ).fetchall()
-        )
-        perfect_leaders = _rows(
-            connection,
-            f"""
-            SELECT name, count(*) AS perfect, mode(hero ORDER BY hero) AS hero
-            FROM day_runs
-            WHERE victories=10 AND losses=0
-            GROUP BY player_account_id, name
-            ORDER BY perfect DESC, name, player_account_id
-            LIMIT {PERFECT_LEADERS}
-            """,
         )
         records = {
             "legend_rating": _run_record(connection, "final_rating", legend),
@@ -207,7 +193,6 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
         "day": source_day.isoformat(),
         **{key: int(value) for key, value in summary.items()},
         "hourly_runs": [int(by_hour.get(hour, 0)) for hour in range(24)],
-        "perfect_leaders": perfect_leaders,
         "hero_picks": hero_picks,
         "records": records,
     }
