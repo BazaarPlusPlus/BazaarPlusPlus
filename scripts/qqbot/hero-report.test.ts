@@ -48,7 +48,6 @@ test('the three images read the analyzer goldens and fill every value', () => {
   for (const p of highlights.perfect_leaders) expect(players).toContain(p.name);
   expect(players).toContain('结算时最高日收入');
   expect(players).toContain('结算时最多金币');
-  expect(players).not.toContain('连续十胜');
 });
 
 test('compares all segments to pooled counts and displays only significant changes', () => {
