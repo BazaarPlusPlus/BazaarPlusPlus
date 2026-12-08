@@ -36,21 +36,6 @@ WHERE r.ten_win AND c.card_set_label IN ('player_hand', 'player_skills')
   AND coalesce(c.card_type, 0) <> 7 AND coalesce(c.name, '') <> ''
 """
 
-_STREAKS = """
-CREATE TEMP VIEW streaks AS
-SELECT player_account_id, name, count(*) AS streak, mode(hero ORDER BY hero) AS hero
-FROM (
-  SELECT *,
-         row_number() OVER (PARTITION BY player_account_id ORDER BY ended_at_utc, run_id)
-         - row_number() OVER (
-             PARTITION BY player_account_id, ten_win ORDER BY ended_at_utc, run_id
-           ) AS grp
-  FROM day_runs
-)
-WHERE ten_win
-GROUP BY player_account_id, name, grp
-"""
-
 
 class HighlightsError(RuntimeError):
     """The requested Source Day has no seal in the Fact Store."""
@@ -150,7 +135,6 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
     with open_analysis(store, window, ("runs", "battles", "battle_cards"), resources) as connection:
         for view in (_NAMES, _DAY_RUNS.format(day=sql_string(source_day.isoformat())), _BOARDS):
             connection.execute(view)
-        connection.execute(_STREAKS)
         summary = _rows(
             connection,
             """
@@ -184,13 +168,6 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
         records = {
             "legend_rating": _run_record(connection, "final_rating", legend),
             "legend_gain": _player_record(connection, "sum(final_rating_delta)", legend),
-            "ten_win_streak": _first(
-                connection,
-                """
-                SELECT name, streak AS value, hero FROM streaks
-                ORDER BY streak DESC, name, player_account_id LIMIT 1
-                """,
-            ),
             "ten_win_heroes": _player_record(connection, "count(DISTINCT hero)", "ten_win"),
             "income": _run_record(connection, "income", "TRUE"),
             "gold": _run_record(connection, "gold", "TRUE"),
