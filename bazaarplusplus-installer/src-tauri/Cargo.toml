@@ -131,6 +131,13 @@ opt-level = 3
 [profile.release.package.lz4_flex]
 opt-level = 3
 
+# Line tables keep file:line in backtraces; CARGO_PROFILE_DEV_DEBUG=full restores locals for a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # `tauri dev` runs the same card catalog export; unoptimized it takes many times longer.
 [profile.dev.package.card-catalog]
 opt-level = 3
