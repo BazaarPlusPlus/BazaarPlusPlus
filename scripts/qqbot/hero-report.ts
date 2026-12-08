@@ -50,7 +50,6 @@ export interface Highlights {
   records: Record<
     | 'legend_rating'
     | 'legend_gain'
-    | 'ten_win_streak'
     | 'ten_win_heroes'
     | 'income'
     | 'gold'
@@ -422,7 +421,6 @@ const RECORDS: [keyof Highlights['records'], string, (v: number) => string][] =
   [
     ['legend_rating', '最高传奇分', count],
     ['legend_gain', '传奇分涨幅最多', (v) => `+${count(v)}`],
-    ['ten_win_streak', '最长连续十胜', (v) => `${v} 连胜`],
     ['ten_win_heroes', '十胜英雄最多', (v) => `${v} 个英雄`],
     ['income', '结算时最高日收入', count],
     ['gold', '结算时最多金币', count],
