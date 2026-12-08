@@ -37,10 +37,8 @@ export interface Highlights {
   day: string;
   players: number;
   ten_win_runs: number;
-  perfect_runs: number;
   /** Runs by the UTC hour they started, 0 to 23. */
   hourly_runs: number[];
-  perfect_leaders: (Named & { perfect: number })[];
   hero_picks: {
     hero: string;
     ten_win_runs: number;
@@ -50,6 +48,7 @@ export interface Highlights {
   records: Record<
     | 'legend_rating'
     | 'legend_gain'
+    | 'ten_win_streak'
     | 'ten_win_heroes'
     | 'income'
     | 'gold'
@@ -421,6 +420,7 @@ const RECORDS: [keyof Highlights['records'], string, (v: number) => string][] =
   [
     ['legend_rating', '最高传奇分', count],
     ['legend_gain', '传奇分涨幅最多', (v) => `+${count(v)}`],
+    ['ten_win_streak', '最长连续十胜', (v) => `${v} 连胜`],
     ['ten_win_heroes', '十胜英雄最多', (v) => `${v} 个英雄`],
     ['income', '结算时最高日收入', count],
     ['gold', '结算时最多金币', count],
@@ -430,15 +430,6 @@ const RECORDS: [keyof Highlights['records'], string, (v: number) => string][] =
   ];
 
 export function renderPlayers(highlights: Highlights): string {
-  const perfect = highlights.perfect_leaders
-    .map(
-      (p) => `<tr>
-  <td><span class="player">${escape(p.name || '—')}</span></td>
-  <td>${hero(p.hero)}</td>
-  <td class="num strong">${count(p.perfect)} 次</td>
-</tr>`
-    )
-    .join('\n');
   const records = RECORDS.map(([key, label, format]) => {
     const item = highlights.records[key];
     if (!item) return '';
@@ -446,8 +437,6 @@ export function renderPlayers(highlights: Highlights): string {
   }).join('');
   return fill('hero-report-players.html', {
     date: date(highlights.day),
-    perfectRuns: count(highlights.perfect_runs),
-    perfect,
     records
   });
 }

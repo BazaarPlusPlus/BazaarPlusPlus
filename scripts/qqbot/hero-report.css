@@ -257,13 +257,6 @@ td {
   border-radius: var(--bpp-r-pill);
   background: var(--hero-color);
 }
-.player {
-  display: block;
-  max-width: 220px;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-}
 .meter {
   display: flex;
   align-items: center;

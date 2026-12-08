@@ -6,8 +6,6 @@ from bazaarlens.analysis import AnalysisResources, AnalysisWindow, open_analysis
 from bazaarlens.facts.admission import LEGEND_RANK
 from bazaarlens.facts.store import FactStore, parse_source_day
 
-PERFECT_LEADERS = 5
-
 _NAMES = """
 CREATE TEMP VIEW player_names AS
 SELECT player_account_id, arg_max(player_display_name, recorded_at_utc) AS name
@@ -34,6 +32,21 @@ JOIN battle_cards_fact c
   ON c.bundle_id=r.bundle_id AND c.run_id=r.run_id AND c.battle_id=r.final_battle_id
 WHERE r.ten_win AND c.card_set_label IN ('player_hand', 'player_skills')
   AND coalesce(c.card_type, 0) <> 7 AND coalesce(c.name, '') <> ''
+"""
+
+_STREAKS = """
+CREATE TEMP VIEW streaks AS
+SELECT player_account_id, name, count(*) AS streak, mode(hero ORDER BY hero) AS hero
+FROM (
+  SELECT *,
+         row_number() OVER (PARTITION BY player_account_id ORDER BY ended_at_utc, run_id)
+         - row_number() OVER (
+             PARTITION BY player_account_id, ten_win ORDER BY ended_at_utc, run_id
+           ) AS grp
+  FROM day_runs
+)
+WHERE ten_win
+GROUP BY player_account_id, name, grp
 """
 
 
@@ -135,12 +148,12 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
     with open_analysis(store, window, ("runs", "battles", "battle_cards"), resources) as connection:
         for view in (_NAMES, _DAY_RUNS.format(day=sql_string(source_day.isoformat())), _BOARDS):
             connection.execute(view)
+        connection.execute(_STREAKS)
         summary = _rows(
             connection,
             """
             SELECT count(DISTINCT player_account_id) AS players,
-                   count(*) FILTER (WHERE ten_win) AS ten_win_runs,
-                   count(*) FILTER (WHERE victories=10 AND losses=0) AS perfect_runs
+                   count(*) FILTER (WHERE ten_win) AS ten_win_runs
             FROM day_runs
             """,
         )[0]
@@ -154,20 +167,16 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
                 """
             ).fetchall()
         )
-        perfect_leaders = _rows(
-            connection,
-            f"""
-            SELECT name, count(*) AS perfect, mode(hero ORDER BY hero) AS hero
-            FROM day_runs
-            WHERE victories=10 AND losses=0
-            GROUP BY player_account_id, name
-            ORDER BY perfect DESC, name, player_account_id
-            LIMIT {PERFECT_LEADERS}
-            """,
-        )
         records = {
             "legend_rating": _run_record(connection, "final_rating", legend),
             "legend_gain": _player_record(connection, "sum(final_rating_delta)", legend),
+            "ten_win_streak": _first(
+                connection,
+                """
+                SELECT name, streak AS value, hero FROM streaks
+                ORDER BY streak DESC, name, player_account_id LIMIT 1
+                """,
+            ),
             "ten_win_heroes": _player_record(connection, "count(DISTINCT hero)", "ten_win"),
             "income": _run_record(connection, "income", "TRUE"),
             "gold": _run_record(connection, "gold", "TRUE"),
@@ -184,7 +193,6 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
         "day": source_day.isoformat(),
         **{key: int(value) for key, value in summary.items()},
         "hourly_runs": [int(by_hour.get(hour, 0)) for hour in range(24)],
-        "perfect_leaders": perfect_leaders,
         "hero_picks": hero_picks,
         "records": records,
     }

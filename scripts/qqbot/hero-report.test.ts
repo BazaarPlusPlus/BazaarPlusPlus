@@ -45,10 +45,10 @@ test('the three images read the analyzer goldens and fill every value', () => {
   expect(heroes).toContain('测试物品');
   expect(heroes).toContain('Fixture Item');
   expect(heroes).toContain('100.0%');
-  for (const p of highlights.perfect_leaders) expect(players).toContain(p.name);
+  expect(players).toContain('最长连续十胜');
+  expect(players).not.toContain('完美十胜');
   expect(players).toContain('结算时最高日收入');
   expect(players).toContain('结算时最多金币');
-  expect(players).not.toContain('连续十胜');
 });
 
 test('compares all segments to pooled counts and displays only significant changes', () => {
