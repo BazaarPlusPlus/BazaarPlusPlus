@@ -97,7 +97,7 @@ staging/ptr 的 CompatCheck 编译只在 Snapshot Lock 更新、手动检查和�
 
 `checks.yml` 的 `master` push 仅在缓存键相关路径（Installer Rust、Android Gradle 包装器与脚本、Mod NuGet 锁文件）变化时触发，避免合并后重复执行已在 PR 通过的检查，同时保持 `master` 缓存预热；选中的 Installer 原生 job 保存 Rust 缓存，其他事件只恢复缓存。Windows 因较少运行可能遇到冷构建，接受这一代价以避免每次共享源码修改都运行两个原生工具链。Installer 步骤耗时直接写入各 job 摘要，不再通过独立报告 job 阻塞合并。严格 Rust API 文档编译放到发布验证，普通源码检查保留编译、lint、测试和绑定检查。
 
-源码检查不替代实际运行和发布验收。Mod online 编译与测试不能验证 Unity/Mono 或设备加载；Android 检查仍须取得 Interop Snapshot 与 Loader Release。本地 `mod::check` 与 `mod::test` 不编译 Android Host，共享代码改动仍需另跑 Android 验证。Android App 的 lane 只做 lint、两个 APK 的构建和 JVM 单元测试，不需要游戏文件或私有存储凭据；App 能否加载游戏，仍要在开发机的 arm64 AVD 上验证（`bazaarplusplus-android/AGENTS.md`）。正式发布在所选平台执行完整 Mod 验证，桌面还执行性能与 staging/ptr 检查，Installer 的发布构建执行完整原生验证；`dry_run` 仅准备 Payload。具体流程见 [产品发布](release.md)。运行时依赖升级仍要验证实际启动与受影响功能。
+源码检查不替代实际运行和发布验收。Mod online 编译与测试不能验证 Unity/Mono 或设备加载；Android 检查仍须取得 Interop Snapshot 与 Loader Release。本地 `mod::check` 与 `mod::test` 不编译 Android Host，共享代码改动仍需另跑 Android 验证。Android App 的 lane 只做 lint、两个 APK 的构建和 JVM 单元测试，不需要游戏文件或私有存储凭据；App 能否加载游戏，仍要在开发机的 arm64 AVD 上验证（见下文“Android 冒烟”）。正式发布在所选平台执行完整 Mod 验证，桌面还执行性能与 staging/ptr 检查，Installer 的发布构建执行完整原生验证；`dry_run` 仅准备 Payload。具体流程见 [产品发布](release.md)。运行时依赖升级仍要验证实际启动与受影响功能。
 
 游戏程序集快照只存在于私有存储，不进公开仓库或 Actions cache。Mod job 使用 `CLOUDFLARE_API_TOKEN` 和账号变量 `CLOUDFLARE_ACCOUNT_ID`；Dependabot 也要注册对应 secrets。被选中的仓库内 job 缺凭据会失败。fork PR 保留明确的跳过例外，汇总说明未验证游戏兼容性；合并前仍需本地验证证据，不能把跳过当作通过。
 
@@ -111,7 +111,7 @@ staging/ptr 的 CompatCheck 编译只在 Snapshot Lock 更新、手动检查和�
 
 ### 本机矩阵与登录准备
 
-`just setup-device` 准备常驻 Android AVD，并验证每台设备的游戏账号仍能自动登录；支持的宿主、seed 镜像、设备名字、尺寸、端口和参数以 `bun scripts/android/setup-device.ts --help` 为准。macOS Apple Silicon 使用原生 ARM64 镜像；Windows x64 使用带 ARM64 转译的 x86_64 镜像，先检查转译能力，再验证实际游戏和 BPP。为了性能，同一时间只运行一台模拟器：init 在有模拟器运行时不启动，手机可以保持连接。init 为部署指定目标 serial；后续 `just android::*` 设备命令、`just mod::android-*` 和 walkthrough 在多设备连接时要设置 `ANDROID_SERIAL`，目标不在线就报错，不回退到另一台。未指定时只接受唯一一台设备，walkthrough 还核对 AVD 名字。`just list-devices` 只显示配置和上次结果，不证明当前登录仍有效。Agent 入口是 `.agents/skills/setup-device/SKILL.md`。跨设备的界面走查是用户调用的 `/walkthrough`（`.agents/skills/walkthrough/`）：逐台到达各个界面并截图，生成本地 HTML 网格，命令见 `just walkthrough --help`。History 需要对局数据时，用 `just history-sample <desktop|android>` 从云端取最近的几局，作为本机账号的仅历史对局写入；`clear` 把它们删除。命令先停止游戏，用法见 `--help`。
+`just setup-device` 准备常驻 Android AVD，并验证每台设备的游戏账号仍能自动登录；支持的宿主、seed 镜像、设备名字、尺寸、端口和参数以 `bun scripts/android/setup-device.ts --help` 为准。macOS Apple Silicon 使用原生 ARM64 镜像；Windows x64 使用带 ARM64 转译的 x86_64 镜像，先检查转译能力，再验证实际游戏和 BPP。为了性能，同一时间只运行一台模拟器：init 在有模拟器运行时不启动，手机可以保持连接。init 为部署指定目标 serial；后续 `just android::*` 设备命令、`just mod::android-*` 和 walkthrough 在多设备连接时要设置 `ANDROID_SERIAL`，目标不在线就报错，不回退到另一台。未指定时只接受唯一一台设备，walkthrough 还核对 AVD 名字。`just list-devices` 只显示配置和上次结果，不证明当前登录仍有效。跨设备的界面走查是用户调用的 `/walkthrough`（`.agents/skills/walkthrough/`）：逐台到达各个界面并截图，生成本地 HTML 网格，命令见 `just walkthrough --help`。History 需要对局数据时，用 `just history-sample <desktop|android>` 从云端取最近的几局，作为本机账号的仅历史对局写入；`clear` 把它们删除。命令先停止游戏，用法见 `--help`。
 
 矩阵按 Mobile UI 的三个布局分支选设备：
 
@@ -123,7 +123,7 @@ staging/ptr 的 CompatCheck 编译只在 Snapshot Lock 更新、手动检查和�
 
 近方屏 AVD 只是固定的屏幕形状，不模拟折叠铰链，矩阵不覆盖折叠。高密度、未知 DPI、16:9、16:10、4:3 和阈值两侧由布局单测覆盖，见 [Mobile UI](../bazaarplusplus-mod/docs/architecture/mobile-ui.md)。
 
-每台 AVD 都按玩家的方式运行游戏：官方游戏加 debug Android App，从 App 的启动器点 Play 启动（[ADR 0012](adr/0012-android-app.md)）。退役的注入版 APK 不是玩家的流程；init 发现游戏的 `base.apk` 与锁里的 `apkSha256` 不一致时，卸载它，用 `adb install-multiple` 换装锁定版本的官方 APK（Play 版是 base 加 split）。init 每次都重装 debug App、推送 Development interop、部署当前源码的 mod，配置里有 `[game]` 账号时写进 App 的沙盒，然后点 Play，要求本次日志出现主菜单和随后的 hook 统计，并核对截图的尺寸和密度。没有 `[game]` 账号时，在模拟器窗口中登录。缺少的设备从关机的 seed AVD 复制磁盘，省去重新安装。已有设备保留数据：init 就地改写它的屏幕配置，使之符合矩阵；系统镜像不同的设备不能就地改写，init 停止，用 `--recreate` 删除它并重新从 seed 复制，它的数据和登录随之丢失。名字不在矩阵里的 AVD，init 不改名也不删除；镜像相同的可以用 `--seed` 当 seed，`just list-devices` 会列出它们。`bpp_emu_20_9` 装 Google Play 版（`android-play`），其余装发行商 APK（`android-publisher`）；换来源时 init 先卸载游戏，因为两个来源的签名不同。官方 APK、App 的运行时（`build/runtime`）和 interop 包（`build/interop-<source>.zip`）第一次要从私有存储取，命令见 `--help`。Development interop 跳过平台清单、Managed Payload 暂存、启动记录和 Updater 换入；要测这一段，按 `bazaarplusplus-android/AGENTS.md` 用 `dev-manifest-port`。
+每台 AVD 都按玩家的方式运行游戏：官方游戏加 debug Android App，从 App 的启动器点 Play 启动（[ADR 0012](adr/0012-android-app.md)）。退役的注入版 APK 不是玩家的流程；init 发现游戏的 `base.apk` 与锁里的 `apkSha256` 不一致时，卸载它，用 `adb install-multiple` 换装锁定版本的官方 APK（Play 版是 base 加 split）。init 每次都重装 debug App、推送 Development interop、部署当前源码的 mod，配置里有 `[game]` 账号时写进 App 的沙盒，然后点 Play，要求本次日志出现主菜单和随后的 hook 统计，并核对截图的尺寸和密度。没有 `[game]` 账号时，在模拟器窗口中登录。缺少的设备从关机的 seed AVD 复制磁盘，省去重新安装。已有设备保留数据：init 就地改写它的屏幕配置，使之符合矩阵；系统镜像不同的设备不能就地改写，init 停止，用 `--recreate` 删除它并重新从 seed 复制，它的数据和登录随之丢失。名字不在矩阵里的 AVD，init 不改名也不删除；镜像相同的可以用 `--seed` 当 seed，`just list-devices` 会列出它们。`bpp_emu_20_9` 装 Google Play 版（`android-play`），其余装发行商 APK（`android-publisher`）；换来源时 init 先卸载游戏，因为两个来源的签名不同。官方 APK、App 的运行时（`build/runtime`）和 interop 包（`build/interop-<source>.zip`）第一次要从私有存储取，命令见 `--help`。Development interop 跳过平台清单、Managed Payload 暂存、启动记录和 Updater 换入；要测这一段，按 `bazaarplusplus-android/README.md` 用 `dev-manifest-port`。
 
 | 验证层 | 需要证明什么 |
 | --- | --- |
