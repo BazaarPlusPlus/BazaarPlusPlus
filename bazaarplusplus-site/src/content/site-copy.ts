@@ -803,8 +803,8 @@ const zh: LocalizedSiteCopy = {
     },
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
     noteParagraphs: [
-      '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本。',
-      '如果安装后未生效，或被安全软件拦截，可以参考故障排查说明，或重新安装游戏与 BazaarPlusPlus。'
+      '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本',
+      '如果安装后未生效，或被安全软件拦截，可以参考故障排查说明，或重新安装游戏与 BazaarPlusPlus'
     ]
   },
   support: {
@@ -996,14 +996,14 @@ const en: LocalizedSiteCopy = {
     reset: 'Reset password',
     account: 'My account',
     heroes: 'Hero stats',
-    codex: 'Game codex',
+    codex: 'Game Codex',
     tutorial: 'Tutorial',
     download: 'Download',
     support: 'Support',
-    'not-found': 'Page not found'
+    'not-found': 'Page Not Found'
   },
   codex: {
-    title: 'Game codex',
+    title: 'Game Codex',
     subtitle:
       'Browse items, skills, monster boards and drops, skill trainers, merchant pools, and events.',
     filtersLabel: 'Codex filters',

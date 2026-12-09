@@ -541,7 +541,7 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(
     rerolled.locator('[title="Cost 2 gold"] .bpp-run-stat-value')
   ).toHaveText('2');
-  await expect(shop).toContainText('net −6 gold');
+  await expect(shop).toContainText('Net −6 gold');
   await expect(
     shop.locator('.bpp-decision-row').filter({ hasText: 'Chose' }).first()
   ).toContainText('Ande');
@@ -566,13 +566,13 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(upgrade.locator('[data-icon="tier-upgrade"]')).toBeVisible();
   await dayTabs.getByRole('button', { name: /^Day 1\b/ }).click();
   await expect(
-    page.getByRole('button', { name: 'Download all frames' })
+    page.getByRole('button', { name: 'Export stream (.json)' })
   ).toHaveCount(0);
   await main.getByText('Raw frames', { exact: true }).click();
   await main.getByLabel('Frame sequence').selectOption('7');
   await expect(main.locator('pre')).toContainText('"RespondsToSeq": 6');
   await expect(
-    main.getByRole('button', { name: 'Download bytes' })
+    main.getByRole('button', { name: 'Download frame (.bin)' })
   ).toBeVisible();
   await main.getByText('Raw frames', { exact: true }).click();
   const bought = shop.getByRole('button', {
@@ -584,12 +584,14 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await expect(panel.locator('.bpp-moment-title')).toHaveAccessibleName(
     'Day 1 · Hour 1 · Bought · Mantis Shrimp'
   );
-  await expect(panel.getByRole('list', { name: 'Picked from' })).toHaveCount(0);
+  await expect(
+    panel.getByRole('list', { name: 'Offered choices' })
+  ).toHaveCount(0);
   const purchase = bought.locator('..');
   await expect(purchase.locator(':scope > [title="2 gold"]')).toBeVisible();
   const alternatives = decisions
     .locator('.bpp-replay-alternatives')
-    .getByRole('list', { name: 'Alternatives (2)' });
+    .getByRole('list', { name: 'Other options (2)' });
   await expect(alternatives.getByRole('listitem')).toHaveCount(2);
   await expect(alternatives).not.toContainText('Mantis Shrimp');
   await bought.press('ArrowDown');

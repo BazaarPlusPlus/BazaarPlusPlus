@@ -362,6 +362,22 @@ export async function loadIndex(
   };
 }
 
+function stripMarkupTags(raw: string): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '<') {
+      inTag = true;
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out.trim();
+}
+
 export async function loadText(
   fetcher: CardCatalogFetch,
   url: string
@@ -414,7 +430,7 @@ export async function loadText(
           : null;
       const rawDesc =
         typeof entry.description === 'string'
-          ? entry.description.replaceAll(/<\/?[^>]+>/g, '').trim()
+          ? stripMarkupTags(entry.description)
           : '';
       keywords[key.toLowerCase()] = {
         label,
