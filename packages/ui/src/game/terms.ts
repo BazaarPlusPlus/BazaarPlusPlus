@@ -32,7 +32,11 @@ export function rankLabel(
 export type GameTerms = {
   tiers: Record<CardTier, string>;
   enchantments: Record<Enchantment, string>;
-  stats: Record<CardGemKind, string> & { multicast: string; ammo: string };
+  stats: Record<CardGemKind, string> & {
+    multicast: string;
+    ammo: string;
+    rage: string;
+  };
   card: CardDetailLabels & { close: string };
   day: string;
   pvp: string;
@@ -63,11 +67,18 @@ export type GameTerms = {
     showAllPool: string;
     slots: string;
     reroll: string;
+    rerollIncreasing: string;
     free: string;
     multiBuy: string;
     forcedTiers: string;
     allHeroes: string;
     heroFilter: string;
+    heroFilterLabel: string;
+    otherHeroesOnly: string;
+    neutralOnly: string;
+    excludeTag: string;
+    enchantable: string;
+    merchantPool: string;
     enchantBehavior: string;
     enchantRandomBehavior: string;
     upgradeBehavior: string;
@@ -203,7 +214,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       regen: 'Regeneration',
       lifesteal: 'Lifesteal',
       multicast: 'Multicast',
-      ammo: 'Ammo'
+      ammo: 'Ammo',
+      rage: 'Rage'
     },
     card: {
       close: 'Close',
@@ -212,8 +224,12 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       sizes: { Small: 'Small', Medium: 'Medium', Large: 'Large' },
       ammo: 'Ammo',
       cooldown: 'Cooldown',
+      multicast: 'Multicast',
       seconds: 's',
-      unavailable: 'Unavailable'
+      unavailable: 'Card details unavailable',
+      missingLine: 'Effect text unavailable',
+      unknownValueHint: 'Value depends on in-run state',
+      tierOnly: '{tiers} only'
     },
     day: 'Day {n}',
     pvp: 'PvP',
@@ -224,7 +240,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: 'Empty board',
     missingSkills: 'Skills not recorded',
     emptySkills: 'No skills',
-    moreSkills: 'Show {n} more',
+    moreSkills: 'Show {n} more skills',
     fewerSkills: 'Show fewer skills',
     loading: 'Loading…',
     replay: {
@@ -233,14 +249,14 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       stash: 'Stash',
       unknown: 'State unavailable',
       empty: 'Empty',
-      pickedFrom: 'Picked from',
-      alternatives: 'Alternatives ({n})',
-      alternativesCaption: 'Options',
+      pickedFrom: 'Offered choices',
+      alternatives: 'Other options ({n})',
+      alternativesCaption: 'Other options',
       chosen: 'Chosen',
       goldTotal: 'Gold',
       healthTotal: 'Health',
       level: 'Level',
-      resultOffer: 'Offered',
+      resultOffer: 'Rolled offers',
       rerollResults: 'Reroll results',
       rerollCaption: 'Reroll',
       previous: 'Previous',
@@ -250,7 +266,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       dayNav: 'Day navigation',
       passedOver: 'Passed over {n}',
       skipped: 'Skipped {n}',
-      soldImmediately: 'sold immediately',
+      soldImmediately: 'sold right away',
       opponent: 'Opponent',
       player: 'Player',
       opponentBoard: 'Opponent board',
@@ -259,7 +275,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       playerSkills: 'Your skills',
       added: 'New',
       upgraded: 'Upgraded',
-      removed: 'Sold',
+      removed: 'Removed',
       changesEmpty: 'No changes recorded',
       record: 'Record',
       maxHealth: '{n} HP',
@@ -272,16 +288,16 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       moves: 'Moved ×{n}',
       gold: '{n} gold',
       goldCost: 'Cost {n} gold',
-      net: 'net {n} gold',
+      net: 'Net {n} gold',
       health: '{n} health',
-      attempted: 'Not applied',
-      noResponse: 'No response',
-      undecoded: 'Unreadable message',
+      attempted: 'Did not take effect',
+      noResponse: 'Unconfirmed by game',
+      undecoded: 'Some steps weren’t recorded here',
       error: 'Couldn’t read this run’s message stream.',
       frame: 'Frame sequence',
       rawFrames: 'Raw frames',
-      downloadBytes: 'Download bytes',
-      downloadAll: 'Download all frames',
+      downloadBytes: 'Download frame (.bin)',
+      downloadAll: 'Export stream (.json)',
       kinds: {
         shop: 'Shop',
         event: 'Event',
@@ -289,7 +305,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
         pvp: 'PvP',
         pedestal: 'Pedestal',
         encounter: 'Encounter',
-        activity: 'Between encounters',
+        activity: 'Between visits',
         levelUp: 'Level up',
         loot: 'Loot'
       },
@@ -305,9 +321,9 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
         skill: 'Learned',
         upgraded: 'Upgraded',
         enchanted: 'Enchanted',
-        committed: 'Committed',
+        committed: 'Confirmed',
         left: 'Left',
-        other: 'Command'
+        other: 'Other action'
       }
     },
     encounter: {
@@ -326,22 +342,29 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       skills: 'Skills',
       drops: 'Possible drops',
       options: 'Choices',
-      spawns: 'Leads to',
+      spawns: 'May lead to',
       offerPool: 'Offer pool',
       offerPoolCount: '{n} possible offers',
       offerPoolEmpty: 'No matching cards in this hero pool.',
       showAllPool: 'Show all {n}',
       slots: '{n} slots',
-      reroll: 'Reroll {cost}g ({max}×)',
+      reroll: 'Reroll: {cost} gold (up to {max})',
+      rerollIncreasing: 'Reroll: {cost} gold (+{increase}/reroll, up to {max})',
       free: 'Free pick',
       multiBuy: 'Buy multiple',
-      forcedTiers: 'Forced tier',
+      forcedTiers: 'Fixed tier',
       allHeroes: 'All heroes',
       heroFilter: 'Filter pool by hero',
+      heroFilterLabel: 'Your hero',
+      otherHeroesOnly: 'Other heroes only',
+      neutralOnly: 'Neutral only',
+      excludeTag: 'No {tag}',
+      enchantable: 'Enchantable',
+      merchantPool: 'Possible merchants',
       enchantBehavior: 'Enchants an item with {enchant}',
       enchantRandomBehavior: 'Applies a random enchantment',
       upgradeBehavior: 'Upgrades an eligible card',
-      cost: '{n}g',
+      cost: '{n} gold',
       back: 'Back',
       unavailable: 'Encounter details are unavailable in this catalog.',
       dayMin: 'Day {min}+',
@@ -382,11 +405,12 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       burn: '灼烧',
       heal: '治疗',
       shield: '护盾',
-      poison: '中毒',
-      regen: '再生',
+      poison: '剧毒',
+      regen: '生命再生',
       lifesteal: '吸血',
-      multicast: '多重施放',
-      ammo: '弹药'
+      multicast: '多重释放',
+      ammo: '弹药',
+      rage: '怒火'
     },
     card: {
       close: '关闭',
@@ -395,8 +419,12 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       sizes: { Small: '小型', Medium: '中型', Large: '大型' },
       ammo: '弹药',
       cooldown: '冷却',
+      multicast: '多重释放',
       seconds: '秒',
-      unavailable: '不可用'
+      unavailable: '暂无此卡牌的效果详情',
+      missingLine: '暂无中文效果文本',
+      unknownValueHint: '数值随对局状态变化',
+      tierOnly: '仅限 {tiers}'
     },
     day: '第 {n} 天',
     pvp: 'PvP',
@@ -407,7 +435,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
     emptyBoard: '空阵容',
     missingSkills: '未记录技能',
     emptySkills: '无技能',
-    moreSkills: '再显示 {n} 个技能',
+    moreSkills: '展开其余 {n} 个技能',
     fewerSkills: '收起技能',
     loading: '正在读取…',
     replay: {
@@ -416,14 +444,14 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       stash: '储物箱',
       unknown: '状态未知',
       empty: '空',
-      pickedFrom: '选择范围',
-      alternatives: '备选 {n} 项',
-      alternativesCaption: '备选',
+      pickedFrom: '当时候选项',
+      alternatives: '其余 {n} 个候选项',
+      alternativesCaption: '未选',
       chosen: '已选',
       goldTotal: '金币',
       healthTotal: '生命',
       level: '等级',
-      resultOffer: '备选',
+      resultOffer: '刷新出的候选项',
       rerollResults: '刷新结果',
       rerollCaption: '刷新',
       previous: '上一步',
@@ -433,7 +461,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       dayNav: '按天切换',
       passedOver: '未购买 {n} 件',
       skipped: '未选择 {n} 项',
-      soldImmediately: '同次出售',
+      soldImmediately: '买后即卖',
       opponent: '对手',
       player: '我方',
       opponentBoard: '对手阵容',
@@ -442,7 +470,7 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       playerSkills: '我方技能',
       added: '新增',
       upgraded: '升级',
-      removed: '出售',
+      removed: '离场',
       changesEmpty: '暂无变更记录',
       record: '战绩',
       maxHealth: '{n} 生命',
@@ -455,24 +483,24 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       moves: '移动 {n} 次',
       gold: '{n} 金币',
       goldCost: '花费 {n} 金币',
-      net: '净 {n} 金币',
+      net: '金币变化 {n}',
       health: '{n} 生命',
-      attempted: '未生效',
-      noResponse: '无响应',
-      undecoded: '无法读取的消息',
+      attempted: '操作未生效',
+      noResponse: '游戏未确认',
+      undecoded: '此处有未记录的步骤',
       error: '未能读取这局的消息流。',
       frame: '消息序号',
       rawFrames: '原始消息',
-      downloadBytes: '下载字节',
-      downloadAll: '下载全部消息',
+      downloadBytes: '下载当前帧 (.bin)',
+      downloadAll: '导出全部消息 (.json)',
       kinds: {
         shop: '商店',
         event: '事件',
-        monster: '怪物',
+        monster: '野怪',
         pvp: 'PvP',
         pedestal: '祭坛',
         encounter: '遭遇',
-        activity: '遭遇之间',
+        activity: '整备阶段',
         levelUp: '升级',
         loot: '战利品'
       },
@@ -488,9 +516,9 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
         skill: '学会',
         upgraded: '升级',
         enchanted: '附魔',
-        committed: '提交',
+        committed: '确认选择',
         left: '离开',
-        other: '指令'
+        other: '其他操作'
       }
     },
     encounter: {
@@ -509,22 +537,29 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       skills: '野怪技能',
       drops: '可能掉落',
       options: '事件选项',
-      spawns: '可能触发',
+      spawns: '后续可能遭遇',
       offerPool: '可刷出卡池',
       offerPoolCount: '共 {n} 张可刷出',
       offerPoolEmpty: '当前英雄池内暂无匹配卡牌。',
       showAllPool: '展开全部 {n} 张',
       slots: '{n} 个栏位',
-      reroll: '刷新 {cost} 金（{max} 次）',
+      reroll: '刷新 {cost} 金币（限 {max} 次）',
+      rerollIncreasing: '刷新 {cost} 金币起（每次 +{increase}，限 {max} 次）',
       free: '免费选取',
       multiBuy: '可多次购买',
-      forcedTiers: '固定品质',
+      forcedTiers: '限定品质',
       allHeroes: '全部英雄',
       heroFilter: '按英雄筛选卡池',
+      heroFilterLabel: '当前英雄',
+      otherHeroesOnly: '仅其他英雄卡牌',
+      neutralOnly: '仅中立卡牌',
+      excludeTag: '不含{tag}',
+      enchantable: '可附魔',
+      merchantPool: '可刷出商人',
       enchantBehavior: '为一件物品赋予{enchant}附魔',
       enchantRandomBehavior: '为一件物品赋予随机附魔',
       upgradeBehavior: '升级一件符合条件的卡牌',
-      cost: '{n} 金',
+      cost: '{n} 金币',
       back: '返回',
       unavailable: '当前目录暂未包含遭遇详情。',
       dayMin: '第 {min} 天起',
@@ -533,6 +568,17 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       skillsCount: '{n} 个技能',
       commonHero: '中立'
     }
+  }
+};
+
+/** Clean localized overrides for noisy raw GameData `tagLabels` (e.g. translator notes). */
+export const tagLabelOverrides: Readonly<
+  Record<GameLocale, Readonly<Record<string, string>>>
+> = {
+  en: {},
+  zh: {
+    Drone: '无人机',
+    Ray: '射线'
   }
 };
 
@@ -562,6 +608,31 @@ export const hiddenTagLabels: Readonly<
     Multicast: 'Multicast',
     Value: 'Value',
     Income: 'Income',
+    Flying: 'Flying',
+    Rage: 'Rage',
+    Enraged: 'Enraged',
+    Destroy: 'Destroy',
+    AbsorbDestroy: 'Destroy Immunity',
+    AbsorbSlow: 'Slow Immunity',
+    AbsorbFreeze: 'Freeze Immunity',
+    Toughness: 'Toughness',
+    Strength: 'Strength',
+    Tempo: 'Tempo',
+    Chilled: 'Chilled',
+    Heated: 'Heated',
+    Quest: 'Quest',
+    Joy: 'Joy',
+    Experience: 'XP',
+    Level: 'Level',
+    Tech: 'Tech',
+    Relic: 'Relic',
+    Package: 'Package',
+    Ticket: 'Ticket',
+    Unsellable: 'Unsellable',
+    Enchant: 'Enchant',
+    Transform: 'Transform',
+    Upgrade: 'Upgrade',
+    Potion: 'Potion',
     ShieldReference: 'Shield',
     DamageReference: 'Damage',
     BurnReference: 'Burn',
@@ -575,14 +646,19 @@ export const hiddenTagLabels: Readonly<
     PotionReference: 'Potion',
     CritReference: 'Crit',
     HealthReference: 'Health',
-    ValueReference: 'Value'
+    ValueReference: 'Value',
+    FlyingReference: 'Flying',
+    RageReference: 'Rage',
+    TempoReference: 'Tempo',
+    ChilledReference: 'Chilled',
+    HeatedReference: 'Heated'
   },
   zh: {
     Burn: '灼烧',
-    Poison: '中毒',
+    Poison: '剧毒',
     Shield: '护盾',
     Heal: '治疗',
-    Regen: '再生',
+    Regen: '生命再生',
     Damage: '伤害',
     Freeze: '冻结',
     Slow: '减速',
@@ -592,19 +668,44 @@ export const hiddenTagLabels: Readonly<
     Economy: '经济',
     Gold: '金币',
     Health: '生命',
-    HealthMax: '最大生命',
+    HealthMax: '最大生命值',
     Lifesteal: '吸血',
     Cooldown: '冷却',
     Charge: '充能',
-    Multicast: '多重施放',
+    Multicast: '多重释放',
     Value: '价值',
     Income: '收入',
+    Flying: '飞行',
+    Rage: '怒火',
+    Enraged: '暴怒',
+    Destroy: '摧毁',
+    AbsorbDestroy: '免疫摧毁',
+    AbsorbSlow: '免疫减速',
+    AbsorbFreeze: '免疫冻结',
+    Toughness: '坚韧',
+    Strength: '力量',
+    Tempo: '节奏',
+    Chilled: '霜冻',
+    Heated: '高温',
+    Quest: '任务',
+    Joy: '愉悦',
+    Experience: '经验',
+    Level: '等级',
+    Tech: '科技',
+    Relic: '遗物',
+    Package: '包裹',
+    Ticket: '门票',
+    Unsellable: '不可出售',
+    Enchant: '附魔',
+    Transform: '转化',
+    Upgrade: '升级',
+    Potion: '药水',
     ShieldReference: '护盾',
     DamageReference: '伤害',
     BurnReference: '灼烧',
-    PoisonReference: '中毒',
+    PoisonReference: '剧毒',
     HealReference: '治疗',
-    RegenReference: '再生',
+    RegenReference: '生命再生',
     FreezeReference: '冻结',
     SlowReference: '减速',
     HasteReference: '加速',
@@ -612,7 +713,12 @@ export const hiddenTagLabels: Readonly<
     PotionReference: '药水',
     CritReference: '暴击',
     HealthReference: '生命',
-    ValueReference: '价值'
+    ValueReference: '价值',
+    FlyingReference: '飞行',
+    RageReference: '怒火',
+    TempoReference: '节奏',
+    ChilledReference: '霜冻',
+    HeatedReference: '高温'
   }
 };
 

@@ -228,7 +228,7 @@
     row-gap: var(--bpp-space-8);
   }
   .bpp-board:has(.bpp-card-stats-top, .bpp-card-stats[data-mode='flat']) {
-    padding-block-start: var(--bpp-space-8);
+    padding-block-start: var(--bpp-space-12);
   }
   .bpp-board-slot,
   .bpp-board-card {
@@ -408,12 +408,19 @@
       minmax(0, 1fr);
   }
   .bpp-card[data-name-layout='beside'] .bpp-card-face {
+    grid-column: 1;
+    grid-row: 1;
     min-block-size: var(--bpp-card-art-height);
     aspect-ratio: auto;
     border-start-end-radius: 0;
     border-end-end-radius: 0;
   }
+  .bpp-card[data-name-layout='beside']:has(> .bpp-card-stats) .bpp-card-face {
+    grid-row: 1 / span 2;
+  }
   .bpp-card[data-name-layout='beside'] .bpp-card-name {
+    grid-column: 2;
+    grid-row: 1;
     padding: var(--bpp-space-8) var(--bpp-space-12);
     text-align: start;
   }
@@ -813,7 +820,10 @@
   .bpp-detail-stat {
     display: inline-flex;
     align-items: center;
-    gap: var(--bpp-space-2);
+    gap: var(--bpp-space-4);
+  }
+  .bpp-detail-stat .bpp-inline-icon {
+    margin-inline-end: 0;
   }
   .bpp-card-change {
     position: absolute;
@@ -836,8 +846,16 @@
     background: var(--bpp-success);
     color: var(--bpp-bg-canvas);
   }
-  .bpp-card:has(> .bpp-card-stats) .bpp-card-change {
+  .bpp-card:has(.bpp-card-stats-top, .bpp-card-stats-flat-top)
+    .bpp-card-change {
     inset: auto var(--bpp-space-4) var(--bpp-space-4) auto;
+  }
+  .bpp-card:has(.bpp-card-stats-top, .bpp-card-stats-flat-top):has(
+      .bpp-card-ammo,
+      .bpp-card-stats-flat-bottom
+    )
+    .bpp-card-change {
+    inset-block-end: calc(var(--bpp-space-16) + var(--bpp-space-6));
   }
   .bpp-skill-strip,
   .bpp-card-chip {
@@ -940,6 +958,9 @@
     overflow: hidden;
     border-radius: var(--bpp-r-inner);
     border: var(--bpp-space-2) solid var(--bpp-tier, var(--bpp-line-strong));
+  }
+  .bpp-card-chip-art[data-skill] {
+    border-radius: var(--bpp-r-pill);
   }
 
   .bpp-card-preview {
@@ -1105,23 +1126,62 @@
     gap: var(--bpp-space-12);
     font-variant-numeric: tabular-nums;
   }
+  .bpp-detail-stat-ladder {
+    display: inline;
+  }
+  .bpp-detail-tier-gate {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--bpp-space-6);
+    margin-block-end: var(--bpp-space-2);
+    border: 1px solid var(--bpp-line);
+    border-radius: var(--bpp-r-inner);
+    background: var(--bpp-bg-sidebar);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-micro);
+    line-height: 1.5;
+  }
+  .bpp-detail-tier-word {
+    color: var(--bpp-tier, var(--bpp-text-1));
+    font-weight: 600;
+  }
   .bpp-effect-line {
     margin: var(--bpp-space-4) 0;
     line-height: 1.75;
   }
   .bpp-effect-value {
-    margin-inline: 0.2em;
+    margin-inline: 0.14em;
     color: var(--bpp-tier);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
   }
   .bpp-effect-step {
+    margin-inline: 0.12em;
     color: var(--bpp-text-3);
     font-size: 0.85em;
+  }
+  .bpp-effect-step + .bpp-effect-value {
+    margin-inline-start: 0;
+  }
+  .bpp-effect-value:has(+ .bpp-effect-step) {
+    margin-inline-end: 0;
   }
   strong.bpp-effect-value {
     text-decoration: underline;
     text-underline-offset: 0.2em;
+  }
+  .bpp-effect-unknown {
+    display: inline-block;
+    min-inline-size: 1.15em;
+    margin-inline: 0.14em;
+    padding: 0 0.25em;
+    border-radius: var(--bpp-r-inner);
+    background: var(--bpp-bg-hover);
+    color: var(--bpp-text-2);
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.35;
+    cursor: help;
   }
   .bpp-card-unavailable {
     color: var(--bpp-text-3);
@@ -1178,11 +1238,20 @@
   .bpp-keyword-crit-chance {
     color: var(--bpp-enchant-deadly);
   }
+  .bpp-keyword-destroy {
+    color: var(--bpp-danger-text);
+  }
+  .bpp-keyword-rage,
+  .bpp-keyword-enraged {
+    color: var(--bpp-tier-legendary);
+  }
   .bpp-keyword-shield {
     color: var(--bpp-enchant-shielded);
   }
   .bpp-keyword-heal,
-  .bpp-keyword-regen {
+  .bpp-keyword-regen,
+  .bpp-keyword-health,
+  .bpp-keyword-max-health {
     color: var(--bpp-enchant-restorative);
   }
   .bpp-keyword-burn {
@@ -1191,20 +1260,32 @@
   .bpp-keyword-poison {
     color: var(--bpp-enchant-toxic);
   }
-  .bpp-keyword-haste {
+  .bpp-keyword-haste,
+  .bpp-keyword-charge {
     color: var(--bpp-enchant-turbo);
   }
-  .bpp-keyword-slow {
+  .bpp-keyword-slow,
+  .bpp-keyword-cooldown {
     color: var(--bpp-enchant-heavy);
   }
-  .bpp-keyword-freeze {
+  .bpp-keyword-freeze,
+  .bpp-keyword-flying {
     color: var(--bpp-enchant-icy);
   }
   .bpp-keyword-lifesteal {
     color: var(--bpp-enchant-obsidian);
   }
+  .bpp-keyword-ammo,
+  .bpp-keyword-reload {
+    color: var(--bpp-card-ammo-loaded);
+  }
+  .bpp-keyword-multicast,
+  .bpp-keyword-tempo {
+    color: var(--bpp-enchant-tiny);
+  }
   .bpp-keyword-value,
-  .bpp-keyword-gold {
+  .bpp-keyword-gold,
+  .bpp-keyword-income {
     color: var(--bpp-enchant-golden);
   }
   .bpp-detail-head h2 {
@@ -2646,13 +2727,7 @@
     isolation: isolate;
   }
   .bpp-card-stats {
-    --bpp-gem-w: 2.25rem;
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
-    --bpp-gem-font: calc(var(--bpp-gem-h) * 0.68);
-    --bpp-multicast-w: calc(var(--bpp-gem-h) * 1.18);
-    --bpp-multicast-h: calc(var(--bpp-multicast-w) * 128 / 134);
-    --bpp-ammo-h: calc(var(--bpp-gem-h) * 0.72);
-    --bpp-ammo-pip: calc(var(--bpp-ammo-h) * 0.58);
+    container: bpp-card-stats / inline-size;
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -2663,8 +2738,23 @@
     line-height: 1;
     white-space: nowrap;
   }
-  .bpp-board .bpp-card-stats {
-    --bpp-gem-w: clamp(1.375rem, 5.2cqi, 3rem);
+  .bpp-card-stats-top,
+  .bpp-card-ammo {
+    --bpp-card-unit: 100cqi;
+    --bpp-gem-w: clamp(1.125rem, calc(var(--bpp-card-unit) * 0.54), 3.125rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+    --bpp-multicast-w: calc(var(--bpp-gem-h) * 1.18);
+    --bpp-multicast-h: calc(var(--bpp-multicast-w) * 128 / 134);
+    --bpp-ammo-h: calc(var(--bpp-gem-h) * 0.72);
+    --bpp-ammo-pip: calc(var(--bpp-ammo-h) * 0.58);
+  }
+  .bpp-card[data-size='2'] .bpp-card-stats-top,
+  .bpp-card[data-size='2'] .bpp-card-ammo {
+    --bpp-card-unit: 50cqi;
+  }
+  .bpp-card[data-size='3'] .bpp-card-stats-top,
+  .bpp-card[data-size='3'] .bpp-card-ammo {
+    --bpp-card-unit: 33.333cqi;
   }
   .bpp-card-stats-top {
     position: absolute;
@@ -2683,6 +2773,39 @@
     inline-size: 100%;
     max-inline-size: 94%;
     gap: 1px;
+  }
+  /* Adapt gem sizing & multi-row wrapping to card width and gem count (mirrors CardGemGroupBase). */
+  .bpp-card[data-size='1'] .bpp-card-gems[data-count='2'],
+  .bpp-card:not([data-size]) .bpp-card-gems[data-count='2'] {
+    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.45), 2.6rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  }
+  .bpp-card[data-size='1']
+    .bpp-card-gems:not([data-count='1']):not([data-count='2']),
+  .bpp-card:not([data-size])
+    .bpp-card-gems:not([data-count='1']):not([data-count='2']) {
+    flex-wrap: wrap;
+    --bpp-gem-w: clamp(0.95rem, calc(var(--bpp-card-unit) * 0.43), 2.4rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  }
+  .bpp-card[data-size='2'] .bpp-card-gems[data-count='4'] {
+    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.44), 2.5rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  }
+  .bpp-card[data-size='2']
+    .bpp-card-gems:not([data-count='1']):not([data-count='2']):not(
+      [data-count='3']
+    ):not([data-count='4']) {
+    flex-wrap: wrap;
+    --bpp-gem-w: clamp(0.95rem, calc(var(--bpp-card-unit) * 0.42), 2.3rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  }
+  .bpp-card[data-size='3']
+    .bpp-card-gems:not([data-count='1']):not([data-count='2']):not(
+      [data-count='3']
+    ):not([data-count='4']):not([data-count='5']) {
+    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.45), 2.6rem);
+    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
   }
   .bpp-card-gem {
     position: relative;
@@ -2717,6 +2840,12 @@
     position: relative;
     z-index: 1;
   }
+  .bpp-card-gem-value[data-digits='3'] {
+    font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.54), 0.875rem);
+  }
+  .bpp-card-gem-value[data-digits='4'] {
+    font-size: clamp(0.375rem, calc(var(--bpp-gem-h) * 0.42), 0.75rem);
+  }
   .bpp-card-gem:not([data-textured]) {
     border-radius: var(--bpp-r-inner);
     border: 1px solid
@@ -2750,13 +2879,15 @@
     inline-size: var(--bpp-multicast-w);
     max-inline-size: 72%;
     block-size: var(--bpp-multicast-h);
-    margin-block-start: calc(var(--bpp-gem-h) * -0.18);
     display: grid;
     place-items: center;
-    padding-block-start: calc(var(--bpp-multicast-h) * 0.08);
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 78%, transparent)
     );
+  }
+  .bpp-card-gems + .bpp-card-multicast {
+    margin-block-start: calc(var(--bpp-gem-h) * -0.18);
+    padding-block-start: calc(var(--bpp-multicast-h) * 0.08);
   }
   .bpp-card-multicast:not([data-textured]) {
     background: color-mix(in srgb, var(--bpp-bg-canvas) 92%, transparent);
@@ -2831,6 +2962,24 @@
   .bpp-card-ammo[data-compact] {
     gap: var(--bpp-space-2);
   }
+  /* Prevent 5-6 ammo pips and compact counts from squishing on narrow Small cards. */
+  .bpp-card[data-size='1'] .bpp-card-ammo[data-pips='5'],
+  .bpp-card[data-size='1'] .bpp-card-ammo[data-pips='6'],
+  .bpp-card:not([data-size]) .bpp-card-ammo[data-pips='5'],
+  .bpp-card:not([data-size]) .bpp-card-ammo[data-pips='6'] {
+    --bpp-ammo-h: calc(var(--bpp-gem-h) * 0.62);
+    --bpp-ammo-pip: calc(var(--bpp-ammo-h) * 0.52);
+    border-inline-width: calc(var(--bpp-ammo-h) * 0.42);
+    gap: 1px;
+  }
+  .bpp-card[data-size='1'] .bpp-card-ammo[data-compact][data-textured],
+  .bpp-card:not([data-size]) .bpp-card-ammo[data-compact][data-textured] {
+    border-inline-width: calc(var(--bpp-ammo-h) * 0.42);
+  }
+  .bpp-card[data-size='1'] .bpp-card-ammo[data-compact] .bpp-card-ammo-count,
+  .bpp-card:not([data-size]) .bpp-card-ammo[data-compact] .bpp-card-ammo-count {
+    font-size: clamp(0.4375rem, calc(var(--bpp-ammo-h) * 0.56), 0.72rem);
+  }
   .bpp-card-ammo-count {
     position: relative;
     z-index: 1;
@@ -2893,7 +3042,9 @@
     translate: none;
   }
   .bpp-card[data-name-layout='beside'] > .bpp-card-stats[data-mode='flat'] {
+    container-type: normal;
     grid-column: 2;
+    grid-row: 2;
     position: static;
     inset: auto;
     display: flex;
@@ -2937,6 +3088,17 @@
     height: 0.75rem;
     flex: none;
     object-fit: contain;
+  }
+  @container bpp-card-stats (max-width: 5.5rem) {
+    .bpp-card-stat-pill {
+      padding: 0 var(--bpp-space-4);
+      font-size: 0.625rem;
+      line-height: 1.3;
+    }
+    .bpp-card-stat-pill-icon {
+      width: 0.625rem;
+      height: 0.625rem;
+    }
   }
   .bpp-card-stat-pill[data-stat='damage'] {
     --bpp-stat-tone: var(--bpp-card-gem-damage);
@@ -3060,6 +3222,7 @@
     font-size: var(--bpp-type-small);
     line-height: 1.5;
     color: var(--bpp-text-2);
+    white-space: pre-line;
   }
   .bpp-monster-stats {
     display: flex;
@@ -3196,6 +3359,7 @@
     font-size: var(--bpp-type-small);
     line-height: 1.5;
     color: var(--bpp-text-2);
+    white-space: pre-line;
   }
   .bpp-encounter-option-next {
     margin-top: var(--bpp-space-4);
@@ -3224,7 +3388,13 @@
   .bpp-shop-hero-filter {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--bpp-space-4);
+  }
+  .bpp-shop-hero-filter-label {
+    font-size: var(--bpp-type-micro);
+    font-weight: 600;
+    color: var(--bpp-text-2);
   }
   .bpp-shop-skill-grid {
     display: grid;
@@ -3240,8 +3410,8 @@
     --bpp-board-unit: 3.5rem;
   }
   .bpp-shop-item-grid:has(.bpp-card-stats) {
-    row-gap: var(--bpp-space-16);
-    padding-block-start: var(--bpp-space-8);
+    row-gap: var(--bpp-space-24);
+    padding-block-start: var(--bpp-space-16);
   }
   .bpp-shop-item-grid > .bpp-card {
     width: calc(var(--bpp-board-unit) * 1.45);

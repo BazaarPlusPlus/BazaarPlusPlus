@@ -22,15 +22,60 @@ const DURATIONS: [&str; 7] = [
 fn attribute_keyword(key: &str) -> Option<&'static str> {
     Some(match key {
         "CritChance" | "CritChanceAmount" => "Crit Chance",
+        "DamageAmount" => "Damage",
         "FlatCooldownReduction" | "CooldownMax" => "Cooldown",
         "EnragedDurationMax" => "Enraged",
+        "HealAmount" => "Heal",
         "ShieldApplyAmount" => "Shield",
         "RegenApplyAmount" => "Regen",
         "PoisonApplyAmount" => "Poison",
         "BurnApplyAmount" => "Burn",
+        "RageApplyAmount" => "Rage",
+        "TempoApplyAmount" => "Tempo",
         "Multicast" => "Multicast",
         _ => return None,
     })
+}
+
+/// Normalizes literal `\\n` escapes and CRLF/CR into LF, collapsing blank-line runs to `\n\n`.
+pub(crate) fn normalize_newlines(text: &str) -> String {
+    let replaced = text
+        .replace("\\n", "\n")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    if !replaced.contains('\n') {
+        return replaced;
+    }
+    let mut out = String::with_capacity(replaced.len());
+    let mut lines = replaced.split('\n').peekable();
+    let mut pending_breaks = 0usize;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !out.is_empty() {
+                pending_breaks = pending_breaks.max(2);
+            }
+            continue;
+        }
+        if !out.is_empty() {
+            for _ in 0..pending_breaks.max(1) {
+                out.push('\n');
+            }
+        }
+        pending_breaks = 0;
+        let segment = if lines.peek().is_some() {
+            line.trim_end_matches([' ', '\t'])
+        } else {
+            line
+        };
+        let segment = if out.ends_with('\n') {
+            segment.trim_start_matches([' ', '\t'])
+        } else {
+            segment
+        };
+        out.push_str(segment);
+    }
+    out
 }
 
 type Attributes = Map<String, Value>;
@@ -78,9 +123,9 @@ fn static_value(value: &Value, attributes: &Attributes, blocked: &HashSet<String
         if modifier["ModifyMode"].as_str() != Some("Multiply") {
             return None;
         }
-        let product = n.times(factor);
+        let mut product = n.times(factor);
         if modifier["ShouldRound"].as_bool() == Some(true) && !product.is_integral() {
-            return None;
+            product = Num::F(product.as_f64().round()).normalized();
         }
         number = Some(product);
     }
@@ -108,6 +153,21 @@ fn token_value(
     attributes: &Attributes,
     blocked: &HashSet<String>,
 ) -> Token {
+    if token.contains("??") {
+        let mut fallback = NOTHING;
+        for candidate in token.split("??").map(str::trim).filter(|s| !s.is_empty()) {
+            let resolved = token_value(
+                candidate, card, source, from_card, tier, attributes, blocked,
+            );
+            if resolved.number.is_some() {
+                return resolved;
+            }
+            if fallback.key.is_none() && resolved.key.is_some() {
+                fallback = resolved;
+            }
+        }
+        return fallback;
+    }
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() == 1 {
         let key = match token {
@@ -137,9 +197,6 @@ fn token_value(
     else {
         return NOTHING;
     };
-    if token.contains("??") {
-        return NOTHING;
-    }
     let ids = if prefix == "ability" {
         "AbilityIds"
     } else {
@@ -180,10 +237,13 @@ fn token_value(
             .filter(|v| truthy(Some(v)))
             .and_then(|m| m.get("Value"))
             .cloned();
-        key = None;
     } else if accessor == ["target"] || accessor == ["targets"] {
         value = action.get("TargetCount").cloned();
-        key = Some(format!("{verb}Targets"));
+        let target_verb = match verb.as_str() {
+            "FlyingStart" | "FlyingStop" => "Flying",
+            other => other,
+        };
+        key = Some(format!("{target_verb}Targets"));
     } else if !accessor.is_empty() {
         return NOTHING;
     } else if kind == "TActionGameSpawnCards" {
@@ -304,14 +364,15 @@ impl Language {
     }
 
     fn text(&self, content: &Value) -> Option<String> {
-        if self.locale == "en" {
+        let raw = if self.locale == "en" {
             content["Text"].as_str().map(str::to_owned)
         } else {
             content["Key"]
                 .as_str()
                 .and_then(|k| self.translations.get(k))
                 .cloned()
-        }
+        };
+        raw.map(|s| normalize_newlines(&s))
     }
 
     fn literals(&self, text: &str, out: &mut Vec<Value>) {
@@ -534,14 +595,20 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
             let blocked: HashSet<String> = auras
                 .iter()
                 .filter_map(|aura| {
+                    // Conditional self-auras (e.g. "While Flying" or "Legendary only") only apply
+                    // at runtime; keep the card's base attribute readable statically.
+                    if truthy(aura.get("Prerequisites")) {
+                        return None;
+                    }
                     let action = &aura["Action"];
                     let key = action
                         .get("AttributeType")
                         .filter(|v| truthy(Some(v)))?
                         .as_str()?;
                     let target = action.get("Target").filter(|v| truthy(Some(v)));
-                    (target.and_then(|t| t["$type"].as_str()) == Some("TTargetCardSelf"))
-                        .then(|| key.to_owned())
+                    (target.and_then(|t| t["$type"].as_str()) == Some("TTargetCardSelf")
+                        && !truthy(target.and_then(|t| t.get("Conditions"))))
+                    .then(|| key.to_owned())
                 })
                 .collect();
             let mut merged = attrs.clone();
@@ -768,10 +835,12 @@ pub(crate) fn resolve_step_description(
             zh_table.clone()
         },
     );
-    let localized = language
-        .text(content)
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| english.to_owned());
+    let localized = normalize_newlines(
+        &language
+            .text(content)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| english.to_owned()),
+    );
     let attrs = step
         .get("Attributes")
         .and_then(Value::as_object)
@@ -790,7 +859,16 @@ pub(crate) fn resolve_step_description(
         let whole = &localized[start..end];
         let tok = token_value(inner, step, step, false, &empty_tier, &attrs, &blocked);
         if let Some(num) = tok.number {
-            let formatted = format_num(&num, tok.unit, locale);
+            let rest_trimmed = localized[end..].trim_start();
+            let rest_lower = rest_trimmed.to_lowercase();
+            let already_has_seconds =
+                rest_trimmed.starts_with('秒') || rest_lower.starts_with("second");
+            let effective_unit = if tok.unit == "seconds" && already_has_seconds {
+                "number"
+            } else {
+                tok.unit
+            };
+            let formatted = format_num(&num, effective_unit, locale);
             out.push_str(&formatted);
             let followed_by_percent = localized[end..].starts_with('%');
             if !followed_by_percent && tok.unit != "seconds" {
@@ -802,7 +880,6 @@ pub(crate) fn resolve_step_description(
                         .and_then(Value::as_str)
                         .unwrap_or(kw);
                     // Avoid repeating keyword if the surrounding text already states it.
-                    let rest_lower = localized[end..].trim_start().to_lowercase();
                     if !rest_lower.starts_with(&label.to_lowercase())
                         && !rest_lower.starts_with(&kw.to_lowercase())
                     {
@@ -818,7 +895,37 @@ pub(crate) fn resolve_step_description(
         cursor = end;
     }
     out.push_str(&localized[cursor..]);
-    Some(out)
+    Some(strip_unresolved_step_brackets(&out))
+}
+
+fn strip_unresolved_step_brackets(text: &str) -> String {
+    let mut current = text.to_owned();
+    loop {
+        let mut removed = false;
+        let bytes = current.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'[' {
+                if let Some(rel_end) = current[i + 1..].find(']') {
+                    let end = i + 1 + rel_end;
+                    let inside = &current[i + 1..end];
+                    if !inside.contains('[')
+                        && (inside.contains("{ability.") || inside.contains("{aura."))
+                    {
+                        let cut_start = current[..i].trim_end_matches([' ', '\t']).len();
+                        current = format!("{}{}", &current[..cut_start], &current[end + 1..]);
+                        removed = true;
+                        break;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if !removed {
+            break;
+        }
+    }
+    current.trim().to_owned()
 }
 
 fn format_num(num: &Num, unit: &str, locale: &str) -> String {
@@ -1427,5 +1534,162 @@ mod tests {
             serde_json::from_slice(&std::fs::read(out.path().join(&next_files["zh"])).unwrap())
                 .unwrap();
         assert_eq!(zh_next["names"], json!({ "enc-aila": "爱伊拉" }));
+    }
+
+    #[test]
+    fn normalizes_escaped_newlines_and_resolves_conditional_auras_and_flying_targets() {
+        assert_eq!(normalize_newlines("A\\n\\nB\\n \\n C"), "A\n\nB\n\nC");
+        let card = json!({
+            "Type": "Item",
+            "Size": "Medium",
+            "Heroes": ["Karnok"],
+            "Tags": [],
+            "StartingTier": "Bronze",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "RageApplyAmount": 20, "FlyingTargets": 2, "Custom_0": 8 },
+                    "AbilityIds": ["0", "1", "2"],
+                    "AuraIds": [],
+                    "TooltipIds": [0, 1, 2]
+                },
+                "Silver": {
+                    "Attributes": { "RageApplyAmount": 40, "FlyingTargets": 3, "Custom_0": 16 },
+                    "AbilityIds": ["0", "1", "2"],
+                    "AuraIds": ["7"],
+                    "TooltipIds": [0, 1, 2]
+                }
+            },
+            "Abilities": {
+                "0": {
+                    "Action": {
+                        "$type": "TActionPlayerRageApply",
+                        "AttributeType": "RageApplyAmount"
+                    }
+                },
+                "1": {
+                    "Action": {
+                        "$type": "TActionCardFlyingStart"
+                    }
+                },
+                "2": {
+                    "Action": {
+                        "$type": "TActionPlayerBurnApply",
+                        "Value": {
+                            "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "Custom_0",
+                            "Target": { "$type": "TTargetCardSelf", "Conditions": null },
+                            "Modifier": {
+                                "ModifyMode": "Multiply",
+                                "Value": { "$type": "TFixedValue", "Value": 0.2 },
+                                "ShouldRound": true
+                            }
+                        }
+                    }
+                }
+            },
+            "Auras": {
+                "7": {
+                    "Prerequisites": [{ "$type": "TPrerequisiteCardCount", "Amount": 1 }],
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "RageApplyAmount",
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                }
+            },
+            "Localization": {
+                "Title": { "Key": "k-title", "Text": "Test Fury" },
+                "Tooltips": [
+                    { "Content": { "Key": "k-0", "Text": "Gain {ability.0} Rage" } },
+                    { "Content": { "Key": "k-1", "Text": "{ability.1.targets} items start Flying" } },
+                    { "Content": { "Key": "k-2", "Text": "Burn {ability.2 ?? ability.0}" } }
+                ]
+            }
+        });
+        let keywords = vec![
+            (
+                "Rage".to_owned(),
+                json!({ "Keyword": "Fury", "Icon": "RageIcon" }),
+            ),
+            (
+                "Burn".to_owned(),
+                json!({ "Keyword": "Burn", "Icon": "BurnIcon" }),
+            ),
+        ];
+        let mut zh = HashMap::new();
+        zh.insert("k-title".to_owned(), "测试怒火".to_owned());
+        zh.insert(
+            "k-0".to_owned(),
+            "获得{ability.0}怒火\\n\\n第二段".to_owned(),
+        );
+        zh.insert(
+            "k-1".to_owned(),
+            "使{ability.1.targets}件物品开始飞行".to_owned(),
+        );
+        zh.insert(
+            "k-2".to_owned(),
+            "造成{ability.2 ?? ability.0}灼烧".to_owned(),
+        );
+        let def = card_definition(&card, &Language::new("zh", &keywords, zh)).unwrap();
+        assert_eq!(def["lines"][0]["resolved"], "full");
+        assert_eq!(
+            values(&def["lines"][0]),
+            &json!({ "Bronze": 20, "Silver": 40 })
+        );
+        assert!(def["lines"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s.get("token").is_some() && s["keyword"] == "Rage"));
+        assert!(def["lines"][0]["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["text"] == "怒火\n\n第二段"));
+        assert_eq!(
+            values(&def["lines"][1]),
+            &json!({ "Bronze": 2, "Silver": 3 })
+        );
+        assert_eq!(
+            values(&def["lines"][2]),
+            &json!({ "Bronze": 2, "Silver": 3 })
+        );
+    }
+
+    #[test]
+    fn resolve_step_description_avoids_double_seconds_and_strips_unresolved_brackets() {
+        let step = json!({
+            "Attributes": { "HasteAmount": 1000 },
+            "Abilities": {
+                "0": {
+                    "Action": {
+                        "$type": "TActionCardHaste",
+                        "AttributeType": "HasteAmount"
+                    }
+                },
+                "1": {
+                    "Action": {
+                        "$type": "TActionPlayerModifyAttribute",
+                        "AttributeType": "HealthMax",
+                        "Value": { "$type": "TReferenceValuePlayerAttribute", "AttributeType": "HealthMax" }
+                    }
+                }
+            },
+            "Localization": {
+                "Description": {
+                    "Key": "k-desc",
+                    "Text": "Haste {ability.0} second, gain 5% Max Health [{ability.1}]"
+                }
+            }
+        });
+        let mut zh = HashMap::new();
+        zh.insert(
+            "k-desc".to_owned(),
+            "加速{ability.0}秒，获得5%最大生命值[{ability.1}]\\n下一行".to_owned(),
+        );
+        let zh_out = resolve_step_description(&step, "zh", &zh, &[]).unwrap();
+        assert_eq!(zh_out, "加速1秒，获得5%最大生命值\n下一行");
+        let en_out = resolve_step_description(&step, "en", &zh, &[]).unwrap();
+        assert_eq!(en_out, "Haste 1 second, gain 5% Max Health");
     }
 }

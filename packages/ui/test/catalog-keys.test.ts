@@ -25,7 +25,7 @@ describe('catalog-keys Rust parity', () => {
 
   it('matches UI_ICONS from extract.rs 1:1', () => {
     const rustIcons = parseRustTupleKeys(extractRs, 'UI_ICONS');
-    expect(rustIcons).toHaveLength(47);
+    expect(rustIcons).toHaveLength(48);
     expect([...GAME_ICON_KEYS]).toEqual(rustIcons);
   });
 

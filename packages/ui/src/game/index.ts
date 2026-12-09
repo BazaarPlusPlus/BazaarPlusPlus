@@ -21,7 +21,7 @@ export { canonicalHeroId, HEROES, heroName, type HeroId } from './heroes';
 export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
 export { EncounterArt, EncounterTile } from './EncounterTile';
 export { MonsterDetail } from './MonsterDetail';
-export { EncounterDetail } from './EncounterDetail';
+export { EncounterDetail, formatEncounterText } from './EncounterDetail';
 export {
   cardStatsFromAttributes,
   resolveShopOfferPool,

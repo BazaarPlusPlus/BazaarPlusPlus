@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Badge } from '../Badge';
 import { CardChip, CardTile, SkillTile, type GameCard } from './Card';
+import { useOptionalCardCatalog } from './catalog';
 import { EncounterTile } from './EncounterTile';
 import {
   BattleOutcomeIcon,
@@ -244,6 +245,7 @@ export function DecisionHour({
     summary: ReactNode
   ) => ReactNode;
 }) {
+  const catalog = useOptionalCardCatalog();
   const Heading = hour ? 'h5' : 'h4';
   const hasPvp = visits.some((visit) => visit.kind === 'pvp');
   return (
@@ -252,7 +254,12 @@ export function DecisionHour({
       {hour && (
         <h4 className="bpp-hour-title">
           <span>{hour}</span>
-          {hasPvp && <DecisionAction kind="pvp" label={gameTerms.en.pvp} />}
+          {hasPvp && (
+            <DecisionAction
+              kind="pvp"
+              label={catalog?.terms.pvp ?? gameTerms.en.pvp}
+            />
+          )}
         </h4>
       )}
       <ol className="bpp-hour-visits">

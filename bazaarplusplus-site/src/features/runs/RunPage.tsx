@@ -60,6 +60,13 @@ type Props = {
   replacePage: (page: AccountRoutePage) => void;
 };
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formatFallbackId(id: string): string {
+  return UUID_PATTERN.test(id) ? id.slice(0, 8) : id;
+}
+
 function tierName(locale: Locale, tier: string | null): string {
   return tier
     ? ((gameTerms[locale].tiers as Record<string, string>)[tier] ?? tier)
@@ -85,7 +92,8 @@ function tiles(
 function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
   const { name } = useCardCatalog();
-  const cardName = (c: RunCard) => name(c.templateId) ?? c.name ?? c.templateId;
+  const cardName = (c: RunCard) =>
+    name(c.templateId) ?? c.name ?? formatFallbackId(c.templateId);
   const cards = [...(step.board?.cards ?? []), ...(step.skills?.cards ?? [])];
   const added = cards.filter((c) => c.change === 'new');
   const upgraded = cards.filter((c) => c.change === 'tier-up');
@@ -203,7 +211,7 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
           <span className="min-w-0 truncate text-bpp-small text-bpp-text-3">
-            {name(battle.encounterId) ?? battle.encounterId}
+            {name(battle.encounterId) ?? formatFallbackId(battle.encounterId)}
           </span>
         )}
         {battle.outcome && (

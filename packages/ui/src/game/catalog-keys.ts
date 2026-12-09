@@ -25,6 +25,7 @@ export const GAME_ICON_KEYS = [
   'health',
   'multicast',
   'poison',
+  'rage',
   'regen',
   'reload',
   'repeatable',

@@ -22,12 +22,13 @@ export function cardStatsFromAttributes(
 ): CardStats | undefined {
   if (!attributes) return undefined;
   const hasLifesteal = (attributes.Lifesteal ?? 0) > 0;
+  // Matches the game's CardGemGroupBase.gemAttributeTypes display order.
   const specs: Array<[string, CardGem['kind']]> = [
     ['DamageAmount', hasLifesteal ? 'lifesteal' : 'damage'],
+    ['HealAmount', 'heal'],
+    ['ShieldApplyAmount', 'shield'],
     ['BurnApplyAmount', 'burn'],
     ['PoisonApplyAmount', 'poison'],
-    ['ShieldApplyAmount', 'shield'],
-    ['HealAmount', 'heal'],
     ['RegenApplyAmount', 'regen']
   ];
   const gems: CardGem[] = [];

@@ -76,7 +76,7 @@ function App() {
               setLang(next);
             }}
           >
-            {t('English', '中文')}
+            {t('EN', '中文')}
           </Button>
         </span>
       </header>

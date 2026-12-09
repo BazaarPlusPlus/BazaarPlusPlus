@@ -1,6 +1,7 @@
 use crate::json::{canonical, hex, ordered_object};
 use crate::text::{
-    load_translations, resolve_step_description, strip, text_column, GameCards, LOCALES, TIER_ORDER,
+    load_translations, normalize_newlines, resolve_step_description, strip, text_column, GameCards,
+    LOCALES, TIER_ORDER,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::Connection;
@@ -175,18 +176,17 @@ fn localized_field(
         {
             if let Some(translated) = zh_table
                 .get(key)
-                .map(|s| strip(s))
+                .map(|s| normalize_newlines(strip(s)))
                 .filter(|s| !s.is_empty())
             {
-                return Some(translated.to_owned());
+                return Some(translated);
             }
         }
     }
     obj.get("Text")
         .and_then(Value::as_str)
-        .map(strip)
+        .map(|s| normalize_newlines(strip(s)))
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
 }
 
 fn is_internal_or_debug_name(internal_name: &str) -> bool {
@@ -668,15 +668,64 @@ fn resolve_monster_item_stats(
         }
     }
     if let Some(ench) = enchant {
-        if let Some(attrs) = card_def
-            .get("Enchantments")
-            .and_then(|e| e.get(ench))
-            .and_then(|e| e.get("Attributes"))
-            .and_then(Value::as_object)
-        {
-            for (k, v) in attrs {
-                if let Some(n) = v.as_f64() {
-                    merged.insert(k.clone(), n);
+        if let Some(ench_obj) = card_def.get("Enchantments").and_then(|e| e.get(ench)) {
+            if let Some(attrs) = ench_obj.get("Attributes").and_then(Value::as_object) {
+                for (k, v) in attrs {
+                    if let Some(n) = v.as_f64() {
+                        merged.insert(k.clone(), n);
+                    }
+                }
+            }
+            if let Some(auras) = ench_obj.get("Auras").and_then(Value::as_object) {
+                for aura in auras.values() {
+                    let has_prereq = aura
+                        .get("Prerequisites")
+                        .is_some_and(|p| p.as_array().is_some_and(|a| !a.is_empty()));
+                    if has_prereq {
+                        continue;
+                    }
+                    let Some(action) = aura.get("Action").and_then(Value::as_object) else {
+                        continue;
+                    };
+                    if action.get("$type").and_then(Value::as_str)
+                        != Some("TAuraActionCardModifyAttribute")
+                    {
+                        continue;
+                    }
+                    let target = action.get("Target");
+                    let targets_self = target.and_then(|t| t.get("$type")).and_then(Value::as_str)
+                        == Some("TTargetCardSelf")
+                        && target
+                            .and_then(|t| t.get("Conditions"))
+                            .is_none_or(Value::is_null);
+                    if !targets_self {
+                        continue;
+                    }
+                    let Some(attr) = action.get("AttributeType").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let val_obj = action.get("Value");
+                    if val_obj.and_then(|v| v.get("$type")).and_then(Value::as_str)
+                        != Some("TFixedValue")
+                    {
+                        continue;
+                    }
+                    let Some(delta) = val_obj.and_then(|v| v.get("Value")).and_then(Value::as_f64)
+                    else {
+                        continue;
+                    };
+                    let op = action.get("Operation").and_then(Value::as_str);
+                    match op {
+                        Some("Add") => {
+                            *merged.entry(attr.to_owned()).or_insert(0.0) += delta;
+                        }
+                        Some("Multiply") => {
+                            if let Some(entry) = merged.get_mut(attr) {
+                                *entry *= delta;
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -690,15 +739,16 @@ fn resolve_monster_item_stats(
     }
 
     let has_lifesteal = merged.get("Lifesteal").copied().unwrap_or(0.0) > 0.0;
+    // Matches the game's CardGemGroupBase.gemAttributeTypes display order.
     let gem_specs: [(&str, &str); 6] = [
         (
             "DamageAmount",
             if has_lifesteal { "lifesteal" } else { "damage" },
         ),
+        ("HealAmount", "heal"),
+        ("ShieldApplyAmount", "shield"),
         ("BurnApplyAmount", "burn"),
         ("PoisonApplyAmount", "poison"),
-        ("ShieldApplyAmount", "shield"),
-        ("HealAmount", "heal"),
         ("RegenApplyAmount", "regen"),
     ];
     let mut gems = Vec::new();
@@ -1817,5 +1867,33 @@ mod tests {
         let zh2: Value =
             serde_json::from_slice(&std::fs::read(out_dir.join(&files2["zh"])).unwrap()).unwrap();
         assert_eq!(zh2["encounters"]["combat-pyro"]["title"], "火灵");
+    }
+
+    #[test]
+    fn resolve_monster_item_stats_applies_unconditional_shiny_multicast_aura() {
+        let card = json!({
+            "Tiers": {
+                "Silver": { "Attributes": { "DamageAmount": 20, "Multicast": 1 } }
+            },
+            "Enchantments": {
+                "Shiny": {
+                    "Auras": {
+                        "e1": {
+                            "Prerequisites": null,
+                            "Action": {
+                                "$type": "TAuraActionCardModifyAttribute",
+                                "AttributeType": "Multicast",
+                                "Operation": "Add",
+                                "Value": { "$type": "TFixedValue", "Value": 1 },
+                                "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let stats = resolve_monster_item_stats(&card, "Silver", Some("Shiny"), None).unwrap();
+        assert_eq!(stats["multicast"], 2);
+        assert_eq!(stats["gems"][0], json!({ "kind": "damage", "value": 20 }));
     }
 }

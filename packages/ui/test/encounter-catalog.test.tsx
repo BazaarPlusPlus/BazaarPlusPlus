@@ -9,6 +9,7 @@ import {
   EncounterTile,
   cardStatsFromAttributes,
   createCardCatalogClient,
+  formatEncounterText,
   resolveShopOfferPool,
   useCardCatalog,
   type CardDefinition,
@@ -70,7 +71,7 @@ function SampleEncounterTile() {
   );
 }
 
-test('cardStatsFromAttributes extracts gems, lifesteal, multicast, and ammo', () => {
+test('cardStatsFromAttributes extracts gems in game order, lifesteal, multicast, and ammo', () => {
   expect(cardStatsFromAttributes(undefined)).toBeUndefined();
   expect(cardStatsFromAttributes({ CooldownMax: 4000 })).toBeUndefined();
   expect(
@@ -78,13 +79,21 @@ test('cardStatsFromAttributes extracts gems, lifesteal, multicast, and ammo', ()
       DamageAmount: 120,
       Lifesteal: 1,
       BurnApplyAmount: 8,
+      ShieldApplyAmount: 30,
+      HealAmount: 20,
+      PoisonApplyAmount: 6,
+      RegenApplyAmount: 4,
       Multicast: 2,
       AmmoMax: 3
     })
   ).toEqual({
     gems: [
       { kind: 'lifesteal', value: 120 },
-      { kind: 'burn', value: 8 }
+      { kind: 'heal', value: 20 },
+      { kind: 'shield', value: 30 },
+      { kind: 'burn', value: 8 },
+      { kind: 'poison', value: 6 },
+      { kind: 'regen', value: 4 }
     ],
     multicast: 2,
     ammo: { current: 3, max: 3 }
@@ -301,4 +310,13 @@ test('EncounterDetail renders event choices with cost', () => {
   expect(container.textContent).toContain('强化药膏');
   expect(container.textContent).toContain('5 金');
   expect(container.textContent).toContain('己方物品永久获得 5 护盾');
+});
+
+test('formatEncounterText normalizes newlines, strips unresolved brackets, and deduplicates seconds', () => {
+  expect(
+    formatEncounterText(
+      'Permanently gain Regen equal to triple your level [{ability.0}]\\nTrigger in 1s seconds'
+    )
+  ).toBe('Permanently gain Regen equal to triple your level\nTrigger in 1s');
+  expect(formatEncounterText('持续 2 秒秒')).toBe('持续 2 秒');
 });

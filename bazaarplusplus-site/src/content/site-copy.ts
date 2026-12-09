@@ -526,8 +526,8 @@ const zh: LocalizedSiteCopy = {
       events: '事件与祭坛'
     },
     searchLabel: '搜索图鉴',
-    searchPlaceholder: '搜索中英文名称、标签或描述……',
-    monsterSearchPlaceholder: '搜索野怪名称或其掉落的物品与技能……',
+    searchPlaceholder: '搜索中英文名称、标签或描述…',
+    monsterSearchPlaceholder: '搜索野怪名称或其掉落的物品与技能…',
     resetFilters: '重置筛选',
     allOption: '全部',
     heroFilter: '英雄',
@@ -535,19 +535,18 @@ const zh: LocalizedSiteCopy = {
     sizeFilter: '尺寸',
     levelFilter: '等级',
     subKindFilter: '类型',
-    showAllVariants: '显示全部变体',
+    showAllVariants: '包含隐藏与测试条目',
     resultCount: '共 {n} 条结果',
     showMore: '展开更多（剩余 {remaining} 条）',
     inspect: '详情',
     loadingTitle: '正在加载图鉴数据',
-    loadingBody: '正在读取最新的游戏静态目录，请稍候。',
+    loadingBody: '正在读取最新的游戏图鉴，请稍候。',
     errorTitle: '图鉴数据暂时无法加载',
-    errorBody: '未能读取游戏目录，请刷新页面重试。',
+    errorBody: '未能读取游戏图鉴，请刷新页面重试。',
     emptyTitle: '没有匹配的条目',
     emptyBody: '试试调整搜索词或放宽筛选条件。',
-    encountersPendingTitle: '遭遇与野怪目录尚未发布',
-    encountersPendingBody:
-      '当前 CDN 目录暂未包含遭遇与野怪数据，待下次目录自动同步后即可查阅。'
+    encountersPendingTitle: '遭遇与野怪数据尚未同步',
+    encountersPendingBody: '图鉴正在同步遭遇与野怪数据，请稍后再试。'
   },
   stats: {
     heroes: {
@@ -741,7 +740,7 @@ const zh: LocalizedSiteCopy = {
     adaptedGameLabel: '适配游戏',
     onlineGameLabel: '在线游戏',
     adapted: '已适配',
-    notAdapted: '未适配，适配中',
+    notAdapted: '等待适配',
     versionFailed: '暂时无法获取最新版本',
     releaseFallbackPrefix: '可以前往 ',
     releaseFallbackLink: 'GitHub 发布页',
@@ -804,8 +803,8 @@ const zh: LocalizedSiteCopy = {
     },
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
     noteParagraphs: [
-      '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本',
-      '如果安装后未生效，或被安全软件拦截，可以参考故障排查说明，或重新安装游戏与 BazaarPlusPlus'
+      '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本。',
+      '如果安装后未生效，或被安全软件拦截，可以参考故障排查说明，或重新安装游戏与 BazaarPlusPlus。'
     ]
   },
   support: {
@@ -997,16 +996,16 @@ const en: LocalizedSiteCopy = {
     reset: 'Reset password',
     account: 'My account',
     heroes: 'Hero stats',
-    codex: 'Game Codex',
+    codex: 'Game codex',
     tutorial: 'Tutorial',
     download: 'Download',
     support: 'Support',
-    'not-found': 'Page Not Found'
+    'not-found': 'Page not found'
   },
   codex: {
-    title: 'Game Codex',
+    title: 'Game codex',
     subtitle:
-      'Browse items, skills, monster boards and drops, skill trainers, merchant pools, and events from GameData.',
+      'Browse items, skills, monster boards and drops, skill trainers, merchant pools, and events.',
     filtersLabel: 'Codex filters',
     tabLabel: 'Codex category',
     tabs: {
@@ -1027,7 +1026,7 @@ const en: LocalizedSiteCopy = {
     sizeFilter: 'Size',
     levelFilter: 'Level',
     subKindFilter: 'Kind',
-    showAllVariants: 'Show all variants',
+    showAllVariants: 'Include unspawnable & debug entries',
     resultCount: '{n} results',
     showMore: 'Show more ({remaining} remaining)',
     inspect: 'Inspect',
@@ -1095,7 +1094,7 @@ const en: LocalizedSiteCopy = {
     intro: 'Learn about features, shortcuts, and installation.',
     primaryActionLabel: 'Download now',
     secondaryActionLabel: 'Support the project',
-    featureHeading: 'What the mod adds',
+    featureHeading: 'What the plugin adds',
     features: [
       {
         title: 'Card collection',
@@ -1188,7 +1187,7 @@ const en: LocalizedSiteCopy = {
             'Launch the game once so BazaarPlusPlus can finish setup.'
         },
         {
-          title: 'Confirm the mod loaded',
+          title: 'Confirm the plugin loaded',
           description:
             'On the main menu, a Codex button appears above the Settings button, and the game version text below shows BPP version.'
         }

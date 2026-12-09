@@ -130,9 +130,12 @@ export default function BoardDemo({ lang }: DemoProps) {
               options={[
                 {
                   value: 'auto',
-                  label: translate(lang, '游戏贴图', 'Game frames')
+                  label: translate(lang, '游戏卡框', 'Game frames')
                 },
-                { value: 'css', label: 'UI Kit' }
+                {
+                  value: 'css',
+                  label: translate(lang, '简约卡框', 'Minimal frames')
+                }
               ]}
               value={frameMode}
               onChange={setFrameMode}

@@ -40,7 +40,12 @@ import {
 } from './catalog-store';
 import { ChevronLeftIcon } from './game-icons';
 import { canonicalHeroKey } from './heroes';
-import { gameTerms, type GameLocale, type GameTerms } from './terms';
+import {
+  gameTerms,
+  tagLabelOverrides,
+  type GameLocale,
+  type GameTerms
+} from './terms';
 import { cardTiers, enchantments, type CardSize } from './types';
 
 export {
@@ -112,7 +117,11 @@ function useCardText(
   return {
     cards: text.data?.cards,
     names: text.data?.names,
-    tagLabels: language === locale ? (text.data?.tagLabels ?? {}) : {},
+    tagLabels:
+      language === locale
+        ? { ...text.data?.tagLabels, ...tagLabelOverrides[locale] }
+        : {},
+    keywords: language === locale ? (text.data?.keywords ?? {}) : {},
     loading: index.pending || text.pending,
     error: index.error ?? text.error
   };
@@ -273,7 +282,7 @@ function Definition({
     isEncounter && templateId
       ? encounterData.encounters?.[templateId.toLowerCase()]
       : undefined;
-  const { cards, tagLabels, loading } = useCardText(
+  const { cards, tagLabels, keywords, loading } = useCardText(
     internals,
     encounterDef ? null : source,
     locale
@@ -310,6 +319,7 @@ function Definition({
       card={card}
       definition={cardDef}
       tagLabels={tagLabels}
+      keywords={keywords}
       labels={
         loading || (isEncounter && encounterData.loading)
           ? { ...terms.card, unavailable: terms.loading }
