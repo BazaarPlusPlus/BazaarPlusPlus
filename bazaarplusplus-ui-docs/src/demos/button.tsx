@@ -8,7 +8,7 @@ export default function Demo({ lang }: DemoProps) {
       <Button variant="primary">{t('安装', 'Install')}</Button>
       <Button>{t('取消', 'Cancel')}</Button>
       <Button variant="danger">{t('卸载', 'Uninstall')}</Button>
-      <Button busy busyLabel={t('安装中', 'Installing')}>
+      <Button busy busyLabel={t('正在安装…', 'Installing…')}>
         {t('安装', 'Install')}
       </Button>
     </div>

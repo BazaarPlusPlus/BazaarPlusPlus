@@ -12,7 +12,9 @@ import {
   vi
 } from 'vite-plus/test';
 import { Button, Dialog, StatusPanel } from '../src/index';
+import { CardStatsOverlay } from '../src/game/CardStats';
 import {
+  CardChip,
   CardDetail,
   CardTile,
   CardText,
@@ -181,7 +183,7 @@ describe('Card Text', () => {
     await render(
       <CardText line={line} tier="Gold" unavailable="Unavailable" />
     );
-    expect(container.textContent).toBe('4% » 8% » 12% 暴击率');
+    expect(container.textContent).toBe('4%»8%»12% 暴击率');
     expect(container.querySelector('strong.bpp-tier-gold')?.textContent).toBe(
       '8%'
     );
@@ -189,24 +191,219 @@ describe('Card Text', () => {
       container.querySelector('.bpp-keyword-crit-chance')?.textContent
     ).toBe('暴击率');
   });
-  it('marks missing values in place across partial and unresolved lines', () => {
+  it('renders clean placeholders for unresolved tokens and strips runtime brackets', () => {
     const partial: CardTextLine = {
       ...line,
       resolved: 'partial',
       segments: [{ token: '{aura.9}', tiers: { Gold: 1 } }]
     };
-    expect(lineText(partial)).toBe('Unavailable » 1 » Unavailable');
+    expect(lineText(partial)).toBe('?»1»?');
     expect(
       lineText({
         ...line,
         resolved: 'none',
         segments: [{ text: 'Duration ' }, { token: '{aura.9}' }]
       })
-    ).toBe('Duration Unavailable');
+    ).toBe('Duration ?');
+    expect(
+      lineText({
+        ...line,
+        resolved: 'partial',
+        segments: [
+          { text: '你的' },
+          { keyword: 'Enraged', label: '暴怒' },
+          { text: '时间缩短' },
+          { token: '{aura.8}', tiers: { Silver: 1, Gold: 1, Diamond: 1 } },
+          { text: '秒 [总持续时间：' },
+          { token: '{aura.9}' },
+          { text: ']' }
+        ]
+      })
+    ).toBe('你的暴怒时间缩短1秒');
+    expect(
+      lineText({
+        ...line,
+        resolved: 'none',
+        segments: [{ text: '+' }, { token: '{aura.0}' }, { text: '%' }]
+      })
+    ).toBe('+?%');
     expect(
       lineText({ ...line, available: false, resolved: 'none', segments: [] })
     ).toBe('Unavailable');
   });
+
+  it('splits literal \\n\\n and real newlines into paragraphs and line breaks', async () => {
+    await render(
+      <CardText
+        line={{
+          id: 1,
+          available: true,
+          resolved: 'full',
+          tiers: ['Bronze', 'Silver'],
+          segments: [
+            { text: '造成' },
+            { token: '{ability.1}', tiers: { Bronze: 10, Silver: 20 } },
+            { keyword: 'Damage', label: '伤害' },
+            { text: '\\n\\n获得' },
+            { token: '{ability.2}', tiers: { Bronze: 10, Silver: 20 } },
+            { keyword: 'Shield', label: '护盾' },
+            { text: '\n附加说明' }
+          ]
+        }}
+        tier="Bronze"
+        unavailable="Unavailable"
+      />
+    );
+    const paragraphs = container.querySelectorAll('p.bpp-effect-line');
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]?.textContent).toBe('造成10»20伤害');
+    expect(paragraphs[1]?.textContent).toBe('获得10»20护盾附加说明');
+    expect(paragraphs[1]?.querySelectorAll('br')).toHaveLength(1);
+    expect(container.textContent).not.toContain('\\n');
+  });
+
+  it('normalizes inflected keywords, styles Rage/Destroy, and appends missing stat labels', async () => {
+    await render(
+      <CardText
+        line={{
+          id: 2,
+          available: true,
+          resolved: 'full',
+          tiers: ['Silver', 'Gold'],
+          segments: [
+            { text: '当你进入' },
+            { keyword: 'Enraged', label: '暴怒' },
+            { text: '或' },
+            { keyword: 'Destroys', label: '摧毁' },
+            { text: '时，获得' },
+            {
+              token: '{ability.0}',
+              keyword: 'Poison',
+              unit: 'number',
+              tiers: { Silver: 3, Gold: 6 }
+            },
+            { text: '和' },
+            { keyword: 'Damages', label: '造成伤害' }
+          ]
+        }}
+        tier="Silver"
+        unavailable="Unavailable"
+        keywords={{
+          poison: { label: '剧毒', description: '每秒造成剧毒伤害' },
+          enraged: { label: '暴怒', description: '暴怒状态' }
+        }}
+      />
+    );
+    expect(container.querySelector('.bpp-keyword-enraged')?.textContent).toBe(
+      '暴怒'
+    );
+    expect(
+      container.querySelector('.bpp-keyword-enraged')?.getAttribute('title')
+    ).toBe('暴怒状态');
+    expect(container.querySelector('.bpp-keyword-destroy')?.textContent).toBe(
+      '摧毁'
+    );
+    expect(container.querySelector('.bpp-keyword-damage')?.textContent).toBe(
+      '造成伤害'
+    );
+    expect(container.querySelector('.bpp-keyword-poison')?.textContent).toBe(
+      '剧毒'
+    );
+    expect(container.textContent).toBe(
+      '当你进入暴怒或摧毁时，获得3»6 剧毒和造成伤害'
+    );
+  });
+});
+
+it('renders tier-scaled cooldown and ammo in canonical tier order even when tier is null', async () => {
+  const baseDef = {
+    title: '信使麻雀',
+    size: 'Small',
+    startingTier: 'Silver' as const,
+    attributes: {
+      Diamond: { CooldownMax: 4000, AmmoMax: 3, Multicast: 2 },
+      Gold: { CooldownMax: 5000, AmmoMax: 2, Multicast: 2 },
+      Silver: { CooldownMax: 6000, AmmoMax: 1, Multicast: 1 }
+    },
+    tags: [],
+    lines: [],
+    enchantments: {}
+  };
+  const labels = {
+    sizes: { Small: '小型' },
+    enchantments: '附魔',
+    allEnchantments: '显示全部附魔',
+    cooldown: '冷却',
+    ammo: '弹药',
+    multicast: '多重释放',
+    seconds: '秒',
+    unavailable: '暂无'
+  };
+  const enchantLabels = {
+    Deadly: '',
+    Ethereal: '',
+    Fiery: '',
+    Golden: '',
+    Heavy: '',
+    Icy: '',
+    Mystical: '',
+    Obsidian: '',
+    Radiant: '',
+    Restorative: '',
+    Shielded: '',
+    Shiny: '',
+    Tiny: '',
+    Toxic: '',
+    Turbo: '',
+    Mossy: ''
+  };
+  await render(
+    <CardDetail
+      card={{
+        name: '信使麻雀',
+        art: null,
+        tier: 'Gold',
+        tierLabel: '黄金',
+        enchant: null,
+        enchantLabel: ''
+      }}
+      definition={baseDef}
+      tagLabels={{}}
+      labels={labels}
+      tierLabels={{ Silver: '白银', Gold: '黄金', Diamond: '钻石' }}
+      enchantLabels={enchantLabels}
+    />
+  );
+  const statsText = container.querySelector('.bpp-detail-stats')?.textContent;
+  expect(statsText).toContain('冷却 6»5»4 秒');
+  expect(statsText).toContain('弹药 1»2»3');
+  expect(statsText).toContain('多重释放 ×1»×2»×2');
+  expect(
+    container.querySelector('.bpp-detail-stats strong.bpp-tier-gold')
+      ?.textContent
+  ).toBe('5');
+
+  await render(
+    <CardDetail
+      card={{
+        name: '信使麻雀',
+        art: null,
+        tier: null,
+        tierLabel: '',
+        enchant: null,
+        enchantLabel: ''
+      }}
+      definition={baseDef}
+      tagLabels={{}}
+      labels={labels}
+      tierLabels={{ Silver: '白银', Gold: '黄金', Diamond: '钻石' }}
+      enchantLabels={enchantLabels}
+    />
+  );
+  expect(container.querySelector('.bpp-detail-stats')?.textContent).toContain(
+    '冷却 6»5»4 秒'
+  );
+  expect(container.querySelector('.bpp-detail-stats strong')).toBeNull();
 });
 
 const tags = (selector: string) =>
@@ -465,6 +662,48 @@ describe('CardTile', () => {
     expect(html).toContain('data-change="tier-up"');
     expect(html).toContain('>Shiny</span>');
     expect(html).not.toContain('<canvas');
+  });
+
+  it('tags multi-digit gem values and non-compact ammo pip counts in native stats overlay', () => {
+    const html = renderToStaticMarkup(
+      <CardStatsOverlay
+        mode="native"
+        stats={{
+          gems: [
+            { kind: 'damage', value: 2000 },
+            { kind: 'heal', value: 150 },
+            { kind: 'burn', value: 8 }
+          ],
+          ammo: { current: 3, max: 5 }
+        }}
+      />
+    );
+    expect(html).toContain('data-count="3"');
+    expect(html).toContain('data-digits="4">2000<');
+    expect(html).toContain('data-digits="3">150<');
+    expect(html).toContain('class="bpp-card-gem-value">8<');
+    expect(html).toContain('data-pips="5"');
+  });
+
+  it('renders round skill art on CardChip and suppresses native title when preview is provided', () => {
+    const html = renderToStaticMarkup(
+      <CardChip
+        card={{
+          name: 'Keen Eye',
+          art: 'skill.webp',
+          tier: 'Gold',
+          tierLabel: 'Gold',
+          enchant: null,
+          enchantLabel: '',
+          isSkill: true,
+          preview: () => <span>Preview</span>
+        }}
+        title="Keen Eye"
+      />
+    );
+    expect(html).toContain('data-skill="true"');
+    expect(html).toContain('aria-label="Keen Eye"');
+    expect(html).not.toContain('title="Keen Eye"');
   });
 
   it('leaves a plain skill on its illustration', () => {

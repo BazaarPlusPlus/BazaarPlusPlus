@@ -163,6 +163,9 @@ export function CardStatsOverlay({
             <span className="bpp-card-gems" data-count={gems.length}>
               {gems.map((gem) => {
                 const texture = usable(catalog?.chrome(`gem-${gem.kind}`));
+                const digits = String(gem.value).length;
+                const digitBucket =
+                  digits >= 4 ? '4' : digits === 3 ? '3' : undefined;
                 return (
                   <span
                     key={gem.kind}
@@ -180,7 +183,12 @@ export function CardStatsOverlay({
                         onError={() => markFailed(texture)}
                       />
                     )}
-                    <span className="bpp-card-gem-value">{gem.value}</span>
+                    <span
+                      className="bpp-card-gem-value"
+                      data-digits={digitBucket}
+                    >
+                      {gem.value}
+                    </span>
                   </span>
                 );
               })}
@@ -211,6 +219,7 @@ export function CardStatsOverlay({
           className="bpp-card-ammo"
           data-textured={ammoBar ? 'true' : undefined}
           data-compact={compactAmmo ? 'true' : undefined}
+          data-pips={compactAmmo ? undefined : ammo.max}
           style={
             ammoBar ? { borderImageSource: `url("${ammoBar}")` } : undefined
           }

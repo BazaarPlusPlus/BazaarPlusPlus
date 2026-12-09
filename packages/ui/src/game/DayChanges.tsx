@@ -1,5 +1,6 @@
 import { CardTile, SkillTile, type GameCard } from './Card';
 import { TierUpgradeIcon, VerbIcon } from './game-icons';
+import { useOptionalCardCatalog } from './catalog';
 import { gameTerms } from './terms';
 
 export type ReplayDayDiffCard = {
@@ -21,6 +22,8 @@ export function DayChanges({
     empty?: string;
   };
 }) {
+  const catalog = useOptionalCardCatalog();
+  const terms = catalog?.terms ?? gameTerms.en;
   const groups = [
     { key: 'added', icon: <VerbIcon verb="picked" /> },
     { key: 'upgraded', icon: <TierUpgradeIcon /> },
@@ -34,14 +37,14 @@ export function DayChanges({
     <div className="bpp-day-summary-diffs">
       {!visible.length && (
         <span className="bpp-day-diff-empty">
-          {labels.empty ?? gameTerms.en.replay.changesEmpty}
+          {labels.empty ?? terms.replay.changesEmpty}
         </span>
       )}
       {visible.map(({ key, icon }) => (
         <div key={key} className="bpp-day-diff-group" data-diff={key}>
           <span className="bpp-day-diff-label">
             {icon}
-            <span>{labels[key] ?? gameTerms.en.replay.verbs.enchanted}</span>
+            <span>{labels[key] ?? terms.replay.verbs.enchanted}</span>
           </span>
           <div className="bpp-day-diff-cards">
             {changes[key]?.map((item) =>

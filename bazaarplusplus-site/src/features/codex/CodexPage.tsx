@@ -15,6 +15,7 @@ import {
   cardStatsFromAttributes,
   cardTiers,
   fillTerm,
+  formatEncounterText,
   heroName,
   useCardCatalog,
   useCardDefinitions,
@@ -499,8 +500,8 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                             {definition.title}
                           </strong>
                           {definition.description && (
-                            <p className="line-clamp-2 text-bpp-small text-bpp-text-2">
-                              {definition.description}
+                            <p className="line-clamp-2 whitespace-pre-line text-bpp-small text-bpp-text-2">
+                              {formatEncounterText(definition.description)}
                             </p>
                           )}
                         </div>
@@ -572,7 +573,8 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                             </li>
                           )}
                         </ul>
-                        {monster.board.length > 0 && (
+                        {(monster.board.length > 0 ||
+                          (monster.skills?.length ?? 0) > 0) && (
                           <div className="bpp-monster-drops">
                             {monster.board.slice(0, 6).map((item, idx) => {
                               const chip = card({
@@ -590,6 +592,18 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                                 />
                               );
                             })}
+                            {monster.board.length > 6 && (
+                              <span className="bpp-encounter-meta-pill">
+                                +{monster.board.length - 6}
+                              </span>
+                            )}
+                            {(monster.skills?.length ?? 0) > 0 && (
+                              <span className="bpp-encounter-meta-pill">
+                                {fillTerm(terms.encounter.skillsCount, {
+                                  n: monster.skills?.length ?? 0
+                                })}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -604,10 +618,16 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                         )}
                         {shop.reroll && (
                           <span className="bpp-encounter-meta-pill">
-                            {fillTerm(terms.encounter.reroll, {
-                              cost: shop.reroll.cost,
-                              max: shop.reroll.max
-                            })}
+                            {shop.reroll.increase && shop.reroll.increase > 0
+                              ? fillTerm(terms.encounter.rerollIncreasing, {
+                                  cost: shop.reroll.cost,
+                                  increase: shop.reroll.increase,
+                                  max: shop.reroll.max
+                                })
+                              : fillTerm(terms.encounter.reroll, {
+                                  cost: shop.reroll.cost,
+                                  max: shop.reroll.max
+                                })}
                           </span>
                         )}
                         {shop.isFree && (
@@ -636,6 +656,11 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
                             {opt.title}
                           </span>
                         ))}
+                        {definition.options.length > 4 && (
+                          <span className="bpp-encounter-meta-pill">
+                            +{definition.options.length - 4}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

@@ -67,10 +67,16 @@ export type CatalogIndex = {
   encounters: Partial<Record<GameLocale, string>>;
 };
 
+export type CardKeywordInfo = {
+  label: string | null;
+  description: string | null;
+};
+
 export type CardTextData = {
   cards: Record<string, CardDefinition>;
   names: Record<string, string>;
   tagLabels: Record<string, string>;
+  keywords: Record<string, CardKeywordInfo>;
 };
 
 const DEFAULT_MAX_ENTRIES = 256;
@@ -356,6 +362,22 @@ export async function loadIndex(
   };
 }
 
+function stripMarkupTags(raw: string): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '<') {
+      inTag = true;
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out.trim();
+}
+
 export async function loadText(
   fetcher: CardCatalogFetch,
   url: string
@@ -363,6 +385,10 @@ export async function loadText(
   const body = (await fetchJson(fetcher, url)) as {
     version: number;
     tagLabels?: Record<string, string>;
+    keywords?: Record<
+      string,
+      { label?: string | null; description?: string | null }
+    >;
     names?: Record<string, string>;
     // Each distinct enchantment definition is stored once; a card names it by position.
     enchantments: CardDefinition['enchantments'][string][];
@@ -394,7 +420,25 @@ export async function loadText(
       }
     }
   }
-  return { cards, names, tagLabels: body.tagLabels ?? {} };
+  const keywords: Record<string, CardKeywordInfo> = {};
+  if (body.keywords && typeof body.keywords === 'object') {
+    for (const [key, entry] of Object.entries(body.keywords)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const label =
+        typeof entry.label === 'string' && entry.label.trim()
+          ? entry.label.trim()
+          : null;
+      const rawDesc =
+        typeof entry.description === 'string'
+          ? stripMarkupTags(entry.description)
+          : '';
+      keywords[key.toLowerCase()] = {
+        label,
+        description: rawDesc || null
+      };
+    }
+  }
+  return { cards, names, tagLabels: body.tagLabels ?? {}, keywords };
 }
 
 export async function loadEncounters(

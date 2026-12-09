@@ -231,6 +231,11 @@ export function CardTile({
             aria-hidden="true"
             className="bpp-card-change"
             data-change={card.change}
+            title={
+              card.change === 'new'
+                ? catalog?.terms.replay.added
+                : catalog?.terms.replay.upgraded
+            }
           >
             {card.change === 'new' ? (
               <DiffNewIcon size={12} />
@@ -332,24 +337,33 @@ export function CardChip({
   className?: string;
 }) {
   const Element = card.onOpen ? 'button' : 'span';
+  const { hover, panel } = usePreview(card.preview);
   return (
-    <Element
-      type={card.onOpen ? 'button' : undefined}
-      onClick={card.onOpen}
-      className={cx('bpp-card-chip', tierClass(card.tier), className)}
-      title={title}
-    >
-      {(card.art || placeholder) && (
-        <span className="bpp-card-chip-art" data-size={card.size ?? undefined}>
-          <CardArt src={card.art} alt="" fallback="" />
-          {card.fx && card.enchant && (
-            <FxFace source={card.fx} enchant={card.enchant} still />
-          )}
-        </span>
-      )}
-      <span>{card.name}</span>
-      <TierLabel label={card.tierLabel} />
-      <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
-    </Element>
+    <>
+      <Element
+        {...hover}
+        type={card.onOpen ? 'button' : undefined}
+        onClick={card.onOpen}
+        className={cx('bpp-card-chip', tierClass(card.tier), className)}
+        {...(card.preview ? { 'aria-label': title } : { title })}
+      >
+        {(card.art || placeholder) && (
+          <span
+            className="bpp-card-chip-art"
+            data-size={card.isSkill ? undefined : (card.size ?? undefined)}
+            data-skill={card.isSkill || undefined}
+          >
+            <CardArt src={card.art} alt="" fallback="" />
+            {card.fx && card.enchant && (
+              <FxFace source={card.fx} enchant={card.enchant} still />
+            )}
+          </span>
+        )}
+        <span>{card.name}</span>
+        <TierLabel label={card.tierLabel} />
+        <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
+      </Element>
+      {panel}
+    </>
   );
 }

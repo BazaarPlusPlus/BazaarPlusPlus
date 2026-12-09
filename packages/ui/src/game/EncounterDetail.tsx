@@ -16,7 +16,13 @@ import {
 import type { EncounterDefinition } from './encounter-types';
 import { canonicalHeroId, HEROES, heroName } from './heroes';
 import { MonsterDetail } from './MonsterDetail';
-import { fillTerm, gameTerms, hiddenTagLabels, type GameLocale } from './terms';
+import {
+  fillTerm,
+  gameTerms,
+  hiddenTagLabels,
+  tagLabelOverrides,
+  type GameLocale
+} from './terms';
 import { enchantments, type CardSize } from './types';
 
 const INITIAL_POOL_LIMIT = 24;
@@ -25,6 +31,17 @@ const SIZE_TO_SLOTS: Record<string, CardSize> = {
   Medium: 2,
   Large: 3
 };
+
+export function formatEncounterText(raw: string): string {
+  return raw
+    .replaceAll('\\n', '\n')
+    .replaceAll(/\r\n?/g, '\n')
+    .replaceAll(/[ \t]*\[[^[\]]*\{(?:ability|aura)\.[^}]+\}[^[\]]*\]/g, '')
+    .replaceAll(/\{(?:ability|aura)\.[^}]+\}/g, '?')
+    .replaceAll(/(\d+(?:\.\d+)?)\s*\u79d2\s*\u79d2/g, '$1 \u79d2')
+    .replaceAll(/(\d+(?:\.\d+)?)s\s+seconds?(?:\(s\))?/gi, '$1s')
+    .trim();
+}
 
 function formatShopTag(
   raw: string,
@@ -35,6 +52,8 @@ function formatShopTag(
     ? raw.slice(0, -'Reference'.length)
     : raw;
   return (
+    tagLabelOverrides[locale][raw] ||
+    tagLabelOverrides[locale][normalized] ||
     tagLabels[raw] ||
     tagLabels[normalized] ||
     hiddenTagLabels[locale][raw] ||
@@ -146,10 +165,26 @@ function NonMonsterEncounterDetail({
         ? availableHeroes[0]
         : null;
 
+  const isEncounterOnlyShop = useMemo(() => {
+    if (!shop?.groups?.length) return false;
+    return shop.groups.every(
+      (g) =>
+        g.cardTypes?.length &&
+        g.cardTypes.every((ct) => ct !== 'Item' && ct !== 'Skill')
+    );
+  }, [shop]);
+
   const pool = useMemo(() => {
-    if (!definition?.shop || preview) return [];
+    if (!definition?.shop || preview || isEncounterOnlyShop) return [];
     return resolveShopOfferPool(definition, cards, cardMeta, effectiveHero);
-  }, [definition, cards, cardMeta, effectiveHero, preview]);
+  }, [
+    definition,
+    cards,
+    cardMeta,
+    effectiveHero,
+    preview,
+    isEncounterOnlyShop
+  ]);
 
   const visiblePool = expandedPool ? pool : pool.slice(0, INITIAL_POOL_LIMIT);
 
@@ -157,14 +192,25 @@ function NonMonsterEncounterDetail({
     if (!shop?.groups?.length) return [];
     const badges = new Set<string>();
     for (const g of shop.groups) {
+      if (g.heroScope === 'excludeSelected')
+        badges.add(encTerms.otherHeroesOnly);
+      if (g.heroScope === 'neutral') badges.add(encTerms.neutralOnly);
+      if (g.enchantmentEligible) badges.add(encTerms.enchantable);
       for (const t of g.tagsAny ?? [])
         badges.add(formatShopTag(t, tagLabels, locale));
       for (const t of g.hiddenTagsAny ?? [])
         badges.add(formatShopTag(t, tagLabels, locale));
+      for (const t of g.tagsNone ?? []) {
+        badges.add(
+          fillTerm(encTerms.excludeTag, {
+            tag: formatShopTag(t, tagLabels, locale)
+          })
+        );
+      }
       for (const s of g.sizesAny ?? []) badges.add(terms.card.sizes[s] || s);
     }
     return [...badges];
-  }, [shop, tagLabels, locale, terms.card.sizes]);
+  }, [shop, tagLabels, locale, terms.card.sizes, encTerms]);
 
   const dayText =
     definition?.minDay !== undefined && definition?.maxDay !== undefined
@@ -214,7 +260,7 @@ function NonMonsterEncounterDetail({
           <h2 id={titleId}>{title}</h2>
           {definition?.description && (
             <p className="bpp-encounter-detail-desc">
-              {definition.description}
+              {formatEncounterText(definition.description)}
             </p>
           )}
           {definition?.heroes &&
@@ -240,10 +286,16 @@ function NonMonsterEncounterDetail({
               )}
               {shop.reroll && (
                 <span>
-                  {fillTerm(encTerms.reroll, {
-                    cost: shop.reroll.cost,
-                    max: shop.reroll.max
-                  })}
+                  {shop.reroll.increase && shop.reroll.increase > 0
+                    ? fillTerm(encTerms.rerollIncreasing, {
+                        cost: shop.reroll.cost,
+                        increase: shop.reroll.increase,
+                        max: shop.reroll.max
+                      })
+                    : fillTerm(encTerms.reroll, {
+                        cost: shop.reroll.cost,
+                        max: shop.reroll.max
+                      })}
                 </span>
               )}
               {shop.isFree && <span>{encTerms.free}</span>}
@@ -296,7 +348,7 @@ function NonMonsterEncounterDetail({
                         </div>
                         {opt.description && (
                           <p className="bpp-encounter-option-desc">
-                            {opt.description}
+                            {formatEncounterText(opt.description)}
                           </p>
                         )}
                         {opt.nextEncounterId && catalog && (
@@ -367,10 +419,16 @@ function NonMonsterEncounterDetail({
                 )}
                 {shop.reroll && (
                   <span className="bpp-encounter-meta-pill">
-                    {fillTerm(encTerms.reroll, {
-                      cost: shop.reroll.cost,
-                      max: shop.reroll.max
-                    })}
+                    {shop.reroll.increase && shop.reroll.increase > 0
+                      ? fillTerm(encTerms.rerollIncreasing, {
+                          cost: shop.reroll.cost,
+                          increase: shop.reroll.increase,
+                          max: shop.reroll.max
+                        })
+                      : fillTerm(encTerms.reroll, {
+                          cost: shop.reroll.cost,
+                          max: shop.reroll.max
+                        })}
                   </span>
                 )}
                 {shop.isFree && (
@@ -398,96 +456,107 @@ function NonMonsterEncounterDetail({
                 ))}
               </div>
 
-              <div className="bpp-shop-pool-head">
-                <h3>{encTerms.offerPool}</h3>
-                <span className="bpp-shop-pool-count">
-                  {fillTerm(encTerms.offerPoolCount, { n: pool.length })}
-                </span>
-              </div>
+              {!isEncounterOnlyShop && (
+                <>
+                  <div className="bpp-shop-pool-head">
+                    <h3>{encTerms.offerPool}</h3>
+                    <span className="bpp-shop-pool-count">
+                      {fillTerm(encTerms.offerPoolCount, { n: pool.length })}
+                    </span>
+                  </div>
 
-              {availableHeroes.length > 1 && (
-                <div
-                  className="bpp-shop-hero-filter"
-                  role="group"
-                  aria-label={encTerms.heroFilter}
-                >
-                  <FilterPill
-                    pressed={effectiveHero === null}
-                    onClick={() => {
-                      setSelectedHero(null);
-                      setExpandedPool(false);
-                    }}
-                  >
-                    {encTerms.allHeroes}
-                  </FilterPill>
-                  {availableHeroes.map((hero) => (
-                    <FilterPill
-                      key={hero}
-                      pressed={effectiveHero === hero}
-                      onClick={() => {
-                        setSelectedHero(hero);
-                        setExpandedPool(false);
-                      }}
+                  {availableHeroes.length > 1 && (
+                    <div
+                      className="bpp-shop-hero-filter"
+                      role="group"
+                      aria-label={encTerms.heroFilter}
                     >
-                      {heroName(hero, locale)}
-                    </FilterPill>
-                  ))}
-                </div>
-              )}
+                      <span className="bpp-shop-hero-filter-label">
+                        {encTerms.heroFilterLabel}
+                      </span>
+                      <FilterPill
+                        pressed={effectiveHero === null}
+                        onClick={() => {
+                          setSelectedHero(null);
+                          setExpandedPool(false);
+                        }}
+                      >
+                        {encTerms.allHeroes}
+                      </FilterPill>
+                      {availableHeroes.map((hero) => (
+                        <FilterPill
+                          key={hero}
+                          pressed={effectiveHero === hero}
+                          onClick={() => {
+                            setSelectedHero(hero);
+                            setExpandedPool(false);
+                          }}
+                        >
+                          {heroName(hero, locale)}
+                        </FilterPill>
+                      ))}
+                    </div>
+                  )}
 
-              {pool.length === 0 ? (
-                <p className="bpp-detail-empty">{encTerms.offerPoolEmpty}</p>
-              ) : shop.cardType === 'Skill' ? (
-                <div className="bpp-shop-skill-grid">
-                  {visiblePool.map((entry) => {
-                    if (!catalog) return null;
-                    const card = catalog.card({
-                      templateId: entry.id,
-                      type: 'Skill',
-                      tier: entry.tier,
-                      enchant: null,
-                      name: entry.definition.title
-                    });
-                    return <SkillTile key={entry.id} card={card} showName />;
-                  })}
-                </div>
-              ) : (
-                <div className="bpp-shop-item-grid">
-                  {visiblePool.map((entry) => {
-                    if (!catalog) return null;
-                    const size = SIZE_TO_SLOTS[entry.definition.size] ?? 2;
-                    const base = catalog.card({
-                      templateId: entry.id,
-                      type: 'Item',
-                      tier: entry.tier,
-                      enchant: null,
-                      size,
-                      name: entry.definition.title
-                    });
-                    const stats = cardStatsFromAttributes(
-                      entry.definition.attributes[entry.tier]
-                    );
-                    return (
-                      <CardTile
-                        key={entry.id}
-                        card={stats ? { ...base, stats } : base}
-                        nameLayout="below"
-                      />
-                    );
-                  })}
-                </div>
-              )}
+                  {pool.length === 0 ? (
+                    <p className="bpp-detail-empty">
+                      {encTerms.offerPoolEmpty}
+                    </p>
+                  ) : shop.cardType === 'Skill' ? (
+                    <div className="bpp-shop-skill-grid">
+                      {visiblePool.map((entry) => {
+                        if (!catalog) return null;
+                        const card = catalog.card({
+                          templateId: entry.id,
+                          type: 'Skill',
+                          tier: entry.tier,
+                          enchant: null,
+                          name: entry.definition.title
+                        });
+                        return (
+                          <SkillTile key={entry.id} card={card} showName />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="bpp-shop-item-grid">
+                      {visiblePool.map((entry) => {
+                        if (!catalog) return null;
+                        const size = SIZE_TO_SLOTS[entry.definition.size] ?? 2;
+                        const base = catalog.card({
+                          templateId: entry.id,
+                          type: 'Item',
+                          tier: entry.tier,
+                          enchant: null,
+                          size,
+                          name: entry.definition.title
+                        });
+                        const stats = cardStatsFromAttributes(
+                          entry.definition.attributes[entry.tier]
+                        );
+                        return (
+                          <CardTile
+                            key={entry.id}
+                            card={stats ? { ...base, stats } : base}
+                            nameLayout="below"
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
 
-              {!expandedPool && pool.length > INITIAL_POOL_LIMIT && (
-                <div className="bpp-shop-pool-more">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setExpandedPool(true)}
-                  >
-                    {fillTerm(encTerms.showAllPool, { n: pool.length })}
-                  </Button>
-                </div>
+                  {!expandedPool && pool.length > INITIAL_POOL_LIMIT && (
+                    <div className="bpp-shop-pool-more">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setExpandedPool(true)}
+                      >
+                        {fillTerm(encTerms.showAllPool, { n: pool.length })}
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           )}

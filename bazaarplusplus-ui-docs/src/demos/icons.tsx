@@ -27,6 +27,7 @@ const nativeIconGroups = [
       'freeze',
       'slow',
       'destroy',
+      'rage',
       'heal',
       'regen',
       'shield',
@@ -132,8 +133,8 @@ const statusIcons = [
     AlertIcon,
     '注意',
     'Alert',
-    '目前同时用于错误面板和下载警告',
-    'Currently used in both error panels and download warnings'
+    '用于错误面板和下载警告',
+    'Used in error panels and download warnings'
   ]
 ] as const;
 
@@ -273,7 +274,7 @@ export default function Demo({ lang }: DemoProps) {
       </div>
       <section className="grid gap-3">
         <h2 className="text-bpp-title">
-          {t('警告与错误的用法提案', 'Proposed warning and error usage')}
+          {t('警告与错误横幅示例', 'Warning and error banners')}
         </h2>
         <StatusBanner
           tone="warning"

@@ -63,6 +63,7 @@ test('each public visual export belongs to a live demo', () => {
             'useEncounterCatalog',
             'useOptionalCardCatalog',
             'cardStatsFromAttributes',
+            'formatEncounterText',
             'resolveShopOfferPool',
             'StreamFrames',
             'HEROES',

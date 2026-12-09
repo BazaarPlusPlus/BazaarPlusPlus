@@ -176,11 +176,17 @@ export function filterCards(
     if (type === 'Item' && query.size !== 'all' && def.size !== query.size)
       continue;
     if (needle) {
+      const lineText = def.lines.flatMap((line) =>
+        line.segments.map((seg) =>
+          'text' in seg ? seg.text : 'label' in seg ? seg.label : ''
+        )
+      );
       const parts = [
         def.title ?? '',
         en,
         ...def.tags,
-        ...def.tags.map((t) => tagLabels[t] ?? '')
+        ...def.tags.map((t) => tagLabels[t] ?? ''),
+        ...lineText
       ];
       if (!matchesSearchText(parts, needle)) continue;
     }

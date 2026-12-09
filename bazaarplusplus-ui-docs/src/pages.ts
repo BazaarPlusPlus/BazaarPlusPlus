@@ -11,11 +11,11 @@ export const pages = [
   ['form-controls', '表单控件', 'Form controls'],
   ['icons', '图标', 'Icons'],
   ['cards', '卡牌', 'Cards'],
-  ['encounters', '遭遇与怪物', 'Encounters and monsters'],
+  ['encounters', '遭遇与野怪', 'Encounters and monsters'],
   ['board', '阵容与技能', 'Board and skills'],
   ['card-detail', '卡牌详情', 'Card detail'],
-  ['day-card', '回合记录', 'Day card'],
+  ['day-card', '按天记录', 'Day card'],
   ['run-replay', '整局回放', 'Run replay'],
   ['run-decisions', '回放组件', 'Replay components'],
-  ['frame-inspector', '原始帧', 'Frame inspector']
+  ['frame-inspector', '原始消息', 'Raw frames']
 ] as const;

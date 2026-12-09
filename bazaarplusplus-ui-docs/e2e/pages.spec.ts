@@ -82,15 +82,15 @@ test('the replay keeps its navigation in place and opens each step at its conten
   const choiceHead = pane.locator('.bpp-moment-choice-head');
   const alternatives = page.locator('.bpp-replay-alternatives');
   const marker = alternatives.locator('.bpp-replay-alternatives-marker');
-  const options = alternatives.getByRole('list', { name: '备选 2 项' });
+  const options = alternatives.getByRole('list', { name: '其余 2 个候选项' });
   const firstOptionX = async () =>
     (await alternatives.getByRole('listitem').first().boundingBox())!.x;
   await expect(options).toHaveCount(0);
   await checkStep('选择 · 安德', 'choose');
   await expect(context).toHaveText('第 1 天 · 第 1 小时');
   await expect(options.getByRole('listitem')).toHaveCount(2);
-  await expect(marker).toHaveText('备选');
-  await expect(alternatives).not.toContainText('备选 2 项');
+  await expect(marker).toHaveText('未选');
+  await expect(alternatives).not.toContainText('其余 2 个候选项');
   const optionsX = await firstOptionX();
   await expect(options).toContainText('奇异蘑菇');
   await expect(options).not.toContainText('安德');
@@ -99,7 +99,7 @@ test('the replay keeps its navigation in place and opens each step at its conten
   await checkStep('购买 · 皮皮虾', 'purchase');
   await expect(options).not.toContainText('奇异蘑菇');
   await expect(choiceHead.locator('.bpp-encounter-tile')).toHaveCount(1);
-  await expect(pane.getByRole('list', { name: '选择范围' })).toHaveCount(0);
+  await expect(pane.getByRole('list', { name: '当时候选项' })).toHaveCount(0);
   await expect(options.getByRole('listitem')).toHaveCount(2);
   expect(await firstOptionX()).toBeCloseTo(optionsX);
   await expect(options).toContainText('刺刀');
@@ -133,12 +133,14 @@ test('the replay keeps its navigation in place and opens each step at its conten
   ]);
   expect(fishBox!.x - railBox!.x).toBeGreaterThanOrEqual(4);
   await expect(page.locator('.bpp-card-preview h2')).toHaveText('飞鱼');
-  await expect(pane.getByRole('list', { name: '备选' })).toHaveCount(0);
+  await expect(pane.getByRole('list', { name: '刷新出的候选项' })).toHaveCount(
+    0
+  );
   await checkStep('获得 · 食人鱼', 'gain');
   await expect(rerollResults).toHaveCount(0);
   await expect(options.getByRole('listitem')).toHaveCount(2);
   await expect(options).not.toContainText('食人鱼');
-  await expect(pane.getByRole('list', { name: '选择范围' })).toHaveCount(0);
+  await expect(pane.getByRole('list', { name: '当时候选项' })).toHaveCount(0);
   await checkStep(/Opponent 1/, 'fight');
 });
 
@@ -395,6 +397,7 @@ for (const [key, title, en] of pages) {
       await expect(
         preview.getByText('你的暴怒时间缩短', { exact: false })
       ).toBeVisible();
+      await expect(preview).not.toContainText('不可用');
       const [row, popup] = await Promise.all([
         skills.boundingBox(),
         preview.boundingBox()
@@ -446,7 +449,7 @@ for (const [key, title, en] of pages) {
       ).toHaveCount(1);
       await expect(
         page.locator('.bpp-visit-head[data-compact]').first()
-      ).toContainText('遭遇之间');
+      ).toContainText('整备阶段');
       await dayTwo.click();
       await expect(dayTwo).toHaveAttribute('aria-current', 'true');
       await expect(page.locator('.bpp-moment-title')).toHaveAccessibleName(
@@ -627,7 +630,7 @@ for (const [key, title, en] of pages) {
       ).toHaveText('+800');
       await expect(
         page.locator(
-          '.bpp-visit-totals [title="净 −2 金币"] .bpp-run-stat-value'
+          '.bpp-visit-totals [title="金币变化 −2"] .bpp-run-stat-value'
         )
       ).toHaveText('−2');
       await page
@@ -635,7 +638,7 @@ for (const [key, title, en] of pages) {
         .click();
       const alternatives = page
         .locator('.bpp-replay-alternatives')
-        .getByRole('list', { name: '备选 2 项' });
+        .getByRole('list', { name: '其余 2 个候选项' });
       await expect(alternatives.locator('.bpp-skill-name')).toHaveText([
         '闪点引信',
         '绝望打击'
@@ -644,7 +647,9 @@ for (const [key, title, en] of pages) {
         '20',
         '20'
       ]);
-      await expect(page.getByRole('list', { name: '选择范围' })).toHaveCount(0);
+      await expect(page.getByRole('list', { name: '当时候选项' })).toHaveCount(
+        0
+      );
 
       await days.getByRole('button', { name: /^第 12 天/ }).click();
       await page
@@ -709,7 +714,7 @@ for (const [key, title, en] of pages) {
         fullPage: true
       });
     }
-    await page.getByRole('button', { name: 'English' }).click();
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(
       page.getByRole('heading', { level: 1, name: en, exact: true })
     ).toBeVisible();

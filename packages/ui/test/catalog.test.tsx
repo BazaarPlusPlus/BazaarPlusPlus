@@ -378,7 +378,7 @@ describe('CardCatalog', () => {
     const tiles = container.querySelectorAll('.bpp-card');
     expect(tiles[0]?.getAttribute('data-frame')).toBe('native');
     expect(tiles[0]?.getAttribute('aria-description')).toBe(
-      '伤害 35、多重施放 ×2、弹药 2/3'
+      '伤害 35、多重释放 ×2、弹药 2/3'
     );
     expect(tiles[0]?.querySelector('img')?.getAttribute('src')).toBe(
       '/chrome/' + art

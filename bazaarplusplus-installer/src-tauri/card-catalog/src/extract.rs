@@ -283,7 +283,7 @@ const HERO_FIXED_BUNDLES: [&str; 9] = [
 ];
 
 /// Canonical UI/status/keyword icon key → Unity Sprite `m_Name`.
-const UI_ICONS: [(&str, &str); 47] = [
+const UI_ICONS: [(&str, &str); 48] = [
     ("ammo", "Ammo"),
     ("burn", "Burn"),
     ("caution", "Caution"),
@@ -306,6 +306,7 @@ const UI_ICONS: [(&str, &str); 47] = [
     ("health", "MaxHPHeart"),
     ("multicast", "Multicast"),
     ("poison", "Poison"),
+    ("rage", "Rage"),
     ("regen", "Regen"),
     ("reload", "Reload"),
     ("repeatable", "Repeatable"),

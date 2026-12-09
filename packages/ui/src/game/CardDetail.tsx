@@ -1,6 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import { Fragment, useSyncExternalStore } from 'react';
 import { cx } from '../cx';
-import { FxFace } from './enchantment-fx/Face';
 import {
   CardArt,
   EnchantLabel,
@@ -8,10 +7,14 @@ import {
   tierClass,
   type GameCard
 } from './Card';
-import { useOptionalCardCatalog } from './catalog';
 import { CardText, type CardTextLine } from './CardText';
 import { EncounterArt } from './EncounterTile';
+import { useOptionalCardCatalog } from './catalog';
+import type { CardKeywordInfo } from './catalog-store';
+import { FxFace } from './enchantment-fx/Face';
+import { tagLabelOverrides } from './terms';
 import {
+  cardTiers,
   enchantments,
   type CardSize,
   type CardTier,
@@ -73,6 +76,59 @@ function Tags({ tags }: { tags: (string | false | undefined)[] }) {
   );
 }
 
+type TierAttributeEntry = {
+  tier: CardTier;
+  value: number;
+};
+
+function TierStatValues({
+  entries,
+  activeTier,
+  prefix = '',
+  suffix = ''
+}: {
+  entries: readonly TierAttributeEntry[];
+  activeTier: CardTier | null;
+  prefix?: string;
+  suffix?: string;
+}) {
+  if (entries.length === 0) return null;
+  const allSame = entries.every((entry) => entry.value === entries[0].value);
+  if (allSame) {
+    return (
+      <span>
+        {prefix}
+        {entries[0].value}
+        {suffix}
+      </span>
+    );
+  }
+  return (
+    <span className="bpp-detail-stat-ladder">
+      {entries.map((entry, index) => {
+        const Value = activeTier === entry.tier ? 'strong' : 'span';
+        return (
+          <Fragment key={entry.tier}>
+            {index > 0 && <span className="bpp-effect-step">»</span>}
+            <Value
+              className={`bpp-effect-value bpp-tier-${entry.tier.toLowerCase()}`}
+            >
+              {prefix}
+              {entry.value}
+            </Value>
+          </Fragment>
+        );
+      })}
+      {suffix}
+    </span>
+  );
+}
+
+function formatUnitSuffix(unit: string): string {
+  if (!unit) return '';
+  return /^[a-zA-Z]/.test(unit) ? unit : ` ${unit}`;
+}
+
 export type CardDefinition = {
   title: string | null;
   type?: string;
@@ -86,6 +142,7 @@ export type CardDefinition = {
       {
         CooldownMax?: number;
         AmmoMax?: number;
+        Multicast?: number;
         [key: string]: number | undefined;
       }
     >
@@ -101,8 +158,12 @@ export type CardDetailLabels = {
   allEnchantments: string;
   cooldown: string;
   ammo: string;
+  multicast?: string;
   seconds: string;
   unavailable: string;
+  missingLine?: string;
+  unknownValueHint?: string;
+  tierOnly?: string;
 };
 
 export function CardDetail({
@@ -112,6 +173,7 @@ export function CardDetail({
   tagLabels,
   enchantLabels,
   tierLabels,
+  keywords,
   titleId,
   preview = false,
   showAllEnchantments,
@@ -124,6 +186,7 @@ export function CardDetail({
   tagLabels: Record<string, string>;
   enchantLabels: Record<Enchantment, string>;
   tierLabels: Record<string, string>;
+  keywords?: Record<string, CardKeywordInfo>;
   titleId?: string;
   /** A hover preview is read-only: it follows the enchantment switch but does not show it. */
   preview?: boolean;
@@ -136,6 +199,7 @@ export function CardDetail({
   const catalog = useOptionalCardCatalog();
   const cooldownIcon = catalog?.icon('cooldown') ?? null;
   const ammoIcon = catalog?.icon('ammo') ?? null;
+  const multicastIcon = catalog?.icon('multicast') ?? null;
   const controlled = showAllEnchantments !== undefined;
   const storedAll = useSyncExternalStore(
     controlled ? noopSubscribe : subscribe,
@@ -150,25 +214,78 @@ export function CardDetail({
       setAllEnchantments(next);
     }
   };
+  const overrides = catalog ? tagLabelOverrides[catalog.locale] : undefined;
   const localizedTags = (tags: string[]) =>
-    tags.map((tag) => tagLabels[tag]).filter(Boolean);
-  const attrs = card.tier ? definition?.attributes[card.tier] : undefined;
-  const qualities = Object.keys(definition?.attributes ?? {});
+    tags.map((tag) => overrides?.[tag] ?? tagLabels[tag]).filter(Boolean);
+
+  const orderedTiers = cardTiers.filter(
+    (t) => definition?.attributes[t] != null
+  );
+  const cooldownEntries: TierAttributeEntry[] = [];
+  const ammoEntries: TierAttributeEntry[] = [];
+  const multicastEntries: TierAttributeEntry[] = [];
+  for (const t of orderedTiers) {
+    const tierAttrs = definition?.attributes[t];
+    if (!tierAttrs) continue;
+    if (tierAttrs.CooldownMax != null && tierAttrs.CooldownMax > 0) {
+      cooldownEntries.push({
+        tier: t,
+        value: Number((tierAttrs.CooldownMax / 1000).toFixed(2))
+      });
+    }
+    if (tierAttrs.AmmoMax != null && tierAttrs.AmmoMax > 0) {
+      ammoEntries.push({ tier: t, value: tierAttrs.AmmoMax });
+    }
+    if (tierAttrs.Multicast != null && tierAttrs.Multicast > 0) {
+      multicastEntries.push({
+        tier: t,
+        value: Math.round(tierAttrs.Multicast)
+      });
+    }
+  }
+  const hasMulticast = multicastEntries.some((entry) => entry.value > 1);
+  const showStats =
+    cooldownEntries.length > 0 || ammoEntries.length > 0 || hasMulticast;
+
+  const renderTierGate = (tiers: CardTier[]) => {
+    const tierNodes = tiers.map((t, idx) => (
+      <Fragment key={t}>
+        {idx > 0 && ' · '}
+        <span className={`bpp-detail-tier-word bpp-tier-${t.toLowerCase()}`}>
+          {tierLabels[t] ?? t}
+        </span>
+      </Fragment>
+    ));
+    const template = labels.tierOnly;
+    if (template && template.includes('{tiers}')) {
+      const [before, after] = template.split('{tiers}');
+      return (
+        <span className="bpp-detail-tier-gate">
+          {before}
+          {tierNodes}
+          {after}
+        </span>
+      );
+    }
+    return <span className="bpp-detail-tier-gate">{tierNodes}</span>;
+  };
+
   const lines = (effects: CardTextLine[]) =>
     effects.map((line) => (
       <div key={line.id}>
-        {line.tiers.length < qualities.length && (
-          <span className="bpp-tier-label">
-            {line.tiers.map((t) => tierLabels[t] ?? t).join(' · ')}
-          </span>
-        )}
+        {orderedTiers.length > 0 &&
+          line.tiers.length < orderedTiers.length &&
+          renderTierGate(line.tiers)}
         <CardText
           line={line}
           tier={card.tier}
-          unavailable={labels.unavailable}
+          unavailable={labels.missingLine ?? labels.unavailable}
+          keywords={keywords}
+          unknownValueHint={labels.unknownValueHint}
         />
       </div>
     ));
+
   const effects = Object.entries(definition?.enchantments ?? {});
   const current = effects.filter(([name]) => name === card.enchant);
   const entries = all
@@ -184,6 +301,8 @@ export function CardDetail({
       : undefined);
   const sizeName = effectiveSize ? SIZE_NAMES[effectiveSize] : definition?.size;
   const isSkill = card.isSkill || definition?.type === 'Skill';
+  const secondsSuffix = formatUnitSuffix(labels.seconds);
+
   return (
     <article className={cx('bpp-card-detail', className)}>
       <header className="bpp-detail-head">
@@ -215,9 +334,9 @@ export function CardDetail({
               ]}
             />
           )}
-          {(attrs?.CooldownMax != null || attrs?.AmmoMax != null) && (
+          {showStats && (
             <p className="bpp-detail-stats">
-              {attrs?.CooldownMax != null && (
+              {cooldownEntries.length > 0 && (
                 <span className="bpp-detail-stat">
                   {cooldownIcon && (
                     <img
@@ -229,11 +348,14 @@ export function CardDetail({
                     />
                   )}
                   {labels.cooldown}{' '}
-                  {Number((attrs.CooldownMax / 1000).toFixed(2))}
-                  {labels.seconds}
+                  <TierStatValues
+                    entries={cooldownEntries}
+                    activeTier={card.tier}
+                    suffix={secondsSuffix}
+                  />
                 </span>
               )}
-              {attrs?.AmmoMax != null && (
+              {ammoEntries.length > 0 && (
                 <span className="bpp-detail-stat">
                   {ammoIcon && (
                     <img
@@ -244,7 +366,30 @@ export function CardDetail({
                       decoding="async"
                     />
                   )}
-                  {labels.ammo} {attrs.AmmoMax}
+                  {labels.ammo}{' '}
+                  <TierStatValues
+                    entries={ammoEntries}
+                    activeTier={card.tier}
+                  />
+                </span>
+              )}
+              {hasMulticast && (
+                <span className="bpp-detail-stat">
+                  {multicastIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={multicastIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
+                  {labels.multicast ? `${labels.multicast} ` : null}
+                  <TierStatValues
+                    entries={multicastEntries}
+                    activeTier={card.tier}
+                    prefix="×"
+                  />
                 </span>
               )}
             </p>
@@ -269,6 +414,7 @@ export function CardDetail({
                   onChange={(event) => setAll(event.target.checked)}
                 />
                 {labels.allEnchantments}
+                {!all && current.length === 0 ? ` (${effects.length})` : ''}
               </label>
             )}
           </div>
