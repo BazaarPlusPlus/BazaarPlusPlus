@@ -1381,6 +1381,13 @@
     font-size: var(--bpp-type-micro);
     color: var(--bpp-text-3);
   }
+  .bpp-decision-annotations {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bpp-space-6);
+    min-width: 0;
+  }
   .bpp-decision-action {
     display: inline-flex;
     align-items: center;
@@ -1477,6 +1484,8 @@
     );
     --bpp-replay-viewport-top: 0px;
     container: bpp-replay / inline-size;
+    /* A jump from the host scrolls the day tabs to just below its header. */
+    scroll-margin-block-start: var(--bpp-replay-top);
   }
   .bpp-replay-grid {
     display: grid;
@@ -1891,6 +1900,24 @@
     padding: 0;
     background: transparent;
   }
+  .bpp-moment-offer-badge {
+    display: inline-flex;
+    align-items: center;
+    block-size: var(--bpp-badge-height);
+    padding-inline: var(--bpp-space-8);
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-pill);
+    background: var(--bpp-bg-selected);
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-small);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  [data-highlight='primary'] > .bpp-moment-offer-meta .bpp-moment-offer-badge {
+    border-color: var(--bpp-accent-line);
+    background: var(--bpp-accent-subtle);
+    color: var(--bpp-accent);
+  }
   .bpp-moment-offer-empty {
     margin: 0;
     color: var(--bpp-text-3);
@@ -2052,7 +2079,16 @@
     font-weight: 600;
   }
   .bpp-day-tab-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bpp-space-4);
     white-space: nowrap;
+  }
+  .bpp-day-tab-dot {
+    inline-size: var(--bpp-space-6);
+    block-size: var(--bpp-space-6);
+    border-radius: var(--bpp-r-pill);
+    background: var(--bpp-accent);
   }
   .bpp-day-tab-badges {
     display: flex;
