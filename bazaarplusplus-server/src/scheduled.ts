@@ -1,7 +1,8 @@
 import type { Env } from './env';
 import {
   pruneExpiredAuthState,
-  pruneExpiredBundles
+  pruneExpiredBundles,
+  pruneExpiredReviews
 } from './modules/d1-retention';
 import {
   WORKFLOW_DISPATCHES,
@@ -25,4 +26,5 @@ export async function scheduled(
   }
   await pruneExpiredBundles(env.DB, controller.scheduledTime);
   await pruneExpiredAuthState(env.DB, controller.scheduledTime);
+  await pruneExpiredReviews(env.REVIEWS_DB, controller.scheduledTime);
 }

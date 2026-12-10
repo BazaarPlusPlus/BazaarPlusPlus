@@ -4,6 +4,7 @@ type WorkerEnv = import('../src/env').Env;
 
 declare namespace Cloudflare {
   interface Env extends WorkerEnv {
+    REVIEWS_TEST_MIGRATIONS: import('@cloudflare/vitest-pool-workers').D1Migration[];
     TEST_MIGRATIONS: import('@cloudflare/vitest-pool-workers').D1Migration[];
   }
 }

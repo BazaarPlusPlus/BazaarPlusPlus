@@ -4,9 +4,10 @@ import { describe, expect, test } from 'vitest';
 import { commitBundle } from '../src/modules/bundle-commit';
 import { bundleData } from './fixtures/bundle';
 
-test('the completed migrations leave only the domain tables', async () => {
-  const result = await env.DB.prepare(
-    `
+async function tableNames(db: D1Database) {
+  const result = await db
+    .prepare(
+      `
       SELECT name
       FROM sqlite_master
       WHERE type = 'table'
@@ -15,9 +16,20 @@ test('the completed migrations leave only the domain tables', async () => {
         AND name <> 'd1_migrations'
       ORDER BY name
     `
-  ).all<{ name: string }>();
+    )
+    .all<{ name: string }>();
 
-  expect(result.results.map(({ name }) => name)).toEqual([
+  return result.results.map(({ name }) => name);
+}
+
+test('the completed migrations isolate reviews from the primary domain tables', async () => {
+  expect(await tableNames(env.REVIEWS_DB)).toEqual([
+    'account_review_achievement_runs',
+    'account_review_achievements',
+    'review_shares',
+    'run_choice_reviews'
+  ]);
+  expect(await tableNames(env.DB)).toEqual([
     'bpp_accounts',
     'bpp_bind_codes',
     'bpp_email_challenges',

@@ -54,6 +54,9 @@ export default defineConfig({
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(migrationsPath),
+          REVIEWS_TEST_MIGRATIONS: await readD1Migrations(
+            path.join(rootDir, 'migrations-reviews')
+          ),
           R2_ACCOUNT_ID: 'test-account-id',
           R2_PRESIGN_ACCESS_KEY_ID: 'test-access-key-id',
           R2_PRESIGN_SECRET_ACCESS_KEY: 'test-secret-access-key',
@@ -61,6 +64,7 @@ export default defineConfig({
           BUNDLE_SYNC_TOKEN: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           BAZAARDB_DELIVERY_TOKEN:
             'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+          REVIEW_INGEST_TOKEN: 'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD',
           ACCOUNT_CODE_SECRET: 'test-account-code-secret-for-vitest-only',
           ACCOUNT_EMAIL_FROM: 'noreply@bazaarplusplus.com',
           // Cloudflare's documented always-pass test secret.

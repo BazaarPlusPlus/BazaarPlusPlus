@@ -1,0 +1,412 @@
+import type { Env } from '../env';
+import { apiError } from '../errors';
+import {
+  PublicReviewPayload,
+  type ReviewAchievementsResponse,
+  RunReviewBatchRequest,
+  type RunReviewBatchResponse
+} from '../http/schemas';
+import {
+  REVIEW_BATCH_MAX_ITEMS,
+  REVIEW_JSON_MAX_BYTES,
+  REVIEW_PAYLOAD_MAX_BYTES,
+  REVIEW_SHARE_TTL_MS
+} from '../limits';
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const MAX_BASE64_CHARS = Math.ceil(REVIEW_PAYLOAD_MAX_BYTES / 3) * 4;
+
+function invalid(index: number, field: string, message: string): never {
+  throw apiError('invalid_body', `reviews[${index}].${field} ${message}`, {
+    details: { index, field }
+  });
+}
+
+function decodePayload(value: string, index: number): Uint8Array {
+  const field = 'payload_gz_b64';
+  if (value.length % 4 !== 0 || !BASE64.test(value)) {
+    invalid(index, field, 'must be padded base64');
+  }
+  if (value.length > MAX_BASE64_CHARS) {
+    invalid(index, field, `exceeds ${REVIEW_PAYLOAD_MAX_BYTES} bytes`);
+  }
+  const binary = atob(value);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  if (bytes.length > REVIEW_PAYLOAD_MAX_BYTES) {
+    invalid(index, field, `exceeds ${REVIEW_PAYLOAD_MAX_BYTES} bytes`);
+  }
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    invalid(index, field, 'must be gzip');
+  }
+  return bytes;
+}
+
+function reviewRow(
+  item: RunReviewBatchRequest['reviews'][number],
+  index: number
+) {
+  let badges: unknown;
+  try {
+    badges = JSON.parse(item.badges_json);
+  } catch {
+    badges = undefined;
+  }
+  if (
+    !Array.isArray(badges) ||
+    !badges.every((badge) => typeof badge === 'string')
+  ) {
+    invalid(index, 'badges_json', 'must be a JSON array of strings');
+  }
+  const payload = decodePayload(item.payload_gz_b64, index);
+  return { item, payload };
+}
+
+const UPSERT = `INSERT INTO run_choice_reviews (
+    run_id, hero, rev, title, badges_json, stored_at_ms, payload_gz, updated_at_ms
+  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+  ON CONFLICT(run_id) DO UPDATE SET
+    hero = excluded.hero,
+    rev = excluded.rev,
+    title = excluded.title,
+    badges_json = excluded.badges_json,
+    stored_at_ms = excluded.stored_at_ms,
+    payload_gz = excluded.payload_gz,
+    updated_at_ms = excluded.updated_at_ms`;
+
+/** Stores one batch of reviews; a Run's later review replaces its earlier one. */
+export async function ingestRunReviews(
+  request: Request,
+  env: Env
+): Promise<RunReviewBatchResponse> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    throw apiError('invalid_body', 'Request body is not valid JSON');
+  }
+  const reviews =
+    typeof body === 'object' && body !== null
+      ? (body as { reviews?: unknown }).reviews
+      : undefined;
+  if (
+    !Array.isArray(reviews) ||
+    reviews.length === 0 ||
+    reviews.length > REVIEW_BATCH_MAX_ITEMS
+  ) {
+    throw apiError(
+      'invalid_body',
+      `reviews must be an array of 1–${REVIEW_BATCH_MAX_ITEMS} items`,
+      { details: { field: 'reviews' } }
+    );
+  }
+  const parsed = RunReviewBatchRequest.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const [, index, field] = issue.path;
+    const invalidField =
+      issue.code === 'unrecognized_keys' ? issue.keys[0] : field;
+    throw apiError('invalid_body', 'Invalid review batch', {
+      details: { index, field: invalidField ?? 'reviews' }
+    });
+  }
+  const rows = parsed.data.reviews.map(reviewRow);
+  const db = env.REVIEWS_DB;
+  const now = Date.now();
+  try {
+    const upsert = db.prepare(UPSERT);
+    await db.batch(
+      rows.map(({ item, payload }) =>
+        upsert.bind(
+          item.run_id,
+          item.hero,
+          item.rev,
+          item.title,
+          item.badges_json,
+          item.stored_at_ms,
+          payload,
+          now
+        )
+      )
+    );
+  } catch {
+    throw apiError('storage_unavailable', 'Review storage is unavailable');
+  }
+  return { ok: true, upserted: rows.length };
+}
+
+async function gunzipJson(bytes: Uint8Array): Promise<unknown> {
+  const reader = new Response(bytes)
+    .body!.pipeThrough(new DecompressionStream('gzip'))
+    .getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- a stream reads in order.
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > REVIEW_JSON_MAX_BYTES) throw new Error('Review too large');
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const json = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    json.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return JSON.parse(new TextDecoder().decode(json));
+}
+
+/** The stored review of one Run as the website reads it, or null without one. */
+export async function loadRunReview(db: D1Database, runId: string) {
+  let row: {
+    hero: string;
+    stored_at_ms: number;
+    payload_gz: ArrayBuffer | number[];
+  } | null;
+  try {
+    row = await db
+      .prepare(
+        `SELECT hero, stored_at_ms, payload_gz
+         FROM run_choice_reviews
+         WHERE run_id = ?1`
+      )
+      .bind(runId)
+      .first();
+  } catch {
+    throw apiError('storage_unavailable', 'Review storage is unavailable');
+  }
+  if (row === null) return null;
+  return {
+    ...(await readReviewPayload(row.payload_gz)),
+    runId,
+    hero: row.hero,
+    storedAtMs: row.stored_at_ms
+  };
+}
+
+async function readReviewPayload(bytes: ArrayBuffer | number[]) {
+  let payload: unknown;
+  try {
+    payload = await gunzipJson(new Uint8Array(bytes));
+  } catch {
+    throw apiError('internal_error', 'Stored review is unreadable');
+  }
+  const parsed = PublicReviewPayload.safeParse(payload);
+  if (!parsed.success)
+    throw apiError('internal_error', 'Stored review is unreadable');
+  return parsed.data;
+}
+
+function newShareId(): string {
+  const alphabet =
+    '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  let id = '';
+  for (;;) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+      if (byte >= 248) continue;
+      id += alphabet[byte % 62];
+      if (id.length === 10) return id;
+    }
+  }
+}
+
+export async function mintReviewShare(
+  db: D1Database,
+  ownerId: string,
+  record: {
+    run_id: string;
+    hero: string | null;
+    victories: number | null;
+    losses: number | null;
+    days: number | null;
+  }
+): Promise<{ shareId: string; expiresAtMs: number } | null> {
+  const now = Date.now();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      // The transaction rotates expired IDs and returns the winning ID on concurrent mints.
+      // oxlint-disable-next-line no-await-in-loop -- retry only a random ID collision.
+      const [, , share] = await db.batch<{
+        shareId: string;
+        expiresAtMs: number;
+      }>([
+        db
+          .prepare(
+            'DELETE FROM review_shares WHERE run_id = ?1 AND expires_at_ms <= ?2'
+          )
+          .bind(record.run_id, now),
+        db
+          .prepare(`INSERT INTO review_shares
+          (share_id, run_id, owner_account_id, hero, wins, losses, days, created_at_ms, expires_at_ms)
+          SELECT ?1, run_id, ?3, COALESCE(?4, hero), ?5, ?6, ?7, ?8, ?9
+          FROM run_choice_reviews WHERE run_id = ?2
+          ON CONFLICT(run_id) DO NOTHING`)
+          .bind(
+            newShareId(),
+            record.run_id,
+            ownerId,
+            record.hero,
+            record.victories,
+            record.losses,
+            record.days,
+            now,
+            now + REVIEW_SHARE_TTL_MS
+          ),
+        db
+          .prepare(`SELECT share_id AS shareId, expires_at_ms AS expiresAtMs FROM review_shares
+          WHERE run_id = ?1 AND owner_account_id = ?2`)
+          .bind(record.run_id, ownerId)
+      ]);
+      return share.results[0] ?? null;
+    } catch (error) {
+      if (
+        !(
+          error instanceof Error &&
+          error.message.includes(
+            'UNIQUE constraint failed: review_shares.share_id'
+          )
+        )
+      )
+        break;
+    }
+  }
+  throw apiError('storage_unavailable', 'Review sharing is unavailable');
+}
+
+const ACHIEVEMENTS_QUERY_CHUNK_SIZE = 80;
+
+async function creditReviewChunk(
+  db: D1Database,
+  accountId: string,
+  runIds: readonly string[]
+): Promise<void> {
+  const { results } = await db
+    .prepare(`SELECT run_id FROM account_review_achievement_runs
+      WHERE account_id = ? AND run_id IN (${runIds.map(() => '?').join(',')})`)
+    .bind(accountId, ...runIds)
+    .all<{ run_id: string }>();
+  const credited = new Set(results.map(({ run_id }) => run_id));
+  const pending = runIds.filter((id) => !credited.has(id));
+  if (pending.length === 0) return;
+
+  const placeholders = pending.map(() => '?').join(',');
+  // Recheck the markers inside the transaction. Counts and markers commit together.
+  await db.batch([
+    db
+      .prepare(`WITH reviews AS (
+        SELECT run_id, title, badges_json, stored_at_ms FROM run_choice_reviews r
+        WHERE r.run_id IN (${placeholders}) AND NOT EXISTS (
+          SELECT 1 FROM account_review_achievement_runs m
+          WHERE m.account_id = ? AND m.run_id = r.run_id
+        )
+      ), awards AS (
+        SELECT run_id, 'title' AS kind, title AS achievement_id, stored_at_ms FROM reviews
+        WHERE title IS NOT NULL AND title != ''
+        UNION
+        SELECT run_id, 'badge', badge.value, stored_at_ms FROM reviews,
+          json_each(CASE WHEN NOT json_valid(badges_json) THEN NULL
+            WHEN json_type(badges_json) = 'array' THEN badges_json END) badge
+        WHERE badge.type = 'text' AND badge.value != ''
+      )
+      INSERT INTO account_review_achievements
+        (account_id, kind, achievement_id, count, first_earned_at_ms, last_earned_at_ms)
+      SELECT ?, kind, achievement_id, COUNT(*), MIN(stored_at_ms), MAX(stored_at_ms)
+      FROM awards GROUP BY kind, achievement_id
+      ON CONFLICT(account_id, kind, achievement_id) DO UPDATE SET
+        count = count + excluded.count,
+        first_earned_at_ms = MIN(first_earned_at_ms, excluded.first_earned_at_ms),
+        last_earned_at_ms = MAX(last_earned_at_ms, excluded.last_earned_at_ms)`)
+      .bind(...pending, accountId, accountId),
+    db
+      .prepare(`INSERT OR IGNORE INTO account_review_achievement_runs (account_id, run_id, counted_at_ms)
+      SELECT ?, run_id, ? FROM run_choice_reviews WHERE run_id IN (${placeholders})`)
+      .bind(accountId, Date.now(), ...pending)
+  ]);
+}
+
+export async function syncAccountReviewAchievements(
+  db: D1Database,
+  accountId: string,
+  eligibleRunIds: readonly string[]
+): Promise<void> {
+  for (
+    let i = 0;
+    i < eligibleRunIds.length;
+    i += ACHIEVEMENTS_QUERY_CHUNK_SIZE
+  ) {
+    const chunk = eligibleRunIds.slice(i, i + ACHIEVEMENTS_QUERY_CHUNK_SIZE);
+    await creditReviewChunk(db, accountId, chunk);
+  }
+}
+
+export async function readAccountReviewAchievements(
+  db: D1Database,
+  accountId: string,
+  eligibleRunIds: readonly string[]
+): Promise<ReviewAchievementsResponse> {
+  try {
+    await syncAccountReviewAchievements(db, accountId, eligibleRunIds);
+    const [runs, achievements] = (await db.batch([
+      db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM account_review_achievement_runs WHERE account_id = ?'
+        )
+        .bind(accountId),
+      db
+        .prepare(
+          'SELECT kind, achievement_id, count FROM account_review_achievements WHERE account_id = ?'
+        )
+        .bind(accountId)
+    ])) as [
+      D1Result<{ n: number }>,
+      D1Result<{
+        kind: 'title' | 'badge';
+        achievement_id: string;
+        count: number;
+      }>
+    ];
+    const titles = new Map<string, number>();
+    const badges = new Map<string, number>();
+    for (const { kind, achievement_id, count } of achievements.results) {
+      (kind === 'title' ? titles : badges).set(achievement_id, count);
+    }
+    return {
+      totalReviewed: runs.results[0].n,
+      titles: Object.fromEntries(titles),
+      badges: Object.fromEntries(badges)
+    };
+  } catch {
+    throw apiError('storage_unavailable', 'Review storage is unavailable');
+  }
+}
+
+export async function loadSharedReview(db: D1Database, shareId: string) {
+  let row: {
+    hero: string;
+    wins: number | null;
+    losses: number | null;
+    days: number | null;
+    storedAtMs: number;
+    expiresAtMs: number;
+    payload_gz: ArrayBuffer | number[];
+  } | null;
+  try {
+    row = await db
+      .prepare(`SELECT s.hero, s.wins, s.losses, s.days, r.stored_at_ms AS storedAtMs,
+      s.expires_at_ms AS expiresAtMs, r.payload_gz
+      FROM review_shares s JOIN run_choice_reviews r ON r.run_id = s.run_id
+      WHERE s.share_id = ?1 AND s.expires_at_ms > ?2`)
+      .bind(shareId, Date.now())
+      .first();
+  } catch {
+    throw apiError('storage_unavailable', 'Review storage is unavailable');
+  }
+  if (row === null) return null;
+  const { payload_gz, ...summary } = row;
+  return { ...(await readReviewPayload(payload_gz)), shareId, ...summary };
+}

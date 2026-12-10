@@ -9,6 +9,7 @@ import {
 import { collectBotBundles, findBotPlayers } from '../modules/bot-queries';
 import { ingestBundle } from '../modules/bundle-ingest';
 import { discoverGhostBattles } from '../modules/ghost-battle-discovery';
+import { ingestRunReviews } from '../modules/run-reviews';
 import { buildOpenApiDocument, scalarPage } from './openapi';
 import type { RouteDefinition } from './route-shell';
 import {
@@ -25,7 +26,9 @@ import {
   GhostDiscoveryResponse,
   GhostQuery,
   HealthResponse,
-  IngestHeaders
+  IngestHeaders,
+  RunReviewBatchRequest,
+  RunReviewBatchResponse
 } from './schemas';
 
 const COLLECTION_ERRORS = [
@@ -298,6 +301,41 @@ export const ROUTES = [
         'game_account_already_bound',
         'rate_limited',
         'game_api_unavailable',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/internal/reviews/batch',
+    method: 'POST',
+    auth: 'review_ingest',
+    handler: async (context) => ({
+      status: 200,
+      body: await ingestRunReviews(context.request, context.env)
+    }),
+    docs: {
+      tags: ['Reviews'],
+      summary: 'Store encounter-choice reviews of Runs',
+      description:
+        'One batch in the dedicated review database upserts every review by `run_id`, so pushing a Run again replaces its ' +
+        'review. The whole batch is rejected when one item is invalid. The website reads a ' +
+        'review through `GET /api/runs/<run_id>/review`.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: RunReviewBatchRequest }
+        }
+      },
+      responses: {
+        '200': {
+          description: 'Every review stored',
+          content: { 'application/json': { schema: RunReviewBatchResponse } }
+        }
+      },
+      errors: [
+        'invalid_body',
+        'unauthorized',
+        'insufficient_scope',
         'storage_unavailable'
       ]
     }

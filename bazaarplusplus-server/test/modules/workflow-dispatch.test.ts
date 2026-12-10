@@ -15,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
 function runCron(cron: string, extra: Partial<Cloudflare.Env> = {}) {
   return worker.scheduled(
     createScheduledController({ cron, scheduledTime: NOW }),
-    { DB: env.DB, ...extra } as Cloudflare.Env
+    { DB: env.DB, REVIEWS_DB: env.REVIEWS_DB, ...extra } as Cloudflare.Env
   );
 }
 

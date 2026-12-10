@@ -4,6 +4,7 @@ import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
 import { jsonError, jsonResponse } from '../http/json';
 import { enforceAccountRateLimit, enforceRateLimit } from '../http/request';
+import { ReviewShareId } from '../http/schemas';
 import { R2_RETENTION_MS } from '../limits';
 import { logError } from '../observability';
 import {
@@ -28,6 +29,13 @@ import {
 } from './account-crypto';
 import { renderVerificationEmail, sendAccountEmail } from './account-email';
 import { readJsonObject, requireCodeSecret } from './account-service';
+import {
+  loadRunReview,
+  loadSharedReview,
+  mintReviewShare,
+  readAccountReviewAchievements,
+  syncAccountReviewAchievements
+} from './run-reviews';
 import { verifyTurnstile } from './turnstile';
 
 const SESSION_COOKIE_NAME = '__Host-bpp_session';
@@ -663,11 +671,44 @@ async function handleListRuns(
   return jsonResponse({ runs }, { status: 200, requestId });
 }
 
+async function handleGetReviewAchievements(
+  request: Request,
+  env: Env,
+  requestId: string
+): Promise<Response> {
+  const session = await authenticateWebSession(request, env.DB);
+  if (session.gameAccountId === null) {
+    return jsonResponse(
+      { totalReviewed: 0, titles: {}, badges: {} },
+      { status: 200, requestId }
+    );
+  }
+  let runIds: string[];
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT run_id FROM bundles INDEXED BY idx_bundles_uploader_stored
+       WHERE ${RECORD_PREDICATE}`
+    )
+      .bind(session.gameAccountId, recordWindowStart())
+      .all<{ run_id: string }>();
+    runIds = results.map(({ run_id }) => run_id);
+  } catch {
+    throw apiError('storage_unavailable', 'Records query failed');
+  }
+  const achievements = await readAccountReviewAchievements(
+    env.REVIEWS_DB,
+    session.accountId,
+    runIds
+  );
+  return jsonResponse(achievements, { status: 200, requestId });
+}
+
 function runNotFound(): HttpError {
   return apiError('not_found', 'Run not found');
 }
 
 type RecordRow = AccountRecord & {
+  days: number | null;
   object_key: string;
   run_offset: number;
   run_length: number;
@@ -676,14 +717,21 @@ type RecordRow = AccountRecord & {
 async function findOwnedRun(
   db: D1Database,
   session: WebSession,
-  runId: string
+  runId: string,
+  includeShareDays = false
 ): Promise<RecordRow> {
   if (session.gameAccountId === null) throw runNotFound();
   let row: RecordRow | null;
   try {
     row = await db
       .prepare(
-        `SELECT ${RECORD_COLUMNS}, object_key, run_offset, run_length
+        `SELECT ${RECORD_COLUMNS}, object_key, run_offset, run_length,
+                ${
+                  includeShareDays
+                    ? `(SELECT MAX(g.day) FROM ghost_battle_summaries g
+                 WHERE g.bundle_id = bundles.bundle_id AND g.is_final_battle = 1)`
+                    : 'NULL'
+                } AS days
          FROM bundles
          WHERE run_id = ?3 AND ${RECORD_PREDICATE}`
       )
@@ -743,6 +791,57 @@ async function handleGetRunPayload(
       'X-Request-Id': requestId
     }
   });
+}
+
+/** The encounter-choice review of one of the session's records. */
+async function handleGetRunReview(
+  request: Request,
+  env: Env,
+  requestId: string,
+  runId: string
+): Promise<Response> {
+  const session = await authenticateWebSession(request, env.DB);
+  await findOwnedRun(env.DB, session, runId);
+  const review = await loadRunReview(env.REVIEWS_DB, runId);
+  if (review === null) throw apiError('not_found', 'Run review not found');
+  await syncAccountReviewAchievements(env.REVIEWS_DB, session.accountId, [
+    runId
+  ]).catch(() =>
+    logError('d1.review_achievements.sync_failed', { request_id: requestId })
+  );
+  return jsonResponse(review, { status: 200, requestId });
+}
+
+async function handleShareRunReview(
+  request: Request,
+  env: Env,
+  requestId: string,
+  runId: string
+): Promise<Response> {
+  const session = await authenticateWebSession(request, env.DB);
+  const record = await findOwnedRun(env.DB, session, runId, true);
+  const share = await mintReviewShare(
+    env.REVIEWS_DB,
+    session.accountId,
+    record
+  );
+  if (share === null) throw apiError('not_found', 'Run review not found');
+  return jsonResponse(share, { status: 200, requestId });
+}
+
+async function handleSharedReview(
+  env: Env,
+  requestId: string,
+  shareId: string
+): Promise<Response> {
+  const review = await loadSharedReview(env.REVIEWS_DB, shareId);
+  const now = Date.now();
+  if (review === null || review.expiresAtMs <= now)
+    throw apiError('not_found', 'Shared review not found');
+  const maxAge = Math.min(300, Math.floor((review.expiresAtMs - now) / 1000));
+  const response = jsonResponse(review, { status: 200, requestId });
+  response.headers.set('Cache-Control', `public, max-age=${maxAge}`);
+  return response;
 }
 
 async function handleBindCode(
@@ -843,8 +942,19 @@ async function handleDeleteAccount(
 type WebRoute =
   | { name: 'register_start' | 'register_confirm' | 'login' }
   | { name: 'reset_start' | 'reset_confirm' | 'logout' | 'me' }
-  | { name: 'runs' | 'bind_code' | 'unlink' | 'account_delete' }
-  | { name: 'run' | 'run_payload'; runId: string };
+  | {
+      name:
+        | 'runs'
+        | 'review_achievements'
+        | 'bind_code'
+        | 'unlink'
+        | 'account_delete';
+    }
+  | {
+      name: 'run' | 'run_payload' | 'run_review' | 'share_review';
+      runId: string;
+    }
+  | { name: 'shared_review'; shareId: string };
 
 const STATIC_ROUTES = new Map<string, [WebRoute['name'], 'GET' | 'POST']>([
   ['/api/register/start', ['register_start', 'POST']],
@@ -855,12 +965,14 @@ const STATIC_ROUTES = new Map<string, [WebRoute['name'], 'GET' | 'POST']>([
   ['/api/logout', ['logout', 'POST']],
   ['/api/me', ['me', 'GET']],
   ['/api/runs', ['runs', 'GET']],
+  ['/api/reviews/achievements', ['review_achievements', 'GET']],
   ['/api/bind-code', ['bind_code', 'POST']],
   ['/api/unlink', ['unlink', 'POST']],
   ['/api/account/delete', ['account_delete', 'POST']]
 ]);
 
-const RUN_PATH = /^\/api\/runs\/([^/]+)(\/payload)?$/;
+const RUN_PATH = /^\/api\/runs\/([^/]+)(\/payload|\/review|\/review\/share)?$/;
+const SHARED_PREFIX = '/api/reviews/shared/';
 
 function resolveRoute(
   pathname: string
@@ -868,6 +980,12 @@ function resolveRoute(
   const fixed = STATIC_ROUTES.get(pathname);
   if (fixed !== undefined) {
     return { route: { name: fixed[0] } as WebRoute, method: fixed[1] };
+  }
+  if (pathname.startsWith(SHARED_PREFIX)) {
+    const id = ReviewShareId.safeParse(pathname.slice(SHARED_PREFIX.length));
+    return id.success
+      ? { route: { name: 'shared_review', shareId: id.data }, method: 'GET' }
+      : null;
   }
   const match = RUN_PATH.exec(pathname);
   if (match === null) return null;
@@ -878,10 +996,15 @@ function resolveRoute(
     return null;
   }
   if (!validIdentifier(runId)) return null;
-  return {
-    route: { name: match[2] === undefined ? 'run' : 'run_payload', runId },
-    method: 'GET'
-  };
+  if (match[2] === '/review/share')
+    return { route: { name: 'share_review', runId }, method: 'POST' };
+  const name =
+    match[2] === undefined
+      ? 'run'
+      : match[2] === '/payload'
+        ? 'run_payload'
+        : 'run_review';
+  return { route: { name, runId }, method: 'GET' };
 }
 
 async function dispatch(
@@ -907,10 +1030,18 @@ async function dispatch(
       return handleGetMe(request, env, requestId);
     case 'runs':
       return handleListRuns(request, env, requestId);
+    case 'review_achievements':
+      return handleGetReviewAchievements(request, env, requestId);
     case 'run':
       return handleGetRun(request, env, requestId, route.runId);
     case 'run_payload':
       return handleGetRunPayload(request, env, requestId, route.runId);
+    case 'run_review':
+      return handleGetRunReview(request, env, requestId, route.runId);
+    case 'share_review':
+      return handleShareRunReview(request, env, requestId, route.runId);
+    case 'shared_review':
+      return handleSharedReview(env, requestId, route.shareId);
     case 'bind_code':
       return handleBindCode(request, env, requestId);
     case 'unlink':

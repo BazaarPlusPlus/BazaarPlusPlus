@@ -1,6 +1,6 @@
 # BazaarPlusPlus Server V6 deployment runbook
 
-The deployment is Worker `bazaarplusplus-mod-api-v6` at `mod-api-v6.bazaarplusplus.com`, D1 `bazaarplusplus-mod-api-v6-db` built from `migrations-v6/`, and R2 bucket `bazaarplusplus-bundle-v6`. Mod 6.0 and later upload to it (`ModApiUploadDefaults.ApiBaseUrl`).
+The deployment is Worker `bazaarplusplus-mod-api-v6` at `mod-api-v6.bazaarplusplus.com`, D1 `bazaarplusplus-mod-api-v6-db` built from `migrations-v6/`, D1 `bazaarplusplus-run-reviews-db` built from `migrations-reviews/`, and R2 bucket `bazaarplusplus-bundle-v6`. Mod 6.0 and later upload to it (`ModApiUploadDefaults.ApiBaseUrl`).
 
 These commands create or mutate Cloudflare resources. Run them only with production deployment authorization, from `bazaarplusplus-server/`, using an authenticated Wrangler profile for the account in `wrangler.toml` (`R2_ACCOUNT_ID`). Sections 1–5 are the first deployment, in order.
 
@@ -21,7 +21,7 @@ bun run wrangler d1 create bazaarplusplus-mod-api-v6-db --location apac
 bun run wrangler r2 bucket create bazaarplusplus-bundle-v6 --location apac
 ```
 
-`wrangler.toml` holds the `database_id` that `d1 create` printed; if the database is ever recreated, commit the new UUID before deploying. Never point this file at any other database.
+`wrangler.toml` holds the `database_id` that `d1 create` printed for each D1 binding (`DB` and `REVIEWS_DB`); if a database is ever recreated, commit the new UUID before deploying. Never point this file at any other database. The dedicated APAC review database (`bazaarplusplus-run-reviews-db`) is already provisioned and mapped to `migrations-reviews/`.
 
 Set the bucket lifecycle:
 
@@ -49,13 +49,24 @@ Each output must be 43 characters. The secrets are written in section 4 after th
 
 ## 4. Apply migrations, deploy, and set secrets
 
+For the encounter-choice review rollout on the existing V6 Worker, run from `bazaarplusplus-server/`:
+
 ```sh
-bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote
-bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
+bun run wrangler d1 migrations apply bazaarplusplus-run-reviews-db --remote
+bun run wrangler d1 migrations list bazaarplusplus-run-reviews-db --remote
 bun run wrangler deploy
 ```
 
-The list must show `0001_v6_baseline.sql` applied and nothing pending. From here `migrations-v6/0001_v6_baseline.sql` is frozen; every schema change is a new numbered file, and a recorded migration is never reapplied. A later release that adds a migration runs the same two `migrations` commands before `wrangler deploy`: the new Worker writes the new columns at once, while the Worker still running ignores them.
+Confirm the review database has no pending migrations before deploying. `0001_run_reviews.sql` creates the review, share and permanent achievement tables in `REVIEWS_DB`. The site forwards the new `/api/*` routes through its existing `ACCOUNT_API` binding.
+
+On a fresh deployment, also initialize the primary schema before deploying:
+
+```sh
+bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote
+bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
+```
+
+The primary list must show `0001_v6_baseline.sql` applied and nothing pending. From here `migrations-v6/0001_v6_baseline.sql` is frozen; every schema change in either database is a new numbered file, and a recorded migration is never reapplied. A later release that adds a migration runs the same `migrations` commands for the affected database before `wrangler deploy`: the new Worker writes the new columns at once, while the Worker still running ignores them.
 
 `wrangler deploy` attaches the custom domain from `[[routes]]` (`custom_domain = true`). The `bazaarplusplus.com` zone must be on this account and `mod-api-v6` must have no existing DNS record; otherwise the deploy fails and names the conflict.
 
@@ -74,6 +85,12 @@ Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus
 
 ```sh
 bun run wrangler secret put GITHUB_DISPATCH_TOKEN
+```
+
+Encounter-choice reviews need `REVIEW_INGEST_TOKEN`, one more 43-character token generated as in section 3 and distinct from the others. Until it is set, `POST /internal/reviews/batch` fails closed with `500 internal_error` and every other route works. Give the same value to the job that pushes reviews.
+
+```sh
+bun run wrangler secret put REVIEW_INGEST_TOKEN
 ```
 
 Verify the custom domain resolves only to `bazaarplusplus-mod-api-v6` and that the Worker has every Cron Trigger from `wrangler.toml`: `*/15 * * * *` runs D1 retention, `0 1 * * *` and `0 12 * * *` dispatch `analyzer.yml`, and `50 1 * * *` dispatches `daily-report.yml`. Allow up to 15 minutes for trigger configuration to propagate.
@@ -121,7 +138,7 @@ Suggested starting thresholds; tune against real traffic.
 | Ingest identity conflicts | invocation logs: request path `/bundles`, method POST, response status 409 | > 10 in 15 min |
 | Ghost 429 rate | `event = "ghost.discovery" AND limited = true` | > 100 in 5 min |
 | Ingest orphan objects | `event = "bundle.ingest.orphan" OR event = "bundle.orphan.invalid"` | ≥ 1 in 15 min |
-| D1 cleanup failure | `event = "d1.retention.failed"` | ≥ 1 in 15 min |
+| D1 cleanup failure | `event = "d1.retention.failed" OR event = "d1.review_retention.failed"` | ≥ 1 in 15 min |
 | Workflow not started | `event = "workflow.dispatch.failed"` | ≥ 1 in 1 day |
 | D1 cleanup backlog | `event = "d1.retention" AND has_more = true` | Four consecutive runs |
 | D1 cleanup stopped | No successful `d1.retention` event / failed Cron invocations | No success for 45 min |
@@ -205,6 +222,8 @@ large initial backlogs can take multiple runs. An error fails the scheduled invo
 and emits `d1.retention.failed`; earlier committed batches remain deleted and the next
 invocation continues from the remaining rows. Retries and overlapping invocations
 are safe because each bounded selection and delete is one SQL statement.
+
+After primary cleanup commits, the same trigger prunes expired Share IDs and reviews older than 15 days in `REVIEWS_DB`, in up to ten batches of 100 per table. It preserves reviews with an active Share ID through the 30-day share deadline. The permanent achievement counts and credited Run IDs are outside scheduled cleanup. It logs `d1.review_retention` on success. A review database failure logs `d1.review_retention.failed` with the committed review count and fails the invocation. The next trigger resumes at the remaining rows.
 
 Use the backlog, missing-run, and storage alerts above to detect capacity pressure.
 Increase the schedule frequency or per-invocation batch count only after measuring

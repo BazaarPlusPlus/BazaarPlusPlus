@@ -6,6 +6,8 @@ import {
   GHOST_DEFAULT_LIMIT,
   GHOST_MAX_LIMIT,
   MAX_BUNDLE_BYTES,
+  REVIEW_BATCH_MAX_ITEMS,
+  REVIEW_PAYLOAD_MAX_BYTES,
   SYNC_DEFAULT_LIMIT,
   SYNC_MAX_LIMIT
 } from '../limits';
@@ -275,3 +277,81 @@ export const AccountBindResponse = z
   })
   .meta({ id: 'AccountBindResponse' });
 export type AccountBindResponse = z.infer<typeof AccountBindResponse>;
+
+const RunReviewBatchItem = z.strictObject({
+  run_id: identifier,
+  hero: z.string().min(1).max(128),
+  rev: z.string().min(1).max(128).meta({
+    description: 'Revision of the review; a later push replaces the row'
+  }),
+  title: z.string().nullable(),
+  badges_json: z.string().meta({ description: 'A JSON array of badge ids' }),
+  stored_at_ms: unixMs.meta({
+    description:
+      'Storage time of the reviewed Bundle; the 15-day retention clock'
+  }),
+  payload_gz_b64: z.string().meta({
+    description: `Padded base64 of the gzip-compressed review JSON, at most ${REVIEW_PAYLOAD_MAX_BYTES} bytes decoded`
+  })
+});
+
+export const RunReviewBatchRequest = z
+  .strictObject({
+    reviews: z.array(RunReviewBatchItem).min(1).max(REVIEW_BATCH_MAX_ITEMS)
+  })
+  .meta({ id: 'RunReviewBatchRequest' });
+
+export type RunReviewBatchRequest = z.infer<typeof RunReviewBatchRequest>;
+
+export const RunReviewBatchResponse = z
+  .strictObject({ ok: z.literal(true), upserted: z.int().nonnegative() })
+  .meta({ id: 'RunReviewBatchResponse' });
+export type RunReviewBatchResponse = z.infer<typeof RunReviewBatchResponse>;
+
+export const ReviewAchievementsResponse = z
+  .strictObject({
+    totalReviewed: z.int().min(0),
+    titles: z.record(z.string(), z.int().positive()),
+    badges: z.record(z.string(), z.int().positive())
+  })
+  .meta({ id: 'ReviewAchievementsResponse' });
+export type ReviewAchievementsResponse = z.infer<
+  typeof ReviewAchievementsResponse
+>;
+
+export const ReviewShareId = z.string().regex(/^[0-9A-Za-z]{8,16}$/);
+// Owner and shared reads expose the same gameplay fields.
+const offerRank = z.union([z.literal(1), z.literal(2)]).nullable();
+const offer = z.tuple([
+  z.string().nullable(),
+  z.string().nullable(),
+  z.union([z.string(), z.int()]).nullable(),
+  offerRank
+]);
+export const PublicReviewPayload = z.object({
+  v: z.int(),
+  rev: z.string(),
+  s: z.number().nullable(),
+  title: z.string().nullable(),
+  badges: z.array(z.string()),
+  n: z.int().min(0),
+  t1: z.int().min(0),
+  t2: z.int().min(0),
+  hl: z.array(z.int()),
+  c: z.array(
+    z.object({
+      d: z.int(),
+      h: z.int(),
+      k: z.string(),
+      ok: z.int(),
+      p: z.int().nullable(),
+      r: z.int().nullable(),
+      o: z.array(offer),
+      wr: z.int().min(0).max(100).optional(),
+      dw: z.int().min(-100).max(100).optional(),
+      tag: z.string().optional(),
+      rk: z.literal(1).optional(),
+      pw: z.union([z.literal(0), z.literal(1)]).optional()
+    })
+  )
+});
