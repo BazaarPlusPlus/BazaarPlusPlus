@@ -1,7 +1,7 @@
 {
   "support": {
     "scripts": {
-      "index.js": 107721
+      "index.js": 111624
     },
     "external": [
       "https://cdn.bazaarplusplus.com/mod-data/supporters/supporter-list.json"
@@ -13,7 +13,7 @@
   },
   "tutorial": {
     "scripts": {
-      "index.js": 107721
+      "index.js": 111624
     },
     "external": [],
     "icons": {
@@ -23,7 +23,7 @@
   },
   "download": {
     "scripts": {
-      "index.js": 107721
+      "index.js": 111624
     },
     "external": [
       "https://cdn.bazaarplusplus.com/game-status/android.json",
@@ -39,11 +39,11 @@
   },
   "heroes": {
     "scripts": {
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "route-pages.js": 8355,
-      "SegmentedControl.js": 677
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "route-pages.js": 8360
     },
     "external": [
       "https://cdn.bazaarplusplus.com/card-art/index.json",
@@ -56,11 +56,10 @@
   },
   "codex": {
     "scripts": {
-      "card-source.js": 23317,
-      "CodexPage.js": 4141,
-      "index.js": 107721,
-      "Input.js": 162,
-      "SegmentedControl.js": 677
+      "card-source.js": 26811,
+      "CodexPage.js": 4288,
+      "index.js": 111624,
+      "Input.js": 162
     },
     "external": [
       "https://cdn.bazaarplusplus.com/card-art/index.json",
@@ -73,12 +72,13 @@
   },
   "login": {
     "scripts": {
-      "account-ui.js": 2137,
-      "AccountPage.js": 7397,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "Input.js": 162
+      "AccountPage.js": 8171,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -90,12 +90,13 @@
   },
   "register": {
     "scripts": {
-      "account-ui.js": 2137,
-      "AccountPage.js": 7397,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "Input.js": 162
+      "AccountPage.js": 8171,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -107,12 +108,13 @@
   },
   "reset": {
     "scripts": {
-      "account-ui.js": 2137,
-      "AccountPage.js": 7397,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "Input.js": 162
+      "AccountPage.js": 8171,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158
     },
     "external": [
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -124,12 +126,13 @@
   },
   "account": {
     "scripts": {
-      "account-ui.js": 2137,
-      "AccountPage.js": 7397,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "Input.js": 162
+      "AccountPage.js": 8171,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158
     },
     "external": [],
     "icons": {
@@ -139,12 +142,13 @@
   },
   "records": {
     "scripts": {
-      "account-ui.js": 2137,
-      "AccountPage.js": 7397,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
-      "Input.js": 162
+      "AccountPage.js": 8171,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158
     },
     "external": [
       "https://cdn.bazaarplusplus.com/card-art/index.json"
@@ -156,12 +160,33 @@
   },
   "run": {
     "scripts": {
-      "account-ui.js": 2137,
-      "card-source.js": 23317,
-      "HeroBadge.js": 703,
-      "index.js": 107721,
+      "card-source.js": 26811,
+      "HeroBadge.js": 574,
+      "heroes.js": 256,
+      "index.js": 111624,
       "Input.js": 162,
-      "RunPage.js": 15245
+      "ReviewIcon.js": 3158,
+      "RunPage.js": 15267,
+      "RunReview.js": 8449
+    },
+    "external": [
+      "https://cdn.bazaarplusplus.com/card-art/index.json",
+      "https://cdn.bazaarplusplus.com/card-art/text-en-0123456789abcdef0123.json"
+    ],
+    "icons": {
+      "bazaarplusplus-icon.webp": 7296,
+      "favicon.webp": 2812
+    }
+  },
+  "shared-review": {
+    "scripts": {
+      "card-source.js": 26811,
+      "heroes.js": 256,
+      "index.js": 111624,
+      "Input.js": 162,
+      "ReviewIcon.js": 3158,
+      "RunReview.js": 8449,
+      "SharedReviewPage.js": 1129
     },
     "external": [
       "https://cdn.bazaarplusplus.com/card-art/index.json",
@@ -174,7 +199,7 @@
   },
   "not-found": {
     "scripts": {
-      "index.js": 107721
+      "index.js": 111624
     },
     "external": [],
     "icons": {

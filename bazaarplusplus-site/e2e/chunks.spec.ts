@@ -20,6 +20,7 @@ import {
   runSummary
 } from './account-api';
 import { settle } from './page';
+import { SHARE_ID, sampleSharedReview } from '../test/fixtures/run-review';
 
 // Public icon byte budgets. Raise one only with the reason in the pull request.
 const ICON_BUDGETS: Record<string, number> = {
@@ -39,6 +40,7 @@ const ROUTES: Record<string, string> = {
   account: '/account',
   records: '/records',
   run: `/records/${SAMPLE_RUN_ID}`,
+  'shared-review': `/r/${SHARE_ID}`,
   'not-found': '/unknown'
 };
 
@@ -66,7 +68,8 @@ for (const [route, href] of Object.entries(ROUTES)) {
     await mockAccountApi(page, {
       'GET me': () => ({ json: LINKED_ME }),
       'GET runs': () => ({ json: { runs: [runSummary()] } }),
-      ...runDetailHandlers()
+      ...runDetailHandlers(),
+      [`GET reviews/shared/${SHARE_ID}`]: () => ({ json: sampleSharedReview() })
     });
     await mockCardArt(page, []);
     const entry: RouteReport = { scripts: {}, external: [], icons: {} };

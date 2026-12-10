@@ -9,6 +9,9 @@ import { LoadingScreen, NotFoundScreen } from './screens';
 
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const RunPage = lazy(() => import('../features/runs/RunPage'));
+const SharedReviewPage = lazy(
+  () => import('../features/runs/SharedReviewPage')
+);
 const CodexPage = lazy(() => import('../features/codex/CodexPage'));
 
 const HeroOverviewPage = lazy(() =>
@@ -90,6 +93,14 @@ export default function App() {
           location={location}
           replacePage={spaLocation.replaceAccountPage}
         />
+      </Suspense>
+    );
+  }
+
+  if (location.route.page === 'shared-review') {
+    return (
+      <Suspense fallback={null}>
+        <SharedReviewPage location={location} />
       </Suspense>
     );
   }

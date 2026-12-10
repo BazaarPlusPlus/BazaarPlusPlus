@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { expect, test, type Page } from '@playwright/test';
 
 import {
@@ -14,6 +17,13 @@ import {
   sampleRecords,
   streamRunHandlers
 } from './account-api';
+import {
+  REVIEW_CRAB_ID,
+  REVIEW_UNKNOWN_ID,
+  SHARE_ID,
+  sampleRunReview,
+  sampleSharedReview
+} from '../test/fixtures/run-review';
 
 const EMAIL = 'player@example.test';
 const PASSWORD = 'correct horse';
@@ -316,6 +326,13 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   await mockAccountApi(page, {
     'GET me': () => ({ json: LINKED_ME }),
     'GET runs': () => ({ json: { runs: sampleRecords() } }),
+    'GET reviews/achievements': () => ({
+      json: {
+        totalReviewed: 42,
+        titles: { god_hand_master: 8 },
+        badges: { comeback_king: 6 }
+      }
+    }),
     ...runDetailHandlers()
   });
   await mockCardArt(page, SAMPLE_TEMPLATE_IDS);
@@ -379,6 +396,22 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
     '/account?lang=en'
   );
 
+  // View all opens the achievements tab, which keeps lifetime counts.
+  await main.getByRole('button', { name: 'View all' }).click();
+  await expect(main.getByRole('radio', { name: 'Achievements' })).toBeChecked();
+  await expect(main).toContainText(
+    'Titles and badges stay after their runs expire'
+  );
+  await expect(main.locator('.bpp-review-catalog-progress')).toHaveText(
+    '2 of 21 earned'
+  );
+  await expect(main).toContainText('Runs reviewed: 42');
+  await expect(main.locator('.bpp-review-catalog-item')).toHaveCount(27);
+  await expectNoHorizontalScroll(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await main.getByText('Runs', { exact: true }).click();
+  await expect(history).toBeVisible();
+
   await rows.first().getByRole('link').click();
   await expect(page).toHaveURL(
     new RegExp(`/records/${SAMPLE_RUN_ID}\\?lang=en$`)
@@ -407,10 +440,15 @@ test('the records page sends an unlinked player to link, and says when 8 days ho
     '/account'
   );
 
+  await expect(main.getByRole('radiogroup')).toHaveCount(0);
+
   me = LINKED_ME;
   await page.reload();
   await expect(main).toContainText('最近 8 天没有排位对局。');
   await expect(main.getByRole('link', { name: '去绑定' })).toHaveCount(0);
+  // Achievements outlive the 8 days, so the tab stays without Runs.
+  await main.getByText('称号与成就', { exact: true }).click();
+  await expect(main.locator('.bpp-review-catalog-item')).toHaveCount(27);
 });
 
 test('a Run detail decodes the stored Run into a decision timeline', async ({
@@ -474,6 +512,216 @@ test('a Run detail decodes the stored Run into a decision timeline', async ({
     path: test.info().outputPath('run-detail-390.png'),
     fullPage: true
   });
+});
+
+test('a Run with an encounter review shows its title, key moments and hourly choices', async ({
+  page
+}) => {
+  const calls = await mockAccountApi(page, {
+    ...runDetailHandlers(),
+    [`GET runs/${SAMPLE_RUN_ID}/review`]: () => ({ json: sampleRunReview() })
+  });
+  await mockCardArt(page, [REVIEW_CRAB_ID, 'start-a'], undefined, {
+    [REVIEW_CRAB_ID]: 'Coconut Crab',
+    'start-a': 'Bazaar Gate',
+    'event-b': 'Strange Mushroom'
+  });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/records/${SAMPLE_RUN_ID}?lang=en`);
+  const main = page.getByRole('main');
+  await expect(
+    page.getByRole('heading', { name: 'Encounter review' })
+  ).toBeVisible();
+  expect(calls).toContain(`GET runs/${SAMPLE_RUN_ID}/review`);
+  await expect(main).toContainText('Mastermind');
+  await expect(main).toContainText('AI 1st match');
+  await expect(main).toContainText('2 / 5');
+  await expect(main).toContainText('40% · Top 2 100%');
+
+  const badge = page.getByRole('button', { name: 'Comeback king' });
+  await badge.click();
+  await expect(main).toContainText(
+    'Won 10 after losing at least 3 of the first 4 days'
+  );
+
+  const days = page.getByRole('group', { name: 'Day navigation' });
+  await expect(days.getByRole('button')).toHaveText([
+    'Day 1',
+    'Day 2',
+    'Day 3'
+  ]);
+  await expect(days.getByRole('button', { pressed: true })).toHaveText('Day 1');
+  const choices = page.locator('.bpp-review-choice');
+  await expect(choices).toHaveCount(3);
+  await expect(choices.nth(0)).toContainText('Hour 1');
+  await expect(choices.nth(0)).toContainText('Bazaar Gate');
+  await expect(choices.nth(0)).toContainText('Picked AI 1st');
+  await expect(choices.nth(1)).toContainText('Coconut Crab');
+  await expect(choices.nth(1)).toContainText(REVIEW_UNKNOWN_ID.slice(0, 8));
+  await expect(choices.nth(1)).toContainText('About 50% to win');
+  await expect(choices.nth(1)).toContainText('Picked AI 2nd');
+  await expect(choices.nth(1)).toContainText('Win');
+
+  await page
+    .getByRole('radiogroup', { name: 'Filter choices' })
+    .getByText('Monsters', { exact: true })
+    .click();
+  await expect(choices).toHaveCount(1);
+  await page
+    .getByRole('button', { name: /Day 3 · Hour 2.*Strange Mushroom/ })
+    .click();
+  await expect(page.getByRole('radio', { name: 'All' })).toBeChecked();
+  await expect(days.getByRole('button', { pressed: true })).toHaveText('Day 3');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(0)).toBeFocused();
+  await expect(choices.nth(0)).toBeInViewport();
+  await expect(choices.nth(0)).toContainText('Brilliant');
+
+  await page.screenshot({
+    path: test.info().outputPath('run-review-1280.png'),
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({
+    path: test.info().outputPath('run-review-390.png'),
+    fullPage: true
+  });
+});
+
+test('a review marks the 2nd pick and its share dialog mints a share id once', async ({
+  page
+}) => {
+  let mints = 0;
+  await mockAccountApi(page, {
+    ...runDetailHandlers(),
+    [`GET runs/${SAMPLE_RUN_ID}/review`]: () => ({
+      json: sampleRunReview()
+    }),
+    [`POST runs/${SAMPLE_RUN_ID}/review/share`]: () => {
+      mints += 1;
+      return {
+        json: { shareId: SHARE_ID, expiresAtMs: Date.UTC(2026, 11, 20) }
+      };
+    }
+  });
+  await mockCardArt(page, [REVIEW_CRAB_ID, 'start-a'], undefined, {
+    [REVIEW_CRAB_ID]: 'Coconut Crab',
+    'start-a': 'Bazaar Gate'
+  });
+
+  // Missing icons answer as the SPA does: index.html with status 200.
+  const icon = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../public/review-icons/badges/comeback_king.png'
+    )
+  );
+  await page.route('**/review-icons/**', (route) =>
+    route.request().url().endsWith('/badges/comeback_king.png')
+      ? route.fulfill({ contentType: 'image/png', body: icon })
+      : route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/records/${SAMPLE_RUN_ID}?lang=en`);
+  const main = page.getByRole('main');
+  await expect(main.locator('.bpp-review-score')).toContainText('2 / 5');
+  await expect(main).toContainText('40% · Top 2 100%');
+  const choices = page.locator('.bpp-review-choice');
+  await expect(choices.nth(0)).toContainText('Picked AI 1st');
+  await expect(choices.nth(0)).toContainText('AI 2nd pick');
+  await page
+    .getByRole('group', { name: 'Day navigation' })
+    .getByRole('button', { name: 'Day 2' })
+    .click();
+  await expect(choices.nth(0)).toContainText('Picked AI 2nd');
+  // One badge icon decodes; every other icon is missing and keeps its fallback.
+  const badges = page.locator('.bpp-review-badge');
+  await expect(
+    badges.nth(0).locator('.bpp-review-icon[data-state="loaded"] img')
+  ).toBeVisible();
+  await expect(badges.nth(0).locator('.bpp-review-badge-dot')).toHaveCount(0);
+  await expect(badges.nth(1).locator('.bpp-review-badge-dot')).toBeVisible();
+  await expect(badges.nth(1).locator('img')).toHaveCount(0);
+  await expect(
+    page.locator('.bpp-review-icon[data-kind="titles"]')
+  ).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Share review' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share review' });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole('img', { name: 'Share image preview' })
+  ).toBeVisible();
+  await expect(dialog).toContainText(`ID: ${SHARE_ID}`);
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('link', { name: 'Save PNG' }).click();
+  expect((await download).suggestedFilename()).toBe(
+    `bpp-review-${SHARE_ID}.png`
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Share review' })
+  ).toBeFocused();
+
+  await page.getByRole('button', { name: 'Share review' }).click();
+  await expect(
+    dialog.getByRole('img', { name: 'Share image preview' })
+  ).toBeVisible();
+  expect(mints).toBe(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({
+    path: test.info().outputPath('run-review-share-390.png')
+  });
+});
+
+test('a shared review opens without sign-in and an expired one says so', async ({
+  page
+}) => {
+  const calls = await mockAccountApi(page, {
+    [`GET reviews/shared/${SHARE_ID}`]: () => ({ json: sampleSharedReview() })
+  });
+  await mockCardArt(page, [REVIEW_CRAB_ID], undefined, {
+    [REVIEW_CRAB_ID]: 'Coconut Crab'
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/r/${SHARE_ID}?lang=en`);
+  const main = page.getByRole('main');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jules');
+  await expect(main).toContainText('10–2');
+  await expect(main).toContainText('Day 12');
+  await expect(main).toContainText(`ID: ${SHARE_ID}`);
+  await expect(
+    page.getByRole('heading', { name: 'Encounter review' })
+  ).toBeVisible();
+  await expect(main.locator('.bpp-review-score')).toContainText('2 / 5');
+  await expect(main).toContainText('40% · Top 2 100%');
+  expect(calls).not.toContain('GET me');
+  await expectNoHorizontalScroll(page);
+
+  await page.getByRole('button', { name: 'Share review' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share review' });
+  await expect(
+    dialog.getByRole('img', { name: 'Share image preview' })
+  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({
+    path: test.info().outputPath('shared-review-dialog-390.png')
+  });
+  await page.keyboard.press('Escape');
+  expect(calls.filter((call) => call.startsWith('POST'))).toEqual([]);
+
+  await page.goto('/r/Missing0001?lang=en');
+  await expect(main).toContainText(
+    'This shared review link was not found or has expired.'
+  );
 });
 
 test('a Run with a Run Message Stream groups shops, choices and fights inside its days', async ({
