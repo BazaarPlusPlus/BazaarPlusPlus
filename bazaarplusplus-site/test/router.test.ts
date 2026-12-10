@@ -2,7 +2,12 @@
 
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 
-import { createSpaLocation, navigationPage, runHref } from '../src/app/router';
+import {
+  createSpaLocation,
+  navigationPage,
+  runHref,
+  sharedReviewHref
+} from '../src/app/router';
 
 function setup(href: string) {
   window.history.replaceState(null, '', href);
@@ -98,6 +103,25 @@ describe('deep SPA location interface', () => {
       })
     ).toBe(true);
     expect(location.current().route).toMatchObject({ runId: 'other' });
+  });
+
+  test('resolves a shared review path with the server share id format', () => {
+    const { location } = setup('https://example.test/r/k9mP2xQ8?lang=en');
+    const current = location.current();
+
+    expect(current.route).toMatchObject({
+      page: 'shared-review',
+      shareId: 'k9mP2xQ8'
+    });
+    expect(current.locale).toBe('en');
+    expect(navigationPage(current.route.page)).toBe('shared-review');
+    expect(sharedReviewHref('k9mP2xQ8', 'en')).toBe('/r/k9mP2xQ8?lang=en');
+    expect(sharedReviewHref('k9mP2xQ8', 'zh')).toBe('/r/k9mP2xQ8');
+    for (const id of ['short', 'has-dash1', 'x'.repeat(17)]) {
+      expect(
+        setup(`https://example.test/r/${id}`).location.current().route.page
+      ).toBe('not-found');
+    }
   });
 
   test.each([

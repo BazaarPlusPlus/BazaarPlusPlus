@@ -15,6 +15,7 @@ export type SpaPage =
   | 'account'
   | 'records'
   | 'run'
+  | 'shared-review'
   | 'heroes'
   | 'codex'
   | 'tutorial'
@@ -25,7 +26,7 @@ export type SpaPage =
 type NavigationGroup = 'primary' | 'secondary';
 
 type RouteDefinition = {
-  page: Exclude<SpaPage, 'not-found' | 'run'>;
+  page: Exclude<SpaPage, 'not-found' | 'run' | 'shared-review'>;
   path: string;
   group: NavigationGroup | null;
 };
@@ -62,7 +63,8 @@ export type AccountRoutePage =
 type ResolvedRoute =
   | RouteDefinition
   | { page: 'not-found'; path: string; group: null }
-  | { page: 'run'; path: string; group: null; runId: string };
+  | { page: 'run'; path: string; group: null; runId: string }
+  | { page: 'shared-review'; path: string; group: null; shareId: string };
 
 export type ResolvedSpaLocation = {
   pathname: string;
@@ -118,6 +120,8 @@ const ALIASES: Record<string, string> = {
 };
 
 const RUN_PATH = /^\/records\/([^/]+)$/;
+/** The server's share id format (`ReviewShareId` in bazaarplusplus-server). */
+const SHARED_REVIEW_PATH = /^\/r\/([0-9A-Za-z]{8,16})$/;
 
 function normalizePathname(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
@@ -140,6 +144,15 @@ function resolveRoute(pathname: string): ResolvedRoute {
   const resolvedPath = ALIASES[normalized] ?? normalized;
   if (resolvedPath === '/') {
     return ROUTES.find((route) => route.page === 'support')!;
+  }
+  const shared = SHARED_REVIEW_PATH.exec(resolvedPath);
+  if (shared) {
+    return {
+      page: 'shared-review',
+      path: resolvedPath,
+      group: null,
+      shareId: shared[1]
+    };
   }
   const run = RUN_PATH.exec(resolvedPath);
   if (run) {
@@ -173,6 +186,13 @@ export function buildRouteHref(pathname: string, locale: Locale): string {
 
 export function runHref(runId: string, locale: Locale): string {
   return buildRouteHref(`/records/${encodeURIComponent(runId)}`, locale);
+}
+
+/** The public site: share links and the share card name it whatever host served the page. */
+export const SITE_ORIGIN = 'https://bazaarplusplus.com';
+
+export function sharedReviewHref(shareId: string, locale: Locale): string {
+  return buildRouteHref(`/r/${shareId}`, locale);
 }
 
 export function navigationPage(page: SpaPage): SpaPage {

@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  REVIEWS_DB: D1Database;
   BUNDLE_BUCKET: R2Bucket;
   GHOST_BATTLE_RATE_LIMITER: RateLimit;
   BUNDLE_UPLOAD_RATE_LIMITER: RateLimit;
@@ -14,6 +15,7 @@ export interface Env {
   BUNDLE_SYNC_TOKEN: string;
   BAZAARDB_DELIVERY_TOKEN: string;
   BOT_STATS_TOKEN?: string;
+  REVIEW_INGEST_TOKEN?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   ACCOUNT_CODE_SECRET?: string;
   ACCOUNT_EMAIL_FROM?: string;

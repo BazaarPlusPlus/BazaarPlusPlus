@@ -18,6 +18,8 @@ The Worker exposes exactly these routes:
 | `GET` | `/bot/players` | `BOT_STATS_TOKEN` |
 | `GET` | `/bot/bundles` | `BOT_STATS_TOKEN` |
 | `POST` | `/account/bind` | Bind Code and official game access token in JSON body; per-client rate limited |
+| `POST` | `/internal/reviews/batch` | `REVIEW_INGEST_TOKEN` |
+| `GET` | `/internal/reviews/pending` | `REVIEW_INGEST_TOKEN` |
 | `GET` | `/openapi.json` | None |
 | `GET` | `/docs` | None |
 
@@ -106,7 +108,7 @@ Protected requests use:
 Authorization: Bearer <43-character unpadded base64url token>
 ```
 
-The two configured tokens must be distinct. A missing, malformed, empty, or unknown token returns `401 unauthorized`. A valid token for the other service scope returns `403 insufficient_scope`. If the deployed token configuration itself is invalid (a token missing, malformed, or both tokens equal), every protected route returns `500 internal_error` with `retryable: true` until the operator fixes the secrets. Authentication runs before query parsing, D1, R2, or URL signing.
+The configured tokens must be distinct. A missing, malformed, empty, or unknown token returns `401 unauthorized`. A valid token for another service scope returns `403 insufficient_scope`. A missing or malformed `REVIEW_INGEST_TOKEN` disables only the `/internal/reviews/*` routes with `500 internal_error`. A review token shared with another scope disables both affected scopes. A missing `BOT_STATS_TOKEN` disables only its routes. The existing service configuration still requires valid, distinct Bundle Sync and BazaarDB tokens and a distinct, valid Bot token when supplied. Authentication runs before query parsing, D1, R2, or URL signing.
 
 ## Bundle V6 wire format
 
@@ -425,6 +427,24 @@ Client timestamps do not extend D1 retention. Bundle identity deduplication ends
 
 A matching retry of `POST /bundles` validates and commits an R2-only object left by a prior D1 failure.
 
+## Encounter-choice reviews
+
+A review describes the encounter choices of one Run: a score, a title, badges, and each hourly choice with the options offered. `POST /internal/reviews/batch` stores reviews; the website reads one through `GET /api/runs/<run_id>/review`.
+
+The body is `{ "reviews": [...] }` with 1–200 items. Each item has exactly `run_id`, `hero`, `rev` (non-empty strings), `title` (string or `null`), `badges_json` (a JSON array of strings, as text), `stored_at_ms` (Unix milliseconds), and `payload_gz_b64`: padded base64 of the gzip-compressed review JSON, at most 65,536 bytes decoded. An unknown field is invalid. One invalid item rejects the whole batch with `400 invalid_body` and `details: { index, field }`. The Worker does not decompress the payload on ingest.
+
+One D1 batch upserts every item by `run_id`, so pushing a Run again (a new `rev`) replaces its row; the response is `{ "ok": true, "upserted": <count> }`. `stored_at_ms` is the storage time of the reviewed Bundle: the scheduled handler deletes reviews after 15 days unless an active Share ID extends their lifetime. The dedicated `REVIEWS_DB` binding points to `bazaarplusplus-run-reviews-db`. The website verifies Record ownership in the primary database before reading a review and caps decompressed JSON at 1 MiB.
+
+Owner and shared reads serve the same gameplay fields of the review JSON: `v`, `rev`, `s` (score or `null`), `title`, `badges`, `n` (scorable choices), `t1` and `t2` (required counts of choices that match the top one or two options), `hl` (highlighted choice indexes) and `c` (hourly choices). Each choice has `d`, `h`, `k`, `ok`, `p`, `r` and `o`, a list of `[id, label, value, rank]` offers where rank is 1, 2 or `null`. A choice can also have `tag`, `rk`, `pw`, `wr` (the chance to reach 10 wins entering the hour, integer percent 0–100) and `dw` (the change of that chance during the hour, integer percentage points −100 to 100). The Worker drops every other field. A stored review outside this shape returns `500 internal_error`.
+
+`GET /internal/reviews/pending?rev=<rev>` lists the Runs that still need a review of `rev`: finished Bundles (`ended_at_ms` set) uploaded by a game account linked to a BPP Account, stored at or after `since_ms`, with no `REVIEWS_DB` row for that `run_id` and `rev`. A Run reviewed at an older `rev` is listed again. `since_ms` defaults to, and is raised to, server time minus 8 days (the R2 retention window). `limit` is 1–100 (default 50). Results are sorted by `stored_at_ms DESC, run_id DESC`. Each item has `bundle_id`, `run_id`, `stored_at_ms`, `hero` (string or `null`), `download_url` (a seven-day presigned R2 `GET` URL) and `download_url_expires_at_ms`. Unknown or repeated parameters return `400 invalid_query`.
+
+One request scans at most 2,000 candidate Bundles, so a page can hold fewer than `limit` items, or none, while `has_more` is `true`. When `has_more` is `true`, `next_cursor` is `{ "after_stored_at_ms", "after_run_id" }` for the last scanned candidate; pass both fields back to continue. Give both cursor fields or neither (`400 invalid_query`). The cursor follows the last scanned candidate, so a caller that skips a Run it could not review continues past it. When `has_more` is `false`, `next_cursor` is `null`. A D1 or signing failure returns retryable `503 storage_unavailable`. The response uses `Cache-Control: no-store`.
+
+An owner can share a review from the website. `POST /api/runs/<run_id>/review/share` takes an empty body, a same-origin `Origin` header and the owner's session cookie. It checks the same completed, eight-day Record window as the private review. Success returns `200 {"shareId":"aB3k9mP2xQ","expiresAtMs":1799467200000}` with `Cache-Control: no-store`. Repeated requests return the same ID and deadline. After expiry, an eligible owner can mint a new ID. Missing sessions return 401. Ineligible Runs and missing reviews return 404.
+
+Anyone with the site's `/r/<shareId>` link can read `GET /api/reviews/shared/<share_id>` for 30 days from minting. The JSON contains the gameplay fields plus `shareId`, `hero`, `wins`, `losses`, `days`, `storedAtMs` and `expiresAtMs`. The snapshot uses the Bundle's hero (falling back to the review hero), victories and losses. The day comes from the Bundle's indexed final Ghost Battle. Missing counts are JSON null. A later review revision updates the gameplay fields. A successful response is publicly cacheable for up to 300 seconds, capped by remaining link lifetime. Unknown, expired or malformed IDs return 404. The public route accepts 8–16 ASCII alphanumeric characters. Newly minted IDs have 10.
+
 ## Bot player queries
 
 `GET /bot/players?name=` resolves an exact, case-sensitive display name among Bundles uploaded since Beijing midnight two days ago. Results are distinct account IDs, not authenticated identities. The name index comes from eligible Ghost projections, so some valid uploaders have no searchable name. At most 20 accounts are returned, with `has_more` indicating ambiguity. The Bot also accepts explicit account IDs and checks their recent Bundles before binding.
@@ -455,8 +475,12 @@ The three routes that take `turnstile_token` check it with Cloudflare Turnstile 
 | `POST /api/logout` | Ends this session: `200 {ok:true}` |
 | `GET /api/me` | `{email, game}`; `game` is `null` or `{user_name, linked_at_ms}` |
 | `GET /api/runs` | `{runs}`: the linked game account's records, newest upload first, at most 1000. A record is a Bundle whose `run.player_account_id` is the linked game account, stored within the 8-day R2 window, with a terminal `ended_at_ms` |
+| `GET /api/reviews/achievements` | Credits each eligible reviewed Record in the linked account’s eight-day window once, then returns the web account’s permanent totals from `account_review_achievements`. Credit survives Record expiry and later review revisions. Returns `{totalReviewed, titles, badges}` with counts keyed by title or badge. An unlinked account or an empty review history returns `{"totalReviewed":0,"titles":{},"badges":{}}`. Requires a session (401), uses `Cache-Control: no-store`, and returns retryable `503 storage_unavailable` on a storage failure |
 | `GET /api/runs/<run_id>` | `{run}`, or `404 not_found` unless it is one of those records |
 | `GET /api/runs/<run_id>/payload` | The record's Run segment, read by byte range from its Bundle (`404 not_found` once the object is gone), `Content-Type: application/x-bpp-run-v6`, `Cache-Control: private, no-store`, so the bytes never outlive the session in a shared browser |
+| `GET /api/runs/<run_id>/review` | The record's encounter-choice review: the gameplay fields plus `runId`, `hero` and `storedAtMs`. `404 not_found` unless the Run is one of those records and has a review. A successful owner read also attempts to credit this Run’s achievements |
+| `POST /api/runs/<run_id>/review/share` | Owner mints or reuses a 30-day Share ID, returning `{shareId, expiresAtMs}` |
+| `GET /api/reviews/shared/<share_id>` | Public read of the shared gameplay review and Run summary |
 | `POST /api/bind-code` | `{code, expires_at_ms}`: a new 8-character Bind Code, valid 10 minutes, replacing the previous one; `409 game_account_already_bound` once linked |
 | `POST /api/unlink` | Deletes the game link and any Bind Code: `200 {ok:true}`. The Bundles stay until they expire, as for any player |
 | `POST /api/account/delete` `{password}` | Deletes the account and everything it owns, and clears the cookie |

@@ -42,7 +42,8 @@ test('scheduled retention uses stored time, cascades children and preserves uplo
 
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   await worker.scheduled(createScheduledController({ scheduledTime: NOW }), {
-    DB: env.DB
+    DB: env.DB,
+    REVIEWS_DB: env.REVIEWS_DB
   } as Cloudflare.Env);
   for (const table of ['bundles', 'ghost_battle_summaries']) {
     const rows = await env.DB.prepare(
@@ -100,7 +101,8 @@ test('a failed batch preserves earlier progress and fails the scheduled invocati
   try {
     await expect(
       worker.scheduled(createScheduledController({ scheduledTime: NOW }), {
-        DB: env.DB
+        DB: env.DB,
+        REVIEWS_DB: env.REVIEWS_DB
       } as Cloudflare.Env)
     ).rejects.toThrow('injected retention failure');
     expect(log).toHaveBeenCalledWith(
@@ -153,7 +155,8 @@ test('scheduled retention prunes expired sessions and Bind Codes and day-old ema
 
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   await worker.scheduled(createScheduledController({ scheduledTime: NOW }), {
-    DB: env.DB
+    DB: env.DB,
+    REVIEWS_DB: env.REVIEWS_DB
   } as Cloudflare.Env);
 
   const keys = async (sql: string) =>

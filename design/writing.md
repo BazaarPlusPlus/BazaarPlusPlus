@@ -45,6 +45,11 @@ Use exactly these words. A term not listed here gets added before it ships.
 | 回放 | replay | A recorded battle. Not 回放视频 or 战斗回放视频. |
 | 消息流 | message stream | The Run Message Stream: what the game received and sent during a run, read on the run page. Its single frames are 原始消息 / raw frames. |
 | 截图 | screenshot | The end-of-run board image. |
+| 遭遇选择复盘 | Encounter review | The per-run review of which encounter the player chose each hour, on the run page. Its option labels are 你的选择 / Your pick and AI 一选 / AI 二选 (AI 1st pick / AI 2nd pick). Its headline is AI 一选吻合 / AI 1st match, written as a count of matched choices over scored ones ("43 / 65") with "66% · 前二 89%" / "66% · Top 2 89%" below; a count, so it never reads like a 十胜概率. Never a score (评分 / 计分). |
+| 十胜概率 | 10-win chance | The review's estimate of the chance the Run reaches 10 wins, hour by hour and on across days; its chart is 十胜概率走势 / 10-win chance curve. A change is written in signed percentage points behind the short label 十胜 / 10W ("十胜 +29%", "10W -8%"), never as a bare "+29%". Not 胜率, which stays the chance to win one monster fight. |
+| 称号 / 徽章 / 称号图鉴 | title / badge / Titles | What a review awards a Run: one main title and every badge it earned; the Run shows at most four. Each badge has a rarity tier: 传说 / Legendary, 史诗 / Epic, 稀有 / Rare, 风格 / Style. 称号图鉴 / Titles opens the catalog of all of them and the key-moment tags. |
+| 成就 / 称号与成就 | achievements / Achievements | The titles and badges an account has earned over all its reviewed runs. They are kept after the runs that earned them expire. 称号与成就 / Achievements is the History page tab that lists them, beside 对局记录 / Runs. |
+| 分享战报 / 分享码 | Share review / share ID | Sharing a run review via an opt-in public link and exported PNG card. |
 | 英雄 | hero | A playable character. |
 | 排位 / 匹配 / 普通 | Ranked / Unranked / Normal | Run modes. |
 | 十胜 | 10 wins | A run that reached 10 wins. |

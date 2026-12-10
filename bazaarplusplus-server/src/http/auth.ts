@@ -1,8 +1,13 @@
 import type { Env } from '../env';
 
-export type ServiceScope = 'bundle_sync' | 'bazaardb_delivery' | 'bot_stats';
+export type ServiceScope =
+  | 'bundle_sync'
+  | 'bazaardb_delivery'
+  | 'bot_stats'
+  | 'review_ingest';
 
 const TOKEN_BYTES = 43;
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 function constantTimeTokenEquals(
   candidate: string,
@@ -19,23 +24,8 @@ function constantTimeTokenEquals(
   return difference === 0;
 }
 
-function configuredTokensAreValid(env: Env): boolean {
-  const sync = env.BUNDLE_SYNC_TOKEN;
-  const delivery = env.BAZAARDB_DELIVERY_TOKEN;
-  const bot = env.BOT_STATS_TOKEN;
-  return (
-    typeof sync === 'string' &&
-    typeof delivery === 'string' &&
-    sync.length === TOKEN_BYTES &&
-    delivery.length === TOKEN_BYTES &&
-    /^[A-Za-z0-9_-]{43}$/.test(sync) &&
-    /^[A-Za-z0-9_-]{43}$/.test(delivery) &&
-    !constantTimeTokenEquals(sync, delivery) &&
-    (bot === undefined ||
-      (/^[A-Za-z0-9_-]{43}$/.test(bot) &&
-        !constantTimeTokenEquals(bot, sync) &&
-        !constantTimeTokenEquals(bot, delivery)))
-  );
+function validToken(token: unknown): token is string {
+  return typeof token === 'string' && TOKEN_PATTERN.test(token);
 }
 
 export function authenticateServiceToken(
@@ -47,34 +37,47 @@ export function authenticateServiceToken(
   | 'unauthorized'
   | 'insufficient_scope'
   | 'invalid_configuration' {
+  const sync = env.BUNDLE_SYNC_TOKEN;
+  const delivery = env.BAZAARDB_DELIVERY_TOKEN;
+  const bot = env.BOT_STATS_TOKEN;
   if (
-    !configuredTokensAreValid(env) ||
-    (requiredScope === 'bot_stats' && !env.BOT_STATS_TOKEN)
+    !validToken(sync) ||
+    !validToken(delivery) ||
+    sync === delivery ||
+    (bot !== undefined &&
+      (!validToken(bot) || bot === sync || bot === delivery))
+  )
+    return 'invalid_configuration';
+
+  const review = validToken(env.REVIEW_INGEST_TOKEN)
+    ? env.REVIEW_INGEST_TOKEN
+    : undefined;
+  const tokens = {
+    bundle_sync: sync,
+    bazaardb_delivery: delivery,
+    bot_stats: bot,
+    review_ingest: review
+  };
+  const required = tokens[requiredScope];
+  // A shared credential cannot distinguish its two services. Close both scopes.
+  if (
+    required === undefined ||
+    Object.entries(tokens).some(
+      ([scope, token]) => scope !== requiredScope && token === required
+    )
   ) {
     return 'invalid_configuration';
   }
 
   const header = request.headers.get('Authorization');
   const candidate = header?.startsWith('Bearer ') ? header.slice(7) : '';
-  const syncMatches = constantTimeTokenEquals(candidate, env.BUNDLE_SYNC_TOKEN);
-  const deliveryMatches = constantTimeTokenEquals(
-    candidate,
-    env.BAZAARDB_DELIVERY_TOKEN
-  );
-
-  const botMatches =
-    env.BOT_STATS_TOKEN !== undefined &&
-    constantTimeTokenEquals(candidate, env.BOT_STATS_TOKEN);
-  if (requiredScope === 'bot_stats' && botMatches) return 'authorized';
-
-  if (requiredScope === 'bundle_sync' && syncMatches) {
-    return 'authorized';
+  // Every configured token is compared, so timing does not name the scope.
+  let matched: string | undefined;
+  for (const [scope, token] of Object.entries(tokens)) {
+    if (token !== undefined && constantTimeTokenEquals(candidate, token)) {
+      matched = scope;
+    }
   }
-  if (requiredScope === 'bazaardb_delivery' && deliveryMatches) {
-    return 'authorized';
-  }
-  if (syncMatches || deliveryMatches || botMatches) {
-    return 'insufficient_scope';
-  }
-  return 'unauthorized';
+  if (matched === requiredScope) return 'authorized';
+  return matched === undefined ? 'unauthorized' : 'insufficient_scope';
 }

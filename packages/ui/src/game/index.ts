@@ -55,6 +55,7 @@ export { FrameInspector } from './FrameInspector';
 export {
   DecisionAction,
   DecisionHour,
+  type DecisionOptionHighlight,
   type ReplayRemainingItem,
   type ReplayStepView,
   type ReplayVisitView
@@ -65,6 +66,7 @@ export { RankBadge } from './RankBadge';
 export {
   RunReplay,
   MomentPanel,
+  type ReplayJumpTarget,
   type MomentCombatView,
   type ReplayDayLabels,
   type ReplayDayView
@@ -86,7 +88,14 @@ export {
   type CardSource,
   type HeroIconVariant
 } from './catalog';
-export { DecisionReplay, StreamFrames, type ReplayBattle } from './Decisions';
+export {
+  DecisionReplay,
+  StreamFrames,
+  type ReplayBattle,
+  type ReplayStepAnnotation,
+  type ReplayStepContext
+} from './Decisions';
+export { playbackSteps } from './replay-projection';
 export type {
   MessageStreamLike,
   ReplayCardRef,

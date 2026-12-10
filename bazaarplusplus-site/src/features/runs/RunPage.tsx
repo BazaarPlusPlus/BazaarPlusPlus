@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { decisionDays } from '@bpp/runs/decisions';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, StatusPanel } from '@bazaarplusplus/ui';
@@ -17,6 +17,7 @@ import {
   type GameCard,
   type ReplayBattle,
   type ReplayCardRef,
+  type ReplayJumpTarget,
   type ReplayPlacedCard
 } from '@bazaarplusplus/ui/game';
 
@@ -30,7 +31,6 @@ import { getSiteCopy } from '../../content/site-copy';
 import HeroBadge from '../../shared/components/HeroBadge';
 import PageLayout from '../../shared/components/PageLayout';
 import { siteCardSource } from '../../shared/lib/card-source';
-import { getHeroColor } from '../../shared/lib/heroes';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import {
   AccountHttpError,
@@ -49,6 +49,19 @@ import {
   type RunCard,
   type RunDetail
 } from './run-payload';
+import { RunHeroMark } from './RunHeroMark';
+import {
+  RunReviewView,
+  useReviewStepMarks,
+  useRunReview,
+  type ReviewReplayLink
+} from './RunReview';
+import {
+  alignReviewToReplay,
+  lastReviewDay,
+  type ReplayStepRef,
+  type ReviewShareSource
+} from './run-review';
 import {
   buildTimeline,
   type CardDiff,
@@ -134,28 +147,6 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-function RunHeroMark({ heroKey }: { heroKey: string | null }) {
-  const { heroIcon } = useCardCatalog();
-  const portrait = heroIcon(heroKey, 'portrait');
-  if (portrait) {
-    return (
-      <img
-        src={portrait}
-        alt=""
-        aria-hidden="true"
-        className="bpp-run-hero-portrait"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="size-3 shrink-0 rounded-bpp-pill"
-      style={{ backgroundColor: getHeroColor(heroKey ?? '') }}
-    />
   );
 }
 
@@ -246,14 +237,18 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
+type RunShare = Omit<ReviewShareSource, 'runId' | 'shareId' | 'days'>;
+
 function RunBody({
   detail,
   steps,
-  locale
+  locale,
+  share
 }: {
   detail: RunDetail;
   steps: TimelineStep[];
   locale: Locale;
+  share: RunShare;
 }) {
   const copy = getSiteCopy(locale).account;
   const terms = gameTerms[locale];
@@ -302,23 +297,59 @@ function RunBody({
     (id: string) => detail.cardNames.get(id) ?? null,
     [detail.cardNames]
   );
+  const review = useRunReview(detail.runId).data ?? null;
+  const replay =
+    hasStream && path.data?.replay.length ? path.data.replay : null;
+  const alignment = useMemo(
+    () => (review && replay ? alignReviewToReplay(review, replay) : null),
+    [review, replay]
+  );
+  const annotateStep = useReviewStepMarks(alignment, locale);
+  const [jumpTarget, setJumpTarget] = useState<ReplayJumpTarget | null>(null);
+  const link = useMemo<ReviewReplayLink | undefined>(
+    () =>
+      alignment
+        ? {
+            alignment,
+            onJump: (step: ReplayStepRef) =>
+              setJumpTarget((previous) => ({
+                ...step,
+                nonce: (previous?.nonce ?? 0) + 1
+              }))
+          }
+        : undefined,
+    [alignment]
+  );
 
   if (hasStream && path.isPending) {
     return <StatusPanel kind="loading" compact title={copy.loading} />;
   }
 
-  if (hasStream && path.data?.replay.length) {
+  const reviewView = review && (
+    <RunReviewView
+      review={review}
+      locale={locale}
+      share={{ ...share, days: lastReviewDay(review), runId: detail.runId }}
+      replay={replay ? link : undefined}
+    />
+  );
+
+  if (replay) {
     return (
       <>
+        {reviewView}
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
-            replay={path.data.replay}
+            replay={replay}
             battles={battles}
             names={names}
+            jumpTarget={jumpTarget}
+            highlightedDays={alignment?.highlightedDays}
+            annotateStep={annotateStep}
           />
         </section>
-        <StreamFrames stream={path.data.stream} />
+        {path.data && <StreamFrames stream={path.data.stream} />}
       </>
     );
   }
@@ -330,6 +361,7 @@ function RunBody({
       : terms.replay.noVisits;
   return (
     <>
+      {reviewView}
       <ol className="flex flex-col gap-3">
         {days.map(({ day, battles: daySteps }) => (
           <DayCard
@@ -358,8 +390,18 @@ function RunBody({
   );
 }
 
-function Timeline({ runId, locale }: { runId: string; locale: Locale }) {
+function Timeline({
+  runId,
+  locale,
+  share
+}: {
+  runId: string;
+  locale: Locale;
+  share: RunShare;
+}) {
   const copy = getSiteCopy(locale).account;
+  // Starts the review beside the payload; `RunBody` reads it from the cache.
+  useRunReview(runId);
   const detail = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'run-detail', runId],
     queryFn: async ({ signal }) => {
@@ -387,7 +429,7 @@ function Timeline({ runId, locale }: { runId: string; locale: Locale }) {
     );
   }
   const { run, steps } = detail.data;
-  return <RunBody detail={run} steps={steps} locale={locale} />;
+  return <RunBody detail={run} steps={steps} locale={locale} share={share} />;
 }
 
 export default function RunPage({ location, replacePage }: Props) {
@@ -458,7 +500,15 @@ export default function RunPage({ location, replacePage }: Props) {
               </span>
             </div>
           </div>
-          <Timeline runId={runId} locale={locale} />
+          <Timeline
+            runId={runId}
+            locale={locale}
+            share={{
+              hero: run.hero,
+              wins: run.victories,
+              losses: run.losses
+            }}
+          />
         </CardCatalog>
       )}
     </PageLayout>

@@ -42,6 +42,11 @@ const SECURITY_SCHEMES: Record<
     name: 'BazaarDbDeliveryToken',
     description:
       '`BAZAARDB_DELIVERY_TOKEN`, a 43-character unpadded base64url service token'
+  },
+  review_ingest: {
+    name: 'ReviewIngestToken',
+    description:
+      '`REVIEW_INGEST_TOKEN`, a separate 43-character unpadded base64url service token'
   }
 };
 

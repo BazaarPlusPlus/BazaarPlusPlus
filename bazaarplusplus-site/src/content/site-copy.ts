@@ -3,6 +3,13 @@ import type { CodexTab } from '../features/codex/codex-model';
 import type { AndroidSource } from '../features/download/installer';
 import type { HeroMetricsSegment } from '../features/heroes/hero-metrics-dataset';
 import type {
+  ReviewBadgeId,
+  ReviewBadgeRarity,
+  ReviewTagId,
+  ReviewTitleId
+} from '../features/runs/review-ids';
+import type { ReviewFilter } from '../features/runs/run-review';
+import type {
   Locale,
   PrimaryNavigationPage,
   SecondaryNavigationPage,
@@ -20,6 +27,90 @@ export type AccountErrorKey =
   | 'captcha_failed'
   | 'captcha_unavailable'
   | 'request_failed';
+
+/** A name with the one line that says what it means or how it is earned. */
+type NamedCopy = { name: string; description: string };
+
+export type ReviewShareCopy = {
+  open: string;
+  title: string;
+  close: string;
+  preview: string;
+  rendering: string;
+  renderError: string;
+  minting: string;
+  linkError: string;
+  copyImage: string;
+  savePng: string;
+  copyLink: string;
+  copyId: string;
+  copied: string;
+  copyFailed: string;
+  imageUnsupported: string;
+  shareId: string;
+};
+
+export type ReviewCatalogCopy = {
+  open: string;
+  title: string;
+  close: string;
+  titles: string;
+  badges: string;
+  rarity: Record<ReviewBadgeRarity, string>;
+  tags: string;
+  earned: string;
+  locked: string;
+  progress: string;
+  count: string;
+  panel: string;
+  viewAll: string;
+  reviewed: string;
+  /** The History page's tabs. */
+  tabs: { label: string; runs: string; achievements: string };
+  /** The History page's intro on the achievements tab. */
+  kept: string;
+};
+
+export type RunReviewCopy = {
+  heading: string;
+  tooFew: string;
+  matchLabel: string;
+  /** Under the matched count: the 1st- and top-2 match rates. */
+  matchRates: string;
+  /** Under the too-few label: the scored choice count. */
+  choices: string;
+  keyMoments: string;
+  filterLabel: string;
+  filters: Record<ReviewFilter, string>;
+  noMatches: string;
+  yourPick: string;
+  recommended: string;
+  second: string;
+  matched: string;
+  matchedSecond: string;
+  /** Shown on a 2nd pick that is on the same top line as the 1st. */
+  tie: string;
+  risky: string;
+  winRate: string;
+  winRateChart: string;
+  winRateSummary: string;
+  /** The prefix that tells a ten-win chance change from a match rate. */
+  winRateDelta: string;
+  winRateShiftDelta: string;
+  winRateHold: string;
+  winRateTitle: string;
+  share: ReviewShareCopy;
+  catalog: ReviewCatalogCopy;
+  shared: {
+    notFound: string;
+    loadError: string;
+  };
+  titles: Record<ReviewTitleId, NamedCopy>;
+  badges: Record<ReviewBadgeId, NamedCopy>;
+  tags: Record<ReviewTagId, string>;
+  /** How a moment earns its tag. */
+  tagDescriptions: Record<ReviewTagId, string>;
+};
 
 type PrimaryNavCopy = Record<PrimaryNavigationPage, string>;
 
@@ -343,6 +434,7 @@ type LocalizedSiteCopy = {
     detailError: string;
     notFound: string;
     streamOmitted: string;
+    review: RunReviewCopy;
   };
   primaryNav: PrimaryNavCopy;
   secondaryNav: SecondaryNavCopy;
@@ -485,7 +577,185 @@ const zh: LocalizedSiteCopy = {
     tierUp: '升级',
     detailError: '未能读取这局的战斗详情。',
     notFound: '找不到这局。超过 8 天的对局会被删除。',
-    streamOmitted: '这局的消息流过大，没有上传。'
+    streamOmitted: '这局的消息流过大，没有上传。',
+    review: {
+      heading: '遭遇选择复盘',
+      tooFew: '样本不足',
+      matchLabel: 'AI 一选吻合',
+      matchRates: '{top1}% · 前二 {top2}%',
+      choices: '共 {count} 次选择',
+      keyMoments: '关键时刻',
+      filterLabel: '筛选选择',
+      filters: { all: '全部', highlights: '高光', pve: '野怪' },
+      noMatches: '没有符合筛选的选择',
+      yourPick: '你的选择',
+      recommended: 'AI 一选',
+      second: 'AI 二选',
+      matched: '选中 AI 一选',
+      matchedSecond: '选中 AI 二选',
+      tie: '与 AI 一选相近',
+      risky: '冒险',
+      winRate: '胜率约 {percent}%',
+      winRateChart: '十胜概率走势',
+      winRateSummary: '最高 {peak}% · 最终 {final}%',
+      winRateDelta: '十胜 {delta}',
+      winRateShiftDelta: '十胜概率 {from}% → {to}%（{delta}）',
+      winRateHold: '十胜概率 {value}%',
+      winRateTitle: '十胜概率 {from}% → {to}%',
+      share: {
+        open: '分享战报',
+        title: '分享战报',
+        close: '关闭',
+        preview: '分享图预览',
+        rendering: '正在生成分享图…',
+        renderError: '未能生成分享图。',
+        minting: '正在创建分享链接…',
+        linkError: '未能创建分享链接，仍可保存图片。',
+        copyImage: '复制图片',
+        savePng: '保存 PNG',
+        copyLink: '复制分享链接',
+        copyId: '复制分享码',
+        copied: '已复制',
+        copyFailed: '未能复制。',
+        imageUnsupported: '这个浏览器不能复制图片，请保存 PNG。',
+        shareId: 'ID: {id}'
+      },
+      catalog: {
+        open: '称号图鉴',
+        title: '称号与徽章图鉴',
+        close: '关闭',
+        titles: '主称号',
+        badges: '徽章',
+        rarity: {
+          legendary: '传说',
+          epic: '史诗',
+          rare: '稀有',
+          style: '风格'
+        },
+        tags: '关键时刻标签',
+        earned: '本局获得',
+        locked: '未点亮',
+        progress: '已点亮 {count} / {total}',
+        count: '×{count}',
+        panel: '称号与徽章',
+        viewAll: '查看全部',
+        reviewed: '累计复盘 {count} 局',
+        tabs: {
+          label: '战绩视图',
+          runs: '对局记录',
+          achievements: '称号与成就'
+        },
+        kept: '称号与徽章永久保留，不随对局记录过期'
+      },
+      shared: {
+        notFound: '该分享链接不存在或已过期。',
+        loadError: '未能读取这份复盘。'
+      },
+      titles: {
+        grand_calculator: {
+          name: '大巴扎神算子',
+          description: 'AI 一选吻合达到 75%'
+        },
+        god_hand_master: {
+          name: '鬼才谋士',
+          description: '打出至少两次神之一手，并拿下 10 胜'
+        },
+        maverick_master: {
+          name: '野路子宗师',
+          description: '选中 AI 一选不到一半，照样拿下 10 胜'
+        },
+        iron_merchant: {
+          name: '铁算盘掌柜',
+          description: 'AI 一选吻合达到 68%'
+        },
+        bold_merchant: {
+          name: '奇谋商客',
+          description: '至少五分之一的选择走了冷门路线'
+        },
+        bazaar_traveler: {
+          name: '大巴扎行商',
+          description: '走完一局，其他称号都未达成'
+        }
+      },
+      badges: {
+        buzzer_beater: {
+          name: '压哨绝杀',
+          description: '打到第 16 天拿下 10 胜'
+        },
+        flawless_sovereign: {
+          name: '无瑕战神',
+          description: '全程 0 负拿下 10 胜'
+        },
+        comeback_king: {
+          name: '绝境翻盘王',
+          description: '前四天至少三负，仍拿下 10 胜'
+        },
+        contrarian_ace: {
+          name: '逆向操盘手',
+          description: '单局打出至少 3 次神之一手'
+        },
+        hp_magician: {
+          name: '锁血魔术师',
+          description: '触发命运遭遇后连赢至少 4 场，并拿下 10 胜'
+        },
+        marathon_veteran: {
+          name: '加时老兵',
+          description: '打到了第 15 天'
+        },
+        giant_slayer: {
+          name: '屠龙勇士',
+          description: '挑战胜率不超过 20% 的野怪并获胜'
+        },
+        lucky_emperor: {
+          name: '天选欧皇',
+          description: '一次天选一手让十胜概率上升至少 20%'
+        },
+        iron_head: {
+          name: '铁头勇士',
+          description: '两次挑战冒险的野怪失利'
+        },
+        expeditioner: {
+          name: '秘境探险家',
+          description: '至少两次踏入秘境'
+        },
+        big_spender_patron: {
+          name: '扫货大王',
+          description: '至少 12 次遭遇，至少 65% 选了商人'
+        },
+        curio_hunter: {
+          name: '奇遇猎人',
+          description: '至少 12 次遭遇，至少 55% 选了事件'
+        },
+        xp_maniac: {
+          name: '等级狂魔',
+          description: '至少打到第 6 天，最高等级比天数高出至少 3 级'
+        },
+        gold_hoarder: {
+          name: '囤金大户',
+          description: '第 2 天起，做选择时金币中位数达到 35 以上'
+        },
+        daylight_spender: {
+          name: '日光族',
+          description: '一整局每天进入 PvP 时，金币都不超过 2'
+        }
+      },
+      tags: {
+        brilliant: '神之一手',
+        lucky_hit: '天选一手',
+        giant_slay: '屠龙一手',
+        masterstroke: '妙手',
+        bold_bet: '险招',
+        missed_chance: '漏算一手'
+      },
+      tagDescriptions: {
+        brilliant: '没选 AI 一选，十胜概率大涨，当天 PvP 获胜',
+        lucky_hit: '选了 AI 极少看好的一项，十胜概率大涨',
+        giant_slay: '挑战胜率不超过 20% 的野怪并获胜',
+        masterstroke: '选中高把握 AI 一选，十胜概率明显上升',
+        bold_bet: '走冷门路线，十胜概率上升且当天 PvP 获胜',
+        missed_chance: '没选 AI 一选，十胜概率下滑'
+      }
+    }
   },
   primaryNav: {
     heroes: '统计',
@@ -500,6 +770,7 @@ const zh: LocalizedSiteCopy = {
   pageTitles: {
     records: '我的战绩',
     run: '对局详情',
+    'shared-review': '遭遇选择复盘',
     login: '登录',
     register: '注册',
     reset: '重置密码',
@@ -976,7 +1247,193 @@ const en: LocalizedSiteCopy = {
     tierUp: 'Upgraded',
     detailError: 'Couldn’t load the battle details of this run.',
     notFound: 'This run wasn’t found. Runs older than 8 days are deleted.',
-    streamOmitted: 'This run’s message stream was too large to upload.'
+    streamOmitted: 'This run’s message stream was too large to upload.',
+    review: {
+      heading: 'Encounter review',
+      tooFew: 'Too few choices',
+      matchLabel: 'AI 1st match',
+      matchRates: '{top1}% · Top 2 {top2}%',
+      choices: '{count} choices',
+      keyMoments: 'Key moments',
+      filterLabel: 'Filter choices',
+      filters: { all: 'All', highlights: 'Highlights', pve: 'Monsters' },
+      noMatches: 'No choices match this filter',
+      yourPick: 'Your pick',
+      recommended: 'AI 1st pick',
+      second: 'AI 2nd pick',
+      matched: 'Picked AI 1st',
+      matchedSecond: 'Picked AI 2nd',
+      tie: 'Close to AI 1st pick',
+      risky: 'Risky',
+      winRate: 'About {percent}% to win',
+      winRateChart: '10-win chance curve',
+      winRateSummary: 'Peak {peak}% · Final {final}%',
+      winRateDelta: '10W {delta}',
+      winRateShiftDelta: '10-win chance {from}% → {to}% ({delta})',
+      winRateHold: '10-win chance {value}%',
+      winRateTitle: '10-win chance {from}% → {to}%',
+      share: {
+        open: 'Share review',
+        title: 'Share review',
+        close: 'Close',
+        preview: 'Share image preview',
+        rendering: 'Creating image…',
+        renderError: 'Couldn’t create the image.',
+        minting: 'Creating share link…',
+        linkError:
+          'Couldn’t create a share link. The image can still be saved.',
+        copyImage: 'Copy image',
+        savePng: 'Save PNG',
+        copyLink: 'Copy link',
+        copyId: 'Copy ID',
+        copied: 'Copied',
+        copyFailed: 'Couldn’t copy.',
+        imageUnsupported:
+          'This browser can’t copy images. Save the PNG instead.',
+        shareId: 'ID: {id}'
+      },
+      catalog: {
+        open: 'Titles',
+        title: 'Titles and badges',
+        close: 'Close',
+        titles: 'Main titles',
+        badges: 'Badges',
+        rarity: {
+          legendary: 'Legendary',
+          epic: 'Epic',
+          rare: 'Rare',
+          style: 'Style'
+        },
+        tags: 'Key moment tags',
+        earned: 'Earned this run',
+        locked: 'Not earned',
+        progress: '{count} of {total} earned',
+        count: '×{count}',
+        panel: 'Titles and badges',
+        viewAll: 'View all',
+        reviewed: 'Runs reviewed: {count}',
+        tabs: {
+          label: 'History view',
+          runs: 'Runs',
+          achievements: 'Achievements'
+        },
+        kept: 'Titles and badges stay after their runs expire'
+      },
+      shared: {
+        notFound: 'This shared review link was not found or has expired.',
+        loadError: 'Couldn’t load this review.'
+      },
+      titles: {
+        grand_calculator: {
+          name: 'Grand calculator',
+          description: 'Matched AI 1st pick on at least 75% of choices'
+        },
+        god_hand_master: {
+          name: 'Mastermind',
+          description: 'Landed at least two brilliant plays on a 10-win run'
+        },
+        maverick_master: {
+          name: 'Wildcard master',
+          description: 'Won 10 while matching AI 1st pick under half the time'
+        },
+        iron_merchant: {
+          name: 'Iron abacus',
+          description: 'Matched AI 1st pick on at least 68% of choices'
+        },
+        bold_merchant: {
+          name: 'Bold strategist',
+          description: 'Took an off-meta line on at least a fifth of choices'
+        },
+        bazaar_traveler: {
+          name: 'Bazaar merchant',
+          description: 'Completed a run without matching a specialist title'
+        }
+      },
+      badges: {
+        buzzer_beater: {
+          name: 'Buzzer beater',
+          description: 'Claimed 10 wins on day 16'
+        },
+        flawless_sovereign: {
+          name: 'Flawless sovereign',
+          description: 'Finished 10 wins with zero losses'
+        },
+        comeback_king: {
+          name: 'Comeback king',
+          description: 'Won 10 after losing at least 3 of the first 4 days'
+        },
+        contrarian_ace: {
+          name: 'Contrarian ace',
+          description: 'Landed at least 3 brilliant plays in one run'
+        },
+        hp_magician: {
+          name: 'Last-stand magician',
+          description:
+            'Won 4+ straight after Fate’s Door to finish with 10 wins'
+        },
+        marathon_veteran: {
+          name: 'Overtime veteran',
+          description: 'Reached day 15'
+        },
+        giant_slayer: {
+          name: 'Giant slayer',
+          description: 'Defeated a monster with a 20% or lower chance to win'
+        },
+        lucky_emperor: {
+          name: 'Fortune’s favorite',
+          description:
+            'A long-shot pick raised the 10-win chance by at least 20%'
+        },
+        iron_head: {
+          name: 'Fearless challenger',
+          description: 'Lost twice to risky monster fights'
+        },
+        expeditioner: {
+          name: 'Expeditioner',
+          description: 'Entered an expedition at least twice'
+        },
+        big_spender_patron: {
+          name: 'Big spender',
+          description: 'Picked merchants on at least 65% of 12+ encounters'
+        },
+        curio_hunter: {
+          name: 'Curio hunter',
+          description: 'Picked events on at least 55% of 12+ encounters'
+        },
+        xp_maniac: {
+          name: 'XP maniac',
+          description:
+            'Reached day 6+ with level at least 3 above the day count'
+        },
+        gold_hoarder: {
+          name: 'Gold hoarder',
+          description: 'Held a median of 35+ gold across day 2+ choices'
+        },
+        daylight_spender: {
+          name: 'Empty pockets',
+          description: 'Entered every PvP battle with 2 gold or less'
+        }
+      },
+      tags: {
+        brilliant: 'Brilliant',
+        lucky_hit: 'Lucky hit',
+        giant_slay: 'Giant slay',
+        masterstroke: 'Masterstroke',
+        bold_bet: 'Bold bet',
+        missed_chance: 'Missed chance'
+      },
+      tagDescriptions: {
+        brilliant:
+          'Passed on AI 1st pick, the 10-win chance surged, and the day’s PvP was won',
+        lucky_hit: 'Took a long-shot option and the 10-win chance surged',
+        giant_slay: 'Defeated a monster with a 20% or lower chance to win',
+        masterstroke:
+          'Followed a high-conviction AI 1st pick to a clear 10-win chance rise',
+        bold_bet:
+          'Took a bold line that raised the 10-win chance and won the day’s PvP',
+        missed_chance: 'Passed on AI 1st pick and the 10-win chance slipped'
+      }
+    }
   },
   primaryNav: {
     heroes: 'Stats',
@@ -991,6 +1448,7 @@ const en: LocalizedSiteCopy = {
   pageTitles: {
     records: 'My records',
     run: 'Run',
+    'shared-review': 'Encounter review',
     login: 'Sign in',
     register: 'Create account',
     reset: 'Reset password',

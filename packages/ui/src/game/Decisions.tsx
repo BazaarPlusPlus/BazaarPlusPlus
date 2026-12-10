@@ -3,13 +3,14 @@ import { EnchantLabel, type GameCard } from './Card';
 import { useCardCatalog } from './catalog';
 import type { ReplayDayDiffCard } from './DayChanges';
 import { FrameInspector } from './FrameInspector';
-import { BattleOutcomeBadge } from './Decision';
+import { BattleOutcomeBadge, type DecisionOptionHighlight } from './Decision';
 import { VisitKindIcon } from './game-icons';
 import type {
   MessageStreamLike,
   ReplayCardRef,
   ReplayMoment,
   ReplayPlacedCard,
+  ReplayStep,
   ReplayVisit,
   StreamFrameLike
 } from './replay-types';
@@ -18,7 +19,8 @@ import {
   MomentPanel,
   RunReplay,
   type MomentCombatView,
-  type ReplayDayView
+  type ReplayDayView,
+  type ReplayJumpTarget
 } from './RunReplay';
 import { fillTerm } from './terms';
 import { cardTiers, enchantments } from './types';
@@ -97,12 +99,36 @@ function presentMoment(
   };
 }
 
+/** One step as `DecisionReplay` shows it: positions after `playbackSteps`. */
+export type ReplayStepContext = {
+  visitIndex: number;
+  stepIndex: number;
+  visit: ReplayVisit;
+  step: ReplayStep;
+};
+
+/** Host marks for one step and for its offered options, keyed by `instanceId`. */
+export type ReplayStepAnnotation = {
+  annotations?: ReactNode;
+  options?: ReadonlyMap<
+    string,
+    {
+      badge?: ReactNode;
+      meta?: string | null;
+      highlight?: DecisionOptionHighlight;
+    }
+  >;
+};
+
 /** The whole Run replayed Day-by-Day and step by step; the panel shows the board or combat after the selected step. */
 export function DecisionReplay({
   replay,
   battles,
   names,
   renderBattleActions,
+  jumpTarget,
+  highlightedDays,
+  annotateStep,
   className
 }: {
   replay: readonly ReplayVisit[];
@@ -111,6 +137,12 @@ export function DecisionReplay({
   names?: (templateId: string) => string | null;
   /** Optional product-specific actions for a battle (e.g. local video reveal/delete in installer). */
   renderBattleActions?: (battleId: string) => ReactNode;
+  /** Selects a step from outside, by visit and `playbackSteps` position. */
+  jumpTarget?: ReplayJumpTarget | null;
+  /** Day numbers whose tab carries a mark. */
+  highlightedDays?: ReadonlySet<number>;
+  /** Host marks for a step; keep it stable, as it rebuilds every step view. */
+  annotateStep?: (context: ReplayStepContext) => ReplayStepAnnotation | null;
   className?: string;
 }) {
   const { card, heroIcon, terms } = useCardCatalog();
@@ -216,7 +248,8 @@ export function DecisionReplay({
         )
       };
     };
-    return replay.map(({ visit }, visitIndex) => {
+    return replay.map((entry, visitIndex) => {
+      const { visit } = entry;
       const steps = playback[visitIndex];
       const battle = battles.get(visit.battleId ?? '');
       const encounter = visit.encounter
@@ -279,8 +312,14 @@ export function DecisionReplay({
         ),
         remainingLabel,
         remaining,
-        steps: steps.map((step) => {
+        steps: steps.map((step, stepIndex) => {
           const { result, tierUpgrade } = resultView(step.result);
+          const marks = annotateStep?.({
+            visitIndex,
+            stepIndex,
+            visit: entry,
+            step
+          });
           const rerolled = step.verb === 'rerolled';
           const offer = step.moment?.offer;
           const picked = step.status === null ? step.moment?.chosen : null;
@@ -320,6 +359,7 @@ export function DecisionReplay({
                     n: amountValue
                   }),
             amountValue,
+            annotations: marks?.annotations,
             alternatives: alternatives?.length
               ? {
                   label: rerolled
@@ -328,11 +368,17 @@ export function DecisionReplay({
                   caption: rerolled
                     ? labels.rerollCaption
                     : labels.alternativesCaption,
-                  options: alternatives.map((option) => ({
-                    id: option.instanceId,
-                    card: display(option),
-                    price: option.price
-                  })),
+                  options: alternatives.map((option) => {
+                    const mark = marks?.options?.get(option.instanceId);
+                    return {
+                      id: option.instanceId,
+                      card: display(option),
+                      price: option.price,
+                      badge: mark?.badge,
+                      meta: mark?.meta,
+                      highlight: mark?.highlight
+                    };
+                  }),
                   formatPrice
                 }
               : undefined
@@ -348,7 +394,8 @@ export function DecisionReplay({
     heroIcon,
     monsterCard,
     terms,
-    labels
+    labels,
+    annotateStep
   ]);
 
   const { dayViews, dayBattles } = useMemo(() => {
@@ -389,6 +436,7 @@ export function DecisionReplay({
         enchanted: d.enchanted.map(toDiff),
         skills: d.skills.map(toSkillDiff),
         removed: d.removed.map(toDiff),
+        highlighted: highlightedDays?.has(d.day) ?? false,
         actions: d.pvpBattleId
           ? renderBattleActions?.(d.pvpBattleId)
           : undefined
@@ -396,7 +444,15 @@ export function DecisionReplay({
     });
 
     return { dayViews: out, dayBattles: matchedBattles };
-  }, [replay, battles, display, heroIcon, renderBattleActions, terms]);
+  }, [
+    replay,
+    battles,
+    display,
+    heroIcon,
+    renderBattleActions,
+    terms,
+    highlightedDays
+  ]);
 
   const dayLabels = useMemo(
     () => ({
@@ -424,6 +480,7 @@ export function DecisionReplay({
       dayLabels={dayLabels}
       previous={labels.previous}
       next={labels.next}
+      jumpTarget={jumpTarget}
       renderEmptyDay={(dayIndex) => {
         const entry = dayBattles[dayIndex];
         const dayView = dayViews?.[dayIndex];

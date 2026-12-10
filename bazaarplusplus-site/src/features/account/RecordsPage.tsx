@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, StatusPanel } from '@bazaarplusplus/ui';
+import { Button, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
 import { CardCatalog, RankBadge } from '@bazaarplusplus/ui/game';
-import { useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 
 import {
   buildRouteHref,
@@ -19,7 +19,14 @@ import PageLayout, {
 } from '../../shared/components/PageLayout';
 import { siteCardSource } from '../../shared/lib/card-source';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
-import { loadMe, loadRuns, type AccountRecord } from './account-api';
+import { ReviewIcon } from '../runs/ReviewIcon';
+import { ACHIEVEMENT_TOTAL, earnedAchievements } from '../runs/review-ids';
+import {
+  loadMe,
+  loadReviewAchievements,
+  loadRuns,
+  type AccountRecord
+} from './account-api';
 import {
   ACCOUNT_QUERY,
   RunOutcome,
@@ -40,7 +47,14 @@ type Props = {
   replacePage: (page: AccountRoutePage) => void;
 };
 
+const ReviewCatalogContent = lazy(() => import('../runs/ReviewCatalog'));
+
+const RECORDS_TABS = ['runs', 'achievements'] as const;
+type RecordsTab = (typeof RECORDS_TABS)[number];
+
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Earned titles and badges shown in the panel; the catalog lists the rest. */
+const ACHIEVEMENTS_SHOWN = 8;
 const CHART_WIDTH = 320;
 const CHART_HEIGHT = 72;
 const CHART_PAD = 6;
@@ -219,6 +233,103 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
   );
 }
 
+/** The account's lifetime title and badge counts; the History tabs share one fetch. */
+function useReviewAchievements() {
+  return useQuery({
+    queryKey: [...ACCOUNT_QUERY, 'review-achievements'],
+    queryFn: ({ signal }) => loadReviewAchievements(signal),
+    staleTime: 60_000,
+    retry: false
+  });
+}
+
+/** The earned titles and badges, and the way into the achievements tab. */
+function AchievementsPanel({
+  locale,
+  onViewAll
+}: {
+  locale: Locale;
+  onViewAll: () => void;
+}) {
+  const copy = getSiteCopy(locale).account.review;
+  const data = useReviewAchievements().data ?? null;
+  const earned = data && data.totalReviewed > 0 ? earnedAchievements(data) : [];
+  return (
+    <section className="bpp-panel bpp-panel-pad flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="bpp-panel-title">{copy.catalog.panel}</h3>
+        {data && data.totalReviewed > 0 && (
+          <span className="text-bpp-small text-bpp-text-2 tabular-nums">
+            {fillCopy(copy.catalog.progress, {
+              count: earned.length,
+              total: ACHIEVEMENT_TOTAL
+            })}
+          </span>
+        )}
+      </div>
+      {earned.length > 0 && (
+        <ul
+          // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops the list role with list-style: none.
+          role="list"
+          className="bpp-review-achievements"
+        >
+          {earned.slice(0, ACHIEVEMENTS_SHOWN).map((entry) => {
+            const name =
+              entry.kind === 'titles'
+                ? copy.titles[entry.id as keyof typeof copy.titles].name
+                : copy.badges[entry.id as keyof typeof copy.badges].name;
+            return (
+              <li
+                key={`${entry.kind}-${entry.id}`}
+                className="bpp-review-achievement"
+                title={name}
+              >
+                <ReviewIcon
+                  kind={entry.kind}
+                  id={entry.id}
+                  fallback={<span className="bpp-review-badge-dot" />}
+                />
+                <span className="sr-only">{name}</span>
+                <span className="bpp-review-achievement-count">
+                  {fillCopy(copy.catalog.count, { count: entry.count })}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="-ms-2 self-start"
+        onClick={onViewAll}
+      >
+        {copy.catalog.viewAll}
+      </Button>
+    </section>
+  );
+}
+
+/** Every title, badge and key-moment tag with the account's lifetime counts. */
+function Achievements({ locale }: { locale: Locale }) {
+  const copy = getSiteCopy(locale).account;
+  const achievements = useReviewAchievements();
+  const loading = <StatusPanel kind="loading" compact title={copy.loading} />;
+  return achievements.isPending ? (
+    loading
+  ) : (
+    <section className="bpp-panel bpp-panel-pad">
+      <Suspense fallback={loading}>
+        <ReviewCatalogContent
+          locale={locale}
+          achievements={achievements.data ?? null}
+          layout="page"
+        />
+      </Suspense>
+    </section>
+  );
+}
+
 function RunRow({
   run,
   locale,
@@ -338,6 +449,8 @@ export default function RecordsPage({ location, replacePage }: Props) {
     staleTime: 0,
     retry: false
   });
+  const [tab, setTab] = useState<RecordsTab>('runs');
+  const tabName = useId();
   const signedOut = useSignedOutRedirect(
     [me.error, records.error],
     replacePage
@@ -346,12 +459,17 @@ export default function RecordsPage({ location, replacePage }: Props) {
   const pending = me.isPending || records.isPending;
   const failed = me.isError || records.isError;
   const runs = records.data ?? [];
+  const linked = Boolean(me.data?.game);
   return (
     <PageLayout location={location} width="wide" busy={pending}>
       <PageHeading
         compact
         title={siteCopy.pageTitles.records}
-        intro={copy.recordsWindow}
+        intro={
+          linked && tab === 'achievements'
+            ? copy.review.catalog.kept
+            : copy.recordsWindow
+        }
         actions={
           <Button size="sm" href={buildRouteHref('/account', locale)}>
             {siteCopy.pageTitles.account}
@@ -392,16 +510,48 @@ export default function RecordsPage({ location, replacePage }: Props) {
               </Button>
             }
           />
-        ) : runs.length === 0 ? (
-          <StatusPanel kind="empty" title={copy.noRuns} />
         ) : (
-          <Records runs={runs} locale={locale} />
+          <div className="flex min-w-0 flex-col gap-6">
+            <SegmentedControl<RecordsTab>
+              className="self-start"
+              label={copy.review.catalog.tabs.label}
+              name={tabName}
+              value={tab}
+              options={RECORDS_TABS.map((value) => ({
+                value,
+                label: copy.review.catalog.tabs[value]
+              }))}
+              onChange={setTab}
+            />
+            {tab === 'achievements' ? (
+              <Achievements locale={locale} />
+            ) : runs.length === 0 ? (
+              <StatusPanel kind="empty" title={copy.noRuns} />
+            ) : (
+              <Records
+                runs={runs}
+                locale={locale}
+                onViewAll={() => {
+                  setTab('achievements');
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+            )}
+          </div>
         ))}
     </PageLayout>
   );
 }
 
-function Records({ runs, locale }: { runs: AccountRecord[]; locale: Locale }) {
+function Records({
+  runs,
+  locale,
+  onViewAll
+}: {
+  runs: AccountRecord[];
+  locale: Locale;
+  onViewAll: () => void;
+}) {
   const stats = recordStats(runs);
   const copy = getSiteCopy(locale).account;
   return (
@@ -421,6 +571,7 @@ function Records({ runs, locale }: { runs: AccountRecord[]; locale: Locale }) {
           <Totals stats={stats} locale={locale} />
           <RatingChart points={stats.rating} locale={locale} />
           <HeroTable stats={stats} locale={locale} />
+          <AchievementsPanel locale={locale} onViewAll={onViewAll} />
         </aside>
         <section
           aria-labelledby="record-history-title"

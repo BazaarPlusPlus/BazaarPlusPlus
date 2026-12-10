@@ -58,6 +58,15 @@ export type ReplayDayView = {
   skills?: readonly ReplayDayDiffCard[];
   removed?: readonly ReplayDayDiffCard[];
   actions?: ReactNode;
+  /** The host marks this day, such as one with a key moment. */
+  highlighted?: boolean;
+};
+
+/** A step to select from outside; a new `nonce` selects it again. */
+export type ReplayJumpTarget = {
+  visitIndex: number;
+  stepIndex: number;
+  nonce: number;
 };
 
 export type ReplayDayLabels = {
@@ -107,6 +116,12 @@ function createStore(): Store {
   return store;
 }
 
+function prefersReducedMotion() {
+  return (
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  );
+}
+
 function revealReplayStep(button: HTMLElement | null, scrollPage: boolean) {
   if (!button) return;
   const timeline = button.closest<HTMLOListElement>('.bpp-replay-steps');
@@ -135,6 +150,7 @@ export function RunReplay({
   days,
   dayLabels,
   renderEmptyDay,
+  jumpTarget,
   className
 }: {
   visits: readonly ReplayVisitView[];
@@ -146,6 +162,8 @@ export function RunReplay({
   dayLabels?: ReplayDayLabels;
   /** Optional right-hand panel content when the selected day has zero stream steps. */
   renderEmptyDay?: (dayIndex: number) => ReactNode;
+  /** Selects a step from outside the replay and scrolls the replay into view. */
+  jumpTarget?: ReplayJumpTarget | null;
   className?: string;
 }) {
   const locale = useOptionalCardCatalog()?.locale;
@@ -154,6 +172,8 @@ export function RunReplay({
   const replayRef = useRef<HTMLDivElement>(null);
   const momentRef = useRef<HTMLElement>(null);
   const dayStepToReveal = useRef<number | null>(null);
+  const jumpToReveal = useRef<number | null>(null);
+  const jumpNonce = useRef<number | null>(null);
   const prefix = useId();
   const flat = useMemo(
     () => visits.flatMap((v, vi) => v.steps.map((_, si) => [vi, si] as const)),
@@ -254,16 +274,69 @@ export function RunReplay({
     };
   }, []);
 
+  /** Shows the replay from its day tabs, or the step itself where the timeline does not scroll on its own. */
+  const revealJump = (index: number) => {
+    const button = document.getElementById(prefix + '-' + index);
+    revealReplayStep(button, false);
+    // The jumped-to day's tab may sit past the end of the tab strip.
+    const tab = replayRef.current?.querySelector<HTMLElement>(
+      '.bpp-day-tab[aria-current="true"]'
+    );
+    const tabs = tab?.parentElement;
+    if (tab && tabs) {
+      const strip = tabs.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      if (box.left < strip.left || box.right > strip.right) {
+        tabs.scrollLeft +=
+          box.left - strip.left - (strip.width - box.width) / 2;
+      }
+    }
+    const timeline = button?.closest<HTMLElement>('.bpp-replay-steps');
+    const ownScroll =
+      !!timeline && getComputedStyle(timeline).overflowY === 'auto';
+    // jsdom and old browsers have no scrollIntoView.
+    (ownScroll ? replayRef.current : button)?.scrollIntoView?.({
+      block: ownScroll ? 'start' : 'center',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+    });
+  };
+
   useIsomorphicLayoutEffect(() => {
     if (momentRef.current) momentRef.current.scrollTop = 0;
     if (showingEmptyDay) return;
     const moved = store.takeMoved();
+    if (jumpToReveal.current === active) {
+      jumpToReveal.current = null;
+      dayStepToReveal.current = null;
+      revealJump(active);
+      return;
+    }
     if (!moved && dayStepToReveal.current !== active) return;
     dayStepToReveal.current = null;
     const button = document.getElementById(prefix + '-' + active);
     revealReplayStep(button, moved);
     if (moved) button?.focus({ preventScroll: true });
   }, [active, showingEmptyDay, prefix, store]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!jumpTarget || jumpTarget.nonce === jumpNonce.current) return;
+    jumpNonce.current = jumpTarget.nonce;
+    const first = visitFirstStep[jumpTarget.visitIndex];
+    const index = first === undefined ? -1 : first + jumpTarget.stepIndex;
+    if (
+      index < 0 ||
+      jumpTarget.stepIndex >= (visits[jumpTarget.visitIndex]?.steps.length ?? 0)
+    ) {
+      return;
+    }
+    setSelectedEmptyDay(null);
+    if (index === store.get() && selectedEmptyDay === null) {
+      revealJump(index);
+      return;
+    }
+    jumpToReveal.current = index;
+    store.set(index, false);
+  }, [jumpTarget]);
 
   const selectDay = (index: number) => {
     if (!dayMeta || index < 0 || index >= dayMeta.length) return;
@@ -333,7 +406,15 @@ export function RunReplay({
                     onClick={() => selectDay(index)}
                   >
                     <span className="bpp-day-tab-head">
-                      <span className="bpp-day-tab-label">{day.label}</span>
+                      <span className="bpp-day-tab-label">
+                        {day.label}
+                        {day.highlighted && (
+                          <span
+                            className="bpp-day-tab-dot"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
                       {(day.opponentRank || day.outcome) && (
                         <span className="bpp-day-tab-badges">
                           <RankBadge

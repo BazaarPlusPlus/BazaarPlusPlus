@@ -33,13 +33,23 @@ export type ReplayStepView = {
     options: readonly DecisionOption[];
     formatPrice: (price: number) => string;
   };
+  /** Host marks for the step, shown after its card. */
+  annotations?: ReactNode;
 };
+
+/** A host mark on one option: `primary` in accent, `secondary` neutral. */
+export type DecisionOptionHighlight = 'primary' | 'secondary';
 
 export type DecisionOption = {
   id: string;
   card: GameCard;
   price: number | null;
   chosen?: boolean;
+  /** A short host label beside the option, such as a recommendation. */
+  badge?: ReactNode;
+  /** One line under an encounter's name. */
+  meta?: string | null;
+  highlight?: DecisionOptionHighlight;
 };
 
 export type ReplayRemainingItem = {
@@ -152,6 +162,9 @@ export function DecisionRow({
               <span>→ {step.result}</span>
             ))}
           {step.status && <Badge tone="warn">{step.status}</Badge>}
+          {step.annotations && (
+            <span className="bpp-decision-annotations">{step.annotations}</span>
+          )}
         </div>
         {step.note && <span className="bpp-decision-note">→ {step.note}</span>}
       </div>
@@ -184,19 +197,20 @@ export function DecisionOptions({
       className="bpp-moment-offers"
       aria-label={label}
     >
-      {options.map(({ id, card, price, chosen }) => (
-        <li key={id} data-chosen={chosen}>
+      {options.map(({ id, card, price, chosen, badge, meta, highlight }) => (
+        <li key={id} data-chosen={chosen} data-highlight={highlight}>
           {card.encounterKind === 'pvp' ? (
             <DecisionAction kind="pvp" label={card.name} />
           ) : card.encounterKind ? (
-            <EncounterTile compact encounter={card} />
+            <EncounterTile compact encounter={card} meta={meta ?? null} />
           ) : card.isSkill ? (
             <SkillTile card={card} showName />
           ) : (
             <CardTile card={card} nameLayout="beside" compact />
           )}
-          {(price !== null || chosenLabel) && (
+          {(price !== null || chosenLabel || badge) && (
             <span className="bpp-moment-offer-meta">
+              {badge && <span className="bpp-moment-offer-badge">{badge}</span>}
               {price !== null && (
                 <RunStat
                   kind="gold"

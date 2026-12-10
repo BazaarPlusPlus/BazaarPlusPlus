@@ -78,3 +78,54 @@ export async function pruneExpiredBundles(
   });
   return { deleted, hasMore };
 }
+
+/** Active Share IDs keep their reviews readable beyond the Bundle retention window. */
+export async function pruneExpiredReviews(
+  db: D1Database,
+  scheduledAtMs: number
+): Promise<number> {
+  const cutoff = scheduledAtMs - D1_RETENTION_MS;
+  let deleted = 0;
+  try {
+    for (let batch = 0; batch < D1_RETENTION_MAX_BATCHES; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each bounded delete commits before the next.
+      const [shares, reviews] = await db.batch([
+        db
+          .prepare(`DELETE FROM review_shares WHERE share_id IN (
+          SELECT share_id FROM review_shares WHERE expires_at_ms <= ?1
+          ORDER BY expires_at_ms LIMIT ?2
+        )`)
+          .bind(scheduledAtMs, D1_RETENTION_BATCH_SIZE),
+        db
+          .prepare(`DELETE FROM run_choice_reviews WHERE run_id IN (
+          SELECT run_id FROM run_choice_reviews INDEXED BY idx_run_choice_reviews_stored_at
+          WHERE stored_at_ms < ?1 AND NOT EXISTS (
+            SELECT 1 FROM review_shares s
+            WHERE s.run_id = run_choice_reviews.run_id AND s.expires_at_ms > ?2
+          )
+          ORDER BY stored_at_ms LIMIT ?3
+        ) RETURNING run_id`)
+          .bind(cutoff, scheduledAtMs, D1_RETENTION_BATCH_SIZE)
+      ]);
+      deleted += reviews.results.length;
+      if (
+        shares.meta.changes < D1_RETENTION_BATCH_SIZE &&
+        reviews.results.length < D1_RETENTION_BATCH_SIZE
+      )
+        break;
+    }
+  } catch (error) {
+    logError('d1.review_retention.failed', {
+      scheduled_at_ms: scheduledAtMs,
+      cutoff_ms: cutoff,
+      deleted_reviews: deleted
+    });
+    throw error;
+  }
+  logEvent('d1.review_retention', {
+    scheduled_at_ms: scheduledAtMs,
+    cutoff_ms: cutoff,
+    deleted_reviews: deleted
+  });
+  return deleted;
+}

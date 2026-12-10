@@ -34,6 +34,12 @@ database_name = "bazaarplusplus-mod-api-v6-db"
 database_id = "1ad61742-bfcc-4d0f-8207-adc89f115134"
 migrations_dir = "migrations-v6"
 
+[[d1_databases]]
+binding = "REVIEWS_DB"
+database_name = "bazaarplusplus-run-reviews-db"
+database_id = "4f6a4b8e-c6fd-4322-a641-8730789de08d"
+migrations_dir = "migrations-reviews"
+
 [[r2_buckets]]
 binding = "BUNDLE_BUCKET"
 bucket_name = "bazaarplusplus-bundle-v6"

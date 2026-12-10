@@ -61,7 +61,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
-async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await request(path, { signal, cache: 'no-store' });
   return response.json() as Promise<T>;
 }
@@ -95,6 +95,96 @@ export async function loadRunPayload(
     signal
   });
   return new Uint8Array(await response.arrayBuffer());
+}
+
+/** The Record's encounter-choice review as the server sends it; null when the Run has none. */
+export async function loadRunReview(
+  runId: string,
+  signal: AbortSignal
+): Promise<unknown> {
+  try {
+    return await getJson(`runs/${encodeURIComponent(runId)}/review`, signal);
+  } catch (error) {
+    if (error instanceof AccountHttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export type ReviewShare = { shareId: string; expiresAtMs: number };
+
+/** Makes the Run's review public under a share id; the same Run keeps its id until it expires. */
+export async function createRunReviewShare(
+  runId: string
+): Promise<ReviewShare> {
+  const response = await request(
+    `runs/${encodeURIComponent(runId)}/review/share`,
+    { method: 'POST' }
+  );
+  const body = (await response.json()) as Partial<ReviewShare>;
+  if (typeof body.shareId !== 'string' || body.shareId === '') {
+    throw new AccountHttpError(response.status, 'invalid_response');
+  }
+  return {
+    shareId: body.shareId,
+    expiresAtMs: typeof body.expiresAtMs === 'number' ? body.expiresAtMs : 0
+  };
+}
+
+/** A shared review as the server sends it, without sign-in; null when unknown or expired. */
+export async function fetchSharedRunReview(
+  shareId: string,
+  signal: AbortSignal
+): Promise<unknown> {
+  try {
+    return await getJson(
+      `reviews/shared/${encodeURIComponent(shareId)}`,
+      signal
+    );
+  } catch (error) {
+    if (error instanceof AccountHttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** The signed-in owner's lifetime title and badge counts; they outlive the 8-day Records. */
+export type ReviewAchievements = {
+  totalReviewed: number;
+  titles: Record<string, number>;
+  badges: Record<string, number>;
+};
+
+function counts(value: unknown): Record<string, number> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' &&
+        Number.isInteger(entry[1]) &&
+        entry[1] > 0
+    )
+  );
+}
+
+/** Null when the counts are unavailable; the page then offers the catalog alone. */
+export async function loadReviewAchievements(
+  signal?: AbortSignal
+): Promise<ReviewAchievements | null> {
+  let body: Partial<Record<keyof ReviewAchievements, unknown>>;
+  try {
+    body = await getJson('reviews/achievements', signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+  return {
+    totalReviewed:
+      typeof body.totalReviewed === 'number' && body.totalReviewed > 0
+        ? Math.floor(body.totalReviewed)
+        : 0,
+    titles: counts(body.titles),
+    badges: counts(body.badges)
+  };
 }
 
 type PostPath =
