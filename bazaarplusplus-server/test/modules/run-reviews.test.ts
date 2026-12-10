@@ -1034,3 +1034,329 @@ test('a review prune failure is logged after primary cleanup commits', async () 
   );
   expect(await env.DB.prepare('SELECT run_id FROM bundles').first()).toBeNull();
 });
+
+describe('GET /internal/reviews/pending', () => {
+  const NOW = 1_785_628_800_000;
+  const LINKED = 'game-linked';
+  const OTHER_LINKED = 'game-linked-2';
+
+  interface PendingBody {
+    reviews: {
+      bundle_id: string;
+      run_id: string;
+      stored_at_ms: number;
+      hero: string | null;
+      download_url: string;
+      download_url_expires_at_ms: number;
+    }[];
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+    has_more: boolean;
+  }
+
+  beforeEach(async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    await env.DB.prepare(
+      `INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms,
+         created_at_ms, updated_at_ms
+       ) VALUES ('acct-1', 'one@example.com', 'x', ?1, 1, 1, 1),
+                ('acct-2', 'two@example.com', 'x', ?2, 1, 1, 1),
+                ('acct-3', 'three@example.com', 'x', NULL, NULL, 1, 1)`
+    )
+      .bind(LINKED, OTHER_LINKED)
+      .run();
+  });
+
+  const bundleId = (n: number) => `01J8${String(n).padStart(22, '0')}`;
+  const runId = (n: number) => `run-${String(n).padStart(4, '0')}`;
+  const objectKey = (n: number) => `bundles/2026-08-01/${bundleId(n)}.bundle`;
+
+  async function seed(
+    rows: {
+      n: number;
+      storedAtMs: number;
+      uploader?: string;
+      ended?: boolean;
+      hero?: string | null;
+    }[]
+  ): Promise<void> {
+    await env.DB.batch(
+      rows.map(({ n, storedAtMs, uploader = LINKED, ended = true, hero }) =>
+        env.DB.prepare(
+          `INSERT INTO bundles (
+             bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+             object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+             has_screenshot, ended_at_ms, hero
+           ) VALUES (?1, ?2, ?3, ?4, ?5, 100, ?6, ?6, ?6, 0, ?7, ?8)`
+        ).bind(
+          bundleId(n),
+          runId(n),
+          uploader,
+          objectKey(n),
+          'a'.repeat(64),
+          storedAtMs,
+          ended ? storedAtMs : null,
+          hero === undefined ? 'Vanessa' : hero
+        )
+      )
+    );
+  }
+
+  async function markReviewed(rev: string, ...ns: number[]): Promise<void> {
+    await env.REVIEWS_DB.batch(
+      ns.map((n) =>
+        env.REVIEWS_DB.prepare(
+          `INSERT INTO run_choice_reviews (
+             run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+           ) VALUES (?1, 'Vanessa', ?2, '[]', ?3, x'00', ?3)`
+        ).bind(runId(n), rev, NOW)
+      )
+    );
+  }
+
+  function pending(
+    query: string,
+    token: string | null = env.REVIEW_INGEST_TOKEN ?? null,
+    bindings: Env = env
+  ): Promise<Response> {
+    return worker.fetch(
+      new Request(`${MOD_ORIGIN}/internal/reviews/pending?${query}`, {
+        headers: token === null ? {} : { Authorization: `Bearer ${token}` }
+      }),
+      bindings
+    );
+  }
+
+  async function page(query: string): Promise<PendingBody> {
+    const response = await pending(query);
+    expect(response.status).toBe(200);
+    return response.json<PendingBody>();
+  }
+
+  const cursorQuery = (cursor: PendingBody['next_cursor']) =>
+    cursor === null
+      ? ''
+      : `&after_stored_at_ms=${cursor.after_stored_at_ms}&after_run_id=${cursor.after_run_id}`;
+
+  test.each([
+    ['no token', null, 401, 'unauthorized'],
+    ['the Bundle sync token', env.BUNDLE_SYNC_TOKEN, 403, 'insufficient_scope']
+  ])('%s is refused', async (_, token, status, code) => {
+    await seed([{ n: 1, storedAtMs: NOW - 1_000 }]);
+    const response = await pending('rev=1', token);
+    expect(response.status).toBe(status);
+    expect((await errorOf(response)).code).toBe(code);
+  });
+
+  test('returns only finished, retained Bundles of linked accounts and signs their objects', async () => {
+    const floor = NOW - R2_RETENTION_MS;
+    await seed([
+      { n: 1, storedAtMs: NOW - 1_000 },
+      { n: 2, storedAtMs: NOW - 2_000, uploader: OTHER_LINKED, hero: null },
+      { n: 3, storedAtMs: floor },
+      { n: 4, storedAtMs: NOW - 3_000, uploader: 'game-unregistered' },
+      { n: 5, storedAtMs: NOW - 4_000, ended: false },
+      { n: 6, storedAtMs: floor - 1 }
+    ]);
+    const response = await pending('rev=1');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const body = await response.json<PendingBody>();
+    expect(body.has_more).toBe(false);
+    expect(body.next_cursor).toBeNull();
+    expect(
+      body.reviews.map(({ download_url, ...rest }) => ({
+        ...rest,
+        path: new URL(download_url).pathname
+      }))
+    ).toEqual([
+      {
+        bundle_id: bundleId(1),
+        run_id: runId(1),
+        stored_at_ms: NOW - 1_000,
+        hero: 'Vanessa',
+        download_url_expires_at_ms: NOW + 604_800_000,
+        path: `/${objectKey(1)}`
+      },
+      {
+        bundle_id: bundleId(2),
+        run_id: runId(2),
+        stored_at_ms: NOW - 2_000,
+        hero: null,
+        download_url_expires_at_ms: NOW + 604_800_000,
+        path: `/${objectKey(2)}`
+      },
+      {
+        bundle_id: bundleId(3),
+        run_id: runId(3),
+        stored_at_ms: floor,
+        hero: 'Vanessa',
+        download_url_expires_at_ms: NOW + 604_800_000,
+        path: `/${objectKey(3)}`
+      }
+    ]);
+    const signed = new URL(body.reviews[0].download_url);
+    expect(signed.hostname).toBe(
+      'bazaarplusplus-bundle-v6.test-account-id.r2.cloudflarestorage.com'
+    );
+    expect(signed.searchParams.get('X-Amz-Expires')).toBe('604800');
+  });
+
+  test('skips Runs reviewed at the requested rev and returns them for a newer rev', async () => {
+    await seed([
+      { n: 1, storedAtMs: NOW - 1_000 },
+      { n: 2, storedAtMs: NOW - 2_000 },
+      { n: 3, storedAtMs: NOW - 3_000 }
+    ]);
+    await markReviewed('1', 2);
+    expect((await page('rev=1')).reviews.map((r) => r.run_id)).toEqual([
+      runId(1),
+      runId(3)
+    ]);
+    expect((await page('rev=2')).reviews.map((r) => r.run_id)).toEqual([
+      runId(1),
+      runId(2),
+      runId(3)
+    ]);
+  });
+
+  test('pages newest first with a run_id tie-break and no repeat or gap', async () => {
+    await seed([
+      { n: 1, storedAtMs: NOW - 5_000 },
+      { n: 2, storedAtMs: NOW - 2_000 },
+      { n: 3, storedAtMs: NOW - 2_000 },
+      { n: 4, storedAtMs: NOW - 1_000 },
+      { n: 5, storedAtMs: NOW - 4_000 },
+      { n: 6, storedAtMs: NOW - 3_000 }
+    ]);
+    await markReviewed('1', 6);
+    const first = await page('rev=1&limit=2');
+    expect(first.reviews.map((r) => r.run_id)).toEqual([runId(4), runId(3)]);
+    expect(first.has_more).toBe(true);
+    expect(first.next_cursor).toEqual({
+      after_stored_at_ms: NOW - 2_000,
+      after_run_id: runId(3)
+    });
+    const second = await page(`rev=1&limit=2${cursorQuery(first.next_cursor)}`);
+    expect(second.reviews.map((r) => r.run_id)).toEqual([runId(2), runId(5)]);
+    expect(second.has_more).toBe(true);
+    const third = await page(`rev=1&limit=2${cursorQuery(second.next_cursor)}`);
+    expect(third.reviews.map((r) => r.run_id)).toEqual([runId(1)]);
+    expect(third.has_more).toBe(false);
+    expect(third.next_cursor).toBeNull();
+
+    const exact = await page('rev=1&limit=5');
+    expect(exact.reviews).toHaveLength(5);
+    expect(exact.has_more).toBe(false);
+    expect(exact.next_cursor).toBeNull();
+  });
+
+  test('since_ms bounds the scan and is raised to the retention floor', async () => {
+    const floor = NOW - R2_RETENTION_MS;
+    await seed([
+      { n: 1, storedAtMs: NOW - 1_000 },
+      { n: 2, storedAtMs: NOW - 10_000 },
+      { n: 3, storedAtMs: floor - 1 }
+    ]);
+    expect(
+      (await page(`rev=1&since_ms=${NOW - 5_000}`)).reviews.map((r) => r.run_id)
+    ).toEqual([runId(1)]);
+    expect(
+      (await page('rev=1&since_ms=0')).reviews.map((r) => r.run_id)
+    ).toEqual([runId(1), runId(2)]);
+  });
+
+  test('stops after 2,000 candidates with a cursor that resumes the scan', async () => {
+    const base = NOW - 3_600_000;
+    await env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 2049)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J8' || printf('%022d', n), 'run-' || printf('%04d', n), ?1,
+         'bundles/2026-08-01/01J8' || printf('%022d', n) || '.bundle',
+         printf('%064d', 0), 100, ?2 + n, ?2 + n, ?2 + n, 0, ?2 + n
+       FROM seq`
+    )
+      .bind(LINKED, base)
+      .run();
+    await env.REVIEWS_DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 2049)
+       INSERT INTO run_choice_reviews (
+         run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+       )
+       SELECT 'run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+       FROM seq`
+    )
+      .bind(NOW)
+      .run();
+
+    const first = await page('rev=1');
+    expect(first.reviews).toEqual([]);
+    expect(first.has_more).toBe(true);
+    expect(first.next_cursor).toEqual({
+      after_stored_at_ms: base + 50,
+      after_run_id: runId(50)
+    });
+    const second = await page(`rev=1${cursorQuery(first.next_cursor)}`);
+    expect(second.reviews.map((r) => r.run_id)).toEqual([
+      runId(2),
+      runId(1),
+      runId(0)
+    ]);
+    expect(second.has_more).toBe(false);
+    expect(second.next_cursor).toBeNull();
+  });
+
+  test.each([
+    ['a missing rev', ''],
+    ['an empty rev', 'rev='],
+    ['a zero limit', 'rev=1&limit=0'],
+    ['a limit above 100', 'rev=1&limit=101'],
+    ['a non-integer since_ms', 'rev=1&since_ms=-1'],
+    ['an unknown parameter', 'rev=1&cursor=x'],
+    ['a repeated parameter', 'rev=1&rev=2'],
+    ['a cursor time without a Run ID', `rev=1&after_stored_at_ms=${NOW}`],
+    ['a cursor Run ID without a time', 'rev=1&after_run_id=run-0001']
+  ])('rejects %s', async (_, query) => {
+    const response = await pending(query);
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe('invalid_query');
+  });
+
+  test.each([
+    [
+      'the Bundle index',
+      {
+        DB: {
+          prepare() {
+            throw new Error('unavailable');
+          }
+        }
+      }
+    ],
+    [
+      'the review database',
+      {
+        REVIEWS_DB: {
+          prepare: () => ({ bind: () => ({}) }),
+          batch: async () => {
+            throw new Error('unavailable');
+          }
+        }
+      }
+    ]
+  ])('a failure of %s is retryable', async (_, override) => {
+    await seed([{ n: 1, storedAtMs: NOW - 1_000 }]);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await pending('rev=1', env.REVIEW_INGEST_TOKEN ?? null, {
+      ...env,
+      ...(override as unknown as Partial<Env>)
+    });
+    expect(response.status).toBe(503);
+    const error = await errorOf(response);
+    expect(error.code).toBe('storage_unavailable');
+  });
+});

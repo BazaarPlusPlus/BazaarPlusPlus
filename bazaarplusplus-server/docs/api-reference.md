@@ -19,6 +19,7 @@ The Worker exposes exactly these routes:
 | `GET` | `/bot/bundles` | `BOT_STATS_TOKEN` |
 | `POST` | `/account/bind` | Bind Code and official game access token in JSON body; per-client rate limited |
 | `POST` | `/internal/reviews/batch` | `REVIEW_INGEST_TOKEN` |
+| `GET` | `/internal/reviews/pending` | `REVIEW_INGEST_TOKEN` |
 | `GET` | `/openapi.json` | None |
 | `GET` | `/docs` | None |
 
@@ -107,7 +108,7 @@ Protected requests use:
 Authorization: Bearer <43-character unpadded base64url token>
 ```
 
-The configured tokens must be distinct. A missing, malformed, empty, or unknown token returns `401 unauthorized`. A valid token for another service scope returns `403 insufficient_scope`. A missing or malformed `REVIEW_INGEST_TOKEN` disables only review ingest with `500 internal_error`. A review token shared with another scope disables both affected scopes. A missing `BOT_STATS_TOKEN` disables only its routes. The existing service configuration still requires valid, distinct Bundle Sync and BazaarDB tokens and a distinct, valid Bot token when supplied. Authentication runs before query parsing, D1, R2, or URL signing.
+The configured tokens must be distinct. A missing, malformed, empty, or unknown token returns `401 unauthorized`. A valid token for another service scope returns `403 insufficient_scope`. A missing or malformed `REVIEW_INGEST_TOKEN` disables only the `/internal/reviews/*` routes with `500 internal_error`. A review token shared with another scope disables both affected scopes. A missing `BOT_STATS_TOKEN` disables only its routes. The existing service configuration still requires valid, distinct Bundle Sync and BazaarDB tokens and a distinct, valid Bot token when supplied. Authentication runs before query parsing, D1, R2, or URL signing.
 
 ## Bundle V6 wire format
 
@@ -435,6 +436,10 @@ The body is `{ "reviews": [...] }` with 1–200 items. Each item has exactly `ru
 One D1 batch upserts every item by `run_id`, so pushing a Run again (a new `rev`) replaces its row; the response is `{ "ok": true, "upserted": <count> }`. `stored_at_ms` is the storage time of the reviewed Bundle: the scheduled handler deletes reviews after 15 days unless an active Share ID extends their lifetime. The dedicated `REVIEWS_DB` binding points to `bazaarplusplus-run-reviews-db`. The website verifies Record ownership in the primary database before reading a review and caps decompressed JSON at 1 MiB.
 
 Owner and shared reads serve the same gameplay fields of the review JSON: `v`, `rev`, `s` (score or `null`), `title`, `badges`, `n` (scorable choices), `t1` and `t2` (required counts of choices that match the top one or two options), `hl` (highlighted choice indexes) and `c` (hourly choices). Each choice has `d`, `h`, `k`, `ok`, `p`, `r` and `o`, a list of `[id, label, value, rank]` offers where rank is 1, 2 or `null`. A choice can also have `tag`, `rk`, `pw`, `wr` (the chance to reach 10 wins entering the hour, integer percent 0–100) and `dw` (the change of that chance during the hour, integer percentage points −100 to 100). The Worker drops every other field. A stored review outside this shape returns `500 internal_error`.
+
+`GET /internal/reviews/pending?rev=<rev>` lists the Runs that still need a review of `rev`: finished Bundles (`ended_at_ms` set) uploaded by a game account linked to a BPP Account, stored at or after `since_ms`, with no `REVIEWS_DB` row for that `run_id` and `rev`. A Run reviewed at an older `rev` is listed again. `since_ms` defaults to, and is raised to, server time minus 8 days (the R2 retention window). `limit` is 1–100 (default 50). Results are sorted by `stored_at_ms DESC, run_id DESC`. Each item has `bundle_id`, `run_id`, `stored_at_ms`, `hero` (string or `null`), `download_url` (a seven-day presigned R2 `GET` URL) and `download_url_expires_at_ms`. Unknown or repeated parameters return `400 invalid_query`.
+
+One request scans at most 2,000 candidate Bundles, so a page can hold fewer than `limit` items, or none, while `has_more` is `true`. When `has_more` is `true`, `next_cursor` is `{ "after_stored_at_ms", "after_run_id" }` for the last scanned candidate; pass both fields back to continue. Give both cursor fields or neither (`400 invalid_query`). The cursor follows the last scanned candidate, so a caller that skips a Run it could not review continues past it. When `has_more` is `false`, `next_cursor` is `null`. A D1 or signing failure returns retryable `503 storage_unavailable`. The response uses `Cache-Control: no-store`.
 
 An owner can share a review from the website. `POST /api/runs/<run_id>/review/share` takes an empty body, a same-origin `Origin` header and the owner's session cookie. It checks the same completed, eight-day Record window as the private review. Success returns `200 {"shareId":"aB3k9mP2xQ","expiresAtMs":1799467200000}` with `Cache-Control: no-store`. Repeated requests return the same ID and deadline. After expiry, an eligible owner can mint a new ID. Missing sessions return 401. Ineligible Runs and missing reviews return 404.
 

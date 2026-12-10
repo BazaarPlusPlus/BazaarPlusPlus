@@ -87,7 +87,7 @@ Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus
 bun run wrangler secret put GITHUB_DISPATCH_TOKEN
 ```
 
-Encounter-choice reviews need `REVIEW_INGEST_TOKEN`, one more 43-character token generated as in section 3 and distinct from the others. Until it is set, `POST /internal/reviews/batch` fails closed with `500 internal_error` and every other route works. Give the same value to the job that pushes reviews.
+Encounter-choice reviews need `REVIEW_INGEST_TOKEN`, one more 43-character token generated as in section 3 and distinct from the others. Until it is set, `POST /internal/reviews/batch` and `GET /internal/reviews/pending` fail closed with `500 internal_error` and every other route works. Give the same value to the job that pulls and pushes reviews.
 
 ```sh
 bun run wrangler secret put REVIEW_INGEST_TOKEN

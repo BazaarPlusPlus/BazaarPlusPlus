@@ -1,17 +1,26 @@
+import { z } from 'zod';
+import { IDENTIFIER } from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
+import { oneQueryValue } from '../http/request';
 import {
   PublicReviewPayload,
   type ReviewAchievementsResponse,
   RunReviewBatchRequest,
-  type RunReviewBatchResponse
+  type RunReviewBatchResponse,
+  type RunReviewPendingResponse,
+  reviewRev
 } from '../http/schemas';
 import {
+  R2_RETENTION_MS,
   REVIEW_BATCH_MAX_ITEMS,
   REVIEW_JSON_MAX_BYTES,
   REVIEW_PAYLOAD_MAX_BYTES,
+  REVIEW_PENDING_DEFAULT_LIMIT,
+  REVIEW_PENDING_MAX_LIMIT,
   REVIEW_SHARE_TTL_MS
 } from '../limits';
+import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const MAX_BASE64_CHARS = Math.ceil(REVIEW_PAYLOAD_MAX_BYTES / 3) * 4;
@@ -132,6 +141,180 @@ export async function ingestRunReviews(
     throw apiError('storage_unavailable', 'Review storage is unavailable');
   }
   return { ok: true, upserted: rows.length };
+}
+
+const queryInteger = z
+  .string()
+  .regex(/^(0|[1-9][0-9]*)$/)
+  .transform(Number)
+  .pipe(z.int().nonnegative());
+
+const PendingQuery = z.strictObject({
+  rev: reviewRev,
+  limit: queryInteger
+    .pipe(z.int().min(1).max(REVIEW_PENDING_MAX_LIMIT))
+    .optional(),
+  since_ms: queryInteger.optional(),
+  after_stored_at_ms: queryInteger.optional(),
+  after_run_id: z.string().regex(IDENTIFIER).optional()
+});
+
+interface PendingCandidate {
+  bundle_id: string;
+  run_id: string;
+  stored_at_ms: number;
+  hero: string | null;
+  object_key: string;
+}
+
+const PENDING_PAGE_SIZE = 100;
+const PENDING_MAX_PAGES = 20;
+const REVIEWED_QUERY_CHUNK_SIZE = 80;
+
+const PENDING_COLUMNS = `SELECT b.bundle_id, b.run_id, b.stored_at_ms, b.hero, b.object_key
+  FROM bundles b
+  JOIN bpp_accounts a ON a.game_account_id = b.uploader_account_id
+  WHERE b.stored_at_ms >= ?1 AND b.ended_at_ms IS NOT NULL`;
+const PENDING_ORDER = 'ORDER BY b.stored_at_ms DESC, b.run_id DESC';
+const PENDING_FIRST_PAGE = `${PENDING_COLUMNS} ${PENDING_ORDER} LIMIT ?2`;
+const PENDING_NEXT_PAGE = `${PENDING_COLUMNS}
+  AND (b.stored_at_ms < ?2 OR (b.stored_at_ms = ?2 AND b.run_id < ?3))
+  ${PENDING_ORDER} LIMIT ?4`;
+
+function parsePendingQuery(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const raw: Record<string, string> = {};
+  for (const key of params.keys()) {
+    raw[key] = oneQueryValue(params, key, false)!;
+  }
+  const parsed = PendingQuery.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field =
+      issue.code === 'unrecognized_keys' ? issue.keys[0] : issue.path[0];
+    throw apiError(
+      'invalid_query',
+      `Invalid query parameter: ${String(field)}`,
+      {
+        details: { field }
+      }
+    );
+  }
+  const { after_stored_at_ms: afterTime, after_run_id: afterId } = parsed.data;
+  if ((afterTime === undefined) !== (afterId === undefined)) {
+    throw apiError('invalid_query', 'Both keyset position fields are required');
+  }
+  return {
+    rev: parsed.data.rev,
+    limit: parsed.data.limit ?? REVIEW_PENDING_DEFAULT_LIMIT,
+    sinceMs: parsed.data.since_ms,
+    cursor:
+      afterTime === undefined || afterId === undefined
+        ? null
+        : { storedAtMs: afterTime, runId: afterId }
+  };
+}
+
+async function reviewedRunIds(
+  db: D1Database,
+  rev: string,
+  runIds: readonly string[]
+): Promise<Set<string>> {
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < runIds.length; i += REVIEWED_QUERY_CHUNK_SIZE) {
+    const chunk = runIds.slice(i, i + REVIEWED_QUERY_CHUNK_SIZE);
+    statements.push(
+      db
+        .prepare(
+          `SELECT run_id FROM run_choice_reviews
+           WHERE rev = ?1 AND run_id IN (${chunk.map((_, j) => `?${j + 2}`).join(',')})`
+        )
+        .bind(rev, ...chunk)
+    );
+  }
+  if (statements.length === 0) return new Set();
+  const results = await db.batch<{ run_id: string }>(statements);
+  return new Set(
+    results.flatMap(({ results: rows }) => rows.map((row) => row.run_id))
+  );
+}
+
+/**
+ * Finished Bundles of linked BPP Accounts without a stored review of `rev`,
+ * newest first. One request scans at most 2,000 candidates; `next_cursor`
+ * names the last scanned candidate, so a caller that skips a failed Run
+ * neither repeats nor misses rows.
+ */
+export async function listPendingRunReviews(
+  request: Request,
+  env: Env
+): Promise<RunReviewPendingResponse> {
+  const query = parsePendingQuery(request);
+  const now = Date.now();
+  const sinceMs = Math.max(query.sinceMs ?? 0, now - R2_RETENTION_MS);
+  const pending: PendingCandidate[] = [];
+  let cursor = query.cursor;
+  let last: PendingCandidate | null = null;
+  let hasMore = false;
+  try {
+    scan: for (let page = 0; page < PENDING_MAX_PAGES; page++) {
+      const statement =
+        cursor === null
+          ? env.DB.prepare(PENDING_FIRST_PAGE).bind(
+              sinceMs,
+              PENDING_PAGE_SIZE + 1
+            )
+          : env.DB.prepare(PENDING_NEXT_PAGE).bind(
+              sinceMs,
+              cursor.storedAtMs,
+              cursor.runId,
+              PENDING_PAGE_SIZE + 1
+            );
+      // oxlint-disable-next-line no-await-in-loop -- each page starts after the previous one.
+      const { results } = await statement.all<PendingCandidate>();
+      const rows = results.slice(0, PENDING_PAGE_SIZE);
+      hasMore = results.length > PENDING_PAGE_SIZE;
+      // oxlint-disable-next-line no-await-in-loop -- the reviewed set filters this page only.
+      const reviewed = await reviewedRunIds(
+        env.REVIEWS_DB,
+        query.rev,
+        rows.map((row) => row.run_id)
+      );
+      for (const [index, row] of rows.entries()) {
+        last = row;
+        if (!reviewed.has(row.run_id)) pending.push(row);
+        if (pending.length === query.limit) {
+          hasMore ||= index < rows.length - 1;
+          break scan;
+        }
+      }
+      if (!hasMore || last === null) break;
+      cursor = { storedAtMs: last.stored_at_ms, runId: last.run_id };
+    }
+  } catch {
+    throw apiError('storage_unavailable', 'Pending review query failed');
+  }
+  const downloads = await signDownloadPage(
+    createBundleDownloadSigner(env),
+    pending.map((row) => row.object_key),
+    now,
+    'Bundle URL signing failed'
+  );
+  return {
+    reviews: pending.map((row, index) => ({
+      bundle_id: row.bundle_id,
+      run_id: row.run_id,
+      stored_at_ms: row.stored_at_ms,
+      hero: row.hero,
+      download_url: downloads[index].url,
+      download_url_expires_at_ms: downloads[index].expiresAtMs
+    })),
+    next_cursor:
+      hasMore && last !== null
+        ? { after_stored_at_ms: last.stored_at_ms, after_run_id: last.run_id }
+        : null,
+    has_more: hasMore && last !== null
+  };
 }
 
 async function gunzipJson(bytes: Uint8Array): Promise<unknown> {

@@ -8,6 +8,8 @@ import {
   MAX_BUNDLE_BYTES,
   REVIEW_BATCH_MAX_ITEMS,
   REVIEW_PAYLOAD_MAX_BYTES,
+  REVIEW_PENDING_DEFAULT_LIMIT,
+  REVIEW_PENDING_MAX_LIMIT,
   SYNC_DEFAULT_LIMIT,
   SYNC_MAX_LIMIT
 } from '../limits';
@@ -278,10 +280,12 @@ export const AccountBindResponse = z
   .meta({ id: 'AccountBindResponse' });
 export type AccountBindResponse = z.infer<typeof AccountBindResponse>;
 
+export const reviewRev = z.string().min(1).max(128);
+
 const RunReviewBatchItem = z.strictObject({
   run_id: identifier,
   hero: z.string().min(1).max(128),
-  rev: z.string().min(1).max(128).meta({
+  rev: reviewRev.meta({
     description: 'Revision of the review; a later push replaces the row'
   }),
   title: z.string().nullable(),
@@ -307,6 +311,59 @@ export const RunReviewBatchResponse = z
   .strictObject({ ok: z.literal(true), upserted: z.int().nonnegative() })
   .meta({ id: 'RunReviewBatchResponse' });
 export type RunReviewBatchResponse = z.infer<typeof RunReviewBatchResponse>;
+
+export const RunReviewPendingQuery = z.strictObject({
+  rev: reviewRev.meta({
+    description:
+      'Review revision; Runs with a stored review of this `rev` are skipped'
+  }),
+  limit: z
+    .int()
+    .min(1)
+    .max(REVIEW_PENDING_MAX_LIMIT)
+    .optional()
+    .meta({ default: REVIEW_PENDING_DEFAULT_LIMIT }),
+  since_ms: queryInteger.optional().meta({
+    description:
+      'Inclusive stored-time lower bound; raised to server time minus 8 days, which is also the default'
+  }),
+  after_stored_at_ms: queryInteger.optional().meta({
+    description:
+      'Keyset cursor, paired with `after_run_id`: `next_cursor.after_stored_at_ms`'
+  }),
+  after_run_id: identifier.optional().meta({
+    description:
+      'Keyset cursor, paired with `after_stored_at_ms`: `next_cursor.after_run_id`'
+  })
+});
+
+const RunReviewPendingCursor = z
+  .strictObject({ after_stored_at_ms: unixMs, after_run_id: identifier })
+  .nullable()
+  .meta({
+    id: 'RunReviewPendingCursor',
+    description: 'The last scanned Bundle; `null` when `has_more` is false'
+  });
+
+export const RunReviewPendingResponse = z
+  .strictObject({
+    reviews: z
+      .array(
+        z.strictObject({
+          bundle_id: bundleId,
+          run_id: identifier,
+          stored_at_ms: unixMs,
+          hero: z.string().nullable(),
+          download_url: download.download_url,
+          download_url_expires_at_ms: unixMs
+        })
+      )
+      .meta({ description: 'Sorted by `stored_at_ms DESC, run_id DESC`' }),
+    next_cursor: RunReviewPendingCursor,
+    has_more: z.boolean()
+  })
+  .meta({ id: 'RunReviewPendingResponse' });
+export type RunReviewPendingResponse = z.infer<typeof RunReviewPendingResponse>;
 
 export const ReviewAchievementsResponse = z
   .strictObject({
