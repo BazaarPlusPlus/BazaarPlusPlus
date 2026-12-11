@@ -94,7 +94,7 @@ function Login({ location, replacePage }: Props) {
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (turnstile.token) login.mutate(turnstile.token);
+          turnstile.submit((token) => login.mutate(token));
         }}
       >
         <Field
@@ -115,17 +115,13 @@ function Login({ location, replacePage }: Props) {
         />
         {turnstile.widget}
         <FormError>
-          {login.isError
-            ? errorMessage(location.locale, login.error)
-            : turnstile.unavailable
-              ? copy.errors.captcha_unavailable
-              : null}
+          {login.isError ? errorMessage(location.locale, login.error) : null}
         </FormError>
         <Button
           type="submit"
           variant="primary"
-          busy={login.isPending}
-          disabled={!turnstile.token}
+          busy={login.isPending || turnstile.queued}
+          busyLabel={turnstile.queued ? copy.verifying : undefined}
         >
           {copy.login}
         </Button>
@@ -170,7 +166,7 @@ function CodeFlow({
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!sent) {
-      if (turnstile.token) start.mutate(turnstile.token);
+      turnstile.submit((token) => start.mutate(token));
       return;
     }
     setMismatch(password !== confirm);
@@ -182,9 +178,8 @@ function CodeFlow({
     ? copy.errors.password_mismatch
     : active.isError
       ? errorMessage(location.locale, active.error)
-      : !sent && turnstile.unavailable
-        ? copy.errors.captcha_unavailable
-        : null;
+      : null;
+  const queued = !sent && turnstile.queued;
   return (
     <AuthCard
       location={location}
@@ -264,8 +259,8 @@ function CodeFlow({
         <Button
           type="submit"
           variant="primary"
-          busy={active.isPending}
-          disabled={!sent && !turnstile.token}
+          busy={active.isPending || queued}
+          busyLabel={queued ? copy.verifying : undefined}
         >
           {!sent
             ? copy.sendCode
