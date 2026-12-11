@@ -375,6 +375,9 @@ type LocalizedSiteCopy = {
     registerSent: string;
     resetSent: string;
     savePassword: string;
+    captchaChecking: string;
+    captchaLoadFailed: string;
+    verifying: string;
     errors: Record<AccountErrorKey, string>;
     game: string;
     websiteAccount: string;
@@ -501,6 +504,9 @@ const zh: LocalizedSiteCopy = {
       '如果 {email} 还没有注册，验证码已发到这个邮箱，10 分钟内有效。',
     resetSent: '如果 {email} 已经注册，验证码已发到这个邮箱，10 分钟内有效。',
     savePassword: '保存新密码',
+    captchaChecking: '正在进行人机验证…',
+    captchaLoadFailed: '人机验证加载失败，请检查网络后重试。',
+    verifying: '验证中…',
     errors: {
       invalid_credentials: '邮箱或密码不正确。',
       invalid_verification_code: '验证码不正确或已过期。',
@@ -1164,6 +1170,10 @@ const en: LocalizedSiteCopy = {
     resetSent:
       'If {email} is registered, a code is on its way. It expires in 10 minutes.',
     savePassword: 'Save new password',
+    captchaChecking: 'Running the human check…',
+    captchaLoadFailed:
+      'Couldn’t load the human check. Check your connection and retry.',
+    verifying: 'Checking…',
     errors: {
       invalid_credentials: 'The email or password is incorrect.',
       invalid_verification_code: 'The code is incorrect or expired.',

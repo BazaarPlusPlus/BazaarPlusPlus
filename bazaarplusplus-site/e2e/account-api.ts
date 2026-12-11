@@ -36,17 +36,41 @@ declare global {
       renders: number;
       resets: number;
       issued: number;
-      options: { sitekey: string; theme: string; appearance: string };
+      options: {
+        sitekey: string;
+        theme: string;
+        appearance: string;
+        retry: string;
+      };
+      /** Issues the tokens held back by `hold`, and stops holding. */
+      release: () => void;
     };
+    turnstileStubConfig?: TurnstileStubOptions;
   }
 }
+
+export type TurnstileStubOptions = {
+  /** Script requests that fail before one serves the stub. */
+  scriptFailures?: number;
+  /** The script request never answers. */
+  scriptHangs?: boolean;
+  /** Widget runs that report an error before one passes. */
+  widgetErrors?: number;
+  /** Holds every token until `turnstileStub.release()`. */
+  hold?: boolean;
+};
 
 const TURNSTILE_SCRIPT =
   /^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js\?render=explicit$/;
 
 // Stands in for Cloudflare's api.js: every render and reset issues the next
-// token `turnstile-token-<n>` and counts in window.turnstileStub.
+// token `turnstile-token-<n>` and counts in window.turnstileStub. The page's
+// window.turnstileStubConfig can make runs fail or wait.
 const TURNSTILE_STUB = `(() => {
+  const config = window.turnstileStubConfig ?? {};
+  let errorsLeft = config.widgetErrors ?? 0;
+  let hold = config.hold === true;
+  const held = [];
   const stub = { renders: 0, resets: 0, issued: 0, options: null };
   const widgets = new Map();
   const issue = (id) => {
@@ -56,18 +80,34 @@ const TURNSTILE_STUB = `(() => {
     const token = 'turnstile-token-' + stub.issued;
     setTimeout(() => options.callback(token), 0);
   };
+  const run = (id) => {
+    const options = widgets.get(id);
+    if (!options) return;
+    if (errorsLeft > 0) {
+      errorsLeft -= 1;
+      setTimeout(() => options['error-callback']('300010'), 0);
+    } else if (hold) {
+      held.push(id);
+    } else {
+      issue(id);
+    }
+  };
+  stub.release = () => {
+    hold = false;
+    held.splice(0).forEach(issue);
+  };
   window.turnstileStub = stub;
   window.turnstile = {
     render(element, options) {
       const id = 'widget-' + (stub.renders += 1);
       stub.options = { ...options, callback: undefined };
       widgets.set(id, options);
-      issue(id);
+      run(id);
       return id;
     },
     reset(id) {
       stub.resets += 1;
-      issue(id);
+      run(id);
     },
     remove(id) {
       widgets.delete(id);
@@ -76,18 +116,35 @@ const TURNSTILE_STUB = `(() => {
 })();`;
 
 /** Serves a stub of the Turnstile script so the account forms get tokens offline. */
-export async function mockTurnstile(page: Page): Promise<void> {
-  await page.route(TURNSTILE_SCRIPT, (route) =>
-    route.fulfill({ contentType: 'text/javascript', body: TURNSTILE_STUB })
-  );
+export async function mockTurnstile(
+  page: Page,
+  options: TurnstileStubOptions = {}
+): Promise<void> {
+  await page.addInitScript((config) => {
+    window.turnstileStubConfig = config;
+  }, options);
+  let failuresLeft = options.scriptFailures ?? 0;
+  await page.route(TURNSTILE_SCRIPT, async (route) => {
+    if (options.scriptHangs) return;
+    if (failuresLeft > 0) {
+      failuresLeft -= 1;
+      await route.abort('connectionreset');
+      return;
+    }
+    await route.fulfill({
+      contentType: 'text/javascript',
+      body: TURNSTILE_STUB
+    });
+  });
 }
 
 /** Mocks the Website account API and Turnstile; unknown calls answer 404 and are recorded. */
 export async function mockAccountApi(
   page: Page,
-  handlers: Record<string, ApiHandler>
+  handlers: Record<string, ApiHandler>,
+  turnstile: TurnstileStubOptions = {}
 ): Promise<string[]> {
-  await mockTurnstile(page);
+  await mockTurnstile(page, turnstile);
   const calls: string[] = [];
   await page.route('**/api/**', async (route) => {
     const request = route.request();

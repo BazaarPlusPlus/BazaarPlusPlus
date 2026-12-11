@@ -87,12 +87,14 @@ test('a signed-out player signs in with email and password', async ({
     await page.evaluate(() => ({
       theme: window.turnstileStub.options.theme,
       appearance: window.turnstileStub.options.appearance,
-      sitekey: window.turnstileStub.options.sitekey
+      sitekey: window.turnstileStub.options.sitekey,
+      retry: window.turnstileStub.options.retry
     }))
   ).toEqual({
     theme: 'dark',
     appearance: 'interaction-only',
-    sitekey: '1x00000000000000000000AA'
+    sitekey: '1x00000000000000000000AA',
+    retry: 'never'
   });
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -123,6 +125,84 @@ test('a signed-out player signs in with email and password', async ({
     'POST login',
     'POST logout'
   ]);
+});
+
+const CHECK_FAILED =
+  'Couldn’t load the human check. Check your connection and retry.';
+
+function signInHandlers() {
+  let signedIn = false;
+  return {
+    'GET me': () => (signedIn ? { json: LINKED_ME } : SIGNED_OUT),
+    'POST login': () => {
+      signedIn = true;
+      return { json: { email: EMAIL } };
+    },
+    'GET runs': () => ({ json: { runs: [] } })
+  };
+}
+
+async function fillSignIn(page: Page) {
+  await page.getByLabel('Email').fill(EMAIL);
+  await page.getByLabel('Password').fill(PASSWORD);
+}
+
+test('the human check offers a retry when its script fails to load', async ({
+  page
+}) => {
+  await mockAccountApi(page, signInHandlers(), { scriptFailures: 1 });
+
+  await page.goto('/login?lang=en');
+  await expect(page.getByRole('alert')).toHaveText(CHECK_FAILED);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await fillSignIn(page);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/records\?lang=en$/);
+});
+
+test('a stalled human check times out into a retry', async ({ page }) => {
+  await page.clock.install();
+  await mockAccountApi(page, signInHandlers(), { scriptHangs: true });
+
+  await page.goto('/login?lang=en');
+  await page.clock.runFor(2_000);
+  await expect(page.getByRole('status')).toHaveText('Running the human check…');
+  await page.clock.runFor(9_000);
+  await expect(page.getByRole('alert')).toHaveText(CHECK_FAILED);
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+test('the human check retries a widget error by hand', async ({ page }) => {
+  await mockAccountApi(page, signInHandlers(), { widgetErrors: 1 });
+
+  await page.goto('/login?lang=en');
+  await expect(page.getByRole('alert')).toHaveText(CHECK_FAILED);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await page.evaluate(() => window.turnstileStub.resets)).toBe(1);
+
+  await fillSignIn(page);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/records\?lang=en$/);
+});
+
+test('a sign-in sent before the human check passes waits for it', async ({
+  page
+}) => {
+  const calls = await mockAccountApi(page, signInHandlers(), { hold: true });
+
+  await page.goto('/login?lang=en');
+  await fillSignIn(page);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Running the human check…');
+  expect(calls).not.toContain('POST login');
+
+  await page.evaluate(() => window.turnstileStub.release());
+  await expect(page).toHaveURL(/\/records\?lang=en$/);
+  expect(calls.filter((call) => call === 'POST login')).toHaveLength(1);
 });
 
 test('a new player registers with an emailed code', async ({ page }) => {
