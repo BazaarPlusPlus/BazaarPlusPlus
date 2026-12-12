@@ -72,7 +72,7 @@ bun run wrangler secret put BUNDLE_SYNC_TOKEN
 bun run wrangler secret put BAZAARDB_DELIVERY_TOKEN
 ```
 
-Until they are set, signing and protected routes fail closed (`500 internal_error` or `503 storage_unavailable`). No released mod points at V6 before 6.0.0, so this window has no player traffic.
+Until they are set, signing and protected routes fail closed (`500 internal_error` or `503 storage_unavailable`). Mod 6.0 and later use V6, so players can encounter these errors during this window.
 
 Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus/BazaarPlusPlus` only, with Actions read and write ([ADR 0005](adr/0005-workflow-dispatch.md)). Note its expiry date and rotate it before then; an expired token stops the daily report.
 
@@ -88,11 +88,11 @@ bun run wrangler secret put REVIEW_INGEST_TOKEN
 
 Verify the custom domain resolves only to `bazaarplusplus-mod-api-v6` and that the Worker has every Cron Trigger from `wrangler.toml`: `*/15 * * * *` runs D1 retention, `0 1 * * *` and `0 12 * * *` dispatch `analyzer.yml`, and `50 1 * * *` dispatches `daily-report.yml`. Allow up to 15 minutes for trigger configuration to propagate.
 
-Then hand the V6 base URL and tokens to their consumers: the analyzer's repository `.env` (`BPP_API_BASE_URL` and `BPP_BUNDLE_SYNC_TOKEN`), and BazaarDB, which reads `GET /bazaardb/bundles` with the V6 delivery token: send them the [BazaarDB integration guide](bazaardb-integration.md) and, separately, the token.
+Set `BPP_BUNDLE_SYNC_TOKEN` in `bazaarplusplus-analyzer/.env` to the Worker's `BUNDLE_SYNC_TOKEN`. The analyzer already uses the V6 base URL. Send BazaarDB the [integration guide](bazaardb-integration.md) and, separately, the V6 delivery token for `GET /bazaardb/bundles`.
 
 ## 5. Production smoke test
 
-Run this before 6.0.0 is promoted. Use a generated Bundle from the checked-in V6 contract implementation, not a production player's data.
+After deployment, use a generated Bundle from the checked-in V6 contract implementation. Keep production player data out of the smoke test.
 
 1. `GET /health` returns `200`, a request ID, and a safe-integer server time.
 2. Upload a Run-only Bundle with `POST /bundles`; expect `201 stored`.
