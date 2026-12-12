@@ -1,12 +1,17 @@
-// Discard replay bytes, event JSON and the Run Message Stream to fit the 128 MiB isolate.
 const MAX_BYTES = 64 * 1024 * 1024;
+type SkipRule = (path: readonly number[]) => boolean;
 export class MessagePack {
   private chunk: Uint8Array = new Uint8Array(0);
   private offset = 0;
   private total = 0;
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
-  constructor(stream: ReadableStream<Uint8Array>) {
+  private readonly skip: SkipRule;
+  constructor(
+    stream: ReadableStream<Uint8Array>,
+    skip: SkipRule = () => false
+  ) {
     this.reader = stream.getReader();
+    this.skip = skip;
   }
   private async refill(): Promise<boolean> {
     if (this.offset < this.chunk.length) return true;
@@ -98,11 +103,9 @@ export class MessagePack {
       if (count > MAX_BYTES) throw new Error('Invalid MessagePack array');
       const values: unknown[] = [];
       for (let i = 0; i < count; i++) {
-        const retain =
-          keep &&
-          !(path.length === 0 && [4, 6, 7, 8].includes(i)) &&
-          !(path.length === 2 && path[0] === 5 && i === 4);
-        const value = await this.one(retain, [...path, i], depth + 1);
+        const child = [...path, i];
+        const retain = keep && !this.skip(child);
+        const value = await this.one(retain, child, depth + 1);
         if (keep) values.push(retain ? value : null);
       }
       return keep ? values : null;

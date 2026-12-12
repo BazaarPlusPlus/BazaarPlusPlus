@@ -72,6 +72,15 @@ function battle(value: unknown): Battle {
     cards: cards(b[3])
   };
 }
+// Keep RunPayloadV6 projections within the Worker isolate's 128 MiB limit.
+export function skipRunField(path: readonly number[]): boolean {
+  return (
+    // Events, replayable Battle ids, degradation and the Run Message Stream.
+    (path.length === 1 && [4, 6, 7, 8].includes(path[0])) ||
+    // Replay inputs of each Battle.
+    (path.length === 3 && path[0] === 5 && path[2] === 4)
+  );
+}
 export async function decodeRun(
   payload: Uint8Array,
   runId: string,
@@ -82,7 +91,7 @@ export async function decodeRun(
   const stream = new Response(new Uint8Array(payload).buffer).body!.pipeThrough(
     new DecompressionStream('gzip')
   );
-  const root = slots(await new MessagePack(stream).decode(), 8);
+  const root = slots(await new MessagePack(stream, skipRunField).decode(), 8);
   if (root[0] !== 6 || root[1] !== runId || root[2] !== accountId)
     throw new Error('Run identity/version mismatch');
   const r = slots(root[3], 22);
