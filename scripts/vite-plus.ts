@@ -26,7 +26,7 @@ function readManifest(checkout: string, project: string): Manifest {
   return JSON.parse(fs.readFileSync(manifestPath(checkout, project), 'utf8'));
 }
 
-export function ownerVersion(checkout = repository): string {
+function ownerVersion(checkout = repository): string {
   const version = readManifest(checkout, '.').devDependencies?.['vite-plus'];
   if (!version) throw new Error('root package.json has no vite-plus');
   return version;
@@ -63,7 +63,7 @@ export function readLockedVitePlus(
   };
 }
 
-export function ownerCoreSpec(checkout = repository): string {
+function ownerCoreSpec(checkout = repository): string {
   const version = ownerVersion(checkout);
   const locked = readLockedVitePlus(checkout);
   if (!locked)

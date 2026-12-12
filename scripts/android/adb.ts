@@ -10,7 +10,7 @@ export const ANDROID_LAUNCHER_ACTIVITY = `${ANDROID_DEV_APP}/com.bazaarplusplus.
 // relative to run-as's working directory: Payload paths are relative to it.
 export const ANDROID_GAME_FILES = 'no_backup/game-external';
 export const ANDROID_MELON_BASE = `${ANDROID_GAME_FILES}/MelonLoader`;
-export const ANDROID_STAGING = '/data/local/tmp/bpp-staging';
+const ANDROID_STAGING = '/data/local/tmp/bpp-staging';
 
 export interface AdbDevice {
   serial: string;
@@ -103,9 +103,7 @@ export function onlyDevice(listing: string, selected?: string): string {
   return serial;
 }
 
-export function adbEnv(
-  env: NodeJS.ProcessEnv = process.env
-): NodeJS.ProcessEnv {
+function adbEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...env, MSYS_NO_PATHCONV: '1' };
 }
 

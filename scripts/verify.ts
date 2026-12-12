@@ -64,7 +64,7 @@ export function runCommand(
   });
 }
 
-export async function runPipedToLog(
+async function runPipedToLog(
   command: string,
   args: readonly string[],
   logFd: number,

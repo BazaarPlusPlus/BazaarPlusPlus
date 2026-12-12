@@ -367,7 +367,7 @@ const escape = (text: string): string =>
       )[c]
   );
 
-export function renderReport(manifest: WalkthroughManifest): string {
+function renderReport(manifest: WalkthroughManifest): string {
   const order = devices().map((d) => d.name);
   const shown = order.filter((name) =>
     manifest.cells.some((c) => c.device === name)

@@ -62,7 +62,7 @@ export const SCOPES: string[] = [
 
 // Only known frontend inputs may avoid native verification. New build inputs
 // default to native; generated bindings must be checked against a real export.
-export function installerFrontendOnly(file: string): boolean {
+function installerFrontendOnly(file: string): boolean {
   const relative = file.slice('bazaarplusplus-installer/'.length);
   if (relative.startsWith('src/types/generated/')) return false;
   return (
@@ -123,7 +123,7 @@ const PORTABLE_CATALOG_SOURCES = new Set(
   ].map((name) => `${CATALOG_CRATE}src/${name}`)
 );
 
-export function windowsBuildInput(project: string, file: string): boolean {
+function windowsBuildInput(project: string, file: string): boolean {
   if (!['mod', 'installer'].includes(project)) return false;
   const relative = file.slice(`bazaarplusplus-${project}/`.length);
   if (/windows/i.test(relative)) return true;
