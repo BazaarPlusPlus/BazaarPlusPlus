@@ -1,12 +1,12 @@
-use crate::json::{canonical, hex, ordered_object};
+use crate::files::{self, Asset, ENCOUNTERS_VERSION, LOCALES};
+use crate::json::{canonical, ordered_object};
 use crate::text::{
     load_translations, normalize_newlines, resolve_step_description, strip, text_column, GameCards,
-    LOCALES, TIER_ORDER,
+    TIER_ORDER,
 };
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
-use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
@@ -81,18 +81,13 @@ pub(crate) fn write_encounters(
         }
 
         let payload = json!({
-            "version": 1,
+            "version": ENCOUNTERS_VERSION,
             "locale": locale,
             "cardMeta": card_meta,
             "encounters": encounters,
         });
         let data = canonical(&payload);
-        let filename = crate::write_immutable(
-            output,
-            &format!("encounters-{locale}-"),
-            ".json",
-            data.as_bytes(),
-        )?;
+        let filename = Asset::Encounters(locale).write(output, data.as_bytes())?;
         files.insert(locale.to_owned(), filename);
     }
     Ok(files)
@@ -1509,21 +1504,13 @@ fn merge_previous(
     current: &HashSet<String>,
     encounters: &mut BTreeMap<String, Value>,
 ) -> Result<()> {
-    let digest = filename
-        .strip_prefix(&format!("encounters-{locale}-"))
-        .and_then(|r| r.strip_suffix(".json"))
-        .filter(|d| {
-            d.len() == 20
-                && d.bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        })
-        .ok_or_else(|| anyhow!("unexpected previous Encounter Catalog file: {filename}"))?;
-    let data = std::fs::read(dir.join(filename))
-        .with_context(|| format!("missing previous Encounter Catalog file: {filename}"))?;
-    if !hex(&sha2::Sha256::digest(&data)).starts_with(digest) {
-        bail!("previous Encounter Catalog digest mismatch: {filename}");
-    }
-    let prior: Value = serde_json::from_slice(&data)?;
+    let prior = files::previous(
+        dir,
+        filename,
+        Asset::Encounters(locale),
+        ENCOUNTERS_VERSION,
+        "Encounter Catalog",
+    )?;
     for (key, entry) in prior["encounters"].as_object().into_iter().flatten() {
         if current.contains(key) {
             continue;
@@ -1538,7 +1525,9 @@ fn merge_previous(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::json::hex;
     use crate::text::read_game_cards;
+    use sha2::Digest;
     use tempfile::tempdir;
 
     fn test_db(cards: &[(&str, Value)], monsters: &[(&str, Value)]) -> Connection {

@@ -1,5 +1,6 @@
+use crate::files::{self, Asset, LOCALES, TEXT_VERSION};
 use crate::json::{canonical, hex, ordered_object, Num};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Context, Result};
 use md5::{Digest, Md5};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -7,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 pub const TIER_ORDER: [&str; 5] = ["Bronze", "Silver", "Gold", "Diamond", "Legendary"];
-pub const LOCALES: [&str; 2] = ["en", "zh"];
 
 const DURATIONS: [&str; 7] = [
     "ChargeAmount",
@@ -1071,7 +1071,7 @@ pub(crate) fn write_card_text(
         }
         let (cards, enchantments) = shared_enchantments(&cards);
         let mut payload = json!({
-            "version": 2,
+            "version": TEXT_VERSION,
             "locale": locale,
             "cards": cards,
             "enchantments": enchantments,
@@ -1082,8 +1082,7 @@ pub(crate) fn write_card_text(
             payload["names"] = json!(extra_names);
         }
         let data = canonical(&payload);
-        let filename =
-            crate::write_immutable(output, &format!("text-{locale}-"), ".json", data.as_bytes())?;
+        let filename = Asset::Text(locale).write(output, data.as_bytes())?;
         files.insert(locale.to_owned(), filename);
     }
     Ok(files)
@@ -1104,24 +1103,16 @@ fn merge_previous(
     language: &mut Language,
     tag_labels: &mut Map<String, Value>,
 ) -> Result<()> {
-    let digest = filename
-        .strip_prefix(&format!("text-{locale}-"))
-        .and_then(|r| r.strip_suffix(".json"))
-        .filter(|d| {
-            d.len() == 20
-                && d.bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        })
-        .ok_or_else(|| anyhow!("unexpected previous Card Text file: {filename}"))?;
-    let data = std::fs::read(dir.join(filename))?;
-    if !hex(&sha2::Sha256::digest(&data)).starts_with(digest) {
-        bail!("previous Card Text digest mismatch: {filename}");
-    }
-    let prior: Value = serde_json::from_slice(&data)?;
+    let prior = files::previous(
+        dir,
+        filename,
+        Asset::Text(locale),
+        TEXT_VERSION,
+        "Card Text",
+    )?;
     let shared = prior["enchantments"]
         .as_array()
-        .cloned()
-        .unwrap_or_default();
+        .context("missing shared enchantments")?;
     for (key, card) in prior["cards"].as_object().into_iter().flatten() {
         if current.contains(key) {
             continue;
@@ -1129,13 +1120,11 @@ fn merge_previous(
         let mut card = card.clone();
         let mut inline = Map::new();
         for (name, effect) in card["enchantments"].as_object().into_iter().flatten() {
-            let resolved = match effect.as_u64() {
-                Some(i) => shared
-                    .get(i as usize)
-                    .cloned()
-                    .ok_or_else(|| anyhow!("bad enchantment position"))?,
-                None => effect.clone(),
-            };
+            let resolved = effect
+                .as_u64()
+                .and_then(|i| shared.get(i as usize))
+                .cloned()
+                .context("bad enchantment position")?;
             inline.insert(name.clone(), resolved);
         }
         card["enchantments"] = Value::Object(inline);
@@ -1424,33 +1413,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(files, write(Some(&as_map(&files))));
-        // A file whose enchantments are inline still merges.
-        let mut inline = BTreeMap::new();
-        for (locale, name) in &files {
-            let mut payload: Value =
-                serde_json::from_slice(&std::fs::read(out.path().join(name)).unwrap()).unwrap();
-            let shared = payload
-                .as_object_mut()
-                .unwrap()
-                .remove("enchantments")
-                .unwrap();
-            for card in payload["cards"].as_object_mut().unwrap().values_mut() {
-                let refs = card["enchantments"].as_object().unwrap().clone();
-                card["enchantments"] = Value::Object(
-                    refs.into_iter()
-                        .map(|(n, i)| (n, shared[i.as_u64().unwrap() as usize].clone()))
-                        .collect(),
-                );
-            }
-            let data = payload.to_string();
-            let file = format!(
-                "text-{locale}-{}.json",
-                &hex(&sha2::Sha256::digest(data.as_bytes()))[..20]
-            );
-            std::fs::write(out.path().join(&file), data).unwrap();
-            inline.insert(locale.clone(), file);
-        }
-        assert_eq!(files, write(Some(&as_map(&inline))));
         for (locale, name) in &files {
             let payload: Value =
                 serde_json::from_slice(&std::fs::read(out.path().join(name)).unwrap()).unwrap();

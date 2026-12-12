@@ -1,3 +1,5 @@
+import contract from '../../catalog/contract.json';
+import { catalogVersions } from '../../catalog';
 import type { Enchantment } from '../types';
 
 export type FxTexture =
@@ -43,7 +45,10 @@ export async function fragment(
   enchant: Enchantment,
   tinyMode: boolean
 ) {
-  if (material.version !== 1 || material.profile !== 'premium-card-v1')
+  if (
+    material.version !== catalogVersions.material ||
+    material.profile !== contract.materialProfile
+  )
     return null;
   const program = programs[enchant];
   if (
@@ -55,7 +60,7 @@ export async function fragment(
 
   const keywords = material.keywords[enchant]?.[tinyMode ? 'tiny' : 'normal'];
   const size = '_CRDSIZE_' + material.size.toUpperCase();
-  const status = '_ENCHANTMENTSTATUS_' + program.keyword;
+  const status = '_ENCHANTMENTSTATUS_' + contract.enchantmentKeywords[enchant];
   if (
     !keywords?.includes(size) ||
     !keywords.includes(status) ||
@@ -72,7 +77,7 @@ export async function fragment(
   ]);
   if (enchant === 'Shiny') supported.add('_SHIMMERDEBUG_ON');
   if (keywords.some((keyword) => !supported.has(keyword))) return null;
-  const math = (await program.module()).default;
+  const math = (await program()).default;
   return `#version 300 es
 ${keywords.includes('_SHIMMERDEBUG_ON') ? '#define SHIMMER_DEBUG' : ''}
 precision highp float;
@@ -129,53 +134,21 @@ void main() {
 }`;
 }
 
-const programs: Partial<
-  Record<
-    Enchantment,
-    {
-      keyword: string;
-      module: () => Promise<{ default: string }>;
-    }
-  >
-> = {
-  Ethereal: {
-    keyword: 'SHINY',
-    module: () => import('./programs/ethereal')
-  },
-  Icy: { keyword: 'ICY', module: () => import('./programs/icy') },
-  Mystical: {
-    keyword: 'MYSTICAL',
-    module: () => import('./programs/mystical')
-  },
-  Mossy: { keyword: 'MOSSY', module: () => import('./programs/mossy') },
-  Golden: { keyword: 'GOLDEN', module: () => import('./programs/golden') },
-  Heavy: { keyword: 'HEAVY', module: () => import('./programs/heavy') },
-  Shielded: {
-    keyword: 'TEMPERED',
-    module: () => import('./programs/tempered')
-  },
-  Shiny: {
-    keyword: 'DAZZLING',
-    module: () => import('./programs/dazzling')
-  },
-  Tiny: { keyword: 'TINY', module: () => import('./programs/tiny') },
-  Deadly: {
-    keyword: 'DANGEROUS',
-    module: () => import('./programs/dangerous')
-  },
-  Fiery: { keyword: 'FIERY', module: () => import('./programs/fiery') },
-  Obsidian: {
-    keyword: 'OBSIDIAN',
-    module: () => import('./programs/obsidian')
-  },
-  Radiant: {
-    keyword: 'PRISMATIC',
-    module: () => import('./programs/prismatic')
-  },
-  Restorative: {
-    keyword: 'RESTORATIVE',
-    module: () => import('./programs/restorative')
-  },
-  Toxic: { keyword: 'TOXIC', module: () => import('./programs/toxic') },
-  Turbo: { keyword: 'TURBO', module: () => import('./programs/turbo') }
+const programs: Record<Enchantment, () => Promise<{ default: string }>> = {
+  Ethereal: () => import('./programs/ethereal'),
+  Icy: () => import('./programs/icy'),
+  Mystical: () => import('./programs/mystical'),
+  Mossy: () => import('./programs/mossy'),
+  Golden: () => import('./programs/golden'),
+  Heavy: () => import('./programs/heavy'),
+  Shielded: () => import('./programs/tempered'),
+  Shiny: () => import('./programs/dazzling'),
+  Tiny: () => import('./programs/tiny'),
+  Deadly: () => import('./programs/dangerous'),
+  Fiery: () => import('./programs/fiery'),
+  Obsidian: () => import('./programs/obsidian'),
+  Radiant: () => import('./programs/prismatic'),
+  Restorative: () => import('./programs/restorative'),
+  Toxic: () => import('./programs/toxic'),
+  Turbo: () => import('./programs/turbo')
 };

@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 /// Union of texture and UnityPerMaterial reads across the non-premium vertex and fragment
 /// programs, all three sizes and both Tiny geometry modes, Steam build 26592248.
+const PROFILE: &str = "premium-card-v1";
 const INPUTS: &str = include_str!("premium-card-v1.json");
 
 /// The game applies CardArtShaderVariables.EnchantmentKeywords to the cloned material.
@@ -309,19 +310,15 @@ impl Describer {
             textures.insert(name.clone(), binding);
         }
         let descriptor = json!({
-            "version": 1,
-            "profile": "premium-card-v1",
+            "version": crate::files::MATERIAL_VERSION,
+            "profile": PROFILE,
             "size": size,
             "keywords": keyword_sets(&material.keywords),
             "values": values,
             "textures": textures,
         });
-        let file = crate::write_immutable(
-            &self.output,
-            "fx-",
-            ".json",
-            canonical(&descriptor).as_bytes(),
-        )?;
+        let file =
+            crate::files::Asset::Material.write(&self.output, canonical(&descriptor).as_bytes())?;
         Ok(Described {
             file,
             size,
@@ -490,10 +487,8 @@ impl Describer {
                 .get(&info.key)
                 .ok_or_else(|| anyhow!("texture pixels missing"))?
                 .decode()?;
-            crate::write_immutable(
+            crate::files::Asset::Texture.write(
                 output,
-                "tex-",
-                ".webp",
                 &texture_webp(&image.rgba, image.width, image.height, size)?,
             )
         };
@@ -516,7 +511,17 @@ mod tests {
         ]
         .map(str::to_owned);
         let variants = keyword_sets(&base);
-        assert_eq!(variants.as_object().unwrap().len(), 16);
+        let contract = crate::files::contract();
+        assert_eq!(contract["materialProfile"], PROFILE);
+        let keywords = contract["enchantmentKeywords"].as_object().unwrap();
+        assert_eq!(variants.as_object().unwrap().len(), keywords.len());
+        for (name, suffix) in keywords {
+            let status = format!("_ENCHANTMENTSTATUS_{}", suffix.as_str().unwrap());
+            assert!(variants[name]["normal"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(status)));
+        }
         assert_eq!(
             variants["Ethereal"]["normal"],
             json!(["_CRDSIZE_MEDIUM", "_DEBUG_OFF", "_ENCHANTMENTSTATUS_SHINY"])

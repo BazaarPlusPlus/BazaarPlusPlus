@@ -1,36 +1,21 @@
 import type { GameLocale } from './terms';
 
-export const HEROES = [
-  'Stelle',
-  'Mak',
-  'Jules',
-  'Dooley',
-  'Karnok',
-  'Pygmalien',
-  'Vanessa',
-  'TheDragons'
-] as const;
+import { HEROES } from './catalog-keys';
+import contract from '../catalog/contract.json';
 
+export { HEROES };
 export type HeroId = (typeof HEROES)[number];
 
-const HERO_ALIASES: Readonly<Record<string, HeroId>> = {
-  ste: 'Stelle',
-  stelle: 'Stelle',
-  mak: 'Mak',
-  jul: 'Jules',
-  jules: 'Jules',
-  doo: 'Dooley',
-  dooley: 'Dooley',
-  kar: 'Karnok',
-  karnok: 'Karnok',
-  pyg: 'Pygmalien',
-  pygmalien: 'Pygmalien',
-  van: 'Vanessa',
-  vanessa: 'Vanessa',
-  dra: 'TheDragons',
-  hero8: 'TheDragons',
-  thedragons: 'TheDragons'
-};
+const HERO_ALIASES: Readonly<Record<string, HeroId>> = Object.fromEntries([
+  ...HEROES.flatMap(
+    (id) =>
+      [
+        [id.toLowerCase(), id],
+        [contract.heroCodes[id].toLowerCase(), id]
+      ] as const
+  ),
+  ['hero8', 'TheDragons'] as const
+]);
 
 const HERO_NAMES: Readonly<
   Record<GameLocale, Readonly<Record<HeroId | 'Common', string>>>

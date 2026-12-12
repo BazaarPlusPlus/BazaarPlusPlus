@@ -117,6 +117,8 @@ function main() {
       'LICENSE',
       'dist/index.js',
       'dist/index.d.ts',
+      'dist/catalog/index.js',
+      'dist/catalog/index.d.ts',
       'dist/game/index.js',
       'dist/game/index.d.ts',
       'styles/tokens.css',
@@ -251,7 +253,9 @@ import {
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 
+import { catalogVersions, readCatalogIndex } from '@bazaarplusplus/ui/catalog';
 const client = createCardCatalogClient();
+readCatalogIndex({ version: catalogVersions.index, cards: {} });
 
 function Cards() {
   const { card } = useCardCatalog();
@@ -325,6 +329,17 @@ createRoot(document.getElementById('root')!).render(
       [...sharedDeps, 'tailwindcss', '@tailwindcss/vite']
     );
 
+    run(
+      'bun',
+      [
+        '-e',
+        `import { readCatalogIndex } from '@bazaarplusplus/ui/catalog';
+const file = '0123456789abcdef0123.webp';
+const { cards } = readCatalogIndex({ version: 4, cards: { valid: file, invalid: '../' + file } });
+if (cards.valid !== file || cards.invalid) throw new Error('Invalid packed catalog reader');`
+      ],
+      tailwindConsumer
+    );
     run(
       path.join(rootNodeModules, '.bin', 'tsc'),
       ['--noEmit'],

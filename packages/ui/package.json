@@ -33,6 +33,11 @@
       "types": "./dist/game/index.d.ts",
       "import": "./dist/game/index.js"
     },
+    "./catalog": {
+      "@bpp/source": "./catalog.ts",
+      "types": "./dist/catalog/index.d.ts",
+      "import": "./dist/catalog/index.js"
+    },
     "./tokens.css": "./styles/tokens.css",
     "./theme.css": "./styles/theme.css",
     "./primitives.css": "./styles/primitives.css",

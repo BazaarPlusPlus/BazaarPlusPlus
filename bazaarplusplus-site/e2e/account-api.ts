@@ -367,7 +367,7 @@ export async function mockCardArt(
     if (file === 'index.json') {
       await route.fulfill({
         headers: CARD_ART_HEADERS,
-        json: { version: 3, game: {}, cards: files, names, text: { en } }
+        json: { version: 4, game: {}, cards: files, names, text: { en } }
       });
       return;
     }

@@ -263,7 +263,11 @@ describe('CardCatalog', () => {
   it('reads a new index when the revision changes', async () => {
     await render('en', 'first', [input('SWORD')]);
     await vi.waitFor(() => expect(names()).toEqual(['Sword']));
-    files['index.json'] = { cards: {}, names: { SWORD: 'Renamed Sword' } };
+    files['index.json'] = {
+      version: 4,
+      cards: {},
+      names: { SWORD: 'Renamed Sword' }
+    };
     await render('en', 'second', [input('SWORD')]);
     await vi.waitFor(() => expect(names()).toEqual(['Renamed Sword']));
   });
@@ -289,6 +293,7 @@ describe('CardCatalog', () => {
       fetch: async () => {
         calls += 1;
         return Response.json({
+          version: 4,
           cards: {},
           names: { SWORD: title }
         });
@@ -338,6 +343,7 @@ describe('CardCatalog', () => {
     const client = createCardCatalogClient({
       fetch: async () =>
         Response.json({
+          version: 4,
           cards: { sword: art, keen: art },
           names: { sword: 'Sword', keen: 'Keen Eye' },
           cardChrome: {

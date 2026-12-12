@@ -397,35 +397,10 @@ fn prune_locale_files(
     Ok(())
 }
 
-/// The catalog's own file names: the index and content-addressed art, FX, Card Text and Encounters.
-fn servable(name: &str) -> Option<&'static str> {
-    let hex = |s: &str, lengths: std::ops::RangeInclusive<usize>| {
-        lengths.contains(&s.len())
-            && s.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    };
-    if name == "index.json" {
-        return Some("application/json");
-    }
-    if let Some(stem) = name.strip_suffix(".webp") {
-        if let Some(tex) = stem.strip_prefix("tex-") {
-            return hex(tex, 20..=20).then_some("image/webp");
-        }
-        return hex(stem, 8..=64).then_some("image/webp");
-    }
-    let stem = name.strip_suffix(".json")?;
-    let stem = stem
-        .strip_prefix("fx-")
-        .or_else(|| stem.strip_prefix("text-en-"))
-        .or_else(|| stem.strip_prefix("text-zh-"))
-        .or_else(|| stem.strip_prefix("encounters-en-"))
-        .or_else(|| stem.strip_prefix("encounters-zh-"))?;
-    hex(stem, 20..=20).then_some("application/json")
-}
-
 pub(crate) fn serve(dir: &Path, path: &str) -> Response<Vec<u8>> {
     let name = path.trim_start_matches('/');
-    let found = servable(name).and_then(|kind| Some((kind, std::fs::read(dir.join(name)).ok()?)));
+    let found = card_catalog::catalog_mime(name)
+        .and_then(|kind| Some((kind, std::fs::read(dir.join(name)).ok()?)));
     let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
     let response = match found {
         Some((kind, body)) => builder
@@ -625,6 +600,9 @@ mod tests {
         prune_locale_files(dir.path(), "encounters-", &encounters).unwrap();
         assert!(!dir.path().join(old_enc).exists());
         assert!(dir.path().join(kept_enc).exists());
-        assert_eq!(servable(kept_enc), Some("application/json"));
+        assert_eq!(
+            card_catalog::catalog_mime(kept_enc),
+            Some("application/json")
+        );
     }
 }

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import type { FxMaterial } from '../../packages/ui/src/game/enchantment-fx/program';
+import type { FxMaterial } from '@bazaarplusplus/ui/game';
 import {
   CARD_ART_HEADERS,
   mockAccountApi,
@@ -41,7 +41,7 @@ for (const webgl of [true, false]) {
         return route.fulfill({
           headers: CARD_ART_HEADERS,
           json: {
-            version: 2,
+            version: 4,
             cards: { [tambourine]: sampleMaterial.textures['_MainTex'].file },
             fx: { [tambourine]: sampleMaterialFile }
           }

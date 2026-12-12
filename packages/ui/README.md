@@ -85,6 +85,10 @@ export function Example() {
 }
 ```
 
+### Card Catalog data (`@bazaarplusplus/ui/catalog`)
+
+Use `readCatalogIndex(await response.json())` to read a v4 index without loading React. Missing optional maps are empty and invalid asset references are skipped. `readCatalogExport` checks a local export for demo pinning. `readPublishedCatalog` also requires the release sprites and both Encounter Catalog files.
+
 ### Game Components (`@bazaarplusplus/ui/game`)
 
 `@bazaarplusplus/ui/game` is a separate entrypoint so apps that only use primitives never bundle game components or WebGL2 Enchantment FX shaders.

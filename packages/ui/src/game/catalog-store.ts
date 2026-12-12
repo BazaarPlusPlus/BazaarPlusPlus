@@ -1,3 +1,9 @@
+import {
+  catalogDigest,
+  catalogVersions,
+  readCatalogIndex,
+  type CardSource
+} from '../catalog';
 import type { CardDefinition } from './CardDetail';
 import type { CardFx, FxMaterial } from './enchantment-fx/program';
 import type {
@@ -6,19 +12,12 @@ import type {
   EncounterDefinition
 } from './encounter-types';
 import { canonicalHeroKey } from './heroes';
-import type { GameLocale } from './terms';
-import type { EncounterArtLayers } from './types';
 
-/**
- * Where the card catalog is read from: a directory holding `index.json` and the files it
- * names. Every named file is immutable; `revision` changes when `index.json` does.
- */
-export type CardSource = { base: string; revision?: string };
-
-/** The published Card Art set (root ADR 0020). */
-export const publishedCardSource: CardSource = {
-  base: 'https://cdn.bazaarplusplus.com/card-art/'
-};
+export {
+  publishedCardSource,
+  type CardSource,
+  type HeroIconVariant
+} from '../catalog';
 
 export type CardCatalogFetch = (input: string) => Promise<Response>;
 
@@ -34,8 +33,6 @@ export interface CardCatalogClient {
   clear: () => void;
 }
 
-export type HeroIconVariant = 'portrait' | 'emblem';
-
 export type Snapshot<T> = { data?: T; error?: unknown; pending: boolean };
 
 export type CatalogEntry = {
@@ -50,21 +47,6 @@ export type ClientInternals = {
   materials: Map<string, CardFx>;
   fetch: CardCatalogFetch;
   maxEntries: number;
-};
-
-type HeroFiles = Partial<Record<HeroIconVariant, string>>;
-
-export type CatalogIndex = {
-  art: Map<string, string>;
-  /** English titles from GameData, for every card type. */
-  names: Map<string, string>;
-  fx: Map<string, string>;
-  heroes: Map<string, HeroFiles>;
-  encounterArt: Map<string, EncounterArtLayers>;
-  icons: Map<string, string>;
-  cardChrome: Map<string, string>;
-  text: Partial<Record<GameLocale, string>>;
-  encounters: Partial<Record<GameLocale, string>>;
 };
 
 export type CardKeywordInfo = {
@@ -237,128 +219,43 @@ export async function fetchJson(
   return (await response.json()) as unknown;
 }
 
-export const ART_FILE_PATTERN = /^[0-9a-f]{8,64}\.webp$/;
-export const TEXTURE_FILE_PATTERN = /^tex-[0-9a-f]{20}\.webp$/;
-export const MATERIAL_FILE_PATTERN = /^fx-[0-9a-f]{20}\.json$/;
+// 6.5.1 offline catalogs predate the exporter's fullBleed flag.
+const FULL_BLEED_PORTRAIT = 'e2ecd4d3e29b434ac3d5.webp';
 
-// Legacy compatibility fallback for published CDN index.json files predating Rust fullBleed detection.
-const LEGACY_FULL_BLEED_PORTRAITS = new Set(['e2ecd4d3e29b434ac3d5.webp']);
-
-function heroFiles(value: unknown): Map<string, HeroFiles> {
-  const out = new Map<string, HeroFiles>();
-  if (!value || typeof value !== 'object') return out;
-  for (const [hero, raw] of Object.entries(value)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const record = raw as Record<string, unknown>;
-    const parsed: HeroFiles = {};
-    if (
-      typeof record.portrait === 'string' &&
-      ART_FILE_PATTERN.test(record.portrait)
-    ) {
-      parsed.portrait = record.portrait;
-    }
-    if (
-      typeof record.emblem === 'string' &&
-      ART_FILE_PATTERN.test(record.emblem)
-    ) {
-      parsed.emblem = record.emblem;
-    }
-    if (parsed.portrait || parsed.emblem) {
-      out.set(canonicalHeroKey(hero), parsed);
-    }
-  }
-  return out;
-}
-
-function files(value: unknown, pattern: RegExp) {
-  const out = new Map<string, string>();
-  if (value && typeof value === 'object') {
-    for (const [id, file] of Object.entries(value)) {
-      if (typeof file === 'string' && pattern.test(file)) {
-        out.set(id.toLowerCase(), file);
-      }
-    }
-  }
-  return out;
-}
-
-function encounterFiles(value: unknown) {
-  const out = new Map<string, EncounterArtLayers>();
-  if (value && typeof value === 'object') {
-    for (const [id, raw] of Object.entries(value)) {
-      if (!raw || typeof raw !== 'object') continue;
-      const { background, portrait, fullBleed } = raw as Record<
-        string,
-        unknown
-      >;
-      if (
-        typeof background === 'string' &&
-        ART_FILE_PATTERN.test(background) &&
-        typeof portrait === 'string' &&
-        ART_FILE_PATTERN.test(portrait)
-      ) {
-        const resolvedFullBleed =
-          typeof fullBleed === 'boolean'
-            ? fullBleed || undefined
-            : LEGACY_FULL_BLEED_PORTRAITS.has(portrait) || undefined;
-        out.set(id.toLowerCase(), {
-          background,
-          portrait,
-          ...(resolvedFullBleed ? { fullBleed: true } : {})
-        });
-      }
-    }
-  }
-  return out;
+function lookup<T>(
+  entries: Record<string, T>,
+  key = (id: string) => id.toLowerCase()
+) {
+  return new Map(
+    Object.entries(entries).map(([id, value]) => [key(id), value])
+  );
 }
 
 export function indexKey(source: CardSource): string {
   return `index ${source.base} ${source.revision ?? ''}`;
 }
 
-export async function loadIndex(
-  fetcher: CardCatalogFetch,
-  source: CardSource
-): Promise<CatalogIndex> {
-  const body = (await fetchJson(fetcher, source.base + 'index.json')) as Record<
-    string,
-    unknown
-  >;
-  if (!body.cards || typeof body.cards !== 'object') {
-    throw new Error('Invalid card catalog index');
-  }
-  const text: CatalogIndex['text'] = {};
-  const named = (body.text ?? {}) as Record<string, unknown>;
-  for (const locale of ['en', 'zh'] as const) {
-    const file = named[locale];
+export async function loadIndex(fetcher: CardCatalogFetch, source: CardSource) {
+  const index = readCatalogIndex(
+    await fetchJson(fetcher, source.base + 'index.json')
+  );
+  for (const layers of Object.values(index.encounterArt)) {
     if (
-      typeof file === 'string' &&
-      new RegExp(`^text-${locale}-[0-9a-f]{20}\\.json$`).test(file)
-    ) {
-      text[locale] = file;
-    }
-  }
-  const encounters: CatalogIndex['encounters'] = {};
-  const namedEncounters = (body.encounters ?? {}) as Record<string, unknown>;
-  for (const locale of ['en', 'zh'] as const) {
-    const file = namedEncounters[locale];
-    if (
-      typeof file === 'string' &&
-      new RegExp(`^encounters-${locale}-[0-9a-f]{20}\\.json$`).test(file)
-    ) {
-      encounters[locale] = file;
-    }
+      layers.fullBleed === undefined &&
+      layers.portrait === FULL_BLEED_PORTRAIT
+    )
+      layers.fullBleed = true;
   }
   return {
-    art: files(body.cards, ART_FILE_PATTERN),
-    names: files(body.names, /./),
-    fx: files(body.fx, MATERIAL_FILE_PATTERN),
-    heroes: heroFiles(body.heroes),
-    encounterArt: encounterFiles(body.encounterArt),
-    icons: files(body.icons, ART_FILE_PATTERN),
-    cardChrome: files(body.cardChrome, ART_FILE_PATTERN),
-    text,
-    encounters
+    art: lookup(index.cards),
+    names: lookup(index.names),
+    fx: lookup(index.fx),
+    heroes: lookup(index.heroes, canonicalHeroKey),
+    encounterArt: lookup(index.encounterArt),
+    icons: lookup(index.icons),
+    cardChrome: lookup(index.cardChrome),
+    text: index.text,
+    encounters: index.encounters
   };
 }
 
@@ -399,7 +296,11 @@ export async function loadText(
       }
     >;
   };
-  if (body.version !== 2 || !body.cards || !body.enchantments) {
+  if (
+    body.version !== catalogVersions.text ||
+    !body.cards ||
+    !body.enchantments
+  ) {
     throw new Error('Invalid Card Text');
   }
   const cards: Record<string, CardDefinition> = {};
@@ -451,7 +352,7 @@ export async function loadEncounters(
     cardMeta?: Record<string, CardFilterMeta>;
   };
   if (
-    body.version !== 1 ||
+    body.version !== catalogVersions.encounters ||
     !body.encounters ||
     typeof body.encounters !== 'object'
   ) {
@@ -491,8 +392,8 @@ export function getCardFx(
         ) as Promise<FxMaterial>,
       texture: async (filename) => {
         if (
-          !ART_FILE_PATTERN.test(filename) &&
-          !TEXTURE_FILE_PATTERN.test(filename)
+          !catalogDigest('art', filename) &&
+          !catalogDigest('texture', filename)
         ) {
           throw new Error('Invalid texture filename');
         }

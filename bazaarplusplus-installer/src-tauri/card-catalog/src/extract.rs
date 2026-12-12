@@ -1,5 +1,6 @@
 use crate::addressables;
 use crate::encounters::{write_encounters, PreviousEncounters};
+use crate::files::{Asset, INDEX_VERSION};
 use crate::fx::{Described, MaterialExporter, Prepared};
 use crate::json::json_string;
 use crate::resample::{resize, resize_rgba, Filter};
@@ -892,8 +893,8 @@ fn encounter_layers(out: &Path, bg: &Image, fg: &Image) -> Result<EncounterArt> 
     let full_bleed = portrait_is_full_bleed(&rgba, width, height);
     let fg = encode_webp(&rgba, width, height, true)?;
     Ok(EncounterArt {
-        background: crate::write_immutable(out, "", ".webp", &bg)?,
-        portrait: crate::write_immutable(out, "", ".webp", &fg)?,
+        background: Asset::Art.write(out, &bg)?,
+        portrait: Asset::Art.write(out, &fg)?,
         full_bleed,
     })
 }
@@ -979,32 +980,33 @@ fn composite_encounter(
     }
 }
 
+const HERO_CODES: [(&str, &str); 8] = [
+    ("Dooley", "DOO"),
+    ("Jules", "JUL"),
+    ("Karnok", "KAR"),
+    ("Mak", "MAK"),
+    ("Pygmalien", "PYG"),
+    ("Stelle", "STE"),
+    ("TheDragons", "DRA"),
+    ("Vanessa", "VAN"),
+];
+
 fn canonical_hero_name(raw: &str) -> Option<&'static str> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "dooley" | "doo" => Some("Dooley"),
-        "jules" | "jul" => Some("Jules"),
-        "karnok" | "kar" => Some("Karnok"),
-        "mak" => Some("Mak"),
-        "pygmalien" | "pyg" => Some("Pygmalien"),
-        "stelle" | "ste" => Some("Stelle"),
-        "thedragons" | "the dragons" | "dra" | "hero8" => Some("TheDragons"),
-        "vanessa" | "van" => Some("Vanessa"),
-        _ => None,
+    let raw = raw.trim();
+    if raw.eq_ignore_ascii_case("the dragons") || raw.eq_ignore_ascii_case("hero8") {
+        return Some("TheDragons");
     }
+    HERO_CODES
+        .iter()
+        .find(|(name, code)| raw.eq_ignore_ascii_case(name) || raw.eq_ignore_ascii_case(code))
+        .map(|&(name, _)| name)
 }
 
 fn hero_code(canonical: &str) -> Option<&'static str> {
-    match canonical {
-        "Dooley" => Some("DOO"),
-        "Jules" => Some("JUL"),
-        "Karnok" => Some("KAR"),
-        "Mak" => Some("MAK"),
-        "Pygmalien" => Some("PYG"),
-        "Stelle" => Some("STE"),
-        "TheDragons" => Some("DRA"),
-        "Vanessa" => Some("VAN"),
-        _ => None,
-    }
+    HERO_CODES
+        .iter()
+        .find(|(name, _)| *name == canonical)
+        .map(|&(_, code)| code)
 }
 
 fn strip_suffix(p: &str) -> String {
@@ -1281,7 +1283,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                     } else {
                         art_webp(&img, job.height, job.alpha)?
                     };
-                    crate::write_immutable(out_dir, "", ".webp", &data)
+                    Asset::Art.write(out_dir, &data)
                 })();
                 (job.key, result)
             },
@@ -1471,7 +1473,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                             let bg = background.map(|r| r.decode()).transpose()?;
                             let data =
                                 composite_encounter(fg.as_ref(), bg.as_ref(), ENCOUNTER_HEIGHT)?;
-                            let composite = crate::write_immutable(out_dir, "", ".webp", &data)?;
+                            let composite = Asset::Art.write(out_dir, &data)?;
                             let layers = match (key.0, bg.as_ref(), fg.as_ref()) {
                                 (Bucket::Encounter, Some(bg), Some(fg)) => {
                                     encounter_layers(out_dir, bg, fg)
@@ -1491,7 +1493,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                             let img = raw.decode()?;
                             let px = fit_square_rgba(&img, size);
                             let data = encode_webp(&px, size, size, true)?;
-                            Ok((crate::write_immutable(out_dir, "", ".webp", &data)?, None))
+                            Ok((Asset::Art.write(out_dir, &data)?, None))
                         })();
                         (key, res)
                     }
@@ -1693,7 +1695,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                                 let img = raw.decode()?;
                                 let px = fit_square_rgba(&img, size);
                                 let data = encode_webp(&px, size, size, true)?;
-                                crate::write_immutable(out_dir, "", ".webp", &data)
+                                Asset::Art.write(out_dir, &data)
                             })();
                             Pass3Done::Hero(hero, variant, res)
                         }
@@ -1702,7 +1704,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                                 let img = raw.decode()?;
                                 let px = fit_square_rgba(&img, UI_ICON_SIZE);
                                 let data = encode_webp(&px, UI_ICON_SIZE, UI_ICON_SIZE, true)?;
-                                crate::write_immutable(out_dir, "", ".webp", &data)
+                                Asset::Art.write(out_dir, &data)
                             })();
                             Pass3Done::Icon(key, res)
                         }
@@ -1801,7 +1803,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                     let res = (|| -> Result<String> {
                         let img = job.raw.decode()?;
                         let data = encode_card_chrome(&img, job.kind)?;
-                        crate::write_immutable(out_dir, "", ".webp", &data)
+                        Asset::Art.write(out_dir, &data)
                     })();
                     (job.key, res)
                 },
@@ -1962,16 +1964,6 @@ struct ExtractedArt<'a> {
     encounters: &'a BTreeMap<String, EncounterArt>,
 }
 
-fn is_art_hash_webp(file: &str) -> bool {
-    let Some(digest) = file.strip_suffix(".webp") else {
-        return false;
-    };
-    digest.len() == 20
-        && digest
-            .bytes()
-            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-}
-
 /// The published index. A TemplateId GameData no longer has keeps its earlier art and name,
 /// so Runs from older patches still resolve. Written like Python's `json.dump(...,
 /// separators=(",", ":"))`: insertion order, ASCII only.
@@ -2024,7 +2016,7 @@ fn card_index(
         }
     }
     for (chrome, value) in prior("cardChrome") {
-        if let Some(v) = value.as_str().filter(|f| is_art_hash_webp(f)) {
+        if let Some(v) = value.as_str().filter(|f| Asset::Art.digest(f).is_some()) {
             merged_chrome
                 .entry(chrome.clone())
                 .or_insert_with(|| v.to_owned());
@@ -2032,7 +2024,7 @@ fn card_index(
     }
     let layer_name = |value: &Json, field: &str| {
         let file = value.get(field)?.as_str()?;
-        is_art_hash_webp(file).then(|| file.to_owned())
+        Asset::Art.digest(file).map(|_| file.to_owned())
     };
     for (id, value) in prior("encounterArt") {
         if !rows.current.contains(id) && cards.contains_key(id) {
@@ -2082,7 +2074,7 @@ fn card_index(
             ),
         ));
     }
-    parts.push(("version", "4".into()));
+    parts.push(("version", INDEX_VERSION.to_string()));
     parts.push((
         "text",
         object(&mut text.iter().map(|(k, v)| (k.as_str(), json_string(v, true)))),
@@ -2181,6 +2173,27 @@ fn card_index(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_keys_match_the_catalog_contract() {
+        let schema = crate::files::contract();
+        let check = |field: &str, keys: &[&str]| {
+            let expected = schema[field].as_object().unwrap();
+            let mut actual = keys.to_vec();
+            actual.sort_unstable();
+            let mut expected = expected.keys().map(String::as_str).collect::<Vec<_>>();
+            expected.sort_unstable();
+            assert_eq!(actual, expected, "{field}");
+        };
+        check("icons", &UI_ICONS.map(|(key, _)| key));
+        check("cardChrome", &CARD_CHROME_SPRITES.map(|(key, _, _)| key));
+        assert_eq!(schema["heroCodes"], json!(BTreeMap::from(HERO_CODES)));
+        let tiers = crate::text::TIER_ORDER;
+        assert_eq!(schema["tierOrder"].as_object().unwrap().len(), tiers.len());
+        for (rank, tier) in tiers.into_iter().enumerate() {
+            assert_eq!(schema["tierOrder"][tier], rank);
+        }
+    }
 
     fn game_data(cards: &[(&str, Json)]) -> Connection {
         let db = Connection::open_in_memory().unwrap();
@@ -2290,27 +2303,48 @@ mod tests {
             ("zh".to_owned(), "enc-zh.json".to_owned()),
         ]);
         let (b, g, z) = ("7".to_owned(), "e1".to_owned(), "zh1".to_owned());
-        let index = card_index(
-            &ExtractedArt {
-                cards: &cards,
-                heroes: &heroes,
-                icons: &icons,
-                card_chrome: &card_chrome,
-                encounters: &BTreeMap::new(),
-            },
-            &rows(
-                &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
-                &["aaaa", "cccc"],
-            ),
-            Some(&previous),
-            [Some(&b), Some(&g), Some(&z)],
-            &text,
-            &encounter_files,
-            None,
-        );
+        let render = |fx| {
+            card_index(
+                &ExtractedArt {
+                    cards: &cards,
+                    heroes: &heroes,
+                    icons: &icons,
+                    card_chrome: &card_chrome,
+                    encounters: &BTreeMap::new(),
+                },
+                &rows(
+                    &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
+                    &["aaaa", "cccc"],
+                ),
+                Some(&previous),
+                [Some(&b), Some(&g), Some(&z)],
+                &text,
+                &encounter_files,
+                fx,
+            )
+        };
         assert_eq!(
-            index,
+            render(None),
             r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+        );
+
+        // The complete export must describe exactly the fields in the shared schema.
+        let schema = crate::files::contract();
+        let fx = vec![("aaaa".to_owned(), "fx-aaaaaaaaaaaaaaaaaaaa.json".to_owned())];
+        let index: Json = serde_json::from_str(&render(Some(&fx))).unwrap();
+        let check_fields = |value: &Json, shape: &Json| {
+            let fields = value.as_object().unwrap();
+            let properties = shape["properties"].as_object().unwrap();
+            assert_eq!(fields.len(), properties.len());
+            for key in properties.keys() {
+                assert!(fields.contains_key(key), "missing field {key}");
+            }
+        };
+        check_fields(&index, &schema);
+        check_fields(&index["game"], &schema["properties"]["game"]);
+        check_fields(
+            &index["heroes"]["Vanessa"],
+            &schema["properties"]["heroes"]["additionalProperties"],
         );
     }
 
