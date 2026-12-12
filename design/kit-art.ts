@@ -559,7 +559,7 @@ function readPlate(file: string) {
   }
 }
 
-export function stalePlates(): string[] {
+function stalePlates(): string[] {
   const stale: string[] = [];
   for (const [name, raster] of draw()) {
     const file = path.join(outDir, `${name}.png`);

@@ -1,11 +1,8 @@
 #!/usr/bin/env node
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
-
-import { encode, type Raster, stalePlates } from './kit-art.ts';
+import { brandAssets } from './brand.ts';
 
 type TokenValue = string | Record<string, string>;
 
@@ -16,36 +13,15 @@ interface DesignToken {
 }
 
 interface DesignTokenGroup {
-  note?: string;
   tokens: DesignToken[];
 }
 
-interface ColorTheme {
-  id: string;
-  name: string;
-}
-
-interface TypeStyle {
-  name: string;
-  fontSize: string;
-  lineHeight: number;
-  fontWeight: number;
-  usage: string;
-  sample: string;
-  letterSpacing?: string;
-}
-
-interface TypeGroup {
-  name: string;
-  family: string;
-  styles: TypeStyle[];
-}
-
 interface DesignTokens {
-  name: string;
-  version: number;
-  color: DesignTokenGroup & { themes: ColorTheme[] };
-  type: { families: Record<string, string>; groups: TypeGroup[] };
+  color: DesignTokenGroup & { themes: { id: string }[] };
+  type: {
+    families: Record<string, string>;
+    groups: { styles: { name: string; fontSize: string }[] }[];
+  };
   spacing: DesignTokenGroup;
   radius: DesignTokenGroup;
   shadow: DesignTokenGroup;
@@ -61,79 +37,10 @@ type TokenFamily =
   | 'shadow'
   | 'motion';
 
-interface AppTypeStyle {
-  name: string;
-  size: number;
-  lineHeight: number;
-  weight: number;
-  family: string;
-}
-
-const designDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.dirname(designDir);
-const tokensPath = path.join(designDir, 'tokens.json');
-const UI_STYLES_DIR = path.join(repoRoot, 'packages', 'ui', 'styles');
-const tokensCssPath = path.join(UI_STYLES_DIR, 'tokens.css');
-const TAILWIND_THEME = 'packages/ui/styles/theme.css';
-const COVERS = path.join(designDir, 'assets', 'Covers', 'the-bazaar');
-const COPIES = [
-  {
-    from: path.join(designDir, 'assets', 'Logos', 'bpp-mark.svg'),
-    to: 'bazaarplusplus-installer/static/brand/bpp-mark.svg'
-  },
-  // drawable-nodpi: Android must decode them at their own pixel size.
-  ...['library_hero.jpg', 'hero_capsule_2x.jpg'].map((name) => ({
-    from: path.join(COVERS, name),
-    to: `bazaarplusplus-android/app/src/main/res/drawable-nodpi/${name}`
-  }))
-];
 const INGAME_PREFIX = 'ingame-';
 const CARD_PREFIX = 'card-';
 const CSS_VAR_PREFIX = 'bpp-';
-const INGAME_TARGETS = [
-  {
-    file: 'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs',
-    namespace: 'BazaarPlusPlus.Infrastructure.UiTokens'
-  },
-  {
-    file: 'bazaarplusplus-mod/src/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs',
-    namespace: 'BazaarPlusPlus.Mobile.Ui'
-  }
-];
-// Mobile UI uses TouchMetrics for sizing (mod ADR-0018).
-const INGAME_SIZES = {
-  file: 'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameSizes.g.cs',
-  namespace: 'BazaarPlusPlus.Infrastructure.UiTokens'
-};
 const INGAME_SHARED_SIZES = ['control-md', 'control-sm', 'badge-height'];
-const ANDROID_RES = 'bazaarplusplus-android/app/src/main/res';
-const ANDROID_TOKENS = `${ANDROID_RES}/values/bpp_tokens.xml`;
-const ANDROID_MARK = `${ANDROID_RES}/drawable/bpp_mark.xml`;
-// Email clients drop SVG, so the server's emails carry the mark as an inline PNG.
-const EMAIL_MARK = 'bazaarplusplus-server/src/modules/email-mark.g.ts';
-const EMAIL_MARK_SCALE = 3;
-const markPath = path.join(designDir, 'assets', 'Logos', 'bpp-mark.svg');
-const APP_ICON = 'bazaarplusplus-installer/src-tauri/icons/app-icon.png';
-const ANDROID_LAUNCHER_ICON = `${ANDROID_RES}/mipmap-anydpi/ic_launcher.xml`;
-const heroesPath = path.join(
-  repoRoot,
-  'bazaarplusplus-site',
-  'src',
-  'shared',
-  'lib',
-  'heroes.ts'
-);
-// Core cannot read InGameTheme. Its touch label needs the supporter colors as inline hex.
-const supporterAttributionPath = path.join(
-  repoRoot,
-  'bazaarplusplus-mod',
-  'src',
-  'BazaarPlusPlus.Core',
-  'Game',
-  'Supporters',
-  'BPPSupporterAttribution.cs'
-);
-
 const FAMILIES: readonly TokenFamily[] = [
   'color',
   'spacing',
@@ -152,7 +59,9 @@ const FAMILY_TITLES: Record<TokenFamily, string> = {
 };
 
 function readTokens(): DesignTokens {
-  return JSON.parse(fs.readFileSync(tokensPath, 'utf8')) as DesignTokens;
+  return JSON.parse(
+    fs.readFileSync(path.join(import.meta.dirname, 'tokens.json'), 'utf8')
+  ) as DesignTokens;
 }
 
 function rawTokenValue(token: DesignToken, theme: string): string {
@@ -179,7 +88,7 @@ export function buildTokensCss(tokens: DesignTokens): string {
     lines.push(`  /* ${title} */`);
   };
   for (const family of FAMILIES) {
-    const list = (tokens[family]?.tokens ?? []).filter(
+    const list = tokens[family].tokens.filter(
       (token) => !token.name.startsWith(INGAME_PREFIX)
     );
     if (list.length === 0) continue;
@@ -304,18 +213,12 @@ const appColors = (tokens: DesignTokens): DesignToken[] =>
       !token.name.startsWith(CARD_PREFIX)
   );
 
-function typeStyles(tokens: DesignTokens): AppTypeStyle[] {
+function typeStyles(tokens: DesignTokens) {
   return tokens.type.groups.flatMap((group) =>
     group.styles.map((style) => {
       const size = /^(\d+)px$/.exec(style.fontSize);
       if (!size) throw new Error(`type style ${style.name} needs a px size`);
-      return {
-        name: style.name,
-        size: Number(size[1]),
-        lineHeight: style.lineHeight,
-        weight: style.fontWeight,
-        family: group.family
-      };
+      return { name: style.name, size: Number(size[1]) };
     })
   );
 }
@@ -350,109 +253,6 @@ function buildAndroidTokens(tokens: DesignTokens): string {
   }
   lines.push('</resources>', '');
   return lines.join('\n');
-}
-
-function buildAndroidMark(svg: string): string {
-  const box = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
-  const paths = [
-    ...svg.matchAll(/<path fill="(#[0-9a-f]{6})" d="([^"]+)"\/>/gi)
-  ];
-  if (!box || paths.length === 0)
-    throw new Error('bpp-mark.svg is not the flat viewBox-and-paths shape');
-  return [
-    '<?xml version="1.0" encoding="utf-8"?>',
-    '<!-- The BazaarPlusPlus brand mark, generated from design/assets/Logos/bpp-mark.svg',
-    '     by `just design::build`. Do not edit. -->',
-    '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
-    `    android:width="${box[1]}dp"`,
-    `    android:height="${box[2]}dp"`,
-    `    android:viewportWidth="${box[1]}"`,
-    `    android:viewportHeight="${box[2]}">`,
-    ...paths.map(
-      ([, fill, d]) =>
-        `  <path android:fillColor="${androidColor(fill)}" android:pathData="${d}" />`
-    ),
-    '</vector>',
-    ''
-  ].join('\n');
-}
-
-function rasterizeMark(svg: string, scale: number): Raster {
-  const box = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
-  const paths = [
-    ...svg.matchAll(/<path fill="#([0-9a-f]{6})" d="([^"]+)"\/>/gi)
-  ];
-  if (!box || paths.length === 0)
-    throw new Error('bpp-mark.svg is not the flat viewBox-and-paths shape');
-  const width = Number(box[1]) * scale;
-  const height = Number(box[2]) * scale;
-  const shapes = paths.map(([, hex, d]) => {
-    if (!/^M[\d.\sLZ]+Z$/.test(d.trim()))
-      throw new Error(`bpp-mark.svg path is not M/L/Z only: ${d}`);
-    const numbers = (d.match(/[\d.]+/g) ?? []).map(Number);
-    const points: [number, number][] = [];
-    for (let i = 0; i + 1 < numbers.length; i += 2)
-      points.push([numbers[i] * scale, numbers[i + 1] * scale]);
-    const rgb = [0, 2, 4].map(
-      (at) => parseInt(hex.slice(at, at + 2), 16) / 255
-    );
-    return { points, rgb };
-  });
-  const inside = (points: [number, number][], x: number, y: number) => {
-    let hit = false;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const [xi, yi] = points[i];
-      const [xj, yj] = points[j];
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
-        hit = !hit;
-    }
-    return hit;
-  };
-  const SAMPLES = 8;
-  const data = new Float32Array(width * height * 4);
-  for (let py = 0; py < height; py++) {
-    for (let px = 0; px < width; px++) {
-      let [r, g, b, a] = [0, 0, 0, 0];
-      for (const shape of shapes) {
-        let covered = 0;
-        for (let sy = 0; sy < SAMPLES; sy++)
-          for (let sx = 0; sx < SAMPLES; sx++)
-            if (
-              inside(
-                shape.points,
-                px + (sx + 0.5) / SAMPLES,
-                py + (sy + 0.5) / SAMPLES
-              )
-            )
-              covered++;
-        const coverage = covered / (SAMPLES * SAMPLES);
-        if (coverage === 0) continue;
-        const out = coverage + a * (1 - coverage);
-        const mix = (top: number, under: number) =>
-          (top * coverage + under * a * (1 - coverage)) / out;
-        [r, g, b, a] = [
-          mix(shape.rgb[0], r),
-          mix(shape.rgb[1], g),
-          mix(shape.rgb[2], b),
-          out
-        ];
-      }
-      data.set([r, g, b, a], (py * width + px) * 4);
-    }
-  }
-  return { width, height, data };
-}
-
-function buildEmailMark(svg: string): string {
-  const raster = rasterizeMark(svg, EMAIL_MARK_SCALE);
-  return [
-    '// The BazaarPlusPlus brand mark as a PNG for emails, generated from',
-    '// design/assets/Logos/bpp-mark.svg by `just design::build`. Do not edit.',
-    `export const BPP_MARK_PNG_SIZE = ${raster.width};`,
-    `export const BPP_MARK_PNG_BASE64 =`,
-    `  '${encode(raster).toString('base64')}';`,
-    ''
-  ].join('\n');
 }
 
 function buildInGameTheme(tokens: DesignTokens, namespace: string): string {
@@ -532,173 +332,98 @@ function buildInGameSizes(tokens: DesignTokens, namespace: string): string {
   return lines.join('\n');
 }
 
-function heroMismatches(tokens: DesignTokens): string[] {
-  const source = fs.readFileSync(heroesPath, 'utf8');
-  const problems: string[] = [];
-  for (const match of source.matchAll(
-    /^ *([A-Za-z]+): '(#[0-9a-fA-F]{6})'/gm
-  )) {
-    const [, hero, color] = match;
-    const name = `hero-${hero === 'TheDragons' ? 'dragons' : hero.toLowerCase()}`;
-    const expected = resolveColor(tokens, name);
-    if (expected !== color.toLowerCase()) {
-      problems.push(`${name} is ${expected} but heroes.ts has ${color}`);
-    }
+function rgbHex(tokens: DesignTokens, name: string): string {
+  const color = resolveColor(tokens, name);
+  if (!color || !/^#[0-9a-f]{6}$/.test(color)) {
+    throw new Error(`${name} must resolve to #rrggbb, got ${color}`);
   }
-  const fallback = /FALLBACK_HERO_COLOR = '(#[0-9a-fA-F]{6})'/.exec(
-    source
-  )?.[1];
-  const unknown = resolveColor(tokens, 'hero-unknown');
-  if (fallback?.toLowerCase() !== unknown) {
-    problems.push(
-      `hero-unknown is ${unknown} but FALLBACK_HERO_COLOR is ${fallback}`
-    );
-  }
-  return problems;
+  return color;
 }
 
-function supporterMismatches(tokens: DesignTokens): string[] {
-  const source = fs.readFileSync(supporterAttributionPath, 'utf8');
-  const file = 'BPPSupporterAttribution.cs';
-  const found = new Map<string, string | undefined>([
-    ['ingame-ink-muted', /MutedHex = "([0-9A-Fa-f]{6})"/.exec(source)?.[1]]
-  ]);
-  const tiers = /TierHex\(int tier\) =>([\s\S]*?)\};/.exec(source)?.[1] ?? '';
-  for (const [, arm, hex] of tiers.matchAll(
-    /(>= 4|\d|_) => "([0-9A-Fa-f]{6})"/g
-  )) {
-    const tier = arm === '>= 4' ? '4' : arm === '_' ? '1' : arm;
-    found.set(`ingame-supporter-${tier}`, hex);
-  }
-  const problems: string[] = [];
-  for (const name of [
-    'ingame-ink-muted',
-    'ingame-supporter-1',
-    'ingame-supporter-2',
-    'ingame-supporter-3',
-    'ingame-supporter-4'
-  ]) {
-    const expected = resolveColor(tokens, name)?.slice(1);
-    const actual = found.get(name)?.toLowerCase();
-    if (actual !== expected) {
-      problems.push(
-        `${name} is #${expected} but ${file} has ${actual ?? 'none'}`
-      );
-    }
-  }
-  return problems;
+// Core formats the touch label as rich text without a Unity reference.
+function buildSupporterColors(tokens: DesignTokens): string {
+  const hex = (name: string) =>
+    rgbHex(tokens, `ingame-${name}`).slice(1).toUpperCase();
+  return `// <auto-generated>
+// Generated from design/tokens.json by \`just design::build\`. Do not edit.
+// </auto-generated>
+#nullable enable
+
+namespace BazaarPlusPlus.Game.Supporters;
+
+public sealed partial class BPPSupporterAttribution
+{
+    public const string MutedHex = "${hex('ink-muted')}";
+
+    public static string TierHex(int tier) =>
+        tier switch
+        {
+            >= 4 => "${hex('supporter-4')}",
+            3 => "${hex('supporter-3')}",
+            2 => "${hex('supporter-2')}",
+            _ => "${hex('supporter-1')}",
+        };
+}
+`;
 }
 
-function staleLauncherIcon(): string[] {
-  const sha = crypto
-    .createHash('sha256')
-    .update(fs.readFileSync(path.join(repoRoot, APP_ICON)))
-    .digest('hex');
-  const xml = path.join(repoRoot, ANDROID_LAUNCHER_ICON);
-  const recorded = fs.existsSync(xml)
-    ? /sha256 ([0-9a-f]{64})/.exec(fs.readFileSync(xml, 'utf8'))?.[1]
-    : undefined;
-  return recorded === sha
-    ? []
-    : [
-        `${ANDROID_LAUNCHER_ICON} is stale for ${APP_ICON}; run \`just design::launcher-icon\``
-      ];
+function buildHeroColors(tokens: DesignTokens): string {
+  const entries = tokens.color.tokens
+    .filter(({ name }) => name.startsWith('hero-'))
+    .map(({ name }) => {
+      const id =
+        name === 'hero-dragons'
+          ? 'TheDragons'
+          : pascalCase(name.slice('hero-'.length));
+      return `  ${id}: { hex: '${rgbHex(tokens, name)}', css: 'var(--bpp-${name})' }`;
+    });
+  return [
+    '// Generated from design/tokens.json by `just design::build`. Do not edit.',
+    'export const heroColors = {',
+    entries.join(',\n'),
+    '};',
+    ''
+  ].join('\n');
 }
 
-function main(argv: readonly string[]): void {
-  const check = argv.includes('--check');
-  const tokens = readTokens();
-  const css = buildTokensCss(tokens);
-  const problems: string[] = [];
+function tokenOutputs(tokens: DesignTokens): Record<string, string> {
+  const mod = 'bazaarplusplus-mod/src';
+  const desktop = 'BazaarPlusPlus.Infrastructure.UiTokens';
+  const uiTokens = `${mod}/BazaarPlusPlus/Infrastructure/UiTokens`;
+  return {
+    'packages/ui/styles/tokens.css': buildTokensCss(tokens),
+    'packages/ui/styles/theme.css': buildTailwindTheme(tokens),
+    'packages/ui/src/game/hero-colors.g.ts': buildHeroColors(tokens),
+    [`${uiTokens}/InGameTheme.g.cs`]: buildInGameTheme(tokens, desktop),
+    [`${uiTokens}/InGameSizes.g.cs`]: buildInGameSizes(tokens, desktop),
+    [`${mod}/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs`]: buildInGameTheme(
+      tokens,
+      'BazaarPlusPlus.Mobile.Ui'
+    ),
+    [`${mod}/BazaarPlusPlus.Core/Game/Supporters/BPPSupporterAttribution.Colors.g.cs`]:
+      buildSupporterColors(tokens),
+    'bazaarplusplus-android/app/src/main/res/values/bpp_tokens.xml':
+      buildAndroidTokens(tokens)
+  };
+}
 
-  const current = fs.existsSync(tokensCssPath)
-    ? fs.readFileSync(tokensCssPath, 'utf8')
-    : '';
-  if (current !== css) {
+if (import.meta.main) {
+  const check = process.argv.includes('--check');
+  const outputs = { ...tokenOutputs(readTokens()), ...brandAssets() };
+  for (const [file, source] of Object.entries(outputs)) {
+    const target = path.resolve(import.meta.dirname, '..', file);
+    if (
+      fs.existsSync(target) &&
+      fs.readFileSync(target).equals(Buffer.from(source))
+    )
+      continue;
     if (check) {
-      problems.push(
-        'packages/ui/styles/tokens.css is stale; run `just design::build`'
-      );
-    } else {
-      fs.mkdirSync(path.dirname(tokensCssPath), { recursive: true });
-      fs.writeFileSync(tokensCssPath, css);
-      console.log('Wrote packages/ui/styles/tokens.css');
-    }
-  }
-
-  for (const target of INGAME_TARGETS) {
-    const file = path.join(repoRoot, target.file);
-    const source = buildInGameTheme(tokens, target.namespace);
-    const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (existing === source) continue;
-    if (check) {
-      problems.push(`${target.file} is stale; run \`just design::build\``);
-    } else {
-      fs.writeFileSync(file, source);
-      console.log(`Wrote ${target.file}`);
-    }
-  }
-
-  const generated = [
-    { file: TAILWIND_THEME, source: buildTailwindTheme(tokens) },
-    {
-      file: INGAME_SIZES.file,
-      source: buildInGameSizes(tokens, INGAME_SIZES.namespace)
-    },
-    { file: ANDROID_TOKENS, source: buildAndroidTokens(tokens) },
-    {
-      file: ANDROID_MARK,
-      source: buildAndroidMark(fs.readFileSync(markPath, 'utf8'))
-    },
-    {
-      file: EMAIL_MARK,
-      source: buildEmailMark(fs.readFileSync(markPath, 'utf8'))
-    }
-  ];
-  for (const target of generated) {
-    const file = path.join(repoRoot, target.file);
-    const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (existing === target.source) continue;
-    if (check) {
-      problems.push(`${target.file} is stale; run \`just design::build\``);
-    } else {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, target.source);
-      console.log(`Wrote ${target.file}`);
-    }
-  }
-
-  for (const copy of COPIES) {
-    const target = path.join(repoRoot, copy.to);
-    const source = fs.readFileSync(copy.from);
-    const existing = fs.existsSync(target) ? fs.readFileSync(target) : null;
-    if (existing && existing.equals(source)) continue;
-    if (check) {
-      problems.push(`${copy.to} is stale; run \`just design::build\``);
+      console.error(`${file} is stale. Run \`just design::build\`.`);
+      process.exitCode = 1;
     } else {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, source);
-      console.log(`Wrote ${copy.to}`);
+      console.log(`Wrote ${file}`);
     }
   }
-
-  problems.push(...heroMismatches(tokens));
-  problems.push(...supporterMismatches(tokens));
-  problems.push(...staleLauncherIcon());
-  problems.push(
-    ...stalePlates().map(
-      (file) => `${file} is stale; run \`just design::kit-art\``
-    )
-  );
-
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(problem);
-    process.exitCode = 1;
-  } else if (check) {
-    console.log('Design tokens and their consumers agree.');
-  }
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2));
 }

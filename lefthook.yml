@@ -9,7 +9,16 @@ pre-commit:
       run: just commands-check runs::check release::check
 
     - name: design
-      glob: '{design/**,packages/ui/styles/tokens.css,packages/ui/styles/theme.css}'
+      glob:
+        - 'design/**'
+        - 'packages/ui/styles/{tokens,theme}.css'
+        - 'packages/ui/src/game/hero-colors.g.ts'
+        - 'bazaarplusplus-mod/src/**/*.g.cs'
+        - 'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/{DesktopKit,HistoryPanel}/**'
+        - 'bazaarplusplus-android/app/src/main/res/{values/bpp_tokens,drawable/bpp_mark,mipmap-anydpi/ic_launcher}.xml'
+        - 'bazaarplusplus-android/app/src/main/res/drawable-nodpi/*.jpg'
+        - 'bazaarplusplus-installer/static/brand/bpp-mark.svg'
+        - 'bazaarplusplus-server/src/modules/email-mark.g.ts'
       run: just design::check
 
     - name: ui

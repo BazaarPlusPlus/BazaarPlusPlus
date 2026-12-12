@@ -11,8 +11,6 @@ import {
   exportLauncherIcon
 } from './launcher-icon.ts';
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..');
-
 function make16BitRgbaPng(width: number, height: number): Buffer {
   const signature = Buffer.from([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
@@ -131,12 +129,7 @@ test('exportLauncherIcon handles a 16-bit RGBA icon and writes all densities plu
 
 test('decodePngToRgba decodes the real 16-bit desktop app-icon.png', () => {
   const icon = decodePngToRgba(
-    fs.readFileSync(
-      path.join(
-        REPO_ROOT,
-        'bazaarplusplus-installer/src-tauri/icons/app-icon.png'
-      )
-    )
+    fs.readFileSync(path.join(import.meta.dirname, 'assets/Logos/app-icon.png'))
   );
   assert.equal(icon.width, 1024);
   assert.equal(icon.height, 1024);

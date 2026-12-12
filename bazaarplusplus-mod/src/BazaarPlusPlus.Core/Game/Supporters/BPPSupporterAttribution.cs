@@ -4,7 +4,7 @@ using System.Text;
 namespace BazaarPlusPlus.Game.Supporters;
 
 // A process-wide shuffled rotation gives every supporter a turn before any repeats.
-public sealed class BPPSupporterAttribution
+public sealed partial class BPPSupporterAttribution
 {
     private readonly object _sync = new();
     private readonly int _shuffleSeed;
@@ -57,17 +57,6 @@ public sealed class BPPSupporterAttribution
             line.Append(" <color=#").Append(MutedHex).Append('>').Append(suffix).Append("</color>");
         return line.ToString();
     }
-
-    public const string MutedHex = "B0A187";
-
-    public static string TierHex(int tier) =>
-        tier switch
-        {
-            >= 4 => "FFC733",
-            3 => "C7DBFF",
-            2 => "FFA857",
-            _ => "C7D4E6",
-        };
 
     private static string Plain(string name) => name.Trim().Replace("<", "‹").Replace(">", "›");
 }

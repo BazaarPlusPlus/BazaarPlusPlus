@@ -21,12 +21,13 @@ Android App 是启动器：一页里显示游戏、状态和下一步操作，�
 | 游戏原生图标、英雄头像与徽章 | v4 卡牌目录的 `icons`、`heroes`，由 `bazaarplusplus-installer/src-tauri/card-catalog/` 提取 | `CardCatalog` 提供 `icon` 和 `heroIcon` 查询；组件文档随示例固定一份素材快照；见 [ADR-0020](adr/0020-card-art.md) |
 | 视觉、对齐、动效与组件规则 | `design/README.md` 与 `design/components/*/README.md` | 全部产品与 `@bazaarplusplus/ui` |
 | 文案：语气、术语表、大小写与标点、句式 | `design/writing.md` | installer 的 `src/i18n/messages.ts` 与 site 的 `src/content/site-copy.ts` |
-| 游戏内颜色 | `design/tokens.json` 的 `ingame-*` | `just design::build` 生成 mod 桌面 UI 与 Mobile UI 的 `InGameTheme.g.cs` |
+| 游戏内颜色 | `design/tokens.json` 的 `ingame-*` | `just design::build` 生成 mod 桌面 UI 与 Mobile UI 的 `InGameTheme.g.cs`，以及 Core 赞助者富文本所需的 `BPPSupporterAttribution.Colors.g.cs` |
+| 启动图标 | `design/assets/Logos/app-icon.png` | `just design::launcher-icon` 生成 Android App 自适应图标 |
 | 品牌标志 | `design/assets/Logos/bpp-mark.svg` | `just design::build` 复制到 installer 的 `static/brand/`；site 页头使用现有的 `public/bazaarplusplus-icon.webp` 应用图标；Android App 用生成的矢量图 `res/drawable/bpp_mark.xml`；server 的验证码邮件用生成的 PNG `bazaarplusplus-server/src/modules/email-mark.g.ts` |
 
 ## 改动流程
 
-- 改 token 或标志：改 `design/` 里对应的文件，运行 `just design::build`，把重新生成的 `packages/ui/styles/tokens.css`、`packages/ui/styles/theme.css`、Android 资源和复制出的标志一起提交。`just design::check` 会拦下过期的生成文件。`just ui::check` 检查`packages/ui/styles/theme.css` 中的 `*: initial` 重置、`packages/ui/styles/{primitives,game}.css` 里没有 `--bpp-*` 前缀或未定义的 `var()`、颜色字面量、px 字号、未带 `bpp-` 前缀的根类名。`just design::check` 还会检查 site 英雄颜色是否与 `hero-*` token 一致。
+- 改 token 或标志：改 `design/` 里对应的文件，运行 `just design::build`，提交所有变动的生成文件，包括 UI 包的 CSS 与 `hero-colors.g.ts`、模组的 C# 文件、Android 资源和品牌标志。`just design::check` 会拦下过期的生成文件。`just ui::check` 检查 `packages/ui/styles/theme.css` 中的 `*: initial` 重置、`packages/ui/styles/{primitives,game}.css` 里没有 `--bpp-*` 前缀或未定义的 `var()`、颜色字面量、px 字号、未带 `bpp-` 前缀的根类名。
 - 同一个变更里跑 `just ui::check ui::test ui::pack-check`，以及 installer、site、ui-docs（改动 token 时还需 Android App、mod 与 server）的 check 和 test；installer 的外壳快照（`src/__shell_snapshots__/`）用 `BPP_UPDATE_GOLDENS=1` 重新生成并逐个核对。
 - 组件里不写颜色、字号或尺寸字面量：共享组件样式写在 `packages/ui/styles/` 的 `@layer components` 内；页面布局用 `var(--bpp-*)` 或 `@bazaarplusplus/ui/theme.css` 映射出的增量 Tailwind v4 工具类（`bg-bpp-panel`、`text-bpp-text-2`、`border-bpp-line`、`rounded-bpp-control`、`text-bpp-body`），工具类 `.bpp-mono` / `.bpp-tnum` 同样带 `bpp-` 前缀。`text-bpp-<样式>` 只设字号，不设行高；Tailwind 自带的 `bg-white`、`text-sm`、`text-lg` 等默认工具类完整保留。
 - 改了 `packages/ui/` 就跑 `just ui::check ui::test ui::pack-check` 以及 installer、site、ui-docs 的 check 与 test；`packages/ui/test/styles-classes.test.ts` 与各产品的 `bundle-classes` 测试会拦下样式表里未定义的 `bpp-*` 类名。
