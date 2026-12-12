@@ -118,12 +118,14 @@ bucket `bazaarplusplus-bundle-v6` (whose 8-day lifecycle rule covers only
 `bundles/`) and `.github/scripts/analyzer-state.sh`
 mirrors it around each run:
 
-- The run starts only after a complete pull into an empty Data Root and a
-  `bazaarlens verify --deep` of what it restored; either failing stops the job before
-  any write.
-- After a successful run the mirror deletes what fact retention pruned. After a
-  failed run it only uploads new and changed files, so the hours that run
-  committed survive and nothing is deleted.
+- A pull into an empty Data Root discards local hour directories without
+  `_commit.json` so intake can rebuild hours interrupted during upload.
+  `bazaarlens verify --deep` still checks every sealed day before the run starts.
+- Both upload modes sync Parquet files first, then hourly commits, then day
+  seals and the rest of the Data Root. Each phase gets up to three attempts.
+  A failed phase stops the sync before any dependent records are uploaded.
+- Only a successful run mirrors retention deletions. It removes expired day
+  seals before hourly commits and hourly commits before Parquet files.
 - Lock and staging entries are never mirrored. The workflow's concurrency
   group, not `DirectoryLock`, keeps the state bucket to one writer, so no other
   machine runs a publishing analyzer against that bucket.
