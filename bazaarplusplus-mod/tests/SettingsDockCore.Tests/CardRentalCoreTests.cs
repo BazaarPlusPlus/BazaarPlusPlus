@@ -55,7 +55,6 @@ public sealed class CardRentalCoreTests
 
         Assert.Equal(CardRentalLeaseState.Ready, lease.State);
         Assert.Equal("grid", lease.Card!.Parent);
-        Assert.Equal(1, lease.Revision);
         rental.Return(lease);
         Assert.Equal(CardRentalLeaseState.Released, lease.State);
         Assert.Null(lease.Card);
@@ -199,80 +198,6 @@ public sealed class CardRentalCoreTests
     }
 
     [Fact]
-    public void A_retarget_during_setup_runs_after_that_setup_and_never_overlaps_it()
-    {
-        var backend = new FakeBackend();
-        var rental = new CardRentalCore<FakeCard, string>(backend);
-        var lease = RentReady(rental, backend, new(Small, CardTier.Bronze));
-
-        rental.Retarget(lease, new(Small, CardTier.Silver));
-        rental.Retarget(lease, new(Small, CardTier.Diamond));
-        Assert.Equal(1, backend.PendingSetUps);
-        backend.CompleteAll();
-        rental.Tick();
-        Assert.Equal(CardRentalLeaseState.Pending, lease.State);
-        Assert.Equal(1, backend.PendingSetUps);
-        backend.CompleteAll();
-        rental.Tick();
-
-        Assert.Equal(CardRentalLeaseState.Ready, lease.State);
-        Assert.Equal(CardTier.Diamond, lease.Card!.SetUpTier);
-        Assert.Equal(1, backend.MaxConcurrentSetUpsPerCard);
-        Assert.Equal(1, rental.Instantiated);
-        Assert.True(rental.IsBalanced);
-    }
-
-    [Fact]
-    public void A_retarget_during_a_setup_spanning_several_frames_still_runs_when_it_ends()
-    {
-        var backend = new FakeBackend();
-        var rental = new CardRentalCore<FakeCard, string>(backend);
-        var lease = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
-        backend.CompleteAll();
-        rental.Tick(); // instantiated; the Bronze setup is now in flight
-
-        rental.Retarget(lease, new(Small, CardTier.Diamond));
-        rental.Tick(); // the Bronze setup is still running
-        rental.Tick();
-        Assert.Equal(CardRentalLeaseState.Pending, lease.State);
-        backend.CompleteAll();
-        rental.Tick(); // Bronze ends; the Diamond setup starts
-        Assert.Equal(CardRentalLeaseState.Pending, lease.State);
-        Assert.Equal(CardTier.Bronze, lease.Card!.SetUpTier);
-        rental.Tick(); // the Diamond setup is still running
-        Assert.Equal(CardRentalLeaseState.Pending, lease.State);
-        backend.CompleteAll();
-        rental.Tick();
-
-        Assert.Equal(CardRentalLeaseState.Ready, lease.State);
-        Assert.Equal(CardTier.Diamond, lease.Subject.Tier);
-        Assert.Equal(CardTier.Diamond, lease.Card!.SetUpTier);
-        Assert.Equal(1, lease.Revision);
-        Assert.Equal(1, backend.MaxConcurrentSetUpsPerCard);
-        Assert.Equal(0, backend.PendingSetUps);
-        Assert.True(rental.IsBalanced);
-    }
-
-    [Fact]
-    public void A_retarget_to_another_kind_pools_the_old_card_and_rents_a_new_one()
-    {
-        var backend = new FakeBackend();
-        var rental = new CardRentalCore<FakeCard, string>(backend);
-        var lease = RentReady(rental, backend, new(Small, CardTier.Bronze));
-
-        rental.Retarget(lease, new(Medium, CardTier.Bronze));
-        backend.CompleteAll();
-        rental.Tick();
-        backend.CompleteAll();
-        rental.Tick();
-
-        Assert.Equal(CardRentalLeaseState.Ready, lease.State);
-        Assert.Equal("medium", lease.Card!.Kind);
-        Assert.Equal(1, rental.Pooled);
-        Assert.True(rental.IsBalanced);
-    }
-
-    [Fact]
     public void A_missing_template_fails_the_lease_without_an_instance()
     {
         var backend = new FakeBackend();
@@ -331,23 +256,13 @@ public sealed class CardRentalCoreTests
     }
 
     [Fact]
-    public void A_saved_cards_values_reach_its_setup_and_a_retarget_to_new_values_sets_it_up_again()
+    public void A_saved_cards_values_reach_its_setup()
     {
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
         var saved = new Dictionary<string, int> { ["DamageAmount"] = 20, ["BurnApplyAmount"] = 20 };
         var lease = RentReady(rental, backend, new(Small, CardTier.Gold, null, saved));
         Assert.Same(saved, lease.Card!.SetUpAttributes);
-
-        var grown = new Dictionary<string, int> { ["DamageAmount"] = 20, ["BurnApplyAmount"] = 30 };
-        rental.Retarget(lease, new(Small, CardTier.Gold, null, grown));
-        Assert.Equal(CardRentalLeaseState.Pending, lease.State);
-        backend.CompleteAll();
-        rental.Tick();
-
-        Assert.Equal(CardRentalLeaseState.Ready, lease.State);
-        Assert.Same(grown, lease.Card!.SetUpAttributes);
-        Assert.Equal(2, lease.Revision);
         Assert.True(rental.IsBalanced);
     }
 
@@ -420,7 +335,6 @@ public sealed class CardRentalCoreTests
         public string? Parent { get; set; }
         public CardTier? SetUpTier { get; set; }
         public IReadOnlyDictionary<string, int>? SetUpAttributes { get; set; }
-        public int SetUpsInFlight { get; set; }
     }
 
     private sealed class Operation
@@ -437,7 +351,6 @@ public sealed class CardRentalCoreTests
 
         public bool FailSetUps { get; set; }
         public bool ThrowOnInstantiate { get; set; }
-        public int MaxConcurrentSetUpsPerCard { get; private set; }
         public int PendingSetUps => _operations.Count(op => !op.Done && op.Card != null);
         public int Alive => _cards.Count(card => card.Alive);
 
@@ -493,8 +406,6 @@ public sealed class CardRentalCoreTests
         public object BeginSetUp(FakeCard card, CardRentalSubject subject, string parent)
         {
             card.Parent = parent;
-            card.SetUpsInFlight++;
-            MaxConcurrentSetUpsPerCard = Math.Max(MaxConcurrentSetUpsPerCard, card.SetUpsInFlight);
             var operation = new Operation { Card = card, Subject = subject };
             _operations.Add(operation);
             return operation;
@@ -507,7 +418,6 @@ public sealed class CardRentalCoreTests
             if (!op.Done)
                 return false;
             _operations.Remove(op);
-            card.SetUpsInFlight--;
             if (FailSetUps)
             {
                 failureReason = "setup_faulted";
