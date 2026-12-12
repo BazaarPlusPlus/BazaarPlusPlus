@@ -372,6 +372,7 @@ const RELEASE_INPUTS: [string, string[]][] = [
   ['release/github-secrets.ts', ['release']],
   ['release/mirror.ts', ['release']],
   ['release/mod-data.ts', ['release']],
+  ['release/candidate-store.ts', ['release']],
   ['release/publish.ts', ['release']],
   ['release/release.just', ['release']]
 ];
