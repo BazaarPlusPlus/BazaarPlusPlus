@@ -294,10 +294,12 @@ const RELEASE_INPUTS: [string, string[]][] = [
     'release/downloads.ts',
     ['release', 'bot', 'site', 'installer', 'installer-windows', 'mod']
   ],
-  [
-    'release/manifest.ts',
-    ['release', 'android', 'installer', 'installer-windows']
-  ],
+  ...['release/manifest.ts', 'release/manifest-core.ts'].map(
+    (file): [string, string[]] => [
+      file,
+      ['release', 'android', 'installer', 'installer-windows']
+    ]
+  ),
   ['release/fixtures/latest.json', ['release', 'mod']],
   ['release/fixtures/latest/', ['release', 'android', 'mod', 'site']],
   ['release/fixtures/game-status.json', ['release', 'site']],

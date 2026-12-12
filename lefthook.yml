@@ -113,5 +113,5 @@ pre-commit:
       glob:
         - '{bazaarplusplus-android/**,design/**,JUSTFILE}'
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json'
-        - 'release/{manifest.ts,fixtures/android-carried-release.json,fixtures/android-interop/**,fixtures/latest/**,fixtures/managed-payload/**}'
+        - 'release/{manifest.ts,manifest-core.ts,fixtures/android-carried-release.json,fixtures/android-interop/**,fixtures/latest/**,fixtures/managed-payload/**}'
       run: just android::check
