@@ -23,8 +23,9 @@ case "$BPP_ANALYZER_STATE_PREFIX" in
     ;;
 esac
 remote="s3://${BPP_ANALYZER_STATE_BUCKET}/${BPP_ANALYZER_STATE_PREFIX}/"
+account_id=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr '[:upper:]' '[:lower:]')
 common=(
-  --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID,,}.r2.cloudflarestorage.com"
+  --endpoint-url "https://${account_id}.r2.cloudflarestorage.com"
   --only-show-errors
   --no-progress
   # DirectoryLock, durable.atomic_replace and FactStore staging names.
@@ -32,6 +33,20 @@ common=(
   --exclude '*.tmp-*'
   --exclude 'duckdb-tmp/*'
 )
+
+upload() {
+  local attempt
+  for attempt in 1 2 3; do
+    if aws s3 sync "$BPP_DATA_ROOT" "$remote" "$@" "${common[@]}"; then
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      echo "::warning::Analyzer state sync failed (attempt $attempt/3), retrying" >&2
+      sleep "$((attempt * 5))"
+    fi
+  done
+  return 1
+}
 
 case "${1:-}" in
   pull)
@@ -41,12 +56,28 @@ case "${1:-}" in
       exit 1
     fi
     aws s3 sync "$remote" "$BPP_DATA_ROOT" "${common[@]}"
+    # An interrupted upload can leave files without a commit. Intake needs
+    # the local directory absent to rebuild that hour. Keep all commits for verify.
+    for hour in "$BPP_DATA_ROOT"/facts/hourly/source_hour=*; do
+      if [[ -d "$hour" && ! -f "$hour/_commit.json" ]]; then
+        rm -r -- "$hour"
+      fi
+    done
     ;;
-  push)
-    aws s3 sync "$BPP_DATA_ROOT" "$remote" "${common[@]}" --delete
-    ;;
-  push-new)
-    aws s3 sync "$BPP_DATA_ROOT" "$remote" "${common[@]}"
+  push|push-new)
+    # Each sync must finish before any record referencing its files is uploaded.
+    parquet=(--exclude '*' --include 'facts/hourly/source_hour=*/*.parquet')
+    commits=(--exclude '*' --include 'facts/hourly/source_hour=*/_commit.json')
+    upload "${parquet[@]}"
+    upload "${commits[@]}"
+    if [[ "$1" == push ]]; then
+      # Retire old seals before their commits, and commits before their data.
+      upload --exclude 'facts/hourly/*' --delete
+      upload "${commits[@]}" --delete
+      upload "${parquet[@]}" --delete
+    else
+      upload --exclude 'facts/hourly/*'
+    fi
     ;;
   *)
     echo "usage: analyzer-state.sh pull|push|push-new" >&2
