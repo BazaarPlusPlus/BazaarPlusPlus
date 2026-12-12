@@ -27,9 +27,15 @@ describe('GET /ghost-battles', () => {
         env.DB.prepare(
           `INSERT INTO ghost_battle_summaries (
             uploader_account_id, battle_id, bundle_id, opponent_account_id,
-            recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name
-          ) VALUES ('ghost-injected-uploader', ?1, ?2, ?3, ?4, 0, 1, 1, 'win', 'Player', 'Uploader')`
-        ).bind(`ghost-injected-${index}`, bundleId, account, clock.ms - index)
+            recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name, object_key
+          ) VALUES ('ghost-injected-uploader', ?1, ?2, ?3, ?4, 0, 1, 1, 'win', 'Player', 'Uploader', ?5)`
+        ).bind(
+          `ghost-injected-${index}`,
+          bundleId,
+          account,
+          clock.ms - index,
+          objectKey
+        )
       )
     );
 
@@ -294,6 +300,7 @@ describe('GET /ghost-battles', () => {
   test('enforces the 5-day window and 200-row maximum', async () => {
     const account = 'ghost-cap-opponent';
     const bundleId = '01J00000000000000000000220';
+    const objectKey = `bundles/2026-08-02/${bundleId}.bundle`;
     const now = Date.now();
     await env.DB.prepare(
       `INSERT INTO bundles (
@@ -302,25 +309,21 @@ describe('GET /ghost-battles', () => {
       ) VALUES (?1, 'ghost-cap-run', 'ghost-cap-uploader', ?2, ?3,
                 100, ?4, ?4, ?4, 0)`
     )
-      .bind(
-        bundleId,
-        `bundles/2026-08-02/${bundleId}.bundle`,
-        'c'.repeat(64),
-        now
-      )
+      .bind(bundleId, objectKey, 'c'.repeat(64), now)
       .run();
     const statements = Array.from({ length: 202 }, (_, index) =>
       env.DB.prepare(
         `INSERT INTO ghost_battle_summaries (
           uploader_account_id, battle_id, bundle_id, opponent_account_id,
-          recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name
-        ) VALUES ('ghost-cap-uploader', ?1, ?2, ?3, ?4, 0, 1, 1, 'win', 'Player', ?5)`
+          recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name, object_key
+        ) VALUES ('ghost-cap-uploader', ?1, ?2, ?3, ?4, 0, 1, 1, 'win', 'Player', ?5, ?6)`
       ).bind(
         `ghost-cap-${String(index).padStart(3, '0')}`,
         bundleId,
         account,
         index === 201 ? now - 6 * 86_400_000 : now - index,
-        'Uploader'
+        'Uploader',
+        objectKey
       )
     );
     for (let offset = 0; offset < statements.length; offset += 50) {
@@ -450,10 +453,10 @@ describe('GET /ghost-battles', () => {
     await env.DB.prepare(
       `INSERT INTO ghost_battle_summaries (
         uploader_account_id, battle_id, bundle_id, opponent_account_id,
-        recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name
-      ) VALUES ('ghost-signing-failure-uploader', 'ghost-signing-failure-battle', ?1, ?2, ?3, 0, 1, 1, 'win', 'Player', 'Uploader')`
+        recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name, object_key
+      ) VALUES ('ghost-signing-failure-uploader', 'ghost-signing-failure-battle', ?1, ?2, ?3, 0, 1, 1, 'win', 'Player', 'Uploader', ?4)`
     )
-      .bind(bundleId, account, Date.now())
+      .bind(bundleId, account, Date.now(), objectKey)
       .run();
 
     vi.spyOn(crypto.subtle, 'sign').mockRejectedValue(

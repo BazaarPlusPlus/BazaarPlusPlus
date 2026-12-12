@@ -692,8 +692,8 @@ describe('owner reviews and public Share IDs', () => {
     await seedRecord();
     await env.DB.prepare(`INSERT INTO ghost_battle_summaries
       (uploader_account_id, battle_id, bundle_id, opponent_account_id, recorded_at_ms,
-       is_final_battle, day, hour, result, winner_combatant_id, player_display_name)
-      SELECT uploader_account_id, 'final', bundle_id, 'opponent', 1, 1, 12, 5, 'win', 'p1', 'owner'
+       is_final_battle, day, hour, result, winner_combatant_id, player_display_name, object_key)
+      SELECT uploader_account_id, 'final', bundle_id, 'opponent', 1, 1, 12, 5, 'win', 'p1', 'owner', object_key
       FROM bundles WHERE run_id = ?1`)
       .bind(RUN_ID)
       .run();

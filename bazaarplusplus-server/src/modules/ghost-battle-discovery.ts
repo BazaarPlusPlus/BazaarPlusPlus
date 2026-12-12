@@ -110,8 +110,6 @@ export async function discoverGhostBattles(
     });
   }
 
-  // Rows stored before migration 0004 have no object_key copy and read their
-  // parent Bundle's key; the foreign key guarantees that Bundle exists.
   const issuedAt = Date.now();
   let rows: GhostRow[];
   try {
@@ -126,10 +124,7 @@ export async function discoverGhostBattles(
          g.player_display_name, g.player_hero_name, g.opponent_hero_name,
          g.player_rank, g.player_rating,
          g.opponent_level, g.opponent_prestige, g.opponent_victories,
-         COALESCE(
-           g.object_key,
-           (SELECT x.object_key FROM bundles AS x WHERE x.bundle_id = g.bundle_id)
-         ) AS object_key
+         g.object_key
        FROM ghost_battle_summaries AS g INDEXED BY idx_ghost_summaries_query
        WHERE g.opponent_account_id = ?1
          AND g.recorded_at_ms >= ?2
