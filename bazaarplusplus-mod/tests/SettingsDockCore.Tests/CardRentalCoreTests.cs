@@ -340,7 +340,6 @@ public sealed class CardRentalCoreTests
     private sealed class Operation
     {
         public bool Done { get; set; }
-        public FakeCard? Card { get; init; }
         public CardRentalSubject Subject { get; init; }
     }
 
@@ -351,7 +350,6 @@ public sealed class CardRentalCoreTests
 
         public bool FailSetUps { get; set; }
         public bool ThrowOnInstantiate { get; set; }
-        public int PendingSetUps => _operations.Count(op => !op.Done && op.Card != null);
         public int Alive => _cards.Count(card => card.Alive);
 
         public void CompleteAll()
@@ -406,7 +404,7 @@ public sealed class CardRentalCoreTests
         public object BeginSetUp(FakeCard card, CardRentalSubject subject, string parent)
         {
             card.Parent = parent;
-            var operation = new Operation { Card = card, Subject = subject };
+            var operation = new Operation { Subject = subject };
             _operations.Add(operation);
             return operation;
         }
