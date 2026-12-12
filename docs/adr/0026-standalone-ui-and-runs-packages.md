@@ -55,3 +55,7 @@
 - 本决定取代 [ADR-0018](0018-one-web-component-library.md)，并修订 [ADR-0017](0017-vite-plus.md)（关于根 Bun workspace 与 `packages/ui`）、[ADR-0023](0023-shared-run-decisions.md)（`runs/` 迁至 `packages/runs/`）和 [ADR-0025](0025-card-catalog-in-the-ui-kit.md)（`CardCatalog` 迁至 `packages/ui/src/game/` 并支持可注入 `client`、`@bazaarplusplus/ui` 不再直接引用 `runs/`）。
 - 外部项目可从公开 npm 匿名安装 `@bazaarplusplus/ui`，按需引入原语或游戏组件，并自由搭配 Tailwind CSS v4 或纯 CSS。
 - `lefthook.yml` 中的 `ui` 钩子调用 `just ui::check-fast`（不清理 `dist/`），避免与并行运行的消费端 `vp lint --type-aware` 竞争 `packages/ui/dist/`；完整 `vp pack` 与 `pack-check` 在 `just ui::check` 和 CI `ui` job 中执行。
+
+2026-12-12 补充：Card Catalog 的 v4 索引结构、内容摘要文件名、各载荷版本、英雄代码与图标键在 [contract.json](../../packages/ui/src/catalog/contract.json) 中定义。UI 包的 `@bazaarplusplus/ui/catalog` 入口只读数据，打包时带上契约。未安装根工作区依赖的 Card Art 工作流和独立的 Bot 使用同一入口的 [源码导出](../../packages/ui/catalog.ts)。Rust 导出器用契约校验自己的资源表和输出，安装器离线协议复用导出器的文件名规则。
+
+契约变动会额外运行 Bot、发布工具与独立的 `card-catalog` 检查。该检查在 Linux 上用安装器的 Cargo.lock 单独编译并测试导出器。嵌入安装器的普通模块还要过 macOS 集成检查，原生 WebP 接口、crate 入口、构建配置与未分类的输入继续检查 Windows。

@@ -18,6 +18,15 @@ check-fast:
     cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
     bun run docs:check
 
+# Check the exporter on its own, without Tauri or the installer's dependency features.
+check-card-catalog:
+    cd src-tauri && cargo fmt -p card-catalog -- --check
+    cd src-tauri && cargo clippy --locked -p card-catalog --all-targets -- -D warnings
+
+# Exercise the offline and publication exporter against the UI kit contract.
+test-card-catalog:
+    cd src-tauri && cargo test --locked -p card-catalog
+
 # Compile the macOS Icon Composer asset with Xcode actool.
 compile-macos-icon:
     bun scripts/release/compile-macos-icon.ts
