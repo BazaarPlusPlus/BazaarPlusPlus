@@ -76,7 +76,7 @@ public class SettingsDockRegistryTests
         public IGameStateProbe GameStateProbe => null!;
         public IEncounterStateProbe EncounterState => null!;
         public IRunSnapshotProbe RunSnapshot => null!;
-        public IGameBuildInfo GameBuild => null!;
+        public GameBuildInfo GameBuild => null!;
     }
 
     [Fact]

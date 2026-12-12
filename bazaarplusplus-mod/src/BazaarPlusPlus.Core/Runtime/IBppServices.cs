@@ -16,5 +16,5 @@ public interface IBppServices
     IGameStateProbe GameStateProbe { get; }
     IEncounterStateProbe EncounterState { get; }
     IRunSnapshotProbe RunSnapshot { get; }
-    IGameBuildInfo GameBuild { get; }
+    GameBuildInfo GameBuild { get; }
 }

@@ -103,7 +103,7 @@ internal sealed class DesktopComposition : IDisposable
 
     public DesktopComposition(
         IBppSettingsStore settingsStore,
-        IGameBuildInfo gameBuild,
+        GameBuildInfo gameBuild,
         IPathProvider paths
     )
     {

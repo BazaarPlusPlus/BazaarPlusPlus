@@ -18,7 +18,7 @@ public sealed class CoreComposition
         IGameStateProbe gameStateProbe,
         IEncounterStateProbe encounterState,
         IRunSnapshotProbe runSnapshot,
-        IGameBuildInfo gameBuild
+        GameBuildInfo gameBuild
     )
     {
         if (settingsStore == null)

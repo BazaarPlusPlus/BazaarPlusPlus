@@ -1477,13 +1477,7 @@ internal sealed class TestServices(IPathProvider paths) : IBppServices
     public IGameStateProbe GameStateProbe => null!;
     public IEncounterStateProbe EncounterState => null!;
     public IRunSnapshotProbe RunSnapshot => null!;
-    public IGameBuildInfo GameBuild => new TestBuild();
-}
-
-internal sealed class TestBuild : IGameBuildInfo
-{
-    public string RawVersion => "test";
-    public GameBuildChannel Channel => GameBuildChannel.Online;
+    public GameBuildInfo GameBuild => new("test", GameBuildChannel.Online, null);
 }
 
 // Discovery computes deadlines from the run end. Future fixture times keep inputs waiting until ExpireDeadline.
