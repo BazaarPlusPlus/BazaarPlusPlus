@@ -41,13 +41,6 @@ public final class ReleaseOrigin {
         return base + "/managed/chunks";
     }
 
-    public String managedChunkUrl(String compressedSha256) {
-        if (compressedSha256 == null || !StrictJson.SHA256.matcher(compressedSha256).matches()) {
-            throw new IllegalArgumentException("Invalid chunk sha256");
-        }
-        return managedChunksBaseUrl() + "/" + compressedSha256.substring(0, 2) + "/" + compressedSha256 + ".deflate";
-    }
-
     boolean under(String url, String prefix) {
         URI uri;
         URI root;
