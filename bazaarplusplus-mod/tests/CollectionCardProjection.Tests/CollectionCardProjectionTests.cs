@@ -995,6 +995,24 @@ public sealed class CollectionCardProjectionTests
         );
     }
 
+    [Theory]
+    [InlineData("Katana", ESpawnEligibility.Always, true)]
+    [InlineData("[Community Team] Katana", ESpawnEligibility.GuidOnly, false)]
+    public void Catalog_only_lists_the_playable_Katana(
+        string internalName,
+        ESpawnEligibility eligibility,
+        bool expected
+    )
+    {
+        var listed = CollectionCardClassifier.IsCatalogCard(
+            ECardType.Item,
+            eligibility,
+            "Assets/Cards/Katana.png",
+            internalName
+        );
+        Assert.Equal(expected, listed);
+    }
+
     [Fact]
     public void Catalog_classifier_admits_only_catalog_ready_item_and_skill_cards()
     {

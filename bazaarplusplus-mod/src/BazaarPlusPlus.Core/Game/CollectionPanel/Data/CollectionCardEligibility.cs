@@ -35,7 +35,11 @@ public static class CollectionCardEligibility
             return CollectionCardEligibilityReason.PlaceholderArtKey;
         if (artKey.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
             return CollectionCardEligibilityReason.MaterialArtKey;
-        if (ContainsMarker(internalName, "[DEBUG]"))
+        if (
+            ContainsMarker(internalName, "[DEBUG]")
+            || internalName?.StartsWith("[Community Team]", StringComparison.OrdinalIgnoreCase)
+                == true
+        )
             return CollectionCardEligibilityReason.DebugTemplate;
         if (ContainsMarker(internalName, "TEMPLATE"))
             return CollectionCardEligibilityReason.TemplateInternalName;
