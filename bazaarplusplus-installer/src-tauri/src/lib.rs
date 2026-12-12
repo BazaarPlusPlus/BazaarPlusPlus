@@ -16,11 +16,6 @@ mod stream;
 mod test_support;
 mod tray;
 
-// Tauri links the Common Controls v6 resource only into binaries. Windows tests need it to resolve `TaskDialogIndirect`.
-#[cfg(all(test, target_os = "windows"))]
-#[link(name = "resource", kind = "static")]
-unsafe extern "C" {}
-
 use tauri::{Manager, WindowEvent};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_window_state::StateFlags;

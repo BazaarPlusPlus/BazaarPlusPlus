@@ -66,7 +66,7 @@ pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
         let icon = tauri::image::Image::from_bytes(MACOS_TRAY_ICON)?;
-        tray = tray.icon(icon).icon_as_template(true);
+        tray = tray.icon_templated(icon);
     }
 
     #[cfg(not(target_os = "macos"))]
