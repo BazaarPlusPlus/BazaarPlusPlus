@@ -686,6 +686,7 @@ describe('offer ranks', () => {
       hero: 'Jules',
       wins: 10,
       losses: 2,
+      prestige: 20,
       days: 12
     });
     expect(
@@ -695,6 +696,7 @@ describe('offer ranks', () => {
       hero: null,
       wins: null,
       losses: null,
+      prestige: null,
       days: null
     });
   });

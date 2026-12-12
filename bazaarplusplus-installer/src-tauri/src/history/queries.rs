@@ -56,6 +56,7 @@ pub struct RunRow {
     pub status: String,
     pub victories: Option<i64>,
     pub losses: Option<i64>,
+    pub prestige: Option<i64>,
     pub final_day: Option<i64>,
     pub final_player_rank: Option<String>,
     pub final_player_rating: Option<i64>,
@@ -280,7 +281,7 @@ pub fn list_run_rows(
             select
               run_id, hero, game_mode, started_at_ms, ended_at_ms,
               status, victories, losses, final_day, final_player_rank, final_player_rating,
-              final_player_rating_delta
+              final_player_rating_delta, prestige
             from runs
             where {}
             order by {RUN_LIST_TIME} desc, run_id desc
@@ -299,7 +300,7 @@ pub fn load_run_row(conn: &Connection, run_id: &str) -> anyhow::Result<Option<Ru
         select
           run_id, hero, game_mode, started_at_ms, ended_at_ms,
           status, victories, losses, final_day, final_player_rank, final_player_rating,
-          final_player_rating_delta
+          final_player_rating_delta, prestige
         from runs
         where run_id = ?1
         ",
@@ -320,6 +321,7 @@ fn map_run_row_from_statement(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRo
         status: row.get(5)?,
         victories: row.get(6)?,
         losses: row.get(7)?,
+        prestige: row.get(12)?,
         final_day: row.get(8)?,
         final_player_rank: row.get(9)?,
         final_player_rating: row.get(10)?,

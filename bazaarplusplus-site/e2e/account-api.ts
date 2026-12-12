@@ -179,6 +179,7 @@ export function runSummary(overrides: Record<string, unknown> = {}) {
     hero: 'Stelle',
     victories: 8,
     losses: 3,
+    prestige: null,
     final_player_rank: 'Gold',
     final_player_rating: 1218,
     final_player_rating_delta: 18,
@@ -213,6 +214,7 @@ export function sampleRecords(now = Date.now()) {
       ended_at_ms: at(0, 0),
       victories: 10,
       losses: 2,
+      prestige: 20,
       final_player_rating: 1218,
       final_player_rating_delta: 22
     }),
@@ -231,6 +233,7 @@ export function sampleRecords(now = Date.now()) {
       hero: 'Hero8',
       victories: 10,
       losses: 0,
+      prestige: 19,
       final_player_rating: 1190,
       final_player_rating_delta: 30
     }),

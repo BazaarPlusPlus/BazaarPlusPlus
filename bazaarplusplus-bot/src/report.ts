@@ -1,7 +1,13 @@
 import { beijingDate, type Names } from './commands';
 import { CARD_ART, type CardArt } from './data';
 import type { BuildSnapshot, Card, HeroSnapshot, Run } from './model';
-import { finalCards, heroBaseline, scored, summarize } from './stats';
+import {
+  finalCards,
+  heroBaseline,
+  perfectWin,
+  scored,
+  summarize
+} from './stats';
 
 export const escape = (v: string | number | null | undefined): string =>
   String(v ?? '').replace(
@@ -45,7 +51,7 @@ const resultColour = (r: Run) =>
     !scored(r)
       ? 4
       : r.wins === 10
-        ? r.losses === 0
+        ? perfectWin(r)
           ? 0
           : 1
         : r.wins! >= 7

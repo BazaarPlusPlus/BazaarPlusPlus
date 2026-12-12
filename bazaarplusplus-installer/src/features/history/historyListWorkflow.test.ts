@@ -29,6 +29,7 @@ function pageData(page = 1, total = 101): HistoryRunList {
         result: 'active',
         victories: 1,
         losses: 0,
+        prestige: 20,
         final_day: 1,
         final_player_rank: null,
         final_player_rating: null,

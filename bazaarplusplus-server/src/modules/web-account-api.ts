@@ -49,6 +49,7 @@ interface AccountRecord {
   hero: string | null;
   victories: number | null;
   losses: number | null;
+  prestige: number | null;
   final_player_rank: string | null;
   final_player_rating: number | null;
   final_player_rating_delta: number | null;
@@ -633,7 +634,7 @@ const RECORD_PREDICATE = `uploader_account_id = ?1
   AND stored_at_ms >= ?2
   AND ended_at_ms IS NOT NULL`;
 
-const RECORD_COLUMNS = `run_id, hero, victories, losses, final_player_rank,
+const RECORD_COLUMNS = `run_id, hero, victories, losses, prestige, final_player_rank,
   final_player_rating, final_player_rating_delta, ended_at_ms`;
 
 // Far above what one player uploads in 8 days, so it only bounds the read when
@@ -757,6 +758,7 @@ async function handleGetRun(
     hero: row.hero,
     victories: row.victories,
     losses: row.losses,
+    prestige: row.prestige,
     final_player_rank: row.final_player_rank,
     final_player_rating: row.final_player_rating,
     final_player_rating_delta: row.final_player_rating_delta,

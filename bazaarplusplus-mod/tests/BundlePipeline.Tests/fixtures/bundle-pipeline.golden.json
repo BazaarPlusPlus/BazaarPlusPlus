@@ -18,6 +18,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -85,6 +86,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -127,6 +129,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -159,6 +162,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -191,6 +195,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -223,6 +228,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -255,6 +261,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -390,6 +397,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null
@@ -422,6 +430,7 @@
             "day": null,
             "victories": null,
             "losses": null,
+            "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
             "final_player_rating_delta": null

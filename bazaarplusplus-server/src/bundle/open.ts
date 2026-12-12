@@ -179,6 +179,7 @@ const RUN_PROJECTION_KEYS = [
   'day',
   'victories',
   'losses',
+  'prestige',
   'final_player_rank',
   'final_player_rating',
   'final_player_rating_delta'
@@ -209,6 +210,7 @@ function parseRunProjection(value: unknown): ValidatedRunProjection | null {
     ended_at_ms: optSignedInt('ended_at_ms'),
     victories: optSignedInt('victories'),
     losses: optSignedInt('losses'),
+    prestige: optSignedInt('prestige'),
     final_player_rank: optString('final_player_rank'),
     final_player_rating: optSignedInt('final_player_rating'),
     final_player_rating_delta: optSignedInt('final_player_rating_delta')

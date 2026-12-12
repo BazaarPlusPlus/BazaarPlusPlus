@@ -144,6 +144,7 @@ _PROJECTION_RUNS: dict[str, dict[str, object]] = {
         "loser_combatant_id": "account-2",
     },
     "account-id-opponent-wins": {
+        "prestige": 20,
         "account_id": "account-1",
         "winner_combatant_id": "account-2",
         "loser_combatant_id": "account-1",
@@ -244,8 +245,8 @@ LAYOUT_CASES: dict[str, ServedBundle] = {
         enchantments=_DOOLEY_ENCHANTMENTS,
         socket_effect_slots=(0, 3),
     ),
-    "jules-gold-day-1": _layout(10, "Jules", JULES_CARDS, FULL_BOARD, run_day=1),
-    "jules-gold-day-2": _layout(11, "Jules", JULES_CARDS, FULL_BOARD, run_day=2),
+    "jules-gold-day-1": _layout(10, "Jules", JULES_CARDS, FULL_BOARD, run_day=1, prestige=None),
+    "jules-gold-day-2": _layout(11, "Jules", JULES_CARDS, FULL_BOARD, run_day=2, prestige=21),
     "jules-diamond-day-3": _layout(12, "Jules", JULES_CARDS, FULL_BOARD, run_day=3, tier="Diamond"),
     "jules-diamond-day-100": _layout(
         13, "Jules", JULES_CARDS, FULL_BOARD, run_day=100, tier="Diamond"

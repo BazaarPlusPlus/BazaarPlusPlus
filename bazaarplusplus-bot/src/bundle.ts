@@ -96,6 +96,7 @@ export async function decodeRun(
     day: number(r[6]),
     wins: number(r[8]),
     losses: number(r[9]),
+    prestige: number(r[16]),
     initialRating: number(r[11]),
     rating: number(r[13]),
     delta: number(r[14]),

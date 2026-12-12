@@ -80,6 +80,7 @@ const detail: HistoryRunDetail = {
     result: 'completed',
     victories: captured.filter((b) => b.pvp && b.outcome === 'win').length,
     losses: captured.filter((b) => b.pvp && b.outcome === 'loss').length,
+    prestige: null,
     final_day: last?.day ?? null,
     final_player_rank: null,
     final_player_rating: null,

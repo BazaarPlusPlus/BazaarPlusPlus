@@ -21,6 +21,8 @@ export const scored = (r: Run) =>
   r.wins <= 10 &&
   r.losses >= 0;
 export const tenWin = (r: Run) => scored(r) && r.wins === 10;
+export const perfectWin = (r: Run) =>
+  tenWin(r) && r.prestige !== null && r.prestige >= 20;
 export const average = (values: (number | null)[]) => {
   const known = values.filter((x): x is number => x !== null);
   return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
@@ -86,7 +88,7 @@ export function summarize(runs: Run[]) {
   return {
     runs: runs.length,
     tenWins: tens.length,
-    perfect: tens.filter((r) => r.losses === 0).length,
+    perfect: tens.filter(perfectWin).length,
     meanWins: average(runs.filter(scored).map((r) => r.wins)),
     wins: battles.filter((b) => b.winner === 'player').length,
     losses: battles.filter((b) => b.winner === 'opponent').length,

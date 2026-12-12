@@ -118,6 +118,7 @@ export function sampleSharedReview(overrides: Record<string, unknown> = {}) {
     hero: 'Jules',
     wins: 10,
     losses: 2,
+    prestige: 20,
     days: 12,
     expiresAtMs: Date.UTC(2026, 11, 20),
     ...overrides

@@ -16,6 +16,7 @@ const detail: HistoryRunDetail = {
     result: 'win',
     victories: 10,
     losses: 2,
+    prestige: null,
     final_day: 12,
     final_player_rank: 'Gold',
     final_player_rating: 1234,

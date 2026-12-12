@@ -50,8 +50,8 @@ whose victories are from 0 through 10 and whose losses are non-negative.
 
 | Outcome | Definition |
 | --- | --- |
-| `perfect` | 10 victories and 0 losses |
-| `gold` | 10 victories and at least 1 loss |
+| `perfect` | scored with 10 victories and final prestige of at least 20 |
+| `gold` | all other scored ten-win runs, including unknown final prestige |
 | `silver` | 7–9 victories |
 | `bronze` | 4–6 victories |
 | misfortune | 0–3 victories; derived |

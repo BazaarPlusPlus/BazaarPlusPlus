@@ -364,7 +364,7 @@ function RunRow({
           <RunOutcome
             locale={locale}
             victories={run.victories}
-            losses={run.losses}
+            prestige={run.prestige}
           />
           <RunWinLoss run={run} locale={locale} badge />
         </span>

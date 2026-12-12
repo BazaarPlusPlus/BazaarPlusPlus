@@ -6,6 +6,7 @@ export interface ValidatedRunProjection {
   ended_at_ms: number | null;
   victories: number | null;
   losses: number | null;
+  prestige: number | null;
   final_player_rank: string | null;
   final_player_rating: number | null;
   final_player_rating_delta: number | null;

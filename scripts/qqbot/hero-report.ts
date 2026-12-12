@@ -300,7 +300,7 @@ export function renderOverview(
     tile(
       '完美十胜',
       count(report.perfect),
-      `10 胜 0 负，占十胜 ${percent(ratio(report.perfect, report.tenWins))}`
+      `结算声望 ≥ 20，占十胜 ${percent(ratio(report.perfect, report.tenWins))}`
     )
   ].join('');
   const max = Math.max(...report.daily.map((d) => d.runs));

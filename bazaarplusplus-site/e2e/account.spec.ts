@@ -448,12 +448,12 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   await expect(rows.first().locator('.bpp-hero-badge-mark svg')).toBeVisible();
   await expect(rows.first().locator('.bpp-hero-badge-dot')).toHaveCount(0);
   await expect(rows.first().locator('.bpp-outcome svg')).toBeVisible();
-  await expect(rows.nth(0)).toContainText('Gold victory');
+  await expect(rows.nth(0)).toContainText('Diamond victory');
   await expect(rows.first().locator('.bpp-rank-badge')).toContainText('1218');
   await expect(rows.first().getByText('+22', { exact: true })).toBeVisible();
   await expect(rows.nth(2)).toContainText('7 W');
   await expect(rows.nth(2)).toContainText('5 L');
-  await expect(rows.nth(3)).toContainText('Diamond victory');
+  await expect(rows.nth(3)).toContainText('Gold victory');
   await page.screenshot({
     path: test.info().outputPath('records-1280.png'),
     fullPage: true

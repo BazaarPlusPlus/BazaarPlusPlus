@@ -9,6 +9,7 @@
     "result": "completed",
     "victories": 10,
     "losses": 3,
+    "prestige": null,
     "final_day": 13,
     "final_player_rank": null,
     "final_player_rating": null,

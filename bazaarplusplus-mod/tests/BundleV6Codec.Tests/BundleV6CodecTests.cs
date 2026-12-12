@@ -48,6 +48,21 @@ public sealed class BundleV6CodecTests
             .ToArray();
 
     [Fact]
+    public void RunProjectionCarriesFinalPrestige()
+    {
+        var input = BaseInput();
+        input.RunFacts = new RunFactsV6
+        {
+            Victories = 10,
+            Losses = 2,
+            Prestige = 20,
+        };
+        using var manifest = JsonDocument.Parse(BundleV6Codec.Build(input).ManifestBytes);
+        var projection = manifest.RootElement.GetProperty("run").GetProperty("projection");
+        Equal(20, projection.GetProperty("run").GetProperty("prestige").GetInt32(), "prestige");
+    }
+
+    [Fact]
     public void GoldenVector()
     {
         using var manifestJson = JsonDocument.Parse(

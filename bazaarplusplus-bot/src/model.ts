@@ -26,6 +26,7 @@ export interface Run {
   day: number | null;
   wins: number | null;
   losses: number | null;
+  prestige: number | null;
   initialRating: number | null;
   rating: number | null;
   delta: number | null;

@@ -25,6 +25,8 @@ fn seed(game: &std::path::Path) {
     create_mod_schema(&conn);
     conn.execute_batch(
         "
+        insert into runs (run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode, prestige)
+        values ('run-1', 1, 2, 'completed', 'Vanessa', 'Ranked', 20);
         insert into run_screenshots (
             screenshot_id, run_id, hero_name, capture_source, is_primary, image_relative_path,
             captured_at_ms, captured_utc_offset_minutes, day, victories_at_capture, player_rank,

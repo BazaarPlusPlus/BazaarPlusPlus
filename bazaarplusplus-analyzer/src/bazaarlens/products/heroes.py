@@ -24,8 +24,10 @@ def build_heroes(
                  WHERE victories BETWEEN 0 AND 10 AND losses >= 0
                ) AS scored,
                count(*) FILTER (WHERE victories=10 AND losses >= 0) AS ten_win,
-               count(*) FILTER (WHERE victories=10 AND losses=0) AS perfect,
-               count(*) FILTER (WHERE victories=10 AND losses >= 1) AS gold,
+               count(*) FILTER (
+                 WHERE victories=10 AND losses >= 0 AND prestige >= 20
+               ) AS perfect,
+               ten_win - perfect AS gold,
                count(*) FILTER (WHERE victories BETWEEN 7 AND 9 AND losses >= 0) AS silver,
                count(*) FILTER (WHERE victories BETWEEN 4 AND 6 AND losses >= 0) AS bronze,
                count(*) FILTER (
