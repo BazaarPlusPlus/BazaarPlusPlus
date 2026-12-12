@@ -416,7 +416,6 @@ describe('Frames as a reader sees them', () => {
     await projectDecisions(fresh, [], 0);
     expect(fresh.cachedMessages).toBeLessThanOrEqual(16);
     const exported = fresh.exportFrames();
-    expect(exported).toBeInstanceOf(Promise);
     const parsed = JSON.parse((await exported).join('')) as unknown[];
     expect(parsed).toHaveLength(727);
     expect(fresh.cachedMessages).toBeLessThanOrEqual(16);

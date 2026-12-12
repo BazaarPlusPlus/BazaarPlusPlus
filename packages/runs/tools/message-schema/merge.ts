@@ -11,7 +11,7 @@ export type Extraction = {
   types: Record<string, ExtractedType>;
 };
 
-export type ExtractedType =
+type ExtractedType =
   | {
       kind: 'object';
       members: Array<[number, string, string] | [string, string]>;

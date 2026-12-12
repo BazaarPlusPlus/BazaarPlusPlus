@@ -22,7 +22,7 @@ export type CardRef = {
   price: number | null;
 };
 
-export type Verb =
+type Verb =
   | 'start'
   | 'reconnect'
   | 'chose'

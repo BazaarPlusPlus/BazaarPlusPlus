@@ -1,5 +1,5 @@
 /** Decides, by its position in the tree, whether a value is skipped instead of built. */
-export type SkipRule = (path: readonly number[]) => boolean;
+type SkipRule = (path: readonly number[]) => boolean;
 
 const MAX_DEPTH = 64;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);

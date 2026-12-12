@@ -21,7 +21,7 @@ export type StreamFrame = {
   commandArgsJson: string | null;
 };
 
-export type DecodedMessage =
+type DecodedMessage =
   | {
       ok: true;
       /** The message type's short name, e.g. `NetMessageGameSim`. */

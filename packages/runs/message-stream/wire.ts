@@ -37,7 +37,7 @@ function blockLengths(data: Uint8Array): number[] {
   return lengths;
 }
 
-export type WireMessage = {
+type WireMessage = {
   /** The MessagePack bytes the message was written as, decompressed. */
   bytes: Uint8Array;
   /** Each LZ4 block's decompressed length; empty when the frame was stored uncompressed. */

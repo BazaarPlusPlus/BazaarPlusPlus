@@ -4,7 +4,7 @@ type Action = Extract<DecisionEntry, { kind: 'action' }>;
 type Offer = Extract<DecisionEntry, { kind: 'offer' }>;
 type Coordinates = Pick<Context, 'order' | 'day' | 'hour'>;
 
-export type VisitKind =
+type VisitKind =
   | 'shop'
   | 'event'
   | 'monster'
