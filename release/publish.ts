@@ -1,28 +1,11 @@
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import { compareProductVersions, readProductVersion } from './product.ts';
+import { compareProductVersions } from './product.ts';
+import { copyImmutable, putImmutable, putReplaceable } from './r2-store.ts';
 import {
-  copyImmutable,
-  putImmutable,
-  putImmutableFile,
-  putReplaceable
-} from './r2-store.ts';
-import {
-  ANDROID_RELEASE_SIGNER_SHA256,
   RELEASE_MANIFEST_PATH,
-  androidManagedPayloadChunkIndexKey,
-  androidManagedPayloadKey,
-  buildAndroidFragment,
   buildCandidatePointer,
   buildMirrorRecord,
-  buildPlatformFragment,
   buildPlatformManifest,
-  candidateBuildId,
   candidateCurrentKey,
-  candidateFragmentKey,
-  candidateKey,
   candidateMirrorRecordKey,
   candidatePrefix,
   candidatePromotedKey,
@@ -30,46 +13,23 @@ import {
   finalizeCandidateFragment,
   fragmentArtifacts,
   fragmentKey,
-  managedPayloadChunkIndexKey,
-  managedPayloadKey,
+  managedPayloads,
   matchesBuildSpec,
   mergeReleaseManifest,
   mirrorArtifact,
   mirrorFileName,
   mirrorRecordKey,
-  modManifestPath,
   parseBuildId,
   platformManifestPath,
-  releaseManifestPlatformCommit,
-  validateCandidateFragment,
-  validateCandidatePointer,
-  validateMirrorRecord,
-  validatePlatformFragment,
-  validatePlatformManifest
+  validateMirrorRecord
 } from './manifest.ts';
-import {
-  MAX_CHUNK_INDEX_BYTES,
-  parseChunkIndex,
-  uploadManagedChunks,
-  verifyAndExtractChunksForUpload,
-  verifyManagedChunksStored
-} from './managed-payload-chunks.ts';
-import type {
-  ManagedPayloadChunkIndex,
-  ManagedPayloadChunkRecord
-} from './managed-payload-chunks.ts';
 import type {
   AndroidPlatformFragment,
-  AndroidPlatformManifest,
   BuildIdSpec,
   CandidateBuildId,
-  CandidatePointer,
-  DesktopPlatformFragment,
-  DesktopPlatformManifest,
   MirrorRecord,
   PlatformFragment,
   PlatformManifest,
-  ReleaseArtifact,
   ReleaseManifest
 } from './manifest.ts';
 import {
@@ -80,40 +40,38 @@ import {
 } from './mirror.ts';
 import type { RunRsync } from './mirror.ts';
 import type { ProductVersion } from './product.ts';
-import type { FetchImpl, ObjectStore, StoredObject } from './r2-store.ts';
+import type { FetchImpl, ObjectStore } from './r2-store.ts';
 import {
   LOCKSTEP_PLATFORM_KEYS,
   releasePlatform,
   releasePlatformByKey
 } from './release-platforms.ts';
-import type {
-  ReleasePlatformKey,
-  TauriBuildPlatform
-} from './release-platforms.ts';
+import type { ReleasePlatformKey } from './release-platforms.ts';
 import {
-  artifactManifestPath,
-  gitStateForRoot,
-  validateArtifactManifest
-} from './artifact-manifest.ts';
-import type { GitState } from './artifact-manifest.ts';
-import { readAndroidArtifacts } from './android-release.ts';
-import { ANDROID_SOURCES } from './snapshot-lock.ts';
+  jsonBytes,
+  readOptionalJson,
+  readFragment,
+  readCandidateFragment,
+  readCandidatePointer,
+  readPlatformManifest,
+  assertArtifactsStored,
+  objectKey,
+  preflightModManifest,
+  writeModManifest,
+  writePlatformManifest
+} from './candidate-store.ts';
+import {
+  readLatest,
+  advanceLockstepIfReady,
+  confirmLockstepRelease,
+  writeLockstepManifest
+} from './desktop-publish.ts';
+import { assertAndroidSigner } from './android-publish.ts';
 
-export interface UploadPlatformOptions {
-  workspaceRoot: string;
-  platform: TauriBuildPlatform;
-  baseUrl: string;
-  store: ObjectStore;
-}
-
-export interface UploadAndroidPlatformOptions {
-  workspaceRoot: string;
-  baseUrl: string;
-  store: ObjectStore;
-  gitState?: (rootDir: string) => GitState;
-  releaseSignerSha256?: string;
-  log?: (line: string) => void;
-}
+export { uploadPlatform } from './desktop-publish.ts';
+export type { UploadPlatformOptions } from './desktop-publish.ts';
+export { uploadAndroidPlatform } from './android-publish.ts';
+export type { UploadAndroidPlatformOptions } from './android-publish.ts';
 
 export interface RecordMainlandMirrorOptions {
   version: ProductVersion;
@@ -155,232 +113,6 @@ export interface PromoteReleaseOptions {
   now?: Date;
 }
 
-interface WritePlatformManifestOptions {
-  version: ProductVersion;
-  fragment: PlatformFragment;
-  mirror: MirrorRecord | null;
-  now: Date;
-}
-
-const jsonBytes = (value: unknown): Buffer =>
-  Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
-function readJsonObject(
-  object: StoredObject | null,
-  description: string
-): unknown {
-  if (!object)
-    throw new Error(`Missing ${description}; run upload for it first`);
-  try {
-    return JSON.parse(object.bytes.toString('utf8'));
-  } catch {
-    throw new Error(`Invalid JSON in ${description}`);
-  }
-}
-
-function readOptionalJson(
-  object: StoredObject | null,
-  description: string
-): unknown {
-  return object ? readJsonObject(object, description) : null;
-}
-
-async function readFragment<F extends PlatformFragment = PlatformFragment>(
-  store: ObjectStore,
-  version: ProductVersion,
-  platform: string
-): Promise<F> {
-  return validatePlatformFragment(
-    readJsonObject(
-      await store.get(fragmentKey(version, platform)),
-      `${platform} platform fragment`
-    ) as F,
-    version,
-    platform
-  );
-}
-
-async function readCandidateFragment<
-  F extends PlatformFragment = PlatformFragment
->(
-  store: ObjectStore,
-  version: ProductVersion,
-  buildId: CandidateBuildId,
-  platform: string
-): Promise<F> {
-  return validateCandidateFragment(
-    readJsonObject(
-      await store.get(candidateFragmentKey(version, buildId, platform)),
-      `${platform} candidate fragment (build ${buildId})`
-    ) as F,
-    version,
-    buildId,
-    platform
-  );
-}
-
-async function readCandidatePointer(
-  store: ObjectStore,
-  key: string,
-  version: ProductVersion,
-  platform: string
-): Promise<CandidatePointer | null> {
-  const object = await store.get(key);
-  return object
-    ? validateCandidatePointer(
-        readJsonObject(object, key) as CandidatePointer,
-        version,
-        platform
-      )
-    : null;
-}
-
-async function readPlatformManifest<
-  M extends PlatformManifest = PlatformManifest
->(store: ObjectStore, platform: string): Promise<M | null> {
-  const object = await store.get(platformManifestPath(platform));
-  return object
-    ? validatePlatformManifest(
-        readJsonObject(object, `${platform} platform manifest`) as M,
-        platform
-      )
-    : null;
-}
-
-async function readLatest(store: ObjectStore): Promise<ReleaseManifest | null> {
-  return readOptionalJson(
-    await store.get(RELEASE_MANIFEST_PATH),
-    RELEASE_MANIFEST_PATH
-  ) as ReleaseManifest | null;
-}
-
-async function assertVersionNotPromoted(
-  store: ObjectStore,
-  version: ProductVersion,
-  platform: ReleasePlatformKey,
-  incomingCommit: string
-): Promise<void> {
-  const existing = await readPlatformManifest(store, platform);
-  if (existing) {
-    const order = compareProductVersions(version, existing.version);
-    if (order < 0)
-      throw new Error(
-        `${platform} has already published ${existing.version}; cannot upload older version ${version}`
-      );
-    if (order === 0 && existing.gitCommit !== incomingCommit)
-      throw new Error(
-        `${platform} has already published ${version} from commit ${existing.gitCommit}; publish a new product version`
-      );
-  }
-  const committed = await readCandidatePointer(
-    store,
-    candidatePromotedKey(version, platform),
-    version,
-    platform
-  );
-  if (committed && committed.gitCommit !== incomingCommit)
-    throw new Error(
-      `${platform} ${version} promotion is already committed to build ${committed.buildId} (${committed.gitCommit}); publish a new product version`
-    );
-}
-
-function fragmentChunkIndexes(fragment: PlatformFragment): ReleaseArtifact[] {
-  const candidates: (ReleaseArtifact | undefined)[] =
-    releasePlatformByKey(fragment.platform).kind === 'android'
-      ? Object.values((fragment as AndroidPlatformFragment).adaptations).map(
-          ({ managedPayload }) => managedPayload.chunkIndex
-        )
-      : [fragment.managedPayload.chunkIndex];
-  const present = candidates.filter(
-    (item): item is ReleaseArtifact => item !== undefined
-  );
-  return present.filter(
-    (item, index) => present.findIndex(({ url }) => url === item.url) === index
-  );
-}
-
-async function assertArtifactsStored(
-  store: ObjectStore,
-  fragment: PlatformFragment,
-  baseUrl: string
-): Promise<void> {
-  for (const record of fragmentArtifacts(fragment)) {
-    const key = objectKey(record.url, baseUrl);
-    const stored = await store.head(key);
-    if (
-      !stored ||
-      stored.size !== record.size ||
-      stored.sha256 !== record.sha256
-    )
-      throw new Error(`Release artifact is missing or differs: ${key}`);
-  }
-  const chunkIndexArtifacts = fragmentChunkIndexes(fragment);
-  if (chunkIndexArtifacts.length === 0) return;
-  const parsed: ManagedPayloadChunkIndex[] = [];
-  for (const record of chunkIndexArtifacts) {
-    if (record.size > MAX_CHUNK_INDEX_BYTES)
-      throw new Error(
-        `Managed Payload chunk index exceeds limit (${record.size} bytes)`
-      );
-    const key = objectKey(record.url, baseUrl);
-    const stored = await store.get(key, { maxBytes: record.size });
-    if (
-      !stored ||
-      stored.bytes.length !== record.size ||
-      crypto.createHash('sha256').update(stored.bytes).digest('hex') !==
-        record.sha256
-    )
-      throw new Error(
-        `Managed Payload chunk index is missing or differs: ${key}`
-      );
-    parsed.push(parseChunkIndex(stored.bytes.toString('utf8')));
-  }
-  await verifyManagedChunksStored(store, parsed);
-}
-
-// Read back after a failed PUT to distinguish a lost response from a failed write.
-async function compareAndSwapJson<T>(
-  store: ObjectStore,
-  key: string,
-  build: (existing: T | null) => T | null,
-  maxAttempts = 4
-): Promise<T> {
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const current = await store.get(key);
-    const existing = readOptionalJson(current, key) as T | null;
-    const next = build(existing);
-    if (next === null) {
-      if (existing === null)
-        throw new Error(`Writing ${key} kept an object that does not exist`);
-      return existing;
-    }
-    const bytes = jsonBytes(next);
-    try {
-      if (
-        await store.put(key, bytes, {
-          ifMatch: current?.etag,
-          ifNoneMatch: !current,
-          contentType: 'application/json'
-        })
-      )
-        return next;
-    } catch (error) {
-      const observed = await store.get(key);
-      if (observed?.bytes.equals(bytes)) return next;
-      throw error;
-    }
-  }
-  throw new Error(
-    `Writing ${key} conflicted repeatedly; retry after the other publisher finishes`
-  );
-}
-
-function objectKey(url: string, baseUrl: string): string {
-  const base = `${baseUrl.replace(/\/$/, '')}/`;
-  if (!url.startsWith(base))
-    throw new Error('Release artifact has an unexpected origin');
-  return decodeURIComponent(url.slice(base.length));
-}
-
 function selfUpdatableAgainstPromoted(
   existing: PlatformManifest | null,
   platform: string,
@@ -394,319 +126,6 @@ function selfUpdatableAgainstPromoted(
     promoted?.historyDatabaseUserVersion === facts.historyDatabaseUserVersion &&
     promoted?.nonManagedPayloadDigest === facts.nonManagedPayloadDigest
   );
-}
-
-export async function uploadPlatform({
-  workspaceRoot,
-  platform,
-  baseUrl,
-  store
-}: UploadPlatformOptions): Promise<DesktopPlatformFragment> {
-  const rootDir = path.join(workspaceRoot, 'bazaarplusplus-installer');
-  const version = readProductVersion(workspaceRoot);
-  const validated = validateArtifactManifest({
-    rootDir,
-    manifestPath: artifactManifestPath(rootDir, platform),
-    platform,
-    version
-  });
-  const buildId = candidateBuildId(validated.manifest.gitCommit);
-  await assertVersionNotPromoted(
-    store,
-    version,
-    validated.manifest.releasePlatformKey,
-    validated.manifest.gitCommit
-  );
-  // Authoritative selfUpdatable is computed at promote time against the live Platform Release Manifest,
-  // keeping candidate fragments deterministic across re-uploads even after intervening promotions.
-  const fragment = buildPlatformFragment({
-    manifest: validated.manifest,
-    baseUrl,
-    buildId,
-    game: {
-      gameVersion: validated.lockEntry.gameVersion,
-      managedSha256: validated.lockEntry.sha256
-    },
-    selfUpdatable: false
-  });
-  // Freeze and verify every byte before the first remote write. A concurrent
-  // local build must never poison an immutable key halfway through an upload.
-  const snapshots = new Map<string, Buffer>();
-  const uploadItems: [string, ReleaseArtifact, string | undefined][] = [
-    [validated.installer, fragment.installer, undefined],
-    [validated.updater, fragment.updater, undefined],
-    [validated.signature, fragment.signatureFile, undefined],
-    [validated.managedPayload, fragment.managedPayload, undefined]
-  ];
-  if (validated.chunkIndex && fragment.managedPayload.chunkIndex) {
-    uploadItems.push([
-      validated.chunkIndex,
-      fragment.managedPayload.chunkIndex,
-      'text/plain'
-    ]);
-  }
-  const uploads = uploadItems.map(([file, record, contentType]) => {
-    if (!snapshots.has(file)) snapshots.set(file, fs.readFileSync(file));
-    const bytes = snapshots.get(file);
-    if (bytes === undefined) throw new Error(`Artifact was not read: ${file}`);
-    if (
-      bytes.length !== record.size ||
-      crypto.createHash('sha256').update(bytes).digest('hex') !== record.sha256
-    )
-      throw new Error(`Artifact changed before upload: ${file}`);
-    return { key: objectKey(record.url, baseUrl), bytes, contentType };
-  });
-  let managedChunks: ReturnType<typeof verifyAndExtractChunksForUpload> | null =
-    null;
-  if (validated.chunkIndex && fragment.managedPayload.chunkIndex) {
-    const zipBytes = snapshots.get(validated.managedPayload);
-    const chunkIndexBytes = snapshots.get(validated.chunkIndex);
-    if (!zipBytes || !chunkIndexBytes)
-      throw new Error('Managed Payload or Chunk Index snapshot was not read');
-    managedChunks = verifyAndExtractChunksForUpload(zipBytes, chunkIndexBytes);
-  }
-  if (managedChunks) await uploadManagedChunks(store, managedChunks);
-  for (const { key, bytes, contentType } of uploads) {
-    await putImmutable(store, key, bytes, contentType);
-  }
-  await putImmutable(
-    store,
-    `${objectKey(fragment.managedPayload.url, baseUrl)}.sig`,
-    Buffer.from(`${fragment.managedPayload.signature}\n`),
-    'text/plain'
-  );
-  if (fragment.managedPayload.chunkIndex) {
-    await putImmutable(
-      store,
-      `${objectKey(fragment.managedPayload.chunkIndex.url, baseUrl)}.sig`,
-      Buffer.from(`${fragment.managedPayload.chunkIndex.signature}\n`),
-      'text/plain'
-    );
-  }
-  await putImmutable(
-    store,
-    candidateFragmentKey(version, buildId, fragment.platform),
-    jsonBytes(fragment),
-    'application/json'
-  );
-  await assertVersionNotPromoted(
-    store,
-    version,
-    fragment.platform,
-    fragment.gitCommit
-  );
-  await putReplaceable(
-    store,
-    candidateCurrentKey(version, fragment.platform),
-    jsonBytes(
-      buildCandidatePointer({
-        version,
-        platform: fragment.platform,
-        gitCommit: fragment.gitCommit
-      })
-    ),
-    'application/json'
-  );
-  return fragment;
-}
-
-// Android upgrades require the signer to match the already-installed App (ADR 0009).
-async function assertAndroidSigner(
-  store: ObjectStore,
-  platform: string,
-  signerSha256: string,
-  releaseSignerSha256: string
-): Promise<void> {
-  if (signerSha256 !== releaseSignerSha256)
-    throw new Error(
-      `The Android App APK is signed by ${signerSha256}, not the release key ${releaseSignerSha256} (docs/adr/0009-android-release-key.md)`
-    );
-  const manifest = await readPlatformManifest<AndroidPlatformManifest>(
-    store,
-    platform
-  );
-  if (!manifest) return;
-  const promoted = manifest.downloads[platform].app.signerSha256;
-  if (promoted !== signerSha256)
-    throw new Error(
-      `The Android App APK is signed by ${signerSha256}, not the release key ${promoted} the promoted Android App carries; installed users could not update over it (docs/adr/0009-android-release-key.md)`
-    );
-}
-
-export async function uploadAndroidPlatform({
-  workspaceRoot,
-  baseUrl,
-  store,
-  gitState = gitStateForRoot,
-  releaseSignerSha256 = ANDROID_RELEASE_SIGNER_SHA256,
-  log = () => {}
-}: UploadAndroidPlatformOptions): Promise<AndroidPlatformFragment> {
-  const version = readProductVersion(workspaceRoot);
-  const { manifest, files } = await readAndroidArtifacts(workspaceRoot);
-  const checkout = gitState(
-    path.join(workspaceRoot, 'bazaarplusplus-installer')
-  );
-  if (manifest.gitCommit !== checkout.commit)
-    throw new Error(
-      `Android build commit mismatch: built ${manifest.gitCommit}, current ${checkout.commit}`
-    );
-  if (checkout.dirty)
-    throw new Error('Current checkout is dirty; refusing upload');
-  const { nonManagedPayloadDigest, historyDatabaseUserVersion } = manifest;
-  const androidKey = releasePlatform('android').key;
-  const buildId = candidateBuildId(manifest.gitCommit);
-  await assertVersionNotPromoted(
-    store,
-    version,
-    androidKey,
-    manifest.gitCommit
-  );
-  const fragment = buildAndroidFragment({
-    version,
-    gitCommit: manifest.gitCommit,
-    baseUrl,
-    buildId,
-    app: manifest.app,
-    adaptations: manifest.adaptations,
-    loader: manifest.loader,
-    selfUpdatable: false,
-    historyDatabaseUserVersion,
-    nonManagedPayloadDigest
-  });
-  const named: [string, string][] = [
-    [fragment.app.url, candidateKey(version, buildId, manifest.app.key)],
-    ...ANDROID_SOURCES.map((source): [string, string] => [
-      fragment.adaptations[source].interop.url,
-      manifest.adaptations[source].interop.key
-    ])
-  ];
-  for (const [url, key] of named)
-    if (objectKey(url, baseUrl) !== key)
-      throw new Error(`Android build names ${key}, not ${url}`);
-  if (fragment.app.versionCode !== manifest.app.versionCode)
-    throw new Error(
-      `The Android App was built as versionCode ${manifest.app.versionCode}, not ${fragment.app.versionCode}`
-    );
-  await assertAndroidSigner(
-    store,
-    fragment.platform,
-    fragment.app.signerSha256,
-    releaseSignerSha256
-  );
-  const allManagedChunks = new Map<
-    string,
-    { record: ManagedPayloadChunkRecord; bytes: Buffer }
-  >();
-  const chunkIndexUploads: { key: string; bytes: Buffer; signature: string }[] =
-    [];
-  for (const source of ANDROID_SOURCES) {
-    const chunkIndexFile = files.adaptations[source].chunkIndex;
-    const chunkIndexRecord =
-      fragment.adaptations[source].managedPayload.chunkIndex;
-    if (!chunkIndexFile || !chunkIndexRecord) continue;
-    const zipBytes = fs.readFileSync(files.adaptations[source].managedPayload);
-    const indexBytes = fs.readFileSync(chunkIndexFile);
-    if (
-      indexBytes.length !== chunkIndexRecord.size ||
-      crypto.createHash('sha256').update(indexBytes).digest('hex') !==
-        chunkIndexRecord.sha256
-    )
-      throw new Error(`Artifact changed before upload: ${chunkIndexFile}`);
-    for (const [chunkKey, entry] of verifyAndExtractChunksForUpload(
-      zipBytes,
-      indexBytes
-    )) {
-      allManagedChunks.set(chunkKey, entry);
-    }
-    chunkIndexUploads.push({
-      key: objectKey(chunkIndexRecord.url, baseUrl),
-      bytes: indexBytes,
-      signature: chunkIndexRecord.signature
-    });
-  }
-  if (allManagedChunks.size > 0) {
-    await uploadManagedChunks(store, allManagedChunks, { log });
-  }
-  const interops = ANDROID_SOURCES.map(
-    (source) => fragment.adaptations[source].interop
-  );
-  const uploads: [ReleaseArtifact, string, string][] = [
-    [fragment.app, files.app, 'application/vnd.android.package-archive'],
-    ...ANDROID_SOURCES.flatMap(
-      (source): [ReleaseArtifact, string, string][] => [
-        [
-          fragment.adaptations[source].interop,
-          files.adaptations[source].interop,
-          'application/zip'
-        ],
-        [
-          fragment.adaptations[source].managedPayload,
-          files.adaptations[source].managedPayload,
-          'application/zip'
-        ]
-      ]
-    )
-  ];
-  for (const [record, file, contentType] of uploads) {
-    const key = objectKey(record.url, baseUrl);
-    const stored = interops.includes(record as (typeof interops)[number])
-      ? await store.head(key)
-      : null;
-    const outcome =
-      stored?.size === record.size && stored.sha256 === record.sha256
-        ? 'present'
-        : await putImmutableFile(store, key, file, {
-            sha256: record.sha256,
-            size: record.size,
-            contentType
-          });
-    log(
-      outcome === 'present'
-        ? `Already stored: ${key}`
-        : `Uploaded ${key} (${record.size} bytes)`
-    );
-  }
-  for (const item of chunkIndexUploads) {
-    await putImmutable(store, item.key, item.bytes, 'text/plain');
-    await putImmutable(
-      store,
-      `${item.key}.sig`,
-      Buffer.from(`${item.signature}\n`),
-      'text/plain'
-    );
-  }
-  for (const source of ANDROID_SOURCES)
-    await putImmutable(
-      store,
-      `${objectKey(fragment.adaptations[source].managedPayload.url, baseUrl)}.sig`,
-      Buffer.from(`${fragment.adaptations[source].managedPayload.signature}\n`),
-      'text/plain'
-    );
-  await putImmutable(
-    store,
-    candidateFragmentKey(version, buildId, fragment.platform),
-    jsonBytes(fragment),
-    'application/json'
-  );
-  await assertVersionNotPromoted(
-    store,
-    version,
-    fragment.platform,
-    fragment.gitCommit
-  );
-  await putReplaceable(
-    store,
-    candidateCurrentKey(version, fragment.platform),
-    jsonBytes(
-      buildCandidatePointer({
-        version,
-        platform: fragment.platform,
-        gitCommit: fragment.gitCommit
-      })
-    ),
-    'application/json'
-  );
-  return fragment;
 }
 
 // Android's mirror remains recordable after latest.json advances because Android releases independently.
@@ -839,116 +258,6 @@ async function writeMirrorRecord(
     );
 }
 
-async function writePlatformManifest(
-  store: ObjectStore,
-  { version, fragment, mirror, now }: WritePlatformManifestOptions
-): Promise<PlatformManifest> {
-  return compareAndSwapJson<PlatformManifest>(
-    store,
-    platformManifestPath(fragment.platform),
-    (existing) => {
-      const manifest = buildPlatformManifest({
-        version,
-        fragment,
-        mirror,
-        existing,
-        now
-      });
-      return existing?.version === version ? null : manifest;
-    }
-  );
-}
-
-// Copy the stored manifest so a partial promotion retry preserves the original date and mirror.
-function modManifestUpdate(
-  platform: string,
-  manifest: PlatformManifest,
-  existing: PlatformManifest | null
-): PlatformManifest | null {
-  validatePlatformManifest(manifest, platform);
-  if (existing) {
-    validatePlatformManifest(existing, platform);
-    if (compareProductVersions(manifest.version, existing.version) < 0)
-      throw new Error(
-        `Refusing ${platform} mod release rollback from ${existing.version} to ${manifest.version}`
-      );
-    if (existing.version === manifest.version) {
-      if (!isDeepStrictEqual(existing, manifest))
-        throw new Error(
-          `Published ${manifest.version} ${platform} mod manifest differs; publish a new product version`
-        );
-      return null;
-    }
-  }
-  return manifest;
-}
-
-async function preflightModManifest(
-  store: ObjectStore,
-  platform: string,
-  manifest: PlatformManifest
-): Promise<void> {
-  const key = modManifestPath(platform);
-  modManifestUpdate(
-    platform,
-    manifest,
-    readOptionalJson(await store.get(key), key) as PlatformManifest | null
-  );
-}
-
-async function writeModManifest(
-  store: ObjectStore,
-  platform: string,
-  manifest: PlatformManifest
-): Promise<PlatformManifest> {
-  return compareAndSwapJson<PlatformManifest>(
-    store,
-    modManifestPath(platform),
-    (existing) => modManifestUpdate(platform, manifest, existing)
-  );
-}
-
-async function writeLockstepManifest(
-  store: ObjectStore,
-  log: (line: string) => void
-): Promise<{ latest: ReleaseManifest | null; advanced: boolean }> {
-  const platformManifests: PlatformManifest[] = [];
-  for (const platform of LOCKSTEP_PLATFORM_KEYS) {
-    const manifest = await readPlatformManifest(store, platform);
-    if (!manifest) {
-      log(
-        `${RELEASE_MANIFEST_PATH} unchanged: ${platform} has no platform manifest yet`
-      );
-      return { latest: null, advanced: false };
-    }
-    platformManifests.push(manifest);
-  }
-  const versions = new Set(
-    platformManifests.map((manifest) => manifest.version)
-  );
-  if (versions.size !== 1) {
-    log(
-      `${RELEASE_MANIFEST_PATH} unchanged: platforms are at ${[...versions].join(' and ')}`
-    );
-    return { latest: null, advanced: false };
-  }
-  let advanced = false;
-  const latest = await compareAndSwapJson<ReleaseManifest>(
-    store,
-    RELEASE_MANIFEST_PATH,
-    (existing) => {
-      const merged = mergeReleaseManifest({
-        platformManifests,
-        existingLatest: existing
-      });
-      if (existing?.version === merged.version) return null;
-      advanced = true;
-      return merged;
-    }
-  );
-  return { latest, advanced };
-}
-
 interface ConfirmPromotionPlan {
   mode: 'confirm';
   version: ProductVersion;
@@ -1022,11 +331,21 @@ async function preparePlatformPromotion({
   buildSpec: BuildIdSpec | undefined;
   baseUrl: string;
   withoutMainlandMirror: boolean;
-  releaseSignerSha256: string;
+  releaseSignerSha256?: string;
   log: (line: string) => void;
   now: Date;
 }): Promise<PlatformPromotionPlan> {
   const definition = releasePlatformByKey(key);
+  async function verifyArtifacts(fragment: PlatformFragment): Promise<void> {
+    await assertArtifactsStored(store, fragment, baseUrl);
+    if (definition.kind === 'android')
+      await assertAndroidSigner(
+        store,
+        fragment as AndroidPlatformFragment,
+        releaseSignerSha256
+      );
+  }
+
   const existing = await readPlatformManifest(store, key);
   if (existing && compareProductVersions(version, existing.version) < 0)
     throw new Error(
@@ -1038,14 +357,7 @@ async function preparePlatformPromotion({
         `${key} ${version} was already published from commit ${existing.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
       );
     const finalFragment = await readFragment(store, version, key);
-    await assertArtifactsStored(store, finalFragment, baseUrl);
-    if (definition.kind === 'android')
-      await assertAndroidSigner(
-        store,
-        key,
-        (finalFragment as AndroidPlatformFragment).app.signerSha256,
-        releaseSignerSha256
-      );
+    await verifyArtifacts(finalFragment);
     const manifest = buildPlatformManifest({
       version,
       fragment: finalFragment,
@@ -1101,14 +413,7 @@ async function preparePlatformPromotion({
     throw new Error(
       `${key} ${version} build ${buildId} is from commit ${candidateFragment.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
     );
-  await assertArtifactsStored(store, candidateFragment, baseUrl);
-  if (definition.kind === 'android')
-    await assertAndroidSigner(
-      store,
-      key,
-      (candidateFragment as AndroidPlatformFragment).app.signerSha256,
-      releaseSignerSha256
-    );
+  await verifyArtifacts(candidateFragment);
   const mirror = await readCandidateMirror(
     store,
     version,
@@ -1187,38 +492,20 @@ async function materializePlatformPromotion(
       sha256: record.sha256
     });
   }
-  if (finalFragment.kind === 'android-app') {
-    const android = finalFragment as AndroidPlatformFragment;
-    for (const source of ANDROID_SOURCES) {
-      const payload = android.adaptations[source].managedPayload;
-      await putImmutable(
-        store,
-        `${androidManagedPayloadKey(version, source)}.sig`,
-        Buffer.from(`${payload.signature}\n`),
-        'text/plain'
-      );
-      if (payload.chunkIndex) {
-        await putImmutable(
-          store,
-          `${androidManagedPayloadChunkIndexKey(version, source)}.sig`,
-          Buffer.from(`${payload.chunkIndex.signature}\n`),
-          'text/plain'
-        );
-      }
-    }
-  } else {
-    const desktop = finalFragment as DesktopPlatformFragment;
+  for (const { payload, finalKey, finalChunkIndexKey } of managedPayloads(
+    finalFragment
+  )) {
     await putImmutable(
       store,
-      `${managedPayloadKey(version, key)}.sig`,
-      Buffer.from(`${desktop.managedPayload.signature}\n`),
+      `${finalKey}.sig`,
+      Buffer.from(`${payload.signature}\n`),
       'text/plain'
     );
-    if (desktop.managedPayload.chunkIndex) {
+    if (payload.chunkIndex) {
       await putImmutable(
         store,
-        `${managedPayloadChunkIndexKey(version, key)}.sig`,
-        Buffer.from(`${desktop.managedPayload.chunkIndex.signature}\n`),
+        `${finalChunkIndexKey}.sig`,
+        Buffer.from(`${payload.chunkIndex.signature}\n`),
         'text/plain'
       );
     }
@@ -1247,7 +534,7 @@ export async function promotePlatform({
   store,
   withoutMainlandMirror = false,
   log = () => {},
-  releaseSignerSha256 = ANDROID_RELEASE_SIGNER_SHA256,
+  releaseSignerSha256,
   now = new Date()
 }: PromotePlatformOptions): Promise<PromotePlatformResult> {
   const definition = releasePlatform(platform);
@@ -1277,7 +564,7 @@ export async function promotePlatform({
   });
   await writeModManifest(store, key, manifest);
   if (!lockstep) return { platform: manifest, latest: null, advanced: false };
-  const latest = await writeLockstepManifest(store, log);
+  const latest = await advanceLockstepIfReady(store, log);
   return {
     platform: manifest,
     latest: latest.latest,
@@ -1297,51 +584,13 @@ export async function promoteRelease({
   const buildSpec = build === undefined ? undefined : parseBuildId(build);
   const existingLatest = await readLatest(store);
   if (existingLatest?.version === version) {
-    const confirmed: [string, PlatformManifest][] = [];
-    for (const platform of LOCKSTEP_PLATFORM_KEYS) {
-      const committedHash = releaseManifestPlatformCommit(
-        existingLatest,
-        platform
-      );
-      if (!committedHash)
-        throw new Error(
-          `Published ${RELEASE_MANIFEST_PATH} for ${version} lacks ${platform} gitCommit`
-        );
-      if (buildSpec && !matchesBuildSpec(committedHash, buildSpec))
-        throw new Error(
-          `${platform} ${version} was already published from commit ${committedHash}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
-        );
-      const fragment = await readFragment<DesktopPlatformFragment>(
-        store,
-        version,
-        platform
-      );
-      await assertArtifactsStored(store, fragment, baseUrl);
-      const { gitCommits: _ignored, ...rest } = existingLatest;
-      const split: DesktopPlatformManifest = {
-        ...rest,
-        gitCommit: committedHash,
-        platforms: { [platform]: existingLatest.platforms[platform] },
-        downloads: { [platform]: existingLatest.downloads[platform] }
-      };
-      validatePlatformManifest(split, platform);
-      buildPlatformManifest({ version, fragment, existing: split, now });
-      const current = await readPlatformManifest<DesktopPlatformManifest>(
-        store,
-        platform
-      );
-      // Confirming an older lockstep release must not move a platform that
-      // has since advanced. Its newer promotion owns the mod endpoint too.
-      if (current && compareProductVersions(current.version, version) > 0)
-        continue;
-      const manifest = current?.version === version ? current : split;
-      buildPlatformManifest({ version, fragment, existing: manifest, now });
-      await preflightModManifest(store, platform, manifest);
-      confirmed.push([platform, manifest]);
-    }
-    for (const [platform, manifest] of confirmed)
-      await writeModManifest(store, platform, manifest);
-    return existingLatest;
+    return confirmLockstepRelease(
+      store,
+      existingLatest,
+      buildSpec,
+      baseUrl,
+      now
+    );
   }
   const plans: PlatformPromotionPlan[] = [];
   for (const key of LOCKSTEP_PLATFORM_KEYS) {
@@ -1353,7 +602,6 @@ export async function promoteRelease({
         buildSpec,
         baseUrl,
         withoutMainlandMirror,
-        releaseSignerSha256: ANDROID_RELEASE_SIGNER_SHA256,
         log,
         now
       })
@@ -1378,15 +626,5 @@ export async function promoteRelease({
     await writeModManifest(store, plan.key, manifest);
     stored.push(manifest);
   }
-  return compareAndSwapJson<ReleaseManifest>(
-    store,
-    RELEASE_MANIFEST_PATH,
-    (existing) => {
-      const latest = mergeReleaseManifest({
-        platformManifests: stored,
-        existingLatest: existing
-      });
-      return existing?.version === version ? null : latest;
-    }
-  );
+  return (await writeLockstepManifest(store, stored)).latest;
 }

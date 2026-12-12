@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { beforeAll, expect, test } from 'vitest';
 import encoded from '../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64?raw';
 import projection from '../../bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json';
-import { decodeRun } from '../src/bundle';
+import { decodeRun, skipRunField } from '../src/bundle';
 import { MessagePack } from '../src/msgpack';
 import { parseCommand, queryWindow, type Names } from '../src/commands';
 import { accepted, finalCards, summarize } from '../src/stats';
@@ -72,7 +72,9 @@ test('skips event bodies and enforces the 64 MiB limit without buffering the pay
       } else controller.close();
     }
   });
-  await expect(new MessagePack(stream).decode()).rejects.toThrow('64 MiB');
+  await expect(new MessagePack(stream, skipRunField).decode()).rejects.toThrow(
+    '64 MiB'
+  );
 });
 test('a bare @ asks for the own stats; the rest of 战绩 is the name', () => {
   expect(parseCommand('<@!123>', names)).toEqual({ kind: '战绩' });

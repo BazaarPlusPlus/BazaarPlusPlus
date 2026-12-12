@@ -48,7 +48,7 @@ import {
   releasePurpose,
   signWithReleaseKey
 } from './android-interop.ts';
-import { releaseSourceIdentity } from './artifact-manifest.ts';
+import { installerRoot, releaseSourceIdentity } from './artifact-manifest.ts';
 import {
   ANDROID_RELEASE_SIGNER_SHA256,
   androidAppKey,
@@ -606,10 +606,6 @@ async function prepareUnlocked({
     }
   }
   return records;
-}
-
-function installerRoot(workspaceRoot: string): string {
-  return path.join(workspaceRoot, 'bazaarplusplus-installer');
 }
 
 async function withAndroidLock<T>(

@@ -294,10 +294,15 @@ const RELEASE_INPUTS: [string, string[]][] = [
     'release/downloads.ts',
     ['release', 'bot', 'site', 'installer', 'installer-windows', 'mod']
   ],
-  [
+  ...[
     'release/manifest.ts',
+    'release/manifest-core.ts',
+    'release/desktop-manifest.ts',
+    'release/android-manifest.ts'
+  ].map((file): [string, string[]] => [
+    file,
     ['release', 'android', 'installer', 'installer-windows']
-  ],
+  ]),
   ['release/fixtures/latest.json', ['release', 'mod']],
   ['release/fixtures/latest/', ['release', 'android', 'mod', 'site']],
   ['release/fixtures/game-status.json', ['release', 'site']],
@@ -367,6 +372,9 @@ const RELEASE_INPUTS: [string, string[]][] = [
   ['release/github-secrets.ts', ['release']],
   ['release/mirror.ts', ['release']],
   ['release/mod-data.ts', ['release']],
+  ['release/candidate-store.ts', ['release']],
+  ['release/android-publish.ts', ['release']],
+  ['release/desktop-publish.ts', ['release']],
   ['release/publish.ts', ['release']],
   ['release/release.just', ['release']]
 ];

@@ -97,6 +97,10 @@ interface DiscoveredArtifacts {
   signature: string;
 }
 
+export function installerRoot(workspaceRoot: string): string {
+  return path.join(workspaceRoot, 'bazaarplusplus-installer');
+}
+
 // Release source inputs, relative to the installer directory. Git matches a
 // missing path to nothing, so release-inputs.test.ts keeps every entry real.
 export const RELEASE_SOURCE_PATHS = [
