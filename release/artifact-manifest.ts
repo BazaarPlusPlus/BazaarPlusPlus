@@ -104,6 +104,9 @@ export const RELEASE_SOURCE_PATHS = [
   '../VERSION',
   '../release',
   '../scripts/git-command.ts',
+  '../packages/ui/catalog.ts',
+  '../packages/ui/src/catalog/index.ts',
+  '../packages/ui/src/catalog/contract.json',
   '../bazaarplusplus-mod'
 ];
 

@@ -267,6 +267,7 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
     const client = createCardCatalogClient({
       fetch: async () =>
         Response.json({
+          version: 4,
           cards: { cannon: 'aaaaaaaaaaaaaaaaaaaa.webp' },
           names: { cannon: 'Cannon' },
           icons: { damage: damageIcon },
@@ -545,7 +546,11 @@ describe('CardCatalog stability, fullBleed, skeleton, and dialog stack', () => {
       maxEntries: 2,
       fetch: async () => {
         calls += 1;
-        return Response.json({ cards: {}, names: { s: `S${calls}` } });
+        return Response.json({
+          version: 4,
+          cards: {},
+          names: { s: `S${calls}` }
+        });
       }
     });
 

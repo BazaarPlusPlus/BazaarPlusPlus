@@ -20,7 +20,7 @@ build:
 # Refresh the Run and Card Catalog demo snapshots. Optionally pass a local v4 export.
 refresh-demo catalog='':
     bun tools/export-run-demo.ts
-    bun tools/pin-card-art.ts "$1"
+    bun --conditions=@bpp/source tools/pin-card-art.ts "$1"
 
 fmt:
     bun run format

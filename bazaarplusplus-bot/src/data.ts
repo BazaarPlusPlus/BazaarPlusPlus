@@ -1,3 +1,7 @@
+import {
+  publishedCardSource,
+  readCatalogIndex
+} from '../../packages/ui/catalog';
 import { UserError, type Names } from './commands';
 import type { Env } from './env';
 import type { BuildSnapshot, BundleRef, HeroSnapshot } from './model';
@@ -19,11 +23,11 @@ export const names = (signal: AbortSignal) =>
   json<Names>(`${CDN}/mod-data/zh-names/zh-names.json`, signal);
 export const heroes = (signal: AbortSignal) =>
   json<HeroSnapshot>(`${CDN}/metrics/v6/heroes/latest.json`, signal);
-export type CardArt = Record<string, string>;
-export const CARD_ART = `${CDN}/card-art`;
+export type CardArt = ReturnType<typeof readCatalogIndex>['cards'];
+export const CARD_ART = publishedCardSource.base.slice(0, -1);
 export const cardArt = (signal: AbortSignal) =>
-  json<{ cards: CardArt }>(`${CARD_ART}/index.json`, signal).then(
-    (index) => index.cards
+  json<unknown>(`${CARD_ART}/index.json`, signal).then(
+    (index) => readCatalogIndex(index).cards
   );
 export const builds = (signal: AbortSignal) =>
   json<BuildSnapshot>(`${CDN}/metrics/v6/builds/latest.json`, signal);

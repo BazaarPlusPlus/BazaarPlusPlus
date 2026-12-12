@@ -284,7 +284,10 @@ describe('battle boards', () => {
         vi.stubGlobal(
           'fetch',
           vi.fn(async () =>
-            Response.json({ cards: { 'card-1': '01234567.webp' } })
+            Response.json({
+              version: 4,
+              cards: { 'card-1': '0123456789abcdef0123.webp' }
+            })
           )
         );
       }
@@ -296,7 +299,7 @@ describe('battle boards', () => {
         );
         const image = container.querySelector('.bpp-board-card img')!;
         expect(image.getAttribute('src')).toBe(
-          'https://cdn.bazaarplusplus.com/card-art/01234567.webp'
+          'https://cdn.bazaarplusplus.com/card-art/0123456789abcdef0123.webp'
         );
         await act(async () => image.dispatchEvent(new Event('error')));
       }

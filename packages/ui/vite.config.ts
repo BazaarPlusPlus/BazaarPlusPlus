@@ -2,7 +2,7 @@ import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
   pack: {
-    entry: ['src/index.ts', 'src/game/index.ts'],
+    entry: ['src/index.ts', 'src/game/index.ts', 'src/catalog/index.ts'],
     format: ['esm'],
     platform: 'browser',
     target: 'es2023',

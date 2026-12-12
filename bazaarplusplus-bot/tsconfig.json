@@ -10,6 +10,7 @@
     "noUnusedParameters": true,
     "noEmit": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "types": ["@cloudflare/workers-types", "node"]
   },

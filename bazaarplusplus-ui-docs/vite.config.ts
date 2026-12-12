@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isCatalogFile } from '../packages/ui/catalog';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import {
@@ -11,7 +12,6 @@ import {
 } from 'vite-plus';
 
 const devCardArtRoot = join(import.meta.dirname, 'e2e/fixtures/card-art');
-const devCardArtFile = /^[a-z0-9-]+\.(?:json|webp)$/;
 
 function localCardArtDev() {
   return {
@@ -34,7 +34,7 @@ function localCardArtDev() {
     }) {
       server.middlewares.use('/__card-art', (req, res, next) => {
         const name = (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
-        if (!devCardArtFile.test(name)) return next();
+        if (!isCatalogFile(name)) return next();
         const file = join(devCardArtRoot, name);
         if (!existsSync(file)) return next();
         res.setHeader(

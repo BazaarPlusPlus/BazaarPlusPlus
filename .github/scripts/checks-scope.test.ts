@@ -65,11 +65,11 @@ test('root documents, each project and global inputs select their daily gates', 
   );
   expectScopes(
     ['bazaarplusplus-installer/rust-toolchain.toml'],
-    ['installer', 'installer-windows']
+    ['installer', 'installer-windows', 'card-catalog']
   );
   expectScopes(
     ['bazaarplusplus-installer/src-tauri/.cargo/config.toml'],
-    ['installer', 'installer-windows']
+    ['installer', 'installer-windows', 'card-catalog']
   );
   expectScopes(
     ['bazaarplusplus-installer/package.json'],
@@ -157,10 +157,6 @@ test('shared inputs select owners and every contract consumer', () => {
       ['installer', 'installer-windows', 'mod', 'release']
     ],
     [
-      'bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs',
-      ['installer', 'installer-windows', 'ui']
-    ],
-    [
       'bazaarplusplus-installer/static/support/wechat-pay.svg',
       ['installer-frontend', 'site']
     ],
@@ -178,6 +174,55 @@ test('shared inputs select owners and every contract consumer', () => {
     ]
   ] satisfies [string, string[]][])
     expectScopes([file], consumers);
+});
+
+test('Card Catalog gates follow the contract, standalone CLI and embedded exporter', () => {
+  const crate = 'bazaarplusplus-installer/src-tauri/card-catalog/';
+  const consumers = [
+    'ui',
+    'installer-frontend',
+    'site',
+    'ui-docs',
+    'release',
+    'bot'
+  ];
+  const catalog = [...consumers, 'card-catalog'];
+  assert.equal(
+    unregisteredReferences(
+      'bazaarplusplus-bot/src/data.ts',
+      crate + 'src/extract.rs'
+    ).length,
+    1
+  );
+  expectScopes(['packages/ui/catalog.ts'], consumers);
+  expectScopes(['packages/ui/src/catalog/index.ts'], consumers);
+  expectScopes(['packages/ui/src/catalog/contract.json'], catalog);
+  for (const path of ['src/main.rs', 'tests/fixtures/card-text.json'])
+    expectScopes([crate + path], catalog);
+  for (const path of ['src/extract.rs', 'src/encounters.rs', 'src/files.rs'])
+    expectScopes([crate + path], [...catalog, 'installer-macos']);
+  for (const path of [
+    'src/webp.rs',
+    'src/fx.rs',
+    'src/lib.rs',
+    'src/windows.rs',
+    'Cargo.toml',
+    'build.rs',
+    'unknown'
+  ])
+    expectScopes(
+      [crate + path],
+      [...catalog, 'installer-macos', 'installer-windows']
+    );
+  for (const file of ['Cargo.lock', 'Cargo.toml'])
+    expectScopes(
+      ['bazaarplusplus-installer/src-tauri/' + file],
+      ['installer', 'installer-windows', 'release', 'card-catalog']
+    );
+  expectScopes(
+    [crate + 'src/main.rs', 'bazaarplusplus-installer/src-tauri/Cargo.lock'],
+    [...catalog, 'installer-macos', 'installer-windows']
+  );
 });
 
 test('deletions and cross-directory moves include old and new consumers', () => {
@@ -435,7 +480,7 @@ test('release, workspace scripts and agent configs select only their real consum
   expectScopes(['scripts/verify.ts'], ['release', 'mod', 'mod-windows']);
 });
 
-test('every executable or data reference from projects into release/, scripts/ and design/ (including transitive TS imports) is covered', () => {
+test('every executable or data reference from projects into shared tooling and the catalog (including transitive TS imports) is covered', () => {
   const root = path.resolve(import.meta.dirname, '../..');
   const tracked = runFixtureGit(['ls-files', '-z'], { cwd: root })
     .split('\0')
@@ -462,7 +507,8 @@ test('every executable or data reference from projects into release/, scripts/ a
 
   const TS_IMPORT =
     /^\s*(?:import|export)\s+(?!type\s)[^;'"]*?\bfrom\s+['"](\.[^'"]+)['"]|^\s*import\s+['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]\s*\)/gm;
-  const RELATIVE_ROOT_REF = /(?:\.\.\/)+(?:release|scripts|design)\/[\w./-]+/g;
+  const RELATIVE_ROOT_REF =
+    /(?:\.\.\/)+(?:release|scripts|design|packages\/ui\/src\/catalog)\/[\w./-]+/g;
   const resolveRelative = (
     fromFile: string,
     specifier: string
@@ -481,7 +527,9 @@ test('every executable or data reference from projects into release/, scripts/ a
   const isRootShared = (target: string) =>
     target.startsWith('release/') ||
     target.startsWith('scripts/') ||
-    target.startsWith('design/');
+    target.startsWith('design/') ||
+    target === 'packages/ui/catalog.ts' ||
+    target.startsWith('packages/ui/src/catalog/');
 
   const expandTarget = (entry: string, followTsImports: boolean): string[] => {
     const out: string[] = [];
@@ -543,7 +591,12 @@ test('every executable or data reference from projects into release/, scripts/ a
       for (const expanded of expandTarget(target, followTs)) {
         checkedTargets += 1;
         const lanes = selected(classifyChanges(changed(expanded)));
-        for (const scope of requiredScopes) {
+        const scopes =
+          expanded === 'packages/ui/src/catalog/contract.json' &&
+          file.startsWith('bazaarplusplus-installer/src-tauri/card-catalog/')
+            ? ['card-catalog']
+            : requiredScopes;
+        for (const scope of scopes) {
           if (!lanes.includes(scope)) {
             missing.push(`${file} -> ${expanded} (missing ${scope})`);
           }
@@ -582,7 +635,6 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
     'scripts/checks/verify.ts',
     'scripts/generate-bindings.ts',
     'src/types/generated/commands.ts',
-    'rust-toolchain.toml',
     'unknown-input'
   ]) {
     expectScopes(
@@ -598,7 +650,7 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
   }
   expectScopes(
     ['bazaarplusplus-installer/installer.just'],
-    ['installer', 'installer-windows', 'release']
+    ['installer', 'installer-windows', 'release', 'card-catalog']
   );
   assert.deepEqual(
     selected(
@@ -620,6 +672,7 @@ test('manual scopes select exactly the requested native platforms and their sour
     'full/macos': [
       'analyzer',
       'bot',
+      'card-catalog',
       'installer-frontend',
       'installer-macos',
       'macos-icon',
@@ -633,6 +686,7 @@ test('manual scopes select exactly the requested native platforms and their sour
     'full/windows': [
       'analyzer',
       'bot',
+      'card-catalog',
       'installer-frontend',
       'installer-windows',
       'mod-windows',
@@ -646,6 +700,7 @@ test('manual scopes select exactly the requested native platforms and their sour
       'analyzer',
       'android',
       'bot',
+      'card-catalog',
       'installer-frontend',
       'mod-android',
       'release',
@@ -655,14 +710,25 @@ test('manual scopes select exactly the requested native platforms and their sour
       'ui-docs'
     ],
     'installer/all': [
+      'card-catalog',
       'installer-frontend',
       'installer-macos',
       'installer-windows',
       'macos-icon'
     ],
-    'installer/macos': ['installer-frontend', 'installer-macos', 'macos-icon'],
-    'installer/windows': ['installer-frontend', 'installer-windows'],
-    'installer/android': ['installer-frontend'],
+    'installer/macos': [
+      'card-catalog',
+      'installer-frontend',
+      'installer-macos',
+      'macos-icon'
+    ],
+    'installer/windows': [
+      'card-catalog',
+      'installer-frontend',
+      'installer-windows'
+    ],
+    'installer/android': ['card-catalog', 'installer-frontend'],
+    'card-catalog/all': ['card-catalog'],
     'mod/all': ['mod-android', 'mod-macos', 'mod-windows'],
     'mod/macos': ['mod-macos'],
     'mod/windows': ['mod-windows'],

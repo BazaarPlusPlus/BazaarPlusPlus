@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+import { publishedCardSource } from '../../packages/ui/catalog';
 import { expectNoUnexpectedRequests, installGoldenRoutes } from './golden';
 import { settle } from './page';
 
-const CARD_ART_ORIGIN = 'https://cdn.bazaarplusplus.com/card-art/';
+const CARD_ART_ORIGIN = publishedCardSource.base;
 const TEXT_ZH = `text-zh-${'1'.repeat(20)}.json`;
 const TEXT_EN = `text-en-${'2'.repeat(20)}.json`;
 const ENC_ZH = `encounters-zh-${'3'.repeat(20)}.json`;

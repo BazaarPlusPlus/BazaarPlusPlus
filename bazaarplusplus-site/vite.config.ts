@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isCatalogFile } from '../packages/ui/catalog';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import {
@@ -9,8 +10,6 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
-
-const localCatalogFile = /^[a-z0-9-]+\.(?:json|webp)$/;
 
 function localCardCatalogDev() {
   const dir = process.env.BPP_LOCAL_CARD_CATALOG;
@@ -34,7 +33,7 @@ function localCardCatalogDev() {
       if (!dir) return;
       server.middlewares.use('/__card-art', (req, res, next) => {
         const name = (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
-        if (!localCatalogFile.test(name)) return next();
+        if (!isCatalogFile(name)) return next();
         const file = join(dir, name);
         if (!existsSync(file)) return next();
         res.setHeader(

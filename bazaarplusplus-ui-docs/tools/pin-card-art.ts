@@ -1,19 +1,25 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type {
-  CardFilterMeta,
-  EncounterDefinition,
-  ReplayBattle,
-  ReplayCardRef,
-  ReplayVisit
+import {
+  cardTiers,
+  type CardDefinition,
+  type CardFilterMeta,
+  type EncounterDefinition,
+  type FxMaterial,
+  type ReplayBattle,
+  type ReplayCardRef,
+  type ReplayVisit
 } from '@bazaarplusplus/ui/game';
-import type { FxMaterial } from '../../packages/ui/src/game/enchantment-fx/program';
-import type { CardDefinition } from '../../packages/ui/src/game/CardDetail';
+import {
+  catalogVersions,
+  localeFileName,
+  publishedCardSource,
+  readCatalogExport,
+  type CatalogLocale
+} from '@bazaarplusplus/ui/catalog';
 import run from '../src/demo-data/run.json';
 import replayFixture from '../src/demo-data/replay.json';
-import { cardTiers } from '../../packages/ui/src/game/types';
-import { publishedCardSource } from '../../packages/ui/src/game/catalog';
 import { encounters } from '../src/demo-data/encounters';
 
 const origin = publishedCardSource.base;
@@ -52,35 +58,8 @@ function definition(text: Text, id: string): CardDefinition {
     )
   };
 }
-const index = JSON.parse(raw.toString()) as {
-  version: number;
-  cards: Files;
-  fx?: Files;
-  game: unknown;
-  text: Files;
-  encounters?: Files;
-  names: Files;
-  icons?: Files;
-  cardChrome?: Files;
-  heroes?: Record<string, { portrait?: string; emblem?: string }>;
-  encounterArt?: Record<
-    string,
-    { background: string; portrait: string; fullBleed?: boolean }
-  >;
-};
+const index = readCatalogExport(JSON.parse(raw.toString()));
 const { fx: fxIndex, icons, cardChrome, heroes } = index;
-if (!fxIndex || !Object.keys(fxIndex).length)
-  throw new Error('Card Art index has no Enchantment FX');
-if (index.version < 4 || !icons || !heroes)
-  throw new Error(
-    'Use a v4 Card Catalog, or pass a local v4 export directory.'
-  );
-if (!cardChrome || !Object.keys(cardChrome).length)
-  throw new Error(
-    'The Card Catalog is missing cardChrome; pass a local export directory built with cardChrome.'
-  );
-if (Object.values(heroes).some(({ portrait, emblem }) => !portrait || !emblem))
-  throw new Error('The Card Catalog is missing hero portraits or emblems.');
 const zh = JSON.parse((await fetchFile(index.text.zh)).toString()) as Text;
 const en = JSON.parse((await fetchFile(index.text.en)).toString()) as Text;
 type EncountersPayload = {
@@ -89,12 +68,12 @@ type EncountersPayload = {
   cardMeta?: Record<string, CardFilterMeta>;
   encounters: Record<string, EncounterDefinition>;
 };
-const encZh = index.encounters?.zh
+const encZh = index.encounters.zh
   ? (JSON.parse(
       (await fetchFile(index.encounters.zh)).toString()
     ) as EncountersPayload)
   : null;
-const encEn = index.encounters?.en
+const encEn = index.encounters.en
   ? (JSON.parse(
       (await fetchFile(index.encounters.en)).toString()
     ) as EncountersPayload)
@@ -166,7 +145,7 @@ function pinRefs(refs: readonly (ReplayCardRef | null)[] | null | undefined) {
     if (!ref?.templateId) continue;
     const id = ref.templateId.toLowerCase();
     catalogIds.add(id);
-    if (ref.enchant && fxIndex?.[id]) fxIds.add(id);
+    if (ref.enchant && fxIndex[id]) fxIds.add(id);
   }
 }
 for (const { visit, steps } of replayFixture.replay as ReplayVisit[]) {
@@ -194,7 +173,7 @@ if (encZh) {
     for (const item of def.monster?.board ?? []) {
       const id = item.templateId.toLowerCase();
       catalogIds.add(id);
-      if (item.enchant && fxIndex?.[id]) fxIds.add(id);
+      if (item.enchant && fxIndex[id]) fxIds.add(id);
     }
     for (const skill of def.monster?.skills ?? []) {
       catalogIds.add(skill.templateId.toLowerCase());
@@ -221,7 +200,7 @@ function subset<T>(map: Record<string, T>, keys: Iterable<string>) {
 
 const art = subset(index.cards, catalogIds);
 const fx = subset(fxIndex, fxIds);
-const encounterArt = subset(index.encounterArt ?? {}, catalogIds);
+const encounterArt = subset(index.encounterArt, catalogIds);
 const files = new Set([
   ...Object.values(art),
   ...Object.values(icons),
@@ -232,8 +211,8 @@ for (const { background, portrait } of Object.values(encounterArt)) {
   files.add(portrait);
 }
 for (const hero of Object.values(heroes)) {
-  if (hero.portrait) files.add(hero.portrait);
-  if (hero.emblem) files.add(hero.emblem);
+  files.add(hero.portrait);
+  files.add(hero.emblem);
 }
 for (const file of new Set(Object.values(fx))) {
   // Keep at most one descriptor download in flight.
@@ -278,7 +257,7 @@ writeFileSync(
   ) + '\n'
 );
 
-function pinText(locale: 'en' | 'zh', text: Text) {
+function pinText(locale: CatalogLocale, text: Text) {
   const localized: Text['cards'] = {};
   const enchantments: Text['enchantments'] = [];
   const positions = new Map<number, number>();
@@ -298,27 +277,33 @@ function pinText(locale: 'en' | 'zh', text: Text) {
     localized[id] = { ...card, enchantments: effects };
   }
   const data = JSON.stringify({
-    version: 2,
+    version: catalogVersions.text,
     cards: localized,
     enchantments,
     names: subset(text.names ?? {}, catalogIds),
     tagLabels: text.tagLabels
   });
-  const digest = createHash('sha256').update(data).digest('hex').slice(0, 20);
-  const file = `text-${locale}-${digest}.json`;
+  const file = localeFileName(
+    'text',
+    locale,
+    createHash('sha256').update(data).digest('hex')
+  );
   writeFileSync(dir + file, data);
   return file;
 }
 
-function pinEncounters(locale: 'en' | 'zh', payload: EncountersPayload) {
+function pinEncounters(locale: CatalogLocale, payload: EncountersPayload) {
   const data = JSON.stringify({
-    version: 1,
+    version: catalogVersions.encounters,
     locale,
     cardMeta: subset(payload.cardMeta ?? {}, catalogIds),
     encounters: subset(payload.encounters, catalogIds)
   });
-  const digest = createHash('sha256').update(data).digest('hex').slice(0, 20);
-  const file = `encounters-${locale}-${digest}.json`;
+  const file = localeFileName(
+    'encounters',
+    locale,
+    createHash('sha256').update(data).digest('hex')
+  );
   writeFileSync(dir + file, data);
   return file;
 }

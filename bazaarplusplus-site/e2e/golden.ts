@@ -3,6 +3,10 @@ import { resolve } from 'node:path';
 
 import { expect, type Page, type Route, type TestInfo } from '@playwright/test';
 import Ajv2020 from 'ajv/dist/2020.js';
+import {
+  readCatalogExport,
+  publishedCardSource
+} from '../../packages/ui/catalog';
 
 import {
   ANDROID_GAME_STATUS_URL,
@@ -25,11 +29,9 @@ export function readJson(path: string): unknown {
   return JSON.parse(readFileSync(resolve(siteRoot, path), 'utf8'));
 }
 
-const CARD_ART_URL = 'https://cdn.bazaarplusplus.com/card-art/';
+const CARD_ART_URL = publishedCardSource.base;
 const heroArtRoot = '../bazaarplusplus-ui-docs/e2e/fixtures/card-art';
-const { heroes } = readJson(heroArtRoot + '/index.json') as {
-  heroes: Record<string, Record<string, string>>;
-};
+const { heroes } = readCatalogExport(readJson(heroArtRoot + '/index.json'));
 const heroArtFiles = new Set(Object.values(heroes).flatMap(Object.values));
 
 const HERO_FIXTURES = {

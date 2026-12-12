@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -122,6 +123,33 @@ function artDirectory(files: string[]) {
   );
   return dir;
 }
+
+test('previous-files prints only validated locale names from a stale export', () => {
+  const file = path.join(artDirectory([]), 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete index.icons.rage;
+  const previousFiles = () => {
+    fs.writeFileSync(file, JSON.stringify(index));
+    return spawnSync(
+      'bun',
+      [path.join(import.meta.dirname, 'card-art.ts'), 'previous-files', file],
+      { encoding: 'utf8' }
+    );
+  };
+  const result = previousFiles();
+  expect(result.status).toBe(0);
+  expect(result.stdout.split('\n')).toEqual([
+    text.en,
+    text.zh,
+    index.encounters.en,
+    index.encounters.zh
+  ]);
+  index.encounters.zh = index.encounters.en;
+  const invalid = previousFiles();
+  expect(invalid.status).not.toBe(0);
+  expect(invalid.stdout).toBe('');
+  expect(invalid.stderr).toContain('invalid encounters file for zh');
+});
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
@@ -262,7 +290,7 @@ test('a missing packed texture prevents index replacement', async () => {
   expect(store.order).not.toContain('index.json');
 });
 
-test('the published v2 index before Enchantment FX needs backfill', async () => {
+test('an index missing Enchantment FX needs a refresh', async () => {
   const index = path.join(artDirectory([]), 'index.json');
   const previous = JSON.parse(fs.readFileSync(index, 'utf8'));
   delete previous.fx;
@@ -278,12 +306,16 @@ test('the published v2 index before Enchantment FX needs backfill', async () => 
   ).toBe(true);
 });
 
-test('the published v3 index without heroes needs backfill', async () => {
+test('an unsupported index version needs a refresh and cannot replace the index', async () => {
   const index = path.join(artDirectory([]), 'index.json');
   const previous = JSON.parse(fs.readFileSync(index, 'utf8'));
-  previous.version = 3;
-  delete previous.heroes;
+  previous.version = 999;
   fs.writeFileSync(index, JSON.stringify(previous));
+  const store = memoryStore();
+  await expect(publishCardArt(path.dirname(index), store)).rejects.toThrow(
+    'Invalid Card Catalog index'
+  );
+  expect(store.order).toEqual([]);
   expect(
     (
       await cardArtStale(

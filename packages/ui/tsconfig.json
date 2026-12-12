@@ -9,6 +9,8 @@
     "jsxImportSource": "react",
     "types": ["node"],
     "strict": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitOverride": true,
@@ -26,6 +28,7 @@
     "test/**/*.ts",
     "test/**/*.tsx",
     "tools/**/*.ts",
+    "catalog.ts",
     "ui-classes.ts"
   ]
 }

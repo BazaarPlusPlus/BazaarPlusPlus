@@ -1,8 +1,9 @@
+import type { CatalogLocale } from '../catalog';
 import type { CardDetailLabels } from './CardDetail';
 import type { EncounterCatalogKind } from './encounter-types';
 import type { CardGemKind, CardTier, Enchantment } from './types';
 
-export type GameLocale = 'en' | 'zh';
+export type GameLocale = CatalogLocale;
 
 const chineseRanks = new Map([
   ['bronze', '青铜'],

@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card Catalog index",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 4
+    },
+    "game": {
+      "type": "object",
+      "properties": {
+        "buildid": {
+          "type": ["string", "null"]
+        },
+        "gameData": {
+          "type": ["string", "null"]
+        },
+        "zh": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["buildid", "gameData", "zh"]
+    },
+    "cards": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/art"
+      }
+    },
+    "names": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "text": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "string",
+          "pattern": "^text-en-([0-9a-f]{20})\\.json$"
+        },
+        "zh": {
+          "type": "string",
+          "pattern": "^text-zh-([0-9a-f]{20})\\.json$"
+        }
+      },
+      "required": ["en", "zh"]
+    },
+    "encounters": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "string",
+          "pattern": "^encounters-en-([0-9a-f]{20})\\.json$"
+        },
+        "zh": {
+          "type": "string",
+          "pattern": "^encounters-zh-([0-9a-f]{20})\\.json$"
+        }
+      },
+      "required": ["en", "zh"]
+    },
+    "fx": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/material"
+      }
+    },
+    "heroes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "portrait": {
+            "$ref": "#/$defs/art"
+          },
+          "emblem": {
+            "$ref": "#/$defs/art"
+          }
+        }
+      }
+    },
+    "icons": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/art"
+      }
+    },
+    "cardChrome": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/art"
+      }
+    },
+    "encounterArt": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "background": {
+            "$ref": "#/$defs/art"
+          },
+          "portrait": {
+            "$ref": "#/$defs/art"
+          },
+          "fullBleed": {
+            "type": "boolean"
+          }
+        },
+        "required": ["background", "portrait"]
+      }
+    }
+  },
+  "required": ["version", "game", "cards", "names", "text"],
+  "$defs": {
+    "art": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{20})\\.webp$"
+    },
+    "material": {
+      "type": "string",
+      "pattern": "^fx-([0-9a-f]{20})\\.json$"
+    },
+    "texture": {
+      "type": "string",
+      "pattern": "^tex-([0-9a-f]{20})\\.webp$"
+    }
+  },
+  "payloadVersions": {
+    "text": 2,
+    "encounters": 1,
+    "material": 1
+  },
+  "tierOrder": {
+    "Bronze": 0,
+    "Silver": 1,
+    "Gold": 2,
+    "Diamond": 3,
+    "Legendary": 4
+  },
+  "materialProfile": "premium-card-v1",
+  "enchantmentKeywords": {
+    "Deadly": "DANGEROUS",
+    "Ethereal": "SHINY",
+    "Fiery": "FIERY",
+    "Golden": "GOLDEN",
+    "Heavy": "HEAVY",
+    "Icy": "ICY",
+    "Mystical": "MYSTICAL",
+    "Obsidian": "OBSIDIAN",
+    "Radiant": "PRISMATIC",
+    "Restorative": "RESTORATIVE",
+    "Shielded": "TEMPERED",
+    "Shiny": "DAZZLING",
+    "Tiny": "TINY",
+    "Toxic": "TOXIC",
+    "Turbo": "TURBO",
+    "Mossy": "MOSSY"
+  },
+  "heroCodes": {
+    "Stelle": "STE",
+    "Mak": "MAK",
+    "Jules": "JUL",
+    "Dooley": "DOO",
+    "Karnok": "KAR",
+    "Pygmalien": "PYG",
+    "Vanessa": "VAN",
+    "TheDragons": "DRA"
+  },
+  "$comment": "Supported sprite keys in UI order. Only keys marked required must be present for publication.",
+  "icons": {
+    "ammo": "optional",
+    "burn": "optional",
+    "caution": "optional",
+    "charge": "optional",
+    "coins": "optional",
+    "reroll": "optional",
+    "cooldown": "optional",
+    "crit": "optional",
+    "gem": "optional",
+    "damage": "optional",
+    "destroy": "optional",
+    "flying": "optional",
+    "freeze": "optional",
+    "fusion": "optional",
+    "haste": "optional",
+    "heal": "optional",
+    "income": "optional",
+    "joy": "optional",
+    "lifesteal": "optional",
+    "health": "optional",
+    "multicast": "optional",
+    "poison": "optional",
+    "rage": "required",
+    "regen": "optional",
+    "reload": "optional",
+    "repeatable": "optional",
+    "shield": "optional",
+    "slow": "optional",
+    "strength": "optional",
+    "tempo": "optional",
+    "toughness": "optional",
+    "transform": "optional",
+    "upgrade": "optional",
+    "warning": "optional",
+    "stat-health": "optional",
+    "xp": "optional",
+    "stat-coins": "optional",
+    "prestige": "optional",
+    "prestige-broken": "required",
+    "trophy-bronze": "optional",
+    "trophy-silver": "optional",
+    "trophy-gold": "optional",
+    "trophy-diamond": "required",
+    "rank-bronze": "optional",
+    "rank-silver": "optional",
+    "rank-gold": "optional",
+    "rank-diamond": "optional",
+    "rank-legendary": "optional"
+  },
+  "cardChrome": {
+    "frame-bronze-1": "optional",
+    "frame-bronze-2": "optional",
+    "frame-bronze-3": "optional",
+    "frame-silver-1": "optional",
+    "frame-silver-2": "optional",
+    "frame-silver-3": "optional",
+    "frame-gold-1": "optional",
+    "frame-gold-2": "optional",
+    "frame-gold-3": "optional",
+    "frame-diamond-1": "optional",
+    "frame-diamond-2": "optional",
+    "frame-diamond-3": "required",
+    "frame-legendary-1": "optional",
+    "frame-legendary-2": "optional",
+    "frame-legendary-3": "optional",
+    "frame-bronze-skill": "optional",
+    "frame-silver-skill": "optional",
+    "frame-gold-skill": "optional",
+    "frame-diamond-skill": "optional",
+    "frame-legendary-skill": "required",
+    "gem-damage": "required",
+    "gem-burn": "optional",
+    "gem-heal": "optional",
+    "gem-shield": "optional",
+    "gem-poison": "optional",
+    "gem-regen": "optional",
+    "gem-lifesteal": "optional",
+    "ammo-bar": "required",
+    "ammo-pip-glow": "optional",
+    "ammo-pip-empty": "optional",
+    "multicast-plate": "required"
+  }
+}

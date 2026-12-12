@@ -67,6 +67,7 @@ const PROJECT_SCOPES: Partial<Record<string, string[]>> = {
 export const SCOPES: string[] = [
   'release',
   'ui',
+  'card-catalog',
   ...PROJECTS.flatMap((project) => PROJECT_SCOPES[project] ?? [project]),
   'macos-icon'
 ];
@@ -100,10 +101,49 @@ function dailyScopes(project: string): string[] {
     : [project];
 }
 
+const CATALOG_CRATE = 'bazaarplusplus-installer/src-tauri/card-catalog/';
+const CATALOG_CONSUMERS = [
+  'ui',
+  'installer-frontend',
+  'site',
+  'ui-docs',
+  'bot',
+  'release'
+];
+
+// The CLI and test data never enter bppinstaller. For embedded Rust, use the
+// ordinary desktop source policy only for known portable modules. Keep Windows
+// for the crate root, libwebp FFI, Cargo/build inputs and unclassified paths.
+function standaloneCatalogInput(file: string): boolean {
+  return (
+    file === `${CATALOG_CRATE}src/main.rs` ||
+    (file.startsWith(`${CATALOG_CRATE}tests/fixtures/`) &&
+      file.endsWith('.json'))
+  );
+}
+
+const PORTABLE_CATALOG_SOURCES = new Set(
+  [
+    'addressables.rs',
+    'common_strings.rs',
+    'encounters.rs',
+    'extract.rs',
+    'files.rs',
+    'json.rs',
+    'resample.rs',
+    'text.rs',
+    'texture.rs',
+    'unity.rs',
+    'premium-card-v1.json'
+  ].map((name) => `${CATALOG_CRATE}src/${name}`)
+);
+
 export function windowsBuildInput(project: string, file: string): boolean {
   if (!['mod', 'installer'].includes(project)) return false;
   const relative = file.slice(`bazaarplusplus-${project}/`.length);
   if (/windows/i.test(relative)) return true;
+  if (standaloneCatalogInput(file) || PORTABLE_CATALOG_SOURCES.has(file))
+    return false;
   if (project === 'mod') {
     return (
       /\.(csproj|props|targets|slnx)$/.test(relative) ||
@@ -128,7 +168,7 @@ export function manualSelection(inputs: ManualInputs = {}): ManualSelection {
   const scope = inputs.scope ?? 'full';
   const platform = inputs.platform ?? 'all';
   if (
-    !['full', 'installer', 'mod'].includes(scope) ||
+    !['full', 'installer', 'card-catalog', 'mod'].includes(scope) ||
     !['all', 'macos', 'windows', 'android'].includes(platform)
   ) {
     throw new Error(`Invalid manual selection: ${scope}/${platform}`);
@@ -142,8 +182,10 @@ export function manualScope(inputs?: ManualInputs): ChecksPlan {
     SCOPES.map((lane) => {
       const inScope =
         scope === 'full' ||
+        lane === scope ||
         lane.startsWith(`${scope}-`) ||
-        (scope === 'installer' && lane === 'macos-icon');
+        (scope === 'installer' &&
+          ['macos-icon', 'card-catalog'].includes(lane));
       const native =
         lane === 'macos-icon'
           ? 'macos'
@@ -220,7 +262,17 @@ export const SHARED_INPUTS: [string, string[]][] = [
   // Site browser goldens render the pinned hero portraits from the UI docs.
   ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
   ['bazaarplusplus-site/package.json', ['release']],
-  ['bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs', ['ui']],
+  ...[
+    'rust-toolchain.toml',
+    'installer.just',
+    'src-tauri/.cargo/',
+    'src-tauri/Cargo.toml',
+    'src-tauri/Cargo.lock',
+    'src-tauri/clippy.toml'
+  ].map((file): [string, string[]] => [
+    `bazaarplusplus-installer/${file}`,
+    ['card-catalog']
+  ]),
   ['bazaarplusplus-installer/static/support/', ['site']],
   ['bazaarplusplus-installer/src-tauri/resources/', ['mod']],
   ['bazaarplusplus-installer/scripts/headless.ts', ['mod']],
@@ -517,7 +569,8 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         continue;
       }
       select(
-        project === 'installer' && installerFrontendOnly(file)
+        project === 'installer' &&
+          (installerFrontendOnly(file) || standaloneCatalogInput(file))
           ? 'installer-frontend'
           : project === 'mod' &&
               (file.endsWith('.md') ||
@@ -527,6 +580,12 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
             : project,
         `Project input: ${file}`
       );
+      // Consumers depend on the wire contract, not on installer source.
+      // Registering this in SHARED_INPUTS would authorize cross-product imports.
+      if (file.startsWith(CATALOG_CRATE)) {
+        for (const scope of ['card-catalog', ...CATALOG_CONSUMERS])
+          select(scope, `Catalog exporter: ${file}`);
+      }
       if (windowsBuildInput(project, file))
         select(`${project}-windows`, `Windows build input: ${file}`);
       if (
@@ -537,8 +596,15 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       for (const consumer of sharedConsumers)
         select(consumer, `Shared input: ${file}`);
     } else if (file.startsWith('packages/ui/')) {
-      for (const consumer of ['ui', 'installer-frontend', 'site', 'ui-docs'])
+      const catalog =
+        file === 'packages/ui/catalog.ts' ||
+        file.startsWith('packages/ui/src/catalog/');
+      for (const consumer of catalog
+        ? CATALOG_CONSUMERS
+        : ['ui', 'installer-frontend', 'site', 'ui-docs'])
         select(consumer, `UI kit: ${file}`);
+      if (file === 'packages/ui/src/catalog/contract.json')
+        select('card-catalog', `Exporter contract: ${file}`);
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))
         select('release', `UI kit config: ${file}`);
     } else if (file.startsWith('packages/runs/')) {
