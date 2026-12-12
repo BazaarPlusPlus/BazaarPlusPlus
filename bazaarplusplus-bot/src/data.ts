@@ -35,7 +35,7 @@ interface Player {
   account_id: string;
   display_name: string;
 }
-export interface BundlePage {
+interface BundlePage {
   window: { stored_from_ms: number; stored_before_ms: number };
   items: BundleRef[];
   next_after: { stored_at_ms: number; bundle_id: string } | null;

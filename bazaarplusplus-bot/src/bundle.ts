@@ -55,10 +55,10 @@ function battle(value: unknown): Battle {
   const winner = optionalText(f[6]);
   const hero = optionalText(opponent[2]);
   if (typeof f[8] !== 'boolean') throw new Error('Invalid final Battle flag');
+  number(f[1]); // Validate the Battle day without retaining it.
   return {
     id: text(b[0]),
     at: integer(f[0]),
-    day: number(f[1]),
     // The mod records PVPCombat; a Ghost import records pvp.
     pvp: text(f[4]).trim().toLowerCase().startsWith('pvp'),
     final: f[8],
@@ -95,6 +95,7 @@ export async function decodeRun(
   if (root[0] !== 6 || root[1] !== runId || root[2] !== accountId)
     throw new Error('Run identity/version mismatch');
   const r = slots(root[3], 22);
+  number(r[6]); // Validate the Run day without retaining it.
   return {
     id: text(root[1]),
     account: text(root[2]),
@@ -102,7 +103,6 @@ export async function decodeRun(
     status: text(r[5]).trim().toLowerCase(),
     ended: number(r[4]),
     rank: optionalText(r[12])?.trim() ?? null,
-    day: number(r[6]),
     wins: number(r[8]),
     losses: number(r[9]),
     prestige: number(r[16]),
