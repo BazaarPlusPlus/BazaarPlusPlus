@@ -29,6 +29,7 @@ import {
   validateMirrorRecord
 } from './manifest-core.ts';
 import type {
+  ManagedPayloadTarget,
   ReleaseArtifact,
   MirrorRecord,
   CandidateBuildId
@@ -161,6 +162,14 @@ export function androidCarriedRelease(
   options: AndroidCarriedReleaseOptions
 ): AndroidCarriedRelease {
   return android.carriedRelease(options, ANDROID_RELEASE_SIGNER_SHA256);
+}
+
+export function managedPayloads(
+  fragment: PlatformFragment
+): ManagedPayloadTarget[] {
+  return releasePlatformByKey(fragment.platform).kind === 'android'
+    ? android.managedPayloads(fragment as AndroidPlatformFragment)
+    : desktop.managedPayloads(fragment as DesktopPlatformFragment);
 }
 
 export function fragmentArtifacts(

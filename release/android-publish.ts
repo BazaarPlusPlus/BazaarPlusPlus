@@ -43,10 +43,13 @@ export interface UploadAndroidPlatformOptions {
 // Android upgrades require the signer to match the already-installed App (ADR 0009).
 export async function assertAndroidSigner(
   store: ObjectStore,
-  platform: string,
-  signerSha256: string,
-  releaseSignerSha256: string
+  fragment: AndroidPlatformFragment,
+  releaseSignerSha256 = ANDROID_RELEASE_SIGNER_SHA256
 ): Promise<void> {
+  const {
+    platform,
+    app: { signerSha256 }
+  } = fragment;
   if (signerSha256 !== releaseSignerSha256)
     throw new Error(
       `The Android App APK is signed by ${signerSha256}, not the release key ${releaseSignerSha256} (docs/adr/0009-android-release-key.md)`
@@ -68,7 +71,7 @@ export async function uploadAndroidPlatform({
   baseUrl,
   store,
   gitState = gitStateForRoot,
-  releaseSignerSha256 = ANDROID_RELEASE_SIGNER_SHA256,
+  releaseSignerSha256,
   log = () => {}
 }: UploadAndroidPlatformOptions): Promise<AndroidPlatformFragment> {
   const version = readProductVersion(workspaceRoot);
@@ -115,12 +118,7 @@ export async function uploadAndroidPlatform({
     throw new Error(
       `The Android App was built as versionCode ${manifest.app.versionCode}, not ${fragment.app.versionCode}`
     );
-  await assertAndroidSigner(
-    store,
-    fragment.platform,
-    fragment.app.signerSha256,
-    releaseSignerSha256
-  );
+  await assertAndroidSigner(store, fragment, releaseSignerSha256);
   const allManagedChunks = new Map<
     string,
     { record: ManagedPayloadChunkRecord; bytes: Buffer }

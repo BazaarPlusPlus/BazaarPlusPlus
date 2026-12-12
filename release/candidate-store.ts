@@ -11,6 +11,7 @@ import {
   candidatePromotedKey,
   fragmentArtifacts,
   fragmentKey,
+  managedPayloads,
   modManifestPath,
   platformManifestPath,
   validateCandidateFragment,
@@ -25,7 +26,6 @@ import {
 } from './managed-payload-chunks.ts';
 import type { ManagedPayloadChunkIndex } from './managed-payload-chunks.ts';
 import type {
-  AndroidPlatformFragment,
   CandidateBuildId,
   CandidatePointer,
   MirrorRecord,
@@ -35,7 +35,6 @@ import type {
 } from './manifest.ts';
 import type { ProductVersion } from './product.ts';
 import type { ObjectStore, StoredObject } from './r2-store.ts';
-import { releasePlatformByKey } from './release-platforms.ts';
 import type { ReleasePlatformKey } from './release-platforms.ts';
 
 interface WritePlatformManifestOptions {
@@ -158,12 +157,9 @@ export async function assertVersionNotPromoted(
 }
 
 function fragmentChunkIndexes(fragment: PlatformFragment): ReleaseArtifact[] {
-  const candidates: (ReleaseArtifact | undefined)[] =
-    releasePlatformByKey(fragment.platform).kind === 'android'
-      ? Object.values((fragment as AndroidPlatformFragment).adaptations).map(
-          ({ managedPayload }) => managedPayload.chunkIndex
-        )
-      : [fragment.managedPayload.chunkIndex];
+  const candidates: (ReleaseArtifact | undefined)[] = managedPayloads(
+    fragment
+  ).map(({ payload }) => payload.chunkIndex);
   const present = candidates.filter(
     (item): item is ReleaseArtifact => item !== undefined
   );

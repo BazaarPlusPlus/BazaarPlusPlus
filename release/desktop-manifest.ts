@@ -6,18 +6,17 @@ import {
   LOCKSTEP_PLATFORM_KEYS,
   RELEASE_PLATFORMS
 } from './release-platforms.ts';
-import type { ReleasePlatformKey } from './release-platforms.ts';
 import type {
   DesktopGameRelease,
   ManagedPayloadDownload
 } from './downloads.ts';
 import type { ArtifactManifest, ArtifactRecord } from './artifact-manifest.ts';
 import type { PlatformManifest } from './manifest.ts';
-import type { FragmentRewrite } from './manifest-core.ts';
 import {
   SHA256,
   GIT_COMMIT,
   RELEASE_BASE_PATH,
+  assertFragmentIdentity,
   assertRecord,
   positiveInteger,
   assertManagedPayload,
@@ -31,7 +30,13 @@ import {
   managedPayloadChunkIndexKey,
   managedChunksBaseUrl
 } from './manifest-core.ts';
-import type { ReleaseArtifact, CandidateBuildId } from './manifest-core.ts';
+import type {
+  ReleaseArtifact,
+  CandidateBuildId,
+  FragmentRewrite,
+  FragmentIdentity,
+  ManagedPayloadTarget
+} from './manifest-core.ts';
 
 export interface UpdaterArtifact extends ReleaseArtifact {
   signature: string;
@@ -45,12 +50,9 @@ export type DesktopSelfUpdateFacts = {
 };
 
 /** Fragments uploaded before desktop game compatibility was tracked may omit `game`. */
-export interface DesktopPlatformFragment extends DesktopSelfUpdateFacts {
-  schemaVersion: 1;
+export interface DesktopPlatformFragment
+  extends FragmentIdentity, DesktopSelfUpdateFacts {
   kind?: undefined;
-  version: ProductVersion;
-  platform: ReleasePlatformKey;
-  gitCommit: string;
   installer: ReleaseArtifact;
   updater: UpdaterArtifact;
   signatureFile: ReleaseArtifact;
@@ -292,20 +294,7 @@ export function validateDesktopFragment(
   platform: string,
   buildId?: CandidateBuildId
 ): DesktopPlatformFragment {
-  if (
-    fragment?.schemaVersion !== 1 ||
-    fragment.version !== version ||
-    fragment.platform !== platform ||
-    !GIT_COMMIT.test(fragment.gitCommit ?? '')
-  )
-    throw new Error(`Invalid ${platform} platform fragment for ${version}`);
-  if (
-    buildId !== undefined &&
-    candidateBuildId(fragment.gitCommit) !== assertBuildId(buildId)
-  )
-    throw new Error(
-      `${platform} candidate fragment commit ${fragment.gitCommit} does not match build ${buildId}`
-    );
+  assertFragmentIdentity(fragment, version, platform, buildId);
   assertSelfUpdateFacts(fragment, version, platform, buildId);
   const { game } = fragment;
   if (game !== undefined) assertDesktopGame(game, `${platform} ${version}`);
@@ -455,6 +444,20 @@ export function mergeReleaseManifest({
     }
   }
   return latest;
+}
+
+export function managedPayloads({
+  managedPayload,
+  version,
+  platform
+}: DesktopPlatformFragment): ManagedPayloadTarget[] {
+  return [
+    {
+      payload: managedPayload,
+      finalKey: managedPayloadKey(version, platform),
+      finalChunkIndexKey: managedPayloadChunkIndexKey(version, platform)
+    }
+  ];
 }
 
 export function fragmentArtifacts(

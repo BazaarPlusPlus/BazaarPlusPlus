@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { assertProductVersion } from './product.ts';
 import type { ProductVersion } from './product.ts';
-import type { ReleasePlatformKey } from './release-platforms.ts';
 import { DOWNLOAD_PLATFORM_KEYS } from './downloads.ts';
 import type {
   AndroidAdaptation,
@@ -11,13 +10,13 @@ import type {
   InteropPackageDownload,
   ManagedPayloadDownload
 } from './downloads.ts';
-import type { FragmentRewrite } from './manifest-core.ts';
 import { ANDROID_SOURCES } from './snapshot-lock.ts';
 import type { AndroidSource, LoaderPin } from './snapshot-lock.ts';
 import {
   SHA256,
   GIT_COMMIT,
   RELEASE_BASE_PATH,
+  assertFragmentIdentity,
   assertRecord,
   positiveInteger,
   assertManagedPayload,
@@ -30,7 +29,13 @@ import {
   managedPayloadChunkIndexKey,
   managedChunksBaseUrl
 } from './manifest-core.ts';
-import type { ReleaseArtifact, CandidateBuildId } from './manifest-core.ts';
+import type {
+  ReleaseArtifact,
+  CandidateBuildId,
+  FragmentRewrite,
+  FragmentIdentity,
+  ManagedPayloadTarget
+} from './manifest-core.ts';
 
 export type AndroidLoader = Pick<LoaderPin, 'tag' | 'sha256'>;
 
@@ -49,12 +54,9 @@ export type AndroidReleaseFacts = {
   adaptations?: AndroidAdaptations;
 };
 
-export interface AndroidPlatformFragment extends AndroidReleaseFacts {
-  schemaVersion: 1;
+export interface AndroidPlatformFragment
+  extends FragmentIdentity, AndroidReleaseFacts {
   kind: 'android-app';
-  version: ProductVersion;
-  platform: ReleasePlatformKey;
-  gitCommit: string;
   adaptations: AndroidAdaptations;
   installer?: undefined;
   updater?: undefined;
@@ -515,20 +517,7 @@ export function validateAndroidFragment(
     throw new Error(
       `${platform} platform fragment for ${version} is of kind ${JSON.stringify(fragment?.kind)}, not android-app`
     );
-  if (
-    fragment.schemaVersion !== 1 ||
-    fragment.version !== version ||
-    fragment.platform !== platform ||
-    !GIT_COMMIT.test(fragment.gitCommit ?? '')
-  )
-    throw new Error(`Invalid ${platform} platform fragment for ${version}`);
-  if (
-    buildId !== undefined &&
-    candidateBuildId(fragment.gitCommit) !== assertBuildId(buildId)
-  )
-    throw new Error(
-      `${platform} candidate fragment commit ${fragment.gitCommit} does not match build ${buildId}`
-    );
+  assertFragmentIdentity(fragment, version, platform, buildId);
   if (fragment.adaptations === undefined)
     throw new Error(
       `${platform} platform fragment for ${version} has no adaptations`
@@ -556,6 +545,17 @@ export function validateAndroidPlatformManifest(
   validateAndroidRelease(release, manifest.version, platform);
   if (mainlandUrl !== undefined) assertMirrorUrl(mainlandUrl);
   return manifest;
+}
+
+export function managedPayloads({
+  adaptations,
+  version
+}: AndroidPlatformFragment): ManagedPayloadTarget[] {
+  return ANDROID_SOURCES.map((source) => ({
+    payload: adaptations[source].managedPayload,
+    finalKey: androidManagedPayloadKey(version, source),
+    finalChunkIndexKey: androidManagedPayloadChunkIndexKey(version, source)
+  }));
 }
 
 export function fragmentArtifacts(

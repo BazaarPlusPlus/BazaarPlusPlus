@@ -9,6 +9,19 @@ import type {
 } from './downloads.ts';
 import { MANAGED_CHUNKS_PREFIX } from './managed-payload-chunks.ts';
 
+export interface FragmentIdentity {
+  schemaVersion: 1;
+  version: ProductVersion;
+  platform: ReleasePlatformKey;
+  gitCommit: string;
+}
+
+export interface ManagedPayloadTarget {
+  payload: ManagedPayloadDownload;
+  finalKey: string;
+  finalChunkIndexKey: string;
+}
+
 export interface FragmentRewrite {
   selfUpdatable: boolean;
   rewriteUrl: (url: string) => string;
@@ -77,6 +90,28 @@ export function candidateBuildId(gitCommit: string): CandidateBuildId {
   if (!GIT_COMMIT.test(gitCommit ?? ''))
     throw new Error(`Invalid Git commit: ${JSON.stringify(gitCommit)}`);
   return gitCommit.slice(0, 12);
+}
+
+export function assertFragmentIdentity(
+  fragment: FragmentIdentity,
+  version: ProductVersion,
+  platform: string,
+  buildId?: CandidateBuildId
+): void {
+  if (
+    fragment?.schemaVersion !== 1 ||
+    fragment.version !== version ||
+    fragment.platform !== platform ||
+    !GIT_COMMIT.test(fragment.gitCommit ?? '')
+  )
+    throw new Error(`Invalid ${platform} platform fragment for ${version}`);
+  if (
+    buildId !== undefined &&
+    candidateBuildId(fragment.gitCommit) !== assertBuildId(buildId)
+  )
+    throw new Error(
+      `${platform} candidate fragment commit ${fragment.gitCommit} does not match build ${buildId}`
+    );
 }
 
 export function parseBuildId(value: unknown): BuildIdSpec {
