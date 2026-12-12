@@ -167,7 +167,11 @@ export function filterCards(
   for (const [id, def] of Object.entries(cards)) {
     if (def.type !== type) continue;
     const en = englishName(id) ?? '';
-    if (!query.showAll && isInternalCard(def.title, en)) continue;
+    if (
+      !query.showAll &&
+      (def.codexVisible === false || isInternalCard(def.title, en))
+    )
+      continue;
     if (queryHero !== 'all') {
       const heroes = normalizedHeroes(def.heroes);
       if (!heroes.includes(queryHero)) continue;

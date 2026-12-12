@@ -51,7 +51,10 @@ function artDirectory(files: string[]) {
   const encEnBody = JSON.stringify({
     version: 1,
     locale: 'en',
-    encounters: {}
+    encounters: {
+      pool: { codexVisible: true, options: [{ id: 'brew' }] },
+      internal: {}
+    }
   });
   const encZhBody = JSON.stringify({
     version: 1,
@@ -79,8 +82,18 @@ function artDirectory(files: string[]) {
     [encounters.zh, encZhBody]
   ])
     fs.writeFileSync(path.join(dir, name), bytes);
-  for (const file of [...files, ...Object.values(text)])
-    fs.writeFileSync(path.join(dir, file), file);
+  for (const file of files) fs.writeFileSync(path.join(dir, file), file);
+  for (const file of Object.values(text))
+    fs.writeFileSync(
+      path.join(dir, file),
+      JSON.stringify({
+        cards: {
+          example: { type: 'Item' },
+          partner: { type: 'Skill' },
+          old: { codexVisible: false }
+        }
+      })
+    );
   fs.writeFileSync(
     path.join(dir, 'index.json'),
     JSON.stringify({
@@ -88,10 +101,15 @@ function artDirectory(files: string[]) {
       text,
       encounters,
       game: { buildid: '7', gameData: 'e1', zh: 'e1' },
-      cards: { example: art },
+      cards: { example: art, partner: art, pool: art, brew: art },
       fx: { example: material },
       heroes: { Vanessa: { portrait: heroPortrait, emblem: heroEmblem } },
-      icons: { burn: burnIcon, 'trophy-diamond': diamondTrophy },
+      icons: {
+        burn: burnIcon,
+        rage: art,
+        'prestige-broken': art,
+        'trophy-diamond': diamondTrophy
+      },
       cardChrome: {
         'frame-diamond-3': frameDiamond3,
         'frame-legendary-skill': frameLegendarySkill,
@@ -109,6 +127,33 @@ test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
   await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(16);
   expect(store.order.at(-1)).toBe('index.json');
+});
+
+test.each(['example', 'partner', 'pool', 'brew'])(
+  'missing art for %s blocks upload before the first write',
+  async (id) => {
+    const dir = artDirectory([]);
+    const file = path.join(dir, 'index.json');
+    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete index.cards[id];
+    fs.writeFileSync(file, JSON.stringify(index));
+    const store = memoryStore();
+    await expect(publishCardArt(dir, store)).rejects.toThrow(id);
+    expect(store.order).toEqual([]);
+  }
+);
+
+test('an indexed skill with no image file cannot replace the catalog', async () => {
+  const dir = artDirectory([]);
+  const file = path.join(dir, 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  index.cards.partner = '1234567890abcdef1234.webp';
+  fs.writeFileSync(file, JSON.stringify(index));
+  const store = memoryStore();
+  await expect(publishCardArt(dir, store)).rejects.toThrow(
+    `missing or corrupt Card Art file: ${index.cards.partner}`
+  );
+  expect(store.order).not.toContain('index.json');
 });
 
 test('a publish refuses a file that is not a content digest', async () => {
@@ -181,6 +226,26 @@ test('a changed translation or missing locale triggers a backfill', async () => 
   fs.writeFileSync(index, JSON.stringify(previous));
   expect((await cardArtStale(index, run, async () => 'e1')).stale).toBe(true);
 });
+
+test.each(['rage', 'prestige-broken'])(
+  'missing %s triggers a rebuild and blocks publication',
+  async (key) => {
+    const dir = artDirectory([]);
+    const file = path.join(dir, 'index.json');
+    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete index.icons[key];
+    fs.writeFileSync(file, JSON.stringify(index));
+    const result = await cardArtStale(
+      file,
+      () => ({ buildid: '7' }),
+      async () => 'e1'
+    );
+    expect(result.stale).toBe(true);
+    await expect(publishCardArt(dir, memoryStore())).rejects.toThrow(
+      'missing UI icons'
+    );
+  }
+);
 
 test('a missing packed texture prevents index replacement', async () => {
   const dir = artDirectory([]);

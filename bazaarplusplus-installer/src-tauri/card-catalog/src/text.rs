@@ -530,6 +530,13 @@ fn ids_contain(list: &Value, id: &Value) -> bool {
     list.as_array().is_some_and(|a| a.contains(id))
 }
 
+fn art_key(card: &Value) -> Option<&str> {
+    card.get("ArtKey")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case("invalid"))
+}
+
 pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
     let card_tiers = card["Tiers"]
         .as_object()
@@ -547,6 +554,10 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
         }
     }
     let mut definition = Map::new();
+    if card["SpawningEligibility"] == "Never" && matches!(art_key(card), None | Some("Placeholder"))
+    {
+        definition.insert("codexVisible".into(), json!(false));
+    }
     definition.insert(
         "title".into(),
         language
@@ -766,12 +777,7 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
                     | "TCardEncounterStep"
             )
         }) {
-            let art = data
-                .get("ArtKey")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case("invalid"))
-                .map(str::to_owned);
+            let art = art_key(&data).map(str::to_owned);
             cards.push((id.clone(), kind.to_owned(), art));
             if is_definition {
                 definitions.push((id.clone(), data));
@@ -1323,6 +1329,25 @@ mod tests {
                 (&line["resolved"], &line["segments"]),
                 (&json!("none"), &json!([]))
             );
+        }
+    }
+
+    #[test]
+    fn codex_hides_only_unspawnable_definitions_without_art() {
+        let f = fixture();
+        let language = Language::new("en", &f.keywords, HashMap::new());
+        let mut raw = by_title(&f, "Radar Module").clone();
+        for (eligibility, art, hidden) in [
+            ("Never", "", true),
+            ("Never", "Placeholder", true),
+            ("Never", "real-art", false),
+            ("GuidOnly", "Icon_Achievement_StayFrosty", false),
+            ("Always", "", false),
+        ] {
+            raw["SpawningEligibility"] = json!(eligibility);
+            raw["ArtKey"] = json!(art);
+            let card = card_definition(&raw, &language).unwrap();
+            assert_eq!(card["codexVisible"] == false, hidden, "{eligibility} {art}");
         }
     }
 
