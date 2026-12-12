@@ -145,7 +145,7 @@ Android 是第三个发布平台（平台键 `android-aarch64`），不进 `late
 | Interop Package | `android/interop/<zip 的 sha256>.zip`，按内容寻址 | interop 声明的 SHA256withRSA 签名 |
 | Managed Payload zip | `<版本>/android-aarch64/managed/` | minisign 签名，由 Updater 验证 |
 
-对象键、Android App 的 `versionCode`（`androidAppVersionCode`）、`nonManagedPayloadDigest` 的算法（`androidNonManagedPayloadDigest`）以及 fragment（`kind: 'android-app'`）与平台清单的字段都由 `release/manifest.ts` 定义；平台清单 `downloads["android-aarch64"]` 的字段顺序是 `ANDROID_RELEASE_FIELDS`，有镜像记录时最后加 `mainlandUrl`。interop 声明的字节、签名与验证由 `release/android-interop.ts` 定义，共享样例在 `release/fixtures/android-interop/`。同一份 Interop Snapshot 只有一个 Interop Package，用这份快照的各次发布共用同一个对象。
+对象键、Android App 的 `versionCode`（`androidAppVersionCode`）、`nonManagedPayloadDigest` 的算法（`androidNonManagedPayloadDigest`）以及 fragment（`kind: 'android-app'`）与平台清单的字段都由 `release/android-manifest.ts` 定义。平台清单 `downloads["android-aarch64"]` 的字段顺序是 `ANDROID_RELEASE_FIELDS`，有镜像记录时最后加 `mainlandUrl`。interop 声明的字节、签名与验证由 `release/android-interop.ts` 定义，共享样例在 `release/fixtures/android-interop/`。同一份 Interop Snapshot 只有一个 Interop Package，用这份快照的各次发布共用同一个对象。
 
 ```bash
 just release::promote --platform android

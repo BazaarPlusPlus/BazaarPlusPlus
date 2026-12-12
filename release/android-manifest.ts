@@ -65,7 +65,6 @@ export interface AndroidPlatformFragment
 
 export interface AndroidDownloadRelease extends AndroidReleaseFacts {
   mainlandUrl?: string;
-  apk?: undefined;
 }
 
 export interface AndroidPlatformManifest {

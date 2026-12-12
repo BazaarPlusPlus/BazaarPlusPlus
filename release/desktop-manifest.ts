@@ -71,7 +71,6 @@ export interface DesktopDownload
   extends ReleaseArtifact, DesktopSelfUpdateFacts {
   mainlandUrl?: string;
   game?: DesktopGameRelease;
-  apk?: undefined;
   app?: undefined;
 }
 
