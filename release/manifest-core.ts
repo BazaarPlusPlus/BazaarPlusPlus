@@ -9,6 +9,12 @@ import type {
 } from './downloads.ts';
 import { MANAGED_CHUNKS_PREFIX } from './managed-payload-chunks.ts';
 
+export interface FragmentRewrite {
+  selfUpdatable: boolean;
+  rewriteUrl: (url: string) => string;
+  rewriteManaged: (payload: ManagedPayloadDownload) => ManagedPayloadDownload;
+}
+
 export interface ReleaseArtifact {
   url: string;
   size: number;
