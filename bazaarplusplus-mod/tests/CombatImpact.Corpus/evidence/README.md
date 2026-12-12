@@ -79,10 +79,10 @@ The run writes the snapshot beside the full report, as
 path. Earlier production snapshots (`periodic-impact` v5 to v7, and `combat-impact` of
 2026-08-13) are in git history at commit `90149045`.
 
-`<corpus-root>` may be a replay-payload store, a historical `run-bundles/*.mpack.gz` cache, or a
-directory of raw V6 `*.bundle` files from the analyzer. The recipe exports it to
-`<full-report-path minus .json>.corpus.json.gz` in the host lane, then projects that file in the
-Core lane.
+The exporter looks for Bundle V6 files (`*.bundle`) recursively under `<corpus-root>` and records
+`v6_bundles` as the source. If it finds none, it reads `<corpus-root>` as a replay-payload store
+(`replay_payloads`) and fails if the store is empty. The recipe exports the corpus to
+`<full-report-path minus .json>.corpus.json.gz` in the host lane, then projects it in the Core lane.
 
 The full report is intentionally kept outside Git because it contains every periodic frame and is
 roughly 70 MB for the production sample. The evidence snapshot identifies that report and its exact

@@ -6,7 +6,6 @@ using BazaarGameShared.Infra.Messages.CombatSimEvents;
 using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Infrastructure;
-using BazaarPlusPlus.ModApi;
 using BazaarPlusPlus.ModApi.Bundle;
 using MessagePack;
 
@@ -25,27 +24,15 @@ internal sealed record GameReplayCorpus(
 
     internal static GameReplayCorpus Load(string corpusPath)
     {
-        var runBundleRoot = Path.Combine(corpusPath, "run-bundles");
-        if (Directory.Exists(runBundleRoot))
-        {
-            var runBundlePaths = SampleBundlePaths(runBundleRoot, "*.mpack.gz");
-            if (runBundlePaths.Length == 0)
-                throw new InvalidOperationException($"Run-bundle cache is empty: {runBundleRoot}");
-            return LoadBundleCorpus("run_bundles", runBundlePaths);
-        }
-
-        var rawBundlePaths = SampleBundlePaths(corpusPath, "*.bundle");
-        return rawBundlePaths.Length > 0
-            ? LoadBundleCorpus("raw_v5_bundles", rawBundlePaths)
-            : LoadReplayPayloadCorpus(corpusPath);
-    }
-
-    private static string[] SampleBundlePaths(string rootPath, string searchPattern) =>
-        Directory
-            .EnumerateFiles(rootPath, searchPattern, SearchOption.AllDirectories)
+        var bundlePaths = Directory
+            .EnumerateFiles(corpusPath, "*.bundle", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal)
             .Take(BundleSampleLimit())
             .ToArray();
+        return bundlePaths.Length > 0
+            ? LoadBundleCorpus(bundlePaths)
+            : LoadReplayPayloadCorpus(corpusPath);
+    }
 
     private static int BundleSampleLimit()
     {
@@ -90,10 +77,7 @@ internal sealed record GameReplayCorpus(
         );
     }
 
-    private static GameReplayCorpus LoadBundleCorpus(
-        string sourceKind,
-        IReadOnlyList<string> bundlePaths
-    )
+    private static GameReplayCorpus LoadBundleCorpus(IReadOnlyList<string> bundlePaths)
     {
         var replays = new List<GameReplay>();
         var invalidPayloads = new List<string>();
@@ -120,47 +104,31 @@ internal sealed record GameReplayCorpus(
             }
 
             var opened = RunBundleV6Contract.Open(bundleBytes);
-            if (opened.Succeeded && opened.Value != null)
+            if (opened.Value == null)
             {
-                foreach (var battle in opened.Value.Payload.Battles)
-                {
-                    AddBundleReplay(
-                        replays,
-                        invalidPayloads,
-                        seenBattleIds,
-                        battle.BattleId,
-                        battle.Replay?.SpawnMessageBytes,
-                        battle.Replay?.CombatMessageBytes
-                    );
-                }
+                invalidPayloads.Add($"{bundleName}:{opened.FailureKind}");
                 continue;
             }
 
-            if (
-                !MessagePackGzipCodec.TryDeserialize<ContractlessRunArtifact>(
-                    bundleBytes,
-                    out var contractless,
-                    out var contractlessError,
-                    out _
+            foreach (var battle in opened.Value.Payload.Battles)
+            {
+                if (
+                    string.IsNullOrWhiteSpace(battle.BattleId)
+                    || battle.Replay
+                        is not {
+                            SpawnMessageBytes.Length: > 0,
+                            CombatMessageBytes.Length: > 0
+                        } replay
+                    || !seenBattleIds.Add(battle.BattleId)
                 )
-                || contractless == null
-            )
-            {
-                invalidPayloads.Add(
-                    $"{bundleName}:{opened.FailureKind?.ToString() ?? "OpenFailed"}/"
-                        + $"{contractlessError ?? "ContractlessOpenFailed"}"
-                );
-                continue;
-            }
-            foreach (var battle in contractless.Battles)
-            {
-                AddBundleReplay(
+                    continue;
+
+                AddReplay(
                     replays,
                     invalidPayloads,
-                    seenBattleIds,
                     battle.BattleId,
-                    battle.ReplayPayload?.SpawnMessageBytes,
-                    battle.ReplayPayload?.CombatMessageBytes
+                    replay.SpawnMessageBytes,
+                    replay.CombatMessageBytes
                 );
             }
         }
@@ -170,7 +138,7 @@ internal sealed record GameReplayCorpus(
                 "Sampled run bundles contained no replay payloads."
             );
         return new GameReplayCorpus(
-            sourceKind,
+            "v6_bundles",
             bundlePaths.Count,
             replays,
             invalidPayloads,
@@ -184,27 +152,6 @@ internal sealed record GameReplayCorpus(
         using var buffer = new MemoryStream();
         file.CopyTo(buffer);
         return buffer.ToArray();
-    }
-
-    private static void AddBundleReplay(
-        ICollection<GameReplay> replays,
-        ICollection<string> invalidPayloads,
-        ISet<string> seenBattleIds,
-        string battleId,
-        byte[]? spawnBytes,
-        byte[]? combatBytes
-    )
-    {
-        if (
-            string.IsNullOrWhiteSpace(battleId)
-            || spawnBytes is not { Length: > 0 }
-            || combatBytes is not { Length: > 0 }
-            || !seenBattleIds.Add(battleId)
-        )
-        {
-            return;
-        }
-        AddReplay(replays, invalidPayloads, battleId, spawnBytes, combatBytes);
     }
 
     private static void AddReplay(
