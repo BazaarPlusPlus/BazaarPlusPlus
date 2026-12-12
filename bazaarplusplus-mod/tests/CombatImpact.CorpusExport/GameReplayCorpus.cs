@@ -138,7 +138,7 @@ internal sealed record GameReplayCorpus(
                 "Sampled run bundles contained no replay payloads."
             );
         return new GameReplayCorpus(
-            "raw_v5_bundles",
+            "v6_bundles",
             bundlePaths.Count,
             replays,
             invalidPayloads,
