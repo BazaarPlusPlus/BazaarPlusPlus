@@ -173,11 +173,15 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-analyzer/docs/specs/consumer-data-contract.md',
     ['site', 'mod', 'installer', 'bot']
   ],
-  ['bazaarplusplus-mod/docs/contracts/', ['server', 'analyzer', 'bot', 'site']],
+  // The release lane runs @bpp/runs against the mod's V6 golden.
+  [
+    'bazaarplusplus-mod/docs/contracts/',
+    ['server', 'analyzer', 'bot', 'release']
+  ],
   ['bazaarplusplus-android/contracts/', ['mod']],
   [
     'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/',
-    ['server', 'analyzer', 'bot', 'site']
+    ['server', 'analyzer', 'bot', 'release']
   ],
   [
     'bazaarplusplus-mod/tests/BundleQueueSqliteStore.Tests/fixtures/',
@@ -212,17 +216,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
   ['bazaarplusplus-mod/build/ManagedPath.props', ['release']],
   ['bazaarplusplus-mod/build/InteropPath.props', ['release']],
   ['bazaarplusplus-mod/global.json', ['release']],
-  // The docs authoring tool type-checks against the site's decoder and fixture builder;
-  // the installer's Browser Preview Run is decoded from the same fixture.
-  [
-    'bazaarplusplus-site/src/features/runs/run-payload.ts',
-    ['installer', 'ui-docs']
-  ],
-  ['bazaarplusplus-site/tools/run-fixture/build.ts', ['ui-docs']],
-  [
-    'bazaarplusplus-site/test/fixtures/run-stream.payload.b64',
-    ['installer', 'ui-docs']
-  ],
   ['bazaarplusplus-ui-docs/package.json', ['release']],
   // Site browser goldens render the pinned hero portraits from the UI docs.
   ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
@@ -549,7 +542,7 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))
         select('release', `UI kit config: ${file}`);
     } else if (file.startsWith('packages/runs/')) {
-      for (const scope of ['installer-frontend', 'site', 'release'])
+      for (const scope of ['installer-frontend', 'site', 'ui-docs', 'release'])
         select(scope, file);
     } else if (file.startsWith('design/')) {
       if (file.endsWith('.md')) {

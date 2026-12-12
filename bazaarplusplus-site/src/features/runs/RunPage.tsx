@@ -48,7 +48,7 @@ import {
   type CardSet,
   type RunCard,
   type RunDetail
-} from './run-payload';
+} from '@bpp/runs';
 import { RunHeroMark } from './RunHeroMark';
 import {
   RunReviewView,

@@ -1,18 +1,14 @@
+import { decodeRunPayload, type CardSet, type RunCard } from '@bpp/runs';
+import { buildDecisionPath } from '@bpp/runs/decision-path';
 import {
-  decodeRunPayload,
-  type CardSet,
-  type RunCard
-} from '../../bazaarplusplus-site/src/features/runs/run-payload.ts';
-import { buildDecisionPath } from '../../packages/runs/message-stream/decision-path';
-import { FIXTURE_RUN_ID } from '../../bazaarplusplus-site/tools/run-fixture/build.ts';
-import { readFileSync, writeFileSync } from 'node:fs';
+  FIXTURE_RUN_ID,
+  streamRunPayload
+} from '@bpp/runs/test/fixtures/run-stream';
+import { writeFileSync } from 'node:fs';
 import type { ReplayBattle, ReplayCardRef } from '@bazaarplusplus/ui/game';
 
-const source = 'bazaarplusplus-site/test/fixtures/run-stream.payload.b64';
-const detail = await decodeRunPayload(
-  Buffer.from(readFileSync('../' + source, 'utf8'), 'base64'),
-  FIXTURE_RUN_ID
-);
+const source = 'packages/runs/test/fixtures/run-stream.payload.b64';
+const detail = await decodeRunPayload(streamRunPayload(), FIXTURE_RUN_ID);
 const path = await buildDecisionPath(detail);
 const visit = path?.visits.find(
   (v) =>

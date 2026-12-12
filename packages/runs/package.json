@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    ".": "./run-payload.ts",
     "./msgpack": "./msgpack.ts",
     "./decisions": "./decisions.ts",
     "./decision-path": "./message-stream/decision-path.ts",

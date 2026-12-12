@@ -1,17 +1,15 @@
-// @vitest-environment node
-
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { beforeAll, describe, expect, test, vi } from 'vite-plus/test';
 
-import { buildDecisionPath } from '../../packages/runs/message-stream/decision-path';
-import { projectVisits } from '../../packages/runs/message-stream/visits';
+import { buildDecisionPath } from '../message-stream/decision-path';
+import { projectVisits } from '../message-stream/visits';
 import {
   projectDecisions,
   type DecisionEntry
-} from '../../packages/runs/message-stream/project';
+} from '../message-stream/project';
 import {
   SchemaIndex,
   TObject,
@@ -19,39 +17,29 @@ import {
   countInputLeaves,
   countOutputLeaves,
   type Translated
-} from '../../packages/runs/message-stream/translate';
-import { MessageStream } from '../../packages/runs/message-stream/stream';
-import { unwrapMessage } from '../../packages/runs/message-stream/wire';
-import { decodeMessagePackValue } from '../../packages/runs/msgpack';
-import {
-  decodeRunPayload,
-  type RunDetail
-} from '../src/features/runs/run-payload';
+} from '../message-stream/translate';
+import { MessageStream } from '../message-stream/stream';
+import { unwrapMessage } from '../message-stream/wire';
+import { decodeMessagePackValue } from '../msgpack';
+import { decodeRunPayload, type RunDetail } from '@bpp/runs';
 import {
   FIXTURE_ACCOUNT_ID,
   FIXTURE_RUN_ID,
-  fixtureStrings
-} from '../tools/run-fixture/build';
-import { SCHEMA } from '../../packages/runs/test/fixtures/game-messages';
+  streamRunPayload
+} from './fixtures/run-stream';
+import { fixtureStrings } from '../tools/run-fixture/build';
+import { SCHEMA } from './fixtures/game-messages';
 
 // Full 727-frame replays yield between batches. Background test workers can take over five seconds.
 vi.setConfig({ testTimeout: 60_000 });
 
 const FIXTURES = resolve(import.meta.dirname, 'fixtures');
-const PAYLOAD = resolve(FIXTURES, 'run-stream.payload.b64');
 const READABLE_GOLDEN = resolve(FIXTURES, 'run-stream.readable.golden.json');
 const PATH_GOLDEN = resolve(FIXTURES, 'run-stream.path.golden.txt');
 const UPDATE = process.env.BPP_UPDATE_GOLDENS === '1';
 
-function payload(): Uint8Array {
-  return new Uint8Array(
-    Buffer.from(readFileSync(PAYLOAD, 'utf8').trim(), 'base64')
-  );
-}
-
-/** The golden's text; BPP_UPDATE_GOLDENS=1 (or a missing file) writes `actual` first. */
 function golden(path: string, actual: string): string {
-  if (UPDATE || !existsSync(path)) writeFileSync(path, actual);
+  if (UPDATE) writeFileSync(path, actual);
   return readFileSync(path, 'utf8');
 }
 
@@ -59,7 +47,7 @@ let detail: RunDetail;
 let stream: MessageStream;
 
 beforeAll(async () => {
-  detail = await decodeRunPayload(payload(), FIXTURE_RUN_ID);
+  detail = await decodeRunPayload(streamRunPayload(), FIXTURE_RUN_ID);
   stream = new MessageStream(detail.stream!, SCHEMA, detail.platform);
 });
 
@@ -289,7 +277,7 @@ describe('Fixture sanitization', () => {
       ) as string[]
     );
     expect(removed.size).toBeGreaterThan(20);
-    const left = [...fixtureStrings(payload())].filter((text) =>
+    const left = [...fixtureStrings(streamRunPayload())].filter((text) =>
       removed.has(createHash('sha256').update(text).digest('hex'))
     );
     expect(left).toEqual([]);
@@ -297,7 +285,7 @@ describe('Fixture sanitization', () => {
 
   test('identities hold placeholders: Run, account, Battles, opponents', async () => {
     const root = decodeMessagePackValue(
-      new Uint8Array((await import('node:zlib')).gunzipSync(payload()))
+      new Uint8Array((await import('node:zlib')).gunzipSync(streamRunPayload()))
     ) as unknown[];
     expect(root[1]).toBe(FIXTURE_RUN_ID);
     expect(root[2]).toBe(FIXTURE_ACCOUNT_ID);

@@ -1,7 +1,6 @@
-import { combatFacts } from '@bpp/runs/decisions';
-import type { CardSize } from '@bazaarplusplus/ui/game';
-import type { BattleMarker, StreamFrame } from '@bpp/runs/decisions';
-import { decodeMessagePack } from '@bpp/runs/msgpack';
+import { combatFacts } from './decisions';
+import type { BattleMarker, StreamFrame } from './decisions';
+import { decodeMessagePack } from './msgpack';
 
 /** The Run segment layout is bazaarplusplus-mod/docs/contracts/run-payload-v6.md. */
 const PAYLOAD_FORMAT_VERSION = 6;
@@ -15,7 +14,7 @@ export type RunCard = {
   /** The game's card type; 0 is an item. */
   type: number;
   /** Board width in slots: 1 small, 2 medium, 3 large. */
-  size: CardSize;
+  size: 1 | 2 | 3;
   /** First board slot, 0–9. */
   slot: number | null;
   name: string | null;
@@ -166,8 +165,9 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
     throw new Error('Run is not gzip');
   }
-  const reader = new Response(new Uint8Array(bytes).buffer)
-    .body!.pipeThrough(new DecompressionStream('gzip'))
+  const reader = new Blob([new Uint8Array(bytes)])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'))
     .getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;

@@ -15,7 +15,7 @@ import {
   idleStreamStatus
 } from './previewDefaults';
 
-/** The site's fixed real Run, in `vp dev` only: tests and builds keep an empty History. */
+/** The shared sanitized Run, in `vp dev` only: tests and builds keep an empty History. */
 async function previewRun(): Promise<HistoryRunDetail | null> {
   if (import.meta.env.MODE !== 'development') return null;
   return (await import('./preview-run.json')).default as HistoryRunDetail;
