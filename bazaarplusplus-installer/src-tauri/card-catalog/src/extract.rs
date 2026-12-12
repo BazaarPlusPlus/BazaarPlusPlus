@@ -5,7 +5,8 @@ use crate::json::json_string;
 use crate::resample::{resize, resize_rgba, Filter};
 use crate::text::{read_game_cards, write_card_text, GameCards, Previous};
 use crate::texture::{
-    py_round, sprite_raw, sprite_raw_with_atlas, texture_raw, Image, Raw, SpriteAtlasIndex,
+    py_round, sprite_raw, sprite_raw_with_atlas, text_icon_raw, texture_raw, Image, Raw,
+    SpriteAtlasIndex,
 };
 use crate::unity::{Env, Serialized};
 use crate::webp;
@@ -262,21 +263,27 @@ const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
     ),
 ];
 
-const ENCOUNTER_BUNDLES: [&str; 5] = [
+const ENCOUNTER_BUNDLES: &[&str] = &[
     "combat_assets_all.bundle",
     "merchant_assets_all.bundle",
     "quest_assets_all.bundle",
     "encounter_assets_all.bundle",
     "rewards_assets_all.bundle",
+    // Merchant portraits and backgrounds shared with the Dooley and Vanessa skins.
+    "skin_doo_01_assets_all.bundle",
+    "skin_dooley_assets_all.bundle",
+    "skin_van_01_assets_all.bundle",
+    "skin_vanessa_assets_all.bundle",
 ];
 
-const HERO_FIXED_BUNDLES: [&str; 9] = [
+const HERO_FIXED_BUNDLES: &[&str] = &[
     "heroobjects_assets_all.bundle",
     "defaultlocalgroup_assets_hero_dra.bundle",
     "ui_sprite_atlas_assets_all.bundle",
     "defaultlocalgroup_assets_karnok_icon.bundle",
     "defaultlocalgroup_assets_thedragons_icon.bundle",
     "fonts_assets_all.bundle",
+    "clock_assets_all.bundle",
     "ui_gameplay_assets_all.bundle",
     "ranks_assets_all.bundle",
     "defaultlocalgroup_assets_trophy_diamond_tui.bundle",
@@ -487,6 +494,8 @@ fn bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
             && name.ends_with("_assets_all.bundle")
             && name != "card_vfx_assets_all.bundle")
             || name == "skills_assets_all.bundle"
+            || name == "achievements_assets_all.bundle"
+            || name == "defaultlocalgroup_assets_assets_shaders_wip_vanessa_octopus_flat_octopus.png.bundle"
     })?;
     if out.is_empty() {
         bail!("no card or skill bundles under StreamingAssets/aa");
@@ -495,7 +504,10 @@ fn bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn encounter_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
-    aa_bundles(data_dir, |name| ENCOUNTER_BUNDLES.contains(&name))
+    aa_bundles(data_dir, |name| {
+        ENCOUNTER_BUNDLES.contains(&name)
+            || (name.starts_with("encounter_day") && name.ends_with("_assets_all.bundle"))
+    })
 }
 
 fn hero_bundles(data_dir: &Path) -> Result<Vec<PathBuf>> {
@@ -1350,10 +1362,15 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             let mut objects = HashMap::new();
             containers(&env, &files, &mut objects)?;
             let asset = |key: &str| {
-                paths
-                    .get(key)
-                    .and_then(|p| objects.get(&strip_suffix(p)))
-                    .cloned()
+                // Vanessa's Quarters has a stale GUID in GameData. Some rewards
+                // (e.g. Inspired Brew) already use the full bundle path as ArtKey.
+                let path = match paths.get(key) {
+                    Some(path) => path.as_str(),
+                    None if key == "c85a98b4c88018cd07424b5007424b50" =>
+                        "Assets/TheBazaar/Art/Encounters/Events/Event_VanessasQuarters/Event_VanessasQuarters_QuestData.asset",
+                    None => key,
+                };
+                objects.get(&strip_suffix(path)).cloned()
             };
 
             enum EncJob {
@@ -1643,11 +1660,18 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                         }
                     }
 
+                    let text_icons = objects.get(
+                        "Assets/TextMesh Pro/Fonts/Font_Icons/Text_Icon_Atlas_w_Shadows.asset",
+                    );
                     for (key, name) in UI_ICONS {
-                        let Some((file, pid, _)) = named_sprites.get(name) else {
+                        let raw = if let Some((file, pid, _)) = named_sprites.get(name) {
+                            sprite_raw_with_atlas(&env, file, *pid, Some(&atlas))
+                        } else if let Some((file, pid, _)) = text_icons {
+                            text_icon_raw(&env, file, *pid, name)
+                        } else {
                             continue;
                         };
-                        match sprite_raw_with_atlas(&env, file, *pid, Some(&atlas)) {
+                        match raw {
                             Ok(raw) => {
                                 jobs.send(Pass3Job::Icon { key, raw })
                                     .map_err(|_| anyhow!("icon encoders stopped"))?;

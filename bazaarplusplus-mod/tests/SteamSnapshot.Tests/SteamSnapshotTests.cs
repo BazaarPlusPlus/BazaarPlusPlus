@@ -105,6 +105,39 @@ public sealed class SteamSnapshotTests
     }
 
     [Fact]
+    public void SelectCardArt_includes_external_art_without_downloading_unrelated_skins()
+    {
+        const string Prefix = "Data/StreamingAssets/aa/StandaloneWindows64/";
+        string[] art =
+        [
+            "card_vanessa_assets_all.bundle",
+            "cardframes_assets_all.bundle",
+            "heroobjects_assets_all.bundle",
+            "clock_assets_all.bundle",
+            "encounter_day0_assets_all.bundle",
+            "encounter_day11_assets_all.bundle",
+            "achievements_assets_all.bundle",
+            "defaultlocalgroup_assets_assets_shaders_wip_vanessa_octopus_flat_octopus.png.bundle",
+            "skin_doo_01_assets_all.bundle",
+            "skin_dooley_assets_all.bundle",
+            "skin_van_01_assets_all.bundle",
+            "skin_vanessa_assets_all.bundle",
+        ];
+        string[] expected =
+        [
+            "Data/globalgamemanagers",
+            "Data/StreamingAssets/aa/catalog.bin",
+            .. art.Select(name => Prefix + name),
+        ];
+        var files = SnapshotFiles.SelectCardArt([
+            .. expected,
+            Prefix + "skin_karnok_assets_all.bundle",
+        ]);
+
+        Assert.Equal(expected, files.Select(file => file.Target));
+    }
+
+    [Fact]
     public void SelectCardArt_refuses_a_depot_with_only_effects()
     {
         Assert.Throws<InvalidDataException>(() =>

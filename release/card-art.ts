@@ -102,6 +102,13 @@ function validIcons(icons: unknown): icons is Record<string, string> {
   );
 }
 
+function validUiIcons(icons: unknown): icons is Record<string, string> {
+  return (
+    validIcons(icons) &&
+    ['trophy-diamond', 'rage', 'prestige-broken'].every((key) => key in icons)
+  );
+}
+
 const REQUIRED_CARD_CHROME_KEYS = [
   'frame-diamond-3',
   'frame-legendary-skill',
@@ -119,6 +126,7 @@ function validCardChrome(chrome: unknown): chrome is Record<string, string> {
 
 interface CardArtIndex {
   version?: number;
+  cards?: Record<string, string>;
   fx?: Record<string, string>;
   heroes?: Record<string, { portrait: string; emblem: string }>;
   icons?: Record<string, string>;
@@ -171,8 +179,7 @@ export async function cardArtStale(
       published.version !== 4 ||
       !validFx(published.fx) ||
       !validHeroes(published.heroes) ||
-      !validIcons(published.icons) ||
-      !published.icons['trophy-diamond'] ||
+      !validUiIcons(published.icons) ||
       !validCardChrome(published.cardChrome) ||
       locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
       locales.some(
@@ -235,6 +242,41 @@ async function eachLimited<T>(
   );
 }
 
+// The two locales share template IDs and visibility. Check the actual visible
+// entries, since a single missing card still passes the exporter's ratios.
+function checkArtCoverage(directory: string, index: CardArtIndex) {
+  const text = index.text?.en;
+  const encounters = index.encounters?.en;
+  if (!isTextFile('en', text)) throw new Error('missing Card Text file for en');
+  if (!isEncountersFile('en', encounters))
+    throw new Error('missing Encounter Catalog file for en');
+  const definitions: { cards: Record<string, { codexVisible?: boolean }> } =
+    JSON.parse(fs.readFileSync(path.join(directory, text), 'utf8'));
+  const catalog: {
+    encounters: Record<
+      string,
+      { codexVisible?: boolean; options?: { id: string }[] }
+    >;
+  } = JSON.parse(fs.readFileSync(path.join(directory, encounters), 'utf8'));
+  const missing = new Set<string>();
+  function check(id: string) {
+    if (!index.cards?.[id]) missing.add(id);
+  }
+  for (const [id, card] of Object.entries(definitions.cards))
+    if (card.codexVisible !== false) check(id);
+  for (const [id, encounter] of Object.entries(catalog.encounters)) {
+    if (!encounter.codexVisible) continue;
+    check(id);
+    for (const option of encounter.options ?? []) check(option.id);
+  }
+  if (missing.size) {
+    const labels = [...missing].map(
+      (id) => `${index.names?.[id] ?? 'unknown'} (${id})`
+    );
+    throw new Error(`missing Card Art: ${labels.join(', ')}`);
+  }
+}
+
 /** Publish the index last so readers can resolve every referenced image and locale file. */
 export async function publishCardArt(
   directory: string,
@@ -252,13 +294,15 @@ export async function publishCardArt(
   if (!files.length) throw new Error(`${directory} holds no Card Art`);
   if (!validFx(index.fx)) throw new Error('missing Enchantment FX materials');
   if (!validHeroes(index.heroes)) throw new Error('missing hero icons');
-  if (!validIcons(index.icons)) throw new Error('missing UI icons');
+  if (!validUiIcons(index.icons)) throw new Error('missing UI icons');
   if (!validCardChrome(index.cardChrome))
     throw new Error('missing card chrome');
+  checkArtCoverage(directory, index);
   const uploaded = new Set<string>();
   async function verifyAndPublish(name: string, pattern: RegExp, mime: string) {
     const digest = pattern.exec(name)?.[1];
-    if (!digest) throw new Error(`unexpected Enchantment FX filename: ${name}`);
+    const kind = pattern === artFile ? 'Card Art' : 'Enchantment FX';
+    if (!digest) throw new Error(`unexpected ${kind} filename: ${name}`);
     const local = path.join(directory, name);
     // Retired items reference objects from a previous publish.
     const bytes = fs.existsSync(local)
@@ -268,7 +312,7 @@ export async function publishCardArt(
       !bytes ||
       createHash('sha256').update(bytes).digest('hex').slice(0, 20) !== digest
     )
-      throw new Error(`missing or corrupt Enchantment FX dependency: ${name}`);
+      throw new Error(`missing or corrupt ${kind} file: ${name}`);
     if (fs.existsSync(local)) {
       await putImmutable(store, name, bytes, mime);
       uploaded.add(name);
@@ -282,7 +326,7 @@ export async function publishCardArt(
     await verifyAndPublish(file, artFile, 'image/webp');
   });
   const art = new Set(files);
-  const extraArtFiles = new Set<string>();
+  const extraArtFiles = new Set(Object.values(index.cards ?? {}));
   for (const entry of Object.values(index.heroes)) {
     extraArtFiles.add(entry.portrait);
     extraArtFiles.add(entry.emblem);

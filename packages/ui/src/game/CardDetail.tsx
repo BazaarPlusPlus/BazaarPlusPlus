@@ -131,6 +131,7 @@ function formatUnitSuffix(unit: string): string {
 
 export type CardDefinition = {
   title: string | null;
+  codexVisible?: boolean;
   type?: string;
   size: string;
   heroes?: string[];

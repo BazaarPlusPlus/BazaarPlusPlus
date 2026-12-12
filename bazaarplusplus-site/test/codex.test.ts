@@ -175,6 +175,25 @@ describe('codex filtering', () => {
     ).toEqual(['item-debug', 'item-lighter']);
   });
 
+  test('unspawnable cards without art stay searchable under show all', () => {
+    const definitions = {
+      ...cards,
+      barrel: {
+        ...cards['item-lighter'],
+        title: 'Old Barrel',
+        codexVisible: false
+      }
+    };
+    const ids = (showAll: boolean) =>
+      filterCards(definitions, () => null, {}, 'Item', {
+        ...DEFAULT_CODEX_QUERY,
+        q: 'Barrel',
+        showAll
+      }).map((row) => row.id);
+    expect(ids(false)).toEqual([]);
+    expect(ids(true)).toEqual(['barrel']);
+  });
+
   test('hides non-canonical variants by default and searches monsters by drop names', () => {
     const monsters = filterEncounters(
       encounters,

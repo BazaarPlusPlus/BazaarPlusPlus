@@ -263,7 +263,7 @@ pub fn sprite_raw_with_atlas(
 ) -> Result<Raw> {
     let s = file.read(path_id)?;
     let atlas_pid = s.at("m_SpriteAtlas.m_PathID")?.int()?;
-    let (mut raw, (x, y, w, h)) = if atlas_pid != 0 {
+    let (raw, rect) = if atlas_pid != 0 {
         let Some(index) = atlas else {
             let settings = s.at("m_RD.settingsRaw")?.int()?;
             bail!("sprite needs atlas, rotation or mesh handling (settings {settings})");
@@ -301,6 +301,39 @@ pub fn sprite_raw_with_atlas(
         );
         (texture_raw(env, &tf, tid, false)?, rect)
     };
+    crop_sprite(raw, rect)
+}
+
+/// Some TextMesh Pro icons (notably Rage) have a glyph but no standalone Sprite.
+pub fn text_icon_raw(env: &Env, file: &Serialized, id: i64, name: &str) -> Result<Raw> {
+    let sheet = file.read(id)?;
+    let character = sheet
+        .at("m_SpriteCharacterTable")?
+        .list()?
+        .iter()
+        .find(|c| c.at("m_Name").and_then(Value::str).ok() == Some(name))
+        .ok_or_else(|| anyhow!("no character named {name}"))?;
+    let index = character.at("m_GlyphIndex")?.int()?;
+    let glyph = sheet
+        .at("m_GlyphTable")?
+        .list()?
+        .iter()
+        .find(|g| g.at("m_Index").and_then(Value::int).ok() == Some(index))
+        .ok_or_else(|| anyhow!("missing glyph {index} for {name}"))?;
+    let rect = glyph.at("m_GlyphRect")?;
+    let (tf, tid) = env.deref(file, sheet.at("spriteSheet")?)?;
+    crop_sprite(
+        texture_raw(env, &tf, tid, false)?,
+        (
+            rect.at("m_X")?.float()?,
+            rect.at("m_Y")?.float()?,
+            rect.at("m_Width")?.float()?,
+            rect.at("m_Height")?.float()?,
+        ),
+    )
+}
+
+fn crop_sprite(mut raw: Raw, (x, y, w, h): (f64, f64, f64, f64)) -> Result<Raw> {
     let to = |v: f64| usize::try_from(py_round(v)).map_err(|_| anyhow!("negative sprite rect"));
     let (x0, y0, x1, y1) = (to(x)?, to(y)?, to(x + w)?, to(y + h)?);
     if x1 > raw.width || y1 > raw.height || x0 > x1 || y0 > y1 {

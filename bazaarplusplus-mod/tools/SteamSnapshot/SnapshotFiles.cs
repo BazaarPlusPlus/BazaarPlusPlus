@@ -74,7 +74,17 @@ public static class SnapshotFiles
             || IsEncounterBundle(name)
             || IsHeroBundle(name)
             || name == CardChromeBundle
-            || name is "shaders_cards_assets_all.bundle" or "textures_fx_assets_all.bundle";
+            || name
+                is "shaders_cards_assets_all.bundle"
+                    or "textures_fx_assets_all.bundle"
+                    // Partner skills use achievement icons, and Octopus has an external texture.
+                    or "achievements_assets_all.bundle"
+                    or "defaultlocalgroup_assets_assets_shaders_wip_vanessa_octopus_flat_octopus.png.bundle"
+                    // The Dooley and Vanessa merchants share their art with hero skins.
+                    or "skin_doo_01_assets_all.bundle"
+                    or "skin_dooley_assets_all.bundle"
+                    or "skin_van_01_assets_all.bundle"
+                    or "skin_vanessa_assets_all.bundle";
     }
 
     private static bool IsIllustrationBundle(string name)
@@ -90,11 +100,15 @@ public static class SnapshotFiles
     private static bool IsEncounterBundle(string name)
     {
         return name
-            is "combat_assets_all.bundle"
-                or "merchant_assets_all.bundle"
-                or "quest_assets_all.bundle"
-                or "encounter_assets_all.bundle"
-                or "rewards_assets_all.bundle";
+                is "combat_assets_all.bundle"
+                    or "merchant_assets_all.bundle"
+                    or "quest_assets_all.bundle"
+                    or "encounter_assets_all.bundle"
+                    or "rewards_assets_all.bundle"
+            || (
+                name.StartsWith("encounter_day", StringComparison.Ordinal)
+                && name.EndsWith("_assets_all.bundle", StringComparison.Ordinal)
+            );
     }
 
     private static bool IsHeroBundle(string name)
@@ -106,6 +120,7 @@ public static class SnapshotFiles
                     or "defaultlocalgroup_assets_karnok_icon.bundle"
                     or "defaultlocalgroup_assets_thedragons_icon.bundle"
                     or "fonts_assets_all.bundle"
+                    or "clock_assets_all.bundle"
                     or "ui_gameplay_assets_all.bundle"
                     or "ranks_assets_all.bundle"
                     or "defaultlocalgroup_assets_trophy_diamond_tui.bundle"
