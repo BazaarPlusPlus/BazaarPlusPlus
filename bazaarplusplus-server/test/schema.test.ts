@@ -51,13 +51,16 @@ describe('relational constraints', () => {
       foreign_keys: number;
     }>();
     expect(foreignKeys?.foreign_keys).toBe(1);
+    const missingBundleId = '01J00000000000000000000500';
     await expect(
       env.DB.prepare(
         `INSERT INTO ghost_battle_summaries (
           uploader_account_id, battle_id, bundle_id, opponent_account_id,
-          recorded_at_ms, day, hour, result, winner_combatant_id, player_display_name
-        ) VALUES ('a', 'b', 'missing', 'c', 1, 1, 1, 'win', 'Player', 'Uploader')`
-      ).run()
+          recorded_at_ms, day, hour, result, winner_combatant_id, player_display_name, object_key
+        ) VALUES ('a', 'b', ?1, 'c', 1, 1, 1, 'win', 'Player', 'Uploader', ?2)`
+      )
+        .bind(missingBundleId, `bundles/2026-08-02/${missingBundleId}.bundle`)
+        .run()
     ).rejects.toThrow();
   });
 
