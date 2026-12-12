@@ -21,6 +21,7 @@ pub struct OverlaySnapshotRow {
     pub captured_at_utc: String,
     pub image_path: Option<String>,
     pub wins: Option<i64>,
+    pub prestige: Option<i64>,
     pub battle_count: Option<i64>,
     pub rank: Option<String>,
     pub rating: Option<i64>,
@@ -150,8 +151,10 @@ select
   rs.day as battle_count,
   nullif(trim(rs.player_rank), '') as player_rank,
   rs.player_rating as player_rating,
-  rs.captured_at_ms
+  rs.captured_at_ms,
+  r.prestige
 from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
 where rs.capture_source = 'end_of_run_auto'
   and rs.captured_at_ms >= ?1
 order by rs.captured_at_ms desc, rs.screenshot_id desc
@@ -171,8 +174,10 @@ select
   rs.day as battle_count,
   nullif(trim(rs.player_rank), '') as player_rank,
   rs.player_rating as player_rating,
-  rs.captured_at_ms
+  rs.captured_at_ms,
+  r.prestige
 from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
 where rs.capture_source = 'end_of_run_auto'
 order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit 1 offset ?1
@@ -252,8 +257,10 @@ select
   rs.day as battle_count,
   nullif(trim(rs.player_rank), '') as player_rank,
   rs.player_rating as player_rating,
-  rs.captured_at_ms
+  rs.captured_at_ms,
+  r.prestige
 from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
 where rs.capture_source = 'end_of_run_auto'
   and rs.captured_at_ms >= ?1
 order by rs.captured_at_ms desc, rs.screenshot_id desc
@@ -273,8 +280,10 @@ select
   rs.day as battle_count,
   nullif(trim(rs.player_rank), '') as player_rank,
   rs.player_rating as player_rating,
-  rs.captured_at_ms
+  rs.captured_at_ms,
+  r.prestige
 from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
 where rs.capture_source = 'end_of_run_auto'
 order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit ?1
@@ -311,8 +320,10 @@ select
   rs.day as battle_count,
   nullif(trim(rs.player_rank), '') as player_rank,
   rs.player_rating as player_rating,
-  rs.captured_at_ms
+  rs.captured_at_ms,
+  r.prestige
 from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
 where rs.capture_source = 'end_of_run_auto'
   and rs.screenshot_id = ?1
 limit 1
@@ -360,6 +371,7 @@ fn map_overlay_snapshot_row(row: &rusqlite::Row<'_>) -> anyhow::Result<OverlaySn
             .with_context(unrepresentable)?,
         image_path: row.get(4)?,
         wins: row.get(5)?,
+        prestige: row.get(10)?,
         battle_count: row.get(6)?,
         rank: row.get(7)?,
         rating: row.get(8)?,

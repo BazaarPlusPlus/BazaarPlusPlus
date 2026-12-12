@@ -5,6 +5,7 @@ export type AccountRecord = {
   hero: string | null;
   victories: number | null;
   losses: number | null;
+  prestige: number | null;
   final_player_rank: string | null;
   final_player_rating: number | null;
   final_player_rating_delta: number | null;

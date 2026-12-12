@@ -418,8 +418,8 @@ describe('owner reviews and public Share IDs', () => {
         `INSERT INTO bundles (
            bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
            object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
-           has_screenshot, ended_at_ms, hero, victories, losses
-         ) VALUES (?1, ?2, 'game-owner', ?3, ?4, 100, ?5, ?5, ?5, 0, ?5, 'Mak', 10, 2)`
+           has_screenshot, ended_at_ms, hero, victories, losses, prestige
+         ) VALUES (?1, ?2, 'game-owner', ?3, ?4, 100, ?5, ?5, ?5, 0, ?5, 'Mak', 10, 2, 20)`
       ).bind(
         bundleId,
         RUN_ID,
@@ -732,6 +732,7 @@ describe('owner reviews and public Share IDs', () => {
       hero: 'Mak',
       wins: 10,
       losses: 2,
+      prestige: 20,
       days: 12,
       storedAtMs: STORED_AT_MS
     });

@@ -269,6 +269,7 @@ const RUN_PROJECTION = {
   day: 12,
   victories: 10,
   losses: 2,
+  prestige: 20,
   final_player_rank: 'Legend',
   final_player_rating: 1450,
   final_player_rating_delta: 28
@@ -1093,7 +1094,7 @@ describe('records read from Bundles', () => {
     });
 
     const rows = await env.DB.prepare(
-      `SELECT run_id, hero, victories, losses, final_player_rank, final_player_rating,
+      `SELECT run_id, hero, victories, losses, prestige, final_player_rank, final_player_rating,
               final_player_rating_delta, ended_at_ms, object_key, run_offset, run_length
        FROM bundles WHERE uploader_account_id = 'acct-anyone' ORDER BY run_id`
     ).all<Record<string, unknown> & { object_key: string }>();
@@ -1103,6 +1104,7 @@ describe('records read from Bundles', () => {
         hero: 'Vanessa',
         victories: 10,
         losses: 2,
+        prestige: 20,
         final_player_rank: 'Legend',
         final_player_rating: 1450,
         final_player_rating_delta: 28,
@@ -1115,6 +1117,7 @@ describe('records read from Bundles', () => {
         hero: null,
         victories: null,
         losses: null,
+        prestige: null,
         final_player_rank: null,
         final_player_rating: null,
         final_player_rating_delta: null,
@@ -1191,6 +1194,7 @@ describe('records read from Bundles', () => {
       hero: 'Dooley',
       victories: 4,
       losses: 2,
+      prestige: 20,
       final_player_rank: 'Legend',
       final_player_rating: 1450,
       final_player_rating_delta: 28,
@@ -1347,6 +1351,7 @@ describe('website account API', () => {
         hero: 'Vanessa',
         victories: 10,
         losses: 2,
+        prestige: 20,
         final_player_rank: 'Legend',
         final_player_rating: 1450,
         final_player_rating_delta: 28,

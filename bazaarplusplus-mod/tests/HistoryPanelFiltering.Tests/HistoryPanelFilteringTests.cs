@@ -1603,6 +1603,27 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData(10, 2, 20, HistoryRowBadge.Diamond)]
+    [InlineData(10, 1, 21, HistoryRowBadge.Diamond)]
+    [InlineData(10, 0, 19, HistoryRowBadge.Gold)]
+    [InlineData(10, 0, null, HistoryRowBadge.Gold)]
+    [InlineData(9, 0, 20, HistoryRowBadge.Silver)]
+    public void RunBadgeUsesFinalPrestige(
+        int wins,
+        int losses,
+        int? prestige,
+        HistoryRowBadge badge
+    )
+    {
+        var row = HistoryPanelRows.Run(
+            Run(victories: wins, losses: losses, prestige: prestige),
+            hero => hero ?? string.Empty,
+            DateTimeOffset.UtcNow
+        );
+        Assert(row.Badge == badge, $"Expected {badge}, got {row.Badge}.");
+    }
+
     private static HistoryRunRecord Run(
         string rank = "Bronze",
         int? rating = 100,
@@ -1610,6 +1631,7 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         DateTimeOffset? ended = null,
         int victories = 1,
         int losses = 0,
+        int? prestige = 0,
         string status = "completed"
     ) =>
         new(
@@ -1622,7 +1644,7 @@ public sealed class HistoryPanelFilteringTests : IDisposable
             10,
             1,
             40,
-            0,
+            prestige,
             5,
             1,
             10,

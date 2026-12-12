@@ -65,6 +65,7 @@ internal static class BundleManifestV6Writer
             WriteNullable(writer, "day", facts.Day);
             WriteNullable(writer, "victories", facts.Victories);
             WriteNullable(writer, "losses", facts.Losses);
+            WriteNullable(writer, "prestige", facts.Prestige);
             WriteNullable(writer, "final_player_rank", facts.FinalPlayerRank);
             WriteNullable(writer, "final_player_rating", facts.FinalPlayerRating);
             WriteNullable(writer, "final_player_rating_delta", facts.FinalPlayerRatingDelta);

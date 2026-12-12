@@ -18,11 +18,10 @@ import { errorCode, isSignedOut, type AccountRecord } from './account-api';
 /** Matches the mod's HistoryPanelFormatter.GetRunOutcomeTier, as the installer does. */
 function runOutcomeTier(
   victories: number | null,
-  losses: number | null
+  prestige: number | null
 ): RunOutcomeTier {
   const wins = victories ?? 0;
-  const battles = wins + (losses ?? 0);
-  if (wins === 10 && battles === 10) return 'diamond';
+  if (wins === 10 && prestige != null && prestige >= 20) return 'diamond';
   if (wins >= 10) return 'gold';
   if (wins >= 7) return 'silver';
   if (wins >= 4) return 'bronze';
@@ -32,13 +31,13 @@ function runOutcomeTier(
 export function RunOutcome({
   locale,
   victories,
-  losses
+  prestige
 }: {
   locale: Locale;
   victories: number | null;
-  losses: number | null;
+  prestige: number | null;
 }) {
-  const tier = runOutcomeTier(victories, losses);
+  const tier = runOutcomeTier(victories, prestige);
   return (
     <RunOutcomeBadge
       tier={tier}

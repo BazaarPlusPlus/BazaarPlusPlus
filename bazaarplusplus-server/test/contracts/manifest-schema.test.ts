@@ -16,6 +16,8 @@ test('the canonical Run-only manifest satisfies the published manifest schema', 
 test.each([
   [{ ended_at_ms: null, final_player_rating_delta: -24 }, true],
   [{ hero: 'Vanessa', status: 'completed', victories: 10 }, true],
+  [{ prestige: 20 }, true],
+  [{ prestige: '20' }, false],
   [{ ended_at_ms: 'unknown' }, false],
   [{ final_player_rank: 42 }, false]
 ])('the schema validates optional final Run facts %#', (facts, valid) => {

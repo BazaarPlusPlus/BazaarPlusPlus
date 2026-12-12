@@ -31,6 +31,7 @@ test('decodes the mod golden into the analyzer-owned projection', () => {
     status: e.status,
     ended: Date.parse(e.ended_at_utc),
     wins: e.victories,
+    prestige: e.prestige,
     rating: e.final_rating,
     delta: e.final_rating_delta
   });
@@ -95,7 +96,8 @@ test('unknown outcomes do not become zero; only decided PvP battles enter win ra
   const run = {
     ...sample,
     wins: 10,
-    losses: 0,
+    losses: 2,
+    prestige: 20,
     battles: [
       ...sample.battles,
       { ...sample.battles[0], pvp: false, winner: 'opponent' as const },
@@ -123,6 +125,26 @@ test('unknown outcomes do not become zero; only decided PvP battles enter win ra
   expect(
     finalCards({ ...sample, battles: [...sample.battles, ...sample.battles] })
   ).toBeNull();
+});
+test('perfect counts and badge colours use final prestige', () => {
+  const runs = [
+    { ...sample, wins: 10, losses: 2, prestige: 21 },
+    { ...sample, wins: 10, losses: 0, prestige: 19 },
+    { ...sample, wins: 10, losses: 0, prestige: null },
+    { ...sample, wins: 9, losses: 0, prestige: 20 }
+  ];
+  expect(summarize(runs)).toMatchObject({ tenWins: 3, perfect: 1 });
+  const html = statsHtml({
+    name: 'Player',
+    runs,
+    names,
+    from: 1,
+    before: 2,
+    art: {},
+    skipped: 0
+  });
+  expect(html.match(/color:#D8B7FF/g)).toHaveLength(1);
+  expect(html.match(/color:#E5C777/g)).toHaveLength(2);
 });
 test('rendering escapes user text and labels partial reports', () => {
   const html = statsHtml({

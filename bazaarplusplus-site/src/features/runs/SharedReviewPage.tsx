@@ -118,7 +118,7 @@ export default function SharedReviewPage({
                 <RunOutcome
                   locale={locale}
                   victories={data.meta.wins}
-                  losses={data.meta.losses}
+                  prestige={data.meta.prestige}
                 />
               )}
             </div>

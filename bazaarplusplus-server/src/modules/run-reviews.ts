@@ -406,6 +406,7 @@ export async function mintReviewShare(
     hero: string | null;
     victories: number | null;
     losses: number | null;
+    prestige: number | null;
     days: number | null;
   }
 ): Promise<{ shareId: string; expiresAtMs: number } | null> {
@@ -425,8 +426,8 @@ export async function mintReviewShare(
           .bind(record.run_id, now),
         db
           .prepare(`INSERT INTO review_shares
-          (share_id, run_id, owner_account_id, hero, wins, losses, days, created_at_ms, expires_at_ms)
-          SELECT ?1, run_id, ?3, COALESCE(?4, hero), ?5, ?6, ?7, ?8, ?9
+          (share_id, run_id, owner_account_id, hero, wins, losses, prestige, days, created_at_ms, expires_at_ms)
+          SELECT ?1, run_id, ?3, COALESCE(?4, hero), ?5, ?6, ?7, ?8, ?9, ?10
           FROM run_choice_reviews WHERE run_id = ?2
           ON CONFLICT(run_id) DO NOTHING`)
           .bind(
@@ -436,6 +437,7 @@ export async function mintReviewShare(
             record.hero,
             record.victories,
             record.losses,
+            record.prestige,
             record.days,
             now,
             now + REVIEW_SHARE_TTL_MS
@@ -573,6 +575,7 @@ export async function loadSharedReview(db: D1Database, shareId: string) {
     hero: string;
     wins: number | null;
     losses: number | null;
+    prestige: number | null;
     days: number | null;
     storedAtMs: number;
     expiresAtMs: number;
@@ -580,7 +583,7 @@ export async function loadSharedReview(db: D1Database, shareId: string) {
   } | null;
   try {
     row = await db
-      .prepare(`SELECT s.hero, s.wins, s.losses, s.days, r.stored_at_ms AS storedAtMs,
+      .prepare(`SELECT s.hero, s.wins, s.losses, s.prestige, s.days, r.stored_at_ms AS storedAtMs,
       s.expires_at_ms AS expiresAtMs, r.payload_gz
       FROM review_shares s JOIN run_choice_reviews r ON r.run_id = s.run_id
       WHERE s.share_id = ?1 AND s.expires_at_ms > ?2`)

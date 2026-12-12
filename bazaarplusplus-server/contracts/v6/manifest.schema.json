@@ -32,6 +32,7 @@
                 "day": { "type": ["integer", "null"] },
                 "victories": { "type": ["integer", "null"] },
                 "losses": { "type": ["integer", "null"] },
+                "prestige": { "type": ["integer", "null"] },
                 "final_player_rank": { "type": ["string", "null"] },
                 "final_player_rating": { "type": ["integer", "null"] },
                 "final_player_rating_delta": { "type": ["integer", "null"] }

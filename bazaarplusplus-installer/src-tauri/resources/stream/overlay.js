@@ -147,18 +147,14 @@ function normalizeDisplayMode(value) {
   return 'current';
 }
 
-function getWinsBadgeAsset(wins, battles) {
+function getWinsBadgeAsset(wins, prestige) {
   if (typeof wins !== 'number' || !Number.isFinite(wins) || wins < 0) {
     return '/assets/badges/wins/wins-0-mis.svg';
   }
 
   const safeWins = Math.max(0, Math.min(10, Math.trunc(wins)));
   if (safeWins === 10) {
-    if (
-      typeof battles === 'number' &&
-      Number.isFinite(battles) &&
-      Math.trunc(battles) === 10
-    ) {
+    if (wins === 10 && Number.isFinite(prestige) && prestige >= 20) {
       return '/assets/badges/wins/wins-10-dia.svg';
     }
     return '/assets/badges/wins/wins-10-gld.svg';
@@ -205,7 +201,7 @@ function buildRowMarkup(record) {
   const scoreMarkup = `
     <div class="meta-stack mode-${currentDisplayMode}">
       <div class="metric-tile score-tile">
-        <img class="metric-badge-svg" src="${getWinsBadgeAsset(stats.wins, stats.battles)}" alt="${stats.wins ?? 'unknown'} wins" loading="eager" />
+        <img class="metric-badge-svg" src="${getWinsBadgeAsset(stats.wins, record?.prestige)}" alt="${stats.wins ?? 'unknown'} wins" loading="eager" />
       </div>
       <div class="metric-tile secondary-tile">
         <img class="metric-badge-svg" src="${secondBadgeSrc}" alt="${secondBadgeAlt}" loading="eager" />
@@ -358,6 +354,7 @@ function getRecordKey(record) {
     record?.id ?? '',
     record?.captured_at ?? '',
     record?.wins ?? '',
+    record?.prestige ?? '',
     record?.battle_count ?? '',
     record?.strip_url ?? ''
   ].join('::');

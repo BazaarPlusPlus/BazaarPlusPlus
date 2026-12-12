@@ -490,7 +490,7 @@ export default function RunPage({ location, replacePage }: Props) {
               <RunOutcome
                 locale={locale}
                 victories={run.victories}
-                losses={run.losses}
+                prestige={run.prestige}
               />
             </div>
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-bpp-small tabular-nums">

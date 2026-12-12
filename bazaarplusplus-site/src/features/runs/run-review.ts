@@ -575,6 +575,7 @@ export type SharedReviewMeta = {
   hero: string | null;
   wins: number | null;
   losses: number | null;
+  prestige: number | null;
   days: number | null;
 };
 
@@ -589,6 +590,7 @@ export function decodeSharedReviewMeta(
     hero: text(root?.hero),
     wins: count(root?.wins),
     losses: count(root?.losses),
+    prestige: count(root?.prestige),
     days: intIn(root?.days, 1, Number.MAX_SAFE_INTEGER)
   };
 }

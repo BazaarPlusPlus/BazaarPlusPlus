@@ -48,6 +48,7 @@ const runs = Array.from({ length: 235 }, (_, index) => ({
   result: 'win',
   victories: 10,
   losses: 0,
+  prestige: 20,
   final_day: 10,
   final_player_rank: null,
   final_player_rating: null,

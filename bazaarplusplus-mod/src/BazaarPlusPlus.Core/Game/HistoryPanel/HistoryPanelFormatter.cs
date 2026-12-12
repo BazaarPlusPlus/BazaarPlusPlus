@@ -52,13 +52,10 @@ public static class HistoryPanelFormatter
             return null;
 
         var wins = run.Victories ?? 0;
-        var losses = run.Losses ?? 0;
-        var totalBattles = wins + losses;
-
-        if (wins == 10 && totalBattles == 10)
+        if (wins == 10 && run.Prestige >= 20)
             return RunOutcomeTier.Diamond;
 
-        if (wins >= 10 && totalBattles > 10)
+        if (wins >= 10)
             return RunOutcomeTier.Gold;
 
         if (wins >= 7)

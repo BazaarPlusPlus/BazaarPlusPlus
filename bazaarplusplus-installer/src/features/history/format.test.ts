@@ -66,20 +66,21 @@ describe('History run outcomes', () => {
     [4, 3, 'bronze', '青铜胜利', 'Bronze victory'],
     [6, 3, 'bronze', '青铜胜利', 'Bronze victory'],
     [7, 3, 'silver', '白银胜利', 'Silver victory'],
-    [9, 3, 'silver', '白银胜利', 'Silver victory'],
-    [10, 1, 'gold', '黄金胜利', 'Gold victory'],
+    [9, 20, 'silver', '白银胜利', 'Silver victory'],
+    [10, 19, 'gold', '黄金胜利', 'Gold victory'],
     [10, 3, 'gold', '黄金胜利', 'Gold victory'],
     [11, 0, 'gold', '黄金胜利', 'Gold victory'],
-    [10, 0, 'diamond', '钻石胜利', 'Diamond victory'],
-    [10, null, 'diamond', '钻石胜利', 'Diamond victory'],
+    [10, 20, 'diamond', '钻石胜利', 'Diamond victory'],
+    [10, 21, 'diamond', '钻石胜利', 'Diamond victory'],
+    [10, null, 'gold', '黄金胜利', 'Gold victory'],
     [null, null, 'misfortune', '惨淡旅程', 'Misfortune journey']
   ] as const)(
-    'presents a completed %s-win, %s-loss run with its mod tier and localized label',
-    (victories, losses, tier, zh, en) => {
+    'presents a completed %s-win, %s-prestige run with its mod tier and localized label',
+    (victories, prestige, tier, zh, en) => {
       const outcome = formatRunResultLabel({
         result: (victories ?? 0) >= 10 ? 'win' : 'loss',
         victories,
-        losses
+        prestige
       });
 
       expect(outcome.tier).toBe(tier);
@@ -96,7 +97,7 @@ describe('History run outcomes', () => {
     const outcome = formatRunResultLabel({
       result,
       victories: 10,
-      losses: 0
+      prestige: 20
     });
 
     expect(outcome.tier).toBeUndefined();

@@ -126,7 +126,7 @@ export function formatDateTime(
 }
 
 export function formatRunResultLabel(
-  run: Pick<HistoryRunRow, 'result' | 'victories' | 'losses'>
+  run: Pick<HistoryRunRow, 'result' | 'victories' | 'prestige'>
 ): {
   key: MessageKey;
   tier: RunOutcomeTier | undefined;
@@ -141,11 +141,10 @@ export function formatRunResultLabel(
 
   // Match the mod's HistoryPanelFormatter.GetRunOutcomeTier, including null counts.
   const wins = run.victories ?? 0;
-  const totalBattles = wins + (run.losses ?? 0);
-  if (wins === 10 && totalBattles === 10) {
+  if (wins === 10 && run.prestige != null && run.prestige >= 20) {
     return { key: 'runResultDiamond', tier: 'diamond' };
   }
-  if (wins >= 10 && totalBattles > 10) {
+  if (wins >= 10) {
     return { key: 'runResultGold', tier: 'gold' };
   }
   if (wins >= 7) {

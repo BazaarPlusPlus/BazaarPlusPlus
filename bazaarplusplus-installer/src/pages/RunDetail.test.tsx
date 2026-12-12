@@ -61,6 +61,7 @@ function detail(runId = 'run-1'): HistoryRunDetail {
       result: 'win',
       victories: 10,
       losses: 0,
+      prestige: 20,
       final_day: 10,
       final_player_rank: null,
       final_player_rating: null,
