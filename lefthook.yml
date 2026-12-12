@@ -25,7 +25,7 @@ pre-commit:
       run: just installer::check-fast
 
     - name: ui-docs
-      glob: '{bazaarplusplus-ui-docs/**,packages/ui/**,design/**,JUSTFILE}'
+      glob: '{bazaarplusplus-ui-docs/**,packages/ui/**,packages/runs/**,design/**,JUSTFILE}'
       run: just ui-docs::check
     - name: site
       glob: '{bazaarplusplus-site/**,packages/ui/**,packages/runs/**,design/**,bazaarplusplus-analyzer/contracts/**,release/**,JUSTFILE}'

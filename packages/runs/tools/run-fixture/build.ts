@@ -1,7 +1,7 @@
 // Builds a Run segment (RunPayloadV6, gzip) from a Run exported from a local history database,
 // and by default removes the identities in it so it can be committed as a fixture.
 //
-//   bun tools/run-fixture/build.ts <events.json> <run.json> <history.db> <out.b64>
+//   bun packages/runs/tools/run-fixture/build.ts <events.json> <run.json> <history.db> <out.b64>
 //       [--keep-identities] [--hashes <out.json>]
 //
 // events.json and run.json are `sqlite3 -json` rows of run_events and runs for one Run. Account
@@ -16,25 +16,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import schemaJson from '../../../packages/runs/message-stream/game-message-schema.json';
-import type { GameMessageSchema } from '../../../packages/runs/message-stream/schema';
+import schemaJson from '../../message-stream/game-message-schema.json';
+import type { GameMessageSchema } from '../../message-stream/schema';
 import {
   SchemaIndex,
   TMap,
   TObject,
   translateMessage,
   type Translated
-} from '../../../packages/runs/message-stream/translate';
-import { unwrapMessage } from '../../../packages/runs/message-stream/wire';
-import { decodeMessagePackValue, MpMap } from '../../../packages/runs/msgpack';
+} from '../../message-stream/translate';
+import { unwrapMessage } from '../../message-stream/wire';
+import { decodeMessagePackValue, MpMap } from '../../msgpack';
 import { gzipRun } from '../../test/fixtures/run-payload';
-import {
-  rewriteStrings,
-  wrapLz4BlockArray
-} from '../../../packages/runs/test/fixtures/rewrite';
+import { rewriteStrings, wrapLz4BlockArray } from '../../test/fixtures/rewrite';
 
-export const FIXTURE_RUN_ID = '00000000-0000-4000-8000-000000000001';
-export const FIXTURE_ACCOUNT_ID = '00000000-0000-4000-8000-000000000002';
+import {
+  FIXTURE_ACCOUNT_ID,
+  FIXTURE_RUN_ID
+} from '../../test/fixtures/run-stream';
 
 type EventRow = {
   seq: number;

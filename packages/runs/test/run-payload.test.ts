@@ -1,12 +1,10 @@
-// @vitest-environment node
-
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { describe, expect, test } from 'vite-plus/test';
 
-import { decodeRunPayload } from '../src/features/runs/run-payload';
+import { decodeRunPayload } from '@bpp/runs';
 import {
   SAMPLE_RUN_ID,
   gzipRun,
@@ -15,7 +13,7 @@ import {
 
 const GOLDEN = resolve(
   import.meta.dirname,
-  '../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
+  '../../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
 );
 
 function golden(): Uint8Array {

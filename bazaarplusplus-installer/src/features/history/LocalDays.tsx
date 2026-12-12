@@ -1,61 +1,17 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode
-} from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   DayCard,
   DecisionReplay,
   StreamFrames,
   fillTerm,
-  useCardCatalog,
-  type ReplayBattle,
-  type ReplayCardRef,
-  type ReplayPlacedCard
+  useCardCatalog
 } from '@bazaarplusplus/ui/game';
-import {
-  combatFacts,
-  decisionDays,
-  type EventBattle,
-  type MessageStream,
-  type ReplayVisit
-} from '@bpp/runs/decisions';
+import type { DecisionReplayData } from '@bpp/runs';
+import { decisionDays, type EventBattle } from '@bpp/runs/decisions';
 import { useI18n } from '../../i18n/LocaleProvider';
-import type {
-  HistoryBattleCard,
-  HistoryBattleRow,
-  HistoryRunDetail
-} from '../../types/backend';
+import type { HistoryBattleRow, HistoryRunDetail } from '../../types/backend';
 import { formatHero } from './format';
-
-function toPlaced(c: HistoryBattleCard): ReplayPlacedCard {
-  return {
-    instanceId: c.instance_id,
-    templateId: c.template_id.toLowerCase(),
-    size: c.size === 3 || c.size === 2 ? c.size : 1,
-    slot: c.slot ?? 0,
-    tier: c.tier,
-    enchant: c.enchant,
-    type: null,
-    tag: null,
-    price: null
-  };
-}
-
-function toCardRef(c: HistoryBattleCard): ReplayCardRef {
-  return {
-    instanceId: c.instance_id,
-    templateId: c.template_id.toLowerCase(),
-    size: c.size === 3 || c.size === 2 ? c.size : 1,
-    tier: c.tier,
-    enchant: c.enchant,
-    type: null,
-    tag: null,
-    price: null
-  };
-}
+import { localRun } from './local-run';
 
 export function LocalDays({
   detail,
@@ -70,159 +26,53 @@ export function LocalDays({
 }) {
   const { t, locale } = useI18n();
   const { terms } = useCardCatalog();
-  const input = useMemo(() => {
-    const captured = detail.battles.map((b) => ({
-      id: b.battle_id,
-      recordedAtMs: b.recorded_at_ms,
-      day: b.day,
-      hour: b.hour,
-      encounterId: b.encounter_id,
-      pvp: b.combat_kind.trim().toLowerCase().startsWith('pvp')
-    }));
-    const section = detail.decision_path;
-    const { markers, eventBattles } = combatFacts(
-      captured,
-      section.state === 'available' ? section.events : []
-    );
-    return {
-      section,
-      eventBattles,
-      markers
-    };
-  }, [detail]);
+  const input = useMemo(() => localRun(detail), [detail]);
   const [result, setResult] = useState<{
     input: typeof input;
-    replay: ReplayVisit[] | null;
-    stream?: MessageStream;
+    data: DecisionReplayData;
   }>();
   useEffect(() => {
-    const section = input.section;
-    if (section.state !== 'available') return;
+    if (!input) return;
     let active = true;
-    void import('@bpp/runs/decision-path')
-      .then((module) =>
-        module.buildDecisionPath({
-          platform: null,
-          markers: input.markers,
-          stream: section.frames.map((f) => ({
-            seq: f.seq,
-            timestampMs: f.timestamp_ms,
-            command: f.command,
-            commandArgsJson: f.command_args_json,
-            respondsToSeq: f.responds_to_seq,
-            message:
-              f.message_base64 === null
-                ? null
-                : Uint8Array.from(atob(f.message_base64), (c) =>
-                    c.charCodeAt(0)
-                  )
-          }))
-        })
-      )
-      .then((path) => {
-        if (active)
-          setResult({
-            input,
-            replay: path?.replay ?? [],
-            stream: path?.stream
-          });
+    void input
+      .buildReplay()
+      .then((data) => {
+        if (active) setResult({ input, data });
       })
       .catch(() => {
-        if (active) setResult({ input, replay: null });
+        if (active) setResult({ input, data: null });
       });
     return () => {
       active = false;
     };
   }, [input]);
-  const replay = result?.input === input ? result.replay : undefined;
+  const data = result?.input === input ? result.data : undefined;
+  const presentation = useMemo(
+    () =>
+      data?.presentation(
+        (key) => formatHero(key, locale),
+        locale === 'zh' ? input?.cardNamesZh : undefined
+      ),
+    [data, input, locale]
+  );
   const fights = useMemo(
     () =>
-      [...detail.battles, ...input.eventBattles].sort(
+      [...detail.battles, ...(input?.eventBattles ?? [])].sort(
         (a, b) => timeOf(a) - timeOf(b)
       ),
     [detail, input]
   );
   const days = decisionDays(fights, (b) => b.day);
-  const cards = useMemo(
-    () =>
-      new Map(
-        detail.battles.flatMap((b) =>
-          [
-            ...(b.player_board ?? []),
-            ...(b.player_skills ?? []),
-            ...(b.opponent_board ?? []),
-            ...(b.opponent_skills ?? [])
-          ].map((c) => [c.template_id.toLowerCase(), c] as const)
-        )
-      ),
-    [detail]
-  );
-  // The Battle snapshots' own names, for a card the catalog does not have.
-  const names = useCallback(
-    (id: string) => {
-      const known = cards.get(id.toLowerCase());
-      return known ? (locale === 'zh' && known.name_zh) || known.name : null;
-    },
-    [cards, locale]
-  );
-  const battles = useMemo(
-    () =>
-      new Map<string, ReplayBattle>(
-        fights.map((b) =>
-          'battle_id' in b
-            ? [
-                b.battle_id,
-                {
-                  encounterId: b.encounter_id,
-                  opponentHero: b.opponent_hero
-                    ? formatHero(b.opponent_hero, locale)
-                    : null,
-                  opponentHeroKey: b.opponent_hero,
-                  opponentName: b.opponent_name,
-                  opponentRank: b.opponent_rank,
-                  opponentRating: b.opponent_rating,
-                  opponentBoard: b.opponent_board?.map(toPlaced) ?? null,
-                  opponentSkills: b.opponent_skills?.map(toCardRef) ?? null,
-                  playerBoard: b.player_board?.map(toPlaced) ?? null,
-                  playerSkills: b.player_skills?.map(toCardRef) ?? null,
-                  playerHero: detail.run.hero
-                    ? formatHero(detail.run.hero, locale)
-                    : null,
-                  playerHeroKey: detail.run.hero,
-                  playerName: detail.run.player_name,
-                  day: b.day,
-                  pvp: b.combat_kind.trim().toLowerCase().startsWith('pvp'),
-                  outcome:
-                    b.result === 'win' || b.result === 'loss' ? b.result : null
-                }
-              ]
-            : [
-                b.id,
-                {
-                  encounterId: b.encounterId,
-                  opponentHero: null,
-                  day: b.day,
-                  pvp: b.pvp,
-                  outcome: b.outcome
-                }
-              ]
-        )
-      ),
-    [detail.run.hero, detail.run.player_name, fights, locale]
-  );
-  const failed = replay === null || input.section.state === 'unreadable';
-  const unified =
-    input.section.state === 'available' && !failed && !!replay?.length;
+  const failed = data === null || detail.decision_path.state === 'unreadable';
   return (
     <>
       {failed && <p role="status">{terms.replay.error}</p>}
-      {unified ? (
+      {data?.replay.length && presentation ? (
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
-            replay={replay}
-            battles={battles}
-            names={names}
+            replay={data.replay}
+            {...presentation}
             renderBattleActions={renderBattleActions}
           />
         </section>
@@ -242,11 +92,11 @@ export function LocalDays({
               />
             ))}
           </ol>
-          {input.section.state === 'available' && !failed && (
+          {input && !failed && (
             <section className="bpp-panel flex flex-col gap-3 p-4">
               <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
               <p>
-                {replay === undefined
+                {data === undefined
                   ? t('runDetailLoading')
                   : terms.replay.noVisits}
               </p>
@@ -254,9 +104,7 @@ export function LocalDays({
           )}
         </>
       )}
-      {result?.input === input && result.stream && (
-        <StreamFrames stream={result.stream} />
-      )}
+      {data && <StreamFrames stream={data.stream} />}
     </>
   );
 }

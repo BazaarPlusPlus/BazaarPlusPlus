@@ -28,7 +28,11 @@ const ignorePatterns = [
 
 export default defineConfig({
   fmt: {
-    ignorePatterns,
+    // Preserve byte-for-byte Run Message Stream goldens.
+    ignorePatterns: [
+      ...ignorePatterns,
+      'packages/runs/test/fixtures/run-stream.*.json'
+    ],
     singleQuote: true,
     trailingComma: 'none',
     printWidth: 80,

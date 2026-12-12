@@ -1,0 +1,354 @@
+{
+  "frames": 727,
+  "visits": 125,
+  "shop": [
+    {
+      "seq": 6,
+      "verb": "chose",
+      "amount": null,
+      "name": null
+    },
+    {
+      "seq": 8,
+      "verb": "bought",
+      "amount": 2,
+      "name": "Mantis Shrimp"
+    },
+    {
+      "seq": 10,
+      "verb": "rerolled",
+      "amount": -2,
+      "name": null
+    },
+    {
+      "seq": 12,
+      "verb": "bought",
+      "amount": 2,
+      "name": "Flying Fish"
+    }
+  ],
+  "fights": [
+    {
+      "id": "battle-01",
+      "day": 1,
+      "opening": 66,
+      "opponent": "Hero TheDragons",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-02",
+      "day": 2,
+      "opening": 125,
+      "opponent": "Hero Jules",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-03",
+      "day": 3,
+      "opening": 186,
+      "opponent": "Hero Jules",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-04",
+      "day": 4,
+      "opening": 233,
+      "opponent": "Hero Pygmalien",
+      "outcome": "loss"
+    },
+    {
+      "id": "battle-05",
+      "day": 5,
+      "opening": 305,
+      "opponent": "Hero Mak",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-06",
+      "day": 6,
+      "opening": 360,
+      "opponent": "Hero Karnok",
+      "outcome": "loss"
+    },
+    {
+      "id": "battle-07",
+      "day": 7,
+      "opening": 415,
+      "opponent": "Hero TheDragons",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-08",
+      "day": 8,
+      "opening": 498,
+      "opponent": "Hero Mak",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-09",
+      "day": 9,
+      "opening": 541,
+      "opponent": "Hero Pygmalien",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-10",
+      "day": 10,
+      "opening": 572,
+      "opponent": "Hero Jules",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-11",
+      "day": 11,
+      "opening": 615,
+      "opponent": "Hero Dooley",
+      "outcome": "loss"
+    },
+    {
+      "id": "battle-12",
+      "day": 12,
+      "opening": 702,
+      "opponent": "Hero TheDragons",
+      "outcome": "win"
+    },
+    {
+      "id": "battle-13",
+      "day": 13,
+      "opening": 739,
+      "opponent": "Hero Stelle",
+      "outcome": "win"
+    }
+  ],
+  "battle": {
+    "encounterId": null,
+    "opponentHero": "Hero Jules",
+    "opponentHeroKey": "Jules",
+    "opponentName": "Opponent 3",
+    "opponentRank": "Bronze",
+    "opponentRating": 500,
+    "opponentLevel": 4,
+    "opponentBoard": [
+      {
+        "instanceId": "dHu1F2i",
+        "templateId": "a16f1388-d900-4871-8baf-873e38190f9a",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 0
+      },
+      {
+        "instanceId": "AyL7mXK",
+        "templateId": "618271c5-5721-40ac-b1c7-43aa06a02d07",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 1
+      },
+      {
+        "instanceId": "t_560ii",
+        "templateId": "d6eda7aa-d4fa-4992-88c7-87b89fe7f5ec",
+        "size": 2,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 2
+      },
+      {
+        "instanceId": "wGXIilD",
+        "templateId": "85bbf340-b66e-4c27-9d62-4f6181f1a6a5",
+        "size": 2,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 4
+      },
+      {
+        "instanceId": "SIVSn-7",
+        "templateId": "833b205c-b5a6-4095-b816-a8df156ef7fa",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 6
+      },
+      {
+        "instanceId": "dl6ssHJ",
+        "templateId": "fcf57212-34e9-4049-b40c-751d18b1af40",
+        "size": 2,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 7
+      },
+      {
+        "instanceId": "2Xj4NZ3",
+        "templateId": "6260416a-6433-456a-9c5c-14a18d82f940",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 9
+      }
+    ],
+    "opponentSkills": [
+      {
+        "instanceId": "Kf0q26s",
+        "templateId": "050ff26a-59ec-4666-89b0-b0630a75149a",
+        "size": 2,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null
+      }
+    ],
+    "playerBoard": [
+      {
+        "instanceId": "itm_aB0oJGH",
+        "templateId": "cae6a187-7e4e-40fb-989b-4b84d59bda24",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 6
+      },
+      {
+        "instanceId": "itm_pvFD2xn",
+        "templateId": "b325d26f-0625-406c-89d4-30e011b30b9e",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 8
+      },
+      {
+        "instanceId": "itm_X13Ze7Z",
+        "templateId": "4caeadbe-7637-4e40-805d-39d4bfc08816",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 0
+      },
+      {
+        "instanceId": "itm_PQh3MFx",
+        "templateId": "47e97343-d790-4ecc-8ccd-d2f7e9949494",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 1
+      },
+      {
+        "instanceId": "itm_TD0LIrb",
+        "templateId": "b89ae3b6-6383-47a3-94fe-2571d30a564a",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 9
+      },
+      {
+        "instanceId": "itm_0A6I11q",
+        "templateId": "aaf1216d-69b6-406e-98af-6a9bec12c8b4",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 7
+      },
+      {
+        "instanceId": "itm_TDefTXG",
+        "templateId": "d5110378-323c-4af3-93e5-dca3451b3ea8",
+        "size": 1,
+        "tier": "Gold",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 4
+      },
+      {
+        "instanceId": "itm_HRTxutd",
+        "templateId": "e75ea50a-e67c-47e4-a4b1-304b87b90cf9",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 2
+      },
+      {
+        "instanceId": "itm_onju9QQ",
+        "templateId": "840b6bc5-4786-40bc-b864-cc5c2b78641a",
+        "size": 1,
+        "tier": "Bronze",
+        "enchant": "Shielded",
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 5
+      },
+      {
+        "instanceId": "itm_cgaXZod",
+        "templateId": "3191df3b-7e7d-4df9-9395-6fffd4207f6d",
+        "size": 1,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 3
+      }
+    ],
+    "playerSkills": [
+      {
+        "instanceId": "skl_EO1RbEg",
+        "templateId": "3715da61-af37-49c6-aa7d-68804484b685",
+        "size": 2,
+        "tier": "Silver",
+        "enchant": null,
+        "type": null,
+        "tag": null,
+        "price": null
+      }
+    ],
+    "playerHero": "Hero Vanessa",
+    "playerHeroKey": "Vanessa",
+    "playerName": "Player",
+    "playerLevel": 4,
+    "day": 3,
+    "pvp": true,
+    "outcome": "win"
+  }
+}

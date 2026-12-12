@@ -36,7 +36,7 @@
 
 ### 2. 独立内部包 `@bpp/runs`（`packages/runs/`）
 
-- 原根目录 `runs/` 迁移至 `packages/runs/`（`name: "@bpp/runs"`, `private: true`），保留子路径导出（`./msgpack`、`./decisions`、`./decision-path`、`./message-stream/*`），保持懒加载 chunk 边界。
+- 原根目录 `runs/` 迁移至 `packages/runs/`（`name: "@bpp/runs"`, `private: true`）。主入口导出 `decodeRunPayload` 和 `buildDecisionReplay`，仅保留 `./decisions` 和 `./test/fixtures/*` 两个子路径。消息解码和 Game Message Schema 仍由包内按需加载。
 - `@bazaarplusplus/ui/game` 不再依赖 `@bpp/runs`；`packages/ui/src/game/replay-types.ts` 定义结构化类型，`DecisionReplay` 与 `StreamFrames` 仅依赖这些结构化接口，外部项目无需安装内部解析包即可复用回放组件。
 
 ### 3. 白名单根 Bun Workspaces

@@ -20,9 +20,10 @@ import {
 } from 'vite-plus/test';
 import { ModalCoordinatorProvider } from '../components/ui/ModalCoordinator';
 import { commandClient } from '../api/commandClient';
-import { LocaleProvider } from '../i18n/LocaleProvider';
+import previewRun from '../api/preview-run.json';
+import { LocaleProvider, useI18n } from '../i18n/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '../i18n/messages';
-import type { HistoryRunDetail } from '../types/backend';
+import type { HistoryBattleRow, HistoryRunDetail } from '../types/backend';
 import RunDetail from './RunDetail';
 
 vi.mock('../api/commandClient', () => ({
@@ -134,11 +135,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+function LanguageSwitch() {
+  const { t, toggle } = useI18n();
+  return <button aria-label={t('languageToggle')} onClick={toggle} />;
+}
+
 async function render(historySearch?: string) {
   await act(async () =>
     root.render(
       <StrictMode>
         <LocaleProvider>
+          <LanguageSwitch />
           <ModalCoordinatorProvider>
             <MemoryRouter
               initialEntries={[
@@ -304,6 +311,38 @@ describe('battle boards', () => {
   );
 });
 describe('local decision path', () => {
+  it('keeps the selected battle visible while switching language and card names', async () => {
+    const { frames, events } = previewRun.decision_path;
+    const battle: HistoryBattleRow = structuredClone(previewRun.battles[0]);
+    const shrimp = battle.player_board!.find(
+      (c) => c.name === 'Mantis Shrimp'
+    )!;
+    shrimp.name_zh = '螳螂虾';
+    const data: HistoryRunDetail = {
+      run: previewRun.run,
+      battles: [battle],
+      decision_path: {
+        state: 'available',
+        // The last moves on the board and the first PvP fight.
+        frames: frames.filter((f) => f.seq >= 59 && f.seq < events[0].seq),
+        events: [events[0]]
+      }
+    };
+    vi.mocked(commands.getHistoryRunDetail).mockResolvedValue(data);
+    await render();
+    await act(async () => vi.dynamicImportSettled());
+    await click('.bpp-pvp-summary:not([aria-current])');
+    const moment = container.querySelector('.bpp-moment')!;
+    expect(moment.textContent).toContain('The Dragons');
+    expect(moment.textContent).toContain('Mantis Shrimp');
+
+    await click('button[aria-label="切换中文"]');
+    expect(container.querySelector('.bpp-day-card')).toBeNull();
+    expect(moment.isConnected).toBe(true);
+    expect(moment.textContent).toContain('双龙');
+    expect(moment.textContent).toContain('螳螂虾');
+  });
+
   it('keeps captured boards and video actions when stream rows are unreadable', async () => {
     const data = detail();
     data.decision_path = { state: 'unreadable' };

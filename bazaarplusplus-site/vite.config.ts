@@ -59,10 +59,7 @@ export default defineConfig({
       '**/*.md',
       'e2e/__snapshots__/**',
       'test-results/**',
-      'playwright-report/**',
-
-      // Goldens and fixtures the tests compare byte for byte.
-      'test/fixtures/run-stream.*'
+      'playwright-report/**'
     ]
   },
   lint: {

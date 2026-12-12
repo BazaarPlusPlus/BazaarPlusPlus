@@ -1,8 +1,5 @@
 import type { Moment, CardRef, BattleMarker } from './message-stream/project';
 import type { Visit } from './message-stream/visits';
-export type { Visit } from './message-stream/visits';
-export type { CardRef, BattleMarker } from './message-stream/project';
-export type { StreamFrame, MessageStream } from './message-stream/stream';
 
 type Fight = {
   day: number | null;
@@ -117,7 +114,7 @@ export type ReplayVisit = { visit: Visit; steps: ReplayStep[] };
 /** Every visit in stream order with its steps; a visit without steps keeps its heading. */
 export function replayVisits(
   visits: readonly Visit[],
-  index: MomentIndex | null | undefined
+  index: MomentIndex
 ): ReplayVisit[] {
   return visits.map((visit) => {
     const rerolls = visit.actions.filter(
@@ -128,7 +125,7 @@ export function replayVisits(
     const steps: ReplayStep[] = [];
     for (const a of visit.actions) {
       if (a.verb === 'left' && a.outcome === 'done') continue;
-      const moment = index?.moments.get(a.order) ?? null;
+      const moment = index.moments.get(a.order) ?? null;
       const last = steps.at(-1);
       if (
         a.verb === 'moved' &&
@@ -161,7 +158,7 @@ export function replayVisits(
         moment
       });
     }
-    const opening = visit.battleId && index?.openings.get(visit.battleId);
+    const opening = visit.battleId && index.openings.get(visit.battleId);
     if (opening && opening.responseSeq !== null) {
       const at = opening.responseSeq;
       const before = steps.findIndex((s) => s.seq > at);
@@ -194,7 +191,6 @@ export function decisionDays<B>(
   }));
 }
 
-export type { Moment };
 export type MomentIndex = {
   moments: Map<number, Moment>;
   openings: Map<string, Moment>;

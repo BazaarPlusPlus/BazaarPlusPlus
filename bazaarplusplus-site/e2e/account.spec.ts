@@ -980,6 +980,28 @@ test('a Run with a Run Message Stream groups shops, choices and fights inside it
   await checkWidth(320);
 });
 
+test('switching language keeps the selected replay battle on screen', async ({
+  page
+}) => {
+  await mockAccountApi(page, streamRunHandlers());
+  await mockCardArt(page, []);
+  await page.goto(`/records/${STREAM_RUN_ID}?lang=en`);
+  const replay = page.locator('.bpp-replay');
+  await replay.getByRole('button', { name: /^Day 3\b/ }).click();
+  const moment = replay.locator('.bpp-moment');
+  await expect(moment).toHaveAccessibleName(/Jules/);
+  const openReplay = await replay.elementHandle();
+
+  await page.getByRole('link', { name: '中', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('凡妮莎');
+  // A loading panel would detach the open replay even if it flashed briefly.
+  expect(await openReplay.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(replay.locator('.bpp-day-tab[aria-current]')).toContainText(
+    '第 3 天'
+  );
+  await expect(moment).toHaveAccessibleName(/朱尔斯/);
+});
+
 test('a Run that is gone or never existed is not found', async ({ page }) => {
   await mockAccountApi(page, {});
   await page.goto('/records/missing-run?lang=en');

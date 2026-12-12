@@ -1,26 +1,20 @@
-// Prints src/api/preview-run.json: the site's fixed real Run as the Run Detail Browser
+// Prints src/api/preview-run.json: the shared sanitized Run as the Run Detail Browser
 // Preview shows. Run from bazaarplusplus-installer:
 // `bun tools/export-preview-run.ts > src/api/preview-run.json && bun x vp fmt src/api/preview-run.json`.
-import { decodeRunPayload } from '../../bazaarplusplus-site/src/features/runs/run-payload.ts';
+import { decodeRunPayload, type CardSet } from '@bpp/runs';
+import {
+  FIXTURE_RUN_ID,
+  streamRunPayload
+} from '@bpp/runs/test/fixtures/run-stream';
 import type {
   HistoryBattleCard,
   HistoryRunDetail
 } from '../src/types/generated/commands.ts';
 
-const source = '../bazaarplusplus-site/test/fixtures/run-stream.payload.b64';
-// The site's FIXTURE_RUN_ID, the Run id inside the fixture.
-const FIXTURE_RUN_ID = '00000000-0000-4000-8000-000000000001';
-const encoded = await (
-  await fetch(new URL('../' + source, import.meta.url))
-).text();
-const run = await decodeRunPayload(
-  Uint8Array.from(atob(encoded.trim()), (c) => c.charCodeAt(0)),
-  FIXTURE_RUN_ID
-);
+const run = await decodeRunPayload(streamRunPayload(), FIXTURE_RUN_ID);
 if (!run.stream) throw new Error('The fixture Run has no Run Message Stream');
 
-type RunCards = (typeof run.battles)[number]['hand'];
-const cards = (set: RunCards): HistoryBattleCard[] | null =>
+const cards = (set: CardSet): HistoryBattleCard[] | null =>
   set.status === 'missing'
     ? null
     : set.cards.map((c) => ({
@@ -70,7 +64,7 @@ const last = captured.at(-1);
 const detail: HistoryRunDetail = {
   run: {
     run_id: run.runId,
-    hero: run.hero ?? 'Vanessa',
+    hero: run.hero,
     game_mode: 'Ranked',
     started_at_utc: new Date(run.stream[0].timestampMs).toISOString(),
     ended_at_utc: new Date(

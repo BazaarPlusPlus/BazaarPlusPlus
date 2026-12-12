@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test';
 
-import type {
-  CardSet,
-  RunBattle,
-  RunCard
-} from '../src/features/runs/run-payload';
+import type { CardSet, RunBattle, RunCard } from '@bpp/runs';
 import { buildTimeline } from '../src/features/runs/run-timeline';
 
 function item(id: string, tier = 'Bronze', slot = 0, type = 0): RunCard {

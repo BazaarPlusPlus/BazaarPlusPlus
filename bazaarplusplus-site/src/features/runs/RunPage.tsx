@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import {
+  buildDecisionReplay,
+  decodeRunPayload,
+  type RunCard,
+  type RunDetail
+} from '@bpp/runs';
 import { decisionDays } from '@bpp/runs/decisions';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, StatusPanel } from '@bazaarplusplus/ui';
@@ -15,10 +21,7 @@ import {
   useCardCatalog,
   type CardInput,
   type GameCard,
-  type ReplayBattle,
-  type ReplayCardRef,
-  type ReplayJumpTarget,
-  type ReplayPlacedCard
+  type ReplayJumpTarget
 } from '@bazaarplusplus/ui/game';
 
 import {
@@ -43,12 +46,6 @@ import {
   RunOutcome,
   useSignedOutRedirect
 } from '../account/account-ui';
-import {
-  decodeRunPayload,
-  type CardSet,
-  type RunCard,
-  type RunDetail
-} from './run-payload';
 import { RunHeroMark } from './RunHeroMark';
 import {
   RunReviewView,
@@ -150,45 +147,6 @@ function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {
   );
 }
 
-function toPlacedCard(c: RunCard): ReplayPlacedCard {
-  return {
-    instanceId: c.instanceId,
-    templateId: c.templateId,
-    size: c.size,
-    slot: c.slot ?? 0,
-    tier: c.tier,
-    enchant: c.enchant,
-    type: null,
-    tag: null,
-    price: null
-  };
-}
-
-function toCardRef(c: RunCard): ReplayCardRef {
-  return {
-    instanceId: c.instanceId,
-    templateId: c.templateId,
-    size: c.size,
-    tier: c.tier,
-    enchant: c.enchant,
-    type: null,
-    tag: null,
-    price: null
-  };
-}
-
-function placedBoard(set: CardSet): ReplayPlacedCard[] | null {
-  if (set.status === 'missing') return null;
-  if (set.status === 'empty') return [];
-  return set.cards.filter((c) => c.type === 0).map(toPlacedCard);
-}
-
-function skillCards(set: CardSet): ReplayCardRef[] | null {
-  if (set.status === 'missing') return null;
-  if (set.status === 'empty') return [];
-  return set.cards.map(toCardRef);
-}
-
 function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
   const copy = getSiteCopy(locale).account;
   const { card, name, terms } = useCardCatalog();
@@ -256,53 +214,20 @@ function RunBody({
   const path = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'run-decisions', detail.runId],
     enabled: hasStream,
-    queryFn: async () =>
-      (await import('@bpp/runs/decision-path')).buildDecisionPath(detail),
+    queryFn: () => buildDecisionReplay(detail),
     staleTime: Infinity,
     retry: false
   });
   const days = decisionDays(steps, (s) => s.battle.day);
-  const battles = useMemo(
-    () =>
-      new Map<string, ReplayBattle>(
-        steps.map(({ battle }) => [
-          battle.id,
-          {
-            encounterId: battle.encounterId,
-            opponentHero: battle.opponentHero
-              ? heroName(battle.opponentHero, locale)
-              : null,
-            opponentHeroKey: battle.opponentHero,
-            opponentName: battle.opponentName,
-            opponentRank: battle.opponentRank,
-            opponentRating: battle.opponentRating,
-            opponentLevel: battle.opponentLevel,
-            opponentBoard: placedBoard(battle.opponentHand),
-            opponentSkills: skillCards(battle.opponentSkills),
-            playerBoard: placedBoard(battle.hand),
-            playerSkills: skillCards(battle.skills),
-            playerHero: heroName(detail.hero, locale),
-            playerHeroKey: detail.hero,
-            playerName: battle.playerName,
-            playerLevel: battle.playerLevel,
-            day: battle.day,
-            pvp: battle.pvp,
-            outcome: battle.outcome
-          }
-        ])
-      ),
-    [detail.hero, locale, steps]
-  );
-  const names = useCallback(
-    (id: string) => detail.cardNames.get(id) ?? null,
-    [detail.cardNames]
-  );
   const review = useRunReview(detail.runId).data ?? null;
-  const replay =
-    hasStream && path.data?.replay.length ? path.data.replay : null;
+  const view = hasStream && path.data?.replay.length ? path.data : null;
+  const presentation = useMemo(
+    () => view?.presentation((key) => heroName(key, locale)),
+    [view, locale]
+  );
   const alignment = useMemo(
-    () => (review && replay ? alignReviewToReplay(review, replay) : null),
-    [review, replay]
+    () => (review && view ? alignReviewToReplay(review, view.replay) : null),
+    [review, view]
   );
   const annotateStep = useReviewStepMarks(alignment, locale);
   const [jumpTarget, setJumpTarget] = useState<ReplayJumpTarget | null>(null);
@@ -330,26 +255,25 @@ function RunBody({
       review={review}
       locale={locale}
       share={{ ...share, days: lastReviewDay(review), runId: detail.runId }}
-      replay={replay ? link : undefined}
+      replay={view ? link : undefined}
     />
   );
 
-  if (replay) {
+  if (view && presentation) {
     return (
       <>
         {reviewView}
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
-            replay={replay}
-            battles={battles}
-            names={names}
+            replay={view.replay}
+            {...presentation}
             jumpTarget={jumpTarget}
             highlightedDays={alignment?.highlightedDays}
             annotateStep={annotateStep}
           />
         </section>
-        {path.data && <StreamFrames stream={path.data.stream} />}
+        <StreamFrames stream={view.stream} />
       </>
     );
   }
