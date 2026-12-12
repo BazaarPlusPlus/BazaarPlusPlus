@@ -1,5 +1,6 @@
 import { combatFacts } from './decisions';
-import type { BattleMarker, StreamFrame } from './decisions';
+import type { BattleMarker } from './message-stream/project';
+import type { StreamFrame } from './message-stream/stream';
 import { decodeMessagePack } from './msgpack';
 
 /** The Run segment layout is bazaarplusplus-mod/docs/contracts/run-payload-v6.md. */
@@ -148,12 +149,12 @@ function battle(value: unknown): RunBattle {
     pvp: text(facts[4]).trim().toLowerCase().startsWith('pvp'),
     outcome,
     playerName: optionalText(player[1]),
-    playerLevel: player.length > 5 ? optionalInteger(player[5]) : null,
+    playerLevel: optionalInteger(player[5]),
     opponentHero: optionalText(opponent[2]),
     opponentName: optionalText(opponent[1]),
-    opponentRank: opponent.length > 3 ? optionalText(opponent[3]) : null,
-    opponentRating: opponent.length > 4 ? optionalInteger(opponent[4]) : null,
-    opponentLevel: opponent.length > 5 ? optionalInteger(opponent[5]) : null,
+    opponentRank: optionalText(opponent[3]),
+    opponentRating: optionalInteger(opponent[4]),
+    opponentLevel: optionalInteger(opponent[5]),
     hand: cardSet(sets, 'player_hand'),
     skills: cardSet(sets, 'player_skills'),
     opponentHand: cardSet(sets, 'opponent_hand'),
@@ -193,9 +194,6 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   }
   return out;
 }
-
-/** Root keys left unbuilt: replayable ids. */
-const SKIPPED_ROOT_KEYS = new Set([6]);
 
 function streamFrame(value: unknown): StreamFrame {
   const f = fields(value, 6);
@@ -238,7 +236,8 @@ export async function decodeRunPayload(
     decodeMessagePack(
       await gunzip(bytes),
       (path) =>
-        (path.length === 1 && SKIPPED_ROOT_KEYS.has(path[0])) ||
+        // Replayable Battle ids.
+        (path.length === 1 && path[0] === 6) ||
         // Battle replays: native Spawn, Combat and Despawn bytes and the stash.
         (path.length === 3 && path[0] === 5 && path[2] === 4)
     ),
@@ -310,7 +309,7 @@ export async function decodeRunPayload(
     streamOmitted:
       degradation !== null &&
       fields(degradation[0], 0).includes('message_stream_omitted'),
-    platform: facts.length > 25 ? optionalText(facts[25]) : null,
+    platform: optionalText(facts[25]),
     markers,
     cardNames: cardNames(rawBattles)
   };

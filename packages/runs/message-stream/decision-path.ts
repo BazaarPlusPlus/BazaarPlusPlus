@@ -19,11 +19,10 @@ export type DecisionPath = {
 
 /** The decision path of a Run with a Run Message Stream; loaded on demand with the schema. */
 export async function buildDecisionPath(detail: {
-  stream: readonly StreamFrame[] | null;
+  stream: readonly StreamFrame[];
   platform: string | null;
   markers: readonly BattleMarker[];
-}): Promise<DecisionPath | null> {
-  if (!detail.stream) return null;
+}): Promise<DecisionPath> {
   const stream = new MessageStream(
     detail.stream,
     schemaJson as GameMessageSchema,

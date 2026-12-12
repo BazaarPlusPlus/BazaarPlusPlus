@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
-import { replayVisits, type MomentIndex, type Visit } from '../decisions';
+import { replayVisits, type MomentIndex } from '../decisions';
+import type { Visit } from '../message-stream/visits';
 import type { CardRef, Moment } from '../message-stream/project';
 
 const card = (id: string): CardRef => ({

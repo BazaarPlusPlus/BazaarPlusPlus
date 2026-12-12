@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { beforeAll, describe, expect, test, vi } from 'vite-plus/test';
+import { beforeAll, describe, expect, test } from 'vite-plus/test';
 
-import { buildDecisionPath } from '../message-stream/decision-path';
+import {
+  buildDecisionPath,
+  type DecisionPath
+} from '../message-stream/decision-path';
 import { projectVisits } from '../message-stream/visits';
 import {
   projectDecisions,
@@ -21,7 +24,11 @@ import {
 import { MessageStream } from '../message-stream/stream';
 import { unwrapMessage } from '../message-stream/wire';
 import { decodeMessagePackValue } from '../msgpack';
-import { decodeRunPayload, type RunDetail } from '@bpp/runs';
+import {
+  buildDecisionReplay,
+  decodeRunPayload,
+  type RunDetail
+} from '@bpp/runs';
 import {
   FIXTURE_ACCOUNT_ID,
   FIXTURE_RUN_ID,
@@ -30,12 +37,10 @@ import {
 import { fixtureStrings } from '../tools/run-fixture/build';
 import { SCHEMA } from './fixtures/game-messages';
 
-// Full 727-frame replays yield between batches. Background test workers can take over five seconds.
-vi.setConfig({ testTimeout: 60_000 });
-
 const FIXTURES = resolve(import.meta.dirname, 'fixtures');
 const READABLE_GOLDEN = resolve(FIXTURES, 'run-stream.readable.golden.json');
 const PATH_GOLDEN = resolve(FIXTURES, 'run-stream.path.golden.txt');
+const REPLAY_GOLDEN = resolve(FIXTURES, 'run-stream.replay.golden.json');
 const UPDATE = process.env.BPP_UPDATE_GOLDENS === '1';
 
 function golden(path: string, actual: string): string {
@@ -44,11 +49,53 @@ function golden(path: string, actual: string): string {
 }
 
 let detail: RunDetail;
+let path: DecisionPath;
 let stream: MessageStream;
 
 beforeAll(async () => {
   detail = await decodeRunPayload(streamRunPayload(), FIXTURE_RUN_ID);
-  stream = new MessageStream(detail.stream!, SCHEMA, detail.platform);
+  if (!detail.stream) throw new Error('Expected a Run Message Stream');
+  path = await buildDecisionPath({ ...detail, stream: detail.stream });
+  stream = path.stream;
+});
+
+test('the V6 Run projects into DecisionReplay with named purchases and both sides of each fight', async () => {
+  const view = await buildDecisionReplay(detail, (key) => `Hero ${key}`);
+  if (!view) throw new Error('Expected a decision replay');
+  const { replay, battles, names } = view;
+  const shop = replay.find(({ visit }) => visit.kind === 'shop')!;
+  const fights = replay.flatMap(({ visit, steps }) => {
+    if (!visit.battleId) return [];
+    const battle = battles.get(visit.battleId)!;
+    return [
+      {
+        id: visit.battleId,
+        day: battle.day,
+        opening: steps.find((step) => step.verb === visit.kind)?.seq,
+        opponent: battle.opponentHero,
+        outcome: battle.outcome
+      }
+    ];
+  });
+  const actual =
+    JSON.stringify(
+      {
+        frames: view.stream.frames.length,
+        visits: replay.length,
+        shop: shop.steps.map(({ seq, verb, amount, card }) => ({
+          seq,
+          verb,
+          amount,
+          name: card?.templateId ? names(card.templateId) : null
+        })),
+        fights,
+        // The first fight with skills on both sides.
+        battle: battles.get('battle-03')
+      },
+      null,
+      2
+    ) + '\n';
+  expect(actual).toBe(golden(REPLAY_GOLDEN, actual));
 });
 
 describe('Run Message Stream translation of a real Run (sanitized)', () => {
@@ -120,7 +167,6 @@ describe('Run Message Stream translation of a real Run (sanitized)', () => {
   });
 
   test('each fight opening exactly matches the captured player and retains the selected offer through a fuse', async () => {
-    const path = (await buildDecisionPath(detail))!;
     const anchors = [
       66, 125, 186, 233, 305, 360, 415, 498, 541, 572, 615, 702, 739
     ];
@@ -207,8 +253,7 @@ describe('Run Message Stream translation of a real Run (sanitized)', () => {
     expect(pve.openings.get('first-monster')?.responseSeq).toBe(23);
     expect(pve.moments.get(22)?.responseSeq).toBe(24);
   });
-  test('every frame is reachable from the decision path, which matches its golden', async () => {
-    const path = (await buildDecisionPath(detail))!;
+  test('every frame is reachable from the decision path, which matches its golden', () => {
     const reached = new Set(path.entries.flatMap((e) => e.frames));
     expect([...reached].sort((a, b) => a - b)).toEqual(
       stream.frames.map((f) => f.seq)
@@ -318,7 +363,7 @@ describe('Fixture sanitization', () => {
     const names: Translated[] = [];
     const titles: Translated[] = [];
     const ids: string[] = [];
-    for (const frame of detail.stream!) {
+    for (const frame of stream.frames) {
       if (!frame.message) continue;
       const { value } = translateMessage(
         index,
@@ -366,7 +411,7 @@ function collect(value: Translated, out: string[]) {
 
 describe('Frames as a reader sees them', () => {
   test('a projection keeps few decoded trees, and the export is built in batches', async () => {
-    const fresh = new MessageStream(detail.stream!, SCHEMA, detail.platform);
+    const fresh = new MessageStream(stream.frames, SCHEMA, detail.platform);
     await projectDecisions(fresh, [], 0);
     expect(fresh.cachedMessages).toBeLessThanOrEqual(16);
     const exported = fresh.exportFrames();
@@ -376,8 +421,8 @@ describe('Frames as a reader sees them', () => {
     expect(fresh.cachedMessages).toBeLessThanOrEqual(16);
   });
 
-  test('visits follow confirmed destinations, subchoices, pedestal transitions and reconnect baselines', async () => {
-    const { visits } = (await buildDecisionPath(detail))!;
+  test('visits follow confirmed destinations, subchoices, pedestal transitions and reconnect baselines', () => {
+    const { visits } = path;
     const at = (order: number) =>
       visits.find((v) => v.actions.some((a) => a.order === order))!;
     expect(at(6)).toMatchObject({
