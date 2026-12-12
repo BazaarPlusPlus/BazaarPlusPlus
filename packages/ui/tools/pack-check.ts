@@ -338,7 +338,14 @@ const file = '0123456789abcdef0123.webp';
 const { cards } = readCatalogIndex({ version: 4, cards: { valid: file, invalid: '../' + file } });
 if (cards.valid !== file || cards.invalid) throw new Error('Invalid packed catalog reader');`
       ],
-      tailwindConsumer
+      // No React here: the catalog entry must load without it.
+      setupConsumer(
+        scratch,
+        'consumer-catalog',
+        tarball,
+        { 'package.json': JSON.stringify({ type: 'module' }) },
+        []
+      )
     );
     run(
       path.join(rootNodeModules, '.bin', 'tsc'),

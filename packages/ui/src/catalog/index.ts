@@ -43,8 +43,20 @@ export function catalogDigest(
   return catalogFiles[kind].exec(file)?.[1];
 }
 
+const localePatterns = Object.fromEntries(
+  (['text', 'encounters'] as const).map((kind) => [
+    kind,
+    Object.fromEntries(
+      catalogLocales.map((locale) => [
+        locale,
+        new RegExp(schema.properties[kind].properties[locale].pattern)
+      ])
+    )
+  ])
+) as Record<LocaleKind, Record<CatalogLocale, RegExp>>;
+
 function localeFilePattern(kind: LocaleKind, locale: CatalogLocale) {
-  return new RegExp(schema.properties[kind].properties[locale].pattern);
+  return localePatterns[kind][locale];
 }
 
 export function localeFileName(

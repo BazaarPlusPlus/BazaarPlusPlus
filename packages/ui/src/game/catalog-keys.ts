@@ -8,7 +8,8 @@ export const GAME_ICON_KEYS = keys(contract.icons);
 export const CARD_CHROME_KEYS = keys(contract.cardChrome);
 export const HEROES = keys(contract.heroCodes);
 
-export const cardTiers = keys(contract.tierOrder).toSorted(
+const tierKeys = keys(contract.tierOrder);
+export const cardTiers: typeof tierKeys = tierKeys.toSorted(
   (a, b) => contract.tierOrder[a] - contract.tierOrder[b]
 );
 export const enchantments = keys(contract.enchantmentKeywords);
