@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The Android manifest shape is owned by release/manifest.ts {@code validateAndroidRelease}. */
+/** The Android manifest shape is owned by release/android-manifest.ts {@code validateAndroidRelease}. */
 public final class PlatformManifest {
     public static final String PUBLISHER = "publisher";
     public static final String PLAY = "play";
