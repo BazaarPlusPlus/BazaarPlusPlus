@@ -6,7 +6,7 @@ using Xunit;
 
 public sealed class RunLogHistoryOnlyResumeTests
 {
-    // Force an active History-Only Run because the V5 import normally closes unfinished runs.
+    // Seed an active History-Only Run explicitly because the old V5 importer closed unfinished runs.
     [Fact]
     public void ResumeAndCreateSkipHistoryOnlyRuns()
     {
