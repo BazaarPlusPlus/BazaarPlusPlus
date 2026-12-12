@@ -35,7 +35,7 @@ const RELEASE_ROOTS: Record<string, string[]> = {
     'payload-inventory.test'
   ],
   'bazaarplusplus-installer': [
-    'android-release',
+    'artifact-manifest',
     'artifact-manifest.test',
     'cli',
     'cli.test',
@@ -46,7 +46,6 @@ const RELEASE_ROOTS: Record<string, string[]> = {
     'payload-coordinator.test',
     'product-release.test',
     'projections',
-    'publish',
     'release-inputs.test'
   ]
 };

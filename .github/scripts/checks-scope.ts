@@ -373,6 +373,8 @@ const RELEASE_INPUTS: [string, string[]][] = [
   ['release/mirror.ts', ['release']],
   ['release/mod-data.ts', ['release']],
   ['release/candidate-store.ts', ['release']],
+  ['release/android-publish.ts', ['release']],
+  ['release/desktop-publish.ts', ['release']],
   ['release/publish.ts', ['release']],
   ['release/release.just', ['release']]
 ];
