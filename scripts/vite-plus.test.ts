@@ -3,11 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vite-plus/test';
-import {
-  VITE_PLUS_PROJECTS,
-  misalignments,
-  readLockedVitePlus
-} from './vite-plus.ts';
+import { VITE_PLUS_PROJECTS } from './workspace-topology.ts';
+import { misalignments, readLockedVitePlus } from './vite-plus.ts';
 
 function writeFixture(
   root: string,

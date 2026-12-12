@@ -1,16 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runGit } from '../../scripts/git-command.ts';
-
-export type Project =
-  | 'site'
-  | 'ui-docs'
-  | 'server'
-  | 'bot'
-  | 'analyzer'
-  | 'installer'
-  | 'mod'
-  | 'android';
+import {
+  PRODUCTS,
+  SHARED_INPUTS,
+  WEB_PRODUCTS,
+  covers,
+  isDesignOutput,
+  productOf
+} from '../../scripts/workspace-topology.ts';
 
 export type ChecksPlan = Record<string, string[]>;
 
@@ -50,16 +48,6 @@ export interface PlanRunResult {
   performance: boolean;
 }
 
-export const PROJECTS: Project[] = [
-  'site',
-  'ui-docs',
-  'server',
-  'bot',
-  'analyzer',
-  'installer',
-  'mod',
-  'android'
-];
 const PROJECT_SCOPES: Partial<Record<string, string[]>> = {
   installer: ['installer-frontend', 'installer-macos', 'installer-windows'],
   mod: ['mod-macos', 'mod-windows', 'mod-android']
@@ -68,7 +56,7 @@ export const SCOPES: string[] = [
   'release',
   'ui',
   'card-catalog',
-  ...PROJECTS.flatMap((project) => PROJECT_SCOPES[project] ?? [project]),
+  ...PRODUCTS.flatMap(({ name }) => PROJECT_SCOPES[name] ?? [name]),
   'macos-icon'
 ];
 
@@ -102,14 +90,11 @@ function dailyScopes(project: string): string[] {
 }
 
 const CATALOG_CRATE = 'bazaarplusplus-installer/src-tauri/card-catalog/';
-const CATALOG_CONSUMERS = [
-  'ui',
-  'installer-frontend',
-  'site',
-  'ui-docs',
-  'bot',
-  'release'
-];
+const WEB_SCOPES = WEB_PRODUCTS.map(({ name }) =>
+  name === 'installer' ? 'installer-frontend' : name
+);
+const UI_CONSUMERS = ['ui', ...WEB_SCOPES];
+const CATALOG_CONSUMERS = [...UI_CONSUMERS, 'bot', 'release'];
 
 // The CLI and test data never enter bppinstaller. For embedded Rust, use the
 // ordinary desktop source policy only for known portable modules. Keep Windows
@@ -203,106 +188,10 @@ export function manualScope(inputs?: ManualInputs): ChecksPlan {
   );
 }
 
-export const SHARED_INPUTS: [string, string[]][] = [
-  [
-    'bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json',
-    ['bot']
-  ],
-  ['bazaarplusplus-server/contracts/', ['mod', 'analyzer', 'bot']],
-  ['bazaarplusplus-server/docs/api-reference.md', ['mod', 'bot']],
-  ['bazaarplusplus-analyzer/contracts/', ['site', 'mod', 'installer', 'bot']],
-  [
-    'bazaarplusplus-analyzer/docs/specs/consumer-data-contract.md',
-    ['site', 'mod', 'installer', 'bot']
-  ],
-  // The release lane runs @bpp/runs against the mod's V6 golden.
-  [
-    'bazaarplusplus-mod/docs/contracts/',
-    ['server', 'analyzer', 'bot', 'release']
-  ],
-  ['bazaarplusplus-android/contracts/', ['mod']],
-  [
-    'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/',
-    ['server', 'analyzer', 'bot', 'release']
-  ],
-  [
-    'bazaarplusplus-mod/tests/BundleQueueSqliteStore.Tests/fixtures/',
-    ['installer']
-  ],
-  [
-    'bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/local-stream-command.json',
-    ['installer']
-  ],
-  [
-    'bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/battle-snapshots.golden.txt',
-    ['installer']
-  ],
-  [
-    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v6.schema.sql',
-    ['installer', 'release']
-  ],
-  ['bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BundleQueue/', ['installer']],
-  [
-    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs',
-    ['installer', 'release']
-  ],
-  [
-    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
-    ['installer', 'release', 'android']
-  ],
-  ['bazaarplusplus-mod/build/game-libs.lock.json', ['release', 'site']],
-  ['bazaarplusplus-mod/game-libs/', ['site']],
-  // release/snapshot-lock.test.ts pins GAME_VERSION_PATTERN to the first and
-  // release/game-libs-interop.test.ts evaluates the second against a captured
-  // lock.
-  ['bazaarplusplus-mod/build/ManagedPath.props', ['release']],
-  ['bazaarplusplus-mod/build/InteropPath.props', ['release']],
-  ['bazaarplusplus-mod/global.json', ['release']],
-  ['bazaarplusplus-ui-docs/package.json', ['release']],
-  // Site browser goldens render the pinned hero portraits from the UI docs.
-  ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
-  ['bazaarplusplus-site/package.json', ['release']],
-  ...[
-    'rust-toolchain.toml',
-    'installer.just',
-    'src-tauri/.cargo/',
-    'src-tauri/Cargo.toml',
-    'src-tauri/Cargo.lock',
-    'src-tauri/clippy.toml'
-  ].map((file): [string, string[]] => [
-    `bazaarplusplus-installer/${file}`,
-    ['card-catalog']
-  ]),
-  ['bazaarplusplus-installer/static/support/', ['site']],
-  ['bazaarplusplus-installer/src-tauri/resources/', ['mod']],
-  ['bazaarplusplus-installer/scripts/headless.ts', ['mod']],
-  [
-    'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
-    ['mod', 'release']
-  ],
-  ['bazaarplusplus-installer/src-tauri/tauri.conf.json', ['mod']],
-  ...[
-    'package.json',
-    'bunfig.toml',
-    'src-tauri/Cargo.toml',
-    'src-tauri/Cargo.lock',
-    'src-tauri/tauri.conf.json',
-    'src-tauri/tauri.macos.conf.json',
-    'src-tauri/tauri.windows.conf.json'
-  ].map((file): [string, string[]] => [
-    `bazaarplusplus-installer/${file}`,
-    ['release']
-  ]),
-  ['bazaarplusplus-installer/src-tauri/icons/source/', ['macos-icon']],
-  [
-    'bazaarplusplus-installer/scripts/release/compile-macos-icon.ts',
-    ['macos-icon']
-  ]
-];
-
-function covers(input: string, file: string): boolean {
-  return file === input || (input.endsWith('/') && file.startsWith(input));
-}
+const PRODUCT_PATH = new RegExp(
+  `(?:${PRODUCTS.map(({ dir }) => dir).join('|')})/[\\w./*-]*`,
+  'g'
+);
 
 const INFORMATIONAL_REFERENCES: [string, string][] = [
   [
@@ -320,19 +209,11 @@ const INFORMATIONAL_REFERENCES: [string, string][] = [
 ];
 
 export function unregisteredReferences(file: string, source: string): string[] {
-  const consumer = PROJECTS.find((p) =>
-    file.startsWith(`bazaarplusplus-${p}/`)
-  );
+  const consumer = productOf(file);
   // Markdown links document ownership. Markdown used as a contract is listed
   // explicitly in SHARED_INPUTS; executable/config references are scanned here.
   if (!consumer || file.endsWith('.md') || source.includes('\0')) return [];
-  const references = [
-    ...source
-      .replaceAll('\\', '/')
-      .matchAll(
-        /bazaarplusplus-(?:ui-docs|site|server|bot|analyzer|installer|mod|android)\/[\w./*-]*/g
-      )
-  ];
+  const references = [...source.replaceAll('\\', '/').matchAll(PRODUCT_PATH)];
   return references.flatMap(([reference]) => {
     const target = path.posix.normalize(reference.replace(/[/.]+$/, ''));
     if (
@@ -377,8 +258,7 @@ export function scanDependencies(cwd: string = process.cwd()): string[] {
     .split('\0')
     .filter((file) => file && fs.existsSync(path.join(cwd, file)))
     .flatMap((file) => {
-      if (!PROJECTS.some((p) => file.startsWith(`bazaarplusplus-${p}/`)))
-        return [];
+      if (!productOf(file)) return [];
       return unregisteredReferences(
         file,
         fs.readFileSync(path.join(cwd, file), 'utf8')
@@ -390,30 +270,8 @@ export function fullScope(reason: string): ChecksPlan {
   return Object.fromEntries(SCOPES.map((scope) => [scope, [reason]]));
 }
 
-// The release lane runs design::check. Editing a projection on its own must
-// select the drift check even when the design source did not change.
-const DESIGN_OUTPUTS = new Set([
-  'packages/ui/styles/tokens.css',
-  'packages/ui/styles/theme.css',
-  'packages/ui/src/game/hero-colors.g.ts',
-  'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Game/Supporters/BPPSupporterAttribution.Colors.g.cs',
-  'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameSizes.g.cs',
-  'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs',
-  'bazaarplusplus-mod/src/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs',
-  'bazaarplusplus-android/app/src/main/res/values/bpp_tokens.xml',
-  'bazaarplusplus-android/app/src/main/res/drawable/bpp_mark.xml',
-  'bazaarplusplus-android/app/src/main/res/mipmap-anydpi/ic_launcher.xml',
-  'bazaarplusplus-android/app/src/main/res/drawable-nodpi/hero_capsule_2x.jpg',
-  'bazaarplusplus-android/app/src/main/res/drawable-nodpi/library_hero.jpg',
-  'bazaarplusplus-installer/static/brand/bpp-mark.svg',
-  'bazaarplusplus-server/src/modules/email-mark.g.ts'
-]);
-
 const DESIGN_ALL_CONSUMERS = [
-  'ui',
-  'installer-frontend',
-  'site',
-  'ui-docs',
+  ...UI_CONSUMERS,
   'android',
   'bot',
   'server',
@@ -564,19 +422,9 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       file.split('/').includes('..')
     )
       return fullScope('Unrecognized diff entry');
-    if (
-      DESIGN_OUTPUTS.has(file) ||
-      file.startsWith(
-        'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/DesktopKit/'
-      ) ||
-      file.startsWith(
-        'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/HistoryPanel/'
-      )
-    )
+    if (isDesignOutput(file))
       select('release', `Generated design asset: ${file}`);
-    const project = PROJECTS.find((p) =>
-      file.startsWith(`bazaarplusplus-${p}/`)
-    );
+    const project = productOf(file);
     if (project) {
       const sharedConsumers = SHARED_INPUTS.filter(([input]) =>
         covers(input, file)
@@ -624,17 +472,14 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       const catalog =
         file === 'packages/ui/catalog.ts' ||
         file.startsWith('packages/ui/src/catalog/');
-      for (const consumer of catalog
-        ? CATALOG_CONSUMERS
-        : ['ui', 'installer-frontend', 'site', 'ui-docs'])
+      for (const consumer of catalog ? CATALOG_CONSUMERS : UI_CONSUMERS)
         select(consumer, `UI kit: ${file}`);
       if (file === 'packages/ui/src/catalog/contract.json')
         select('card-catalog', `Exporter contract: ${file}`);
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))
         select('release', `UI kit config: ${file}`);
     } else if (file.startsWith('packages/runs/')) {
-      for (const scope of ['installer-frontend', 'site', 'ui-docs', 'release'])
-        select(scope, file);
+      for (const scope of [...WEB_SCOPES, 'release']) select(scope, file);
     } else if (file.startsWith('design/')) {
       if (file.endsWith('.md')) {
         // Removing or replacing design docs can break links checked by mod and installer.

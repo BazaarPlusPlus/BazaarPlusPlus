@@ -19,6 +19,7 @@ import {
   projectionChanges,
   withProfileEnvironment
 } from './local-config.ts';
+import { STANDALONE_BUN } from './workspace-topology.ts';
 import { formatInventory, inventory, push } from './secrets.ts';
 
 export interface DoctorRow {
@@ -297,7 +298,11 @@ export function doctor(
         : `${command}: ${version}; the checkout pins ${pin}`
     );
   }
-  for (const project of ['', 'server', 'bot', 'analyzer']) {
+  for (const project of [
+    '',
+    ...STANDALONE_BUN.map(({ name }) => name),
+    'analyzer'
+  ]) {
     const directory = project
       ? path.join(repository, `bazaarplusplus-${project}`)
       : repository;
@@ -464,9 +469,9 @@ export function main(args: string[] = process.argv.slice(2)): void {
     initializeConfig(home);
     refreshProjections(home);
     if (!skipDeps) {
-      for (const project of ['server', 'bot']) {
+      for (const { dir } of STANDALONE_BUN) {
         execute('bun', ['install', '--frozen-lockfile'], {
-          cwd: path.join(root, `bazaarplusplus-${project}`)
+          cwd: path.join(root, dir)
         });
       }
       execute('uv', ['sync', '--locked'], {

@@ -2,16 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { VITE_PLUS_PROJECTS } from './workspace-topology.ts';
 
 const repository = path.resolve(import.meta.dirname, '..');
-
-export const VITE_PLUS_PROJECTS = [
-  '.',
-  'packages/ui',
-  'bazaarplusplus-site',
-  'bazaarplusplus-ui-docs',
-  'bazaarplusplus-installer'
-];
 
 const CORE = 'npm:@voidzero-dev/vite-plus-core@';
 

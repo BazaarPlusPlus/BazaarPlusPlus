@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vite-plus/test';
+import { productOf } from '../../scripts/workspace-topology.ts';
 import { runFixtureGit } from '../../scripts/test-support/git-fixture.ts';
 import {
   classifyChanges,
@@ -493,11 +494,8 @@ test('every executable or data reference from projects into shared tooling and t
   const consumerScopesFor = (file: string): string[] => {
     if (file.startsWith('packages/ui/')) return ['ui'];
     if (file.startsWith('packages/runs/')) return ['release'];
-    const match = file.match(
-      /^bazaarplusplus-(site|ui-docs|server|bot|analyzer|installer|mod|android)\//
-    );
-    if (!match) return [];
-    const project = match[1];
+    const project = productOf(file);
+    if (!project) return [];
     // Dev/local-only just recipes (dev, cli, stage-runtime, etc.) are not run in project CI.
     if (file.endsWith('.just')) return [];
     if (project === 'installer') {
