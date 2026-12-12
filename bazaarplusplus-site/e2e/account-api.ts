@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import {
+  FIXTURE_RUN_ID as STREAM_RUN_ID,
+  streamRunPayload
+} from '@bpp/runs/test/fixtures/run-stream';
 
 import type { Page, Request } from '@playwright/test';
 
@@ -7,9 +9,9 @@ import {
   SAMPLE_RUN_ID,
   SAMPLE_TEMPLATE_IDS,
   sampleRunPayload
-} from '../test/fixtures/run-payload';
+} from '@bpp/runs/test/fixtures/run-payload';
 
-export { SAMPLE_RUN_ID, SAMPLE_TEMPLATE_IDS };
+export { SAMPLE_RUN_ID, SAMPLE_TEMPLATE_IDS, STREAM_RUN_ID };
 
 type Reply =
   | { status?: number; json: unknown }
@@ -278,18 +280,9 @@ export function runDetailHandlers(
   };
 }
 
-/** The sanitized real Run with a Run Message Stream (test/fixtures/run-stream.payload.b64). */
-export const STREAM_RUN_ID = '00000000-0000-4000-8000-000000000001';
-
 /** The Run detail calls for the sanitized real Run with a Run Message Stream. */
 export function streamRunHandlers(): Record<string, ApiHandler> {
-  const payload = Buffer.from(
-    readFileSync(
-      resolve(import.meta.dirname, '../test/fixtures/run-stream.payload.b64'),
-      'utf8'
-    ).trim(),
-    'base64'
-  );
+  const payload = streamRunPayload();
   return {
     [`GET runs/${STREAM_RUN_ID}`]: () => ({
       json: {

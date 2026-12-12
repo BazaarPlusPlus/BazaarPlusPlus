@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 
-import { encodeMessagePack } from '../../../packages/runs/test/fixtures/encode';
-export { encodeMessagePack };
+import { encodeMessagePack } from './encode';
+
 export function gzipRun(root: unknown[]): Uint8Array {
   return new Uint8Array(gzipSync(encodeMessagePack(root)));
 }

@@ -1,5 +1,5 @@
 import { cardTiers } from '@bazaarplusplus/ui/game';
-import type { CardSet, RunBattle, RunCard } from './run-payload';
+import type { CardSet, RunBattle, RunCard } from '@bpp/runs';
 
 const ITEM_TYPE = 0;
 

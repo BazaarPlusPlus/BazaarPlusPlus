@@ -1,5 +1,5 @@
 {
-  "source": "bazaarplusplus-site/test/fixtures/run-stream.payload.b64",
+  "source": "packages/runs/test/fixtures/run-stream.payload.b64",
   "day": 1,
   "hour": 1,
   "kind": "shop",

@@ -46,7 +46,7 @@ const expectScopes = (files: string[], scopes: string[]) =>
 test('root documents, each project and global inputs select their daily gates', () => {
   expectScopes(
     ['packages/runs/decisions.ts'],
-    ['release', 'installer-frontend', 'site']
+    ['release', 'installer-frontend', 'site', 'ui-docs']
   );
   expectScopes(['README.md', 'AGENTS.md', 'docs/development.md'], ['release']);
   expectScopes(['bazaarplusplus-server/bun.lock'], ['server']);
@@ -118,11 +118,11 @@ test('shared inputs select owners and every contract consumer', () => {
     ],
     [
       'bazaarplusplus-mod/docs/contracts/run-payload-v6.md',
-      ['mod-macos', 'server', 'analyzer', 'bot', 'site']
+      ['mod-macos', 'server', 'analyzer', 'bot', 'release']
     ],
     [
       'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64',
-      ['mod', 'server', 'analyzer', 'bot', 'site']
+      ['mod', 'server', 'analyzer', 'bot', 'release']
     ],
     [
       'bazaarplusplus-mod/tests/BundleQueueSqliteStore.Tests/fixtures/bundle-seal-eligibility.json',

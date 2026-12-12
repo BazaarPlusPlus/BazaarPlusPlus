@@ -9,3 +9,5 @@ mod 持有本地事件行和 key 8 的写入契约。网站负责解压与账户
 2026-11-27 注：回放接入 `DecisionReplay`、卡牌查询和游戏术语也归 design/ui，产品只提供这一局的数据，见 [ADR 0025](0025-card-catalog-in-the-ui-kit.md)。
 
 2026-11-27 注：`runs/` 已迁至 `packages/runs/`（内部 workspace 包 `@bpp/runs`），`DecisionReplay` 已通过结构化类型与 `@bpp/runs` 解耦，见 [ADR 0026](0026-standalone-ui-and-runs-packages.md)。
+
+2026-12-12 修订：`@bpp/runs` 的 `decodeRunPayload` 负责解压并校验 V6 Run segment，`buildDecisionReplay` 按需加载 Game Message Schema，为每局生成一次决策步骤和可查看的消息帧。结果的 `presentation()` 同步生成战斗快照和卡名查询，切换语言时复用原来的步骤和消息帧。网站负责账户请求，安装器将 SQLite 经 IPC 返回的行转换为同一投影的输入。网站、安装器和 UI 文档共用包内的脱敏 Run 和投影测试，两个包之间仍无依赖。
