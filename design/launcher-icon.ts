@@ -422,7 +422,7 @@ export function adaptiveXml(sha: string): string {
 `;
 }
 
-export interface ExportLauncherIconOptions {
+interface ExportLauncherIconOptions {
   sourcePath?: string;
   resDir?: string;
 }

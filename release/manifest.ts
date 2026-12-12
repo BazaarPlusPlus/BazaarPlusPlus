@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertProductVersion, compareProductVersions } from './product.ts';
 import type { ProductVersion } from './product.ts';
 import {
-  LOCKSTEP_PLATFORM_KEYS,
   RELEASE_PLATFORM_KEYS,
   releasePlatformByKey
 } from './release-platforms.ts';
@@ -17,8 +16,7 @@ import type {
 import * as desktop from './desktop-manifest.ts';
 import type {
   DesktopPlatformFragment,
-  DesktopPlatformManifest,
-  ReleaseManifest
+  DesktopPlatformManifest
 } from './desktop-manifest.ts';
 import {
   assertReleaseOrigin,
@@ -135,14 +133,6 @@ export interface BuildPlatformManifestOptions {
   fragment: PlatformFragment;
   mirror?: MirrorRecord | null;
   existing?: PlatformManifest | null;
-  now?: Date;
-}
-
-export interface BuildLatestManifestOptions {
-  version: ProductVersion;
-  fragments: readonly PlatformFragment[];
-  mirrors?: Partial<Record<string, MirrorRecord>>;
-  existingLatest?: ReleaseManifest | null;
   now?: Date;
 }
 
@@ -332,28 +322,4 @@ export function buildPlatformManifest({
     }
   }
   return manifest;
-}
-
-export function buildLatestManifest({
-  version,
-  fragments,
-  mirrors = {},
-  existingLatest,
-  now = new Date()
-}: BuildLatestManifestOptions): ReleaseManifest {
-  assertProductVersion(version);
-  if (
-    !Array.isArray(fragments) ||
-    fragments.length !== LOCKSTEP_PLATFORM_KEYS.length
-  )
-    throw new Error(`Release ${version} requires every lockstep platform`);
-  const platformManifests = fragments.map((fragment) =>
-    buildPlatformManifest({
-      version,
-      fragment,
-      mirror: mirrors[fragment?.platform] ?? null,
-      now
-    })
-  );
-  return desktop.mergeReleaseManifest({ platformManifests, existingLatest });
 }

@@ -25,12 +25,12 @@ export type SchemaMember = {
   sources?: string[];
 };
 
-export type SchemaUnkeyed = { name: string; type: string; sources: string[] };
+type SchemaUnkeyed = { name: string; type: string; sources: string[] };
 
-export type SchemaCase = { tag: number; type: string; sources?: string[] };
+type SchemaCase = { tag: number; type: string; sources?: string[] };
 
 /** `value` is text so a 64-bit constant stays exact. */
-export type SchemaEnumValue = {
+type SchemaEnumValue = {
   name: string;
   value: string;
   sources?: string[];

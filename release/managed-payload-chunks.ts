@@ -235,26 +235,6 @@ export function compressChunk(raw: Uint8Array): Buffer {
   return zlib.deflateRawSync(raw, { level: 6 });
 }
 
-export function decompressChunk(
-  compressed: Uint8Array,
-  expectedRawSize: number
-): Buffer {
-  if (
-    !Number.isSafeInteger(expectedRawSize) ||
-    expectedRawSize <= 0 ||
-    expectedRawSize > MAX_CHUNK_RAW_SIZE
-  )
-    throw new Error(`Invalid expected raw chunk size: ${expectedRawSize}`);
-  const raw = zlib.inflateRawSync(compressed, {
-    maxOutputLength: expectedRawSize
-  });
-  if (raw.length !== expectedRawSize)
-    throw new Error(
-      `Decompressed chunk size ${raw.length} differs from expected ${expectedRawSize}`
-    );
-  return raw;
-}
-
 export function managedChunkKey(compressedSha256: string): string {
   if (!SHA256.test(compressedSha256 ?? ''))
     throw new Error(`Invalid managed chunk digest: ${compressedSha256}`);

@@ -384,7 +384,7 @@ function keyLabel(key: MpValue): string {
     : '?';
 }
 
-export type TranslatedMessage = {
+type TranslatedMessage = {
   value: Translated;
   flags: TranslationFlag[];
 };

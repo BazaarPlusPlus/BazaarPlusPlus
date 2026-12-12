@@ -16,12 +16,12 @@ import { releaseMessage } from './releases';
 import type { Browser } from '@cloudflare/puppeteer';
 import { openBrowser, render } from './render';
 
-export interface Reply {
+interface Reply {
   text: string;
   html?: string;
 }
-export type Marks = Record<string, number>;
-export interface Hooks {
+type Marks = Record<string, number>;
+interface Hooks {
   mark?: (step: string, value?: number) => void;
   image?: () => void;
 }

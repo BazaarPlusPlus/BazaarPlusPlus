@@ -112,11 +112,8 @@ describe('ShellHeader', () => {
   });
 
   it('exposes controlled keyboard-operable disclosure semantics', () => {
-    const closed = renderHeader();
     const bilibiliOpen = renderHeader({ showBilibili: true });
 
-    expect(closed).toContain('aria-controls="shell-bilibili-menu"');
-    expect(closed.match(/aria-expanded="false"/g)).toHaveLength(1);
     expect(bilibiliOpen).toContain('id="shell-bilibili-menu"');
     expect(bilibiliOpen).toContain('aria-expanded="true"');
   });

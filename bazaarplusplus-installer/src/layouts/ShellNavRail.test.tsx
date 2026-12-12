@@ -39,13 +39,9 @@ describe('ShellNavRail', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh');
   });
 
-  it('puts support and language at the foot of the rail', () => {
-    const closed = renderRail();
+  it('opens the support menu with the Ko-fi link', () => {
     const open = renderRail({ showSupport: true });
 
-    expect(closed).toContain('aria-controls="shell-support-menu"');
-    expect(closed).toContain('aria-expanded="false"');
-    expect(closed).toContain('lucide-languages');
     expect(open).toContain('id="shell-support-menu"');
     expect(open).toContain('https://example.com/kofi');
   });

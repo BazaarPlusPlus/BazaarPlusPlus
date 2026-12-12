@@ -10,7 +10,6 @@ import {
   androidNonManagedPayloadDigest,
   buildAndroidFragment,
   buildPlatformFragment,
-  buildLatestManifest,
   buildPlatformManifest,
   candidateBuildId,
   candidateCurrentKey,
@@ -21,6 +20,7 @@ import {
   finalizeCandidateFragment,
   fragmentKey,
   interopPackageKey,
+  mergeReleaseManifest,
   mirrorFileName,
   modManifestPath,
   validatePlatformFragment,
@@ -32,6 +32,9 @@ import {
   promotePlatform,
   promoteRelease
 } from './publish.ts';
+import { assertProductVersion } from './product.ts';
+import type { ProductVersion } from './product.ts';
+import { LOCKSTEP_PLATFORM_KEYS } from './release-platforms.ts';
 import { MAINLAND_MIRROR, mainlandMirrorUrl } from './mirror.ts';
 import { putImmutable } from './r2-store.ts';
 import { ANDROID_SOURCES } from './snapshot-lock.ts';
@@ -52,6 +55,7 @@ import type {
   DesktopPlatformFragment,
   DesktopPlatformManifest,
   MirrorRecord,
+  PlatformFragment,
   ReleaseManifest
 } from './manifest.ts';
 import type {
@@ -83,6 +87,38 @@ afterEach(() => {
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+interface BuildLatestManifestOptions {
+  version: ProductVersion;
+  fragments: readonly PlatformFragment[];
+  mirrors?: Partial<Record<string, MirrorRecord>>;
+  existingLatest?: ReleaseManifest | null;
+  now?: Date;
+}
+
+function buildLatestManifest({
+  version,
+  fragments,
+  mirrors = {},
+  existingLatest,
+  now = new Date()
+}: BuildLatestManifestOptions): ReleaseManifest {
+  assertProductVersion(version);
+  if (
+    !Array.isArray(fragments) ||
+    fragments.length !== LOCKSTEP_PLATFORM_KEYS.length
+  )
+    throw new Error(`Release ${version} requires every lockstep platform`);
+  const platformManifests = fragments.map((fragment) =>
+    buildPlatformManifest({
+      version,
+      fragment,
+      mirror: mirrors[fragment?.platform] ?? null,
+      now
+    })
+  );
+  return mergeReleaseManifest({ platformManifests, existingLatest });
+}
 
 function fixture(version = '3.1.1'): ReleaseFixture {
   const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-release-'));

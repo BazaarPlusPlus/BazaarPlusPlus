@@ -9,7 +9,6 @@ export interface Card {
 export interface Battle {
   id: string;
   at: number;
-  day: number | null;
   pvp: boolean;
   final: boolean;
   opponent: string | null;
@@ -23,7 +22,6 @@ export interface Run {
   status: string;
   ended: number | null;
   rank: string | null;
-  day: number | null;
   wins: number | null;
   losses: number | null;
   prestige: number | null;
