@@ -33,7 +33,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 - Every tinted fill is its hue at 14% (`-subtle`) and every tinted border is its hue at 32% (`-line`). A status fill pairs with its own text and border: `success` on `success-subtle` with `success-line`, `warning` on `warning-subtle` with `warning-line`, and `danger-text` on `danger-subtle` with `danger-line`. Keep `danger` itself for icons and dots; as small text on its own tint it falls under 4.5:1.
 - Run-outcome pills use `tier-bronze`, `tier-silver`, `accent` (gold), `tier-diamond`, `text-2` (misfortune) and `success` (an active run). Each pill is the tier colour as text on a 14% tint of itself.
 - Hero colours (`hero-stelle` … `hero-dragons`, `hero-unknown`) are only for dots and chart series. Several are too dark to stand alone on the chip fill, so a dot always sits beside the hero's code or name in `text-1`.
-- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just design::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
+- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just ui::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
 
 ## Typography
 
@@ -52,7 +52,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 | `micro` | 13 / 1.2 / 500 | Rail labels only |
 | `code`, `code-small` | 14 and 13, mono | Paths, ports, diagnostics |
 
-- Each style's size is the CSS variable `--bpp-type-<style>` (`font-size: var(--bpp-type-caption)`). `just design::check` rejects px font sizes, hardcoded colour literals, undefined or unprefixed `var()` references, and unprefixed root classes in `packages/ui/styles/{primitives,game}.css`, as well as `*: initial` resets in `packages/ui/styles/theme.css`.
+- Each style's size is the CSS variable `--bpp-type-<style>` (`font-size: var(--bpp-type-caption)`). `just ui::check` rejects px font sizes, hardcoded colour literals, undefined or unprefixed `var()` references, and unprefixed root classes in `packages/ui/styles/{primitives,game}.css`, as well as `*: initial` resets in `packages/ui/styles/theme.css`.
 - Use `--bpp-font-mono` only for paths, addresses, ports and diagnostics that must be checked character by character. Inline `.bpp-mono` is 0.94em.
 - Set numbers in tables and stats with tabular figures (`.bpp-tnum`).
 - The root stays at 16px so Tailwind's rem scale is standard.

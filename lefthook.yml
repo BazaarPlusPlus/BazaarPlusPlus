@@ -9,7 +9,7 @@ pre-commit:
       run: just commands-check runs::check release::check
 
     - name: design
-      glob: '{design/**,packages/ui/styles/**}'
+      glob: '{design/**,packages/ui/styles/tokens.css,packages/ui/styles/theme.css}'
       run: just design::check
 
     - name: ui

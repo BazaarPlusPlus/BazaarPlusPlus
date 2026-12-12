@@ -73,10 +73,6 @@ const designDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.dirname(designDir);
 const tokensPath = path.join(designDir, 'tokens.json');
 const UI_STYLES_DIR = path.join(repoRoot, 'packages', 'ui', 'styles');
-const UI_COMPONENT_STYLES = [
-  'packages/ui/styles/primitives.css',
-  'packages/ui/styles/game.css'
-];
 const tokensCssPath = path.join(UI_STYLES_DIR, 'tokens.css');
 const TAILWIND_THEME = 'packages/ui/styles/theme.css';
 const COVERS = path.join(designDir, 'assets', 'Covers', 'the-bazaar');
@@ -94,7 +90,6 @@ const COPIES = [
 const INGAME_PREFIX = 'ingame-';
 const CARD_PREFIX = 'card-';
 const CSS_VAR_PREFIX = 'bpp-';
-const EXTRA_WEB_VARS = [`${CSS_VAR_PREFIX}cursor-interactive`] as const;
 const INGAME_TARGETS = [
   {
     file: 'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs',
@@ -252,174 +247,6 @@ export function buildTailwindTheme(tokens: DesignTokens): string {
   }
   lines.push('}', '');
   return lines.join('\n');
-}
-
-function stripCommentsPreserveLines(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-    comment.replace(/[^\n]/g, ' ')
-  );
-}
-
-export function tokenNames(tokens: DesignTokens): Set<string> {
-  const names = new Set<string>(EXTRA_WEB_VARS);
-  for (const family of FAMILIES) {
-    for (const token of tokens[family]?.tokens ?? []) {
-      if (token.name.startsWith(INGAME_PREFIX)) continue;
-      names.add(`${CSS_VAR_PREFIX}${token.name}`);
-    }
-  }
-  for (const key of Object.keys(tokens.type.families)) {
-    names.add(`${CSS_VAR_PREFIX}font-${key}`);
-  }
-  for (const style of typeStyles(tokens)) {
-    names.add(`${CSS_VAR_PREFIX}type-${style.name}`);
-  }
-  return names;
-}
-
-export function findUndefinedStyleVars(
-  css: string,
-  known: ReadonlySet<string>
-): string[] {
-  const text = stripCommentsPreserveLines(css);
-  const declared = new Set(
-    [...text.matchAll(/(?:^|[;{\s])--(bpp-[\w-]+)\s*:/g)].map(
-      (match) => match[1]
-    )
-  );
-  return [...new Set([...text.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]))]
-    .filter(
-      (name) =>
-        !name.startsWith(CSS_VAR_PREFIX) ||
-        (!known.has(name) && !declared.has(name))
-    )
-    .sort();
-}
-
-function undefinedStyleVars(tokens: DesignTokens, relPath: string): string[] {
-  const css = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-  return findUndefinedStyleVars(css, tokenNames(tokens));
-}
-
-export function colorLiterals(
-  css: string,
-  file = 'packages/ui/styles/game.css'
-): string[] {
-  const problems: string[] = [];
-  const text = stripCommentsPreserveLines(css);
-  const pattern =
-    /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\s*\(/g;
-  text.split('\n').forEach((line, index) => {
-    const scrubbed = line.replace(/url\([^)]*\)/g, 'url()');
-    for (const match of scrubbed.matchAll(pattern)) {
-      problems.push(
-        `${file}:${index + 1} uses hardcoded color literal ${match[0]}; use a --bpp-* token or color-mix()`
-      );
-    }
-  });
-  return problems;
-}
-
-export function unprefixedClasses(
-  css: string,
-  file = 'packages/ui/styles/primitives.css'
-): string[] {
-  const problems: string[] = [];
-  const text = stripCommentsPreserveLines(css);
-  const stack: ('keyframes' | 'other')[] = [];
-  let headerStart = 0;
-  let quote: string | null = null;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === '\\') {
-        i += 1;
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      continue;
-    }
-    if (ch === ';') {
-      headerStart = i + 1;
-      continue;
-    }
-    if (ch === '}') {
-      stack.pop();
-      headerStart = i + 1;
-      continue;
-    }
-    if (ch === '{') {
-      const rawHeader = text.slice(headerStart, i);
-      const trimmed = rawHeader.trim();
-      const inKeyframes = stack.includes('keyframes');
-      if (trimmed.startsWith('@')) {
-        stack.push(
-          /^@(?:-webkit-)?keyframes\b/i.test(trimmed) ? 'keyframes' : 'other'
-        );
-      } else {
-        stack.push('other');
-        if (!inKeyframes && trimmed.length > 0) {
-          const masked = rawHeader.replace(/\[[^\]]*\]/g, (attr) =>
-            attr.replace(/[^\n]/g, '_')
-          );
-          const leadingOffset = headerStart;
-          for (const chunkMatch of masked.matchAll(/[^\s>+~,()]+/g)) {
-            const chunk = chunkMatch[0];
-            const classes = [...chunk.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(
-              (m) => ({
-                name: m[1],
-                offset: leadingOffset + chunkMatch.index + m.index
-              })
-            );
-            if (classes.length === 0) continue;
-            if (!classes.some((c) => c.name.startsWith(CSS_VAR_PREFIX))) {
-              for (const cls of classes) {
-                const line = text.slice(0, cls.offset).split('\n').length;
-                problems.push(
-                  `${file}:${line} defines unprefixed class .${cls.name}; prefix with .bpp- or compound onto a .bpp-* selector`
-                );
-              }
-            }
-          }
-        }
-      }
-      headerStart = i + 1;
-    }
-  }
-  return problems;
-}
-
-export function themeInitialResets(
-  css: string,
-  file = TAILWIND_THEME
-): string[] {
-  const text = stripCommentsPreserveLines(css);
-  if (/:\s*initial\b/.test(text)) {
-    return [`${file} must not reset Tailwind namespaces with ': initial'`];
-  }
-  return [];
-}
-
-export function pxFontSizes(
-  css: string,
-  file = 'packages/ui/styles/primitives.css'
-): string[] {
-  const problems: string[] = [];
-  const text = stripCommentsPreserveLines(css);
-  text.split('\n').forEach((line, index) => {
-    const value = /(?:^|[;{\s])font-size\s*:\s*([^;}]*)/.exec(line)?.[1];
-    if (value && /\d(?:\.\d+)?px\b/.test(value)) {
-      problems.push(
-        `${file}:${index + 1} sets font-size: ${value.trim()}; use a --bpp-type-* token`
-      );
-    }
-  });
-  return problems;
 }
 
 function resolveColor(
@@ -855,25 +682,6 @@ function main(argv: readonly string[]): void {
     }
   }
 
-  const themeCssPath = path.join(repoRoot, TAILWIND_THEME);
-  if (fs.existsSync(themeCssPath)) {
-    problems.push(
-      ...themeInitialResets(
-        fs.readFileSync(themeCssPath, 'utf8'),
-        TAILWIND_THEME
-      )
-    );
-  }
-  for (const relPath of UI_COMPONENT_STYLES) {
-    const styleCss = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-    const missing = undefinedStyleVars(tokens, relPath);
-    if (missing.length > 0) {
-      problems.push(`${relPath} reads undefined tokens: ${missing.join(', ')}`);
-    }
-    problems.push(...pxFontSizes(styleCss, relPath));
-    problems.push(...colorLiterals(styleCss, relPath));
-    problems.push(...unprefixedClasses(styleCss, relPath));
-  }
   problems.push(...heroMismatches(tokens));
   problems.push(...supporterMismatches(tokens));
   problems.push(...staleLauncherIcon());
