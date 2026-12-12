@@ -31,6 +31,38 @@ function headingLevels(file: string): number[] {
   return levels;
 }
 
+function slugifyHeading(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*_~]/g, '')
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-');
+}
+
+function headingAnchors(filePath: string): Set<string> {
+  const text = fs.readFileSync(filePath, 'utf8');
+  const counts = new Map<string, number>();
+  const anchors = new Set<string>();
+  let inFence = false;
+  for (const line of text.split('\n')) {
+    if (/^`{3,}/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
+    if (!match) continue;
+    const base = slugifyHeading(match[1]);
+    const seen = counts.get(base) ?? 0;
+    counts.set(base, seen + 1);
+    anchors.add(seen === 0 ? base : `${base}-${seen}`);
+  }
+  return anchors;
+}
+
 describe('repo-wide documentation hygiene', () => {
   test('every relative markdown link resolves to a tracked or existing path', () => {
     const broken: string[] = [];
@@ -52,6 +84,56 @@ describe('repo-wide documentation hygiene', () => {
           const resolved = path.resolve(dir, target);
           if (!fs.existsSync(resolved)) {
             broken.push(`${file}:${i + 1} -> ${target}`);
+          }
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  test('every markdown heading anchor resolves inside its target document', () => {
+    const cache = new Map<string, Set<string>>();
+    const broken: string[] = [];
+    for (const file of markdownFiles) {
+      const absFile = path.join(root, file);
+      const dir = path.dirname(absFile);
+      const lines = fs.readFileSync(absFile, 'utf8').split('\n');
+      let inFence = false;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (/^`{3,}/.test(lines[i])) {
+          inFence = !inFence;
+          continue;
+        }
+        if (inFence) continue;
+        for (const [, rawTarget] of lines[i].matchAll(MARKDOWN_LINK)) {
+          const cleaned = rawTarget.trim().split(/\s+/)[0];
+          if (
+            /^[a-z][a-z0-9+.-]*:/i.test(cleaned) ||
+            cleaned.includes('decompiled/') ||
+            cleaned.includes('decompiled-v')
+          ) {
+            continue;
+          }
+          const hashIndex = cleaned.indexOf('#');
+          if (hashIndex === -1) continue;
+          const targetPart = cleaned.slice(0, hashIndex);
+          const rawAnchor = cleaned.slice(hashIndex + 1);
+          if (!rawAnchor) continue;
+          let anchor: string;
+          try {
+            anchor = decodeURIComponent(rawAnchor).toLowerCase();
+          } catch {
+            anchor = rawAnchor.toLowerCase();
+          }
+          const resolved = targetPart ? path.resolve(dir, targetPart) : absFile;
+          if (!fs.existsSync(resolved) || !resolved.endsWith('.md')) continue;
+          let anchors = cache.get(resolved);
+          if (!anchors) {
+            anchors = headingAnchors(resolved);
+            cache.set(resolved, anchors);
+          }
+          if (!anchors.has(anchor)) {
+            broken.push(`${file}:${i + 1} -> ${cleaned}`);
           }
         }
       }

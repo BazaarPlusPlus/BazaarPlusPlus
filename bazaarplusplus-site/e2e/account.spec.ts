@@ -513,7 +513,7 @@ test('the records page sends an unlinked player to link, and says when 8 days ho
   await page.goto('/records');
   const main = page.getByRole('main');
   await expect(main).toContainText(
-    '绑定游戏账号后，这里显示最近 8 天的排位战绩。'
+    '绑定游戏账号后，这里显示最近 8 天的排位战绩、复盘与永久称号成就。'
   );
   await expect(main.getByRole('link', { name: '去绑定' })).toHaveAttribute(
     'href',

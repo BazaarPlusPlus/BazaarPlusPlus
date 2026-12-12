@@ -110,4 +110,4 @@ Use exactly these words. A term not listed here gets added before it ships.
 ## Exceptions
 
 - **Data, not copy.** Credit roles on the About page ("AUTHOR", "CO-AUTHOR") come from the app bootstrap data the server publishes, not from UI strings; they follow this standard when that data changes.
-- **In-game names.** Site copy that names a panel inside the game (the F8 "历史记录" panel) uses the game-side name the player sees.
+- **In-game names.** Site copy that names a panel inside the game (the F8 "对局历史" panel) uses the game-side name the player sees.

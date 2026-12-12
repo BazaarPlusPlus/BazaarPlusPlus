@@ -4,7 +4,7 @@
 
 ## 功能
 
-下列功能和快捷键说明适用于桌面版；Android 使用触控入口，支持范围见[仓库首页的功能矩阵](../README.md#功能矩阵)，交互细节见 [Android Host](docs/architecture/android-host.md)。
+下列功能和快捷键说明适用于桌面版；Android 使用触控入口，支持范围见[仓库首页的功能列表](../README.md#功能)，交互细节见 [Android Host](docs/architecture/android-host.md)。
 
 **对局界面**
 
@@ -31,7 +31,7 @@
 
 桌面版用[安装器](https://bazaarplusplus.com/download)安装：mod 的 DLL、依赖和原生组件由仓库根目录的 Payload Inventory 定义，手动复制容易漏。首次运行后，配置文件生成于 `BepInEx/config/BazaarPlusPlus.cfg`。
 
-Android 从同一下载页获取注入了模组的 APK，安装步骤见[仓库首页](../README.md#android)。设置位于游戏自带的设置界面，配置保存在 `MelonLoader/UserData/BazaarPlusPlus.cfg`。
+Android 从同一下载页获取独立的 BazaarPlusPlus Android App APK（`com.bazaarplusplus.android`，不修改官方游戏，在其进程内加载已安装的官方版 The Bazaar 与模组），安装步骤见[仓库首页](../README.md#下载与安装)。设置位于游戏自带的设置界面，配置保存在 `MelonLoader/UserData/BazaarPlusPlus.cfg`。
 
 ## 从源码构建（开发者）
 
@@ -41,9 +41,9 @@ Android Host 单独构建：先执行 `just mod::fetch android publisher` 获取
 
 ## 数据与网络行为
 
-- 对局记录与战斗回放保存在本地；桌面版还保存终局截图。Android 不采集终局截图，上传的 Bundle 只包含 Run。
+- 对局记录与战斗回放保存在本地；桌面版默认保存终局截图，Android 仅在开启 BazaarDB 上传时采集并随 Bundle 上传终局截图。
 - 云同步不携带任何鉴权凭证，且只在非 live run 状态下执行上传扫描。
-- 十胜阵容种子由构建管线嵌入，运行时在本地缓存过期后后台刷新；桌面版的语音字幕目录也沿用这一加载流程。
+- 十胜阵容种子由构建管线嵌入，运行时在本地缓存过期后后台刷新；桌面与 Android 共用的语音字幕目录也沿用这一加载流程。
 - 云端后端（上传、ghost battles、BazaarDB 快照投递）在 monorepo 的 `bazaarplusplus-server/`；mod 侧 HTTP 客户端在 `src/BazaarPlusPlus.ModApi/`。
 
 ## 文档

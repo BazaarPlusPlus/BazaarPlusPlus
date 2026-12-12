@@ -523,7 +523,8 @@ const zh: LocalizedSiteCopy = {
     websiteAccount: '网站账号',
     linked: '已绑定',
     unlinked: '未绑定',
-    bindIntro: '绑定后可在网站查看最近 8 天的排位战绩和回放。',
+    bindIntro:
+      '绑定后可在网站查看最近 8 天的排位战绩、回放与遭遇选择复盘，并累计永久保留的称号与成就。',
     bindCode: '绑定码',
     generateCode: '生成绑定码',
     regenerateCode: '重新生成',
@@ -542,7 +543,8 @@ const zh: LocalizedSiteCopy = {
     logout: '退出登录',
     logoutWarning: '退出后，需要重新登录才能查看账号和战绩。',
     deleteAccount: '删除账号',
-    deleteWarning: '删除账号会永久删除邮箱和密码。游戏的本地数据保留。',
+    deleteWarning:
+      '删除账号会永久删除邮箱、密码和绑定关系。已生成的复盘分享链接会按 30 天有效期自动过期，游戏的本地数据保留。',
     cancel: '取消',
     loading: '正在读取…',
     loadError: '未能读取。',
@@ -560,7 +562,8 @@ const zh: LocalizedSiteCopy = {
     recordsOverview: '战绩总览',
     runHistory: '对局记录',
     recordDayCount: '{count} 局',
-    recordsUnlinked: '绑定游戏账号后，这里显示最近 8 天的排位战绩。',
+    recordsUnlinked:
+      '绑定游戏账号后，这里显示最近 8 天的排位战绩、复盘与永久称号成就。',
     goBind: '去绑定',
     noRuns: '最近 8 天没有排位对局。',
     allRecords: '全部战绩',
@@ -831,7 +834,7 @@ const zh: LocalizedSiteCopy = {
       trend: {
         winrateTrend: '胜率走势与对位',
         title: '近期表现',
-        chartAriaLabel: '英雄10胜率趋势图',
+        chartAriaLabel: '英雄 10 胜率趋势图',
         singleDay: '目前仅有一天数据'
       },
       snapshot: {
@@ -841,9 +844,9 @@ const zh: LocalizedSiteCopy = {
       },
       tableHeaders: {
         hero: '英雄',
-        winRate: '10胜率',
+        winRate: '10 胜率',
         runs: '完成局数',
-        wins10w: '10胜',
+        wins10w: '10 胜',
         perfect: '完美',
         gold: '黄金',
         silver: '白银',
@@ -882,63 +885,83 @@ const zh: LocalizedSiteCopy = {
     features: [
       {
         title: '图鉴',
-        description: '在游戏中随时查阅所有物品与技能，支持多维度的深度检索',
+        description: '在游戏中随时查阅所有物品与技能，支持多维度的深度检索。',
         details: [
-          '按英雄、品质、体型，甚至售卖商人进行精细筛选',
-          '支持跟随当前游戏天数，显示当前阶段可获取的物品'
+          '按英雄、品质、体型，甚至售卖商人进行精细筛选。',
+          '支持跟随当前游戏天数，显示当前阶段可获取的物品。'
         ]
       },
       {
-        title: 'BazaarDB 自动上传',
-        description: '参与社区数据共建，在结算时自动上传通关截图与阵容数据',
+        title: '十胜阵容推荐',
+        description: '在局内按当前阵容、背包与商店候选匹配十胜构筑参考。',
         details: [
-          '上传完全在后台进行，且仅在非战斗状态执行，确保游戏流畅',
-          '此功能默认关闭，可在设置中手动开启，贡献你的构筑数据'
+          '桌面版按 Caps Lock 开关面板，Android 版通过触控入口打开。',
+          '阵容种子由统计快照定期更新，本地缓存过期后在后台刷新。'
         ]
       },
       {
         title: '对局历史',
-        description: '打开对局历史，回看对局记录、战斗回放和幽灵对战',
+        description: '打开对局历史，回看对局记录、战斗回放和幽灵对战。',
         details: [
-          '快速找回刚结束的对局和关键战斗',
-          '可查看本地保存的战斗，也能继续打开已下载的回放'
+          '快速找回刚结束的对局和关键战斗。',
+          '可查看本地保存的战斗，也能继续打开已下载的回放。'
+        ]
+      },
+      {
+        title: '云端战绩与复盘',
+        description:
+          '绑定 BPP 账号后，在网站查看排位战绩、遭遇选择复盘与成就。',
+        details: [
+          '查看最近 8 天上传的排位局、完整决策回放与十胜概率走势，并可生成 30 天分享战报。',
+          '复盘获得的称号与徽章永久保留；网站还提供无需登录的游戏图鉴。'
+        ]
+      },
+      {
+        title: 'BazaarDB 自动上传',
+        description: '参与社区数据共建，在结算时自动上传通关截图与阵容数据。',
+        details: [
+          '上传完全在后台进行，且仅在非战斗状态执行，确保游戏流畅。',
+          '此功能默认关闭，可在设置中手动开启，贡献你的构筑数据。'
         ]
       },
       {
         title: '战斗状态栏',
-        description: '在战斗中查看时间、暂停状态和速度控制',
+        description: '在战斗中查看时间、暂停状态和速度控制。',
         details: [
-          '适合复盘战斗节奏，或在录制时控制播放',
-          '速度按钮会在 0.50、0.67 和 1.00 倍之间切换'
+          '适合复盘战斗节奏，或在录制时控制播放。',
+          '速度按钮会在 0.50、0.67 和 1.00 倍之间切换。'
         ]
       },
       {
         title: '匿名模式',
-        description: '在本地隐藏真实玩家昵称，保护隐私',
-        details: ['截图和录制时隐藏本地名称', '直播或分享画面时保持匿名展示']
+        description: '在本地隐藏真实玩家昵称，保护隐私。',
+        details: [
+          '截图和录制时隐藏本地名称。',
+          '直播或分享画面时保持匿名展示。'
+        ]
       },
       {
         title: '传奇名次显示',
-        description: '支持默认、无人知晓、战力爆表和双显模式',
+        description: '支持默认、无人知晓、战力爆表和双显模式。',
         details: [
-          '可按需要隐藏名次、夸张展示战力，或同时显示名次与分数',
-          '切换后会刷新当前可见的传说段位排名文本'
+          '可按需要隐藏名次、夸张展示战力，或同时显示名次与分数。',
+          '切换后会刷新当前可见的传说段位排名文本。'
         ]
       },
       {
         title: '附魔与升级预览',
-        description: '查看物品时提前看见附魔或升级后的变化，减少临场判断成本',
+        description: '查看物品时提前看见附魔或升级后的变化，减少临场判断成本。',
         details: [
-          '将附魔后的效果直接整合进物品提示，方便横向对比不同选择',
-          '升级预览适合在选择遭遇，调整构筑时，确认升级后的收益'
+          '将附魔后的效果直接整合进物品提示，方便横向对比不同选择。',
+          '升级预览适合在选择遭遇、调整构筑时，确认升级后的收益。'
         ]
       },
       {
-        title: '中文模式',
-        description: '按你的常用地区术语显示 BazaarPlusPlus 中文界面',
+        title: '中文模式与语音字幕',
+        description: '按你的地区术语显示中文界面，并在局内提供角色语音字幕。',
         details: [
-          '支持简体中文和台湾繁体的术语习惯',
-          '对局历史、设置和提示文案会一起使用对应风格'
+          '支持简体中文和台湾繁体的术语习惯，对局历史、设置与提示文案同步生效。',
+          '桌面版与 Android 版均支持局内语音字幕。'
         ]
       }
     ],
@@ -947,21 +970,22 @@ const zh: LocalizedSiteCopy = {
       steps: [
         {
           title: '下载最新安装器',
-          description: '进入下载页，按系统选择 Windows .exe 或 macOS .dmg'
+          description:
+            '进入下载页，桌面端选择 Windows .exe 或 macOS .dmg；Android 请按下载页的 APK 步骤安装。'
         },
         {
           title: '运行安装器',
           description:
-            '请在关闭游戏后运行安装程序。如需更新，建议先卸载旧版本。'
+            '请在关闭游戏后运行安装程序。已安装过的版本可直接通过安装器更新或修复，无需先卸载，也不会删除本地数据。'
         },
         {
           title: '启动游戏完成初始化',
-          description: '安装完成后启动游戏一次，让 BazaarPlusPlus 完成初始化'
+          description: '安装完成后启动游戏一次，让 BazaarPlusPlus 完成初始化。'
         },
         {
           title: '确认插件生效',
           description:
-            '主菜单设置按钮上方会出现图鉴按钮；下方游戏版本信息会显示 BPP version'
+            '主菜单设置按钮上方会出现图鉴按钮；下方游戏版本信息会显示 BPP version。'
         }
       ]
     },
@@ -970,39 +994,39 @@ const zh: LocalizedSiteCopy = {
       groups: [
         {
           title: '快捷入口',
-          description: '打开面板或进入阵容视图',
+          description: '打开面板或进入阵容视图。',
           items: [
             {
               bindings: [{ key: 'F8' }],
-              title: '历史记录',
-              description: '打开对局历史，回看对局记录、战斗回放和幽灵对战'
+              title: '对局历史',
+              description: '打开对局历史，回看对局记录、战斗回放和幽灵对战。'
             },
             {
               bindings: [{ key: 'Tab', action: '打开' }],
               title: '图鉴',
-              description: '打开图鉴'
+              description: '打开游戏内卡牌图鉴。'
             },
             {
               bindings: [{ key: 'Caps Lock', action: '打开' }],
               title: '十胜阵容',
-              description: '对比当前卡组与十胜阵容'
+              description: '对比当前卡组与十胜阵容。'
             }
           ]
         },
         {
           title: '按住预览',
-          description: '查看物品提示时临时展开额外信息',
-          note: '在游戏“设置” -> “游玩设置”中重绑 Ctrl / Shift 预览键位',
+          description: '查看物品提示时临时展开额外信息。',
+          note: '可在游戏「设置」→「游玩设置」中重绑 Ctrl / Shift 预览键位。',
           items: [
             {
               bindings: [{ key: 'Ctrl' }],
               title: '附魔预览',
-              description: '查看物品附魔后的效果\n未始终显示时按住'
+              description: '查看物品附魔后的效果。\n未始终显示时按住。'
             },
             {
               bindings: [{ key: 'Shift' }],
               title: '升级预览',
-              description: '查看升级后的数值变化\n悬停物品时按住'
+              description: '查看升级后的数值变化。\n悬停物品时按住。'
             }
           ]
         }
@@ -1080,8 +1104,8 @@ const zh: LocalizedSiteCopy = {
     },
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
     noteParagraphs: [
-      '建议先退出游戏再安装。更新时建议先卸载旧版本，再安装新版本',
-      '如果安装后未生效，或被安全软件拦截，可以参考故障排查说明，或重新安装游戏与 BazaarPlusPlus'
+      '安装或更新前请先退出游戏。已有版本可直接通过安装器更新或修复，无需先卸载，也不会删除本地数据。',
+      '如果安装后未生效或被安全软件拦截，请在安装器内核对游戏目录并执行修复，或在安全软件中放行插件文件。'
     ]
   },
   support: {
@@ -1191,7 +1215,7 @@ const en: LocalizedSiteCopy = {
     linked: 'Linked',
     unlinked: 'Not linked',
     bindIntro:
-      'Link your game account to see your ranked runs and replays from the last 8 days.',
+      'Link your game account to view ranked runs, replays, and encounter reviews from the last 8 days, plus permanent titles and achievements.',
     bindCode: 'Bind code',
     generateCode: 'Generate bind code',
     regenerateCode: 'Generate again',
@@ -1215,7 +1239,7 @@ const en: LocalizedSiteCopy = {
       'You’ll need to sign in again to view your account and records.',
     deleteAccount: 'Delete account',
     deleteWarning:
-      'Deleting your account permanently deletes your email and password. Local data in the game is kept.',
+      'Deleting your account permanently deletes your email, password, and game link. Existing review share links expire on their 30-day schedule. Local data in the game is kept.',
     cancel: 'Cancel',
     loading: 'Loading…',
     loadError: 'Couldn’t load this page.',
@@ -1234,7 +1258,7 @@ const en: LocalizedSiteCopy = {
     runHistory: 'Run history',
     recordDayCount: '{count} played',
     recordsUnlinked:
-      'Link a game account to see your ranked runs of the last 8 days here.',
+      'Link a game account to view ranked runs, encounter reviews, and permanent achievements here.',
     goBind: 'Link now',
     noRuns: 'No ranked runs in the last 8 days.',
     allRecords: 'All runs',
@@ -1574,21 +1598,39 @@ const en: LocalizedSiteCopy = {
         ]
       },
       {
+        title: 'Ten-win build recommendations',
+        description:
+          'Match your live board, stash, and shop against ten-win endgame builds.',
+        details: [
+          'Toggle with Caps Lock on desktop or through the touch entry on Android.',
+          'Build seeds refresh in the background from periodic statistics snapshots.'
+        ]
+      },
+      {
+        title: 'Run history',
+        description:
+          'Open run history to review saved runs, combat replays, and ghost battles.',
+        details: [
+          'Return to recent runs and key fights without leaving the game flow.',
+          'Saved local battles and downloaded replays can open from history.'
+        ]
+      },
+      {
+        title: 'Cloud records and encounter review',
+        description:
+          'Link a BPP Account to inspect ranked runs, encounter reviews, and achievements on the website.',
+        details: [
+          'Review ranked runs from the last 8 days, full decision replays, and 10-win chance curves, with optional 30-day share links.',
+          'Titles and badges earned from reviews are kept permanently; the website codex is open without sign-in.'
+        ]
+      },
+      {
         title: 'BazaarDB auto upload',
         description:
           'Contribute to community data by automatically uploading your end-of-run boards and stats.',
         details: [
           'Uploads run silently in the background only when out of combat to ensure zero lag.',
           'This feature is opt-in and disabled by default. Turn it on in settings to help build the database.'
-        ]
-      },
-      {
-        title: 'Run History',
-        description:
-          'Open run history to review saved runs, combat replays, and ghost battles.',
-        details: [
-          'Return to recent runs and key fights without leaving the game flow.',
-          'Saved local battles and downloaded replays can open from history.'
         ]
       },
       {
@@ -1627,12 +1669,12 @@ const en: LocalizedSiteCopy = {
         ]
       },
       {
-        title: 'Chinese terminology',
+        title: 'Chinese terminology and voice subtitles',
         description:
-          'Display BazaarPlusPlus Chinese UI with the regional terminology you prefer.',
+          'Display BazaarPlusPlus Chinese UI with your preferred regional terms and show in-run voice subtitles.',
         details: [
-          'Supports Mainland and Taiwan terminology styles.',
-          'History, settings, and item tips follow the selected style.'
+          'Supports Mainland and Taiwan terminology styles across history, settings, and item tips.',
+          'In-run voice subtitles are available on both desktop and Android.'
         ]
       }
     ],
@@ -1642,12 +1684,12 @@ const en: LocalizedSiteCopy = {
         {
           title: 'Download latest installer',
           description:
-            'Open the downloads page and choose the Windows .exe or macOS .dmg for your system.'
+            'Open the downloads page and choose the Windows .exe or macOS .dmg for desktop, or follow the Android APK steps there.'
         },
         {
           title: 'Run the installer',
           description:
-            'Close the game first. For updates, uninstall the old build before installing the new one.'
+            'Close the game first. Existing installs update or repair in place without uninstalling or deleting local data.'
         },
         {
           title: 'Start the game once',
@@ -1670,14 +1712,14 @@ const en: LocalizedSiteCopy = {
           items: [
             {
               bindings: [{ key: 'F8' }],
-              title: 'History',
+              title: 'Game History',
               description:
                 'Open recent runs, battles, and board snapshots from the lobby.'
             },
             {
               bindings: [{ key: 'Tab', action: 'Open' }],
               title: 'Codex',
-              description: 'Open the codex.'
+              description: 'Open the in-game card collection.'
             },
             {
               bindings: [{ key: 'Caps Lock', action: 'Open' }],
@@ -1781,8 +1823,8 @@ const en: LocalizedSiteCopy = {
     },
     desktopNoteTitle: 'Windows and macOS install notes',
     noteParagraphs: [
-      'Quit the game before installing. To update, uninstall the previous build first, then run the new installer.',
-      'If the install does not take effect or gets blocked by security software, check the troubleshooting notes or reinstall the game and BazaarPlusPlus.'
+      'Quit the game before installing or updating. Existing installs update or repair in place through the installer without uninstalling or deleting local data.',
+      'If the plugin does not load or is blocked by security software, verify the game directory in the installer and run Repair, or allow the plugin files in your security software.'
     ]
   },
   support: {

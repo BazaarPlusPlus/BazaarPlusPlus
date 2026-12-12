@@ -40,11 +40,12 @@ Desktop includes Windows and macOS. ✅ supported　◐ partial　— not availa
 | Combat replays and Ghost Battles                  |   ✅    |               ✅               |
 | Combat status bar and speed controls              |   ✅    |               ✅               |
 | Enchant, upgrade, and detailed previews           |   ✅    | ◐ controls and content differ  |
+| In-run voice subtitles                            |   ✅    |               ✅               |
 | Replay recording                                  |   ✅    |               —                |
 | Automatic end-of-run screenshots                  |   ✅    | ◐ only with BazaarDB upload on |
 | OBS stream overlay                                |   ✅    |               —                |
 
-All platforms upload run and replay data in the background while outside a run, powering Ghost Battles and the website's [hero statistics](https://bazaarplusplus.com/heroes?lang=en). Battle data with account IDs and display names removed may also be kept longer and used for analysis and research. A player who binds a BPP Account can view their own ranked runs uploaded in the last 8 days on the website; these are the same run data, not a separate copy, and they expire with it. See the [tutorial](https://bazaarplusplus.com/tutorial?lang=en) for the full feature list and platform differences.
+All platforms upload run and replay data in the background while outside a run, powering Ghost Battles and the website's [hero statistics](https://bazaarplusplus.com/heroes?lang=en); the website also hosts the [game codex](https://bazaarplusplus.com/codex?lang=en). Battle data with account IDs and display names removed may also be kept longer and used for analysis and research. A player who binds a BPP Account can view their own ranked runs uploaded in the last 8 days, inspect encounter-choice reviews, and optionally create 30-day public review share links; the runs themselves are the same uploaded data, not a separate copy, and expire with it, while earned titles and achievements are kept permanently. See the [tutorial](https://bazaarplusplus.com/tutorial?lang=en) for the full feature list and platform differences.
 
 ## Development
 
