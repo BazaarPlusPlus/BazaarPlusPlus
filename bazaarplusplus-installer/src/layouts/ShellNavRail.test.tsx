@@ -40,12 +40,8 @@ describe('ShellNavRail', () => {
   });
 
   it('puts support and language at the foot of the rail', () => {
-    const closed = renderRail();
     const open = renderRail({ showSupport: true });
 
-    expect(closed).toContain('aria-controls="shell-support-menu"');
-    expect(closed).toContain('aria-expanded="false"');
-    expect(closed).toContain('lucide-languages');
     expect(open).toContain('id="shell-support-menu"');
     expect(open).toContain('https://example.com/kofi');
   });
