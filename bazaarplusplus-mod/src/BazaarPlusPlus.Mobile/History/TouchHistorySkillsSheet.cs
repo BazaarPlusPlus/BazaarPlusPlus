@@ -13,8 +13,6 @@ namespace BazaarPlusPlus.Mobile.History;
 // from a side picker.
 internal sealed class TouchHistorySkillsSheet : IHistoryCardOverlay
 {
-    public const string RentalOwner = "history.skills";
-
     private readonly GameObject _root;
     private readonly HistoryTouchLayout _layout;
     private readonly RectTransform _sheet;
@@ -170,8 +168,7 @@ internal sealed class TouchHistorySkillsSheet : IHistoryCardOverlay
                 shown++;
                 cell.Lease = MobilePlatform.Port.CardRental.Rent(
                     CardRentalSubject.Of(skill),
-                    cell.Slot,
-                    RentalOwner
+                    cell.Slot
                 );
             }
         }

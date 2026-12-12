@@ -10,7 +10,6 @@ namespace BazaarPlusPlus.Mobile.History;
 
 internal sealed class TouchHistoryBoard
 {
-    private readonly string _owner;
     private readonly Action<BppItemBoardCard> _onTap;
     private readonly Dictionary<string, Cell> _cells = new(StringComparer.Ordinal);
     private readonly Stack<Cell> _free = new();
@@ -18,13 +17,10 @@ internal sealed class TouchHistoryBoard
     private HistoryTouchLayout? _layout;
     private bool _shown;
 
-    public TouchHistoryBoard(string owner, Action<BppItemBoardCard> onTap)
+    public TouchHistoryBoard(Action<BppItemBoardCard> onTap)
     {
-        _owner = owner;
         _onTap = onTap;
     }
-
-    public string Owner => _owner;
 
     public int Leases => _cells.Count;
 
@@ -61,11 +57,7 @@ internal sealed class TouchHistoryBoard
             cell.Card = card;
             _cells[key] = cell;
             Place(cell);
-            cell.Lease = MobilePlatform.Port.CardRental.Rent(
-                CardRentalSubject.Of(card),
-                cell.Slot,
-                _owner
-            );
+            cell.Lease = MobilePlatform.Port.CardRental.Rent(CardRentalSubject.Of(card), cell.Slot);
         }
     }
 

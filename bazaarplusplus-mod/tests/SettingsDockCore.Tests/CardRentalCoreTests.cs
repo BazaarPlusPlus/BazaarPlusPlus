@@ -45,7 +45,7 @@ public sealed class CardRentalCoreTests
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
 
-        var lease = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
+        var lease = rental.Rent(new(Small, CardTier.Bronze), "grid");
         Assert.Equal(CardRentalLeaseState.Pending, lease.State);
         backend.CompleteAll();
         rental.Tick();
@@ -72,7 +72,7 @@ public sealed class CardRentalCoreTests
         var card = first.Card;
         rental.Return(first);
 
-        var second = rental.Rent(new(Small, CardTier.Gold), "grid", "test");
+        var second = rental.Rent(new(Small, CardTier.Gold), "grid");
         backend.CompleteAll();
         rental.Tick();
 
@@ -91,7 +91,7 @@ public sealed class CardRentalCoreTests
         var rental = new CardRentalCore<FakeCard, string>(backend, maxPooledPerKind: 1);
         var leases = Enumerable
             .Range(0, 3)
-            .Select(_ => rental.Rent(new(Small, CardTier.Bronze), "grid", "test"))
+            .Select(_ => rental.Rent(new(Small, CardTier.Bronze), "grid"))
             .ToArray();
         backend.CompleteAll();
         rental.Tick();
@@ -114,7 +114,7 @@ public sealed class CardRentalCoreTests
         var held = RentReady(rental, backend, new(Small, CardTier.Bronze));
         var pooled = RentReady(rental, backend, new(Small, CardTier.Bronze));
         rental.Return(pooled);
-        var inFlight = rental.Rent(new(Medium, CardTier.Bronze), "grid", "test");
+        var inFlight = rental.Rent(new(Medium, CardTier.Bronze), "grid");
 
         Assert.Equal(2, rental.ReleaseAll());
         Assert.Equal(CardRentalLeaseState.Released, held.State);
@@ -137,7 +137,7 @@ public sealed class CardRentalCoreTests
     {
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
-        var lease = rental.Rent(new(Small, CardTier.Bronze), "old_view", "test");
+        var lease = rental.Rent(new(Small, CardTier.Bronze), "old_view");
         backend.CompleteAll();
         rental.Tick(); // instantiated, now setting up under the old view
         Assert.NotNull(backend.CardUnder("old_view"));
@@ -159,7 +159,7 @@ public sealed class CardRentalCoreTests
     {
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
-        rental.Rent(new(Small, CardTier.Bronze), "old_view", "test");
+        rental.Rent(new(Small, CardTier.Bronze), "old_view");
         backend.CompleteAll();
         rental.Tick();
 
@@ -179,11 +179,11 @@ public sealed class CardRentalCoreTests
     {
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
-        var before = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
+        var before = rental.Rent(new(Small, CardTier.Bronze), "grid");
         backend.CompleteAll();
         rental.Tick(); // `before` is now setting up
         rental.ReleaseAll();
-        var after = rental.Rent(new(Medium, CardTier.Bronze), "grid", "test");
+        var after = rental.Rent(new(Medium, CardTier.Bronze), "grid");
         backend.CompleteAll();
         rental.Tick(); // `before`'s setup ends: destroyed; `after` instantiated, setting up
         rental.Return(after); // returned during its setup
@@ -203,7 +203,7 @@ public sealed class CardRentalCoreTests
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
 
-        var lease = rental.Rent(new(Missing, CardTier.Bronze), "grid", "test");
+        var lease = rental.Rent(new(Missing, CardTier.Bronze), "grid");
 
         Assert.Equal(CardRentalLeaseState.Failed, lease.State);
         Assert.Equal("template_missing", lease.FailureReason);
@@ -217,7 +217,7 @@ public sealed class CardRentalCoreTests
     {
         var backend = new FakeBackend { FailSetUps = true };
         var rental = new CardRentalCore<FakeCard, string>(backend);
-        var lease = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
+        var lease = rental.Rent(new(Small, CardTier.Bronze), "grid");
         backend.CompleteAll();
         rental.Tick();
         backend.CompleteAll();
@@ -227,7 +227,7 @@ public sealed class CardRentalCoreTests
         Assert.Equal(1, rental.Destroyed);
 
         backend.ThrowOnInstantiate = true;
-        var thrown = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
+        var thrown = rental.Rent(new(Small, CardTier.Bronze), "grid");
         Assert.Equal(CardRentalLeaseState.Failed, thrown.State);
         Assert.StartsWith("instantiate_threw:", thrown.FailureReason);
         Assert.Equal(2, rental.Failed);
@@ -243,7 +243,7 @@ public sealed class CardRentalCoreTests
         rental.Return(lease);
         backend.KillAll();
 
-        var next = rental.Rent(new(Small, CardTier.Bronze), "grid", "test");
+        var next = rental.Rent(new(Small, CardTier.Bronze), "grid");
         backend.CompleteAll();
         rental.Tick();
         backend.CompleteAll();
@@ -318,7 +318,7 @@ public sealed class CardRentalCoreTests
         CardRentalSubject subject
     )
     {
-        var lease = rental.Rent(subject, "grid", "test");
+        var lease = rental.Rent(subject, "grid");
         for (var step = 0; step < 4 && lease.State == CardRentalLeaseState.Pending; step++)
         {
             backend.CompleteAll();

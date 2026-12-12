@@ -12,8 +12,6 @@ namespace BazaarPlusPlus.Mobile.LiveBuild;
 
 internal sealed class TouchLiveBuildInspection
 {
-    public const string RentalOwner = "live_build.inspection";
-
     private readonly GameObject _root;
     private readonly RectTransform _slot;
     private readonly TextMeshProUGUI _name;
@@ -102,7 +100,7 @@ internal sealed class TouchLiveBuildInspection
         _slot.localScale = new Vector3(scale, scale, 1f);
         _root.SetActive(true);
         _root.transform.SetAsLastSibling();
-        _lease = MobilePlatform.Port.CardRental.Rent(subject, _slot, RentalOwner);
+        _lease = MobilePlatform.Port.CardRental.Rent(subject, _slot);
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Touch, "touch.live_build.inspected"),
             ("source", source),

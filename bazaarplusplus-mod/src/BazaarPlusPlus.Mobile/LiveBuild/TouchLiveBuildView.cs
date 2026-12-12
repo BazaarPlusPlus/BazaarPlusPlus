@@ -567,7 +567,6 @@ internal sealed class TouchLiveBuildView
         var board = new TouchLiveBuildBoard(
             region,
             font,
-            id,
             _skin,
             (card, selectable) =>
             {

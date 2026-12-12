@@ -53,19 +53,16 @@ public enum CardRentalLeaseState
     Released,
 }
 
-// A lease stays with its original owner and cannot be revived after release.
+// A lease cannot be revived after release.
 public sealed class CardRentalLease<TCard>
     where TCard : class
 {
-    internal CardRentalLease(CardRentalSubject subject, string owner)
+    internal CardRentalLease(CardRentalSubject subject)
     {
         Subject = subject;
-        Owner = owner;
     }
 
     public CardRentalSubject Subject { get; }
-
-    public string Owner { get; }
 
     public CardRentalLeaseState State { get; internal set; } = CardRentalLeaseState.Pending;
 
@@ -159,11 +156,11 @@ public sealed class CardRentalCore<TCard, TParent>
 
     public bool IsBalanced => Instantiated - Destroyed - Lost == Held + Pooled;
 
-    public CardRentalLease<TCard> Rent(CardRentalSubject subject, TParent parent, string owner)
+    public CardRentalLease<TCard> Rent(CardRentalSubject subject, TParent parent)
     {
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
-        var lease = new CardRentalLease<TCard>(subject, owner) { Parent = parent };
+        var lease = new CardRentalLease<TCard>(subject) { Parent = parent };
         Rented++;
         _active.Add(lease);
         Start(lease);
