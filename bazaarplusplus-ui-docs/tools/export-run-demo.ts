@@ -42,7 +42,7 @@ writeFileSync(
   'src/demo-data/replay.json',
   JSON.stringify({
     replay: path.replay,
-    battles: [...path.battles],
+    battles: [...path.presentation().battles],
     names: Object.fromEntries(detail.cardNames)
   }) + '\n'
 );

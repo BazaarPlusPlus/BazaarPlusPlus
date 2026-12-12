@@ -1,22 +1,21 @@
 import { buildDecisionReplay, type CardSet, type RunBattle } from '@bpp/runs';
 import { combatFacts } from '@bpp/runs/decisions';
-import type { Locale } from '../../i18n/messages';
 import type { HistoryBattleCard, HistoryRunDetail } from '../../types/backend';
-import { formatHero } from './format';
 
 /** IPC supplies item-only boards, localized snapshot names and base64 messages. */
-export function localRun(detail: HistoryRunDetail, locale: Locale) {
+export function localRun(detail: HistoryRunDetail) {
   const section = detail.decision_path;
   if (section.state !== 'available') return null;
   const cardNames = new Map<string, string>();
+  const cardNamesZh = new Map<string, string>();
   function cardSet(cards: HistoryBattleCard[] | null, type: 0 | 2): CardSet {
     if (!cards) return { status: 'missing', cards: [] };
     return {
       status: cards.length ? 'captured' : 'empty',
       cards: cards.map((card) => {
         const templateId = card.template_id.toLowerCase();
-        const name = (locale === 'zh' && card.name_zh) || card.name;
-        cardNames.set(templateId, name);
+        cardNames.set(templateId, card.name);
+        cardNamesZh.set(templateId, card.name_zh || card.name);
         return {
           instanceId: card.instance_id,
           templateId,
@@ -25,7 +24,7 @@ export function localRun(detail: HistoryRunDetail, locale: Locale) {
           slot: card.slot,
           tier: card.tier,
           enchant: card.enchant,
-          name
+          name: card.name
         };
       })
     };
@@ -55,6 +54,7 @@ export function localRun(detail: HistoryRunDetail, locale: Locale) {
   const { markers, eventBattles } = combatFacts(captured, section.events);
   return {
     eventBattles,
+    cardNamesZh,
     async buildReplay() {
       const stream = section.frames.map((f) => ({
         seq: f.seq,
@@ -67,18 +67,15 @@ export function localRun(detail: HistoryRunDetail, locale: Locale) {
             ? null
             : Uint8Array.from(atob(f.message_base64), (c) => c.charCodeAt(0))
       }));
-      return buildDecisionReplay(
-        {
-          hero: detail.run.hero,
-          cardNames,
-          battles: [...captured, ...eventBattles],
-          markers,
-          platform: null,
-          streamOmitted: false,
-          stream
-        },
-        (key) => formatHero(key, locale)
-      );
+      return buildDecisionReplay({
+        hero: detail.run.hero,
+        cardNames,
+        battles: [...captured, ...eventBattles],
+        markers,
+        platform: null,
+        streamOmitted: false,
+        stream
+      });
     }
   };
 }

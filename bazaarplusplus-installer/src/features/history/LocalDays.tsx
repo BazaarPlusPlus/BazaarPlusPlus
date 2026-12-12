@@ -10,6 +10,7 @@ import type { DecisionReplayData } from '@bpp/runs';
 import { decisionDays, type EventBattle } from '@bpp/runs/decisions';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { HistoryBattleRow, HistoryRunDetail } from '../../types/backend';
+import { formatHero } from './format';
 import { localRun } from './local-run';
 
 export function LocalDays({
@@ -25,7 +26,7 @@ export function LocalDays({
 }) {
   const { t, locale } = useI18n();
   const { terms } = useCardCatalog();
-  const input = useMemo(() => localRun(detail, locale), [detail, locale]);
+  const input = useMemo(() => localRun(detail), [detail]);
   const [result, setResult] = useState<{
     input: typeof input;
     data: DecisionReplayData;
@@ -46,6 +47,14 @@ export function LocalDays({
     };
   }, [input]);
   const data = result?.input === input ? result.data : undefined;
+  const presentation = useMemo(
+    () =>
+      data?.presentation(
+        (key) => formatHero(key, locale),
+        locale === 'zh' ? input?.cardNamesZh : undefined
+      ),
+    [data, input, locale]
+  );
   const fights = useMemo(
     () =>
       [...detail.battles, ...(input?.eventBattles ?? [])].sort(
@@ -58,10 +67,14 @@ export function LocalDays({
   return (
     <>
       {failed && <p role="status">{terms.replay.error}</p>}
-      {data?.replay.length ? (
+      {data?.replay.length && presentation ? (
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
-          <DecisionReplay {...data} renderBattleActions={renderBattleActions} />
+          <DecisionReplay
+            replay={data.replay}
+            {...presentation}
+            renderBattleActions={renderBattleActions}
+          />
         </section>
       ) : (
         <>

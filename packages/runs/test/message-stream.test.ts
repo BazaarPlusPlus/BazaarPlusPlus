@@ -60,9 +60,10 @@ beforeAll(async () => {
 });
 
 test('the V6 Run projects into DecisionReplay with named purchases and both sides of each fight', async () => {
-  const view = await buildDecisionReplay(detail, (key) => `Hero ${key}`);
+  const view = await buildDecisionReplay(detail);
   if (!view) throw new Error('Expected a decision replay');
-  const { replay, battles, names } = view;
+  const { replay } = view;
+  const { battles, names } = view.presentation((key) => `Hero ${key}`);
   const shop = replay.find(({ visit }) => visit.kind === 'shop')!;
   const fights = replay.flatMap(({ visit, steps }) => {
     if (!visit.battleId) return [];

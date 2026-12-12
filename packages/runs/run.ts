@@ -38,11 +38,8 @@ type ReplayRun = Pick<
   'hero' | 'stream' | 'streamOmitted' | 'platform' | 'markers' | 'cardNames'
 > & { battles: readonly (RunBattle | EventBattle)[] };
 
-/** A Run's DecisionReplay inputs and inspectable frames. Only a recorded stream needs the Game Message Schema. */
-export async function buildDecisionReplay(
-  run: ReplayRun,
-  heroName?: (key: string) => string
-) {
+/** Decode the stream once per Run. Only a recorded stream needs the Game Message Schema. */
+export async function buildDecisionReplay(run: ReplayRun) {
   if (!run.stream || run.streamOmitted) return null;
   const { buildDecisionPath } = await import('./message-stream/decision-path');
   const { replay, stream } = await buildDecisionPath({
@@ -51,7 +48,10 @@ export async function buildDecisionReplay(
     markers: run.markers
   });
 
-  function projectBattle(battle: RunBattle | EventBattle) {
+  function projectBattle(
+    battle: RunBattle | EventBattle,
+    heroName?: (key: string) => string
+  ) {
     const { encounterId, day, pvp, outcome } = battle;
     // Local event rows have no snapshot. An absent opponentBoard and a
     // recorded snapshot with a missing opponentBoard render differently.
@@ -85,10 +85,21 @@ export async function buildDecisionReplay(
   return {
     replay,
     stream,
-    battles: new Map(
-      run.battles.map((battle) => [battle.id, projectBattle(battle)])
-    ),
-    names: (id: string) => run.cardNames.get(id.toLowerCase()) ?? null
+    /** Prepare the display fields for the current language without reading frames again. */
+    presentation(
+      heroName?: (key: string) => string,
+      cardNames: ReadonlyMap<string, string> = run.cardNames
+    ) {
+      return {
+        battles: new Map(
+          run.battles.map((battle) => [
+            battle.id,
+            projectBattle(battle, heroName)
+          ])
+        ),
+        names: (id: string) => cardNames.get(id.toLowerCase()) ?? null
+      };
+    }
   };
 }
 

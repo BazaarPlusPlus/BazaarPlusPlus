@@ -212,15 +212,19 @@ function RunBody({
   const terms = gameTerms[locale];
   const hasStream = !!detail.stream && !detail.streamOmitted;
   const path = useQuery({
-    queryKey: [...ACCOUNT_QUERY, 'run-decisions', detail.runId, locale],
+    queryKey: [...ACCOUNT_QUERY, 'run-decisions', detail.runId],
     enabled: hasStream,
-    queryFn: () => buildDecisionReplay(detail, (key) => heroName(key, locale)),
+    queryFn: () => buildDecisionReplay(detail),
     staleTime: Infinity,
     retry: false
   });
   const days = decisionDays(steps, (s) => s.battle.day);
   const review = useRunReview(detail.runId).data ?? null;
   const view = hasStream && path.data?.replay.length ? path.data : null;
+  const presentation = useMemo(
+    () => view?.presentation((key) => heroName(key, locale)),
+    [view, locale]
+  );
   const alignment = useMemo(
     () => (review && view ? alignReviewToReplay(review, view.replay) : null),
     [review, view]
@@ -255,14 +259,15 @@ function RunBody({
     />
   );
 
-  if (view) {
+  if (view && presentation) {
     return (
       <>
         {reviewView}
         <section className="bpp-panel flex flex-col gap-3 p-4">
           <h2 className="bpp-panel-title">{terms.replay.decisions}</h2>
           <DecisionReplay
-            {...view}
+            replay={view.replay}
+            {...presentation}
             jumpTarget={jumpTarget}
             highlightedDays={alignment?.highlightedDays}
             annotateStep={annotateStep}
