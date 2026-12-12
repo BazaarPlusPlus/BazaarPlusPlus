@@ -24,7 +24,6 @@ function normalizedHeroes(rawHeroes: readonly string[] | undefined): string[] {
   return rawHeroes.map((hero) => heroDisplayKey(hero) ?? hero);
 }
 
-export type CodexSize = 'Small' | 'Medium' | 'Large';
 export type CodexEventSubKind = 'all' | 'event' | 'pedestal';
 
 export type CodexQuery = {
