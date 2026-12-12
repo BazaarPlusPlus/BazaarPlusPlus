@@ -8,6 +8,19 @@ export type RunOutcomeTier =
   | 'gold'
   | 'diamond';
 
+/** Completed Run tiers match the mod's HistoryPanelFormatter, including missing counts. */
+export function runOutcomeTier(
+  victories: number | null,
+  prestige: number | null
+): RunOutcomeTier {
+  const wins = victories ?? 0;
+  if (wins === 10 && prestige != null && prestige >= 20) return 'diamond';
+  if (wins >= 10) return 'gold';
+  if (wins >= 7) return 'silver';
+  if (wins >= 4) return 'bronze';
+  return 'misfortune';
+}
+
 /** The final result of a whole run. */
 export function RunOutcomeBadge({
   tier,

@@ -1,10 +1,9 @@
 import {
   HEROES,
-  canonicalHeroId,
+  heroDisplayKey,
   cardTiers,
   type CardDefinition,
-  type EncounterDefinition,
-  type HeroId
+  type EncounterDefinition
 } from '@bazaarplusplus/ui/game';
 
 export const CODEX_TABS = [
@@ -18,19 +17,11 @@ export const CODEX_TABS = [
 
 export type CodexTab = (typeof CODEX_TABS)[number];
 
-export type CodexHero = HeroId | 'Common';
-
-export const CODEX_HEROES: readonly CodexHero[] = [...HEROES, 'Common'];
-
-function normalizeCodexHero(raw: string | null | undefined): CodexHero | null {
-  if (!raw) return null;
-  if (raw.trim().toLowerCase() === 'common') return 'Common';
-  return canonicalHeroId(raw);
-}
+export const CODEX_HEROES = [...HEROES, 'Common'] as const;
 
 function normalizedHeroes(rawHeroes: readonly string[] | undefined): string[] {
   if (!rawHeroes?.length) return ['Common'];
-  return rawHeroes.map((hero) => normalizeCodexHero(hero) ?? hero);
+  return rawHeroes.map((hero) => heroDisplayKey(hero) ?? hero);
 }
 
 export type CodexSize = 'Small' | 'Medium' | 'Large';
@@ -69,7 +60,7 @@ export function parseCodexQuery(search: string): CodexQuery {
     ? (rawTab as CodexTab)
     : 'items';
   const rawHero = params.get('hero');
-  const hero = normalizeCodexHero(rawHero) ?? 'all';
+  const hero = heroDisplayKey(rawHero) ?? 'all';
   const rawTier = params.get('tier') ?? 'all';
   const tier = (cardTiers as readonly string[]).includes(rawTier)
     ? rawTier
@@ -159,10 +150,7 @@ export function filterCards(
 ): CodexCardRow[] {
   if (!cards) return [];
   const needle = query.q.trim().toLowerCase();
-  const queryHero =
-    query.hero === 'all'
-      ? 'all'
-      : (normalizeCodexHero(query.hero) ?? query.hero);
+  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
   const out: CodexCardRow[] = [];
   for (const [id, def] of Object.entries(cards)) {
     if (def.type !== type) continue;
@@ -216,10 +204,7 @@ export function filterEncounters(
 ): CodexEncounterRow[] {
   if (!encounters) return [];
   const needle = query.q.trim().toLowerCase();
-  const queryHero =
-    query.hero === 'all'
-      ? 'all'
-      : (normalizeCodexHero(query.hero) ?? query.hero);
+  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
   const out: CodexEncounterRow[] = [];
 
   for (const [id, def] of Object.entries(encounters)) {

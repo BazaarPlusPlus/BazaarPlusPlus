@@ -59,3 +59,5 @@
 2026-12-12 补充：Card Catalog 的 v4 索引结构、内容摘要文件名、各载荷版本、英雄代码与图标键在 [contract.json](../../packages/ui/src/catalog/contract.json) 中定义。UI 包的 `@bazaarplusplus/ui/catalog` 入口只读数据，打包时带上契约。未安装根工作区依赖的 Card Art 工作流和独立的 Bot 使用同一入口的 [源码导出](../../packages/ui/catalog.ts)。Rust 导出器用契约校验自己的资源表和输出，安装器离线协议复用导出器的文件名规则。
 
 契约变动会额外运行 Bot、发布工具与独立的 `card-catalog` 检查。该检查在 Linux 上用安装器的 Cargo.lock 单独编译并测试导出器。嵌入安装器的普通模块还要过 macOS 集成检查，原生 WebP 接口、crate 入口、构建配置与未分类的输入继续检查 Windows。
+
+同日补充，`design/` 只从设计源生成文件。`hero-*` 生成 UI 包的颜色表，`ingame-*` 生成模组 Core 赞助者富文本的颜色。`just design::check` 检查生成结果，手改生成文件也会触发这项检查。组件样式规则改由 `just ui::check` 按包内的 CSS 声明检查。`HeroBadge` 和它的样式归 UI 包。网站和安装器从 `@bazaarplusplus/ui/game` 读取英雄名、别名、颜色和已完成对局的结果分档。网站的图鉴链接测试对照分析器的 v6 契约检查别名。

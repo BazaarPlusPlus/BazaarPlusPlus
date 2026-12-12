@@ -13,17 +13,20 @@ import {
   StatusPanel,
   StatusBanner
 } from '@bazaarplusplus/ui';
-import { HeroBadge, RankBadge, RunOutcomeBadge } from '@bazaarplusplus/ui/game';
+import {
+  HeroBadge,
+  heroName,
+  RankBadge,
+  RunOutcomeBadge
+} from '@bazaarplusplus/ui/game';
 import { PageShell } from '../components/ui/PageShell';
 import { ProblemBanner } from '../components/ui/ProblemBanner';
 import {
   formatDateTime,
   formatGameMode,
-  formatHero,
   formatRank,
   formatRatingDelta,
   formatRunResultLabel,
-  heroColorVar,
   ratingDeltaTrend
 } from '../features/history/format';
 import { HistoryCardCatalog } from '../features/history/HistoryCardCatalog';
@@ -262,9 +265,8 @@ function RunRow({
       <span className="bpp-history-run-info">
         <span className="bpp-history-run-title">
           <HeroBadge
-            name={formatHero(run.hero, locale)}
+            name={heroName(run.hero, locale, 'playable')}
             heroKey={run.hero}
-            color={heroColorVar(run.hero)}
             variant="portrait"
           />
           <ChevronRight

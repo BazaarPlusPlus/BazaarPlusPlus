@@ -22,6 +22,7 @@ import {
   fillTerm,
   gameTerms,
   HeroBadge,
+  heroName,
   RankBadge,
   RunOutcomeBadge,
   useCardCatalog
@@ -37,12 +38,10 @@ import {
   formatDateTime,
   formatDuration,
   formatGameMode,
-  formatHero,
   formatRank,
   formatRatingDelta,
   formatRunResultLabel,
   formatRunStatusKey,
-  heroColorVar,
   toneColorClass
 } from '../features/history/format';
 import {
@@ -88,7 +87,7 @@ export default function RunDetail() {
     );
 
   const pageTitle =
-    (detail ? formatHero(detail.run.hero, locale) : undefined) ??
+    (detail ? heroName(detail.run.hero, locale, 'playable') : undefined) ??
     (page.state.phase === 'initial-loading'
       ? t('runDetailLoading')
       : page.state.phase === 'not-found'
@@ -169,9 +168,8 @@ export default function RunDetail() {
             <section className="bpp-panel">
               <div className="bpp-row">
                 <HeroBadge
-                  name={formatHero(detail.run.hero, locale)}
+                  name={heroName(detail.run.hero, locale, 'playable')}
                   heroKey={detail.run.hero}
-                  color={heroColorVar(detail.run.hero)}
                   variant="portrait"
                 />
                 {runResult?.tier ? (
@@ -284,7 +282,7 @@ export default function RunDetail() {
                           [
                             b.opponent_name,
                             b.opponent_hero &&
-                              formatHero(b.opponent_hero, locale)
+                              heroName(b.opponent_hero, locale, 'playable')
                           ]
                             .filter(Boolean)
                             .join(' · ') || '-',
@@ -357,7 +355,11 @@ export default function RunDetail() {
                                   [
                                     target.opponent_name,
                                     target.opponent_hero &&
-                                      formatHero(target.opponent_hero, locale)
+                                      heroName(
+                                        target.opponent_hero,
+                                        locale,
+                                        'playable'
+                                      )
                                   ]
                                     .filter(Boolean)
                                     .join(' · ') || '-',
@@ -501,7 +503,9 @@ function BattleRow({
       day: battle.day ?? '-',
       opponent:
         battle.opponent_name ??
-        (battle.opponent_hero ? formatHero(battle.opponent_hero, locale) : '-')
+        (battle.opponent_hero
+          ? heroName(battle.opponent_hero, locale, 'playable')
+          : '-')
     });
 
   const retryFailure = () => {
@@ -522,9 +526,8 @@ function BattleRow({
         <td className="font-medium" title={battle.opponent_hero ?? undefined}>
           {battle.opponent_hero ? (
             <HeroBadge
-              name={formatHero(battle.opponent_hero, locale)}
+              name={heroName(battle.opponent_hero, locale, 'playable')}
               heroKey={battle.opponent_hero}
-              color={heroColorVar(battle.opponent_hero)}
             />
           ) : (
             '-'
@@ -633,7 +636,9 @@ function BattleVideoActions({
       day: battle.day ?? '-',
       opponent:
         battle.opponent_name ??
-        (battle.opponent_hero ? formatHero(battle.opponent_hero, locale) : '-')
+        (battle.opponent_hero
+          ? heroName(battle.opponent_hero, locale, 'playable')
+          : '-')
     });
   const retryFailure = () => {
     if (!battle.video || !failure) return;

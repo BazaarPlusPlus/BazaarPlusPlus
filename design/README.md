@@ -152,5 +152,5 @@ The mod's panels sit inside The Bazaar, so they speak the game's language rather
 ## Exceptions
 
 - **Live documentation.** Interactive previews and source examples live in `bazaarplusplus-ui-docs/` (published at https://ui.bazaarplusplus.com).
-- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream; site `.panel` and `HeroBadge`) stay in each product's stylesheet, on the same tokens.
+- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream; site `.panel`) stay in each product's stylesheet, on the same tokens.
 - **Outside this system:** the OBS stream overlay (`src-tauri/resources/stream/`, with its Cinzel font and hero badge SVGs), the mod's native art (it is the game's), and the third-party WeChat Pay and Xiaohongshu marks under `static/support/`.

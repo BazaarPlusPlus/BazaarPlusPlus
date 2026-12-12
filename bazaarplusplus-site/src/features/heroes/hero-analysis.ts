@@ -1,6 +1,5 @@
-import { HEROES } from '@bazaarplusplus/ui/game';
+import { HEROES, heroColor } from '@bazaarplusplus/ui/game';
 
-import { getHeroColor } from '../../shared/lib/heroes';
 import {
   HERO_METRICS_SEGMENTS,
   type DatasetCoverage,
@@ -312,7 +311,7 @@ function deriveTrend(
   return Array.from(pointsByHero.entries())
     .map(([hero, points]) => ({
       hero,
-      color: getHeroColor(hero),
+      color: heroColor(hero),
       points,
       segments: segmentTrendPoints(points, orderedDates),
       latestWinRate: points.at(-1)?.winRate ?? null,

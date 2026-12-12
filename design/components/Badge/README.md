@@ -1,6 +1,6 @@
 The one 24px label pill. It shows a status as dot + word, and an outcome tier or a neutral fact without a dot.
 
-Source: `Badge` in `packages/ui/src/Badge.tsx` (`.bpp-badge*`), which the installer and the site both render, and the installer's `.bpp-outcome` pill. Both share one geometry: `badge-height`, `r-pill`, 8px padding, `small` text (14px, 500).
+Source: `Badge` in `packages/ui/src/Badge.tsx` (`.bpp-badge*`), which the installer and the site both render, and `RunOutcomeBadge` in `packages/ui/src/game/RunOutcomeBadge.tsx` (`.bpp-outcome`). Both share one geometry: `badge-height`, `r-pill`, 8px padding, `small` text (14px, 500).
 
 ## Status: dot + word
 
@@ -10,8 +10,8 @@ Source: `Badge` in `packages/ui/src/Badge.tsx` (`.bpp-badge*`), which the instal
 
 ## Outcome tiers: no dot
 
-- `.bpp-outcome` with `data-tier`: `diamond` (tier-diamond), `gold` (accent), `silver` (tier-silver), `bronze` (tier-bronze) and `misfortune` (text-2). `data-state="active"` (success) marks a run in progress.
-- The pill is the tier colour as text on a 14% tint of itself, so a new tier only sets `--tier`. Write the outcome in words, with numbers in tabular figures.
+- `runOutcomeTier(victories, prestige)` selects the tier of a completed Run. `RunOutcomeBadge` renders the product’s label with `data-tier` for `diamond` (tier-diamond), `gold` (accent), `silver` (tier-silver), `bronze` (tier-bronze) and `misfortune` (text-2). `data-state="active"` (success) marks a run in progress.
+- The pill is the tier colour as text on a 14% tint of itself, so a new tier only sets `--bpp-outcome-tier`. Write the outcome in words, with numbers in tabular figures.
 
 ## Neutral facts
 

@@ -4,7 +4,6 @@ import {
   formatBytes,
   formatDateTime,
   formatDuration,
-  formatHero,
   formatRank,
   formatRatingDelta,
   formatRunResultLabel
@@ -15,24 +14,7 @@ const zhT = (key: Parameters<typeof formatMessage>[1]) =>
 const enT = (key: Parameters<typeof formatMessage>[1]) =>
   formatMessage('en', key);
 
-describe('History hero and rank labels', () => {
-  it.each([
-    ['The Dragons', '双龙', 'The Dragons'],
-    ['TheDragons', '双龙', 'The Dragons'],
-    ['Hero8', '双龙', 'The Dragons'],
-    ['Vanessa', '凡妮莎', 'Vanessa'],
-    ['Pygmalien', '皮格马利翁', 'Pygmalien'],
-    ['Dooley', '杜利', 'Dooley'],
-    ['Mak', '马克', 'Mak'],
-    ['Jules', '朱尔斯', 'Jules'],
-    ['Stelle', '斯黛拉', 'Stelle'],
-    ['Karnok', '卡诺克', 'Karnok'],
-    ['SomeNewHero', 'SomeNewHero', 'SomeNewHero']
-  ])('presents hero %s in each locale', (hero, zh, en) => {
-    expect(formatHero(hero, 'zh')).toBe(zh);
-    expect(formatHero(hero, 'en')).toBe(en);
-  });
-
+describe('History rank labels', () => {
   it.each([
     ['Legend', '传奇', 'Legendary'],
     ['Legendary', '传奇', 'Legendary'],

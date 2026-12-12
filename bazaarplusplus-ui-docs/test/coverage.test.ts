@@ -69,6 +69,10 @@ test('each public visual export belongs to a live demo', () => {
             'StreamFrames',
             'HEROES',
             'canonicalHeroId',
+            'canonicalHeroKey',
+            'heroColor',
+            'heroDisplayKey',
+            'runOutcomeTier',
             'heroName',
             'GAME_ICON_KEYS',
             'CARD_CHROME_KEYS'

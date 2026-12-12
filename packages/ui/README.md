@@ -124,11 +124,13 @@ export function BoardExample() {
 ```
 
 - Pass `client={createCardCatalogClient({ fetch })}` to isolate caching or provide a custom fetcher.
-- Hero helpers (`HEROES`, `canonicalHeroId`, `heroName`) normalize GameData aliases (such as `Hero8` / `dra` -> `TheDragons`) and return official localized names in `'en'` and `'zh'`.
+- `canonicalHeroId` resolves playable heroes in `HEROES`, including `Hero8` and `DRA` for `TheDragons`. `heroDisplayKey` also accepts the neutral `Common` tag. `canonicalHeroKey` gives the lowercase Card Catalog lookup key.
+- `heroName(hero, locale)` localizes names in `'en'` and `'zh'` and preserves unknown input. Pass `'playable'` as the third argument to leave neutral tags untouched in History.
+- `heroColor(hero)` returns a resolved hex colour for charts and Canvas. `heroColor(hero, 'css')` returns the matching CSS variable reference. `HeroBadge` uses this variable by default and accepts a `color` override.
 - Typed asset key catalogs (`GAME_ICON_KEYS`, `CARD_CHROME_KEYS`, `GameIconKey`, `CardChromeKey`) match the card-catalog extractor 1:1 and power `catalog.icon()` and `catalog.chrome()`.
 - Use `<HeroBadge name={heroName('Vanessa', 'en')} heroKey="Vanessa" variant="portrait" />` inside the catalog for a hero portrait and label. Set `preloadLocaleText={false}` on a catalog that only displays art and icons.
 - Use `<EncounterTile encounter={card(input)} />` (or `EncounterArt`) for encounter and monster identities, and `<MonsterDetail>` / `<EncounterDetail>` with `useEncounterCatalog()` for full monster boards, skills, drops, trainers, merchants, events, and pedestals. `compact` fits a replay row. The catalog prefers a separate background and portrait when present and can render earlier composite art.
-- Use `<RunOutcomeBadge>` and `<RankBadge>` for run outcome tiers and ranked badges, and `<DayChanges>` for per-day board diff strips.
+- For a completed Run, pass `runOutcomeTier(victories, prestige)` and a localized `label` to `<RunOutcomeBadge>`. Keep active and abandoned states untiered. Use `<RankBadge>` for ranks and `<DayChanges>` for per-day board diff strips.
 - `DecisionAction` labels a recorded action. `DecisionHour` renders ordered visits in a list, and `RunStat` shows a labeled value or change. Use the `detail` variant of `RunStat` inside a description list.
 - Pass `showAllEnchantments` and `onShowAllEnchantmentsChange` to `<CardDetail>` for SSR-safe controlled state instead of shared `localStorage`.
 - `DecisionReplay` and `StreamFrames` accept structural replay types (`ReplayVisit`, `ReplayBattle`, `MessageStreamLike`) with zero runtime dependency on internal parser packages. `DecisionReplay` also supports `annotateStep` (`ReplayStepAnnotation` / `ReplayStepContext`) and `jumpTarget` (`ReplayJumpTarget`), paired with `playbackSteps` for external review jump navigation.

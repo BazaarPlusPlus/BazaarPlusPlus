@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
+import aliases from '../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json';
 import type {
   CardDefinition,
   EncounterDefinition
@@ -38,11 +39,18 @@ describe('codex query serialization', () => {
     ).toBe('?lang=en&tab=trainers&q=Adira&hero=Vanessa');
   });
 
-  test('normalizes legacy hero aliases like Hero8 to canonical TheDragons', () => {
-    expect(CODEX_HEROES).toContain('TheDragons');
-    expect(CODEX_HEROES).not.toContain('Hero8');
-    expect(parseCodexQuery('?hero=Hero8').hero).toBe('TheDragons');
-    expect(parseCodexQuery('?hero=TheDragons').hero).toBe('TheDragons');
+  test('resolves the analyzer v6 hero aliases in shared Codex links', () => {
+    expect(aliases.schema_version).toBe(1);
+    expect(Object.keys(aliases.aliases).length).toBeGreaterThan(0);
+    for (const [alias, id] of Object.entries(aliases.aliases)) {
+      expect(CODEX_HEROES).toContain(id);
+      expect(CODEX_HEROES).not.toContain(alias);
+      for (const raw of [alias, alias.toLowerCase(), id]) {
+        expect(
+          parseCodexQuery(new URLSearchParams({ hero: raw }).toString()).hero
+        ).toBe(id);
+      }
+    }
     expect(parseCodexQuery('?hero=Common').hero).toBe('Common');
     expect(parseCodexQuery('?hero=UnknownHero').hero).toBe('all');
   });

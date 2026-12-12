@@ -4,7 +4,7 @@ import type {
   EncounterDefinition,
   ShopGroup
 } from './encounter-types';
-import { canonicalHeroId } from './heroes';
+import { heroDisplayKey } from './hero-identity';
 import {
   cardTiers,
   type CardGem,
@@ -71,8 +71,7 @@ function overlaps(
 }
 
 function normalizeHeroTag(hero: string): string {
-  if (hero.trim().toLowerCase() === 'common') return 'Common';
-  return canonicalHeroId(hero) ?? hero;
+  return heroDisplayKey(hero) ?? hero;
 }
 
 function matchesHero(

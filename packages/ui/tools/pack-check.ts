@@ -248,8 +248,14 @@ import {
   CardDetail,
   CardTile,
   HEROES,
+  HeroBadge,
+  RunOutcomeBadge,
+  canonicalHeroKey,
   createCardCatalogClient,
+  heroColor,
+  heroDisplayKey,
   heroName,
+  runOutcomeTier,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 
@@ -260,6 +266,7 @@ readCatalogIndex({ version: catalogVersions.index, cards: {} });
 function Cards() {
   const { card } = useCardCatalog();
   const sample = card({ templateId: 'demo', tier: 'Gold', enchant: 'Shiny' });
+  const hero = heroDisplayKey('Hero8') ?? HEROES[0];
   return (
     <div className="bg-bpp-panel text-bpp-text-1 text-bpp-body rounded-bpp-panel p-4">
       <div className="bg-white text-black bg-blue-500">Tailwind defaults</div>
@@ -273,6 +280,8 @@ function Cards() {
           </option>
         ))}
       </Select>
+      <HeroBadge name={heroName(hero, 'en')} heroKey={canonicalHeroKey(hero)} color={heroColor(hero)} />
+      <RunOutcomeBadge tier={runOutcomeTier(10, 20)} label="Diamond" />
       <FilterPill pressed>Active</FilterPill>
       <CardTile card={sample} />
       <CardDetail

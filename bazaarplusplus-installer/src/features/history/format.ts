@@ -1,40 +1,13 @@
-import {
-  canonicalHeroId,
-  heroName,
-  type HeroId,
-  type RunOutcomeTier
-} from '@bazaarplusplus/ui/game';
-import type { MessageKey } from '../../i18n/messages';
-import type { Locale } from '../../i18n/messages';
+import { runOutcomeTier, type RunOutcomeTier } from '@bazaarplusplus/ui/game';
+import type { Locale, MessageKey } from '../../i18n/messages';
 import type { HistoryRunRow } from '../../types/backend';
 import type { Translate } from '../../i18n/LocaleProvider';
-
-const HERO_COLOR_VARS: Record<HeroId, string> = {
-  Stelle: 'var(--bpp-hero-stelle)',
-  Mak: 'var(--bpp-hero-mak)',
-  Jules: 'var(--bpp-hero-jules)',
-  Dooley: 'var(--bpp-hero-dooley)',
-  Karnok: 'var(--bpp-hero-karnok)',
-  Pygmalien: 'var(--bpp-hero-pygmalien)',
-  Vanessa: 'var(--bpp-hero-vanessa)',
-  TheDragons: 'var(--bpp-hero-dragons)'
-};
-
-export function heroColorVar(hero: string): string {
-  const id = canonicalHeroId(hero);
-  return id ? HERO_COLOR_VARS[id] : 'var(--bpp-hero-unknown)';
-}
 
 export function formatGameMode(mode: string, t: Translate): string {
   if (mode === 'Ranked') return t('runModeRanked');
   if (mode === 'Unranked') return t('runModeUnranked');
   if (mode === 'Normal') return t('runModeNormal');
   return mode;
-}
-
-export function formatHero(hero: string, locale: Locale): string {
-  const id = canonicalHeroId(hero);
-  return id ? heroName(id, locale) : hero;
 }
 
 const rankKeys: Record<string, MessageKey> = {
@@ -125,6 +98,14 @@ export function formatDateTime(
   return dateTimeFormatters[locale].format(date);
 }
 
+const outcomeKeys: Record<RunOutcomeTier, MessageKey> = {
+  diamond: 'runResultDiamond',
+  gold: 'runResultGold',
+  silver: 'runResultSilver',
+  bronze: 'runResultBronze',
+  misfortune: 'runResultMisfortune'
+};
+
 export function formatRunResultLabel(
   run: Pick<HistoryRunRow, 'result' | 'victories' | 'prestige'>
 ): {
@@ -139,21 +120,8 @@ export function formatRunResultLabel(
     return { key: 'runResultActive', tier: undefined, state: 'active' };
   }
 
-  // Match the mod's HistoryPanelFormatter.GetRunOutcomeTier, including null counts.
-  const wins = run.victories ?? 0;
-  if (wins === 10 && run.prestige != null && run.prestige >= 20) {
-    return { key: 'runResultDiamond', tier: 'diamond' };
-  }
-  if (wins >= 10) {
-    return { key: 'runResultGold', tier: 'gold' };
-  }
-  if (wins >= 7) {
-    return { key: 'runResultSilver', tier: 'silver' };
-  }
-  if (wins >= 4) {
-    return { key: 'runResultBronze', tier: 'bronze' };
-  }
-  return { key: 'runResultMisfortune', tier: 'misfortune' };
+  const tier = runOutcomeTier(run.victories, run.prestige);
+  return { key: outcomeKeys[tier], tier };
 }
 
 export function formatBattleResult(result: string): {

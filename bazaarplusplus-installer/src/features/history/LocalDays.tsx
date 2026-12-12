@@ -4,13 +4,13 @@ import {
   DecisionReplay,
   StreamFrames,
   fillTerm,
+  heroName,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 import type { DecisionReplayData } from '@bpp/runs';
 import { decisionDays, type EventBattle } from '@bpp/runs/decisions';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { HistoryBattleRow, HistoryRunDetail } from '../../types/backend';
-import { formatHero } from './format';
 import { localRun } from './local-run';
 
 export function LocalDays({
@@ -50,7 +50,7 @@ export function LocalDays({
   const presentation = useMemo(
     () =>
       data?.presentation(
-        (key) => formatHero(key, locale),
+        (key) => heroName(key, locale, 'playable'),
         locale === 'zh' ? input?.cardNamesZh : undefined
       ),
     [data, input, locale]

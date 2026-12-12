@@ -1,13 +1,14 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { cx } from '../cx';
 import { useOptionalCardCatalog, type HeroIconVariant } from './catalog';
+import { heroColor } from './heroes';
 import { HeroPlaceholderIcon } from './game-icons';
 
 /** Hero identity with catalog artwork and a fallback for each variant. */
 export function HeroBadge({
   name,
   heroKey = name,
-  color,
+  color = heroColor(heroKey, 'css'),
   variant = 'emblem',
   selected = false,
   className,

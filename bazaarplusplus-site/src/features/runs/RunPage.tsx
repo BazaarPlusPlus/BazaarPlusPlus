@@ -13,6 +13,7 @@ import {
   CardCatalog,
   DayCard,
   DecisionReplay,
+  HeroBadge,
   SkillStrip,
   StreamFrames,
   fillTerm,
@@ -31,7 +32,6 @@ import {
   type ResolvedSpaLocation
 } from '../../app/router';
 import { getSiteCopy } from '../../content/site-copy';
-import HeroBadge from '../../shared/components/HeroBadge';
 import PageLayout from '../../shared/components/PageLayout';
 import { siteCardSource } from '../../shared/lib/card-source';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
@@ -156,7 +156,10 @@ function StepBody({ step, locale }: { step: TimelineStep; locale: Locale }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge dot={false}>{battle.pvp ? terms.pvp : copy.pve}</Badge>
         {battle.opponentHero && (
-          <HeroBadge hero={battle.opponentHero} locale={locale} />
+          <HeroBadge
+            heroKey={battle.opponentHero}
+            name={heroName(battle.opponentHero, locale)}
+          />
         )}
         {battle.source === 'pve-event' && battle.encounterId && (
           <span className="min-w-0 truncate text-bpp-small text-bpp-text-3">
