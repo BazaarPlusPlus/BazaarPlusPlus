@@ -163,7 +163,7 @@ internal sealed class SavedReplayPlaybackHarness : IDisposable
         public IGameStateProbe GameStateProbe { get; } = new FixedGameState();
         public IEncounterStateProbe EncounterState => null!;
         public IRunSnapshotProbe RunSnapshot => null!;
-        public IGameBuildInfo GameBuild => null!;
+        public GameBuildInfo GameBuild => null!;
     }
 
     private sealed class FailingBus(TestServices services) : IBppEventBus

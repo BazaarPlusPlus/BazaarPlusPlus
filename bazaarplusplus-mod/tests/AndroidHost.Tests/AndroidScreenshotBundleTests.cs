@@ -214,12 +214,6 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         public IGameStateProbe GameStateProbe => null!;
         public IEncounterStateProbe EncounterState => null!;
         public IRunSnapshotProbe RunSnapshot => null!;
-        public IGameBuildInfo GameBuild { get; } = new Build();
-    }
-
-    private sealed class Build : IGameBuildInfo
-    {
-        public string RawVersion => "test";
-        public GameBuildChannel Channel => GameBuildChannel.Online;
+        public GameBuildInfo GameBuild { get; } = new("test", GameBuildChannel.Online, null);
     }
 }

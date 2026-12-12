@@ -17,7 +17,7 @@ public sealed class BppRuntimeServices : IBppServices
         IGameStateProbe gameStateProbe,
         IEncounterStateProbe encounterState,
         IRunSnapshotProbe runSnapshot,
-        IGameBuildInfo gameBuild
+        GameBuildInfo gameBuild
     )
     {
         EventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
@@ -37,5 +37,5 @@ public sealed class BppRuntimeServices : IBppServices
     public IGameStateProbe GameStateProbe { get; }
     public IEncounterStateProbe EncounterState { get; }
     public IRunSnapshotProbe RunSnapshot { get; }
-    public IGameBuildInfo GameBuild { get; }
+    public GameBuildInfo GameBuild { get; }
 }

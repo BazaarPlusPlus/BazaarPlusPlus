@@ -68,8 +68,8 @@ internal sealed class TouchHistoryPanel : IDisposable
         _supporters = data.Supporters;
         _runContext = _dependencies.RunContext;
         _slot = new TouchViewSlot<TouchHistoryPanelView>(DropView);
-        _upper = new TouchHistoryBoard("history.upper", card => Inspect(card, "upper"));
-        _lower = new TouchHistoryBoard("history.lower", card => Inspect(card, "lower"));
+        _upper = new TouchHistoryBoard(card => Inspect(card, "upper"));
+        _lower = new TouchHistoryBoard(card => Inspect(card, "lower"));
         _coordinator = new HistoryPanelCoordinator(
             _state,
             _dependencies,

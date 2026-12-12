@@ -11,8 +11,6 @@ namespace BazaarPlusPlus.Mobile.History;
 
 internal sealed class TouchHistoryInspection : IHistoryCardOverlay
 {
-    public const string RentalOwner = "history.inspection";
-
     private readonly GameObject _root;
     private readonly RectTransform _slot;
     private readonly TextMeshProUGUI _name;
@@ -85,7 +83,7 @@ internal sealed class TouchHistoryInspection : IHistoryCardOverlay
         _slot.localScale = new Vector3(scale, scale, 1f);
         _root.SetActive(true);
         _root.transform.SetAsLastSibling();
-        _lease = MobilePlatform.Port.CardRental.Rent(subject, _slot, RentalOwner);
+        _lease = MobilePlatform.Port.CardRental.Rent(subject, _slot);
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Touch, "touch.history.card_inspected"),
             ("source", source),

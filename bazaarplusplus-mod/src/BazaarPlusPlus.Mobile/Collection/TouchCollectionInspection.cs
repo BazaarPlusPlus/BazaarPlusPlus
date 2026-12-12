@@ -19,8 +19,6 @@ namespace BazaarPlusPlus.Mobile.Collection;
 
 internal sealed class TouchCollectionInspection
 {
-    public const string RentalOwner = "collection.inspection";
-
     private readonly GameObject _root;
     private readonly RectTransform _slot;
     private readonly CanvasGroup _cardOpacity;
@@ -165,7 +163,7 @@ internal sealed class TouchCollectionInspection
         ApplyTransition();
         _root.SetActive(true);
         _root.transform.SetAsLastSibling();
-        _lease = MobilePlatform.Port.CardRental.Rent(Subject(), _slot, RentalOwner);
+        _lease = MobilePlatform.Port.CardRental.Rent(Subject(), _slot);
         RenderDetail();
         _detailScroll.StopMovement();
         _detail.anchoredPosition = Vector2.zero;

@@ -53,26 +53,20 @@ public enum CardRentalLeaseState
     Released,
 }
 
-// A lease stays with its original owner and cannot be revived after release.
+// A lease cannot be revived after release.
 public sealed class CardRentalLease<TCard>
     where TCard : class
 {
-    internal CardRentalLease(CardRentalSubject subject, string owner)
+    internal CardRentalLease(CardRentalSubject subject)
     {
         Subject = subject;
-        Owner = owner;
     }
 
-    public CardRentalSubject Subject { get; internal set; }
-
-    public string Owner { get; }
+    public CardRentalSubject Subject { get; }
 
     public CardRentalLeaseState State { get; internal set; } = CardRentalLeaseState.Pending;
 
     public TCard? Card { get; internal set; }
-
-    // Owners use the revision to detect another setup on the same lease.
-    public int Revision { get; internal set; }
 
     public string? FailureReason { get; internal set; }
 
@@ -80,8 +74,6 @@ public sealed class CardRentalLease<TCard>
 
     // Release-all must destroy any instance that arrives after the scene changes.
     internal bool DestroyOnArrival { get; set; }
-
-    internal bool RetargetPending { get; set; }
 
     internal object? InstantiateOperation { get; set; }
 
@@ -164,59 +156,15 @@ public sealed class CardRentalCore<TCard, TParent>
 
     public bool IsBalanced => Instantiated - Destroyed - Lost == Held + Pooled;
 
-    public CardRentalLease<TCard> Rent(CardRentalSubject subject, TParent parent, string owner)
+    public CardRentalLease<TCard> Rent(CardRentalSubject subject, TParent parent)
     {
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
-        var lease = new CardRentalLease<TCard>(subject, owner) { Parent = parent };
+        var lease = new CardRentalLease<TCard>(subject) { Parent = parent };
         Rented++;
         _active.Add(lease);
         Start(lease);
         return lease;
-    }
-
-    public void Retarget(CardRentalLease<TCard> lease, CardRentalSubject subject)
-    {
-        if (lease == null)
-            throw new ArgumentNullException(nameof(lease));
-        if (lease.State is CardRentalLeaseState.Released || !_active.Contains(lease))
-            return;
-        lease.Subject = subject;
-        lease.FailureReason = null;
-        lease.State = CardRentalLeaseState.Pending;
-        // The native card cannot run two setups at once.
-        if (lease.InstantiateOperation != null)
-            return;
-        if (lease.SetUpOperation != null)
-        {
-            lease.RetargetPending = true;
-            return;
-        }
-        ApplyRetarget(lease);
-    }
-
-    private void ApplyRetarget(CardRentalLease<TCard> lease)
-    {
-        var kind = SafeResolveKind(lease.Subject, out var failure);
-        if (kind == null)
-        {
-            Fail(lease, failure ?? "kind_unresolved");
-            return;
-        }
-        if (lease.Card != null && string.Equals(lease.Kind, kind, StringComparison.Ordinal))
-        {
-            BeginSetUp(lease, lease.Card);
-            return;
-        }
-        if (lease.Card != null)
-        {
-            var card = lease.Card;
-            lease.Card = null;
-            lease.SetUpOperation = null;
-            ParkOrDestroy(lease.Kind!, card);
-        }
-        lease.Kind = kind;
-        Acquire(lease, kind);
     }
 
     public void Return(CardRentalLease<TCard>? lease)
@@ -409,10 +357,8 @@ public sealed class CardRentalCore<TCard, TParent>
             setUpFailure = "setup_threw:" + exception.GetType().Name;
         }
         if (!setUpCompleted)
-            return; // a retarget that arrived meanwhile stays pending until this setup ends
+            return;
         lease.SetUpOperation = null;
-        var retargetPending = lease.RetargetPending;
-        lease.RetargetPending = false;
         if (lease.State == CardRentalLeaseState.Released)
         {
             _active.Remove(lease);
@@ -430,13 +376,7 @@ public sealed class CardRentalCore<TCard, TParent>
             Fail(lease, setUpFailure);
             return;
         }
-        if (retargetPending)
-        {
-            ApplyRetarget(lease);
-            return;
-        }
         lease.State = CardRentalLeaseState.Ready;
-        lease.Revision++;
     }
 
     private void SafeDetach(TCard card)

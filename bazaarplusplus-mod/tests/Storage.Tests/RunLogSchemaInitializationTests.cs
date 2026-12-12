@@ -77,7 +77,7 @@ public sealed class RunLogSchemaInitializationTests
         }
     }
 
-    // A V5 database (user_version 3) is imported, never opened in place.
+    // V6 rejects a V5 database (user_version 3) without changing it.
     [Fact]
     public void RejectsAV5DatabaseWithoutMutation()
     {

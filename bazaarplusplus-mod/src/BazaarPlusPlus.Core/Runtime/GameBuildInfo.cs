@@ -1,7 +1,7 @@
 #nullable enable
 namespace BazaarPlusPlus.Core.Runtime;
 
-public sealed class GameBuildInfo : IGameBuildInfo
+public sealed class GameBuildInfo
 {
     public GameBuildInfo(string rawVersion, GameBuildChannel channel, string? detectionWarning)
     {

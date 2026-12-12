@@ -13,8 +13,6 @@ namespace BazaarPlusPlus.Mobile.Collection;
 
 internal sealed class TouchCollectionGrid
 {
-    public const string RentalOwner = "collection.grid";
-
     private const int RentBudgetPerFrame = 8;
 
     // A cached catalog may omit native templates. Each such rent adds a game data read.
@@ -186,8 +184,7 @@ internal sealed class TouchCollectionGrid
             Place(cell, index);
             cell.Lease = MobilePlatform.Port.CardRental.Rent(
                 new CardRentalSubject(card.Id, card.StartingTier),
-                cell.Slot,
-                RentalOwner
+                cell.Slot
             );
             budget--;
         }

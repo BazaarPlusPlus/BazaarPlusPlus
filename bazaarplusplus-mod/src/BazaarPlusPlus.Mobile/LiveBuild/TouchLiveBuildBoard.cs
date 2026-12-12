@@ -13,7 +13,6 @@ internal sealed class TouchLiveBuildBoard
     private readonly RectTransform _region;
     private readonly RectTransform _tags;
     private readonly TMP_FontAsset _font;
-    private readonly string _owner;
     private readonly Action<BppItemBoardCard, bool> _onTap;
     private readonly Dictionary<string, Cell> _cells = new(StringComparer.Ordinal);
     private readonly Stack<Cell> _free = new();
@@ -25,7 +24,6 @@ internal sealed class TouchLiveBuildBoard
     public TouchLiveBuildBoard(
         RectTransform region,
         TMP_FontAsset font,
-        BppItemBoardId id,
         NativeSkin skin,
         Action<BppItemBoardCard, bool> onTap
     )
@@ -33,14 +31,11 @@ internal sealed class TouchLiveBuildBoard
         _skin = skin;
         _region = region;
         _font = font;
-        _owner = "live_build." + id;
         _onTap = onTap;
         _tags = UiKit.Rect("Tags", region, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
     }
 
     public int Leases => _cells.Count;
-
-    public string Owner => _owner;
 
     public void Render(
         BppItemBoard board,
@@ -77,11 +72,7 @@ internal sealed class TouchLiveBuildBoard
             cell.Card = card;
             _cells[key] = cell;
             Place(cell);
-            cell.Lease = MobilePlatform.Port.CardRental.Rent(
-                CardRentalSubject.Of(card),
-                cell.Slot,
-                _owner
-            );
+            cell.Lease = MobilePlatform.Port.CardRental.Rent(CardRentalSubject.Of(card), cell.Slot);
         }
         RenderTags(tagged, tagText);
     }
