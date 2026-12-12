@@ -39,7 +39,7 @@ describe('ShellNavRail', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh');
   });
 
-  it('puts support and language at the foot of the rail', () => {
+  it('opens the support menu with the Ko-fi link', () => {
     const open = renderRail({ showSupport: true });
 
     expect(open).toContain('id="shell-support-menu"');
