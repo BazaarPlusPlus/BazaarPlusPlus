@@ -75,20 +75,12 @@ jobs:
           GAMEDATA: ${{ steps.download.outputs.gamedata }}
         run: |
           previous=()
-          if [ -f "$RUNNER_TEMP/previous.json" ]; then previous=(--previous "$RUNNER_TEMP/previous.json"); fi
-          if [ -f "$RUNNER_TEMP/previous.json" ] && jq -e '.version >= 2' "$RUNNER_TEMP/previous.json" >/dev/null; then
-            for locale in en zh; do
-              file=$(jq -r --arg locale "$locale" '.text[$locale] // empty' "$RUNNER_TEMP/previous.json")
-              if [ -n "$file" ]; then
-                [[ "$file" =~ ^text-${locale}-[0-9a-f]{20}\.json$ ]]
-                curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
-              fi
-              enc_file=$(jq -r --arg locale "$locale" '.encounters[$locale] // empty' "$RUNNER_TEMP/previous.json")
-              if [ -n "$enc_file" ]; then
-                [[ "$enc_file" =~ ^encounters-${locale}-[0-9a-f]{20}\.json$ ]]
-                curl -fsS "https://cdn.bazaarplusplus.com/card-art/$enc_file" -o "$RUNNER_TEMP/$enc_file"
-              fi
-            done
+          if [ -f "$RUNNER_TEMP/previous.json" ]; then
+            previous=(--previous "$RUNNER_TEMP/previous.json")
+            files="$(bun release/card-art.ts previous-files "$RUNNER_TEMP/previous.json")"
+            while IFS= read -r file; do
+              [ -z "$file" ] || curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
+            done <<< "$files"
           fi
           just installer::card-art "$RUNNER_TEMP/game" "$RUNNER_TEMP/card-art" --require-fx --buildid "$BUILDID" --gamedata-etag "$GAMEDATA" --zh-etag "$ZH" "${previous[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish

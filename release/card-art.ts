@@ -2,6 +2,15 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  catalogDigest,
+  type CatalogAsset,
+  catalogLocales as locales,
+  catalogVersions,
+  localeFileName,
+  previousCatalogFiles,
+  readPublishedCatalog
+} from '../packages/ui/catalog.ts';
+import {
   STEAM_APP_ID,
   STEAM_DEPOTS,
   steamToolRunner
@@ -23,37 +32,6 @@ export const CARD_ART_INDEX = 'index.json';
 export const GAME_DATA_URL =
   'https://data.playthebazaar.com/static/GameData.db.zip';
 const ZH_URL = 'https://data.playthebazaar.com/static/translations/zh-CN.bytes';
-const locales = ['en', 'zh'] as const;
-
-const materialFile = /^fx-([0-9a-f]{20})\.json$/;
-const textureFile = /^tex-([0-9a-f]{20})\.webp$/;
-const artFile = /^([0-9a-f]{20})\.webp$/;
-
-function validFx(fx: unknown): fx is Record<string, string> {
-  return (
-    !!fx &&
-    typeof fx === 'object' &&
-    !Array.isArray(fx) &&
-    Object.keys(fx).length > 0 &&
-    Object.values(fx).every(
-      (file) => typeof file === 'string' && materialFile.test(file)
-    )
-  );
-}
-
-function isTextFile(locale: string, name: unknown): name is string {
-  return (
-    typeof name === 'string' &&
-    new RegExp(`^text-${locale}-[0-9a-f]{20}\\.json$`).test(name)
-  );
-}
-
-function isEncountersFile(locale: string, name: unknown): name is string {
-  return (
-    typeof name === 'string' &&
-    new RegExp(`^encounters-${locale}-[0-9a-f]{20}\\.json$`).test(name)
-  );
-}
 
 // Every desktop depot ships the same art.
 const CARD_ART_DEPOT = STEAM_DEPOTS.windows;
@@ -64,82 +42,19 @@ export interface CardArtSource {
   zh: string;
 }
 
-interface HeroArtEntry {
-  portrait?: unknown;
-  emblem?: unknown;
-}
+type CardArtIndex = ReturnType<typeof readPublishedCatalog>;
 
-function validHeroes(
-  heroes: unknown
-): heroes is Record<string, { portrait: string; emblem: string }> {
-  if (!heroes || typeof heroes !== 'object' || Array.isArray(heroes))
+function isCurrent(value: unknown, source: CardArtSource) {
+  try {
+    const { game } = readPublishedCatalog(value);
+    return (
+      game.buildid === source.buildid &&
+      game.gameData === source.gameData &&
+      game.zh === source.zh
+    );
+  } catch {
     return false;
-  const entries = Object.values(heroes) as HeroArtEntry[];
-  return (
-    entries.length > 0 &&
-    entries.every(
-      (entry) =>
-        !!entry &&
-        typeof entry === 'object' &&
-        !Array.isArray(entry) &&
-        typeof entry.portrait === 'string' &&
-        artFile.test(entry.portrait) &&
-        typeof entry.emblem === 'string' &&
-        artFile.test(entry.emblem)
-    )
-  );
-}
-
-function validIcons(icons: unknown): icons is Record<string, string> {
-  return (
-    !!icons &&
-    typeof icons === 'object' &&
-    !Array.isArray(icons) &&
-    Object.keys(icons).length > 0 &&
-    Object.values(icons).every(
-      (file) => typeof file === 'string' && artFile.test(file)
-    )
-  );
-}
-
-function validUiIcons(icons: unknown): icons is Record<string, string> {
-  return (
-    validIcons(icons) &&
-    ['trophy-diamond', 'rage', 'prestige-broken'].every((key) => key in icons)
-  );
-}
-
-const REQUIRED_CARD_CHROME_KEYS = [
-  'frame-diamond-3',
-  'frame-legendary-skill',
-  'gem-damage',
-  'ammo-bar',
-  'multicast-plate'
-] as const;
-
-function validCardChrome(chrome: unknown): chrome is Record<string, string> {
-  return (
-    validIcons(chrome) &&
-    REQUIRED_CARD_CHROME_KEYS.every((key) => key in chrome)
-  );
-}
-
-interface CardArtIndex {
-  version?: number;
-  cards?: Record<string, string>;
-  fx?: Record<string, string>;
-  heroes?: Record<string, { portrait: string; emblem: string }>;
-  icons?: Record<string, string>;
-  cardChrome?: Record<string, string>;
-  encounterArt?: Record<
-    string,
-    { background: string; portrait: string; fullBleed?: boolean }
-  >;
-  text?: Partial<Record<(typeof locales)[number], string>>;
-  encounters?: Partial<Record<(typeof locales)[number], string>>;
-  game?: Partial<CardArtSource>;
-  /** TemplateId → English title; an index from before it existed is republished. */
-  names?: Record<string, string>;
+  }
 }
 
 const defaultRunner = () =>
@@ -168,28 +83,11 @@ export async function cardArtStale(
     String(CARD_ART_DEPOT)
   ]);
   const [gameData, zh] = await Promise.all([etag(GAME_DATA_URL), etag(ZH_URL)]);
-  const published = fs.existsSync(previousIndex)
-    ? (JSON.parse(fs.readFileSync(previousIndex, 'utf8')) as CardArtIndex)
-    : {};
-  return {
-    stale:
-      published.game?.buildid !== String(buildid) ||
-      published.game?.gameData !== gameData ||
-      published.game?.zh !== zh ||
-      published.version !== 4 ||
-      !validFx(published.fx) ||
-      !validHeroes(published.heroes) ||
-      !validUiIcons(published.icons) ||
-      !validCardChrome(published.cardChrome) ||
-      locales.some((locale) => !isTextFile(locale, published.text?.[locale])) ||
-      locales.some(
-        (locale) => !isEncountersFile(locale, published.encounters?.[locale])
-      ) ||
-      published.names === undefined,
-    buildid: String(buildid),
-    gameData,
-    zh
-  };
+  const source = { buildid: String(buildid), gameData, zh };
+  const stale =
+    !fs.existsSync(previousIndex) ||
+    !isCurrent(JSON.parse(fs.readFileSync(previousIndex, 'utf8')), source);
+  return { stale, ...source };
 }
 
 export async function downloadCardArt(
@@ -245,11 +143,8 @@ async function eachLimited<T>(
 // The two locales share template IDs and visibility. Check the actual visible
 // entries, since a single missing card still passes the exporter's ratios.
 function checkArtCoverage(directory: string, index: CardArtIndex) {
-  const text = index.text?.en;
-  const encounters = index.encounters?.en;
-  if (!isTextFile('en', text)) throw new Error('missing Card Text file for en');
-  if (!isEncountersFile('en', encounters))
-    throw new Error('missing Encounter Catalog file for en');
+  const text = index.text.en;
+  const encounters = index.encounters.en;
   const definitions: { cards: Record<string, { codexVisible?: boolean }> } =
     JSON.parse(fs.readFileSync(path.join(directory, text), 'utf8'));
   const catalog: {
@@ -260,7 +155,7 @@ function checkArtCoverage(directory: string, index: CardArtIndex) {
   } = JSON.parse(fs.readFileSync(path.join(directory, encounters), 'utf8'));
   const missing = new Set<string>();
   function check(id: string) {
-    if (!index.cards?.[id]) missing.add(id);
+    if (!index.cards[id]) missing.add(id);
   }
   for (const [id, card] of Object.entries(definitions.cards))
     if (card.codexVisible !== false) check(id);
@@ -271,7 +166,7 @@ function checkArtCoverage(directory: string, index: CardArtIndex) {
   }
   if (missing.size) {
     const labels = [...missing].map(
-      (id) => `${index.names?.[id] ?? 'unknown'} (${id})`
+      (id) => `${index.names[id] ?? 'unknown'} (${id})`
     );
     throw new Error(`missing Card Art: ${labels.join(', ')}`);
   }
@@ -286,22 +181,21 @@ export async function publishCardArt(
   )
 ): Promise<number> {
   const indexBytes = fs.readFileSync(path.join(directory, CARD_ART_INDEX));
-  const index = JSON.parse(indexBytes.toString('utf8')) as CardArtIndex;
+  const index = readPublishedCatalog(JSON.parse(indexBytes.toString('utf8')));
   const files = fs
     .readdirSync(directory)
-    .filter((name) => name.endsWith('.webp') && !textureFile.test(name))
+    .filter((name) => name.endsWith('.webp') && !catalogDigest('texture', name))
     .sort();
   if (!files.length) throw new Error(`${directory} holds no Card Art`);
-  if (!validFx(index.fx)) throw new Error('missing Enchantment FX materials');
-  if (!validHeroes(index.heroes)) throw new Error('missing hero icons');
-  if (!validUiIcons(index.icons)) throw new Error('missing UI icons');
-  if (!validCardChrome(index.cardChrome))
-    throw new Error('missing card chrome');
   checkArtCoverage(directory, index);
   const uploaded = new Set<string>();
-  async function verifyAndPublish(name: string, pattern: RegExp, mime: string) {
-    const digest = pattern.exec(name)?.[1];
-    const kind = pattern === artFile ? 'Card Art' : 'Enchantment FX';
+  async function verifyAndPublish(
+    name: string,
+    asset: CatalogAsset,
+    mime: string
+  ) {
+    const digest = catalogDigest(asset, name);
+    const kind = asset === 'art' ? 'Card Art' : 'Enchantment FX';
     if (!digest) throw new Error(`unexpected ${kind} filename: ${name}`);
     const local = path.join(directory, name);
     // Retired items reference objects from a previous publish.
@@ -310,7 +204,7 @@ export async function publishCardArt(
       : (await store.get(name))?.bytes;
     if (
       !bytes ||
-      createHash('sha256').update(bytes).digest('hex').slice(0, 20) !== digest
+      !createHash('sha256').update(bytes).digest('hex').startsWith(digest)
     )
       throw new Error(`missing or corrupt ${kind} file: ${name}`);
     if (fs.existsSync(local)) {
@@ -320,59 +214,38 @@ export async function publishCardArt(
     return bytes;
   }
   for (const file of files)
-    if (!artFile.test(file))
+    if (!catalogDigest('art', file))
       throw new Error(`unexpected Card Art file: ${file}`);
   await eachLimited(files, async (file) => {
-    await verifyAndPublish(file, artFile, 'image/webp');
+    await verifyAndPublish(file, 'art', 'image/webp');
   });
   const art = new Set(files);
-  const extraArtFiles = new Set(Object.values(index.cards ?? {}));
+  const extraArtFiles = new Set(Object.values(index.cards));
   for (const entry of Object.values(index.heroes)) {
     extraArtFiles.add(entry.portrait);
     extraArtFiles.add(entry.emblem);
   }
   for (const file of Object.values(index.icons)) extraArtFiles.add(file);
   for (const file of Object.values(index.cardChrome)) extraArtFiles.add(file);
-  if (index.encounterArt !== undefined) {
-    if (
-      !index.encounterArt ||
-      typeof index.encounterArt !== 'object' ||
-      Array.isArray(index.encounterArt)
-    )
-      throw new Error('invalid encounter art index');
-    for (const [id, layers] of Object.entries(index.encounterArt)) {
-      if (
-        !layers ||
-        typeof layers !== 'object' ||
-        Array.isArray(layers) ||
-        typeof layers.background !== 'string' ||
-        !artFile.test(layers.background) ||
-        typeof layers.portrait !== 'string' ||
-        !artFile.test(layers.portrait) ||
-        (layers.fullBleed !== undefined &&
-          typeof layers.fullBleed !== 'boolean')
-      )
-        throw new Error(`invalid encounter art layers: ${id}`);
-      extraArtFiles.add(layers.background);
-      extraArtFiles.add(layers.portrait);
-    }
+  for (const { background, portrait } of Object.values(index.encounterArt)) {
+    extraArtFiles.add(background);
+    extraArtFiles.add(portrait);
   }
   await eachLimited(
     [...extraArtFiles].filter((file) => !art.has(file)),
     async (file) => {
-      await verifyAndPublish(file, artFile, 'image/webp');
+      await verifyAndPublish(file, 'art', 'image/webp');
     }
   );
   // Materials share textures; each texture is verified and published once.
   const textures = new Map<string, Promise<unknown>>();
   await eachLimited([...new Set(Object.values(index.fx))], async (name) => {
-    const bytes = await verifyAndPublish(
-      name,
-      materialFile,
-      'application/json'
-    );
+    const bytes = await verifyAndPublish(name, 'material', 'application/json');
     const material = JSON.parse(bytes.toString('utf8'));
-    if (material.version !== 1 || !material.textures?._MainTex?.file)
+    if (
+      material.version !== catalogVersions.material ||
+      !material.textures?._MainTex?.file
+    )
       throw new Error(`invalid Enchantment FX material: ${name}`);
     for (const [slot, binding] of Object.entries(material.textures) as [
       string,
@@ -382,34 +255,27 @@ export async function publishCardArt(
         continue;
       const file = binding.file;
       const main = slot === '_MainTex';
-      const pattern = main ? artFile : textureFile;
-      if (!file || !pattern.test(file))
+      const asset = main ? 'art' : 'texture';
+      if (!file || !catalogDigest(asset, file))
         throw new Error(`invalid texture in ${name}: ${slot}`);
       if (art.has(file)) continue;
       if (!textures.has(file))
-        textures.set(file, verifyAndPublish(file, pattern, 'image/webp'));
+        textures.set(file, verifyAndPublish(file, asset, 'image/webp'));
       await textures.get(file);
     }
   });
   for (const locale of locales) {
-    const name = index.text?.[locale];
-    if (!isTextFile(locale, name))
-      throw new Error(`missing Card Text file for ${locale}`);
+    const name = index.text[locale];
     await putImmutable(
       store,
       name,
       fs.readFileSync(path.join(directory, name)),
       'application/json'
     );
-    const encName = index.encounters?.[locale];
-    if (!isEncountersFile(locale, encName))
-      throw new Error(`missing Encounter Catalog file for ${locale}`);
+    const encName = index.encounters[locale];
     const encBytes = fs.readFileSync(path.join(directory, encName));
-    const encDigest = encName.slice(`encounters-${locale}-`.length, -5);
-    if (
-      createHash('sha256').update(encBytes).digest('hex').slice(0, 20) !==
-      encDigest
-    )
+    const encDigest = createHash('sha256').update(encBytes).digest('hex');
+    if (localeFileName('encounters', locale, encDigest) !== encName)
       throw new Error(`corrupt Encounter Catalog file: ${encName}`);
     await putImmutable(store, encName, encBytes, 'application/json');
   }
@@ -422,9 +288,15 @@ if (import.meta.main) {
   try {
     if (!argument)
       throw new Error(
-        'usage: bun release/card-art.ts <stale <previous index.json> | download <dir> | publish <dir>>'
+        'usage: bun release/card-art.ts <previous-files <index.json> | stale <previous index.json> | download <dir> | publish <dir>>'
       );
-    if (command === 'stale')
+    if (command === 'previous-files')
+      process.stdout.write(
+        previousCatalogFiles(
+          JSON.parse(fs.readFileSync(argument, 'utf8'))
+        ).join('\n')
+      );
+    else if (command === 'stale')
       process.stdout.write(`${JSON.stringify(await cardArtStale(argument))}\n`);
     else if (command === 'download')
       process.stdout.write(

@@ -140,10 +140,14 @@ test.each([{}, { fx: { item: 'fx-0123456789abcdef0123.json' } }])(
   'reads plain art with optional Enchantment FX',
   async (extra) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      Response.json({ version: 2, cards: { item: 'face.webp' }, ...extra })
+      Response.json({
+        version: 4,
+        cards: { item: '0123456789abcdef0123.webp', bad: '../escape.webp' },
+        ...extra
+      })
     );
     expect(await cardArt(new AbortController().signal)).toEqual({
-      item: 'face.webp'
+      item: '0123456789abcdef0123.webp'
     });
   }
 );

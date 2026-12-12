@@ -1,3 +1,4 @@
+import { readCatalogIndex } from '../../packages/ui/catalog';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -51,8 +52,9 @@ const [translations, snapshot, corpus, published] = await Promise.all([
   values.art ? Promise.resolve({}) : cardArt(signal).catch(() => ({}))
 ]);
 const art = values.art
-  ? (JSON.parse(await fs.readFile(path.join(values.art, 'index.json'), 'utf8'))
-      .cards as Record<string, string>)
+  ? readCatalogIndex(
+      JSON.parse(await fs.readFile(path.join(values.art, 'index.json'), 'utf8'))
+    ).cards
   : published;
 const day = 86_400_000;
 const before = runs.at(-1)!.ended! + 1;

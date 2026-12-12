@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test as base } from '@playwright/test';
-import { publishedCardSource } from '../../packages/ui/src/game/catalog';
+import { publishedCardSource } from '../../packages/ui/catalog';
 
 export const cardArtDirectory = resolve('e2e/fixtures/card-art');
 
