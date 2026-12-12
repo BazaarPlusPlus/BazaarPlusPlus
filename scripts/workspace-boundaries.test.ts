@@ -4,10 +4,12 @@ import { expect, test } from 'vite-plus/test';
 
 import { runGit } from './git-command.ts';
 import {
+  DESIGN_OUTPUTS,
   PRODUCTS,
   SHARED,
+  SHARED_INPUTS,
   WEB_PRODUCTS,
-  allowsProductPath
+  covers
 } from './workspace-topology.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -15,8 +17,121 @@ const tracked = runGit(['ls-files', '-z'], { cwd: root })
   .split('\0')
   .filter((file) => file && fs.existsSync(path.join(root, file)));
 
+// Bare directory literals used as command working directories or to construct
+// snapshot and packaging paths. These entries never authorize descendants.
+const RELEASE_ROOTS: Record<string, string[]> = {
+  'bazaarplusplus-android': ['android-app', 'android-release'],
+  'bazaarplusplus-mod': [
+    'android-app',
+    'android-release',
+    'artifact-manifest',
+    'card-art',
+    'game-assembly-snapshot',
+    'game-libs',
+    'game-libs-interop.test',
+    'game-libs.test',
+    'interop-snapshot',
+    'payload',
+    'payload-inventory.test'
+  ],
+  'bazaarplusplus-installer': [
+    'android-release',
+    'artifact-manifest.test',
+    'cli',
+    'cli.test',
+    'history-database',
+    'managed-payload',
+    'managed-payload-chunks.test',
+    'payload',
+    'payload-coordinator.test',
+    'product-release.test',
+    'projections',
+    'publish',
+    'release-inputs.test'
+  ]
+};
+
+// Exact non-contract literals. Keys name the only readers of these paths.
+const PRODUCT_LITERALS: Record<string, string[]> = {
+  // Design builds the token and launcher filenames from these directories.
+  'design/build.ts': ['bazaarplusplus-mod/src'],
+  'design/brand.ts': ['bazaarplusplus-android/app/src/main/res'],
+  'design/launcher-icon.ts': ['bazaarplusplus-android/app/src/main/res'],
+  // Runs verifies the Mod's V6 golden and extracts the schema from local snapshots.
+  'packages/runs/test/run-payload.test.ts': [
+    'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
+  ],
+  'packages/runs/tools/message-schema/generate.ts': [
+    'bazaarplusplus-mod/build/game-libs.lock.json',
+    'bazaarplusplus-mod/game-libs'
+  ],
+  'packages/runs/test/message-schema.test.ts': ['bazaarplusplus-mod/game-libs'],
+  // Snapshot tests clear a temporary cache and check the CLI's staging paths.
+  'release/game-libs.test.ts': [
+    'bazaarplusplus-mod/game-libs',
+    'bazaarplusplus-mod/game-libs/macos-staging-${STAGING_VERSION}',
+    'bazaarplusplus-mod/game-libs/macos-staging-${STAGING_VERSION}/Managed'
+  ],
+  // Inventory and digest tests enumerate project files and release scripts.
+  'release/payload-inventory.test.ts': ['bazaarplusplus-mod/src'],
+  'release/release-inputs.test.ts': [
+    'bazaarplusplus-installer/scripts/release',
+    'bazaarplusplus-mod/scripts'
+  ],
+  // The CLI names its driver. Recorder provenance pins a GitHub repository.
+  'release/game-libs.ts': ['bazaarplusplus-mod/scripts/game.ts'],
+  'release/native-recorder-input.ts': ['bazaarplusplus-mod'],
+  'release/native-recorder-input.test.ts': ['bazaarplusplus-mod']
+};
+
+// An allowed data path is never an allowed import.
+function allowsProductPath(file: string, target: string): boolean {
+  if (PRODUCT_LITERALS[file]?.includes(target)) return true;
+  if (file.startsWith('design/'))
+    return (
+      DESIGN_OUTPUTS.includes(target) || DESIGN_OUTPUTS.includes(target + '/')
+    );
+  if (!file.startsWith('release/')) return false;
+  // R2 bucket names in release URLs share the product directory prefix.
+  if (/^bazaarplusplus-(?:game-libs|public)(?:\/|$)/.test(target)) return true;
+  if (RELEASE_ROOTS[target]?.some((name) => file === `release/${name}.ts`))
+    return true;
+  // Registered version, history, snapshot and updater contracts.
+  if (
+    SHARED_INPUTS.some(
+      ([input, consumers]) =>
+        consumers.includes('release') && covers(input, target)
+    )
+  )
+    return true;
+  // Synthetic checkouts in release tests stage payloads and a dummy plugin.
+  return (
+    file.endsWith('.test.ts') &&
+    [
+      'bazaarplusplus-installer/src-tauri/target',
+      'bazaarplusplus-installer/src-tauri/target/payload.lock',
+      'bazaarplusplus-installer/src-tauri/resources',
+      'bazaarplusplus-mod/src/Plugin.cs'
+    ].includes(target)
+  );
+}
+
 // Scan raw text before stripping comments: globs can themselves contain /*.
 const PRODUCT_PATH = /bazaarplusplus-[^\s'"`();:]*/g;
+
+// Paths computed entirely at runtime are outside this static check.
+function* productPaths(text: string) {
+  // Consume adjacent literal arguments up to the next independent product path.
+  const next = /['"`]\s*,\s*['"`](?!\/?bazaarplusplus-)([^'"`]*)/y;
+  for (const match of text.matchAll(PRODUCT_PATH)) {
+    const parts = [match[0]];
+    next.lastIndex = match.index + match[0].length;
+    let part;
+    while ((part = next.exec(text))) parts.push(part[1]);
+    // Keep '..' visible for the traversal check.
+    yield parts.join('/').replace(/\/+/g, '/').replace(/\/$/, '');
+  }
+}
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|css)$/;
 const IMPORT_SPECIFIER =
@@ -42,16 +157,13 @@ function findBoundaryViolations(): string[] {
         .replace(/^\s*(?:\/\/.*|# .*|\/\*\* .*\*\/)\s*$/gm, '')
         .replace(/\\+n(?=bazaarplusplus-|\W|$)/g, '\n')
         .replaceAll('\\\\.', '.')
-        .replace(/\\+/g, '/')
-        // A bare release working directory does not allow a literal child in path.join.
-        .replace(/(bazaarplusplus-[\w-]+)['"`]\s*,\s*['"`]/g, '$1/');
-      for (const [reference] of text.matchAll(PRODUCT_PATH)) {
-        const target = reference.replace(/\/$/, '');
+        .replace(/\\+/g, '/');
+      for (const target of productPaths(text)) {
         if (
           target.split('/').includes('..') ||
           !allowsProductPath(file, target)
         )
-          violations.push(`${file} references ${reference}`);
+          violations.push(`${file} references ${target}`);
       }
     }
     if (!SOURCE_FILE.test(file)) continue;

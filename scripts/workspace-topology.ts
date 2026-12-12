@@ -154,7 +154,7 @@ export function covers(input: string, file: string): boolean {
 
 // The release lane runs design::check. Editing a projection on its own must
 // select the drift check even when the design source did not change.
-const DESIGN_OUTPUTS = [
+export const DESIGN_OUTPUTS = [
   'packages/ui/styles/tokens.css',
   'packages/ui/styles/theme.css',
   'packages/ui/src/game/hero-colors.g.ts',
@@ -175,100 +175,4 @@ const DESIGN_OUTPUTS = [
 
 export function isDesignOutput(file: string): boolean {
   return DESIGN_OUTPUTS.some((output) => covers(output, file));
-}
-
-// Bare directory literals used as command working directories or to construct
-// snapshot and packaging paths. These entries never authorize descendants.
-const RELEASE_ROOTS: Record<string, string[]> = {
-  'bazaarplusplus-android': ['android-app', 'android-release'],
-  'bazaarplusplus-mod': [
-    'android-app',
-    'android-release',
-    'artifact-manifest',
-    'card-art',
-    'game-assembly-snapshot',
-    'game-libs',
-    'game-libs-interop.test',
-    'game-libs.test',
-    'interop-snapshot',
-    'payload',
-    'payload-inventory.test'
-  ],
-  'bazaarplusplus-installer': [
-    'android-release',
-    'artifact-manifest.test',
-    'cli',
-    'cli.test',
-    'history-database',
-    'managed-payload',
-    'managed-payload-chunks.test',
-    'payload',
-    'payload-coordinator.test',
-    'product-release.test',
-    'projections',
-    'publish',
-    'release-inputs.test'
-  ]
-};
-
-// Exact non-contract literals. Keys name the only readers of these paths.
-const PRODUCT_LITERALS: Record<string, string[]> = {
-  // Design builds the token, launcher and kit filenames from these directories.
-  'design/build.ts': ['bazaarplusplus-mod/src'],
-  'design/brand.ts': ['bazaarplusplus-android/app/src/main/res'],
-  'design/launcher-icon.ts': ['bazaarplusplus-android/app/src/main/res'],
-  'design/kit-art.ts': [
-    'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/DesktopKit'
-  ],
-  // Runs verifies the Mod's V6 golden and extracts the schema from local snapshots.
-  'packages/runs/test/run-payload.test.ts': [
-    'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
-  ],
-  'packages/runs/tools/message-schema/generate.ts': [
-    'bazaarplusplus-mod/build/game-libs.lock.json',
-    'bazaarplusplus-mod/game-libs'
-  ],
-  'packages/runs/test/message-schema.test.ts': ['bazaarplusplus-mod/game-libs'],
-  // The snapshot tests remove and repopulate a temporary local cache.
-  'release/game-libs.test.ts': ['bazaarplusplus-mod/game-libs'],
-  // Inventory and digest tests enumerate project files and release scripts.
-  'release/payload-inventory.test.ts': ['bazaarplusplus-mod/src'],
-  'release/release-inputs.test.ts': [
-    'bazaarplusplus-installer/scripts/release',
-    'bazaarplusplus-mod/scripts'
-  ],
-  // The CLI names its driver. Recorder provenance pins a GitHub repository.
-  'release/game-libs.ts': ['bazaarplusplus-mod/scripts/game.ts'],
-  'release/native-recorder-input.ts': ['bazaarplusplus-mod'],
-  'release/native-recorder-input.test.ts': ['bazaarplusplus-mod']
-};
-
-// An allowed data path is never an allowed import.
-export function allowsProductPath(file: string, target: string): boolean {
-  if (PRODUCT_LITERALS[file]?.includes(target)) return true;
-  if (file.startsWith('design/')) return DESIGN_OUTPUTS.includes(target);
-  if (!file.startsWith('release/')) return false;
-  // R2 bucket names in release URLs share the product directory prefix.
-  if (/^bazaarplusplus-(?:game-libs|public)(?:\/|$)/.test(target)) return true;
-  if (RELEASE_ROOTS[target]?.some((name) => file === `release/${name}.ts`))
-    return true;
-  // Registered version, history, snapshot and updater contracts.
-  if (
-    SHARED_INPUTS.some(
-      ([input, consumers]) =>
-        consumers.includes('release') && covers(input, target)
-    )
-  )
-    return true;
-  // Synthetic checkouts in release tests stage payloads and a dummy plugin.
-  return (
-    file.endsWith('.test.ts') &&
-    [
-      'bazaarplusplus-installer/${file}',
-      'bazaarplusplus-installer/src-tauri/target',
-      'bazaarplusplus-installer/src-tauri/target/payload.lock',
-      'bazaarplusplus-installer/src-tauri/resources',
-      'bazaarplusplus-mod/src/Plugin.cs'
-    ].includes(target)
-  );
 }
