@@ -135,6 +135,9 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
+      # Ordinary UI changes skip the release job that runs the tooling suite.
+      - if: needs.classify.outputs.release != 'true'
+        run: bun run test --project tooling scripts/workspace-boundaries.test.ts
       - run: just ui::check ui::test ui::pack-check
 
   site:

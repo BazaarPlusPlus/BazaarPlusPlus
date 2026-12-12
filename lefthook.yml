@@ -1,11 +1,23 @@
 # Workspace Git hooks. Install with `just hooks-install`.
-# Recipes own the gates. Commits run checks; the only tests they run are the root tooling
-# tests that `just commands-check` ends with. Project tests run in CI.
+# Recipes own the gates. Only commands-check runs tests locally.
+# Match ** inside brace alternatives, including nested contract fixtures.
+glob_matcher: doublestar
+
 pre-commit:
   parallel: true
   jobs:
     - name: workspace
-      glob: '{JUSTFILE,**/*.just,package.json,packages/ui/package.json,packages/ui/catalog.ts,packages/ui/src/catalog/**,bun.lock,bunfig.toml,tsconfig.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION,release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
+      glob:
+        - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
+        - '{release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
+        - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
+        - &catalog '{packages/ui/catalog.ts,packages/ui/src/catalog/**,bazaarplusplus-installer/src-tauri/card-catalog/**}'
+        - &bundle 'bazaarplusplus-mod/{docs/contracts/**,tests/BundleV6Codec.Tests/fixtures/**}'
+        - 'bazaarplusplus-mod/{global.json,build/game-libs.lock.json,build/ManagedPath.props,build/InteropPath.props}'
+        - 'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs'
+        - &history 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/{history-database-v6.schema.sql,RunLog/RunLogSchema.cs,BazaarPlusPlus.history-database.json}'
+        - 'bazaarplusplus-installer/bunfig.toml'
+        - 'bazaarplusplus-installer/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json,tauri.macos.conf.json,tauri.windows.conf.json,history-database-compatibility.json}'
       run: just commands-check runs::check release::check
 
     - name: design
@@ -22,11 +34,22 @@ pre-commit:
       run: just design::check
 
     - name: ui
-      glob: '{packages/ui/**,design/tokens.json,JUSTFILE}'
+      glob:
+        - '{packages/ui/**,JUSTFILE}'
+        - &design 'design/{build.ts,*.test.ts,*.json,*.just,assets/Logos/*.svg}'
+        - *catalog
       run: just ui::check-fast
 
     - name: mod
-      glob: '{bazaarplusplus-mod/**,bazaarplusplus-server/contracts/**,bazaarplusplus-analyzer/contracts/**,release/**,VERSION,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-mod/**,release/**,VERSION,JUSTFILE}'
+        - &server 'bazaarplusplus-server/{contracts/**,docs/api-reference.md}'
+        - &analyzer 'bazaarplusplus-analyzer/{contracts/**,docs/specs/consumer-data-contract.md}'
+        - 'bazaarplusplus-android/contracts/**'
+        - 'bazaarplusplus-installer/scripts/headless.ts'
+        - 'bazaarplusplus-installer/src-tauri/{resources/**,history-database-compatibility.json,tauri.conf.json}'
+        - 'design/{components/InGameKit/art/**,kit-art.ts}'
+        - 'scripts/{mod-validation,verify}.ts'
       run: just verify mod::check
 
     - name: card-catalog
@@ -34,28 +57,61 @@ pre-commit:
       run: just installer::check-card-catalog
 
     - name: installer
-      glob: '{bazaarplusplus-installer/**,packages/ui/**,packages/runs/**,design/**,tsconfig.json,release/**,VERSION,scripts/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-installer/**,tsconfig.json,release/**,VERSION,scripts/**,JUSTFILE}'
+        - &web '{packages/ui/**,packages/runs/**,design/**}'
+        - *analyzer
+        - *history
+        - 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BundleQueue/**'
+        - 'bazaarplusplus-mod/tests/BundleQueueSqliteStore.Tests/fixtures/**'
+        - 'bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/{local-stream-command.json,battle-snapshots.golden.txt}'
       run: just installer::check-fast
 
     - name: ui-docs
-      glob: '{bazaarplusplus-ui-docs/**,packages/ui/**,packages/runs/**,design/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-ui-docs/**,JUSTFILE}'
+        - *web
+        - *catalog
       run: just ui-docs::check
+
     - name: site
-      glob: '{bazaarplusplus-site/**,packages/ui/**,packages/runs/**,design/**,bazaarplusplus-analyzer/contracts/**,release/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-site/**,release/**,JUSTFILE}'
+        - *web
+        - *catalog
+        - *analyzer
+        - 'bazaarplusplus-installer/static/support/**'
+        - 'bazaarplusplus-mod/build/game-libs.lock.json'
+        - 'bazaarplusplus-ui-docs/e2e/fixtures/card-art/**'
       run: just site::check
 
     - name: bot
-      glob: '{bazaarplusplus-bot/**,packages/ui/catalog.ts,packages/ui/src/catalog/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-bot/**,release/downloads.ts,JUSTFILE}'
+        - *design
+        - *catalog
+        - *server
+        - *analyzer
+        - *bundle
+        - 'bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json'
       run: just bot::check
 
     - name: server
-      glob: '{bazaarplusplus-server/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-server/**,design/brand.ts,JUSTFILE}'
+        - *design
+        - *bundle
       run: just server::check
 
     - name: analyzer
-      glob: '{bazaarplusplus-analyzer/**,bazaarplusplus-server/contracts/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-analyzer/**,bazaarplusplus-server/contracts/**,JUSTFILE}'
+        - *bundle
       run: just analyzer::check
 
     - name: android
-      glob: '{bazaarplusplus-android/**,design/**,JUSTFILE}'
+      glob:
+        - '{bazaarplusplus-android/**,design/**,JUSTFILE}'
+        - 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json'
+        - 'release/{manifest.ts,fixtures/android-carried-release.json,fixtures/android-interop/**,fixtures/latest/**,fixtures/managed-payload/**}'
       run: just android::check

@@ -7,6 +7,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import util from 'node:util';
 import { test } from 'vite-plus/test';
 import type { TestContext } from 'vite-plus/test';
+import { PRODUCTS, PROJECTS, SELF_CHECKED } from './workspace-topology.ts';
 import { gitEnvironment } from './git-command.ts';
 import { runFixtureGit } from './test-support/git-fixture.ts';
 
@@ -33,23 +34,9 @@ interface InstallOptions {
 
 const root = path.resolve(import.meta.dirname, '..');
 const just = process.env.JUST_BIN ?? 'just';
-const projects = [
-  'mod',
-  'installer',
-  'site',
-  'ui-docs',
-  'server',
-  'bot',
-  'analyzer',
-  'android'
-];
-const packageProjects = ['ui'];
-const allProjects = [...projects, ...packageProjects];
-const moduleFiles = [
-  ...fs
-    .readFileSync(path.join(root, 'JUSTFILE'), 'utf8')
-    .matchAll(/^mod [\w-]+ '([^']+)'$/gm)
-].map((match) => match[1]);
+const projects = PRODUCTS.map(({ name }) => name);
+const allProjects = SELF_CHECKED.map(({ name }) => name);
+const moduleFiles = PROJECTS.map(({ dir, name }) => `${dir}/${name}.just`);
 const shellQuote = (value: string): string =>
   `'${value.replaceAll("'", "'\\''")}'`;
 const rootOxfmt = (mode: string): [string, ...string[]] => [
@@ -161,7 +148,7 @@ test('the default lists every module, including from a project directory', (t) =
   const f = fixture(t);
   const result = f.run([], { cwd: path.join(f.dir, 'bazaarplusplus-site') });
   succeeded(result);
-  for (const module of [...projects, 'release']) {
+  for (const { name: module } of PROJECTS) {
     assert.match(result.stdout, new RegExp(`^    ${module}:$`, 'm'));
   }
   assert.match(result.stdout, /promote/);
@@ -182,9 +169,7 @@ const releaseVerb = ({ tool, args }: RecordedCall): string | null => {
   return index === -1 ? null : args[index + 1];
 };
 const projectDir = (dir: string, project: string): string =>
-  packageProjects.includes(project)
-    ? path.join(dir, 'packages', project)
-    : path.join(dir, `bazaarplusplus-${project}`);
+  path.join(dir, PROJECTS.find(({ name }) => name === project)!.dir);
 
 function assertProjectGates(
   dir: string,
@@ -360,15 +345,7 @@ test('a failing project stops the aggregate and preserves its exit code', (t) =>
   const calls = f.calls();
   assert.equal(calls.at(-1)?.tool, 'bun');
   assert.equal(calls.at(-1)?.args[0], 'scripts/build.ts');
-  for (const project of [
-    'installer',
-    'site',
-    'ui-docs',
-    'server',
-    'bot',
-    'analyzer',
-    'android'
-  ])
+  for (const project of projects.filter((name) => name !== 'mod'))
     assert.equal(
       calls.some(({ cwd }) => cwd === projectDir(f.dir, project)),
       false,

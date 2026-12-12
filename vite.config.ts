@@ -1,15 +1,12 @@
 import { defineConfig } from 'vite-plus';
+import { SELF_CHECKED } from './scripts/workspace-topology.ts';
 
 // Each bazaarplusplus-* project and packages/ui checks itself with its own config;
 // bazaarplusplus-mod/scripts/** is TypeScript tooling checked at the root.
 const ignorePatterns = [
-  'bazaarplusplus-installer/**',
-  'bazaarplusplus-site/**',
-  'bazaarplusplus-ui-docs/**',
-  'bazaarplusplus-server/**',
-  'bazaarplusplus-bot/**',
-  'bazaarplusplus-analyzer/**',
-  'bazaarplusplus-android/**',
+  ...SELF_CHECKED.filter(({ name }) => name !== 'mod').map(
+    ({ dir }) => `${dir}/**`
+  ),
   'bazaarplusplus-mod/src/**',
   'bazaarplusplus-mod/tests/**',
   'bazaarplusplus-mod/build/**',
@@ -18,7 +15,6 @@ const ignorePatterns = [
   'bazaarplusplus-mod/artifacts/**',
   'bazaarplusplus-mod/game-libs/**',
   'bazaarplusplus-mod/decompiled*/**',
-  'packages/ui/**',
   // A symlink to .agents/skills, which is checked under its real path.
   '.claude/**',
   // oxfmt aligns tables by character count, which breaks Chinese tables.

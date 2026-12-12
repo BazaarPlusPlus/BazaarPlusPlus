@@ -49,15 +49,13 @@ function fixture() {
     'release/generated/Payload.targets',
     GAME_LIBS_LOCK_PATH,
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
-    ...[
-      'package.json',
-      'src-tauri/Cargo.toml',
-      'src-tauri/Cargo.lock',
-      'src-tauri/history-database-compatibility.json',
-      'src-tauri/tauri.conf.json',
-      'src-tauri/tauri.macos.conf.json',
-      'src-tauri/tauri.windows.conf.json'
-    ].map((file) => `bazaarplusplus-installer/${file}`)
+    'bazaarplusplus-installer/package.json',
+    'bazaarplusplus-installer/src-tauri/Cargo.toml',
+    'bazaarplusplus-installer/src-tauri/Cargo.lock',
+    'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
+    'bazaarplusplus-installer/src-tauri/tauri.conf.json',
+    'bazaarplusplus-installer/src-tauri/tauri.macos.conf.json',
+    'bazaarplusplus-installer/src-tauri/tauri.windows.conf.json'
   ]) {
     const target = path.join(workspaceRoot, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
