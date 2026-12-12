@@ -34,8 +34,8 @@ Installer resolution reads each platform's Platform Release Manifest at `latest/
 ## URL Contract
 
 - `src/app/router.ts` is the route catalog for App routing, navigation, and page-title keys. Cloudflare supplies SPA fallback; unknown paths still resolve to the localized not-found page.
-- The My records navigation link opens `/records`, and stays current on `/account` and `/records/<run_id>`. A signed-out response (401 `unauthorized`) on any account page replaces it with `/login` in the current locale. Sign-in, registration and password reset replace their page with `/account`; sign-out and account deletion replace it with `/login`. `/account` and `/records` link to each other.
-- `/records/<run_id>` is the one parameterized route; the router decodes the Run id.
+- The My records navigation link opens `/records`, and stays current on `/account` and `/records/<run_id>`. A signed-out response (401 `unauthorized`) on any account page replaces it with `/login` in the current locale. Sign-in and password reset read `/api/me` and replace their page with `/records` when linked to a game account, or `/account` otherwise; registration replaces its page with `/account`; sign-out and account deletion replace it with `/login`. `/account` and `/records` link to each other.
+- `/records/<run_id>` (decoded Run id) and `/r/<shareId>` (public shared review id) are the parameterized routes.
 - Default values—Chinese, `1d`, and `all`—omit `lang`, `w`, and `s`; non-default values serialize explicitly.
 - Hero Analysis query values canonicalize at the SPA location boundary independently of page data loading.
 - Analysis Scope changes and alias canonicalization replace history. Internal navigation pushes. Locale links preserve the current path, scope, and hash.

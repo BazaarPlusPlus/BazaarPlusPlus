@@ -1,6 +1,6 @@
 # BazaarPlusPlus Site
 
-The public website for BazaarPlusPlus: product information, installer downloads, Hero Analysis, and project support. The site deploys independently of the mod and installer Product Release.
+The public website for BazaarPlusPlus: product information, installer and Android downloads, Hero Analysis, Game Codex (`/codex`), personal Records with encounter-choice reviews and achievements, and project support. The site deploys independently of the mod and installer Product Release.
 
 Develop from a full monorepo checkout: the site consumes shared release modules and support artwork outside this project directory. The ownership boundaries and data contracts are recorded in [Architecture](docs/ARCHITECTURE.md).
 

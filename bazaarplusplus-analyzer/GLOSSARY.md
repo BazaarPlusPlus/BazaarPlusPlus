@@ -84,8 +84,7 @@ the current Run, the last completed Run, and recent Run history. It is not
 consumer data.
 
 **Daily Highlights**:
-One Complete Source Day's player count and runs by hour, the players with
-the most Perfect Runs, each hero's most frequent final items and skills in
-Ten-Win Runs, and the day's records, printed by
-`bazaarlens highlights` for the QQ daily report. They name players,
-so they are never published as consumer data.
+One Complete Source Day's player count, ten-win run count, runs by hour, each
+hero's most frequent final items and skills in Ten-Win Runs, and the day's
+records, printed by `bazaarlens highlights` for the QQ daily report. They name
+players, so they are never published as consumer data.

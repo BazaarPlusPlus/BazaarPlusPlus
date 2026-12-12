@@ -49,24 +49,17 @@ Each output must be 43 characters. The secrets are written in section 4 after th
 
 ## 4. Apply migrations, deploy, and set secrets
 
-For the encounter-choice review rollout on the existing V6 Worker, run from `bazaarplusplus-server/`:
+Before deploying any release that adds migrations, apply pending migrations on both D1 databases from `bazaarplusplus-server/` (`migrations-v6/` on `bazaarplusplus-mod-api-v6-db` and `migrations-reviews/` on `bazaarplusplus-run-reviews-db`), confirm neither database has pending files, then deploy:
 
 ```sh
+bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote
+bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
 bun run wrangler d1 migrations apply bazaarplusplus-run-reviews-db --remote
 bun run wrangler d1 migrations list bazaarplusplus-run-reviews-db --remote
 bun run wrangler deploy
 ```
 
-Confirm the review database has no pending migrations before deploying. `0001_run_reviews.sql` creates the review, share and permanent achievement tables in `REVIEWS_DB`. The site forwards the new `/api/*` routes through its existing `ACCOUNT_API` binding.
-
-On a fresh deployment, also initialize the primary schema before deploying:
-
-```sh
-bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote
-bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
-```
-
-The primary list must show `0001_v6_baseline.sql` applied and nothing pending. From here `migrations-v6/0001_v6_baseline.sql` is frozen; every schema change in either database is a new numbered file, and a recorded migration is never reapplied. A later release that adds a migration runs the same `migrations` commands for the affected database before `wrangler deploy`: the new Worker writes the new columns at once, while the Worker still running ignores them.
+`migrations-v6/` owns the primary Bundle, Ghost, and BPP Account schema; `migrations-reviews/` owns the review, share, and permanent achievement tables in `REVIEWS_DB`. The site forwards `/api/*` routes through its `ACCOUNT_API` service binding. Once a numbered migration is applied in production it is frozen; every schema change ships as a new numbered file. Applying migrations before `wrangler deploy` keeps the running Worker safe while letting the newly deployed Worker read and write the new columns immediately.
 
 `wrangler deploy` attaches the custom domain from `[[routes]]` (`custom_domain = true`). The `bazaarplusplus.com` zone must be on this account and `mod-api-v6` must have no existing DNS record; otherwise the deploy fails and names the conflict.
 
