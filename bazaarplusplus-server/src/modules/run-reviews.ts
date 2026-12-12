@@ -449,14 +449,12 @@ export async function mintReviewShare(
       ]);
       return share.results[0] ?? null;
     } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          error.message.includes(
-            'UNIQUE constraint failed: review_shares.share_id'
-          )
+      if (!(
+        error instanceof Error &&
+        error.message.includes(
+          'UNIQUE constraint failed: review_shares.share_id'
         )
-      )
+      ))
         break;
     }
   }
