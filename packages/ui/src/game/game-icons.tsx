@@ -156,7 +156,7 @@ export function HeroPlaceholderIcon(props: GameIconProps) {
   );
 }
 
-export function ShopIcon(props: GameIconProps) {
+function ShopIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
       <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
@@ -174,7 +174,7 @@ export function TierUpgradeIcon(props: GameIconProps) {
   return <ReplayIcon {...props} name="tier-upgrade" />;
 }
 
-export function MoveIcon(props: GameIconProps) {
+function MoveIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
       <path d="m15 18 6-6-6-6" />
@@ -226,7 +226,7 @@ export function LevelIcon(props: GameIconProps) {
   return <ReplayIcon {...props} name="level" />;
 }
 
-export function PedestalIcon(props: GameIconProps) {
+function PedestalIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
       <path d="M6 20h12" />
@@ -238,7 +238,7 @@ export function PedestalIcon(props: GameIconProps) {
   );
 }
 
-export function LootIcon(props: GameIconProps) {
+function LootIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
       <rect x="3" y="8" width="18" height="12" rx="2" />
@@ -249,7 +249,7 @@ export function LootIcon(props: GameIconProps) {
   );
 }
 
-export function EventIcon(props: GameIconProps) {
+function EventIcon(props: GameIconProps) {
   return (
     <Svg {...props}>
       <circle cx="12" cy="12" r="10" />
