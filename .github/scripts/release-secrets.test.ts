@@ -9,8 +9,7 @@ import { test } from 'vite-plus/test';
 import {
   loadGithubSecrets,
   releaseWorkflowNames,
-  releaseWorkflowSecrets,
-  releaseWorkflowVariables
+  type GithubSecretsTable
 } from '../../release/github-secrets.ts';
 
 const scriptsDir = import.meta.dirname;
@@ -51,6 +50,18 @@ function assertNoValueLeak(result: SpawnSyncReturns<string>) {
       `secret value printed: ${value}`
     );
   }
+}
+
+function releaseWorkflowSecrets(table: GithubSecretsTable): string[] {
+  return table.items
+    .filter((item) => item.release && item.scope.endsWith('-secret'))
+    .map((item) => item.name);
+}
+
+function releaseWorkflowVariables(table: GithubSecretsTable): string[] {
+  return table.items
+    .filter((item) => item.release && item.scope.endsWith('-variable'))
+    .map((item) => item.name);
 }
 
 test('release.yml reads exactly the names the table lists, each at its scope', () => {

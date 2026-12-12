@@ -39,10 +39,6 @@ export interface GithubSecretsTable {
   items: GithubSecretItem[];
 }
 
-export interface GithubSecretsCliOptions {
-  workspaceRoot?: string;
-}
-
 export const GITHUB_SECRETS_PATH = 'release/github-secrets.json';
 export const SCOPES = Object.freeze([
   'repository-secret',
@@ -167,18 +163,6 @@ export function stagedSigningEntries(
     );
   }
   return entries;
-}
-
-export function releaseWorkflowSecrets(table: GithubSecretsTable): string[] {
-  return table.items
-    .filter((item) => item.release && item.scope.endsWith('-secret'))
-    .map((item) => item.name);
-}
-
-export function releaseWorkflowVariables(table: GithubSecretsTable): string[] {
-  return table.items
-    .filter((item) => item.release && item.scope.endsWith('-variable'))
-    .map((item) => item.name);
 }
 
 export function requiredForRelease(

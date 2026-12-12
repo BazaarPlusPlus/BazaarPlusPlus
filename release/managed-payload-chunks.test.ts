@@ -2,15 +2,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { afterEach, expect, test } from 'vite-plus/test';
 import {
   DEFAULT_CHUNKING,
   FASTCDC_ALGORITHM,
+  MAX_CHUNK_RAW_SIZE,
   buildChunkIndexFromFiles,
   buildChunkIndexFromZip,
   chunkBytes,
   compressChunk,
-  decompressChunk,
   fastCdcBoundaries,
   fastCdcGearTable,
   managedChunkKey,
@@ -47,6 +48,26 @@ afterEach(() => {
 
 const sha256 = (bytes: string | NodeJS.ArrayBufferView): string =>
   crypto.createHash('sha256').update(bytes).digest('hex');
+
+function decompressChunk(
+  compressed: Uint8Array,
+  expectedRawSize: number
+): Buffer {
+  if (
+    !Number.isSafeInteger(expectedRawSize) ||
+    expectedRawSize <= 0 ||
+    expectedRawSize > MAX_CHUNK_RAW_SIZE
+  )
+    throw new Error(`Invalid expected raw chunk size: ${expectedRawSize}`);
+  const raw = zlib.inflateRawSync(compressed, {
+    maxOutputLength: expectedRawSize
+  });
+  if (raw.length !== expectedRawSize)
+    throw new Error(
+      `Decompressed chunk size ${raw.length} differs from expected ${expectedRawSize}`
+    );
+  return raw;
+}
 
 // Deterministic LCG generator shared conceptually across TS, C#, and Java golden vector tests.
 function prngBytes(seed: number, length: number): Buffer {
