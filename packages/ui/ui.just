@@ -7,6 +7,7 @@ check: check-fast
 
 # Pre-commit subset; avoids mutating dist/ while parallel hooks lint consumers.
 check-fast:
+    bun tools/check-styles.ts
     bun run typecheck
     bun run lint
     bun run format:check

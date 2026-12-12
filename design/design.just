@@ -2,7 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
 set working-directory := '..'
 
-# Regenerate the installer's tokens.css, the Tailwind bridge design/tailwind-theme.css, the mod's InGameTheme.g.cs and InGameSizes.g.cs, the Android App resources and the server's email mark PNG from design/tokens.json and design/assets/.
+# Project tokens and brand assets into the UI kit, mod, Android App, installer and server.
 build:
     bun design/build.ts
 
@@ -14,6 +14,12 @@ kit-art:
 launcher-icon:
     bun design/launcher-icon.ts
 
-# Check that generated tokens and the Tailwind bridge, the shared stylesheet, the site's hero colours and the mod's supporter colours agree with design/tokens.json, and that the Desktop Kit's plates match design/kit-art.ts.
+# Check committed token projections, brand assets, launcher icon and Desktop Kit plates.
 check:
     bun design/build.ts --check
+    bun design/launcher-icon.ts --check
+    bun design/kit-art.ts --check
+
+# Exercise the design generators in isolation.
+test:
+    bun run test --project tooling design/

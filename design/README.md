@@ -33,7 +33,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 - Every tinted fill is its hue at 14% (`-subtle`) and every tinted border is its hue at 32% (`-line`). A status fill pairs with its own text and border: `success` on `success-subtle` with `success-line`, `warning` on `warning-subtle` with `warning-line`, and `danger-text` on `danger-subtle` with `danger-line`. Keep `danger` itself for icons and dots; as small text on its own tint it falls under 4.5:1.
 - Run-outcome pills use `tier-bronze`, `tier-silver`, `accent` (gold), `tier-diamond`, `text-2` (misfortune) and `success` (an active run). Each pill is the tier colour as text on a 14% tint of itself.
 - Hero colours (`hero-stelle` … `hero-dragons`, `hero-unknown`) are only for dots and chart series. Several are too dark to stand alone on the chip fill, so a dot always sits beside the hero's code or name in `text-1`.
-- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just design::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
+- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just ui::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
 
 ## Typography
 
@@ -52,7 +52,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 | `micro` | 13 / 1.2 / 500 | Rail labels only |
 | `code`, `code-small` | 14 and 13, mono | Paths, ports, diagnostics |
 
-- Each style's size is the CSS variable `--bpp-type-<style>` (`font-size: var(--bpp-type-caption)`). `just design::check` rejects px font sizes, hardcoded colour literals, undefined or unprefixed `var()` references, and unprefixed root classes in `packages/ui/styles/{primitives,game}.css`, as well as `*: initial` resets in `packages/ui/styles/theme.css`.
+- Each style's size is the CSS variable `--bpp-type-<style>` (`font-size: var(--bpp-type-caption)`). `just ui::check` rejects px font sizes, hardcoded colour literals, undefined or unprefixed `var()` references, and unprefixed root classes in `packages/ui/styles/{primitives,game}.css`, as well as `*: initial` resets in `packages/ui/styles/theme.css`.
 - Use `--bpp-font-mono` only for paths, addresses, ports and diagnostics that must be checked character by character. Inline `.bpp-mono` is 0.94em.
 - Set numbers in tables and stats with tabular figures (`.bpp-tnum`).
 - The root stays at 16px so Tailwind's rem scale is standard.
@@ -117,7 +117,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
   - `bpp-mark-on-light.svg` swaps the chevron to `bg-selected` ink for light grounds such as documents and store pages.
   - `bpp-mark-mono-white.svg` is a single white ink for the menu bar and other one-colour places.
   - Give the mark clear space of at least a quarter of its width. Never add a radius, bevel, gradient, glow or outline, and never recolour the gem away from `accent`.
-- The **app icon** (`bazaarplusplus-icon.webp`, `app-icon.png`: silver chevron, amber "++" gem and a BAZAAR++ plate on a dark squircle) is the desktop app icon, and the Android App's launcher icon too: `bazaarplusplus-installer/src-tauri/icons/app-icon.png` is the source, and `design/launcher-icon.ts` (`just design::launcher-icon`) turns it into the Android adaptive icon. `favicon.webp` is the site's browser-tab icon.
+- The **app icon** (`bazaarplusplus-icon.webp`, `app-icon.png`: silver chevron, amber "++" gem and a BAZAAR++ plate on a dark squircle) is the desktop app icon, and the Android App's launcher icon too: `design/assets/Logos/app-icon.png` is the source, and `design/launcher-icon.ts` (`just design::launcher-icon`) turns it into the Android adaptive icon. `favicon.webp` is the site's browser-tab icon.
 - If an image is unavailable, set "BazaarPlusPlus" in `body-strong`.
 
 ## Game objects on the web
@@ -144,7 +144,7 @@ The mod's panels sit inside The Bazaar, so they speak the game's language rather
 - **Those colours are the `ingame-*` tokens**, generated into `InGameTheme.g.cs` for the Desktop UI (`bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/`) and for the Mobile UI the Android host compiles (`bazaarplusplus-mod/src/BazaarPlusPlus.Mobile/Ui/`) by `just design::build`. A panel never writes a colour literal; a fraction of a token goes through `InGameTheme.WithAlpha`.
 - **Warm brown ground, parchment ink, gold emphasis.** `ingame-backdrop` → `ingame-panel` → `ingame-dialog` are the grounds; `ingame-ink` and `ingame-ink-muted` the text; `ingame-accent` (the game's gold) is the one emphasis colour, as `accent` is in the installer. Status is `ingame-success`, `ingame-failure`, `ingame-warning` and `ingame-pending`, each one value on both hosts. The desktop Collection is the one exception: it is the panel players use most, so it sits on neutral charcoal (`ingame-neutral-ground`, `-surface`, `-chip`, `-rule`, `-ink`, `-ink-muted`) and selects in cool blue (`ingame-select`, `ingame-select-rule`).
 - **Shared values, per-host states.** A native-art button's state tints are `ingame-tint-*`: `ingame-tint-rest` and `ingame-tint-rest-hover` for a resting record row, `ingame-tint-quiet-hover` for an unselected tab, `ingame-tint-pressed` and `ingame-tint-disabled`. Supporter names are `ingame-supporter-1` to `-4`, card qualities on a chip `ingame-tier-bronze` to `ingame-tier-legendary`, and a hero badge outside the hero table is `ingame-hero-none` (no hero) or `ingame-hero-unlisted`, with `ingame-hero-ink-dark` text on a light hero colour. Each host decides which state takes which tint; the desktop alone dims a button that still takes input (`ingame-tint-dimmed-hover`).
-- **No literals, checked.** The mod's `InGameUiColourTests` and `MobileUiColourTests` fail on a colour constructed or parsed in a covered panel (ADR-0026 in the mod); Core's supporter rich text repeats its tokens as hex, and `just design::check` compares them.
+- **No literals, checked.** The mod's `InGameUiColourTests` and `MobileUiColourTests` fail on a colour constructed or parsed in a covered panel (ADR-0026 in the mod); `just design::build` generates the same colours as inline hex for Core's supporter rich text in `BPPSupporterAttribution.Colors.g.cs`.
 - **Two layouts.** The desktop lays panels out for a mouse (the Desktop UI kit's layout groups, `LiveBuildPanelLayout`, `UiTokens/Sizes.cs`); Android lays them out for touch from `TouchChrome` and `TouchMetrics` (48dp targets, 12sp minimum text, ADR-0018 in the mod). A panel looks the same on both and is arranged for its input; the desktop Collection's palette is the one difference.
 - **One kit for desktop controls.** The Desktop UI's buttons, segmented controls, chips, fields, list rows and the day strip come from the Desktop Kit, drawn on BPP's own soft rounded plate art with the game's rule and glyphs. Its sizes are `control-*`, `badge-height`, `space-*` and the `ingame-text-*` type sizes, generated into `InGameSizes.g.cs`. `components/InGameKit/` is its spec; panels move to it one at a time.
 - `components/InGamePanel/` previews the panels that have not moved yet.
@@ -152,5 +152,5 @@ The mod's panels sit inside The Bazaar, so they speak the game's language rather
 ## Exceptions
 
 - **Live documentation.** Interactive previews and source examples live in `bazaarplusplus-ui-docs/` (published at https://ui.bazaarplusplus.com).
-- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream; site `.panel` and `HeroBadge`) stay in each product's stylesheet, on the same tokens.
+- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream; site `.panel`) stay in each product's stylesheet, on the same tokens.
 - **Outside this system:** the OBS stream overlay (`src-tauri/resources/stream/`, with its Cinzel font and hero badge SVGs), the mod's native art (it is the game's), and the third-party WeChat Pay and Xiaohongshu marks under `static/support/`.

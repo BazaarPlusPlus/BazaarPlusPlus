@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
-import { CardCatalog, RankBadge } from '@bazaarplusplus/ui/game';
+import {
+  CardCatalog,
+  HeroBadge,
+  heroName,
+  RankBadge
+} from '@bazaarplusplus/ui/game';
 import { lazy, Suspense, useId, useState } from 'react';
 
 import {
@@ -11,7 +16,6 @@ import {
   type ResolvedSpaLocation
 } from '../../app/router';
 import { fillCopy, getSiteCopy } from '../../content/site-copy';
-import HeroBadge from '../../shared/components/HeroBadge';
 import { ChevronRightIcon } from '../../shared/components/icons';
 import PageLayout, {
   PageHeading,
@@ -210,8 +214,8 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
               <tr key={row.hero} className="border-t border-bpp-line">
                 <td className="px-3 py-2 sm:px-4">
                   <HeroBadge
-                    hero={row.hero}
-                    locale={locale}
+                    heroKey={row.hero}
+                    name={heroName(row.hero, locale)}
                     variant="portrait"
                   />
                 </td>
@@ -340,6 +344,7 @@ function RunRow({
   timeLabel: string;
 }) {
   const delta = runRatingDelta(run, locale);
+  const hero = run.hero ?? '—';
   return (
     <li className="border-b border-bpp-line last:border-b-0">
       <a
@@ -348,8 +353,8 @@ function RunRow({
       >
         <span className="min-w-0">
           <HeroBadge
-            hero={run.hero ?? '—'}
-            locale={locale}
+            heroKey={hero}
+            name={heroName(hero, locale)}
             variant="portrait"
           />
         </span>

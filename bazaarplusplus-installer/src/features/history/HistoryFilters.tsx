@@ -1,4 +1,5 @@
 import { Select } from '@bazaarplusplus/ui';
+import { heroName } from '@bazaarplusplus/ui/game';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { MessageKey } from '../../i18n/messages';
 import type {
@@ -7,7 +8,6 @@ import type {
   HistoryResultFilter,
   HistoryRunFilter
 } from '../../types/backend';
-import { formatHero } from './format';
 import { HISTORY_PERIODS, HISTORY_RESULTS } from './pagination';
 
 const PERIOD_LABELS: Record<HistoryPeriod, MessageKey> = {
@@ -52,7 +52,7 @@ export function HistoryFilters({
           { value: ALL, label: t('historyFilterAllHeroes') },
           ...heroOptions.map((hero) => ({
             value: hero,
-            label: formatHero(hero, locale)
+            label: heroName(hero, locale, 'playable')
           }))
         ]}
         onChange={(hero) =>

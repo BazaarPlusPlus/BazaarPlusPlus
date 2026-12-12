@@ -1,4 +1,4 @@
-import { heroName, type RunOutcomeTier } from '@bazaarplusplus/ui/game';
+import type { RunOutcomeTier } from '@bazaarplusplus/ui/game';
 import type { CodexTab } from '../features/codex/codex-model';
 import type { AndroidSource } from '../features/download/installer';
 import type { HeroMetricsSegment } from '../features/heroes/hero-metrics-dataset';
@@ -1862,10 +1862,6 @@ const en: LocalizedSiteCopy = {
 };
 
 const messages: Record<Locale, LocalizedSiteCopy> = { zh, en };
-
-export function getHeroDisplayName(hero: string, locale: Locale): string {
-  return heroName(hero, locale);
-}
 
 export function getSiteCopy(locale: Locale): LocalizedSiteCopy {
   return messages[locale];

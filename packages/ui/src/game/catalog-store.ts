@@ -11,7 +11,7 @@ import type {
   EncounterCatalogData,
   EncounterDefinition
 } from './encounter-types';
-import { canonicalHeroKey } from './heroes';
+import { canonicalHeroKey } from './hero-identity';
 
 export {
   publishedCardSource,

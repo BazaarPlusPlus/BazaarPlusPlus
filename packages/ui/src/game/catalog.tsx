@@ -39,7 +39,7 @@ import {
   type Snapshot
 } from './catalog-store';
 import { ChevronLeftIcon } from './game-icons';
-import { canonicalHeroKey } from './heroes';
+import { canonicalHeroKey } from './hero-identity';
 import {
   gameTerms,
   tagLabelOverrides,

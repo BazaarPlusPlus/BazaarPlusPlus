@@ -1,13 +1,9 @@
 import { useMemo, useState } from 'react';
 
 import type { Locale, ResolvedSpaLocation } from '../../app/router';
-import {
-  fillCopy,
-  getHeroDisplayName,
-  getSiteCopy
-} from '../../content/site-copy';
+import { fillCopy, getSiteCopy } from '../../content/site-copy';
 import { Badge, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
-import HeroBadge from '../../shared/components/HeroBadge';
+import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import { SectionHeading } from '../../shared/components/PageLayout';
 import StatsPageShell from '../../shared/components/StatsPageShell';
 import {
@@ -123,17 +119,14 @@ export default function HeroOverviewDashboard({
                       aria-label={fillCopy(
                         heroCopy.matchups.selectedHeroLabel,
                         {
-                          hero: getHeroDisplayName(
-                            focusedTrendSeries.hero,
-                            locale
-                          )
+                          hero: heroName(focusedTrendSeries.hero, locale)
                         }
                       )}
                       className="min-w-0"
                     >
                       <HeroBadge
-                        hero={focusedTrendSeries.hero}
-                        locale={locale}
+                        heroKey={focusedTrendSeries.hero}
+                        name={heroName(focusedTrendSeries.hero, locale)}
                         variant="portrait"
                         selected
                       >
@@ -284,8 +277,8 @@ function MatchupList({
           >
             <div className="min-w-0">
               <HeroBadge
-                hero={row.opponentHero}
-                locale={locale}
+                heroKey={row.opponentHero}
+                name={heroName(row.opponentHero, locale)}
                 variant="portrait"
               />
             </div>

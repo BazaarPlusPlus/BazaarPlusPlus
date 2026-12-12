@@ -3,7 +3,7 @@ import { Badge, Field as UiField, Input } from '@bazaarplusplus/ui';
 import {
   RankBadge,
   RunOutcomeBadge,
-  type RunOutcomeTier
+  runOutcomeTier
 } from '@bazaarplusplus/ui/game';
 
 import type { AccountRoutePage, Locale } from '../../app/router';
@@ -14,19 +14,6 @@ import {
 } from '../../content/site-copy';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { errorCode, isSignedOut, type AccountRecord } from './account-api';
-
-/** Matches the mod's HistoryPanelFormatter.GetRunOutcomeTier, as the installer does. */
-function runOutcomeTier(
-  victories: number | null,
-  prestige: number | null
-): RunOutcomeTier {
-  const wins = victories ?? 0;
-  if (wins === 10 && prestige != null && prestige >= 20) return 'diamond';
-  if (wins >= 10) return 'gold';
-  if (wins >= 7) return 'silver';
-  if (wins >= 4) return 'bronze';
-  return 'misfortune';
-}
 
 export function RunOutcome({
   locale,

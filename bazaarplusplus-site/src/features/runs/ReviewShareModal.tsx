@@ -11,13 +11,13 @@ import {
 import {
   fillTerm,
   gameTerms,
+  heroColor,
   heroName,
   useCardCatalog
 } from '@bazaarplusplus/ui/game';
 
 import { SITE_ORIGIN, sharedReviewHref, type Locale } from '../../app/router';
 import { fillCopy, getSiteCopy } from '../../content/site-copy';
-import { getHeroColor } from '../../shared/lib/heroes';
 import { createRunReviewShare } from '../account/account-api';
 import { ACCOUNT_QUERY } from '../account/account-ui';
 import { displayRunBadges, known } from './review-ids';
@@ -84,7 +84,7 @@ export function shareCardModel({
   return {
     heading: copy.heading,
     hero: source.hero ? heroName(source.hero, locale) : '—',
-    heroColor: getHeroColor(source.hero ?? ''),
+    heroColor: heroColor(source.hero),
     heroPortrait,
     record: record.length > 0 ? record.join(' · ') : null,
     titleId: title ? review.title : null,

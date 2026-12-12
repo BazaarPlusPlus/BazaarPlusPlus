@@ -377,6 +377,10 @@ test('design system inputs select only the scopes that consume each design surfa
     'ui-docs'
   ]);
   expectScopes(
+    ['design/brand.ts'],
+    ['installer-frontend', 'android', 'server', 'release']
+  );
+  expectScopes(
     ['design/README.md', 'design/components/CardDetail/README.md'],
     ['release']
   );
@@ -395,6 +399,7 @@ test('design system inputs select only the scopes that consume each design surfa
   expectScopes(
     [
       'design/launcher-icon.ts',
+      'design/assets/Logos/app-icon.png',
       'design/assets/Covers/the-bazaar/library_hero.jpg'
     ],
     ['android', 'release']
@@ -811,6 +816,10 @@ test('desktop host C# selects macOS while shared and Android inputs retain both 
   const mod = 'bazaarplusplus-mod/';
   expectScopes([`${mod}src/BazaarPlusPlus/Game/Panel.cs`], ['mod-macos']);
   expectScopes(
+    [`${mod}src/BazaarPlusPlus/Resources/HistoryPanel/history-menu.png`],
+    ['mod', 'release']
+  );
+  expectScopes(
     [`${mod}src/BazaarPlusPlus/Game/WindowsPanel.cs`],
     ['mod-macos', 'mod-windows']
   );
@@ -820,7 +829,6 @@ test('desktop host C# selects macOS while shared and Android inputs retain both 
     'src/BazaarPlusPlus.Android/Host/AndroidMod.cs',
     'tests/Architecture.Tests/LogEventIdRule.cs',
     'tests/AndroidHost.Tests/AndroidLaunchTests.cs',
-    'src/BazaarPlusPlus/Resources/HistoryPanel/history-menu.png',
     'src/BazaarPlusPlus/Data/BuildRecommendations/builds.json'
   ])
     expectScopes([`${mod}${file}`], ['mod']);
@@ -862,6 +870,22 @@ test('repository metadata and project recipes do not fan out to all platforms', 
   expectScopes(
     ['packages/ui/src/Button.tsx'],
     ['ui', 'installer-frontend', 'site', 'ui-docs']
+  );
+  for (const file of [
+    'packages/ui/src/game/hero-colors.g.ts',
+    'packages/ui/styles/tokens.css',
+    'packages/ui/styles/theme.css'
+  ]) {
+    expectScopes(
+      [file],
+      ['ui', 'installer-frontend', 'site', 'ui-docs', 'release']
+    );
+  }
+  expectScopes(
+    [
+      'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Game/Supporters/BPPSupporterAttribution.Colors.g.cs'
+    ],
+    ['mod', 'release']
   );
   expectScopes(
     ['packages/ui/package.json'],

@@ -6,7 +6,7 @@ import {
   formatInteger,
   formatNullablePercent
 } from '../../shared/lib/dashboard';
-import HeroBadge from '../../shared/components/HeroBadge';
+import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import type { HeroRanking } from './hero-analysis';
 
 type RankingSortKey =
@@ -80,8 +80,8 @@ const RANKING_COLUMNS: RankingColumn[] = [
             className="inline-flex cursor-pointer items-center rounded-full bg-transparent p-0 text-left"
           >
             <HeroBadge
-              hero={row.hero}
-              locale={context.locale}
+              heroKey={row.hero}
+              name={heroName(row.hero, context.locale)}
               variant="portrait"
               selected={selected}
             />

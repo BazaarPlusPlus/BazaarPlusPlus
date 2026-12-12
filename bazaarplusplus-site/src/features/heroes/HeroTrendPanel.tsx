@@ -7,13 +7,13 @@ import {
 } from 'react';
 
 import type { Locale } from '../../app/router';
-import { getHeroDisplayName, getSiteCopy } from '../../content/site-copy';
+import { getSiteCopy } from '../../content/site-copy';
 import {
   formatNullablePercent,
   formatPercent,
   formatShortDate
 } from '../../shared/lib/dashboard';
-import HeroBadge from '../../shared/components/HeroBadge';
+import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import type { HeroAnalysis } from './hero-analysis';
 
 type HeroTrendPanelProps = {
@@ -358,7 +358,7 @@ export default function HeroTrendPanel({
                         onFocus={() => showPoint(point)}
                         onBlur={clearPoint}
                         tabIndex={0}
-                        aria-label={`${getHeroDisplayName(heroSeries.hero, locale)} ${formatShortDate(
+                        aria-label={`${heroName(heroSeries.hero, locale)} ${formatShortDate(
                           point.day,
                           locale
                         )} ${formatPercent(point.winRate)}`}
@@ -405,7 +405,7 @@ export default function HeroTrendPanel({
                   y={tooltipY + 22}
                   className="fill-bpp-text-1 font-bpp-sans text-sm font-semibold"
                 >
-                  {getHeroDisplayName(hoveredPoint.hero, locale)}
+                  {heroName(hoveredPoint.hero, locale)}
                 </text>
                 <text
                   x={tooltipX + 12}
@@ -450,11 +450,11 @@ export default function HeroTrendPanel({
               onClick={() => onFocusHero(heroSeries.hero)}
               className="min-w-0 cursor-pointer rounded-bpp-control"
               aria-pressed={isFocused}
-              aria-label={`${getHeroDisplayName(heroSeries.hero, locale)} ${formatNullablePercent(heroSeries.latestWinRate)}`}
+              aria-label={`${heroName(heroSeries.hero, locale)} ${formatNullablePercent(heroSeries.latestWinRate)}`}
             >
               <HeroBadge
-                hero={heroSeries.hero}
-                locale={locale}
+                heroKey={heroSeries.hero}
+                name={heroName(heroSeries.hero, locale)}
                 variant="portrait"
                 selected={isFocused}
               >

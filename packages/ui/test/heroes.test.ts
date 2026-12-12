@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   HEROES,
   canonicalHeroId,
+  canonicalHeroKey,
   heroName,
   resolveShopOfferPool,
   type CardDefinition,
   type EncounterDefinition
 } from '../src/game/index';
-import { canonicalHeroKey } from '../src/game/heroes';
 
 describe('heroes SSOT', () => {
   it('exposes the 8 canonical heroes', () => {
@@ -49,23 +49,30 @@ describe('heroes SSOT', () => {
     expect(canonicalHeroKey('Unknown Hero')).toBe('unknownhero');
   });
 
-  it('formats official Chinese and English hero names', () => {
-    expect(heroName('TheDragons', 'zh')).toBe('双龙');
-    expect(heroName('Hero8', 'zh')).toBe('双龙');
-    expect(heroName('Vanessa', 'zh')).toBe('凡妮莎');
-    expect(heroName('Stelle', 'zh')).toBe('斯黛拉');
-    expect(heroName('Pygmalien', 'zh')).toBe('皮格马利翁');
-    expect(heroName('Dooley', 'zh')).toBe('杜利');
-    expect(heroName('Jules', 'zh')).toBe('朱尔斯');
-    expect(heroName('Mak', 'zh')).toBe('马克');
-    expect(heroName('Karnok', 'zh')).toBe('卡诺克');
-    expect(heroName('Common', 'zh')).toBe('中立');
+  it.each([
+    ['The Dragons', '双龙', 'The Dragons'],
+    ['TheDragons', '双龙', 'The Dragons'],
+    ['Hero8', '双龙', 'The Dragons'],
+    ['Vanessa', '凡妮莎', 'Vanessa'],
+    ['Pygmalien', '皮格马利翁', 'Pygmalien'],
+    ['Dooley', '杜利', 'Dooley'],
+    ['Mak', '马克', 'Mak'],
+    ['Jules', '朱尔斯', 'Jules'],
+    ['Stelle', '斯黛拉', 'Stelle'],
+    ['Karnok', '卡诺克', 'Karnok'],
+    ['SomeNewHero', 'SomeNewHero', 'SomeNewHero']
+  ])('presents hero %s in each locale', (hero, zh, en) => {
+    for (const scope of ['all', 'playable'] as const) {
+      expect(heroName(hero, 'zh', scope)).toBe(zh);
+      expect(heroName(hero, 'en', scope)).toBe(en);
+    }
+  });
 
-    expect(heroName('TheDragons', 'en')).toBe('The Dragons');
-    expect(heroName('Hero8', 'en')).toBe('The Dragons');
+  it('localizes neutral cards and preserves non-playable Run values', () => {
+    expect(heroName('Common', 'zh')).toBe('中立');
     expect(heroName('Common', 'en')).toBe('Neutral');
-    expect(heroName('Vanessa', 'en')).toBe('Vanessa');
-    expect(heroName('CustomHero', 'en')).toBe('CustomHero');
+    expect(heroName('Common', 'zh', 'playable')).toBe('Common');
+    expect(heroName('Neutral', 'zh', 'playable')).toBe('Neutral');
   });
 
   it('normalizes Hero8 and TheDragons inside resolveShopOfferPool', () => {

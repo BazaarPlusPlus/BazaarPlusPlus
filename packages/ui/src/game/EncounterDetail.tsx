@@ -14,7 +14,8 @@ import {
   resolveShopOfferPool
 } from './encounter-logic';
 import type { EncounterDefinition } from './encounter-types';
-import { canonicalHeroId, HEROES, heroName } from './heroes';
+import { HEROES } from './catalog-keys';
+import { canonicalHeroId, heroName } from './hero-identity';
 import { MonsterDetail } from './MonsterDetail';
 import {
   fillTerm,
@@ -151,7 +152,6 @@ function NonMonsterEncounterDetail({
     }
     const out: string[] = [];
     for (const h of raw) {
-      if (h.toLowerCase() === 'common') continue;
       const canonical = canonicalHeroId(h) ?? h;
       if (!out.includes(canonical)) out.push(canonical);
     }

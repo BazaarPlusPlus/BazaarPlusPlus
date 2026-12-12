@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 const uiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = path.join(uiRoot, 'src');
-const ALLOWED_CJK_FILES = new Set(['game/terms.ts', 'game/heroes.ts']);
+const ALLOWED_CJK_FILES = new Set(['game/terms.ts', 'game/hero-identity.ts']);
 
 function collectSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -27,7 +27,7 @@ function stripComments(source: string): string {
 }
 
 describe('UI kit copy boundary', () => {
-  it('keeps built-in Chinese strings restricted to game/terms.ts and game/heroes.ts', () => {
+  it('keeps built-in Chinese strings restricted to game/terms.ts and game/hero-identity.ts', () => {
     const violations: string[] = [];
     for (const file of collectSourceFiles(srcDir)) {
       const rel = path.relative(srcDir, file).replaceAll('\\', '/');

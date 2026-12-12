@@ -14,10 +14,18 @@ export {
 export {
   CARD_CHROME_KEYS,
   GAME_ICON_KEYS,
+  HEROES,
   type CardChromeKey,
   type GameIconKey
 } from './catalog-keys';
-export { canonicalHeroId, HEROES, heroName, type HeroId } from './heroes';
+export {
+  canonicalHeroId,
+  canonicalHeroKey,
+  heroDisplayKey,
+  heroName,
+  type HeroId
+} from './hero-identity';
+export { heroColor } from './heroes';
 export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
 export { EncounterArt, EncounterTile } from './EncounterTile';
 export { MonsterDetail } from './MonsterDetail';
@@ -61,7 +69,11 @@ export {
   type ReplayVisitView
 } from './Decision';
 export { RunStat } from './RunStat';
-export { RunOutcomeBadge, type RunOutcomeTier } from './RunOutcomeBadge';
+export {
+  RunOutcomeBadge,
+  runOutcomeTier,
+  type RunOutcomeTier
+} from './RunOutcomeBadge';
 export { RankBadge } from './RankBadge';
 export {
   RunReplay,

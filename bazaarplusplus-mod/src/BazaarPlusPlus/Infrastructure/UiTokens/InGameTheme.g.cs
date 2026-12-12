@@ -157,7 +157,7 @@ internal static class InGameTheme
     /// <summary>The Desktop UI kit's plate under the pointer for a control with no plate at rest: a quiet button, a list row, an unselected segment or day.</summary>
     public static readonly Color PlateHover = new(245f / 255f, 227f / 255f, 186f / 255f, 23f / 255f);
 
-    /// <summary>Supporter name colour, tier 1. Core's BPPSupporterAttribution.TierHex repeats the four tier values for rich text; design::check compares them.</summary>
+    /// <summary>Supporter name colour, tier 1. design::build writes the four tier values into Core's BPPSupporterAttribution.Colors.g.cs for rich text.</summary>
     public static readonly Color Supporter1 = new(199f / 255f, 212f / 255f, 230f / 255f, 1f);
 
     /// <summary>Supporter name colour, tier 2.</summary>

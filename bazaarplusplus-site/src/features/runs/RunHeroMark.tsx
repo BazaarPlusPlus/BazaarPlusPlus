@@ -1,6 +1,4 @@
-import { useCardCatalog } from '@bazaarplusplus/ui/game';
-
-import { getHeroColor } from '../../shared/lib/heroes';
+import { heroColor, useCardCatalog } from '@bazaarplusplus/ui/game';
 
 /** The hero's portrait from the card catalog, or a dot in the hero's color. */
 export function RunHeroMark({ heroKey }: { heroKey: string | null }) {
@@ -20,7 +18,7 @@ export function RunHeroMark({ heroKey }: { heroKey: string | null }) {
     <span
       aria-hidden="true"
       className="size-3 shrink-0 rounded-bpp-pill"
-      style={{ backgroundColor: getHeroColor(heroKey ?? '') }}
+      style={{ backgroundColor: heroColor(heroKey) }}
     />
   );
 }

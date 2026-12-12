@@ -293,10 +293,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
     `bazaarplusplus-installer/${file}`,
     ['release']
   ]),
-  [
-    'bazaarplusplus-installer/src-tauri/icons/app-icon.png',
-    ['android', 'release']
-  ],
   ['bazaarplusplus-installer/src-tauri/icons/source/', ['macos-icon']],
   [
     'bazaarplusplus-installer/scripts/release/compile-macos-icon.ts',
@@ -393,6 +389,25 @@ export function scanDependencies(cwd: string = process.cwd()): string[] {
 export function fullScope(reason: string): ChecksPlan {
   return Object.fromEntries(SCOPES.map((scope) => [scope, [reason]]));
 }
+
+// The release lane runs design::check. Editing a projection on its own must
+// select the drift check even when the design source did not change.
+const DESIGN_OUTPUTS = new Set([
+  'packages/ui/styles/tokens.css',
+  'packages/ui/styles/theme.css',
+  'packages/ui/src/game/hero-colors.g.ts',
+  'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Game/Supporters/BPPSupporterAttribution.Colors.g.cs',
+  'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameSizes.g.cs',
+  'bazaarplusplus-mod/src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs',
+  'bazaarplusplus-mod/src/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs',
+  'bazaarplusplus-android/app/src/main/res/values/bpp_tokens.xml',
+  'bazaarplusplus-android/app/src/main/res/drawable/bpp_mark.xml',
+  'bazaarplusplus-android/app/src/main/res/mipmap-anydpi/ic_launcher.xml',
+  'bazaarplusplus-android/app/src/main/res/drawable-nodpi/hero_capsule_2x.jpg',
+  'bazaarplusplus-android/app/src/main/res/drawable-nodpi/library_hero.jpg',
+  'bazaarplusplus-installer/static/brand/bpp-mark.svg',
+  'bazaarplusplus-server/src/modules/email-mark.g.ts'
+]);
 
 const DESIGN_ALL_CONSUMERS = [
   'ui',
@@ -549,6 +564,16 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       file.split('/').includes('..')
     )
       return fullScope('Unrecognized diff entry');
+    if (
+      DESIGN_OUTPUTS.has(file) ||
+      file.startsWith(
+        'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/DesktopKit/'
+      ) ||
+      file.startsWith(
+        'bazaarplusplus-mod/src/BazaarPlusPlus/Resources/HistoryPanel/'
+      )
+    )
+      select('release', `Generated design asset: ${file}`);
     const project = PROJECTS.find((p) =>
       file.startsWith(`bazaarplusplus-${p}/`)
     );
@@ -617,6 +642,14 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
           status === 'D' || status === 'T' ? DOC_LINK_CHECKERS : ['release'];
         for (const consumer of consumers)
           select(consumer, `Design documentation: ${file}`);
+      } else if (file === 'design/brand.ts') {
+        for (const consumer of [
+          'installer-frontend',
+          'android',
+          'server',
+          'release'
+        ])
+          select(consumer, `Brand assets: ${file}`);
       } else if (
         file.startsWith('design/components/InGameKit/art/') ||
         file === 'design/kit-art.ts'
@@ -625,6 +658,7 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
           select(consumer, `InGameKit design input: ${file}`);
       } else if (
         file === 'design/launcher-icon.ts' ||
+        file === 'design/assets/Logos/app-icon.png' ||
         file.startsWith('design/assets/Covers/')
       ) {
         for (const consumer of ['android', 'release'])

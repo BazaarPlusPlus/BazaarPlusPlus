@@ -16,7 +16,7 @@ Nothing kept a new literal out, so each panel drifted a little from the tokens.
 ## Decision
 
 1. **Share values, not state rules.** Every colour a panel draws is an `ingame-*` token, and a fraction of one goes through `InGameTheme.WithAlpha`. A value used by both UI systems is one token, such as the `ingame-tint-*` button state tints. Which state takes which tint stays in each host: the desktop dims a button that still takes input and lifts a hovered one above its sprite's colours, the Mobile UI does neither. A shared state rule would change one host's look for no shared behaviour (ADR-0003).
-2. **Core stays colour-free.** No generated Core type carries a colour; each host maps its Core enums (status, severity, outcome) to tokens in its own kit, as before. The one exception is Core's rich text for the touch supporter line, which needs hex: `BPPSupporterAttribution.MutedHex` and `TierHex` repeat their tokens, and `just design::check` fails when they disagree.
+2. **Core stays colour-free.** Each host maps its Core enums (status, severity, outcome) to tokens in its own kit, as before. The one exception is Core's rich text for the touch supporter line, which needs hex: `just design::build` generates `BPPSupporterAttribution.MutedHex` and `TierHex` in a partial class from the same tokens. `just design::check` verifies the generated file.
 3. **One owner per primitive per UI system.**
    - Desktop: `GameInterop/NativeSkin/DesktopNativeSkin` owns the `Btn_Rectangle` addresses, their one process-wide Global-scope load and its retry, BPP's header art (from the `HistoryHeaderArtwork` constants), and the sliced-layer helper. A caller passes its own pixels-per-unit and inset, because the combat status bar draws a thinner bevel than the panels. Panels keep their own geometry and state.
    - Mobile: `UiKit` owns the fills, buttons and `HitArea`, the one invisible raycast surface; `NativeSkin` owns the native art the Android host borrows.
@@ -37,7 +37,7 @@ ADR-0003 rejects a unification that only looks tidier. The shared part here is a
 
 ## Evidence
 
-- Tokens: `../design/tokens.json` (`ingame-*`), `../design/build.ts` (`buildInGameTheme`, `supporterMismatches`)
+- Tokens: `../design/tokens.json` (`ingame-*`), `../design/build.ts` (`buildInGameTheme`, `buildSupporterColors`)
 - Desktop: `src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs`, `GameInterop/NativeSkin/DesktopNativeSkin.cs`, `Game/Supporters/Ui/BPPSupporterTierColors.cs`, `GameInterop/Heroes/HeroVisual.cs`, `Game/CollectionPanel/Ui/CollectionPanelView.cs`, `Infrastructure/UiTokens/UiHover.cs`
 - Mobile: `src/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs`, `src/BazaarPlusPlus.Mobile/Ui/UiKit.cs` (`HitArea`)
 - Rules: `tests/Architecture.Tests/InGameColourRule.cs`, `InGameUiColourTests.cs`, `tests/AndroidHost.Tests/MobileUiColourTests.cs`
