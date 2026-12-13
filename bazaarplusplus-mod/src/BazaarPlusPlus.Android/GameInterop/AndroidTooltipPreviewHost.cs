@@ -68,6 +68,8 @@ internal sealed class AndroidTooltipPreviewHost : ITooltipPreviewHost
             Canvas.ForceUpdateCanvases();
             TempoUIUtility.ForceRebuildRecursive(_controller.PositioningRectTransform);
             _controller.KeepTooltipWithinBounds();
+            // KeepTooltipWithinBounds resets the native position; reapply the user's preset.
+            Patches.TooltipPositionPatch.ApplyOffset(_controller);
         }
     }
 

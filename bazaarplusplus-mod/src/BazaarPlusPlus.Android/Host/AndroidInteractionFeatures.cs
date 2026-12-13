@@ -19,5 +19,6 @@ internal sealed record AndroidInteractionFeatures(
     Game.AndroidCombatStatus CombatStatus,
     AndroidVersionCheck VersionCheck,
     AndroidUpdatePrompt UpdatePrompt,
-    Game.Screenshots.AndroidEndOfRunCapture? EndOfRunCapture
+    Game.Screenshots.AndroidEndOfRunCapture? EndOfRunCapture,
+    ISetting<TooltipPositionPreset> TooltipPosition
 );

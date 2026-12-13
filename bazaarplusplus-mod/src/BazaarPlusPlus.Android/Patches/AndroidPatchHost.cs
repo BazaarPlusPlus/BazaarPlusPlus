@@ -73,9 +73,32 @@ internal static class AndroidPatchHost
                 );
             }
         }
+        if (mode == AndroidPatchMode.Enabled)
+            InstallTooltipDock();
         InstallCombatSpeedDetour();
         if (composition != null)
             InstallMessageStreamDetour();
+    }
+
+    private static void InstallTooltipDock()
+    {
+        try
+        {
+            TooltipDockDetours.Install();
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.patch.installed"),
+                ("patch_type", typeof(TooltipDockDetours).FullName),
+                ("targets", string.Join(",", TooltipDockDetours.InstalledTargets()))
+            );
+        }
+        catch (Exception exception)
+        {
+            BppLog.ErrorEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.patch.failed"),
+                exception,
+                ("patch_type", typeof(TooltipDockDetours).FullName)
+            );
+        }
     }
 
     private static void InstallMessageStreamDetour()
@@ -170,6 +193,7 @@ internal static class AndroidPatchHost
             ("version_label_hits", Interlocked.Read(ref _versionLabelHits)),
             ("combat_sim_hits", Interlocked.Read(ref _combatSimHits)),
             .. CombatPlaybackSpeedDetour.Summary(),
+            .. TooltipDockDetours.Summary(),
             ("tooltip_hits", Interlocked.Read(ref _tooltipHits)),
             ("tooltip_render_hits", Interlocked.Read(ref _tooltipRenderHits)),
             ("tooltip_hidden_hits", Interlocked.Read(ref _tooltipHiddenHits)),

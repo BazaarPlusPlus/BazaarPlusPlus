@@ -33,6 +33,7 @@ public sealed class AndroidSettingsDockTests
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RenderScale",
+                "TooltipPosition",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -51,6 +52,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
             },
             dock.Rows.Select(row => row.ControlKind)
@@ -83,6 +85,7 @@ public sealed class AndroidSettingsDockTests
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
                 "RenderScale",
+                "TooltipPosition",
                 "GameHistory",
                 "GameUpdate",
             },
@@ -380,7 +383,8 @@ public sealed class AndroidSettingsDockTests
                     TouchUpgradePreviewSetting.Bind(Store),
                     TouchPreviewTextSize.Bind(Store),
                     Android.FrameRatePriority,
-                    Android.RenderScale
+                    Android.RenderScale,
+                    TouchTooltipPosition.Bind(Store)
                 ),
                 new AndroidSettingsDockHooks(
                     reason => Calls.Add($"release_upgrade_preview:{reason}"),

@@ -11,6 +11,8 @@ public sealed class AndroidMod : MelonMod
 
     public override void OnUpdate() => _runtime.Frame();
 
+    public override void OnLateUpdate() => _runtime.LateFrame();
+
     public override void OnSceneWasLoaded(int buildIndex, string sceneName) =>
         _runtime.SceneLoaded(buildIndex, sceneName);
 

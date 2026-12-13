@@ -1,5 +1,6 @@
 using System.Globalization;
 using BazaarPlusPlus.Android.Lobby;
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
@@ -30,7 +31,8 @@ internal sealed record AndroidSettingsDockSettings(
     ISetting<bool> UpgradePreview,
     ISetting<int> PreviewTextSize,
     ISetting<bool> FrameRatePriority,
-    ISetting<int> RenderScale
+    ISetting<int> RenderScale,
+    ISetting<TooltipPositionPreset> TooltipPosition
 );
 
 internal static class AndroidSettingsDock
@@ -115,6 +117,16 @@ internal static class AndroidSettingsDock
                 {
                     LogChanged("Touch", "PreviewTextSize", percent);
                     hooks.RefreshPreviews?.Invoke();
+                }
+            )
+        );
+        registry.Register(
+            TouchTooltipPosition.DockEntry(
+                settings.TooltipPosition,
+                preset =>
+                {
+                    LogChanged("Touch", "TooltipPosition", preset);
+                    TooltipPositionPatch.Refresh();
                 }
             )
         );
