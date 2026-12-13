@@ -9,7 +9,6 @@ internal sealed class PortraitCompositionCache
 {
     // Bump when capture conventions, feature descriptors, or fitting rules change.
     internal const int AlgorithmVersion = 3;
-    private const int AtlasOnlyVersion = 2;
     private readonly string _directory;
 
     internal PortraitCompositionCache(string directory) => _directory = directory;
@@ -22,20 +21,24 @@ internal sealed class PortraitCompositionCache
     {
         key = Fingerprint(input, cancellation);
         var path = Path.Combine(_directory, key + ".json");
-        var fit = Read(path, input);
-        if (fit != null)
-            return fit;
-        // The fallback changes misses only, so previously validated atlas fits can be reused.
-        var previousPath = Path.Combine(
-            _directory,
-            Fingerprint(input, cancellation, AtlasOnlyVersion) + ".json"
-        );
-        fit = Read(previousPath, input);
+        try
+        {
+            if (File.Exists(path))
+            {
+                var fit = JsonConvert.DeserializeObject<PortraitComposition>(
+                    File.ReadAllText(path)
+                );
+                if (fit != null && PortraitCompositionMatcher.IsApplicable(input, fit))
+                    return fit;
+            }
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A damaged cache entry can be recomputed.
+        }
         cancellation.ThrowIfCancellationRequested();
-        if (fit == null)
-            return null;
-        Write(path, fit);
-        return fit;
+        return null;
     }
 
     internal PortraitComposition? Compute(
@@ -67,37 +70,15 @@ internal sealed class PortraitCompositionCache
         }
     }
 
-    private static PortraitComposition? Read(string path, PortraitCompositionInput input)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                var fit = JsonConvert.DeserializeObject<PortraitComposition>(
-                    File.ReadAllText(path)
-                );
-                if (fit != null && PortraitCompositionMatcher.IsApplicable(input, fit))
-                    return fit;
-            }
-        }
-        catch (Exception ex)
-            when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            // Cache damage must never prevent recalculation or reuse of a prior valid fit.
-        }
-        return null;
-    }
-
     internal static string Fingerprint(
         PortraitCompositionInput input,
-        CancellationToken cancellation,
-        int algorithmVersion = AlgorithmVersion
+        CancellationToken cancellation
     )
     {
         using var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
-            writer.Write(algorithmVersion);
+            writer.Write(AlgorithmVersion);
             writer.Write(input.Pages.Length);
             foreach (var image in new[] { input.Reference }.Concat(input.Pages))
             {
