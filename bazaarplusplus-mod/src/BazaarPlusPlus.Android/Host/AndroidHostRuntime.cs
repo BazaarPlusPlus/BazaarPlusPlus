@@ -247,6 +247,7 @@ internal sealed class AndroidHostRuntime
         AndroidAppLifecycle.PauseChanged = null;
         var features = AndroidPatchHost.Features;
         AndroidPatchHost.Retire();
+        TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
         features?.QuestPreview.Dispose();
         _endOfRunCapture?.Dispose();
@@ -392,6 +393,7 @@ internal sealed class AndroidHostRuntime
                     ),
                     new AndroidSettingsDockHooks(
                         ReleaseUpgradePreview: AndroidUpgradePreview.Release,
+                        TooltipPositionChanged: TooltipPositionPatch.Refresh,
                         HistoryAvailable: () =>
                             _historyPanel != null && !Il2CppTheBazaar.Data.IsInCombat,
                         OpenHistory: () => _historyPanel?.Open("settings"),

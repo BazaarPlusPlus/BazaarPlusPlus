@@ -194,6 +194,51 @@ internal static partial class TooltipPositionPatch
             ? null
             : canvas.worldCamera;
 
+    internal static bool TryScreenDeltaToLocal(
+        RectTransform node,
+        Canvas? canvas,
+        float dx,
+        float dy,
+        out Vector3 localDelta
+    )
+    {
+        localDelta = default;
+        var parent = node.parent;
+        if (parent == null)
+            return false;
+        var rect = parent.TryCast<RectTransform>();
+        if (rect != null)
+        {
+            var camera = ScreenCamera(canvas);
+            var origin = RectTransformUtility.WorldToScreenPoint(camera, node.position);
+            if (
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    rect,
+                    origin,
+                    camera,
+                    out var start
+                )
+                && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    rect,
+                    origin + new Vector2(dx, dy),
+                    camera,
+                    out var end
+                )
+            )
+            {
+                localDelta = new Vector3(end.x - start.x, end.y - start.y, 0f);
+                if (float.IsFinite(localDelta.x) && float.IsFinite(localDelta.y))
+                    return true;
+            }
+        }
+
+        var scale = parent.lossyScale;
+        if (Mathf.Abs(scale.x) < 1e-5f || (dy != 0f && Mathf.Abs(scale.y) < 1e-5f))
+            return false;
+        localDelta = new Vector3(dx / scale.x, dy == 0f ? 0f : dy / scale.y, 0f);
+        return float.IsFinite(localDelta.x) && float.IsFinite(localDelta.y);
+    }
+
     /// <summary>The root canvas a node draws on, for pixels-per-unit conversion in other patches.</summary>
     internal static Canvas? CanvasOf(Transform node)
     {

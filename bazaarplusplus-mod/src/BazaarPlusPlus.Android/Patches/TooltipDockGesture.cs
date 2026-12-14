@@ -39,11 +39,7 @@ internal static partial class TooltipPositionPatch
         {
             if (controllerPointer == IntPtr.Zero)
                 return null;
-            if (
-                !_docks.TryGetValue(controllerPointer, out var dock)
-                || !dock.Left
-                || !dock.LiveKnown
-            )
+            if (!_docks.TryGetValue(controllerPointer, out var dock) || !IsInteractive(dock))
                 return null;
             if (!TryPress(out var pointer))
                 return null;
@@ -123,6 +119,13 @@ internal static partial class TooltipPositionPatch
         }
     }
 
+    private static bool IsInteractive(Dock dock) =>
+        dock.Left
+        && dock.LiveKnown
+        && !dock.Closing
+        && dock.Node != null
+        && dock.Node.gameObject.activeInHierarchy;
+
     /// <summary>
     /// True when a screen point counts as being on this column. The live rect is a little too tight
     /// to be the whole truth: the panel's frame, its shadow and the vertical padding around the
@@ -153,7 +156,7 @@ internal static partial class TooltipPositionPatch
                 return false;
             foreach (var dock in _docks.Values)
             {
-                if (dock.Left && dock.LiveKnown && HitsColumn(dock.LiveRect, press))
+                if (IsInteractive(dock) && HitsColumn(dock.LiveRect, press))
                     return true;
             }
         }

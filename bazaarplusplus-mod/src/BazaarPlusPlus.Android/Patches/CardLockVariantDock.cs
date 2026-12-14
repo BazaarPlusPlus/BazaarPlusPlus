@@ -50,9 +50,7 @@ internal static class CardLockVariantDock
     private static readonly Dictionary<IntPtr, Tracked> _tracked = new();
     private static readonly List<RectTransform> Targets = new(4);
 
-    // The three rows are looked up by walking the panel subtree (GetComponentsInChildren). The walk
-    // runs every scan (8/sec) and touches every node of the panel; caching the three references once
-    // and re-validating them against the root pointer and Unity liveness makes it O(1) afterwards.
+    // Cache resolved rows so missing serialized references only need one subtree search.
     private static readonly Dictionary<IntPtr, RowTargets> _rows = new();
     internal static bool HasChanges => _tracked.Count != 0;
     private static int _errors;
@@ -88,7 +86,7 @@ internal static class CardLockVariantDock
                 return;
             }
             _lastOnLeftAt = now;
-            Apply(root, columnRect);
+            Apply(panel!, root, columnRect);
         }
         catch (System.Exception exception)
         {
@@ -118,7 +116,15 @@ internal static class CardLockVariantDock
         _tracked.Clear();
     }
 
-    private static void Apply(RectTransform root, Rect columnRect)
+    internal static void Reset()
+    {
+        RestoreAll();
+        Targets.Clear();
+        _rows.Clear();
+        _lastSeenAt = _lastOnLeftAt = 0f;
+    }
+
+    private static void Apply(CardLockVariantPanel panel, RectTransform root, Rect columnRect)
     {
         var canvas = TooltipPositionPatch.CanvasOf(root.transform);
         // The pickers are concrete named rows under the root: each "Group" holds a label plus its
@@ -128,7 +134,7 @@ internal static class CardLockVariantDock
         // right on every selection.
         var targets = Targets;
         targets.Clear();
-        RowsOf(root, targets);
+        RowsOf(panel, root, targets);
         if (targets.Count == 0)
         {
             return;
@@ -138,7 +144,10 @@ internal static class CardLockVariantDock
         var measured = false;
         foreach (var rt in targets)
         {
-            if (!TooltipPositionPatch.TryScreenRect(rt, canvas, out var r))
+            if (
+                !rt.gameObject.activeInHierarchy
+                || !TooltipPositionPatch.TryScreenRect(rt, canvas, out var r)
+            )
                 continue;
             minX = Mathf.Min(minX, r.xMin);
             measured = true;
@@ -156,7 +165,7 @@ internal static class CardLockVariantDock
             return;
 
         foreach (var rt in targets)
-            ShiftNode(rt, delta, 0f);
+            ShiftNode(rt, canvas, delta, 0f);
     }
 
     /// <summary>
@@ -164,7 +173,11 @@ internal static class CardLockVariantDock
     /// panel; the references are cached against the root pointer and reused until the panel is torn
     /// down (Unity null on a destroyed node) or rebuilt under a fresh pointer.
     /// </summary>
-    private static void RowsOf(RectTransform root, List<RectTransform> into)
+    private static void RowsOf(
+        CardLockVariantPanel panel,
+        RectTransform root,
+        List<RectTransform> into
+    )
     {
         if (
             _rows.TryGetValue(root.Pointer, out var rows)
@@ -184,9 +197,24 @@ internal static class CardLockVariantDock
 
         rows = new RowTargets
         {
-            Tier = TooltipSceneRegistry.FindNamed(root, "TierGroup"),
-            Enchantment = TooltipSceneRegistry.FindNamed(root, "EnchantmentGroup"),
-            Reset = TooltipSceneRegistry.FindNamed(root, "ResetButton"),
+            Tier =
+                (
+                    panel._tierGroupObject != null
+                        ? panel._tierGroupObject.transform.TryCast<RectTransform>()
+                        : null
+                ) ?? TooltipSceneRegistry.FindNamed(root, "TierGroup"),
+            Enchantment =
+                (
+                    panel._enchantmentGroupObject != null
+                        ? panel._enchantmentGroupObject.transform.TryCast<RectTransform>()
+                        : null
+                ) ?? TooltipSceneRegistry.FindNamed(root, "EnchantmentGroup"),
+            Reset =
+                (
+                    panel._resetButton != null
+                        ? panel._resetButton.transform.TryCast<RectTransform>()
+                        : null
+                ) ?? TooltipSceneRegistry.FindNamed(root, "ResetButton"),
             Disclaimer = TooltipSceneRegistry.FindNamed(root, "DisclaimerText"),
         };
         // Cache only a complete row set; a partial panel is left uncached so the next scan finds the
@@ -208,14 +236,12 @@ internal static class CardLockVariantDock
             into.Add(rows.Disclaimer);
     }
 
-    private static void ShiftNode(RectTransform node, float dx, float dy)
+    private static void ShiftNode(RectTransform node, Canvas? canvas, float dx, float dy)
     {
+        if (!TooltipPositionPatch.TryScreenDeltaToLocal(node, canvas, dx, dy, out var delta))
+            return;
         TrackControl(node);
-        var parent = node.parent;
-        var scale = parent != null ? parent.lossyScale : Vector3.one;
-        var sx = Mathf.Abs(scale.x) > 1e-5f ? scale.x : 1f;
-        var sy = Mathf.Abs(scale.y) > 1e-5f ? scale.y : 1f;
-        node.localPosition += new Vector3(dx / sx, dy / sy, 0f);
+        node.localPosition += delta;
     }
 
     private static Tracked TrackControl(RectTransform node)

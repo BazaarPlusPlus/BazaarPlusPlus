@@ -83,7 +83,6 @@ internal static unsafe class TooltipDockDetours
     private const float AnchorLifetimeSeconds = 3f;
     private static float _anchorAt;
     private static Transform? _anchorTransform;
-    private static IntPtr _anchorTransformPointer;
 
     /// <summary>
     /// The card the current panel belongs to, or null when none was seen recently. Reused by the
@@ -93,13 +92,11 @@ internal static unsafe class TooltipDockDetours
     {
         get
         {
-            var pointer = _anchor;
-            if (pointer == IntPtr.Zero || Time.unscaledTime - _anchorAt > AnchorLifetimeSeconds)
+            if (_anchorTransform == null || Time.unscaledTime - _anchorAt > AnchorLifetimeSeconds)
+            {
+                ClearAnchor();
                 return null;
-            if (_anchorTransform != null && _anchorTransformPointer == pointer)
-                return _anchorTransform;
-            _anchorTransform = new Transform(pointer);
-            _anchorTransformPointer = pointer;
+            }
             return _anchorTransform;
         }
     }
@@ -441,8 +438,24 @@ internal static unsafe class TooltipDockDetours
 
     private static void Remember(IntPtr parent)
     {
-        _anchor = parent;
-        _anchorAt = Time.unscaledTime;
+        try
+        {
+            _anchorTransform = new Transform(parent);
+            _anchor = parent;
+            _anchorAt = Time.unscaledTime;
+        }
+        catch (Exception exception)
+        {
+            ClearAnchor();
+            AndroidPatchHost.ReportProbeError("tooltip_dock_anchor", exception);
+        }
+    }
+
+    internal static void ClearAnchor()
+    {
+        _anchor = IntPtr.Zero;
+        _anchorTransform = null;
+        _anchorAt = 0f;
     }
 
     private static void Dock(IntPtr controllerPointer, Transform? anchor, bool placement = true)
@@ -456,7 +469,11 @@ internal static unsafe class TooltipDockDetours
             return;
         try
         {
-            TooltipPositionPatch.Apply(new CardTooltipController(controllerPointer), anchor);
+            TooltipPositionPatch.Apply(
+                new CardTooltipController(controllerPointer),
+                anchor,
+                placement
+            );
         }
         catch (Exception exception)
         {

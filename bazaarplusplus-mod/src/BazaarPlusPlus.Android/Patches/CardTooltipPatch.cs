@@ -66,18 +66,30 @@ internal static class CardTooltipHidePatch
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.Lock))]
 internal static class CardTooltipLockPatch
 {
-    [HarmonyPrefix]
-    private static void Prefix(CardTooltipController __instance, out float __state)
+    private struct LockState
     {
-        TooltipPositionPatch.BeginLock(__instance);
-        __state = TooltipPositionPatch.BeginPortraitZoom(__instance);
+        public UnityEngine.Vector3? Offset;
+        public float Height;
+    }
+
+    [HarmonyPrefix]
+    private static void Prefix(CardTooltipController __instance, out LockState __state)
+    {
+        TooltipPositionPatch.BeginLock(__instance, out __state.Offset);
+        __state.Height = TooltipPositionPatch.BeginPortraitZoom(__instance);
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(CardTooltipController __instance, float __state)
+    private static void Finalizer(CardTooltipController __instance, LockState __state)
     {
-        if (__state > 0f && __instance != null)
-            __instance.mobileLockedScreenHeight = __state;
+        if (__instance == null)
+            return;
+        if (__state.Offset is { } offset)
+            __instance.mobileLockWorldOffset = offset;
+        if (__state.Height > 0f)
+            __instance.mobileLockedScreenHeight = __state.Height;
+        if (!__instance.isLocked)
+            TooltipPositionPatch.EndLock(__instance);
     }
 }
 
@@ -96,16 +108,40 @@ internal static class CardTooltipShowPatch
     private static void Prefix(
         CardTooltipController __instance,
         UnityEngine.Transform __0,
+        Il2CppTheBazaar.Tooltips.ITooltipData __2,
         bool __3
-    ) => TooltipPositionPatch.BeginShow(__instance, __0, __3);
+    )
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
+        var current = __instance.CurrentTooltipData;
+        if ((current?.Pointer ?? IntPtr.Zero) == (__2?.Pointer ?? IntPtr.Zero))
+            return;
+        TooltipPositionPatch.BeginShow(__instance, __0, __3);
+    }
 }
 
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.StartTooltipFadeOut))]
 internal static class CardTooltipBeginFadePatch
 {
     [HarmonyPrefix]
-    private static void Prefix(CardTooltipController __instance) =>
+    private static void Prefix(CardTooltipController __instance)
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
+        if (
+            !__instance._isInitialized
+            || !__instance.gameObject.activeInHierarchy
+            || (
+                Il2CppTheBazaar.Data.TooltipParentComponent
+                    is { IsCardToCardTransitionActive: true }
+                && __instance.GetDisplayMode()
+                    != BaseTooltipController.DisplayMode.SecondaryUpgradeTooltip
+            )
+        )
+            return;
         TooltipPositionPatch.BeginClose(__instance);
+    }
 }
 
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.OnFadeOutComplete))]

@@ -2,7 +2,7 @@
 using BazaarPlusPlus.Mobile.Previews;
 using Xunit;
 
-namespace BazaarPlusPlus.AndroidHost.Tests;
+namespace AndroidHost.Tests;
 
 /// <summary>
 /// The position safety net must stay cheap: these tests pin how often a frame actually reaches the

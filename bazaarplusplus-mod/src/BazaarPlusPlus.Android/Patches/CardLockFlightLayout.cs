@@ -7,10 +7,16 @@ namespace BazaarPlusPlus.Android.Patches;
 
 internal static partial class TooltipPositionPatch
 {
+    private static bool CanFly(Il2Cpp.CardController card) =>
+        card.IsCardVisible
+        && card.TryCast<Il2Cpp.SkillController>() == null
+        && card.TryCast<Il2Cpp.RewardController>() == null;
+
     // A variant refresh can show the same tooltip again with the pointer on a picker.
-    // Hold the original selection until native unlock, not until the next show or fade.
-    internal static void BeginLock(CardTooltipController controller)
+    // Hold the original selection while the game still considers the tooltip locked.
+    internal static void BeginLock(CardTooltipController controller, out Vector3? originalOffset)
     {
+        originalOffset = null;
         try
         {
             if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
@@ -25,11 +31,18 @@ internal static partial class TooltipPositionPatch
             dock.LockedX = dock.OpeningX = x;
             if (!_presetKnown && !ReadPreset())
                 return;
+            var card =
+                controller.CurrentCard == null
+                    ? null
+                    : Il2CppTheBazaar.Data.CardAndSkillLookup?.GetCardController(
+                        controller.CurrentCard
+                    );
+            if (card == null || !CanFly(card))
+                return;
             var left = TouchTooltipPosition.DocksLeft(_preset, x, Screen.width);
             // The mobile lock animates a world-space card, not the UI CardLockPosition.
-            dock.OriginalOffset = controller.mobileLockWorldOffset;
-            dock.HasOffset = true;
-            var offset = dock.OriginalOffset;
+            var offset = controller.mobileLockWorldOffset;
+            originalOffset = offset;
             if (left)
                 offset.x = Mathf.Abs(offset.x);
             controller.mobileLockWorldOffset = offset;
@@ -40,19 +53,13 @@ internal static partial class TooltipPositionPatch
             dock.FlightOrigin = new Vector3(float.NaN, 0f, 0f);
             dock.FlightLeft = left;
             var camera = Camera.main;
-            var card =
-                controller.CurrentCard == null
-                    ? null
-                    : Il2CppTheBazaar.Data.CardAndSkillLookup?.GetCardController(
-                        controller.CurrentCard
-                    );
-            if (camera != null && card != null)
+            if (camera != null)
             {
                 _monsterFlight =
                     card.TryCast<Il2Cpp.EncounterController>() != null
                     && controller._monsterBoardRenderer != null
                     && controller._monsterBoardRenderer.ShouldShow();
-                var root = _monsterFlight ? card.GetTransformToMove() : card.transform;
+                var root = card.GetTransformToMove() ?? card.transform;
                 dock.FlightOrigin = camera.WorldToScreenPoint(root.position);
             }
         }
@@ -64,14 +71,22 @@ internal static partial class TooltipPositionPatch
 
     internal static void EndLock(CardTooltipController controller)
     {
-        if (!_docks.TryGetValue(controller.Pointer, out var dock))
-            return;
-        dock.LockedX = double.NaN;
+        if (_docks.TryGetValue(controller.Pointer, out var dock))
+            dock.LockedX = double.NaN;
         if (_raised?.Pointer == controller.Pointer)
+        {
             _raised = null;
-        if (dock.HasOffset)
-            controller.mobileLockWorldOffset = dock.OriginalOffset;
-        dock.HasOffset = false;
+            _monsterFlight = false;
+        }
+    }
+
+    private static void ClearStaleLock(CardTooltipController controller, Dock dock)
+    {
+        if (
+            (!double.IsNaN(dock.LockedX) || _raised?.Pointer == controller.Pointer)
+            && !IsLocked(controller)
+        )
+            EndLock(controller);
     }
 
     private static CardTooltipController? _raised;
@@ -109,9 +124,9 @@ internal static partial class TooltipPositionPatch
         var card = Il2CppTheBazaar.Data.CardAndSkillLookup?.GetCardController(
             controller.CurrentCard
         );
-        if (camera == null || card == null || !card.gameObject.activeInHierarchy)
+        if (camera == null || card == null || !CanFly(card) || !card.gameObject.activeInHierarchy)
             return;
-        var transform = _monsterFlight ? card.GetTransformToMove() : card.transform;
+        var transform = card.GetTransformToMove() ?? card.transform;
         var point = camera.WorldToScreenPoint(transform.position);
         if (!(point.z > 0f) || !float.IsFinite(point.x))
             return;

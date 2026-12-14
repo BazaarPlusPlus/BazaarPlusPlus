@@ -77,6 +77,7 @@ internal static partial class TooltipPositionPatch
             if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
                 return;
             var dock = DockOf(controller);
+            ClearStaleLock(controller, dock);
             dock.Closing = false;
 
             SampleTap();
@@ -96,6 +97,15 @@ internal static partial class TooltipPositionPatch
                     dock.OpeningX = TooltipTap.SelectionX(dock.OpeningX, projected.x, Screen.width);
             }
             ArmSettle();
+            if (!_presetKnown && !ReadPreset())
+                return;
+            if (_preset == TooltipPositionPreset.Right)
+            {
+                ReleaseGuard();
+                RestoreClock(dock);
+                return;
+            }
+
             if (controller.IsPositioningSecondaryTooltip)
                 return;
             if (_beforeRender == null)
@@ -106,6 +116,7 @@ internal static partial class TooltipPositionPatch
                 _beforeRender = callback;
                 Canvas.WillRenderCanvases check = (System.Action)CheckClock;
                 Canvas.willRenderCanvases += check;
+                _checkClock = check;
             }
             _guarded = TouchTooltipPosition.DocksLeft(_preset, dock.OpeningX, Screen.width)
                 ? controller
@@ -131,7 +142,10 @@ internal static partial class TooltipPositionPatch
 
     internal static void EndClose(CardTooltipController controller)
     {
-        if (!_docks.TryGetValue(controller.Pointer, out var dock) || !dock.Closing)
+        if (!_docks.TryGetValue(controller.Pointer, out var dock))
+            return;
+        ClearStaleLock(controller, dock);
+        if (!dock.Closing)
             return;
         if (_guarded?.Pointer == controller.Pointer)
             _guarded = null;
@@ -203,8 +217,6 @@ internal static partial class TooltipPositionPatch
         public bool LiveKnown;
 
         public double LockedX = double.NaN;
-        public Vector3 OriginalOffset;
-        public bool HasOffset;
         public float FlightStart;
         public float FlightDuration;
         public Vector3 FlightOrigin;
@@ -221,6 +233,8 @@ internal static partial class TooltipPositionPatch
     /// <summary>Re-docks both tooltip columns after the setting changed while a panel is open.</summary>
     public static void Refresh()
     {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
         try
         {
             // The row changed, so the cache is stale by definition; refresh it before re-reading.
@@ -353,6 +367,8 @@ internal static partial class TooltipPositionPatch
             return false;
         _preset = features.TooltipPosition.Value;
         _presetKnown = true;
+        if (_preset == TooltipPositionPreset.Right)
+            ReleaseGuard();
         return true;
     }
 
@@ -416,7 +432,7 @@ internal static partial class TooltipPositionPatch
         bool nativePlacement
     )
     {
-        if (controller == null)
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled || controller == null)
             return;
         // Native placements can arrive before the first tick; read once, then reuse.
         if (!_presetKnown && !ReadPreset())
@@ -506,6 +522,41 @@ internal static partial class TooltipPositionPatch
         )
             return;
         DockLeft(dock, node, canvas, nativePlacement);
+    }
+
+    internal static void Reset()
+    {
+        var beforeRender = _beforeRender;
+        var checkClock = _checkClock;
+        _beforeRender = null;
+        _checkClock = null;
+        try
+        {
+            if (beforeRender != null)
+            {
+                Canvas.preWillRenderCanvases -= beforeRender;
+                Canvas.willRenderCanvases -= beforeRender;
+            }
+            if (checkClock != null)
+                Canvas.willRenderCanvases -= checkClock;
+        }
+        catch (System.Exception)
+        {
+            // Unity may already be tearing down Canvas callbacks on shutdown.
+        }
+        ReleaseGuard();
+        foreach (var dock in _docks.Values)
+            RestoreClock(dock);
+        RestoreAll();
+        MonsterDetailLayout.Reset();
+        CardLockVariantDock.Reset();
+        TooltipDockDetours.ClearAnchor();
+        _docks.Clear();
+        _raised = null;
+        _monsterFlight = false;
+        _presetKnown = false;
+        _ranThisFrame = false;
+        _pace.Disarm();
     }
 
     private static void RestoreAll()

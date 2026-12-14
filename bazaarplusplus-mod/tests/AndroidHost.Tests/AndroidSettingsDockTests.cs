@@ -117,6 +117,40 @@ public sealed class AndroidSettingsDockTests
     }
 
     [Fact]
+    public void Tooltip_position_defaults_to_auto_and_labels_the_native_side()
+    {
+        var dock = new Dock();
+        var row = dock.Row("TooltipPosition");
+        Assert.Equal("Card info position", row.ResolveLabel("en"));
+        Assert.Equal("卡牌信息位置", row.ResolveLabel("zh-Hans"));
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(
+            new[] { "Auto (left when covering)", "Right (native)", "Always left" },
+            state.Options
+        );
+        Assert.Equal("右侧（原版）", row.ResolveChoiceState("zh-Hans").Options[1]);
+        Assert.Equal(0, state.SelectedIndex);
+        Assert.Equal(TooltipPositionPreset.Auto, dock.Store.TooltipPosition.Value);
+        Assert.Empty(dock.Calls);
+    }
+
+    [Theory]
+    [InlineData(1, TooltipPositionPreset.Right)]
+    [InlineData(2, TooltipPositionPreset.Left)]
+    public void Tooltip_position_writes_the_touch_setting_and_refreshes_once(
+        int index,
+        TooltipPositionPreset expected
+    )
+    {
+        var dock = new Dock();
+        var row = dock.Row("TooltipPosition");
+        row.SelectStandardChoice!(index);
+        Assert.Equal(expected, dock.Store.TooltipPosition.Value);
+        Assert.Equal(index, row.ResolveChoiceState!("en").SelectedIndex);
+        Assert.Equal(new[] { "tooltip_position_changed" }, dock.Calls);
+    }
+
+    [Fact]
     public void Bazaardb_upload_writes_the_shared_setting_and_starts_off()
     {
         var dock = new Dock();
@@ -393,7 +427,8 @@ public sealed class AndroidSettingsDockTests
                     () => GameUpdateStatus,
                     () => Calls.Add("open_game_update"),
                     () => Calls.Add("refresh_previews"),
-                    () => Calls.Add("locale_changed")
+                    () => Calls.Add("locale_changed"),
+                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed")
                 )
             );
             Rows = registry
@@ -437,6 +472,9 @@ public sealed class AndroidSettingsDockTests
             _bound[(section, key)] = setting;
             return setting;
         }
+
+        public ISetting<TooltipPositionPreset> TooltipPosition =>
+            (ISetting<TooltipPositionPreset>)_bound[("Touch", "TooltipPosition")];
 
         public ISetting<bool> Bool(string section, string key) =>
             (ISetting<bool>)_bound[(section, key)];

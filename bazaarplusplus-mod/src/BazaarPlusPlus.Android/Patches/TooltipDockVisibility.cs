@@ -10,11 +10,12 @@ internal static partial class TooltipPositionPatch
     // The mobile tween can move the Scroll View after LateUpdate. Correct it before
     // layout builds the meshes, and again if the layout itself moved the column.
     private static Canvas.WillRenderCanvases? _beforeRender;
+    private static Canvas.WillRenderCanvases? _checkClock;
     private static CardTooltipController? _guarded;
 
     private static void BeforeRender()
     {
-        if (_guarded is null || _docking)
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled || _guarded is null || _docking)
             return;
         try
         {
@@ -68,19 +69,43 @@ internal static partial class TooltipPositionPatch
         {
             if (dock.ClockGate != null)
                 dock.ClockGate.alpha = 1f;
-            dock.ClockGate = rect.gameObject.AddComponent<CanvasGroup>();
+            dock.ClockGate =
+                rect.gameObject.GetComponent<CanvasGroup>()
+                ?? rect.gameObject.AddComponent<CanvasGroup>();
             dock.Clock = rect;
         }
         _clockDock = dock;
     }
 
-    private static void CheckClock()
+    private static void RestoreClock(Dock? dock)
     {
-        var dock = _clockDock;
-        if (dock == null || dock.ClockGate == null)
-            return;
         try
         {
+            if (dock?.ClockGate != null)
+                dock.ClockGate.alpha = 1f;
+        }
+        catch (System.Exception)
+        {
+            // Unity may have destroyed the gate during a scene change.
+        }
+    }
+
+    private static void ReleaseGuard()
+    {
+        _guarded = null;
+        RestoreClock(_clockDock);
+        _clockDock = null;
+    }
+
+    private static void CheckClock()
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
+        var dock = _clockDock;
+        try
+        {
+            if (dock == null || dock.ClockGate == null)
+                return;
             var visible = true;
             if (dock.Node != null && dock.Clock != null && dock.Clock.gameObject.activeInHierarchy)
             {
@@ -108,7 +133,7 @@ internal static partial class TooltipPositionPatch
         catch (System.Exception exception)
         {
             _clockDock = null;
-            dock.ClockGate.alpha = 1f;
+            RestoreClock(dock);
             ReportOnce("tooltip_clock", exception);
         }
     }

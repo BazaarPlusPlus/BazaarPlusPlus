@@ -128,7 +128,7 @@ internal static class TouchTooltipPosition
             "智能（挡住就换左侧）",
             "智能（擋住就換左側）"
         ),
-        [TooltipPositionPreset.Right] = new("Right (default)", "右侧（默认）", "右側（預設）"),
+        [TooltipPositionPreset.Right] = new("Right (native)", "右侧（原版）", "右側（原版）"),
         [TooltipPositionPreset.Left] = new("Always left", "始终左侧", "始終左側"),
     };
 

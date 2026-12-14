@@ -290,7 +290,7 @@ internal static class MonsterDetailLayout
         var contentMinX = ContentMinX(board, canvas);
         var delta = column.xMax + ColumnClearGapPixels - contentMinX;
         if (float.IsFinite(delta) && Mathf.Abs(delta) > MinUsefulPixels)
-            ShiftBy(content, delta);
+            ShiftBy(content, canvas, delta);
     }
 
     /// <summary>
@@ -368,16 +368,22 @@ internal static class MonsterDetailLayout
         return null;
     }
 
-    private static void ShiftBy(RectTransform node, float pixels)
+    internal static void Reset()
+    {
+        RestoreAll();
+        _boards.Clear();
+        _lastDockedAt = 0f;
+    }
+
+    private static void ShiftBy(RectTransform node, Canvas? canvas, float pixels)
     {
         var parent = node.parent;
         if (parent == null || parent.GetComponent<LayoutGroup>() != null)
             return;
-        var scale = parent.lossyScale.x;
-        if (!float.IsFinite(scale) || Mathf.Abs(scale) < 1e-5f)
+        if (!TooltipPositionPatch.TryScreenDeltaToLocal(node, canvas, pixels, 0f, out var delta))
             return;
         var position = node.localPosition;
-        var nextX = position.x + pixels / scale;
+        var nextX = position.x + delta.x;
         if (!float.IsFinite(nextX))
             return;
         if (!Boards.TryGetValue(node.Pointer, out var state) || state.Node == null)

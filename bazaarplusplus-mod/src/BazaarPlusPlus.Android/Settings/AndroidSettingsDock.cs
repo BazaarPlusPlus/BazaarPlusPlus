@@ -1,6 +1,5 @@
 using System.Globalization;
 using BazaarPlusPlus.Android.Lobby;
-using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
@@ -24,7 +23,8 @@ internal sealed record AndroidSettingsDockHooks(
     Func<AndroidGameUpdateStatus> GameUpdateStatus,
     Action OpenGameUpdate,
     Action? RefreshPreviews = null,
-    Action? ChineseLocaleModeChanged = null
+    Action? ChineseLocaleModeChanged = null,
+    Action? TooltipPositionChanged = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -126,7 +126,7 @@ internal static class AndroidSettingsDock
                 preset =>
                 {
                     LogChanged("Touch", "TooltipPosition", preset);
-                    TooltipPositionPatch.Refresh();
+                    hooks.TooltipPositionChanged?.Invoke();
                 }
             )
         );
