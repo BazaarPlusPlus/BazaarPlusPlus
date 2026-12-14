@@ -297,3 +297,12 @@ internal static class TouchTooltipPosition
         return Math.Min(Math.Max(measured, floor), ceiling);
     }
 }
+
+// Native animations own Y/Z. A vertical animation must not turn our shifted X into the next home.
+internal readonly record struct MonsterBoardShift(float HomeX, float AppliedX, bool Active)
+{
+    internal bool Owns(float x) => Active && Math.Abs(x - AppliedX) < 0.01f;
+
+    internal MonsterBoardShift Move(float currentX, float nextX) =>
+        new(Owns(currentX) ? HomeX : currentX, nextX, true);
+}

@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Mobile.Previews;
 using Il2CppTheBazaar.UI.Tooltips;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,25 +9,6 @@ namespace BazaarPlusPlus.Android.Patches;
 /// <summary>
 /// Rebalances the monster ("野怪") detail view once the detail column is mirrored to the left edge.
 /// </summary>
-/// <remarks>
-/// The game lays an encounter out for the native right-hand column: the portrait takes most of the
-/// card and the item board below it is fitted to a narrow strip, anchored hard to the left. With the
-/// column on the right that reads fine; mirrored to the left, the art and the board are the first
-/// things the screen border cuts, and the board stays small while the portrait keeps its height.
-/// So while the column is drawn on the left: the portrait of the raised encounter is scaled back, the
-/// item board is grown until it fills the column, and both are pushed back inside the left border by
-/// the overhang that was measured, not by a guessed constant.
-/// </remarks>
-/// <remarks>
-/// The board is found twice over, on purpose. The owning <see cref="CardTooltipController"/> is the
-/// precise answer, but which controller instance draws the raised encounter is a runtime detail: it
-/// depends on whether the long press uses the primary or the secondary column, and on whether the
-/// controller has been rebuilt since. A build that only recognises the controller route silently
-/// does nothing when that guess is wrong, which is indistinguishable from a patch that never loaded.
-/// So when no controller names a column on the left half, the monster board is looked for directly:
-/// an active <see cref="MonsterBoardTooltip"/> drawn on the left half *is* the mirrored encounter,
-/// whatever instance owns it.
-/// </remarks>
 internal static class MonsterDetailLayout
 {
     private const float MinUsefulPixels = 1f;
@@ -46,13 +28,7 @@ internal static class MonsterDetailLayout
     private sealed class Tracked
     {
         public RectTransform Node = null!;
-        public Vector3 PositionHome;
-
-        // What this pass last wrote. A node whose current value differs from it was moved by the
-        // game since (the column was re-laid out), so that value becomes the new rest position
-        // instead of being treated as our own offset.
-        public Vector3 AppliedPosition;
-        public bool Applied;
+        public MonsterBoardShift Shift;
     }
 
     private static readonly Dictionary<IntPtr, Tracked> Boards = new();
@@ -93,7 +69,7 @@ internal static class MonsterDetailLayout
         }
     }
 
-    /// <summary>Puts every scaled and shifted node back where the game left it.</summary>
+    /// <summary>Undo only our own horizontal displacement.</summary>
     public static void RestoreAll()
     {
         if (Boards.Count == 0)
@@ -109,8 +85,11 @@ internal static class MonsterDetailLayout
             {
                 if (state.Node == null)
                     continue;
-                state.Node.localPosition = state.PositionHome;
-                state.Applied = false;
+                var current = state.Node.localPosition;
+                if (!state.Shift.Owns(current.x))
+                    continue;
+                current.x = state.Shift.HomeX;
+                state.Node.localPosition = current;
             }
             catch (System.Exception)
             {
@@ -276,11 +255,6 @@ internal static class MonsterDetailLayout
             return;
         }
         var canvas = TooltipPositionPatch.CanvasOf(boardNode.transform);
-        if (!TooltipPositionPatch.TryScreenRect(boardNode, canvas, out var boardRect))
-        {
-            return;
-        }
-
         // The board root is full-screen (its own edge is off-screen and its anchors stretch it), so
         // moving it never moves the art inside. The content the player sees (portrait + sockets +
         // health) hangs under a single "MainSize" node; move that instead, so the whole monster view
@@ -291,19 +265,12 @@ internal static class MonsterDetailLayout
             return;
         }
 
-        var state = Track(Boards, content);
-        // Measure the content's left edge (sockets / carpet), not the full-screen root's, then move
-        // the content by exactly the amount that puts that edge clear of the column. Incremental and
-        // self-stabilising: once the content clears the column the delta is zero and the write stops,
-        // and if the game snaps the content back the next pass re-measures and corrects again.
-        var contentMinX = ContentMinX(board, canvas, boardRect.xMin);
-        var targetMinX = column.xMax + ColumnClearGapPixels;
-        var delta = targetMinX - contentMinX;
-        if (Mathf.Abs(delta) > MinUsefulPixels)
-        {
-            ShiftBy(content, state, delta);
-            state.Applied = true;
-        }
+        // A full-screen root does not move with MainSize. Using its edge during loading
+        // would add the same displacement every frame until the sockets appear.
+        var contentMinX = ContentMinX(board, canvas);
+        var delta = column.xMax + ColumnClearGapPixels - contentMinX;
+        if (float.IsFinite(delta) && Mathf.Abs(delta) > MinUsefulPixels)
+            ShiftBy(content, delta);
     }
 
     /// <summary>
@@ -311,14 +278,12 @@ internal static class MonsterDetailLayout
     /// carpet they sit on. The board root itself is full-screen and its edge is off-screen, so the
     /// shift must be solved against this content, not the root.
     /// </summary>
-    private static float ContentMinX(MonsterBoardTooltip board, Canvas? canvas, float fallback)
+    private static float ContentMinX(MonsterBoardTooltip board, Canvas? canvas)
     {
         // The board root is full-screen with an off-screen left edge, so it must not seed the minimum:
         // seeded with the root's edge, every socket and the carpet read larger and the content edge is
-        // never returned. Seed with +inf so the first real measurement wins, and only fall back when
-        // nothing measured at all.
-        var min = float.MaxValue;
-        var found = false;
+        // never returned. Leave the result non-finite until a child can be measured.
+        var min = float.PositiveInfinity;
         try
         {
             var sockets = board._sockets;
@@ -331,7 +296,6 @@ internal static class MonsterDetailLayout
                     if (TooltipPositionPatch.TryScreenRect(socket, canvas, out var r))
                     {
                         min = Mathf.Min(min, r.xMin);
-                        found = true;
                     }
                 }
             }
@@ -341,15 +305,14 @@ internal static class MonsterDetailLayout
                 if (TooltipPositionPatch.TryScreenRect(carpet.rectTransform, canvas, out var cr))
                 {
                     min = Mathf.Min(min, cr.xMin);
-                    found = true;
                 }
             }
         }
         catch (System.Exception)
         {
-            // An unreadable part falls back to the board edge.
+            // Keep any valid child measurements.
         }
-        return found ? min : fallback;
+        return min;
     }
 
     /// <summary>
@@ -385,49 +348,23 @@ internal static class MonsterDetailLayout
         return null;
     }
 
-    private static Tracked Track(Dictionary<IntPtr, Tracked> tracked, RectTransform node)
+    private static void ShiftBy(RectTransform node, float pixels)
     {
-        if (!tracked.TryGetValue(node.Pointer, out var state))
-        {
-            state = new Tracked
-            {
-                Node = node,
-                PositionHome = node.localPosition,
-                AppliedPosition = node.localPosition,
-            };
-            tracked[node.Pointer] = state;
-            return state;
-        }
-        // The game re-lays the column out on every long press; when it does, the node lands somewhere
-        // this pass did not put it. That position is the new native rest, not a stale offset.
-        try
-        {
-            if (state.Applied && (node.localPosition - state.AppliedPosition).sqrMagnitude > 1e-4f)
-            {
-                state.PositionHome = node.localPosition;
-                state.AppliedPosition = node.localPosition;
-            }
-        }
-        catch (System.Exception)
-        {
-            // A node torn down between frames keeps whatever rest position it had.
-        }
-        return state;
-    }
-
-    private static void ShiftBy(RectTransform node, Tracked state, float pixels)
-    {
-        // A layout group would overwrite the position on its next rebuild, so the shift is skipped
-        // there instead of being applied for one frame and lost.
         var parent = node.parent;
-        if (parent != null && parent.GetComponent<LayoutGroup>() != null)
-        {
+        if (parent == null || parent.GetComponent<LayoutGroup>() != null)
             return;
-        }
-        var scale = parent != null ? parent.lossyScale.x : 0f;
-        if (Mathf.Abs(scale) < 1e-5f)
+        var scale = parent.lossyScale.x;
+        if (!float.IsFinite(scale) || Mathf.Abs(scale) < 1e-5f)
             return;
-        node.localPosition += Vector3.right * (pixels / scale);
-        state.AppliedPosition = node.localPosition;
+        var position = node.localPosition;
+        var nextX = position.x + pixels / scale;
+        if (!float.IsFinite(nextX))
+            return;
+        if (!Boards.TryGetValue(node.Pointer, out var state) || state.Node == null)
+            Boards[node.Pointer] = state = new Tracked { Node = node };
+        var shift = state.Shift.Move(position.x, nextX);
+        position.x = nextX;
+        node.localPosition = position;
+        state.Shift = shift;
     }
 }

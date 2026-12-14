@@ -347,4 +347,21 @@ public sealed class TouchTooltipPositionTests
             public T Value { get; set; } = default!;
         }
     }
+
+    [Fact]
+    public void Monster_board_refinements_keep_the_original_horizontal_home()
+    {
+        var shift = default(MonsterBoardShift).Move(-100, 350);
+        shift = shift.Move(350, 360);
+        Assert.True(shift.Owns(360));
+        Assert.Equal(-100, shift.HomeX);
+    }
+
+    [Fact]
+    public void Monster_board_does_not_restore_over_a_native_relayout()
+    {
+        var shift = default(MonsterBoardShift).Move(10, 300);
+        Assert.False(shift.Owns(25));
+        Assert.Equal(25, shift.Move(25, 310).HomeX);
+    }
 }
