@@ -33,14 +33,24 @@ internal static class CardTooltipHidePatch
 {
     // Mobile input dismisses the native tooltip after the BPP button's onClick, even for touches
     // inside its own drawer.
+    //
+    // It also dismisses it while a press is down on a column the dock has mirrored: the game answers
+    // "is this press on the panel" from the edge it placed the column on, and a mirrored column is no
+    // longer there. That reads as a tap outside, tears the panel down under the finger, and leaves
+    // nothing to scroll -- which is the "it will not scroll once it has moved" case.
     [HarmonyPrefix]
     private static bool Prefix() =>
         Il2CppTheBazaar.Data.IsInCombat
-        || AndroidPatchHost.Features?.PreviewSwitches?.ContainsPointer() != true;
+        || (
+            AndroidPatchHost.Features?.PreviewSwitches?.ContainsPointer() != true
+            && !TooltipPositionPatch.PressOnMirroredColumn()
+        );
 
     [HarmonyPostfix]
-    private static void Postfix(TooltipParentComponent __instance)
+    private static void Postfix(TooltipParentComponent __instance, bool __runOriginal)
     {
+        if (!__runOriginal)
+            return;
         AndroidPatchHost.CountTooltipHidden();
         try
         {
@@ -51,6 +61,95 @@ internal static class CardTooltipHidePatch
             AndroidPatchHost.ReportProbeError("upgrade_preview", exception);
         }
     }
+}
+
+[HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.Lock))]
+internal static class CardTooltipLockPatch
+{
+    private struct LockState
+    {
+        public UnityEngine.Vector3? Offset;
+        public float Height;
+    }
+
+    [HarmonyPrefix]
+    private static void Prefix(CardTooltipController __instance, out LockState __state)
+    {
+        TooltipPositionPatch.BeginLock(__instance, out __state.Offset);
+        __state.Height = TooltipPositionPatch.BeginPortraitZoom(__instance);
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(CardTooltipController __instance, LockState __state)
+    {
+        if (__instance == null)
+            return;
+        if (__state.Offset is { } offset)
+            __instance.mobileLockWorldOffset = offset;
+        if (__state.Height > 0f)
+            __instance.mobileLockedScreenHeight = __state.Height;
+        if (!__instance.isLocked)
+            TooltipPositionPatch.EndLock(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.Unlock))]
+internal static class CardTooltipUnlockPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(CardTooltipController __instance) =>
+        TooltipPositionPatch.EndLock(__instance);
+}
+
+[HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.ShowTooltipController))]
+internal static class CardTooltipShowPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(
+        CardTooltipController __instance,
+        UnityEngine.Transform __0,
+        Il2CppTheBazaar.Tooltips.ITooltipData __2,
+        bool __3
+    )
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
+        var current = __instance.CurrentTooltipData;
+        if ((current?.Pointer ?? IntPtr.Zero) == (__2?.Pointer ?? IntPtr.Zero))
+            return;
+        TooltipPositionPatch.BeginShow(__instance, __0, __3);
+    }
+}
+
+[HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.StartTooltipFadeOut))]
+internal static class CardTooltipBeginFadePatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(CardTooltipController __instance)
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            return;
+        if (
+            !__instance._isInitialized
+            || !__instance.gameObject.activeInHierarchy
+            || (
+                Il2CppTheBazaar.Data.TooltipParentComponent
+                    is { IsCardToCardTransitionActive: true }
+                && __instance.GetDisplayMode()
+                    != BaseTooltipController.DisplayMode.SecondaryUpgradeTooltip
+            )
+        )
+            return;
+        TooltipPositionPatch.BeginClose(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.OnFadeOutComplete))]
+internal static class CardTooltipFadeOutPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(CardTooltipController __instance) =>
+        TooltipPositionPatch.EndClose(__instance);
 }
 
 [HarmonyPatch(typeof(CardTooltipTypeHandler), nameof(CardTooltipTypeHandler.RenderCardContents))]

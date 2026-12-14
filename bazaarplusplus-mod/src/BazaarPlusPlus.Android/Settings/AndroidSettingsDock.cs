@@ -23,14 +23,16 @@ internal sealed record AndroidSettingsDockHooks(
     Func<AndroidGameUpdateStatus> GameUpdateStatus,
     Action OpenGameUpdate,
     Action? RefreshPreviews = null,
-    Action? ChineseLocaleModeChanged = null
+    Action? ChineseLocaleModeChanged = null,
+    Action? TooltipPositionChanged = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
     ISetting<bool> UpgradePreview,
     ISetting<int> PreviewTextSize,
     ISetting<bool> FrameRatePriority,
-    ISetting<int> RenderScale
+    ISetting<int> RenderScale,
+    ISetting<TooltipPositionPreset> TooltipPosition
 );
 
 internal static class AndroidSettingsDock
@@ -115,6 +117,16 @@ internal static class AndroidSettingsDock
                 {
                     LogChanged("Touch", "PreviewTextSize", percent);
                     hooks.RefreshPreviews?.Invoke();
+                }
+            )
+        );
+        registry.Register(
+            TouchTooltipPosition.DockEntry(
+                settings.TooltipPosition,
+                preset =>
+                {
+                    LogChanged("Touch", "TooltipPosition", preset);
+                    hooks.TooltipPositionChanged?.Invoke();
                 }
             )
         );

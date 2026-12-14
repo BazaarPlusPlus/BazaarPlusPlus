@@ -33,6 +33,7 @@ public sealed class AndroidSettingsDockTests
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RenderScale",
+                "TooltipPosition",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -51,6 +52,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
             },
             dock.Rows.Select(row => row.ControlKind)
@@ -83,6 +85,7 @@ public sealed class AndroidSettingsDockTests
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
                 "RenderScale",
+                "TooltipPosition",
                 "GameHistory",
                 "GameUpdate",
             },
@@ -111,6 +114,40 @@ public sealed class AndroidSettingsDockTests
             state => Assert.False(state.Interactable)
         );
         Assert.True(states.Single(state => state.Key == "DetailedPreview").ToggleOn);
+    }
+
+    [Fact]
+    public void Tooltip_position_defaults_to_auto_and_labels_the_native_side()
+    {
+        var dock = new Dock();
+        var row = dock.Row("TooltipPosition");
+        Assert.Equal("Card info position", row.ResolveLabel("en"));
+        Assert.Equal("卡牌信息位置", row.ResolveLabel("zh-Hans"));
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(
+            new[] { "Auto (left when covering)", "Right (native)", "Always left" },
+            state.Options
+        );
+        Assert.Equal("右侧（原版）", row.ResolveChoiceState("zh-Hans").Options[1]);
+        Assert.Equal(0, state.SelectedIndex);
+        Assert.Equal(TooltipPositionPreset.Auto, dock.Store.TooltipPosition.Value);
+        Assert.Empty(dock.Calls);
+    }
+
+    [Theory]
+    [InlineData(1, TooltipPositionPreset.Right)]
+    [InlineData(2, TooltipPositionPreset.Left)]
+    public void Tooltip_position_writes_the_touch_setting_and_refreshes_once(
+        int index,
+        TooltipPositionPreset expected
+    )
+    {
+        var dock = new Dock();
+        var row = dock.Row("TooltipPosition");
+        row.SelectStandardChoice!(index);
+        Assert.Equal(expected, dock.Store.TooltipPosition.Value);
+        Assert.Equal(index, row.ResolveChoiceState!("en").SelectedIndex);
+        Assert.Equal(new[] { "tooltip_position_changed" }, dock.Calls);
     }
 
     [Fact]
@@ -380,7 +417,8 @@ public sealed class AndroidSettingsDockTests
                     TouchUpgradePreviewSetting.Bind(Store),
                     TouchPreviewTextSize.Bind(Store),
                     Android.FrameRatePriority,
-                    Android.RenderScale
+                    Android.RenderScale,
+                    TouchTooltipPosition.Bind(Store)
                 ),
                 new AndroidSettingsDockHooks(
                     reason => Calls.Add($"release_upgrade_preview:{reason}"),
@@ -389,7 +427,8 @@ public sealed class AndroidSettingsDockTests
                     () => GameUpdateStatus,
                     () => Calls.Add("open_game_update"),
                     () => Calls.Add("refresh_previews"),
-                    () => Calls.Add("locale_changed")
+                    () => Calls.Add("locale_changed"),
+                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed")
                 )
             );
             Rows = registry
@@ -433,6 +472,9 @@ public sealed class AndroidSettingsDockTests
             _bound[(section, key)] = setting;
             return setting;
         }
+
+        public ISetting<TooltipPositionPreset> TooltipPosition =>
+            (ISetting<TooltipPositionPreset>)_bound[("Touch", "TooltipPosition")];
 
         public ISetting<bool> Bool(string section, string key) =>
             (ISetting<bool>)_bound[(section, key)];

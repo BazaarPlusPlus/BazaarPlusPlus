@@ -129,7 +129,10 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     public NativeHudState ReadNativeHud() =>
         new(
             AndroidNativeHud.HasPopup,
-            AndroidNativeHud.IsInspectingCard,
+            // The card detail column counts as "inspecting" and hides the shortcut icons and the
+            // combat clock. Once BPP has mirrored that column to the left, those icons sit on their
+            // own overlay above it, so opening the panel must not take 图鉴/构筑/计时 away.
+            AndroidNativeHud.IsInspectingCard && !Patches.TooltipPositionPatch.AnyDockedLeft(),
             Il2CppTheBazaar.AppState.CurrentState is { } state
                 && Il2CppTheBazaar.DataExtensions.IsEndOfRunState(state),
             AndroidNativeHud.IsChangingScene

@@ -66,7 +66,13 @@ internal sealed class AndroidHostRuntime
     public AndroidHostRuntime()
     {
         // Cached once: a lambda over this would allocate a delegate every frame.
-        _tickTouchUi = () => _touchUi?.Tick();
+        _tickTouchUi = () =>
+        {
+            _touchUi?.Tick();
+            // The game re-docks the card column on every layout pass; this keeps it where the
+            // player asked for when the native detours are not the last writer of the frame.
+            TooltipPositionPatch.Tick();
+        };
         _interaction = new AndroidInteractionLifecycle(
             new AndroidInteractionOperations
             {
@@ -156,6 +162,12 @@ internal sealed class AndroidHostRuntime
         LogHooksSummary();
     }
 
+    /// <summary>
+    /// LateUpdate. A tooltip position override only sticks when it is the last write of the frame,
+    /// so the dock runs again here after the game's own Update has placed the column.
+    /// </summary>
+    public void LateFrame() => Patches.TooltipPositionPatch.LateTick();
+
     private void RefreshVersionLabel()
     {
         var revision = MainMenuVersionUpdateState.Current.Revision;
@@ -235,6 +247,7 @@ internal sealed class AndroidHostRuntime
         AndroidAppLifecycle.PauseChanged = null;
         var features = AndroidPatchHost.Features;
         AndroidPatchHost.Retire();
+        TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
         features?.QuestPreview.Dispose();
         _endOfRunCapture?.Dispose();
@@ -290,6 +303,7 @@ internal sealed class AndroidHostRuntime
                 var android = new AndroidSettings(settings);
                 var upgradePreview = TouchUpgradePreviewSetting.Bind(settings);
                 var previewTextSize = TouchPreviewTextSize.Bind(settings);
+                var tooltipPosition = TouchTooltipPosition.Bind(settings);
                 _frameRate = new Game.AndroidFrameRatePriority(() =>
                     android.FrameRatePriority.Value
                 );
@@ -357,7 +371,8 @@ internal sealed class AndroidHostRuntime
                         () => shared.EnableCombatStatusBarConfig.Value,
                         runContext,
                         gameState,
-                        combatStatus.TogglePause
+                        combatStatus.TogglePause,
+                        MonsterDetailLayout.CoversClock
                     ),
                     previewSwitches,
                     screenFill,
@@ -373,10 +388,12 @@ internal sealed class AndroidHostRuntime
                         upgradePreview,
                         previewTextSize,
                         android.FrameRatePriority,
-                        android.RenderScale
+                        android.RenderScale,
+                        tooltipPosition
                     ),
                     new AndroidSettingsDockHooks(
                         ReleaseUpgradePreview: AndroidUpgradePreview.Release,
+                        TooltipPositionChanged: TooltipPositionPatch.Refresh,
                         HistoryAvailable: () =>
                             _historyPanel != null && !Il2CppTheBazaar.Data.IsInCombat,
                         OpenHistory: () => _historyPanel?.Open("settings"),
@@ -415,7 +432,8 @@ internal sealed class AndroidHostRuntime
                         combatStatus,
                         versionCheck,
                         _updatePrompt,
-                        _endOfRunCapture
+                        _endOfRunCapture,
+                        tooltipPosition
                     )
                 );
             },
