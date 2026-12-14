@@ -370,7 +370,8 @@ internal sealed class AndroidHostRuntime
                         () => shared.EnableCombatStatusBarConfig.Value,
                         runContext,
                         gameState,
-                        combatStatus.TogglePause
+                        combatStatus.TogglePause,
+                        MonsterDetailLayout.CoversClock
                     ),
                     previewSwitches,
                     screenFill,

@@ -67,8 +67,18 @@ internal static class CardTooltipHidePatch
 internal static class CardTooltipLockPatch
 {
     [HarmonyPrefix]
-    private static void Prefix(CardTooltipController __instance) =>
+    private static void Prefix(CardTooltipController __instance, out float __state)
+    {
         TooltipPositionPatch.BeginLock(__instance);
+        __state = TooltipPositionPatch.BeginPortraitZoom(__instance);
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(CardTooltipController __instance, float __state)
+    {
+        if (__state > 0f && __instance != null)
+            __instance.mobileLockedScreenHeight = __state;
+    }
 }
 
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.Unlock))]

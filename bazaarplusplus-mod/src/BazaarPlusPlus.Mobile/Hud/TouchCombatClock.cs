@@ -15,7 +15,8 @@ internal sealed record TouchCombatClockData(
     Func<bool> Enabled,
     IRunContext RunContext,
     IGameStateProbe GameState,
-    Action TogglePause
+    Action TogglePause,
+    Func<bool> CoveredByPreview
 );
 
 internal sealed class TouchCombatClock : IDisposable
@@ -91,7 +92,7 @@ internal sealed class TouchCombatClock : IDisposable
                 panelOpen,
                 shown
             );
-        if (!visible)
+        if (!visible || (!state.IsCombatPlaybackActive && _data.CoveredByPreview()))
         {
             Hide();
             if (shown)

@@ -33,6 +33,26 @@ internal static class MonsterDetailLayout
 
     private static readonly Dictionary<IntPtr, Tracked> Boards = new();
     internal static bool HasChanges => Boards.Count != 0;
+
+    // The right-hand encounter board occupies the clock's corner. Check the live board,
+    // not the saved offsets: those survive a close for the animation grace period.
+    internal static bool CoversClock()
+    {
+        if (!TooltipPositionPatch.AnyDockedLeft())
+            return false;
+        var host = Il2CppTheBazaar.Data.TooltipParentComponent;
+        return host != null
+            && (
+                Visible(host.CardTooltipController) || Visible(host.SecondaryCardTooltipController)
+            );
+
+        static bool Visible(CardTooltipController? controller)
+        {
+            var board = controller != null ? controller._monsterBoardTooltip : null;
+            return board != null && board.gameObject.activeInHierarchy;
+        }
+    }
+
     private static int _errorReports;
     private static float _lastDockedAt;
 

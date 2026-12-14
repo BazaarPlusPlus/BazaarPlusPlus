@@ -34,6 +34,7 @@ internal static partial class TooltipPositionPatch
                 offset.x = Mathf.Abs(offset.x);
             controller.mobileLockWorldOffset = offset;
             _raised = controller;
+            _monsterFlight = false;
             dock.FlightStart = UnityEngine.Time.unscaledTime;
             dock.FlightDuration = Mathf.Max(0f, controller.LockAnimationTime);
             dock.FlightOrigin = new Vector3(float.NaN, 0f, 0f);
@@ -46,7 +47,14 @@ internal static partial class TooltipPositionPatch
                         controller.CurrentCard
                     );
             if (camera != null && card != null)
-                dock.FlightOrigin = camera.WorldToScreenPoint(card.transform.position);
+            {
+                _monsterFlight =
+                    card.TryCast<Il2Cpp.EncounterController>() != null
+                    && controller._monsterBoardRenderer != null
+                    && controller._monsterBoardRenderer.ShouldShow();
+                var root = _monsterFlight ? card.GetTransformToMove() : card.transform;
+                dock.FlightOrigin = camera.WorldToScreenPoint(root.position);
+            }
         }
         catch (System.Exception exception)
         {
@@ -67,6 +75,24 @@ internal static partial class TooltipPositionPatch
     }
 
     private static CardTooltipController? _raised;
+    private static bool _monsterFlight;
+
+    // The native lock computes the destination depth synchronously from this height.
+    // Do not rescale the live encounter transform or its return animation.
+    internal static float BeginPortraitZoom(CardTooltipController controller)
+    {
+        if (
+            !_monsterFlight
+            || _raised?.Pointer != controller.Pointer
+            || AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+        )
+            return 0f;
+        var height = controller.mobileLockedScreenHeight;
+        if (!(height > 0f))
+            return 0f;
+        controller.mobileLockedScreenHeight = height * 0.78f;
+        return height;
+    }
 
     private static void CenterRaisedCard()
     {
@@ -85,7 +111,7 @@ internal static partial class TooltipPositionPatch
         );
         if (camera == null || card == null || !card.gameObject.activeInHierarchy)
             return;
-        var transform = card.transform;
+        var transform = _monsterFlight ? card.GetTransformToMove() : card.transform;
         var point = camera.WorldToScreenPoint(transform.position);
         if (!(point.z > 0f) || !float.IsFinite(point.x))
             return;
@@ -102,6 +128,17 @@ internal static partial class TooltipPositionPatch
         var center = TouchTooltipPosition.LockCenter(left, Screen.width, column.width, inset);
         if (!double.IsFinite(center))
             return;
+        var targetY = Screen.height * 0.5f;
+        if (_monsterFlight)
+        {
+            var portrait = TouchTooltipPosition.MonsterCenter(
+                center,
+                Screen.width - column.width - inset,
+                Screen.height
+            );
+            center = portrait.X;
+            targetY = (float)portrait.Y;
+        }
         if (!float.IsFinite(dock.FlightOrigin.x))
             dock.FlightOrigin = point;
         var elapsed = UnityEngine.Time.unscaledTime - dock.FlightStart;
@@ -116,7 +153,7 @@ internal static partial class TooltipPositionPatch
         var y = (float)
             TouchTooltipPosition.FlightPosition(
                 dock.FlightOrigin.y,
-                Screen.height * 0.5f,
+                targetY,
                 elapsed,
                 dock.FlightDuration
             );

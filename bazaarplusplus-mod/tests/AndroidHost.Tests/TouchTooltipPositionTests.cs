@@ -364,4 +364,23 @@ public sealed class TouchTooltipPositionTests
         Assert.False(shift.Owns(25));
         Assert.Equal(25, shift.Move(25, 310).HomeX);
     }
+
+    [Theory]
+    [InlineData(true, 3200, 2136, 1060, 120)]
+    [InlineData(false, 3200, 2136, 1060, 0)]
+    [InlineData(true, 2400, 1080, 780, 40)]
+    public void Monster_portrait_clears_the_right_hud_and_item_row(
+        bool left,
+        double width,
+        double height,
+        double column,
+        double inset
+    )
+    {
+        var center = TouchTooltipPosition.LockCenter(left, width, column, inset);
+        var free = width - column - inset;
+        var portrait = TouchTooltipPosition.MonsterCenter(center, free, height);
+        Assert.InRange(portrait.X, center - free * .15, center - free * .05);
+        Assert.InRange(portrait.Y, height * .60, height * .68);
+    }
 }

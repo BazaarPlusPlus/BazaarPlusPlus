@@ -66,6 +66,14 @@ internal static class TouchTooltipPosition
         return start + (end - start) * t * t * (3 - 2 * t);
     }
 
+    // Screen coordinates start at the bottom. Reserve the bottom row for items and
+    // the right edge of the free area for the health bar and skills.
+    internal static (double X, double Y) MonsterCenter(
+        double center,
+        double availableWidth,
+        double height
+    ) => (center - availableWidth * 0.09, height * 0.64);
+
     internal static double LockCenter(bool left, double width, double columnWidth, double inset)
     {
         var occupied = columnWidth + inset;
