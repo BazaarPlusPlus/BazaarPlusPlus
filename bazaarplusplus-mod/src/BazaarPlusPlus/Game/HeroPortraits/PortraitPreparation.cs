@@ -62,15 +62,13 @@ internal sealed class PortraitPreparation
             return memory.Fit != null;
         var key = NativePortraitResourceIdentity.Capture(skin, sprite);
         var indexed = key != null && _resources.TryGet(key, out _);
-        var legacy = !indexed && key != null && _resources.CanProbeLegacy(key);
         Report(
             sprite.name,
             indexed ? "indexed_candidate"
-                : legacy ? "legacy_candidate"
                 : key == null ? "resource_key_unavailable"
                 : "not_indexed"
         );
-        return indexed || legacy;
+        return indexed;
     }
 
     internal async Task<Prepared?> PrepareAsync(
