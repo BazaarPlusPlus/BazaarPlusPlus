@@ -1,15 +1,7 @@
 import { HEROES } from './commands';
 import type { Card, HeroRow, HeroSnapshot, Run } from './model';
 
-const RANKS = new Set([
-  'Bronze',
-  'Silver',
-  'Gold',
-  'Diamond',
-  'Master',
-  'Masters',
-  'Legendary'
-]);
+const RANKS = new Set(['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary']);
 export const accepted = (r: Run) =>
   HEROES.includes(r.hero) &&
   RANKS.has(r.rank ?? '') &&

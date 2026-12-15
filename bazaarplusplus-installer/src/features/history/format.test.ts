@@ -16,13 +16,11 @@ const enT = (key: Parameters<typeof formatMessage>[1]) =>
 
 describe('History rank labels', () => {
   it.each([
-    ['Legend', '传奇', 'Legendary'],
     ['Legendary', '传奇', 'Legendary'],
     ['Gold 1', '黄金 1', 'Gold 1'],
     ['Diamond III', '钻石 III', 'Diamond III'],
     ['bronze', '青铜', 'Bronze'],
     ['Silver', '白银', 'Silver'],
-    ['Masters', '大师', 'Master'],
     ['Mythic', 'Mythic', 'Mythic']
   ])('presents rank %s in each locale', (rank, zh, en) => {
     expect(formatRank(rank, zhT)).toBe(zh);

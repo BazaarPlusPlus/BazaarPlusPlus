@@ -284,7 +284,6 @@ const zh = {
   rankSilver: '白银',
   rankGold: '黄金',
   rankDiamond: '钻石',
-  rankMaster: '大师',
   rankLegendary: '传奇',
   historyProblemUnavailable:
     '未找到可用的本地战绩数据库。请先在安装页选择正确的游戏目录。',
@@ -798,7 +797,6 @@ const en: Record<MessageKey, string> = {
   rankSilver: 'Silver',
   rankGold: 'Gold',
   rankDiamond: 'Diamond',
-  rankMaster: 'Master',
   rankLegendary: 'Legendary',
   historyProblemUnavailable:
     'No local History database is available. Select the correct game directory on the Install page.',
