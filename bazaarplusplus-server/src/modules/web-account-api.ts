@@ -59,7 +59,11 @@ interface AccountRecord {
 
 interface WebMeResponse {
   email: string;
-  game: { user_name: string | null; linked_at_ms: number } | null;
+  game: {
+    user_name: string | null;
+    linked_at_ms: number;
+    can_upgrade_sdk: boolean;
+  } | null;
 }
 
 function isAllowedOrigin(origin: string, requestUrl: URL): boolean {
@@ -651,7 +655,11 @@ async function handleGetMe(
     game:
       session.gameAccountId === null || session.linkedAtMs === null
         ? null
-        : { user_name: session.gameUserName, linked_at_ms: session.linkedAtMs }
+        : {
+            user_name: session.gameUserName,
+            linked_at_ms: session.linkedAtMs,
+            can_upgrade_sdk: isLegacyUuid(session.gameAccountId)
+          }
   };
   return jsonResponse(body, { status: 200, requestId });
 }

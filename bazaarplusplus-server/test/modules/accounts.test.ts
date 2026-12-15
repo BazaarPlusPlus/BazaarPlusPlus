@@ -1369,7 +1369,11 @@ describe('website account API', () => {
     }>();
     expect(me).toEqual({
       email: 'me@example.com',
-      game: { user_name: 'Me', linked_at_ms: expect.any(Number) }
+      game: {
+        user_name: 'Me',
+        linked_at_ms: expect.any(Number),
+        can_upgrade_sdk: false
+      }
     });
 
     const unlinkedCookie = await register(harness, 'empty@example.com');
@@ -1635,20 +1639,25 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
       RequestInit
     ];
     expect(calledUrl).toBe(OFFICIAL_SDK_ACCOUNT_URL);
+    expect(calledInit.redirect).toBe('manual');
     const headers = new Headers(calledInit.headers);
     expect(headers.get('Authorization')).toBe('Bearer sdk.access.token.secret');
     expect(headers.get('X-Platform')).toBeNull();
     expect(headers.get('X-ClientFlavor')).toBeNull();
 
     const accountId = await accountIdOf('sdk-fresh@example.com');
-    const identityRows = await env.DB.prepare(
-      `SELECT game_account_id FROM bpp_account_game_identities WHERE account_id = ?1`
+    const primary = await env.DB.prepare(
+      `SELECT game_account_id FROM bpp_accounts WHERE account_id = ?1`
     )
       .bind(accountId)
-      .all<{ game_account_id: string }>();
-    expect(identityRows.results.map((r) => r.game_account_id)).toEqual([
-      SDK_BIG_INT64
-    ]);
+      .first<{ game_account_id: string }>();
+    expect(primary?.game_account_id).toBe(SDK_BIG_INT64);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1`,
+        accountId
+      )
+    ).toBe(0);
 
     // Once bound to an SDK int64 ID, minting another Bind Code is refused.
     const nextCode = await webPost(harness, '/api/bind-code', {}, cookie);
@@ -1775,6 +1784,26 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
     );
     expect(timedOut.status).toBe(502);
     expect(await errorCode(timedOut)).toBe('game_api_unavailable');
+
+    // Redirect responses are never followed on either legacy or SDK backends.
+    for (const status of [301, 302, 307, 308]) {
+      for (const body of [
+        bindBody(code, LEGACY_UUID),
+        sdkBindBody(code, SDK_BIG_INT64)
+      ]) {
+        fetchSpy.mockResolvedValueOnce(
+          new Response(null, {
+            status,
+            headers: { Location: 'https://playthebazaar.com/redirected' }
+          })
+        );
+        const redirected = await modPost(harness, '/account/bind', body);
+        expect(redirected.status).toBe(502);
+        expect(await errorCode(redirected)).toBe('game_api_unavailable');
+        const [, init] = fetchSpy.mock.calls.at(-1) as [string, RequestInit];
+        expect(init.redirect).toBe('manual');
+      }
+    }
   });
 
   test('upgrading a legacy UUID account to Bazaar.Sdk int64 preserves legacy runs, reviews, achievements, and pending review eligibility', async () => {
@@ -1808,8 +1837,13 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
       'old_badge'
     );
 
-    // Legacy UUID accounts may mint a Bind Code to upgrade to Bazaar.Sdk,
-    // but cannot swap to a different legacy UUID.
+    // Legacy UUID accounts report can_upgrade_sdk: true and may mint a Bind Code
+    // to upgrade to Bazaar.Sdk, but cannot swap to a different legacy UUID.
+    const meBeforeUpgrade = await webGet(harness, '/api/me', cookie);
+    expect(await meBeforeUpgrade.json()).toMatchObject({
+      email: 'upgrade@example.com',
+      game: { user_name: 'LegacyName', can_upgrade_sdk: true }
+    });
     const upgradeCode = await newBindCode(harness, cookie);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fetchSpy.mockResolvedValueOnce(
@@ -1844,7 +1878,7 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
     const me = await webGet(harness, '/api/me', cookie);
     expect(await me.json()).toMatchObject({
       email: 'upgrade@example.com',
-      game: { user_name: 'UpgradedName' }
+      game: { user_name: 'UpgradedName', can_upgrade_sdk: false }
     });
     expect((await webPost(harness, '/api/bind-code', {}, cookie)).status).toBe(
       409
@@ -1854,9 +1888,7 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
     )
       .bind(accountId)
       .all<{ game_account_id: string }>();
-    expect(ids.results.map((r) => r.game_account_id)).toEqual(
-      [LEGACY_UUID, SDK_UPGRADE_INT64].sort()
-    );
+    expect(ids.results.map((r) => r.game_account_id)).toEqual([LEGACY_UUID]);
 
     await uploadRun(harness, {
       bundleId: '01J00000000000000000009103',
@@ -2058,6 +2090,122 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
           sdkBindBody(strangerCode, SDK_UPGRADE_INT64)
         )
       ).status
+    ).toBe(200);
+  });
+
+  test('migration triggers keep identity ownership synchronized when the previous Worker unlinks or rebinds', async () => {
+    const harness = makeHarness();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const mixedUuid = '22222222-3333-4444-5555-666666666666';
+    const accountA = await linkedAccount(
+      harness,
+      'mixed-a@example.com',
+      mixedUuid,
+      'MixedA'
+    );
+    const cookieB = await register(harness, 'mixed-b@example.com');
+    const accountBId = await accountIdOf('mixed-b@example.com');
+    const cookieC = await register(harness, 'mixed-c@example.com');
+    const accountCId = await accountIdOf('mixed-c@example.com');
+
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009201',
+      runId: 'run-mixed-uuid',
+      uploaderAccountId: mixedUuid,
+      runProjection: RUN_PROJECTION,
+      runBytes: runBytesLegacy
+    });
+
+    // Previous Worker unlinks Account A by updating only bpp_accounts.
+    await env.DB.prepare(
+      `UPDATE bpp_accounts
+       SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
+       WHERE account_id = ?1`
+    )
+      .bind(accountA.accountId, Date.now())
+      .run();
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1`,
+        accountA.accountId
+      )
+    ).toBe(0);
+
+    // Previous Worker then binds the UUID to Account B by updating only bpp_accounts.
+    await env.DB.prepare(
+      `UPDATE bpp_accounts
+       SET game_account_id = ?2, game_user_name = 'MixedB', linked_at_ms = ?3, updated_at_ms = ?3
+       WHERE account_id = ?1 AND game_account_id IS NULL`
+    )
+      .bind(accountBId, mixedUuid, Date.now())
+      .run();
+
+    // New Worker links Account A to SDK ID 42. Account A must NOT retain access to mixedUuid.
+    const codeA = await newBindCode(harness, accountA.cookie);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(officialSdkAccountRaw('42', 'MixedASdk'));
+    expect(
+      (await modPost(harness, '/account/bind', sdkBindBody(codeA, '42'))).status
+    ).toBe(200);
+
+    expect(
+      await (await webGet(harness, '/api/runs', accountA.cookie)).json()
+    ).toEqual({ runs: [] });
+    expect(
+      (await webGet(harness, '/api/runs/run-mixed-uuid', accountA.cookie))
+        .status
+    ).toBe(404);
+    expect(
+      (await webGet(harness, '/api/runs/run-mixed-uuid', cookieB)).status
+    ).toBe(200);
+
+    // Account B upgrades mixedUuid -> SDK ID 43, preserving mixedUuid in bpp_account_game_identities.
+    const codeB = await newBindCode(harness, cookieB);
+    fetchSpy.mockResolvedValueOnce(officialSdkAccountRaw('43', 'MixedBSdk'));
+    expect(
+      (await modPost(harness, '/account/bind', sdkBindBody(codeB, '43'))).status
+    ).toBe(200);
+
+    // Even if a previous Worker tries to assign mixedUuid directly to Account C on bpp_accounts,
+    // the trigger enforces global uniqueness across both tables and aborts the write.
+    await expect(
+      env.DB.prepare(
+        `UPDATE bpp_accounts
+         SET game_account_id = ?2, game_user_name = 'MixedC', linked_at_ms = ?3, updated_at_ms = ?3
+         WHERE account_id = ?1 AND game_account_id IS NULL`
+      )
+        .bind(accountCId, mixedUuid, Date.now())
+        .run()
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+    expect(
+      (await webGet(harness, '/api/runs/run-mixed-uuid', cookieC)).status
+    ).toBe(404);
+
+    // Previous Worker's exact unlink SQL on an upgraded account also clears its preserved legacy identity,
+    // and previous Worker's exact bind SQL returns meta.changes === 1 for normal links.
+    await env.DB.prepare(
+      `UPDATE bpp_accounts
+       SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
+       WHERE account_id = ?1`
+    )
+      .bind(accountBId, Date.now())
+      .run();
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1`,
+        accountBId
+      )
+    ).toBe(0);
+    const oldWorkerBind = await env.DB.prepare(
+      `UPDATE bpp_accounts
+       SET game_account_id = ?2, game_user_name = 'MixedC', linked_at_ms = ?3, updated_at_ms = ?3
+       WHERE account_id = ?1 AND game_account_id IS NULL`
+    )
+      .bind(accountCId, mixedUuid, Date.now())
+      .run();
+    expect(oldWorkerBind.meta.changes).toBe(1);
+    expect(
+      (await webGet(harness, '/api/runs/run-mixed-uuid', cookieC)).status
     ).toBe(200);
   });
 });

@@ -473,7 +473,7 @@ The three routes that take `turnstile_token` check it with Cloudflare Turnstile 
 | `POST /api/password/reset/start` `{email, turnstile_token}` | Always `200 {ok:true}`; emails a code only when the account exists |
 | `POST /api/password/reset/confirm` `{email, code, password}` | Sets the password, ends every session of the account, signs this browser in: `200 {email}` |
 | `POST /api/logout` | Ends this session: `200 {ok:true}` |
-| `GET /api/me` | `{email, game}`; `game` is `null` or `{user_name, linked_at_ms}` |
+| `GET /api/me` | `{email, game}`; `game` is `null` or `{user_name, linked_at_ms, can_upgrade_sdk}` (`can_upgrade_sdk` is `true` while linked to a legacy UUID eligible to upgrade to a Bazaar.Sdk `int64` ID) |
 | `GET /api/runs` | `{runs}`: the linked game account's records (including any preserved legacy UUID identity), newest upload first, at most 1000. A record is a Bundle whose `run.player_account_id` belongs to the linked account, stored within the 8-day R2 window, with a terminal `ended_at_ms` |
 | `GET /api/reviews/achievements` | Credits each eligible reviewed Record in the linked account’s eight-day window once, then returns the web account’s permanent totals from `account_review_achievements`. Credit survives Record expiry and later review revisions. Returns `{totalReviewed, titles, badges}` with counts keyed by title or badge. An unlinked account or an empty review history returns `{"totalReviewed":0,"titles":{},"badges":{}}`. Requires a session (401), uses `Cache-Control: no-store`, and returns retryable `503 storage_unavailable` on a storage failure |
 | `GET /api/runs/<run_id>` | `{run}`, or `404 not_found` unless it is one of those records |

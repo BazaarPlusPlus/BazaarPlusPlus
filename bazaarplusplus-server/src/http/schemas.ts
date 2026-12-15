@@ -259,21 +259,52 @@ export const BotBundlesQuery = z.strictObject({
   after_bundle_id: bundleId.optional()
 });
 
-export const AccountBindRequest = z
+const headerToken = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[^\r\n\t]{1,64}$/);
+
+const sdkInt64AccountId = z.string().regex(/^[1-9][0-9]{0,18}$/);
+
+const LegacyAccountBindRequest = z
   .strictObject({
     bind_code: z.string().meta({
       description:
         'The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive'
     }),
-    game_token: z.string(),
+    game_token: z.string().min(1).max(8192),
     game_account_id: identifier,
-    auth_provider: z.enum(['legacy', 'sdk']).optional().meta({
+    auth_provider: z.literal('legacy').optional().meta({
       description:
-        'Official verification backend: `legacy` (default, enter.playthebazaar.com) or `sdk` (Bazaar.Sdk, api.playthebazaar.com)'
+        'Legacy official verification backend (`enter.playthebazaar.com`); default when omitted'
     }),
-    platform: z.string().optional(),
-    flavor: z.string().optional()
+    platform: headerToken,
+    flavor: headerToken
   })
+  .meta({ id: 'LegacyAccountBindRequest' });
+
+const SdkAccountBindRequest = z
+  .strictObject({
+    bind_code: z.string().meta({
+      description:
+        'The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive'
+    }),
+    game_token: z.string().min(1).max(8192),
+    game_account_id: sdkInt64AccountId.meta({
+      description: 'Positive signed 64-bit decimal Bazaar.Sdk account ID'
+    }),
+    auth_provider: z.literal('sdk').meta({
+      description:
+        'Bazaar.Sdk official verification backend (`api.playthebazaar.com`)'
+    }),
+    platform: headerToken.optional(),
+    flavor: headerToken.optional()
+  })
+  .meta({ id: 'SdkAccountBindRequest' });
+
+export const AccountBindRequest = z
+  .xor([LegacyAccountBindRequest, SdkAccountBindRequest])
   .meta({ id: 'AccountBindRequest' });
 
 export const AccountBindResponse = z

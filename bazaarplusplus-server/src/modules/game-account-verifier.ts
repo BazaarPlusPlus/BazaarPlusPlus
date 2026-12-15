@@ -183,6 +183,7 @@ async function fetchOfficialJsonText(
     response = await fetch(url, {
       method: 'GET',
       headers,
+      redirect: 'manual',
       signal: AbortSignal.timeout(OFFICIAL_API_TIMEOUT_MS)
     });
   } catch {

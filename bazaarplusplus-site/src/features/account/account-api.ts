@@ -14,7 +14,11 @@ export type AccountRecord = {
 
 export type Me = {
   email: string;
-  game: { user_name: string | null; linked_at_ms: number } | null;
+  game: {
+    user_name: string | null;
+    linked_at_ms: number;
+    can_upgrade_sdk?: boolean;
+  } | null;
 };
 
 export type BindCode = { code: string; expires_at_ms: number };

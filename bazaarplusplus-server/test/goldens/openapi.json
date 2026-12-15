@@ -1741,6 +1741,16 @@
   "components": {
     "schemas": {
       "AccountBindRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LegacyAccountBindRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SdkAccountBindRequest"
+          }
+        ]
+      },
+      "LegacyAccountBindRequest": {
         "type": "object",
         "properties": {
           "bind_code": {
@@ -1748,7 +1758,9 @@
             "description": "The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive"
           },
           "game_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "game_account_id": {
             "type": "string",
@@ -1756,24 +1768,72 @@
             "description": "Opaque identity"
           },
           "auth_provider": {
-            "description": "Official verification backend: `legacy` (default, enter.playthebazaar.com) or `sdk` (Bazaar.Sdk, api.playthebazaar.com)",
+            "description": "Legacy official verification backend (`enter.playthebazaar.com`); default when omitted",
             "type": "string",
-            "enum": [
-              "legacy",
-              "sdk"
-            ]
+            "const": "legacy"
           },
           "platform": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
           },
           "flavor": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
           }
         },
         "required": [
           "bind_code",
           "game_token",
-          "game_account_id"
+          "game_account_id",
+          "platform",
+          "flavor"
+        ],
+        "additionalProperties": false
+      },
+      "SdkAccountBindRequest": {
+        "type": "object",
+        "properties": {
+          "bind_code": {
+            "type": "string",
+            "description": "The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive"
+          },
+          "game_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "game_account_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Positive signed 64-bit decimal Bazaar.Sdk account ID"
+          },
+          "auth_provider": {
+            "type": "string",
+            "const": "sdk",
+            "description": "Bazaar.Sdk official verification backend (`api.playthebazaar.com`)"
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          },
+          "flavor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          }
+        },
+        "required": [
+          "bind_code",
+          "game_token",
+          "game_account_id",
+          "auth_provider"
         ],
         "additionalProperties": false
       },

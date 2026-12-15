@@ -209,8 +209,7 @@ test('an upgraded dual-identity account reads its records by index seeks on its 
     ),
     env.DB.prepare(
       `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
-       VALUES ('11111111-2222-3333-4444-555555555555', 'plan-dual', 1),
-              ('9007199254740993', 'plan-dual', 1)`
+       VALUES ('11111111-2222-3333-4444-555555555555', 'plan-dual', 1)`
     ),
     env.DB.prepare(
       `INSERT INTO bpp_web_sessions (session_hash, account_id, created_at_ms, expires_at_ms)
@@ -234,6 +233,56 @@ test('an upgraded dual-identity account reads its records by index seeks on its 
   // the 900 unrelated rows from other uploaders are never scanned.
   expect(records.result.meta.rows_read).toBeLessThan(250);
   expect(await plan(records)).toContain(
+    'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
+  );
+});
+
+test('pending review discovery stays bounded on sparse linked identities over a large backlog', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await seedBundleBacklog(env.DB, 2000, NOW - 60_000);
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = 'unlinked-player', ended_at_ms = stored_at_ms`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '33333333-4444-5555-6666-777777777777'
+     WHERE bundle_id >= '01J9' || printf('%022d', 1990)
+       AND bundle_id < '01J9' || printf('%022d', 1995)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '9007199254740999'
+     WHERE bundle_id >= '01J9' || printf('%022d', 1995)`
+  ).run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms)
+       VALUES ('plan-pending', 'pending@example.com', 'x', '9007199254740999', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES ('33333333-4444-5555-6666-777777777777', 'plan-pending', 1)`
+    )
+  ]);
+
+  const queries = recordD1(env.DB);
+  const response = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(response.status).toBe(200);
+  const body = await response.json<{ reviews: Array<{ run_id: string }> }>();
+  expect(body.reviews).toHaveLength(10);
+  expect(new Set(body.reviews.map((r) => r.run_id)).size).toBe(10);
+
+  const pending = query(queries, /FROM linked_identities li/);
+  expect(pending.result.meta.rows_read).toBeLessThan(100);
+  const queryPlan = await plan(pending);
+  expect(queryPlan).toContain('SCAN li');
+  expect(queryPlan).toContain(
     'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
   );
 });

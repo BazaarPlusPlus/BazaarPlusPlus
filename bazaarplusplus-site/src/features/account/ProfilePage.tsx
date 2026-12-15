@@ -46,13 +46,22 @@ type Redirect = Props['replacePage'];
 function BindCodePanel({
   locale,
   replacePage,
-  checkBinding
+  checkBinding,
+  mode = 'bind'
 }: {
   locale: Locale;
   replacePage: Redirect;
   checkBinding: () => Promise<boolean>;
+  mode?: 'bind' | 'upgrade';
 }) {
   const copy = getSiteCopy(locale).account;
+  const intro = mode === 'upgrade' ? copy.upgradeIntro : copy.bindIntro;
+  const steps = mode === 'upgrade' ? copy.upgradeSteps : copy.bindSteps;
+  const generateLabel =
+    mode === 'upgrade' ? copy.generateUpgradeCode : copy.generateCode;
+  const checkLabel = mode === 'upgrade' ? copy.checkUpgrade : copy.checkBinding;
+  const pendingMessage =
+    mode === 'upgrade' ? copy.upgradePending : copy.bindingPending;
   const [code, setCode] = useState<BindCode | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [clipboardState, setClipboardState] = useState<
@@ -85,8 +94,8 @@ function BindCodePanel({
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid gap-1 text-bpp-body text-bpp-text-2">
-        <p>{copy.bindIntro}</p>
-        <p>{copy.bindSteps}</p>
+        <p>{intro}</p>
+        <p>{steps}</p>
       </div>
       {live ? (
         <>
@@ -133,7 +142,7 @@ function BindCodePanel({
               disabled={generate.isPending}
               onClick={() => verify.mutate()}
             >
-              {copy.checkBinding}
+              {checkLabel}
             </Button>
             <Button
               variant="ghost"
@@ -145,7 +154,7 @@ function BindCodePanel({
             </Button>
           </div>
           {verify.isSuccess && !verify.data && (
-            <StatusBanner message={copy.bindingPending} />
+            <StatusBanner message={pendingMessage} />
           )}
         </>
       ) : (
@@ -155,7 +164,7 @@ function BindCodePanel({
             busy={generate.isPending}
             onClick={() => generate.mutate()}
           >
-            {code ? copy.regenerateCode : copy.generateCode}
+            {code ? copy.regenerateCode : generateLabel}
           </Button>
           {code && <Badge tone="warn">{copy.expired}</Badge>}
         </div>
@@ -242,12 +251,14 @@ function GameAccount({
   me,
   locale,
   replacePage,
-  checkBinding
+  checkBinding,
+  checkUpgrade
 }: {
   me: Me;
   locale: Locale;
   replacePage: Redirect;
   checkBinding: () => Promise<boolean>;
+  checkUpgrade: () => Promise<boolean>;
 }) {
   const copy = getSiteCopy(locale).account;
   const queryClient = useQueryClient();
@@ -275,27 +286,42 @@ function GameAccount({
         </Badge>
       </div>
       {me.game ? (
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="grid min-w-0 gap-1">
-            <span className="text-lg font-semibold break-words text-bpp-text-1">
-              {me.game.user_name ?? '—'}
-            </span>
-            <span className="text-bpp-small text-bpp-text-3">
-              {fillCopy(copy.linkedAt, {
-                date: date.format(me.game.linked_at_ms)
-              })}
-            </span>
+        <div className="grid min-w-0 gap-4">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="grid min-w-0 gap-1">
+              <span className="text-lg font-semibold break-words text-bpp-text-1">
+                {me.game.user_name ?? '—'}
+              </span>
+              <span className="text-bpp-small text-bpp-text-3">
+                {fillCopy(copy.linkedAt, {
+                  date: date.format(me.game.linked_at_ms)
+                })}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                unlink.reset();
+                setConfirm(true);
+              }}
+            >
+              {copy.unlink}
+            </Button>
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              unlink.reset();
-              setConfirm(true);
-            }}
-          >
-            {copy.unlink}
-          </Button>
+          {me.game.can_upgrade_sdk && (
+            <div className="grid min-w-0 gap-3 border-t border-bpp-line pt-4">
+              <h3 className="text-bpp-small font-semibold text-bpp-text-1">
+                {copy.upgradeTitle}
+              </h3>
+              <BindCodePanel
+                mode="upgrade"
+                locale={locale}
+                replacePage={replacePage}
+                checkBinding={checkUpgrade}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <BindCodePanel
@@ -435,6 +461,18 @@ export default function ProfilePage({ location, replacePage }: Props) {
             checkBinding={async () =>
               Boolean((await me.refetch({ throwOnError: true })).data?.game)
             }
+            checkUpgrade={async () => {
+              const next = (await me.refetch({ throwOnError: true })).data;
+              const upgraded = Boolean(
+                next?.game && !next.game.can_upgrade_sdk
+              );
+              if (upgraded) {
+                void queryClient.invalidateQueries({
+                  queryKey: [...ACCOUNT_QUERY, 'runs']
+                });
+              }
+              return upgraded;
+            }}
           />
           <section className="bpp-panel bpp-panel-pad">
             <h2 className="bpp-panel-title">{copy.websiteAccount}</h2>

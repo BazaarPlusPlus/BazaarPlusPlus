@@ -171,25 +171,23 @@ const PENDING_PAGE_SIZE = 100;
 const PENDING_MAX_PAGES = 20;
 const REVIEWED_QUERY_CHUNK_SIZE = 80;
 
-const PENDING_COLUMNS = `SELECT b.bundle_id, b.run_id, b.stored_at_ms, b.hero, b.object_key
-  FROM bundles b
-  WHERE b.stored_at_ms >= ?1
-    AND b.ended_at_ms IS NOT NULL
-    AND (
-      EXISTS (
-        SELECT 1 FROM bpp_accounts a
-        WHERE a.game_account_id = b.uploader_account_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM bpp_account_game_identities gi
-        JOIN bpp_accounts a ON a.account_id = gi.account_id
-        WHERE gi.game_account_id = b.uploader_account_id
-          AND a.game_account_id IS NOT NULL
-      )
-    )`;
+const PENDING_COLUMNS = `WITH linked_identities(game_account_id) AS (
+    SELECT game_account_id FROM bpp_accounts WHERE game_account_id IS NOT NULL
+    UNION
+    SELECT gi.game_account_id
+    FROM bpp_account_game_identities gi
+    JOIN bpp_accounts a ON a.account_id = gi.account_id
+    WHERE a.game_account_id IS NOT NULL
+  )
+  SELECT b.bundle_id, b.run_id, b.stored_at_ms, b.hero, b.object_key
+  FROM linked_identities li
+  CROSS JOIN bundles b INDEXED BY idx_bundles_uploader_stored
+    ON b.uploader_account_id = li.game_account_id
+  WHERE b.stored_at_ms >= ?1 AND b.ended_at_ms IS NOT NULL`;
 const PENDING_ORDER = 'ORDER BY b.stored_at_ms DESC, b.run_id DESC';
 const PENDING_FIRST_PAGE = `${PENDING_COLUMNS} ${PENDING_ORDER} LIMIT ?2`;
 const PENDING_NEXT_PAGE = `${PENDING_COLUMNS}
+  AND b.stored_at_ms <= ?2
   AND (b.stored_at_ms < ?2 OR (b.stored_at_ms = ?2 AND b.run_id < ?3))
   ${PENDING_ORDER} LIMIT ?4`;
 
@@ -461,14 +459,12 @@ export async function mintReviewShare(
       ]);
       return share.results[0] ?? null;
     } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          error.message.includes(
-            'UNIQUE constraint failed: review_shares.share_id'
-          )
+      if (!(
+        error instanceof Error &&
+        error.message.includes(
+          'UNIQUE constraint failed: review_shares.share_id'
         )
-      )
+      ))
         break;
     }
   }
