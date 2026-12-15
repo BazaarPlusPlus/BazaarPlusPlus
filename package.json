@@ -8,9 +8,9 @@
     "bazaarplusplus-installer",
     "bazaarplusplus-ui-docs"
   ],
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "bun": "1.4.4"
+    "bun": "1.4.5"
   },
   "scripts": {
     "test": "vp test run",
@@ -27,10 +27,6 @@
     "vite-plus": "1.9.0"
   },
   "overrides": {
-    "miniflare": {
-      "undici": "7.30.1"
-    },
-    "sharp": "0.35.5",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
   }
 }
