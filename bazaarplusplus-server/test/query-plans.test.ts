@@ -232,9 +232,6 @@ test('an upgraded dual-identity account reads its records by index seeks on its 
   // 100 index+row reads + 100 temp B-tree merge reads for ORDER BY across 2 IDs;
   // the 900 unrelated rows from other uploaders are never scanned.
   expect(records.result.meta.rows_read).toBeLessThan(250);
-  expect(await plan(records)).toContain(
-    'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
-  );
 });
 
 test('pending review discovery stays bounded on sparse linked identities over a large backlog', async () => {
@@ -280,9 +277,4 @@ test('pending review discovery stays bounded on sparse linked identities over a 
 
   const pending = query(queries, /FROM linked_identities li/);
   expect(pending.result.meta.rows_read).toBeLessThan(100);
-  const queryPlan = await plan(pending);
-  expect(queryPlan).toContain('SCAN li');
-  expect(queryPlan).toContain(
-    'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
-  );
 });

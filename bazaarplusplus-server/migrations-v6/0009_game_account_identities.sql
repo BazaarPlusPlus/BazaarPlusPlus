@@ -49,6 +49,17 @@ BEGIN
   SELECT RAISE(ABORT, 'UNIQUE constraint failed: bpp_accounts.game_account_id');
 END;
 
+CREATE TRIGGER trg_bpp_identities_reject_account_conflict_update
+BEFORE UPDATE OF game_account_id, account_id ON bpp_account_game_identities
+WHEN EXISTS (
+  SELECT 1 FROM bpp_accounts
+  WHERE game_account_id = NEW.game_account_id
+    AND account_id != NEW.account_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'UNIQUE constraint failed: bpp_accounts.game_account_id');
+END;
+
 CREATE TRIGGER trg_bpp_accounts_unlink_identities
 AFTER UPDATE OF game_account_id ON bpp_accounts
 WHEN OLD.game_account_id IS NOT NULL AND NEW.game_account_id IS NULL

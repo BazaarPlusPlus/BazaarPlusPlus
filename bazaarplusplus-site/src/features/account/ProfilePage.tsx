@@ -406,7 +406,21 @@ export default function ProfilePage({ location, replacePage }: Props) {
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
-    queryFn: ({ signal }) => loadMe(signal),
+    queryFn: async ({ signal }) => {
+      const next = await loadMe(signal);
+      // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
+      // preserve an active legacy upgrade state until the server explicitly reports false.
+      if (next.game && next.game.can_upgrade_sdk === undefined) {
+        const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
+        if (previous?.game?.can_upgrade_sdk === true) {
+          return {
+            ...next,
+            game: { ...next.game, can_upgrade_sdk: true }
+          };
+        }
+      }
+      return next;
+    },
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: true
@@ -464,7 +478,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
             checkUpgrade={async () => {
               const next = (await me.refetch({ throwOnError: true })).data;
               const upgraded = Boolean(
-                next?.game && !next.game.can_upgrade_sdk
+                next?.game && next.game.can_upgrade_sdk === false
               );
               if (upgraded) {
                 void queryClient.invalidateQueries({

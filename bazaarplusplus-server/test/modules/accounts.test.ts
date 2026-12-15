@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { Env } from '../../src/env';
+import { AccountBindRequest } from '../../src/http/schemas';
 import worker, { WebApi } from '../../src/index';
 import { pruneExpiredBundles } from '../../src/modules/d1-retention';
 import {
@@ -2207,5 +2208,113 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
     expect(
       (await webGet(harness, '/api/runs/run-mixed-uuid', cookieC)).status
     ).toBe(200);
+
+    // Updating bpp_account_game_identities cannot assign another account's primary UUID
+    // via either game_account_id or account_id mutation.
+    const preservedUuid = '44444444-5555-6666-7777-888888888888';
+    await env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES (?1, ?2, ?3)`
+    )
+      .bind(preservedUuid, accountA.accountId, Date.now())
+      .run();
+    await expect(
+      env.DB.prepare(
+        `UPDATE bpp_account_game_identities
+         SET game_account_id = ?1
+         WHERE game_account_id = ?2`
+      )
+        .bind(mixedUuid, preservedUuid)
+        .run()
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+    await expect(
+      env.DB.prepare(
+        `UPDATE bpp_account_game_identities
+         SET account_id = ?1
+         WHERE game_account_id = ?2`
+      )
+        .bind(accountCId, preservedUuid)
+        .run()
+    ).resolves.toBeDefined();
+    await expect(
+      env.DB.prepare(
+        `UPDATE bpp_account_game_identities
+         SET account_id = ?1
+         WHERE game_account_id = ?2`
+      )
+        .bind(accountA.accountId, preservedUuid)
+        .run()
+    ).resolves.toBeDefined();
+
+    // Update of account_id colliding with a primary game_account_id held by another account aborts.
+    const accountD = await linkedAccount(
+      harness,
+      'mixed-d@example.com',
+      '55555555-6666-7777-8888-999999999999',
+      'MixedD'
+    );
+    await env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES (?1, ?2, ?3)`
+    )
+      .bind(
+        '55555555-6666-7777-8888-999999999999',
+        accountD.accountId,
+        Date.now()
+      )
+      .run();
+    await expect(
+      env.DB.prepare(
+        `UPDATE bpp_account_game_identities
+         SET account_id = ?1
+         WHERE game_account_id = ?2`
+      )
+        .bind(accountA.accountId, '55555555-6666-7777-8888-999999999999')
+        .run()
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+  });
+
+  test('AccountBindRequest schema matches runtime legacy/SDK boundaries including signed int64 max', () => {
+    expect(
+      AccountBindRequest.safeParse(bindBody('ABCD2345', LEGACY_UUID)).success
+    ).toBe(true);
+    expect(
+      AccountBindRequest.safeParse({
+        ...bindBody('ABCD2345', LEGACY_UUID),
+        auth_provider: 'legacy'
+      }).success
+    ).toBe(true);
+    expect(
+      AccountBindRequest.safeParse({
+        bind_code: 'ABCD2345',
+        game_token: 'tok',
+        game_account_id: LEGACY_UUID
+      }).success
+    ).toBe(false);
+    expect(
+      AccountBindRequest.safeParse(sdkBindBody('ABCD2345', '1')).success
+    ).toBe(true);
+    expect(
+      AccountBindRequest.safeParse(sdkBindBody('ABCD2345', SDK_BIG_INT64))
+        .success
+    ).toBe(true);
+    expect(
+      AccountBindRequest.safeParse(sdkBindBody('ABCD2345', SDK_MAX_INT64))
+        .success
+    ).toBe(true);
+    for (const invalidSdkId of [
+      '0',
+      '-1',
+      '01',
+      '9223372036854775808',
+      '9999999999999999999',
+      LEGACY_UUID
+    ]) {
+      expect(
+        AccountBindRequest.safeParse(sdkBindBody('ABCD2345', invalidSdkId))
+          .success,
+        invalidSdkId
+      ).toBe(false);
+    }
   });
 });

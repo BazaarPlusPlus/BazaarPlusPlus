@@ -88,25 +88,39 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     return match;
   }
 
-  test('linked legacy account generates an upgrade bind code, detects pending state, and completes without unlinking', async () => {
+  test('linked legacy account generates an upgrade bind code, preserves pending state across mixed-version /api/me responses, and completes without unlinking', async () => {
     const copy = getSiteCopy('en').account;
-    let upgraded = false;
+    let phase: 'legacy' | 'mixed-old-worker' | 'upgraded' = 'legacy';
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = requestUrl(input);
       if (url === '/api/me') {
+        if (phase === 'upgraded') {
+          return jsonResponse({
+            email: 'legacy@example.com',
+            game: {
+              user_name: 'UpgradedPlayer',
+              linked_at_ms: 1_785_628_800_000,
+              can_upgrade_sdk: false
+            }
+          });
+        }
+        if (phase === 'mixed-old-worker') {
+          // Older Worker response omits `can_upgrade_sdk`.
+          return jsonResponse({
+            email: 'legacy@example.com',
+            game: {
+              user_name: 'LegacyPlayer',
+              linked_at_ms: 1_785_000_000_000
+            }
+          });
+        }
         return jsonResponse({
           email: 'legacy@example.com',
-          game: upgraded
-            ? {
-                user_name: 'UpgradedPlayer',
-                linked_at_ms: 1_785_628_800_000,
-                can_upgrade_sdk: false
-              }
-            : {
-                user_name: 'LegacyPlayer',
-                linked_at_ms: 1_785_000_000_000,
-                can_upgrade_sdk: true
-              }
+          game: {
+            user_name: 'LegacyPlayer',
+            linked_at_ms: 1_785_000_000_000,
+            can_upgrade_sdk: true
+          }
         });
       }
       if (url === '/api/bind-code') {
@@ -143,9 +157,20 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     await settle();
     expect(container.textContent).toContain(copy.upgradePending);
 
-    // Once the mod binds the SDK account, checking status finishes the upgrade
-    // and hides the upgrade panel without calling /api/unlink.
-    upgraded = true;
+    // A mixed-version older Worker response omitting `can_upgrade_sdk` must
+    // NOT dismiss the active upgrade panel or mark the upgrade complete.
+    phase = 'mixed-old-worker';
+    await act(async () => {
+      findButton(copy.checkUpgrade).click();
+    });
+    await settle();
+    expect(container.textContent).toContain(copy.upgradeTitle);
+    expect(container.textContent).toContain('ABCD-2345');
+    expect(container.textContent).toContain(copy.upgradePending);
+
+    // Once the mod binds the SDK account and /api/me explicitly reports
+    // `can_upgrade_sdk: false`, the upgrade completes without calling /api/unlink.
+    phase = 'upgraded';
     await act(async () => {
       findButton(copy.checkUpgrade).click();
     });
