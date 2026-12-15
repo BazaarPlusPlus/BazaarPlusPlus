@@ -3,9 +3,9 @@ using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.GameInterop;
+using BazaarPlusPlus.GameInterop.RandomCosmetics;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
-using HarmonyLib;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using UnityEngine;
@@ -25,8 +25,8 @@ internal enum RandomCosmeticPoolOperation
 // The game's per-hero Randomize preference is authoritative because the category UI can reset the toggle.
 internal sealed class RandomCosmeticPoolService
 {
-    // The categories CollectionManager.GetRandomizedLoadout draws. It never sets a toy, and
-    // the loadout has no toy category.
+    // The categories CollectionManager.GetRandomizedLoadout and BazaarSdk.RandomiseLoadout draw.
+    // Neither sets a toy, and the loadout has no toy category.
     private static readonly BazaarInventoryTypes.ECollectionType[] PoolCategories =
     [
         BazaarInventoryTypes.ECollectionType.HeroSkins,
@@ -41,7 +41,28 @@ internal sealed class RandomCosmeticPoolService
     private readonly Dictionary<string, IReadOnlyList<string>?> _saved = new(
         StringComparer.Ordinal
     );
-    private readonly System.Random _random = new();
+    private readonly Func<
+        BazaarInventoryTypes.ECollectionType,
+        EHero,
+        IReadOnlyList<string>?
+    >? _excludedOverride;
+    private readonly Func<int, int> _nextRandom;
+
+    public RandomCosmeticPoolService()
+    {
+        var random = new System.Random();
+        _nextRandom = random.Next;
+    }
+
+    internal RandomCosmeticPoolService(
+        Func<BazaarInventoryTypes.ECollectionType, EHero, IReadOnlyList<string>?> excludedOverride,
+        Func<int, int> nextRandom
+    )
+    {
+        _excludedOverride =
+            excludedOverride ?? throw new ArgumentNullException(nameof(excludedOverride));
+        _nextRandom = nextRandom ?? throw new ArgumentNullException(nameof(nextRandom));
+    }
 
     private static bool IsPoolCategory(BazaarInventoryTypes.ECollectionType category) =>
         Array.IndexOf(PoolCategories, category) >= 0;
@@ -58,6 +79,28 @@ internal sealed class RandomCosmeticPoolService
 
     internal void ReleaseRandomize(CosmeticsPanelController panel) =>
         panel._randomizeToggle?.SetIsOnWithoutNotify(true);
+
+    // On staging, turning Randomize on clears _lastSelectedType and emits LoadoutTypeChanged(Invalid),
+    // which closes the cosmetic list even when LoadoutPopupController.OnRandomizeToggled is skipped.
+    internal BazaarInventoryTypes.ECollectionType HoldSelectedCategory(
+        CosmeticsPanelController panel
+    )
+    {
+        var selected = panel._lastSelectedType;
+        if (selected == BazaarInventoryTypes.ECollectionType.Invalid)
+            return BazaarInventoryTypes.ECollectionType.Invalid;
+        panel._lastSelectedType = BazaarInventoryTypes.ECollectionType.Invalid;
+        return selected;
+    }
+
+    internal void ReleaseSelectedCategory(
+        CosmeticsPanelController panel,
+        BazaarInventoryTypes.ECollectionType selected
+    )
+    {
+        if (selected != BazaarInventoryTypes.ECollectionType.Invalid)
+            panel._lastSelectedType = selected;
+    }
 
     internal void RefreshPanel(CosmeticsPanelController panel) =>
         RefreshList(panel._cosmeticsListManager);
@@ -116,6 +159,34 @@ internal sealed class RandomCosmeticPoolService
         }
     }
 
+    // Staging FetchCosmetics awaits GetLoadoutChoices asynchronously, so items are populated via
+    // CosmeticItem.SetData after FetchCosmetics's Harmony postfix has already run.
+    internal void RefreshItem(CosmeticItem? item, bool isEquipped)
+    {
+        if (item == null || !IsLoadoutList(item))
+            return;
+
+        var cosmetic = item._equipableItem;
+        var category = cosmetic.itemData.CollectionType;
+        if (!IsPoolCategory(category))
+            return;
+
+        if (!Services.TryGet<CollectionManager>(out var collection) || collection == null)
+            return;
+
+        var poolMode = collection.GetRandomizeLoadout(cosmetic.hero);
+        var pool = Resolve(collection, category, cosmetic.hero);
+        var existingState = item.GetComponent<RandomCosmeticPoolItem>();
+        var wasPoolMode = existingState != null && existingState.PoolMode;
+        var state = existingState ?? item.gameObject.AddComponent<RandomCosmeticPoolItem>();
+        state.Set(
+            poolMode,
+            !cosmetic.itemData.IsDefault && pool.Contains(cosmetic.itemData.CollectionItemID)
+        );
+        if (poolMode || wasPoolMode)
+            item.SetEquipState(poolMode ? state.IsMember : isEquipped);
+    }
+
     internal void ResolveSelected(CosmeticItem item, ref bool selected)
     {
         var state = item.GetComponent<RandomCosmeticPoolItem>();
@@ -138,55 +209,13 @@ internal sealed class RandomCosmeticPoolService
         EHero hero
     )
     {
-        var displayItems =
-            DisplayItems
-            ?? throw new MissingMethodException(nameof(CollectionManager), DisplayItemsMethod);
         return RandomCosmeticPool.Create(
-            displayItems(collection, category, false, hero)
-                .Where(item => !item.IsDefault)
-                .Select(item => item.CollectionItemID),
+            NativeRandomCosmeticInterop.ReadOwnedCosmeticIds(collection, category, hero),
             Load(category, hero)
         );
     }
 
-    internal bool CanReadCollection => DisplayItems != null;
-
-    // Some game builds ship a bool-only GetCollectionDisplayItems signature that cannot filter by category or hero.
-    private const string DisplayItemsMethod = "GetCollectionDisplayItems";
-
-    private static readonly Func<
-        CollectionManager,
-        BazaarInventoryTypes.ECollectionType,
-        bool,
-        EHero,
-        BazaarSaleItem[]
-    >? DisplayItems = BindDisplayItems();
-
-    private static Func<
-        CollectionManager,
-        BazaarInventoryTypes.ECollectionType,
-        bool,
-        EHero,
-        BazaarSaleItem[]
-    >? BindDisplayItems()
-    {
-        var method = AccessTools.DeclaredMethod(
-            typeof(CollectionManager),
-            DisplayItemsMethod,
-            [typeof(BazaarInventoryTypes.ECollectionType), typeof(bool), typeof(EHero)]
-        );
-        return method?.ReturnType == typeof(BazaarSaleItem[])
-            ? AccessTools.MethodDelegate<
-                Func<
-                    CollectionManager,
-                    BazaarInventoryTypes.ECollectionType,
-                    bool,
-                    EHero,
-                    BazaarSaleItem[]
-                >
-            >(method)
-            : null;
-    }
+    internal bool CanReadCollection => NativeRandomCosmeticInterop.CanReadCollection;
 
     internal bool Toggle(
         CollectionManager collection,
@@ -215,7 +244,7 @@ internal sealed class RandomCosmeticPoolService
         {
             try
             {
-                var pick = Resolve(collection, category, hero).Pick(_random.Next);
+                var pick = Resolve(collection, category, hero).Pick(_nextRandom);
                 if (pick != null)
                     Assign(request, category, pick);
             }
@@ -225,6 +254,17 @@ internal sealed class RandomCosmeticPoolService
             }
         }
     }
+
+    internal bool ApplyToSdk(object? sdk, object? sdkHero, object? loadoutResult) =>
+        NativeRandomCosmeticInterop.ApplySdkLoadout(
+            sdk,
+            sdkHero,
+            loadoutResult,
+            PoolCategories,
+            (category, hero, candidates) =>
+                RandomCosmeticPool.Create(candidates, Load(category, hero)).Pick(_nextRandom),
+            ex => Report(RandomCosmeticPoolOperation.ApplyLoadout, ex)
+        );
 
     internal void Report(RandomCosmeticPoolOperation operation, Exception exception) =>
         BppLog.WarnEvent(
@@ -239,6 +279,9 @@ internal sealed class RandomCosmeticPoolService
 
     private IReadOnlyList<string>? Load(BazaarInventoryTypes.ECollectionType category, EHero hero)
     {
+        if (_excludedOverride != null)
+            return _excludedOverride(category, hero);
+
         var key = Key(category, hero);
         if (_saved.TryGetValue(key, out var cached))
             return cached;
