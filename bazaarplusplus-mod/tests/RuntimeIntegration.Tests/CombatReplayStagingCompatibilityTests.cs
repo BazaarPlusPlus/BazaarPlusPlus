@@ -1,0 +1,253 @@
+#nullable enable
+
+using System.Reflection;
+using System.Runtime.Loader;
+using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
+using BazaarPlusPlus.Patches.Combat;
+using HarmonyLib;
+using Xunit;
+
+namespace RuntimeIntegration.Tests;
+
+public sealed class CombatReplayStagingCompatibilityTests
+{
+    static CombatReplayStagingCompatibilityTests()
+    {
+        var managed = typeof(CombatReplayStagingCompatibilityTests)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "BppManagedPath")
+            .Value!;
+        AssemblyLoadContext.Default.Resolving += (context, name) =>
+        {
+            var path = Path.Combine(managed, name.Name + ".dll");
+            return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
+        };
+    }
+
+    [Fact]
+    public void SpawnCombatCards_target_resolution_supports_online_and_staging_shapes()
+    {
+        var onlineTarget = CombatReplayBoardSpawnReadinessPatch.ResolveTargetMethod(
+            typeof(OnlineReplayStateShape)
+        );
+        Assert.NotNull(onlineTarget);
+        Assert.Equal("SpawnCombatCards", onlineTarget!.Name);
+        Assert.Empty(onlineTarget.GetParameters());
+
+        var stagingTarget = CombatReplayBoardSpawnReadinessPatch.ResolveTargetMethod(
+            typeof(StagingReplayStateShape)
+        );
+        Assert.NotNull(stagingTarget);
+        Assert.Equal("SpawnCombatCards", stagingTarget!.Name);
+        var stagingParam = Assert.Single(stagingTarget.GetParameters());
+        Assert.Equal(typeof(bool), stagingParam.ParameterType);
+    }
+
+    [Fact]
+    public void SpawnCombatCards_patch_binds_cleanly_to_loaded_ReplayState()
+    {
+        var target = CombatReplayBoardSpawnReadinessPatch.TargetMethod();
+        Assert.NotNull(target);
+        Assert.Equal("SpawnCombatCards", target!.Name);
+
+        var methodInfo = Assert.IsAssignableFrom<MethodInfo>(target);
+        Assert.Equal(typeof(Task), methodInfo.ReturnType);
+
+        var parameters = target.GetParameters();
+        Assert.True(
+            parameters.Length == 0
+                || (parameters.Length == 1 && parameters[0].ParameterType == typeof(bool))
+        );
+
+        var patchType = typeof(CombatReplayBoardSpawnReadinessPatch);
+        Assert.NotNull(patchType.GetCustomAttribute<HarmonyPatch>());
+        var targetMethodAttr = patchType
+            .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .Single(m => m.GetCustomAttribute<HarmonyTargetMethod>() != null);
+        Assert.Equal(
+            nameof(CombatReplayBoardSpawnReadinessPatch.TargetMethod),
+            targetMethodAttr.Name
+        );
+
+        var postfix = patchType
+            .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .Single(m => m.GetCustomAttribute<HarmonyPostfix>() != null);
+        var resultParam = Assert.Single(postfix.GetParameters());
+        Assert.Equal("__result", resultParam.Name);
+        Assert.Equal(typeof(Task).MakeByRefType(), resultParam.ParameterType);
+    }
+
+    [Fact]
+    public void BankToy_refresh_invokes_UpdateUI_on_online_and_RefreshFromRun_on_staging()
+    {
+        var onlineBank = new OnlineBankToyShape();
+        Assert.True(PlayerAttributeRepairer.RefreshBankToyUi(onlineBank, new FakeRun()));
+        Assert.Equal(1, onlineBank.UpdateUiCalls);
+
+        var stagingBank = new StagingBankToyShape();
+        var run = new FakeRun();
+        Assert.True(PlayerAttributeRepairer.RefreshBankToyUi(stagingBank, run));
+        Assert.Equal(1, stagingBank.RefreshCalls);
+        Assert.Same(run, stagingBank.LastRun);
+
+        Assert.True(PlayerAttributeRepairer.RefreshBankToyUi(stagingBank, null));
+        Assert.Equal(2, stagingBank.RefreshCalls);
+        Assert.Null(stagingBank.LastRun);
+
+        Assert.False(PlayerAttributeRepairer.RefreshBankToyUi(new UnsupportedBankToyShape(), run));
+        Assert.False(PlayerAttributeRepairer.RefreshBankToyUi(null, run));
+    }
+
+    [Fact]
+    public void BankToy_refresh_resolves_real_loaded_BankToyController_method()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var client = Assembly.Load("BazaarGameClient");
+        var bankType = runtime.GetType("TheBazaar.BankToyController", throwOnError: true)!;
+        var runType = client.GetType("BazaarGameClient.Domain.Models.Run", throwOnError: true)!;
+
+        var resolved = PlayerAttributeRepairer.ResolveBankToyRefreshMethod(bankType, runType);
+        Assert.NotNull(resolved);
+
+        var hasRefreshFromRun =
+            bankType.GetMethod(
+                "RefreshFromRun",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            ) != null;
+        if (hasRefreshFromRun)
+        {
+            Assert.Equal("RefreshFromRun", resolved!.Name);
+            var param = Assert.Single(resolved.GetParameters());
+            Assert.Equal(runType, param.ParameterType);
+        }
+        else
+        {
+            Assert.Equal("UpdateUI", resolved!.Name);
+            Assert.Empty(resolved.GetParameters());
+        }
+    }
+
+    [Fact]
+    public void UpdateMaxHealth_invokes_three_param_online_and_four_param_staging_signatures()
+    {
+        var onlineBar = new OnlineHealthBarShape();
+        Assert.True(PlayerAttributeRepairer.InvokeUpdateMaxHealth(onlineBar, 750u));
+        Assert.Equal((750u, 750u, false), onlineBar.LastCall);
+
+        var stagingBar = new StagingHealthBarShape();
+        Assert.True(PlayerAttributeRepairer.InvokeUpdateMaxHealth(stagingBar, 1200u));
+        Assert.Equal((1200u, 1200u, false, false), stagingBar.LastCall);
+
+        var dualBar = new DualHealthBarShape();
+        Assert.True(PlayerAttributeRepairer.InvokeUpdateMaxHealth(dualBar, 900u));
+        Assert.Equal((900u, 900u, false, false), dualBar.FourParamCall);
+        Assert.Null(dualBar.ThreeParamCall);
+
+        Assert.False(
+            PlayerAttributeRepairer.InvokeUpdateMaxHealth(new UnsupportedHealthBarShape(), 500u)
+        );
+        Assert.False(PlayerAttributeRepairer.InvokeUpdateMaxHealth(null, 500u));
+    }
+
+    [Fact]
+    public void UpdateMaxHealth_resolves_real_loaded_HealthBarController_method()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var healthBarType = runtime.GetType("TheBazaar.HealthBarController", throwOnError: true)!;
+
+        var resolved = PlayerAttributeRepairer.ResolveUpdateMaxHealthMethod(healthBarType);
+        Assert.NotNull(resolved);
+        Assert.Equal("UpdateMaxHealth", resolved!.Name);
+
+        var parameters = resolved.GetParameters();
+        Assert.True(parameters.Length is 3 or 4);
+        Assert.Equal(typeof(uint), parameters[0].ParameterType);
+        Assert.Equal(typeof(uint), parameters[1].ParameterType);
+        Assert.Equal(typeof(bool), parameters[2].ParameterType);
+        if (parameters.Length == 4)
+            Assert.Equal(typeof(bool), parameters[3].ParameterType);
+    }
+
+    private sealed class OnlineReplayStateShape
+    {
+        private Task SpawnCombatCards() => Task.CompletedTask;
+
+        private Task SpawnCombatCards(int combatantId, bool activateAtSpawn) => Task.CompletedTask;
+    }
+
+    private sealed class StagingReplayStateShape
+    {
+        private Task SpawnCombatCards(bool immediately = false) => Task.CompletedTask;
+
+        private Task SpawnCombatCards(int combatantId, bool immediately) => Task.CompletedTask;
+    }
+
+    private sealed class FakeRun;
+
+    private sealed class OnlineBankToyShape
+    {
+        internal int UpdateUiCalls { get; private set; }
+
+        private void UpdateUI() => UpdateUiCalls++;
+    }
+
+    private sealed class StagingBankToyShape
+    {
+        internal int RefreshCalls { get; private set; }
+        internal FakeRun? LastRun { get; private set; }
+
+        private void RefreshFromRun(FakeRun? run)
+        {
+            RefreshCalls++;
+            LastRun = run;
+        }
+    }
+
+    private sealed class UnsupportedBankToyShape;
+
+    private sealed class OnlineHealthBarShape
+    {
+        internal (uint Previous, uint New, bool ShowNumber)? LastCall { get; private set; }
+
+        internal void UpdateMaxHealth(uint previousMax, uint newMax, bool showNumber = true) =>
+            LastCall = (previousMax, newMax, showNumber);
+    }
+
+    private sealed class StagingHealthBarShape
+    {
+        internal (uint Previous, uint New, bool ShowNumber, bool IsFullHealthGain)? LastCall
+        {
+            get;
+            private set;
+        }
+
+        internal void UpdateMaxHealth(
+            uint previousMax,
+            uint newMax,
+            bool showNumber = true,
+            bool isFullHealthGain = false
+        ) => LastCall = (previousMax, newMax, showNumber, isFullHealthGain);
+    }
+
+    private sealed class DualHealthBarShape
+    {
+        internal (uint Previous, uint New, bool ShowNumber)? ThreeParamCall { get; private set; }
+        internal (uint Previous, uint New, bool ShowNumber, bool IsFullHealthGain)? FourParamCall
+        {
+            get;
+            private set;
+        }
+
+        internal void UpdateMaxHealth(uint previousMax, uint newMax, bool showNumber = true) =>
+            ThreeParamCall = (previousMax, newMax, showNumber);
+
+        internal void UpdateMaxHealth(
+            uint previousMax,
+            uint newMax,
+            bool showNumber = true,
+            bool isFullHealthGain = false
+        ) => FourParamCall = (previousMax, newMax, showNumber, isFullHealthGain);
+    }
+
+    private sealed class UnsupportedHealthBarShape;
+}

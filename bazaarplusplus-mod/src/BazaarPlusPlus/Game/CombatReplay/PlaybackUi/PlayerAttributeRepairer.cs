@@ -271,15 +271,116 @@ internal static class PlayerAttributeRepairer
             prestigeBar?.ImmediateUpdate();
         }
 
-        var updateUiFlags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var run = Data.Run;
         foreach (
             var bank in UnityEngine.Object.FindObjectsByType<BankToyController>(
                 UnityEngine.FindObjectsSortMode.None
             )
         )
         {
-            bank?.GetType().GetMethod("UpdateUI", updateUiFlags)?.Invoke(bank, null);
+            RefreshBankToyUi(bank, run);
         }
+    }
+
+    internal static MethodInfo? ResolveBankToyRefreshMethod(Type bankType, Type? runType)
+    {
+        const BindingFlags flags =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        var refreshFromRun = bankType
+            .GetMethods(flags)
+            .FirstOrDefault(method =>
+            {
+                if (!string.Equals(method.Name, "RefreshFromRun", StringComparison.Ordinal))
+                    return false;
+
+                var parameters = method.GetParameters();
+                if (parameters.Length != 1)
+                    return false;
+
+                var parameterType = parameters[0].ParameterType;
+                return runType == null
+                    ? !parameterType.IsValueType
+                    : parameterType.IsAssignableFrom(runType);
+            });
+        if (refreshFromRun != null)
+            return refreshFromRun;
+
+        return bankType.GetMethod(
+            "UpdateUI",
+            flags,
+            binder: null,
+            Type.EmptyTypes,
+            modifiers: null
+        );
+    }
+
+    internal static bool RefreshBankToyUi(object? bank, object? run)
+    {
+        if (bank == null)
+            return false;
+
+        var method = ResolveBankToyRefreshMethod(bank.GetType(), run?.GetType());
+        if (method == null)
+            return false;
+
+        method.Invoke(bank, method.GetParameters().Length == 1 ? [run] : null);
+        return true;
+    }
+
+    internal static MethodInfo? ResolveUpdateMaxHealthMethod(Type healthBarType)
+    {
+        var methods = healthBarType.GetMethods(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+        );
+
+        MethodInfo? threeParam = null;
+        foreach (var method in methods)
+        {
+            if (!string.Equals(method.Name, "UpdateMaxHealth", StringComparison.Ordinal))
+                continue;
+
+            var parameters = method.GetParameters();
+            if (
+                parameters.Length == 4
+                && parameters[0].ParameterType == typeof(uint)
+                && parameters[1].ParameterType == typeof(uint)
+                && parameters[2].ParameterType == typeof(bool)
+                && parameters[3].ParameterType == typeof(bool)
+            )
+            {
+                return method;
+            }
+
+            if (
+                parameters.Length == 3
+                && parameters[0].ParameterType == typeof(uint)
+                && parameters[1].ParameterType == typeof(uint)
+                && parameters[2].ParameterType == typeof(bool)
+            )
+            {
+                threeParam ??= method;
+            }
+        }
+
+        return threeParam;
+    }
+
+    internal static bool InvokeUpdateMaxHealth(object? healthBar, uint maxHealth)
+    {
+        if (healthBar == null)
+            return false;
+
+        var updateMaxHealth = ResolveUpdateMaxHealthMethod(healthBar.GetType());
+        if (updateMaxHealth == null)
+            return false;
+
+        var args =
+            updateMaxHealth.GetParameters().Length == 4
+                ? new object[] { maxHealth, maxHealth, false, false }
+                : new object[] { maxHealth, maxHealth, false };
+        updateMaxHealth.Invoke(healthBar, args);
+        return true;
     }
 
     private static void ApplyHealthBarMaxValue(object healthBar, object player)
@@ -288,24 +389,7 @@ internal static class PlayerAttributeRepairer
         if (!healthMax.HasValue)
             return;
 
-        var updateMaxHealth = healthBar
-            .GetType()
-            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .FirstOrDefault(method =>
-            {
-                if (!string.Equals(method.Name, "UpdateMaxHealth", StringComparison.Ordinal))
-                    return false;
-
-                var parameters = method.GetParameters();
-                return parameters.Length == 3
-                    && parameters[0].ParameterType == typeof(uint)
-                    && parameters[1].ParameterType == typeof(uint)
-                    && parameters[2].ParameterType == typeof(bool);
-            });
-        if (updateMaxHealth == null)
-            return;
-
-        updateMaxHealth.Invoke(healthBar, [healthMax.Value, healthMax.Value, false]);
+        InvokeUpdateMaxHealth(healthBar, healthMax.Value);
     }
 
     private static uint? TryGetPlayerAttribute(object player, EPlayerAttributeType attributeType)
