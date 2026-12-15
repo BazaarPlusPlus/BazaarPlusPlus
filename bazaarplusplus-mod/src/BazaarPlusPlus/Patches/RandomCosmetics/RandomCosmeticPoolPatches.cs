@@ -1,7 +1,10 @@
 #nullable enable
+using System.Reflection;
+using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.Game.RandomCosmetics;
+using BazaarPlusPlus.GameInterop.RandomCosmetics;
 using HarmonyLib;
 using TheBazaar;
 
@@ -10,12 +13,15 @@ namespace BazaarPlusPlus.Patches.RandomCosmetics;
 // The pool requires all patches so a missing target cannot leave the loadout showing marks
 // that the player cannot change.
 
-[HarmonyPatch(typeof(CollectionManager), Target)]
+[HarmonyPatch]
 internal static class RandomCosmeticPoolLoadoutPatch
 {
-    // Some builds randomize in BazaarSdk.RandomiseLoadout, leaving this named target absent.
-    // The capability gate keeps the entire pool off on those builds.
-    internal const string Target = "GetRandomizedLoadout";
+    [HarmonyPrepare]
+    internal static bool Prepare() => TargetMethod() != null;
+
+    [HarmonyTargetMethod]
+    internal static MethodBase? TargetMethod() =>
+        NativeRandomCosmeticInterop.ResolveLegacyLoadoutTarget();
 
     [HarmonyPostfix]
     private static void Postfix(
@@ -29,6 +35,35 @@ internal static class RandomCosmeticPoolLoadoutPatch
         try
         {
             BppPatchHost.Features.RandomCosmeticPool.ApplyTo(__instance, hero, __result);
+        }
+        catch (Exception ex)
+        {
+            BppPatchHost.Features.RandomCosmeticPool.Report(
+                RandomCosmeticPoolOperation.ApplyLoadout,
+                ex
+            );
+        }
+    }
+}
+
+[HarmonyPatch]
+internal static class RandomCosmeticPoolSdkLoadoutPatch
+{
+    [HarmonyPrepare]
+    internal static bool Prepare() => TargetMethod() != null;
+
+    [HarmonyTargetMethod]
+    internal static MethodBase? TargetMethod() =>
+        NativeRandomCosmeticInterop.ResolveSdkRandomiseLoadoutTarget();
+
+    [HarmonyPostfix]
+    private static void Postfix(object __instance, object hero, object? __result)
+    {
+        if (!RandomCosmeticPoolPatchCapabilities.Armed || __result == null)
+            return;
+        try
+        {
+            BppPatchHost.Features.RandomCosmeticPool.ApplyToSdk(__instance, hero, __result);
         }
         catch (Exception ex)
         {
@@ -98,6 +133,29 @@ internal static class RandomCosmeticPoolKeepListPatch
 [HarmonyPatch(typeof(CosmeticsPanelController), "OnRandomizeToggleChanged")]
 internal static class RandomCosmeticPoolTogglePatch
 {
+    [HarmonyPrefix]
+    private static void Prefix(
+        CosmeticsPanelController __instance,
+        bool value,
+        out BazaarInventoryTypes.ECollectionType __state
+    )
+    {
+        __state = BazaarInventoryTypes.ECollectionType.Invalid;
+        if (!RandomCosmeticPoolPatchCapabilities.Armed || !value)
+            return;
+        try
+        {
+            __state = BppPatchHost.Features.RandomCosmeticPool.HoldSelectedCategory(__instance);
+        }
+        catch (Exception ex)
+        {
+            BppPatchHost.Features.RandomCosmeticPool.Report(
+                RandomCosmeticPoolOperation.KeepRandomize,
+                ex
+            );
+        }
+    }
+
     [HarmonyPostfix]
     private static void Postfix(CosmeticsPanelController __instance)
     {
@@ -114,6 +172,29 @@ internal static class RandomCosmeticPoolTogglePatch
                 ex
             );
         }
+    }
+
+    [HarmonyFinalizer]
+    private static Exception? Finalizer(
+        CosmeticsPanelController __instance,
+        BazaarInventoryTypes.ECollectionType __state,
+        Exception? __exception
+    )
+    {
+        if (__state == BazaarInventoryTypes.ECollectionType.Invalid)
+            return __exception;
+        try
+        {
+            BppPatchHost.Features.RandomCosmeticPool.ReleaseSelectedCategory(__instance, __state);
+        }
+        catch (Exception ex)
+        {
+            BppPatchHost.Features.RandomCosmeticPool.Report(
+                RandomCosmeticPoolOperation.KeepRandomize,
+                ex
+            );
+        }
+        return __exception;
     }
 }
 
@@ -163,6 +244,31 @@ internal static class RandomCosmeticPoolListPatch
         try
         {
             BppPatchHost.Features.RandomCosmeticPool.RefreshList(__instance);
+        }
+        catch (Exception ex)
+        {
+            BppPatchHost.Features.RandomCosmeticPool.Report(
+                RandomCosmeticPoolOperation.RefreshList,
+                ex
+            );
+        }
+    }
+}
+
+[HarmonyPatch(typeof(CosmeticItem), nameof(CosmeticItem.SetData))]
+internal static class RandomCosmeticPoolItemDataPatch
+{
+    [HarmonyPrepare]
+    internal static bool Prepare() => NativeRandomCosmeticInterop.UsesSdkLoadout;
+
+    [HarmonyPostfix]
+    private static void Postfix(CosmeticItem __instance, bool isEquipped)
+    {
+        if (!RandomCosmeticPoolPatchCapabilities.Armed)
+            return;
+        try
+        {
+            BppPatchHost.Features.RandomCosmeticPool.RefreshItem(__instance, isEquipped);
         }
         catch (Exception ex)
         {

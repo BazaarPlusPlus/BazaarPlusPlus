@@ -1,5 +1,6 @@
 #nullable enable
 using System.Reflection;
+using BazaarPlusPlus.GameInterop.RandomCosmetics;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -20,7 +21,10 @@ internal static class RandomCosmeticPoolPatchCapabilities
         bool armed;
         try
         {
-            armed = Probe();
+            armed = Probe(
+                Harmony.GetPatchInfo,
+                BppPatchHost.Features.RandomCosmeticPool.CanReadCollection
+            );
         }
         catch (Exception)
         {
@@ -40,75 +44,163 @@ internal static class RandomCosmeticPoolPatchCapabilities
 
     internal static void Clear() => _armed = false;
 
-    private static bool Probe() =>
-        Installed(
-            typeof(CollectionManager),
-            RandomCosmeticPoolLoadoutPatch.Target,
-            typeof(RandomCosmeticPoolLoadoutPatch),
-            info => info.Postfixes
+    internal static bool CanSupportLoadedRuntime() =>
+        HasLoadoutTargetAndAdapter()
+        && AccessTools.DeclaredMethod(typeof(CosmeticsPanelController), "OnCosmeticPressed") != null
+        && AccessTools.DeclaredMethod(typeof(LoadoutPopupController), "OnRandomizeToggled") != null
+        && AccessTools.DeclaredMethod(typeof(CosmeticsPanelController), "OnRandomizeToggleChanged")
+            != null
+        && AccessTools.DeclaredMethod(typeof(CosmeticsPanelController), "HandleButtonDimming")
+            != null
+        && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "EquipItem") != null
+        && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "FetchCosmetics") != null
+        && (
+            !NativeRandomCosmeticInterop.UsesSdkLoadout
+            || AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetData))
+                != null
         )
+        && AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetEquipState))
+            != null
+        && AccessTools.DeclaredMethod(typeof(CosmeticButtonBase), "HandleButtonHovered") != null
+        && HasRequiredFields()
+        && NativeRandomCosmeticInterop.CanReadCollection;
+
+    internal static bool Probe(
+        Func<MethodBase, HarmonyLib.Patches?> getPatchInfo,
+        bool canReadCollection
+    ) =>
+        HasInstalledLoadoutPatch(getPatchInfo)
         && Installed(
+            getPatchInfo,
             typeof(CosmeticsPanelController),
             "OnCosmeticPressed",
             typeof(RandomCosmeticPoolCategoryPatch),
             info => info.Prefixes
         )
         && Installed(
+            getPatchInfo,
             typeof(CosmeticsPanelController),
             "OnCosmeticPressed",
             typeof(RandomCosmeticPoolCategoryPatch),
             info => info.Finalizers
         )
         && Installed(
+            getPatchInfo,
             typeof(LoadoutPopupController),
             "OnRandomizeToggled",
             typeof(RandomCosmeticPoolKeepListPatch),
             info => info.Prefixes
         )
         && Installed(
+            getPatchInfo,
+            typeof(CosmeticsPanelController),
+            "OnRandomizeToggleChanged",
+            typeof(RandomCosmeticPoolTogglePatch),
+            info => info.Prefixes
+        )
+        && Installed(
+            getPatchInfo,
             typeof(CosmeticsPanelController),
             "OnRandomizeToggleChanged",
             typeof(RandomCosmeticPoolTogglePatch),
             info => info.Postfixes
         )
         && Installed(
+            getPatchInfo,
+            typeof(CosmeticsPanelController),
+            "OnRandomizeToggleChanged",
+            typeof(RandomCosmeticPoolTogglePatch),
+            info => info.Finalizers
+        )
+        && Installed(
+            getPatchInfo,
             typeof(CosmeticsPanelController),
             "HandleButtonDimming",
             typeof(RandomCosmeticPoolDimmingPatch),
             info => info.Prefixes
         )
         && Installed(
+            getPatchInfo,
             typeof(CosmeticsListManager),
             "EquipItem",
             typeof(RandomCosmeticPoolClickPatch),
             info => info.Prefixes
         )
         && Installed(
+            getPatchInfo,
             typeof(CosmeticsListManager),
             "FetchCosmetics",
             typeof(RandomCosmeticPoolListPatch),
             info => info.Postfixes
         )
+        && (
+            !NativeRandomCosmeticInterop.UsesSdkLoadout
+            || Installed(
+                getPatchInfo,
+                typeof(CosmeticItem),
+                nameof(CosmeticItem.SetData),
+                typeof(RandomCosmeticPoolItemDataPatch),
+                info => info.Postfixes
+            )
+        )
         && Installed(
+            getPatchInfo,
             typeof(CosmeticItem),
             nameof(CosmeticItem.SetEquipState),
             typeof(RandomCosmeticPoolSelectedPatch),
             info => info.Prefixes
         )
         && Installed(
+            getPatchInfo,
             typeof(CosmeticButtonBase),
             "HandleButtonHovered",
             typeof(RandomCosmeticPoolHoverPatch),
             info => info.Prefixes
         )
-        && HasField(typeof(CosmeticsPanelController), "_randomizeToggle")
+        && HasRequiredFields()
+        && canReadCollection;
+
+    private static bool HasLoadoutTargetAndAdapter() =>
+        RandomCosmeticPoolLoadoutPatch.TargetMethod() != null
+        || (
+            RandomCosmeticPoolSdkLoadoutPatch.TargetMethod() != null
+            && NativeRandomCosmeticInterop.CanApplySdkLoadout
+        );
+
+    private static bool HasInstalledLoadoutPatch(Func<MethodBase, HarmonyLib.Patches?> getPatchInfo)
+    {
+        if (RandomCosmeticPoolLoadoutPatch.TargetMethod() is { } legacyTarget)
+            return Installed(
+                getPatchInfo,
+                legacyTarget,
+                typeof(RandomCosmeticPoolLoadoutPatch),
+                info => info.Postfixes
+            );
+
+        if (
+            RandomCosmeticPoolSdkLoadoutPatch.TargetMethod() is { } sdkTarget
+            && NativeRandomCosmeticInterop.CanApplySdkLoadout
+        )
+            return Installed(
+                getPatchInfo,
+                sdkTarget,
+                typeof(RandomCosmeticPoolSdkLoadoutPatch),
+                info => info.Postfixes
+            );
+
+        return false;
+    }
+
+    private static bool HasRequiredFields() =>
+        HasField(typeof(CosmeticsPanelController), "_randomizeToggle")
         && HasField(typeof(CosmeticsPanelController), "_cosmeticsListManager")
+        && HasField(typeof(CosmeticsPanelController), "_lastSelectedType")
         && HasField(typeof(CosmeticsListManager), "_cosmeticsContent")
         && HasField(typeof(CosmeticsListManager), "_lastEquippedItem")
-        && HasField(typeof(CosmeticItem), "_equipableItem")
-        && BppPatchHost.Features.RandomCosmeticPool.CanReadCollection;
+        && HasField(typeof(CosmeticItem), "_equipableItem");
 
     private static bool Installed(
+        Func<MethodBase, HarmonyLib.Patches?> getPatchInfo,
         Type type,
         string method,
         Type patchClass,
@@ -116,7 +208,17 @@ internal static class RandomCosmeticPoolPatchCapabilities
     )
     {
         var original = AccessTools.DeclaredMethod(type, method);
-        var info = original == null ? null : Harmony.GetPatchInfo(original);
+        return original != null && Installed(getPatchInfo, original, patchClass, kind);
+    }
+
+    private static bool Installed(
+        Func<MethodBase, HarmonyLib.Patches?> getPatchInfo,
+        MethodBase original,
+        Type patchClass,
+        Func<HarmonyLib.Patches, IEnumerable<Patch>> kind
+    )
+    {
+        var info = getPatchInfo(original);
         return info != null
             && kind(info)
                 .Any(patch =>
