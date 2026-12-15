@@ -543,4 +543,144 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
       queryClient.getQueryData([...ACCOUNT_QUERY, 'review-achievements'])
     ).toBeUndefined();
   });
+
+  test('pending /api/me revalidation hides sensitive account controls until settled and preserves panel state for the same account', async () => {
+    const copy = getSiteCopy('en').account;
+    let deferredMe: ((response: Response) => void) | null = null;
+    let nextCode = 'AAAA2345';
+    let meCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        meCalls++;
+        if (meCalls === 1) {
+          return jsonResponse({
+            email: 'alice@example.com',
+            game: {
+              user_name: 'AliceLegacy',
+              linked_at_ms: 1_785_000_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        return await new Promise<Response>((resolve) => {
+          deferredMe = resolve;
+        });
+      }
+      if (url === '/api/bind-code') {
+        return jsonResponse({
+          code: nextCode,
+          expires_at_ms: Date.now() + 600_000
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-secret-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { alice_title: 1 },
+      badges: {}
+    });
+
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AliceLegacy');
+    expect(container.textContent).toContain('AAAA-2345');
+
+    // Start a deferred /api/me revalidation (simulating focus refresh after another tab switched to Bob).
+    let pendingRefetch: Promise<void>;
+    await act(async () => {
+      pendingRefetch = queryClient.refetchQueries({
+        queryKey: [...ACCOUNT_QUERY, 'me']
+      });
+    });
+    await settle();
+    expect(deferredMe).not.toBeNull();
+
+    // While /api/me is pending, sensitive account details, upgrade code, and all mutation controls are hidden.
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // Resolve with Bob: Bob loads cleanly, Alice's code and caches are evicted.
+    const resolveToBob = deferredMe!;
+    deferredMe = null;
+    await act(async () => {
+      resolveToBob(
+        jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+      await pendingRefetch!;
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain(copy.loading);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'review-achievements'])
+    ).toBeUndefined();
+
+    // Bob generates his own upgrade code.
+    nextCode = 'BBBB6789';
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('BBBB-6789');
+
+    // Another deferred /api/me revalidation returns the SAME account (Bob still legacy):
+    // hidden during flight, then Bob's upgrade code panel state is preserved intact.
+    await act(async () => {
+      pendingRefetch = queryClient.refetchQueries({
+        queryKey: [...ACCOUNT_QUERY, 'me']
+      });
+    });
+    await settle();
+    expect(deferredMe).not.toBeNull();
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('BBBB-6789');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    const resolveSameBob = deferredMe!;
+    deferredMe = null;
+    await act(async () => {
+      resolveSameBob(
+        jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+      await pendingRefetch!;
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain(copy.loading);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('BBBB-6789');
+  });
 });

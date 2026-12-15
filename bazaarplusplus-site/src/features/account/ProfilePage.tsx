@@ -49,12 +49,14 @@ function BindCodePanel({
   locale,
   replacePage,
   checkBinding,
-  mode = 'bind'
+  mode = 'bind',
+  revalidating = false
 }: {
   locale: Locale;
   replacePage: Redirect;
   checkBinding: () => Promise<boolean>;
   mode?: 'bind' | 'upgrade';
+  revalidating?: boolean;
 }) {
   const copy = getSiteCopy(locale).account;
   const intro = mode === 'upgrade' ? copy.upgradeIntro : copy.bindIntro;
@@ -92,6 +94,8 @@ function BindCodePanel({
   const remaining = code ? code.expires_at_ms - now : 0;
   const live = code !== null && remaining > 0;
   const shown = code ? `${code.code.slice(0, 4)}-${code.code.slice(4)}` : '';
+
+  if (revalidating) return null;
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -254,13 +258,15 @@ function GameAccount({
   locale,
   replacePage,
   checkBinding,
-  checkUpgrade
+  checkUpgrade,
+  revalidating
 }: {
   me: Me;
   locale: Locale;
   replacePage: Redirect;
   checkBinding: () => Promise<boolean>;
   checkUpgrade: () => Promise<boolean>;
+  revalidating: boolean;
 }) {
   const copy = getSiteCopy(locale).account;
   const queryClient = useQueryClient();
@@ -278,48 +284,58 @@ function GameAccount({
     dateStyle: 'medium'
   });
   return (
-    <section className="bpp-panel bpp-panel-pad">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="bpp-panel-title">{copy.game}</h2>
-        <Badge tone={me.game ? 'ok' : 'neutral'}>
-          {me.game ? copy.linked : copy.unlinked}
-        </Badge>
-      </div>
+    <section
+      className={revalidating ? 'hidden' : 'bpp-panel bpp-panel-pad'}
+      aria-hidden={revalidating || undefined}
+    >
+      {!revalidating && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="bpp-panel-title">{copy.game}</h2>
+          <Badge tone={me.game ? 'ok' : 'neutral'}>
+            {me.game ? copy.linked : copy.unlinked}
+          </Badge>
+        </div>
+      )}
       {me.game ? (
         <div className="grid min-w-0 gap-4">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-            <div className="grid min-w-0 gap-1">
-              <span className="text-lg font-semibold break-words text-bpp-text-1">
-                {me.game.user_name ?? '—'}
-              </span>
-              <span className="text-bpp-small text-bpp-text-3">
-                {fillCopy(copy.linkedAt, {
-                  date: date.format(me.game.linked_at_ms)
-                })}
-              </span>
+          {!revalidating && (
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+              <div className="grid min-w-0 gap-1">
+                <span className="text-lg font-semibold break-words text-bpp-text-1">
+                  {me.game.user_name ?? '—'}
+                </span>
+                <span className="text-bpp-small text-bpp-text-3">
+                  {fillCopy(copy.linkedAt, {
+                    date: date.format(me.game.linked_at_ms)
+                  })}
+                </span>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  unlink.reset();
+                  setConfirm(true);
+                }}
+              >
+                {copy.unlink}
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                unlink.reset();
-                setConfirm(true);
-              }}
-            >
-              {copy.unlink}
-            </Button>
-          </div>
+          )}
           {me.game.can_upgrade_sdk && (
             <div className="grid min-w-0 gap-3 border-t border-bpp-line pt-4">
-              <h3 className="text-bpp-small font-semibold text-bpp-text-1">
-                {copy.upgradeTitle}
-              </h3>
+              {!revalidating && (
+                <h3 className="text-bpp-small font-semibold text-bpp-text-1">
+                  {copy.upgradeTitle}
+                </h3>
+              )}
               <BindCodePanel
                 key={`${me.email}:${me.game.linked_at_ms}`}
                 mode="upgrade"
                 locale={locale}
                 replacePage={replacePage}
                 checkBinding={checkUpgrade}
+                revalidating={revalidating}
               />
             </div>
           )}
@@ -330,9 +346,10 @@ function GameAccount({
           locale={locale}
           replacePage={replacePage}
           checkBinding={checkBinding}
+          revalidating={revalidating}
         />
       )}
-      {confirm && (
+      {!revalidating && confirm && (
         <ConfirmDialog
           id="unlink-title"
           title={copy.unlink}
@@ -425,13 +442,15 @@ export default function ProfilePage({ location, replacePage }: Props) {
   });
   const signedOut = useSignedOutRedirect([me.error, logout.error], replacePage);
   if (signedOut) return null;
+  const revalidating = me.isPending || me.isFetching;
   return (
-    <PageLayout location={location} busy={me.isPending}>
+    <PageLayout location={location} busy={revalidating}>
       <div className="w-full max-w-2xl">
         <PageHeading
           compact
           title={siteCopy.pageTitles.account}
           actions={
+            !revalidating &&
             !me.isError &&
             me.data?.game && (
               <Button
@@ -445,10 +464,10 @@ export default function ProfilePage({ location, replacePage }: Props) {
           }
         />
       </div>
-      {me.isPending && (
+      {revalidating && (
         <StatusPanel kind="loading" compact title={copy.loading} />
       )}
-      {me.isError && (
+      {me.isError && !revalidating && (
         <StatusPanel
           kind="error"
           title={copy.loadError}
@@ -458,12 +477,16 @@ export default function ProfilePage({ location, replacePage }: Props) {
         />
       )}
       {!me.isError && me.data && (
-        <div className="grid min-w-0 max-w-2xl gap-4">
+        <div
+          className={revalidating ? 'hidden' : 'grid min-w-0 max-w-2xl gap-4'}
+          aria-hidden={revalidating || undefined}
+        >
           <GameAccount
             key={`${me.data.email}:${me.data.game?.linked_at_ms ?? 'unlinked'}`}
             me={me.data}
             locale={location.locale}
             replacePage={replacePage}
+            revalidating={revalidating}
             checkBinding={async () =>
               Boolean((await me.refetch({ throwOnError: true })).data?.game)
             }
@@ -472,44 +495,46 @@ export default function ProfilePage({ location, replacePage }: Props) {
               return Boolean(next?.game && next.game.can_upgrade_sdk === false);
             }}
           />
-          <section className="bpp-panel bpp-panel-pad">
-            <h2 className="bpp-panel-title">{copy.websiteAccount}</h2>
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <p className="min-w-0 text-bpp-body break-words text-bpp-text-2">
-                {me.data.email}
-              </p>
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    logout.reset();
-                    setConfirmLogoutEmail(me.data.email);
-                  }}
-                >
-                  {copy.logout}
-                </Button>
-                <DeleteAccount locale={location.locale} onDeleted={leave} />
+          {!revalidating && (
+            <section className="bpp-panel bpp-panel-pad">
+              <h2 className="bpp-panel-title">{copy.websiteAccount}</h2>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <p className="min-w-0 text-bpp-body break-words text-bpp-text-2">
+                  {me.data.email}
+                </p>
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      logout.reset();
+                      setConfirmLogoutEmail(me.data.email);
+                    }}
+                  >
+                    {copy.logout}
+                  </Button>
+                  <DeleteAccount locale={location.locale} onDeleted={leave} />
+                </div>
               </div>
-            </div>
-            {confirmLogoutEmail === me.data.email && (
-              <ConfirmDialog
-                id="logout-title"
-                title={copy.logout}
-                body={copy.logoutWarning}
-                cancel={copy.cancel}
-                confirmVariant="primary"
-                busy={logout.isPending}
-                error={
-                  logout.isError
-                    ? errorMessage(location.locale, logout.error)
-                    : null
-                }
-                onConfirm={() => logout.mutate()}
-                onClose={() => setConfirmLogoutEmail(null)}
-              />
-            )}
-          </section>
+              {confirmLogoutEmail === me.data.email && (
+                <ConfirmDialog
+                  id="logout-title"
+                  title={copy.logout}
+                  body={copy.logoutWarning}
+                  cancel={copy.cancel}
+                  confirmVariant="primary"
+                  busy={logout.isPending}
+                  error={
+                    logout.isError
+                      ? errorMessage(location.locale, logout.error)
+                      : null
+                  }
+                  onConfirm={() => logout.mutate()}
+                  onClose={() => setConfirmLogoutEmail(null)}
+                />
+              )}
+            </section>
+          )}
         </div>
       )}
     </PageLayout>
