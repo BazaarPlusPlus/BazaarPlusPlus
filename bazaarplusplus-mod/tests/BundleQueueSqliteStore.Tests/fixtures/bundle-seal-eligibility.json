@@ -232,6 +232,18 @@
       "expected": { "eligibleForNewJob": false, "protectedFromCleanup": false }
     },
     {
+      "name": "tournament",
+      "run": {
+        "status": "completed",
+        "gameMode": "Tournament",
+        "buildChannel": "Online",
+        "uploadPolicy": "bundle"
+      },
+      "outbox": [],
+      "sealJob": null,
+      "expected": { "eligibleForNewJob": false, "protectedFromCleanup": false }
+    },
+    {
       "name": "abandoned",
       "run": {
         "status": "abandoned",

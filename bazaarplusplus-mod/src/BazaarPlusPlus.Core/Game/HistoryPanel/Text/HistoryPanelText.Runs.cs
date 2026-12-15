@@ -12,6 +12,8 @@ public static partial class HistoryPanelText
 
     private static readonly LocalizedTextSet UnrankedText = new("Normal", "普通对局", "普通對局");
 
+    private static readonly LocalizedTextSet TournamentText = new("Tournament", "锦标赛", "錦標賽");
+
     private static readonly LocalizedTextSet UnknownText = new("Unknown", "未知");
 
     public static string FilterDayMin10() => Resolve(FilterDayMin10Text);
@@ -19,6 +21,8 @@ public static partial class HistoryPanelText
     public static string Ranked() => Resolve(RankedText);
 
     public static string Unranked() => Resolve(UnrankedText);
+
+    public static string Tournament() => Resolve(TournamentText);
 
     public static string Unknown() => Resolve(UnknownText);
 

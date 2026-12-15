@@ -2,6 +2,7 @@
 #pragma warning disable CS0436
 using System.Reflection;
 using BazaarGameShared.Infra.Messages;
+using BazaarPlusPlus.GameInterop;
 using HarmonyLib;
 using TheBazaar;
 
@@ -25,10 +26,10 @@ internal static class NetMessageDispatchSeam
             );
     }
 
-    // On the PTR target the second argument is true only for tournament spectate
-    // playback, which must not be recorded as the player's own run.
+    // On staging/PTR the second argument is true for tournament spectate playback; also guard
+    // on live TournamentSpectateState so spectated boards never pollute the player's own run.
     internal static bool IsSpectatePlayback(object[] args)
     {
-        return args.Length > 1 && args[1] is true;
+        return (args.Length > 1 && args[1] is true) || TournamentSpectateState.IsSpectating();
     }
 }

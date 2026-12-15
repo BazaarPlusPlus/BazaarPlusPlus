@@ -4,6 +4,7 @@ using System.Reflection;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.OverlayPanels;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Storage.Paths;
 using TheBazaar;
@@ -172,6 +173,8 @@ internal sealed class EndOfRunCaptureDriver
 
     private void OnRunStarted()
     {
+        if (TournamentSpectateState.IsSpectating())
+            return;
         ResetVisualStability();
 #if DEBUG
         _samplingDiagnostics.Reset();

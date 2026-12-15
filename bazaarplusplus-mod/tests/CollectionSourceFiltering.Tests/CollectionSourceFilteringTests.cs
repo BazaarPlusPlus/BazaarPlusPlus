@@ -416,6 +416,31 @@ public sealed class CollectionSourceFilteringTests
                 && aimbot.AppliesToHero(CardHero.Pygmalien),
             "Aimbot should be available for every hero, including neutral and Pygmalien contexts."
         );
+        var aila = currentCatalog.Single(entry =>
+            entry.Kind == CollectionSourceKind.Merchant
+            && string.Equals(entry.Name, "Aila", StringComparison.Ordinal)
+        );
+        AssertTrue(
+            !aila.SourceTemplateIds.Contains(Guid.Parse("97b6aca1-f1f5-492b-afd8-fcab7752ef7c")),
+            "Aila should not retain the removed [DEBUG] template id."
+        );
+        var pip = currentCatalog.Single(entry =>
+            entry.Kind == CollectionSourceKind.Trainer
+            && string.Equals(entry.Name, "Pip", StringComparison.Ordinal)
+        );
+        AssertTrue(
+            !pip.SourceTemplateIds.Contains(Guid.Parse("61be3473-6546-427f-ac13-9dee4c43d23c")),
+            "Pip should not retain the removed [DEBUG] template id."
+        );
+        AssertEqual(
+            Guid.Parse("bc75676c-032f-441a-a6a2-35b1ccc2eb80"),
+            pip.PortraitTemplateId,
+            "Pip should use a portrait template id present in both Online and Staging GameData."
+        );
+        AssertTrue(
+            pip.SourceTemplateIds.Contains(pip.PortraitTemplateId),
+            "Pip's portrait template id should belong to its live source template ids."
+        );
         var auditedDragonsSources = new[]
         {
             "Dooley",

@@ -2,6 +2,7 @@
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Heroes;
 using TheBazaar;
 using TheBazaar.UI.EndOfRun;
@@ -219,6 +220,9 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
 
     private void RefreshBufferedRunContext()
     {
+        if (TournamentSpectateState.IsSpectating())
+            return;
+
         var runId = _services.RunContext.CurrentServerRunId;
         if (!string.IsNullOrWhiteSpace(runId))
             _bufferedRunId = runId;
