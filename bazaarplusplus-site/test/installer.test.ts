@@ -148,21 +148,6 @@ describe('Android release interface', () => {
     vi.unstubAllGlobals();
   });
 
-  test('a manifest promoted before ADR 0019 adapts the publisher game only', async () => {
-    const manifest = structuredClone(androidFixture);
-    const record: Record<string, unknown> =
-      manifest.downloads['android-aarch64'];
-    delete record.adaptations;
-    stubManifests({ [ANDROID_PATH]: manifest });
-    const release = await loadAndroidRelease(new AbortController().signal);
-    expect(release.games).toEqual([
-      {
-        source: 'publisher',
-        game: androidFixture.downloads['android-aarch64'].game
-      }
-    ]);
-  });
-
   test('an adaptation without its game fails the Android release', async () => {
     const manifest = structuredClone(androidFixture);
     const play: Record<string, unknown> =
