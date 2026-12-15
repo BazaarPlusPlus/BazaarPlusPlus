@@ -821,4 +821,95 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).toContain('BobLegacy');
     expect(container.textContent).toContain('BBBB-6789');
   });
+
+  test('offline generate and unlink mutations reject immediately and never replay against a different account on reconnect', async () => {
+    const copy = getSiteCopy('en').account;
+    let activeAccount: 'alice' | 'bob' = 'alice';
+    const postCalls: Array<{ url: string; account: 'alice' | 'bob' }> = [];
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = init?.method ?? 'GET';
+        if (method === 'POST') {
+          postCalls.push({ url, account: activeAccount });
+        }
+        if (url === '/api/me') {
+          if (activeAccount === 'alice') {
+            return jsonResponse({
+              email: 'alice@example.com',
+              game: {
+                user_name: 'AliceLegacy',
+                linked_at_ms: 1_785_000_000_000,
+                can_upgrade_sdk: true
+              }
+            });
+          }
+          return jsonResponse({
+            email: 'bob@example.com',
+            game: {
+              user_name: 'BobLegacy',
+              linked_at_ms: 1_785_100_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`);
+      }
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await mountProfile();
+    expect(container.textContent).toContain('AliceLegacy');
+
+    // Go offline and attempt BOTH Generate upgrade code and Unlink confirmation.
+    // Neither mutation may be queued or send any POST request.
+    await act(async () => {
+      onlineManager.setOnline(false);
+    });
+    await settle();
+
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain(copy.errors.request_failed);
+    expect(postCalls).toEqual([]);
+
+    await act(async () => {
+      findButton(copy.unlink).click();
+    });
+    await settle();
+    const dialog = container.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+    const confirmUnlinkBtn = [...dialog!.querySelectorAll('button')].find(
+      (btn) => btn.textContent?.trim() === copy.unlink
+    );
+    expect(confirmUnlinkBtn).toBeDefined();
+    await act(async () => {
+      confirmUnlinkBtn!.click();
+    });
+    await settle();
+    expect(dialog!.textContent).toContain(copy.errors.request_failed);
+    expect(postCalls).toEqual([]);
+
+    // Another tab switches the session to Bob and focus refresh pauses while offline.
+    activeAccount = 'bob';
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await settle();
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // Reconnecting loads Bob cleanly with ZERO replayed POST requests against Bob.
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await settle();
+
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(postCalls).toEqual([]);
+  });
 });

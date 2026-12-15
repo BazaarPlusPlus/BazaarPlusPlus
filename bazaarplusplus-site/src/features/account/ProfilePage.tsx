@@ -1,5 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  onlineManager,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query';
 import {
   Badge,
   Button,
@@ -43,6 +48,15 @@ function countdown(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+function assertOnline(): void {
+  if (
+    !onlineManager.isOnline() ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
+    throw new Error('offline');
+  }
+}
+
 type Redirect = Props['replacePage'];
 
 function BindCodePanel({
@@ -71,9 +85,21 @@ function BindCodePanel({
   const [clipboardState, setClipboardState] = useState<
     'idle' | 'copied' | 'failed'
   >('idle');
-  const verify = useMutation({ mutationFn: checkBinding });
+  const verify = useMutation({
+    networkMode: 'always',
+    retry: false,
+    mutationFn: () => {
+      assertOnline();
+      return checkBinding();
+    }
+  });
   const generate = useMutation({
-    mutationFn: () => postAccount<BindCode>('bind-code'),
+    networkMode: 'always',
+    retry: false,
+    mutationFn: () => {
+      assertOnline();
+      return postAccount<BindCode>('bind-code');
+    },
     onSuccess: (next) => {
       setCode(next);
       setNow(Date.now());
@@ -272,7 +298,12 @@ function GameAccount({
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const unlink = useMutation({
-    mutationFn: () => postAccount('unlink'),
+    networkMode: 'always',
+    retry: false,
+    mutationFn: () => {
+      assertOnline();
+      return postAccount('unlink');
+    },
     onSuccess: () => {
       setConfirm(false);
       clearAccountDependentQueries(queryClient);
@@ -376,7 +407,12 @@ function DeleteAccount({
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const remove = useMutation({
-    mutationFn: () => postAccount('account/delete', { password }),
+    networkMode: 'always',
+    retry: false,
+    mutationFn: () => {
+      assertOnline();
+      return postAccount('account/delete', { password });
+    },
     onSuccess: onDeleted
   });
   return (
@@ -437,7 +473,12 @@ export default function ProfilePage({ location, replacePage }: Props) {
     replacePage('login');
   }
   const logout = useMutation({
-    mutationFn: () => postAccount('logout'),
+    networkMode: 'always',
+    retry: false,
+    mutationFn: () => {
+      assertOnline();
+      return postAccount('logout');
+    },
     onSuccess: leave
   });
   const signedOut = useSignedOutRedirect([me.error, logout.error], replacePage);
