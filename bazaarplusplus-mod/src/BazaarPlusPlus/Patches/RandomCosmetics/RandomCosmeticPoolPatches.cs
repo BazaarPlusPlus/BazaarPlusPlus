@@ -258,6 +258,9 @@ internal static class RandomCosmeticPoolListPatch
 [HarmonyPatch(typeof(CosmeticItem), nameof(CosmeticItem.SetData))]
 internal static class RandomCosmeticPoolItemDataPatch
 {
+    [HarmonyPrepare]
+    internal static bool Prepare() => NativeRandomCosmeticInterop.UsesSdkLoadout;
+
     [HarmonyPostfix]
     private static void Postfix(CosmeticItem __instance, bool isEquipped)
     {

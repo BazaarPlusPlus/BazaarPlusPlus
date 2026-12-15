@@ -54,7 +54,11 @@ internal static class RandomCosmeticPoolPatchCapabilities
             != null
         && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "EquipItem") != null
         && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "FetchCosmetics") != null
-        && AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetData)) != null
+        && (
+            !NativeRandomCosmeticInterop.UsesSdkLoadout
+            || AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetData))
+                != null
+        )
         && AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetEquipState))
             != null
         && AccessTools.DeclaredMethod(typeof(CosmeticButtonBase), "HandleButtonHovered") != null
@@ -129,12 +133,15 @@ internal static class RandomCosmeticPoolPatchCapabilities
             typeof(RandomCosmeticPoolListPatch),
             info => info.Postfixes
         )
-        && Installed(
-            getPatchInfo,
-            typeof(CosmeticItem),
-            nameof(CosmeticItem.SetData),
-            typeof(RandomCosmeticPoolItemDataPatch),
-            info => info.Postfixes
+        && (
+            !NativeRandomCosmeticInterop.UsesSdkLoadout
+            || Installed(
+                getPatchInfo,
+                typeof(CosmeticItem),
+                nameof(CosmeticItem.SetData),
+                typeof(RandomCosmeticPoolItemDataPatch),
+                info => info.Postfixes
+            )
         )
         && Installed(
             getPatchInfo,

@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
@@ -46,6 +47,18 @@ internal static class NativeRandomCosmeticInterop
         AccountSessionTypeName,
         throwOnError: false
     );
+
+    private static readonly PropertyInfo? AccountSessionAccountIdProperty =
+        AccountSessionType?.GetProperty(
+            "AccountId",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+        );
+
+    private static readonly FieldInfo? ListRefreshRequestField =
+        typeof(CosmeticsListManager).GetField(
+            "_refreshRequest",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+        );
 
     private static readonly Type? BazaarSdkType =
         AccountSessionType
@@ -151,6 +164,7 @@ internal static class NativeRandomCosmeticInterop
 
     internal static bool CanReadSdkCollection =>
         AccountSessionType != null
+        && AccountSessionAccountIdProperty != null
         && AccountSessionListLoadoutCollectiblesMethod != null
         && ToSdkHeroMethod != null
         && CollectionLoadoutTypeMethod != null
@@ -192,8 +206,8 @@ internal static class NativeRandomCosmeticInterop
                 .ToArray();
         }
 
-        if (TryReadSdkOwnedCosmeticIds(category, hero, out var sdkIds))
-            return sdkIds;
+        if (CanReadSdkCollection)
+            return ReadSdkOwnedCosmeticIds(category, hero);
 
         if (StagingDisplayItems != null)
         {
@@ -204,6 +218,42 @@ internal static class NativeRandomCosmeticInterop
         }
 
         throw new MissingMethodException(nameof(CollectionManager), DisplayItemsMethodName);
+    }
+
+    internal static string? TryReadSdkAccountId()
+    {
+        if (AccountSessionType == null || AccountSessionAccountIdProperty == null)
+            return null;
+
+        if (
+            !Services._serviceMap.TryGetValue(AccountSessionType, out var session)
+            || session == null
+        )
+            return null;
+
+        return AccountSessionAccountIdProperty.GetValue(session) is long accountId
+            ? accountId.ToString(CultureInfo.InvariantCulture)
+            : null;
+    }
+
+    internal static string? ResolveAccountScope(string? profileAccountId, string? profileUsername)
+    {
+        if (!string.IsNullOrWhiteSpace(profileAccountId) && !IsEmptyGuid(profileAccountId))
+            return profileAccountId;
+
+        var sdkAccountId = TryReadSdkAccountId();
+        if (!string.IsNullOrWhiteSpace(sdkAccountId))
+            return sdkAccountId;
+
+        return string.IsNullOrWhiteSpace(profileUsername) ? null : profileUsername;
+    }
+
+    internal static int? TryReadListRefreshRequest(CosmeticsListManager? list)
+    {
+        if (ReferenceEquals(list, null) || ListRefreshRequestField == null)
+            return null;
+
+        return ListRefreshRequestField.GetValue(list) is int request ? request : null;
     }
 
     internal static IReadOnlyList<string> FilterDisplayItems(
@@ -339,21 +389,17 @@ internal static class NativeRandomCosmeticInterop
         return appliedAny;
     }
 
-    private static bool TryReadSdkOwnedCosmeticIds(
+    private static IReadOnlyList<string> ReadSdkOwnedCosmeticIds(
         BazaarInventoryTypes.ECollectionType category,
-        EHero hero,
-        out IReadOnlyList<string> ids
+        EHero hero
     )
     {
-        ids = Array.Empty<string>();
-        if (!CanReadSdkCollection)
-            return false;
-
         if (
-            !Services._serviceMap.TryGetValue(AccountSessionType!, out var session)
+            AccountSessionType == null
+            || !Services._serviceMap.TryGetValue(AccountSessionType, out var session)
             || session == null
         )
-            return false;
+            return Array.Empty<string>();
 
         var sdkHero = ToSdkHeroMethod!.Invoke(null, [hero]);
         var sdkCollectibleType = CollectionLoadoutTypeMethod!.Invoke(null, [category]);
@@ -362,7 +408,7 @@ internal static class NativeRandomCosmeticInterop
             || sdkCollectibleType == null
             || IsUnknownCollectibleType(sdkCollectibleType)
         )
-            return true;
+            return Array.Empty<string>();
 
         var collectibles =
             AccountSessionListLoadoutCollectiblesMethod!.Invoke(
@@ -370,7 +416,7 @@ internal static class NativeRandomCosmeticInterop
                 [sdkHero, sdkCollectibleType]
             ) as IEnumerable;
         if (collectibles == null)
-            return true;
+            return Array.Empty<string>();
 
         var result = new List<string>();
         foreach (var collectible in collectibles)
@@ -378,9 +424,11 @@ internal static class NativeRandomCosmeticInterop
             if (TryReadSourceId(collectible, out var sourceId))
                 result.Add(sourceId);
         }
-        ids = result;
-        return true;
+        return result;
     }
+
+    private static bool IsEmptyGuid(string value) =>
+        Guid.TryParse(value, out var parsed) && parsed == Guid.Empty;
 
     private static bool TryReadSourceId(object? collectible, out string sourceId)
     {

@@ -49,6 +49,7 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         Assert.Equal(!hasLegacyRandomize, NativeRandomCosmeticInterop.UsesSdkLoadout);
         Assert.Equal(hasLegacyRandomize, RandomCosmeticPoolLoadoutPatch.Prepare());
         Assert.Equal(!hasLegacyRandomize, RandomCosmeticPoolSdkLoadoutPatch.Prepare());
+        Assert.Equal(!hasLegacyRandomize, RandomCosmeticPoolItemDataPatch.Prepare());
         if (NativeRandomCosmeticInterop.UsesSdkLoadout)
         {
             Assert.True(NativeRandomCosmeticInterop.CanApplySdkLoadout);
@@ -91,7 +92,7 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
         )!;
         var panel = RuntimeHelpers.GetUninitializedObject(panelType);
-        var service = new RandomCosmeticPoolService((_, _) => null, _ => 0);
+        var service = CreateInMemoryService(out _);
 
         var hold = typeof(RandomCosmeticPoolService).GetMethod(
             "HoldSelectedCategory",
@@ -239,60 +240,199 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
     }
 
     [Fact]
-    public void Staging_BazaarSdk_RandomiseLoadout_applies_pool_exclusions_and_updates_result()
+    public void Account_scope_isolates_staging_accounts_and_preserves_online_guid_keys()
+    {
+        var onlineGuid = "12345678-1234-1234-1234-123456789abc";
+        Assert.Equal(
+            onlineGuid,
+            NativeRandomCosmeticInterop.ResolveAccountScope(onlineGuid, "OnlineUser")
+        );
+        Assert.Equal(
+            "FallbackUser",
+            NativeRandomCosmeticInterop.ResolveAccountScope(Guid.Empty.ToString(), "FallbackUser")
+        );
+        Assert.Null(NativeRandomCosmeticInterop.ResolveAccountScope(Guid.Empty.ToString(), "  "));
+
+        if (!NativeRandomCosmeticInterop.CanApplySdkLoadout)
+            return;
+
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var fixture = CreateSdkFixture(seed: 10, accountId: 10001L);
+        var collectionManager = CreateUninitializedCollectionManager(runtime);
+
+        using var envScope = WithStagingSessionAndEmptyProfileGuid(
+            runtime,
+            fixture.Sdk,
+            username: "SharedMachineName"
+        );
+        var service = CreateInMemoryService(out var prefs);
+
+        // Account 10001: empty profile GUID must resolve to SDK AccountId "10001", not 00000000-...
+        Assert.Equal("10001", RandomCosmeticPoolService.AccountScope());
+        var account1BoardsKey = RandomCosmeticPoolService.Key(
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa
+        );
+        Assert.Contains("10001", account1BoardsKey, StringComparison.Ordinal);
+        Assert.DoesNotContain(Guid.Empty.ToString(), account1BoardsKey, StringComparison.Ordinal);
+
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                fixture.BoardExcludedA
+            )
+        );
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                fixture.BoardExcludedB
+            )
+        );
+        Assert.True(prefs.ContainsKey(account1BoardsKey));
+
+        // Switch to Account 20002 on the same service instance (verifies both prefs and _saved cache isolation).
+        fixture.SetAccountId(20002L);
+        Assert.Equal("20002", RandomCosmeticPoolService.AccountScope());
+        var account2BoardsKey = RandomCosmeticPoolService.Key(
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa
+        );
+        Assert.NotEqual(account1BoardsKey, account2BoardsKey);
+        Assert.Contains("20002", account2BoardsKey, StringComparison.Ordinal);
+
+        var account2Pool = InvokeResolve(
+            service,
+            collectionManager,
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa
+        );
+        Assert.Equal(
+            [fixture.BoardExcludedA, fixture.BoardExcludedB, fixture.BoardKeep],
+            account2Pool.Members
+        );
+
+        var vanessa = fixture.GetSdkHero("Vanessa");
+        var account2Result = fixture.RandomiseLoadout(vanessa);
+        Assert.False(service.ApplyToSdk(fixture.Sdk, vanessa, account2Result));
+
+        // Exclude BoardKeep only for Account 20002; Account 10001 must still retain only BoardKeep.
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                fixture.BoardKeep
+            )
+        );
+
+        fixture.SetAccountId(10001L);
+        var account1PoolAfter = InvokeResolve(
+            service,
+            collectionManager,
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa
+        );
+        Assert.Equal([fixture.BoardKeep], account1PoolAfter.Members);
+    }
+
+    [Fact]
+    public void Staging_BazaarSdk_RandomiseLoadout_applies_pool_exclusions_to_player_loadout()
     {
         if (!NativeRandomCosmeticInterop.CanApplySdkLoadout)
             return;
 
-        var fixture = CreateSdkFixture(seed: 1);
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var fixture = CreateSdkFixture(seed: 1, accountId: 42001L);
+        var collectionManager = CreateUninitializedCollectionManager(runtime);
         var vanessa = fixture.GetSdkHero("Vanessa");
         var theDragons = fixture.GetSdkHero("TheDragons");
 
+        using var envScope = WithStagingSessionAndEmptyProfileGuid(
+            runtime,
+            fixture.Sdk,
+            username: "Tester"
+        );
+        var service = CreateInMemoryService(out _);
+
         // 1. Without exclusions, vanilla loadout stands and SetCollectible is never invoked.
-        var noExclusions = new RandomCosmeticPoolService((_, _) => null, _ => 0);
         fixture.PlayerChangedCount = 0;
         var vanillaResult = fixture.RandomiseLoadout(vanessa);
         Assert.Equal(1, fixture.PlayerChangedCount);
         var vanillaBoard = fixture.ReadLoadoutSlotSourceId(vanessa, "Board");
         var vanillaSkin = fixture.ReadLoadoutSlotSourceId(vanessa, "HeroSkin");
 
-        Assert.False(noExclusions.ApplyToSdk(fixture.Sdk, vanessa, vanillaResult));
+        Assert.False(service.ApplyToSdk(fixture.Sdk, vanessa, vanillaResult));
         Assert.Equal(1, fixture.PlayerChangedCount);
         Assert.Equal(vanillaBoard, fixture.ReadLoadoutSlotSourceId(vanessa, "Board"));
         Assert.Equal(vanillaSkin, fixture.ReadLoadoutSlotSourceId(vanessa, "HeroSkin"));
 
-        // 2. With exclusions on Boards (keep only boardKeep) and HeroSkins (keep only vanessaSkinKeep),
-        //    ApplyToSdk overrides both slots on PlayerHero.Loadout while leaving unexcluded slots untouched.
-        var excludedBoards = new[] { fixture.BoardExcludedA, fixture.BoardExcludedB };
-        var excludedVanessaSkins = new[] { fixture.VanessaSkinExcluded };
-        var excludedDragonsSkins = new[] { fixture.DragonsSkinExcluded };
-        var withExclusions = new RandomCosmeticPoolService(
-            (category, hero) =>
-                (category, hero) switch
-                {
-                    (BazaarInventoryTypes.ECollectionType.Boards, EHero.Vanessa) => excludedBoards,
-                    (BazaarInventoryTypes.ECollectionType.HeroSkins, EHero.Vanessa) =>
-                        excludedVanessaSkins,
-                    (BazaarInventoryTypes.ECollectionType.HeroSkins, EHero.Hero8) =>
-                        excludedDragonsSkins,
-                    _ => null,
-                },
-            _ => 0
+        // 2. Save real exclusions through Toggle (exercising production Key/AccountScope/Load path).
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                fixture.BoardExcludedA
+            )
+        );
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                fixture.BoardExcludedB
+            )
+        );
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.HeroSkins,
+                EHero.Vanessa,
+                fixture.VanessaSkinExcluded
+            )
+        );
+        Assert.True(
+            InvokeToggle(
+                service,
+                collectionManager,
+                BazaarInventoryTypes.ECollectionType.HeroSkins,
+                EHero.Hero8,
+                fixture.DragonsSkinExcluded
+            )
         );
 
         var appliedAnyAtLeastOnce = false;
         for (var attempt = 0; attempt < 8; attempt++)
         {
+            fixture.PlayerChangedCount = 0;
             var rawResult = fixture.RandomiseLoadout(vanessa);
+            var rawBoard = fixture.ReadLoadoutSlotSourceId(vanessa, "Board");
+            var rawSkin = fixture.ReadLoadoutSlotSourceId(vanessa, "HeroSkin");
             var vanillaCarpet = fixture.ReadLoadoutSlotSourceId(vanessa, "Carpet");
             var vanillaCardBack = fixture.ReadLoadoutSlotSourceId(vanessa, "CardBack");
             var vanillaAlbum = fixture.ReadLoadoutSlotSourceId(vanessa, "Album");
             var vanillaStash = fixture.ReadLoadoutSlotSourceId(vanessa, "Stash");
             var vanillaBank = fixture.ReadLoadoutSlotSourceId(vanessa, "Bank");
 
-            var applied = withExclusions.ApplyToSdk(fixture.Sdk, vanessa, rawResult);
+            var expectedOverrides =
+                (rawBoard == fixture.BoardKeep ? 0 : 1)
+                + (rawSkin == fixture.VanessaSkinKeep ? 0 : 1);
+
+            var applied = service.ApplyToSdk(fixture.Sdk, vanessa, rawResult);
             appliedAnyAtLeastOnce |= applied;
 
+            Assert.Equal(expectedOverrides > 0, applied);
+            Assert.Equal(1 + expectedOverrides, fixture.PlayerChangedCount);
             Assert.Equal(fixture.BoardKeep, fixture.ReadLoadoutSlotSourceId(vanessa, "Board"));
             Assert.Equal(
                 fixture.VanessaSkinKeep,
@@ -312,7 +452,7 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         for (var attempt = 0; attempt < 4; attempt++)
         {
             var dragonsResult = fixture.RandomiseLoadout(theDragons);
-            withExclusions.ApplyToSdk(fixture.Sdk, theDragons, dragonsResult);
+            service.ApplyToSdk(fixture.Sdk, theDragons, dragonsResult);
             Assert.Equal(
                 fixture.DragonsSkinKeep,
                 fixture.ReadLoadoutSlotSourceId(theDragons, "HeroSkin")
@@ -325,11 +465,11 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             throwOnError: true
         )!;
         var unavailable = Activator.CreateInstance(unavailableType);
-        Assert.False(withExclusions.ApplyToSdk(fixture.Sdk, vanessa, unavailable));
+        Assert.False(service.ApplyToSdk(fixture.Sdk, vanessa, unavailable));
     }
 
     [Fact]
-    public void Staging_ReadOwnedCosmeticIds_reads_from_AccountSessionCoordinator_when_registered()
+    public void Staging_ReadOwnedCosmeticIds_reads_from_AccountSessionCoordinator_and_handles_missing_session()
     {
         if (!NativeRandomCosmeticInterop.CanReadSdkCollection)
             return;
@@ -340,31 +480,42 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             "TheBazaar.Auth.AccountSessionCoordinator",
             throwOnError: true
         )!;
-        var collectionManagerType = runtime.GetType(
-            "TheBazaar.CollectionManager",
-            throwOnError: true
-        )!;
         var serviceMap =
             (Dictionary<Type, object>)
                 servicesType
                     .GetField("_serviceMap", BindingFlags.Static | BindingFlags.Public)!
                     .GetValue(null)!;
-
-        var fixture = CreateSdkFixture(seed: 2);
-        var session = RuntimeHelpers.GetUninitializedObject(sessionType);
-        sessionType
-            .GetField("_sdk", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(session, fixture.Sdk);
-        var collectionManager = RuntimeHelpers.GetUninitializedObject(collectionManagerType);
+        var collectionManager = CreateUninitializedCollectionManager(runtime);
+        var readOwned = typeof(NativeRandomCosmeticInterop).GetMethod(
+            "ReadOwnedCosmeticIds",
+            BindingFlags.Static | BindingFlags.NonPublic
+        )!;
 
         var hadExisting = serviceMap.TryGetValue(sessionType, out var existing);
-        serviceMap[sessionType] = session;
         try
         {
-            var readOwned = typeof(NativeRandomCosmeticInterop).GetMethod(
-                "ReadOwnedCosmeticIds",
-                BindingFlags.Static | BindingFlags.NonPublic
-            )!;
+            // Missing session must return empty without invoking CollectionManager.GetCollectionDisplayItems(false).
+            serviceMap.Remove(sessionType);
+            var missingSessionBoards =
+                (IReadOnlyList<string>)
+                    readOwned.Invoke(
+                        null,
+                        [
+                            collectionManager,
+                            BazaarInventoryTypes.ECollectionType.Boards,
+                            EHero.Vanessa,
+                        ]
+                    )!;
+            Assert.Empty(missingSessionBoards);
+
+            // Registered session returns applicable collectibles for both Vanessa and Hero8/TheDragons.
+            var fixture = CreateSdkFixture(seed: 2, accountId: 55001L);
+            var session = RuntimeHelpers.GetUninitializedObject(sessionType);
+            sessionType
+                .GetField("_sdk", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(session, fixture.Sdk);
+            serviceMap[sessionType] = session;
+
             var boards =
                 (IReadOnlyList<string>)
                     readOwned.Invoke(
@@ -410,6 +561,153 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             else
                 serviceMap.Remove(sessionType);
         }
+    }
+
+    [Fact]
+    public void Pool_click_edit_suppresses_native_equip_even_when_edit_throws()
+    {
+        var service = CreateInMemoryService(out _);
+        Assert.True(service.ExecutePoolEdit(() => throw new InvalidOperationException("boom")));
+    }
+
+    [Fact]
+    public void Item_refresh_decision_and_cache_avoid_quadratic_scans_and_handle_mode_transitions()
+    {
+        var resolverCalls = 0;
+        bool TrackedMember(bool result)
+        {
+            resolverCalls++;
+            return result;
+        }
+
+        // Online skips item-level refresh entirely.
+        var onlineDecision = RandomCosmeticPoolService.DecideItemRefresh(
+            usesSdkLoadout: false,
+            isPoolCategory: true,
+            poolMode: true,
+            wasPoolMode: false,
+            hasExistingState: false,
+            isDefault: false,
+            isEquipped: false,
+            () => TrackedMember(true)
+        );
+        Assert.False(onlineDecision.ShouldTouchState);
+        Assert.Equal(0, resolverCalls);
+
+        // Staging disabled mode on a fresh item does zero work and never scans collection.
+        var disabledFresh = RandomCosmeticPoolService.DecideItemRefresh(
+            usesSdkLoadout: true,
+            isPoolCategory: true,
+            poolMode: false,
+            wasPoolMode: false,
+            hasExistingState: false,
+            isDefault: false,
+            isEquipped: true,
+            () => TrackedMember(true)
+        );
+        Assert.False(disabledFresh.ShouldTouchState);
+        Assert.Equal(0, resolverCalls);
+
+        // Staging disabled mode on an item that was previously in pool mode clears state and restores native equipped look.
+        var disabledAfterPool = RandomCosmeticPoolService.DecideItemRefresh(
+            usesSdkLoadout: true,
+            isPoolCategory: true,
+            poolMode: false,
+            wasPoolMode: true,
+            hasExistingState: true,
+            isDefault: false,
+            isEquipped: true,
+            () => TrackedMember(true)
+        );
+        Assert.True(disabledAfterPool.ShouldTouchState);
+        Assert.False(disabledAfterPool.NextPoolMode);
+        Assert.False(disabledAfterPool.NextIsMember);
+        Assert.True(disabledAfterPool.ShouldSetEquipState);
+        Assert.True(disabledAfterPool.NextEquipState);
+        Assert.Equal(0, resolverCalls);
+
+        // Staging pool mode on the Default item marks it non-member without scanning collection.
+        var defaultInPool = RandomCosmeticPoolService.DecideItemRefresh(
+            usesSdkLoadout: true,
+            isPoolCategory: true,
+            poolMode: true,
+            wasPoolMode: false,
+            hasExistingState: false,
+            isDefault: true,
+            isEquipped: true,
+            () => TrackedMember(true)
+        );
+        Assert.True(defaultInPool.ShouldTouchState);
+        Assert.True(defaultInPool.NextPoolMode);
+        Assert.False(defaultInPool.NextIsMember);
+        Assert.True(defaultInPool.ShouldSetEquipState);
+        Assert.False(defaultInPool.NextEquipState);
+        Assert.Equal(0, resolverCalls);
+
+        // Staging pool mode on non-default items reflects membership and updates equip visual.
+        var memberInPool = RandomCosmeticPoolService.DecideItemRefresh(
+            usesSdkLoadout: true,
+            isPoolCategory: true,
+            poolMode: true,
+            wasPoolMode: false,
+            hasExistingState: false,
+            isDefault: false,
+            isEquipped: false,
+            () => TrackedMember(true)
+        );
+        Assert.True(memberInPool.ShouldTouchState);
+        Assert.True(memberInPool.NextPoolMode);
+        Assert.True(memberInPool.NextIsMember);
+        Assert.True(memberInPool.ShouldSetEquipState);
+        Assert.True(memberInPool.NextEquipState);
+        Assert.Equal(1, resolverCalls);
+
+        // Per-refresh cache reuses membership across N items within one Staging FetchCosmetics refresh.
+        var service = CreateInMemoryService(out _);
+        var listIdentity = new object();
+        var cacheComputes = 0;
+        IReadOnlyList<string> ComputeMembers()
+        {
+            cacheComputes++;
+            return ["item-a", "item-c"];
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            var members = service.ResolveCachedMembers(
+                listIdentity,
+                refreshRequest: 7,
+                BazaarInventoryTypes.ECollectionType.Boards,
+                EHero.Vanessa,
+                "10001",
+                ComputeMembers
+            );
+            Assert.Contains("item-a", members);
+            Assert.DoesNotContain("item-b", members);
+        }
+        Assert.Equal(1, cacheComputes);
+
+        // A new refresh request invalidates the cache.
+        _ = service.ResolveCachedMembers(
+            listIdentity,
+            refreshRequest: 8,
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa,
+            "10001",
+            ComputeMembers
+        );
+        Assert.Equal(2, cacheComputes);
+
+        // Switching accounts invalidates the cache even with the same refresh token.
+        _ = service.ResolveCachedMembers(
+            listIdentity,
+            refreshRequest: 8,
+            BazaarInventoryTypes.ECollectionType.Boards,
+            EHero.Vanessa,
+            "20002",
+            ComputeMembers
+        );
+        Assert.Equal(3, cacheComputes);
     }
 
     [Fact]
@@ -466,6 +764,102 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             Assert.False(target.ReturnType.IsValueType);
             Assert.NotEqual(typeof(void), target.ReturnType);
         }
+    }
+
+    private static RandomCosmeticPoolService CreateInMemoryService(
+        out Dictionary<string, string> prefs
+    )
+    {
+        var store = new Dictionary<string, string>(StringComparer.Ordinal);
+        prefs = store;
+        return new RandomCosmeticPoolService(
+            key => store.TryGetValue(key, out var value) ? value : null,
+            (key, value) =>
+            {
+                if (value == null)
+                    store.Remove(key);
+                else
+                    store[key] = value;
+            },
+            _ => 0
+        );
+    }
+
+    private static object CreateUninitializedCollectionManager(Assembly runtime) =>
+        RuntimeHelpers.GetUninitializedObject(
+            runtime.GetType("TheBazaar.CollectionManager", throwOnError: true)!
+        );
+
+    private static bool InvokeToggle(
+        RandomCosmeticPoolService service,
+        object collectionManager,
+        BazaarInventoryTypes.ECollectionType category,
+        EHero hero,
+        string cosmeticId
+    ) =>
+        (bool)
+            typeof(RandomCosmeticPoolService)
+                .GetMethod("Toggle", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(service, [collectionManager, category, hero, cosmeticId])!;
+
+    private static RandomCosmeticPool InvokeResolve(
+        RandomCosmeticPoolService service,
+        object collectionManager,
+        BazaarInventoryTypes.ECollectionType category,
+        EHero hero
+    ) =>
+        (RandomCosmeticPool)
+            typeof(RandomCosmeticPoolService)
+                .GetMethod("Resolve", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(service, [collectionManager, category, hero])!;
+
+    private static IDisposable WithStagingSessionAndEmptyProfileGuid(
+        Assembly runtime,
+        object sdk,
+        string username
+    )
+    {
+        var servicesType = runtime.GetType("TheBazaar.AppFramework.Services", throwOnError: true)!;
+        var sessionType = runtime.GetType(
+            "TheBazaar.Auth.AccountSessionCoordinator",
+            throwOnError: true
+        )!;
+        var clientCacheType = runtime.GetType("TheBazaar.ClientCache", throwOnError: true)!;
+        var profileType = runtime.GetType("TheBazaar.PlayerProfile", throwOnError: true)!;
+        var serviceMap =
+            (Dictionary<Type, object>)
+                servicesType
+                    .GetField("_serviceMap", BindingFlags.Static | BindingFlags.Public)!
+                    .GetValue(null)!;
+
+        var hadExistingSession = serviceMap.TryGetValue(sessionType, out var existingSession);
+        var session = RuntimeHelpers.GetUninitializedObject(sessionType);
+        sessionType
+            .GetField("_sdk", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(session, sdk);
+        serviceMap[sessionType] = session;
+
+        var profileObservable = clientCacheType
+            .GetField("Profile", BindingFlags.Static | BindingFlags.Public)!
+            .GetValue(null)!;
+        var valueProp = profileObservable
+            .GetType()
+            .GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)!;
+        var previousProfile = valueProp.GetValue(profileObservable);
+
+        var stagingProfile = Activator.CreateInstance(profileType)!;
+        profileType.GetField("AccountId")!.SetValue(stagingProfile, Guid.Empty);
+        profileType.GetField("Username")!.SetValue(stagingProfile, username);
+        valueProp.SetValue(profileObservable, stagingProfile);
+
+        return new RestoreAction(() =>
+        {
+            valueProp.SetValue(profileObservable, previousProfile);
+            if (hadExistingSession && existingSession != null)
+                serviceMap[sessionType] = existingSession;
+            else
+                serviceMap.Remove(sessionType);
+        });
     }
 
     private static List<PatchEntry> BuildExpectedPatchEntries(Assembly runtime)
@@ -535,11 +929,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
                 PatchKind.Postfix
             ),
             new(
-                AccessTools.DeclaredMethod(itemType, "SetData")!,
-                typeof(RandomCosmeticPoolItemDataPatch),
-                PatchKind.Postfix
-            ),
-            new(
                 AccessTools.DeclaredMethod(itemType, "SetEquipState")!,
                 typeof(RandomCosmeticPoolSelectedPatch),
                 PatchKind.Prefix
@@ -550,6 +939,16 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
                 PatchKind.Prefix
             ),
         };
+        if (NativeRandomCosmeticInterop.UsesSdkLoadout)
+        {
+            entries.Add(
+                new PatchEntry(
+                    AccessTools.DeclaredMethod(itemType, "SetData")!,
+                    typeof(RandomCosmeticPoolItemDataPatch),
+                    PatchKind.Postfix
+                )
+            );
+        }
         return entries;
     }
 
@@ -602,7 +1001,7 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         );
     }
 
-    private static SdkFixture CreateSdkFixture(int seed)
+    private static SdkFixture CreateSdkFixture(int seed, long accountId)
     {
         var sdkAssembly = Assembly.Load("Bazaar.Sdk");
         var domainAssembly = Assembly.Load("Bazaar.Sdk.Domain");
@@ -637,7 +1036,15 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         )!;
 
         var sdk = RuntimeHelpers.GetUninitializedObject(sdkType);
-        var fixture = new SdkFixture(sdkAssembly, domainAssembly, sdk);
+        var accountField = sdkType.GetField(
+            "_account",
+            BindingFlags.Instance | BindingFlags.NonPublic
+        )!;
+        var account = Activator.CreateInstance(accountField.FieldType, nonPublic: true)!;
+        accountField.SetValue(sdk, account);
+
+        var fixture = new SdkFixture(sdkAssembly, domainAssembly, sdk, account);
+        fixture.SetAccountId(accountId);
 
         var callbacks = Activator.CreateInstance(callbacksType)!;
         callbacksType
@@ -787,7 +1194,17 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
 
     private sealed record PatchEntry(MethodBase Original, Type PatchClass, PatchKind Kind);
 
-    private sealed class SdkFixture(Assembly sdkAssembly, Assembly domainAssembly, object sdk)
+    private sealed class RestoreAction(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+
+    private sealed class SdkFixture(
+        Assembly sdkAssembly,
+        Assembly domainAssembly,
+        object sdk,
+        object account
+    )
     {
         private readonly Type _heroEnum = domainAssembly.GetType(
             "Bazaar.Hero",
@@ -797,6 +1214,12 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             .GetMethod("RandomiseLoadout", BindingFlags.Instance | BindingFlags.Public)!;
         private readonly PropertyInfo _playerProp = sdk.GetType()
             .GetProperty("Player", BindingFlags.Instance | BindingFlags.Public)!;
+        private readonly PropertyInfo _accountIdProp = account
+            .GetType()
+            .GetProperty(
+                "Id",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
 
         public Assembly SdkAssembly { get; } = sdkAssembly;
         public object Sdk { get; } = sdk;
@@ -808,6 +1231,8 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         public string VanessaSkinKeep { get; set; } = string.Empty;
         public string DragonsSkinExcluded { get; set; } = string.Empty;
         public string DragonsSkinKeep { get; set; } = string.Empty;
+
+        public void SetAccountId(long? id) => _accountIdProp.SetValue(account, id);
 
         public object GetSdkHero(string name) => Enum.Parse(_heroEnum, name);
 
@@ -842,16 +1267,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
                         BindingFlags.Instance | BindingFlags.Public
                     )!
                     .GetValue(playerHero)!;
-        }
-
-        public string? ReadResultSlotSourceId(object? loadoutResult, string slotName)
-        {
-            Assert.NotNull(loadoutResult);
-            var loadout = loadoutResult!
-                .GetType()
-                .GetProperty("Loadout", BindingFlags.Instance | BindingFlags.Public)!
-                .GetValue(loadoutResult)!;
-            return ReadSlotSourceId(loadout, slotName);
         }
 
         private static string? ReadSlotSourceId(object loadout, string slotName)

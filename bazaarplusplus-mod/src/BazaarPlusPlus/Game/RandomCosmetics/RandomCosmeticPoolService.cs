@@ -41,26 +41,35 @@ internal sealed class RandomCosmeticPoolService
     private readonly Dictionary<string, IReadOnlyList<string>?> _saved = new(
         StringComparer.Ordinal
     );
-    private readonly Func<
-        BazaarInventoryTypes.ECollectionType,
-        EHero,
-        IReadOnlyList<string>?
-    >? _excludedOverride;
+    private readonly Func<string, string?> _readPref;
+    private readonly Action<string, string?> _writePref;
     private readonly Func<int, int> _nextRandom;
+    private ItemRefreshPoolCache? _itemRefreshCache;
 
     public RandomCosmeticPoolService()
     {
         var random = new System.Random();
         _nextRandom = random.Next;
+        _readPref = key =>
+            PlayerPrefs.HasKey(key) ? PlayerPrefs.GetString(key, string.Empty) : null;
+        _writePref = (key, value) =>
+        {
+            if (value == null)
+                PlayerPrefs.DeleteKey(key);
+            else
+                PlayerPrefs.SetString(key, value);
+            PlayerPrefs.Save();
+        };
     }
 
     internal RandomCosmeticPoolService(
-        Func<BazaarInventoryTypes.ECollectionType, EHero, IReadOnlyList<string>?> excludedOverride,
+        Func<string, string?> readPref,
+        Action<string, string?> writePref,
         Func<int, int> nextRandom
     )
     {
-        _excludedOverride =
-            excludedOverride ?? throw new ArgumentNullException(nameof(excludedOverride));
+        _readPref = readPref ?? throw new ArgumentNullException(nameof(readPref));
+        _writePref = writePref ?? throw new ArgumentNullException(nameof(writePref));
         _nextRandom = nextRandom ?? throw new ArgumentNullException(nameof(nextRandom));
     }
 
@@ -118,14 +127,31 @@ internal sealed class RandomCosmeticPoolService
         )
             return false;
 
-        if (!item.itemData.IsDefault)
-            Toggle(collection, category, item.hero, item.itemData.CollectionItemID);
-        RefreshList(list);
+        return ExecutePoolEdit(() =>
+        {
+            if (!item.itemData.IsDefault)
+                Toggle(collection, category, item.hero, item.itemData.CollectionItemID);
+            RefreshList(list);
+        });
+    }
+
+    // Once a click is identified as a Pool Mode edit, failures must never fall back to native equip.
+    internal bool ExecutePoolEdit(Action applyEdit)
+    {
+        try
+        {
+            applyEdit();
+        }
+        catch (Exception ex)
+        {
+            Report(RandomCosmeticPoolOperation.EditPool, ex);
+        }
         return true;
     }
 
     internal void RefreshList(CosmeticsListManager? list)
     {
+        _itemRefreshCache = null;
         var collection = Services.Get<CollectionManager>();
         if (
             list == null
@@ -135,8 +161,8 @@ internal sealed class RandomCosmeticPoolService
         )
             return;
 
-        var pools =
-            new Dictionary<(BazaarInventoryTypes.ECollectionType, EHero), RandomCosmeticPool>();
+        var memberSets =
+            new Dictionary<(BazaarInventoryTypes.ECollectionType, EHero), HashSet<string>>();
         foreach (var item in list._cosmeticsContent.GetComponentsInChildren<CosmeticItem>(true))
         {
             var cosmetic = item._equipableItem;
@@ -144,17 +170,28 @@ internal sealed class RandomCosmeticPoolService
             if (!IsPoolCategory(category))
                 continue;
 
-            var key = (category, cosmetic.hero);
-            if (!pools.TryGetValue(key, out var pool))
-                pools[key] = pool = Resolve(collection, category, cosmetic.hero);
             var poolMode = collection.GetRandomizeLoadout(cosmetic.hero);
+            var isMember = false;
+            if (poolMode && !cosmetic.itemData.IsDefault)
+            {
+                var key = (category, cosmetic.hero);
+                if (!memberSets.TryGetValue(key, out var members))
+                {
+                    members = new HashSet<string>(
+                        Resolve(collection, category, cosmetic.hero).Members,
+                        StringComparer.Ordinal
+                    );
+                    memberSets[key] = members;
+                }
+                isMember =
+                    cosmetic.itemData.CollectionItemID != null
+                    && members.Contains(cosmetic.itemData.CollectionItemID);
+            }
+
             var state =
                 item.GetComponent<RandomCosmeticPoolItem>()
                 ?? item.gameObject.AddComponent<RandomCosmeticPoolItem>();
-            state.Set(
-                poolMode,
-                !cosmetic.itemData.IsDefault && pool.Contains(cosmetic.itemData.CollectionItemID)
-            );
+            state.Set(poolMode, isMember);
             item.SetEquipState(poolMode ? state.IsMember : item == list._lastEquippedItem);
         }
     }
@@ -163,7 +200,7 @@ internal sealed class RandomCosmeticPoolService
     // CosmeticItem.SetData after FetchCosmetics's Harmony postfix has already run.
     internal void RefreshItem(CosmeticItem? item, bool isEquipped)
     {
-        if (item == null || !IsLoadoutList(item))
+        if (!NativeRandomCosmeticInterop.UsesSdkLoadout || item == null || !IsLoadoutList(item))
             return;
 
         var cosmetic = item._equipableItem;
@@ -175,17 +212,125 @@ internal sealed class RandomCosmeticPoolService
             return;
 
         var poolMode = collection.GetRandomizeLoadout(cosmetic.hero);
-        var pool = Resolve(collection, category, cosmetic.hero);
         var existingState = item.GetComponent<RandomCosmeticPoolItem>();
-        var wasPoolMode = existingState != null && existingState.PoolMode;
-        var state = existingState ?? item.gameObject.AddComponent<RandomCosmeticPoolItem>();
-        state.Set(
+        var list = poolMode
+            ? item.GetComponentInParent<CosmeticsListManager>(includeInactive: true)
+            : null;
+        var decision = DecideItemRefresh(
+            usesSdkLoadout: true,
+            isPoolCategory: true,
             poolMode,
-            !cosmetic.itemData.IsDefault && pool.Contains(cosmetic.itemData.CollectionItemID)
+            wasPoolMode: existingState != null && existingState.PoolMode,
+            hasExistingState: existingState != null,
+            isDefault: cosmetic.itemData.IsDefault,
+            isEquipped,
+            () =>
+            {
+                var members = ResolveCachedItemRefreshMembers(
+                    list,
+                    collection,
+                    category,
+                    cosmetic.hero
+                );
+                return cosmetic.itemData.CollectionItemID != null
+                    && members.Contains(cosmetic.itemData.CollectionItemID);
+            }
         );
-        if (poolMode || wasPoolMode)
-            item.SetEquipState(poolMode ? state.IsMember : isEquipped);
+
+        if (!decision.ShouldTouchState)
+            return;
+
+        var state = existingState ?? item.gameObject.AddComponent<RandomCosmeticPoolItem>();
+        state.Set(decision.NextPoolMode, decision.NextIsMember);
+        if (decision.ShouldSetEquipState)
+            item.SetEquipState(decision.NextEquipState);
     }
+
+    internal static ItemRefreshDecision DecideItemRefresh(
+        bool usesSdkLoadout,
+        bool isPoolCategory,
+        bool poolMode,
+        bool wasPoolMode,
+        bool hasExistingState,
+        bool isDefault,
+        bool isEquipped,
+        Func<bool> isMemberInPool
+    )
+    {
+        if (!usesSdkLoadout || !isPoolCategory)
+            return default;
+
+        if (!poolMode)
+        {
+            return hasExistingState
+                ? new ItemRefreshDecision(
+                    shouldTouchState: true,
+                    nextPoolMode: false,
+                    nextIsMember: false,
+                    shouldSetEquipState: wasPoolMode,
+                    nextEquipState: isEquipped
+                )
+                : default;
+        }
+
+        var isMember = !isDefault && isMemberInPool();
+        return new ItemRefreshDecision(
+            shouldTouchState: true,
+            nextPoolMode: true,
+            nextIsMember: isMember,
+            shouldSetEquipState: true,
+            nextEquipState: isMember
+        );
+    }
+
+    internal HashSet<string> ResolveCachedMembers(
+        object? listIdentity,
+        int? refreshRequest,
+        BazaarInventoryTypes.ECollectionType category,
+        EHero hero,
+        string? accountScope,
+        Func<IReadOnlyList<string>> resolveMembers
+    )
+    {
+        if (
+            listIdentity != null
+            && refreshRequest.HasValue
+            && _itemRefreshCache is { } cached
+            && ReferenceEquals(cached.ListIdentity, listIdentity)
+            && cached.RefreshRequest == refreshRequest.Value
+            && cached.Category == category
+            && cached.Hero == hero
+            && string.Equals(cached.AccountScope, accountScope, StringComparison.Ordinal)
+        )
+            return cached.Members;
+
+        var members = new HashSet<string>(resolveMembers(), StringComparer.Ordinal);
+        if (listIdentity != null && refreshRequest.HasValue)
+            _itemRefreshCache = new ItemRefreshPoolCache(
+                listIdentity,
+                refreshRequest.Value,
+                category,
+                hero,
+                accountScope,
+                members
+            );
+        return members;
+    }
+
+    private HashSet<string> ResolveCachedItemRefreshMembers(
+        CosmeticsListManager? list,
+        CollectionManager collection,
+        BazaarInventoryTypes.ECollectionType category,
+        EHero hero
+    ) =>
+        ResolveCachedMembers(
+            list,
+            NativeRandomCosmeticInterop.TryReadListRefreshRequest(list),
+            category,
+            hero,
+            AccountScope(),
+            () => Resolve(collection, category, hero).Members
+        );
 
     internal void ResolveSelected(CosmeticItem item, ref bool selected)
     {
@@ -229,12 +374,9 @@ internal sealed class RandomCosmeticPoolService
             return false;
 
         var key = Key(category, hero);
-        if (next.Count == 0)
-            PlayerPrefs.DeleteKey(key);
-        else
-            PlayerPrefs.SetString(key, RandomCosmeticPoolPrefs.Serialize(next));
-        PlayerPrefs.Save();
+        _writePref(key, next.Count == 0 ? null : RandomCosmeticPoolPrefs.Serialize(next));
         _saved[key] = next.Count == 0 ? null : next;
+        _itemRefreshCache = null;
         return true;
     }
 
@@ -279,14 +421,11 @@ internal sealed class RandomCosmeticPoolService
 
     private IReadOnlyList<string>? Load(BazaarInventoryTypes.ECollectionType category, EHero hero)
     {
-        if (_excludedOverride != null)
-            return _excludedOverride(category, hero);
-
         var key = Key(category, hero);
         if (_saved.TryGetValue(key, out var cached))
             return cached;
 
-        var raw = PlayerPrefs.HasKey(key) ? PlayerPrefs.GetString(key, string.Empty) : null;
+        var raw = _readPref(key);
         var saved = RandomCosmeticPoolPrefs.TryParse(raw);
         if (raw != null && saved == null)
             Report(
@@ -297,16 +436,38 @@ internal sealed class RandomCosmeticPoolService
         return saved;
     }
 
-    private static string Key(BazaarInventoryTypes.ECollectionType category, EHero hero) =>
+    internal static string Key(BazaarInventoryTypes.ECollectionType category, EHero hero) =>
         RandomCosmeticPoolPrefs.BuildKey(category.ToString(), hero.ToString(), AccountScope());
 
-    private static string? AccountScope()
+    internal static string? AccountScope() =>
+        NativeRandomCosmeticInterop.ResolveAccountScope(
+            BppClientCacheBridge.TryGetProfileAccountId(),
+            BppClientCacheBridge.TryGetProfileUsername()
+        );
+
+    internal readonly struct ItemRefreshDecision(
+        bool shouldTouchState,
+        bool nextPoolMode,
+        bool nextIsMember,
+        bool shouldSetEquipState,
+        bool nextEquipState
+    )
     {
-        var accountId = BppClientCacheBridge.TryGetProfileAccountId();
-        return string.IsNullOrWhiteSpace(accountId)
-            ? BppClientCacheBridge.TryGetProfileUsername()
-            : accountId;
+        public bool ShouldTouchState { get; } = shouldTouchState;
+        public bool NextPoolMode { get; } = nextPoolMode;
+        public bool NextIsMember { get; } = nextIsMember;
+        public bool ShouldSetEquipState { get; } = shouldSetEquipState;
+        public bool NextEquipState { get; } = nextEquipState;
     }
+
+    private sealed record ItemRefreshPoolCache(
+        object ListIdentity,
+        int RefreshRequest,
+        BazaarInventoryTypes.ECollectionType Category,
+        EHero Hero,
+        string? AccountScope,
+        HashSet<string> Members
+    );
 
     private static void Assign(
         EquipLoadoutRequest request,
