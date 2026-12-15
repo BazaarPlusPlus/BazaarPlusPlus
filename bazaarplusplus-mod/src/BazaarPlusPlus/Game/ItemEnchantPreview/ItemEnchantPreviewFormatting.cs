@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
@@ -32,11 +33,8 @@ public static class ItemEnchantPreviewFormatting
         var normalizedText = renderedText.Replace(NativeLineHeight, WrappedLineHeight);
         var scaledText = ScaleInlineSizes(normalizedText, EffectSizePercent / 100f);
 
-        return new TooltipSegment(
-            $"<size={PrefixSizePercent}%><color=#{colorHex}>{enchantmentLabel}</color>: </size><size={EffectSizePercent}%>{WrappedLineHeight}{scaledText}{LineHeightEnd}</size>",
-            null,
-            null,
-            -1
+        return NativePassiveTooltipInterop.CreateSegment(
+            $"<size={PrefixSizePercent}%><color=#{colorHex}>{enchantmentLabel}</color>: </size><size={EffectSizePercent}%>{WrappedLineHeight}{scaledText}{LineHeightEnd}</size>"
         );
     }
 

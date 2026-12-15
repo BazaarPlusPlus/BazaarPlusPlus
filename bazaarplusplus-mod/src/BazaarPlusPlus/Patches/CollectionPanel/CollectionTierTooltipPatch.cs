@@ -36,17 +36,17 @@ internal static class CollectionTierPassiveTooltipPatch
 {
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
-    private static void Postfix(
-        CardTooltipData __instance,
-        ref ValueTuple<StringBuilder, TooltipSegment?> __result
-    )
+    private static void Postfix(CardTooltipData __instance, object? __result)
     {
         if (CollectionTierTooltipPreview.IsRenderingVariant)
             return;
 
         try
         {
-            CollectionTierTooltipPreview.MergePassive(__instance, ref __result);
+            if (__result is List<TooltipSegment> segments)
+                CollectionTierTooltipPreview.MergePassiveSegments(__instance, segments);
+            else if (__result is ValueTuple<StringBuilder, TooltipSegment?> legacyResult)
+                CollectionTierTooltipPreview.MergePassiveLegacy(__instance, legacyResult);
         }
         catch (Exception ex)
         {
