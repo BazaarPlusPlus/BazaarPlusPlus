@@ -19,8 +19,8 @@ Each key holds a mutable current snapshot for one independent consumer.
 Hero ids are normalized through the alias table in
 [`hero-aliases.json`](../../contracts/v6/hero-aliases.json). A Run becomes an
 Accepted Run only when its normalized hero and final rank are canonical. The
-canonical ranks are `Bronze`, `Silver`, `Gold`, `Diamond`, `Master`, `Masters`,
-and `Legendary`. Rejecting a Run also rejects its Battles and card snapshots.
+canonical ranks are `Bronze`, `Silver`, `Gold`, `Diamond`, and `Legendary`.
+Rejecting a Run also rejects its Battles and card snapshots.
 
 `Legendary` maps to the `legend` segment; every other canonical rank maps to
 `non_legend`. A Battle inherits the segment of its owning Run. The `all`

@@ -195,8 +195,8 @@ public sealed class HistoryPanelFilteringTests : IDisposable
                 rowsName == "Battles"
                     ? Invoke(stateType, state, selectedMethod)
                     : Invoke(stateType, state, selectedMethod, GetList(state, rowsName));
-            var first = isRun ? CreateRun("first", "Vanessa") : CreateBattle("first", 10, "Won");
-            var next = isRun ? CreateRun("next", "Mak") : CreateBattle("next", 12, "Lost");
+            var first = isRun ? CreateRun("first", "Vanessa") : CreateBattle("first", 10, "win");
+            var next = isRun ? CreateRun("next", "Mak") : CreateBattle("next", 12, "loss");
             SetPage(state, pageName, first);
             Assert(ReferenceEquals(Selected(), first), "Selection must read the published page.");
             SetPage(state, pageName, next);
@@ -250,9 +250,9 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         var state = new HistoryPanelState();
         var firstRun = CreateRun("run-1", "Vanessa");
         var selectedRun = CreateRun("run-2", "Vanessa");
-        var selectedBattle = CreateBattle("battle-2", 12, "Lost");
+        var selectedBattle = CreateBattle("battle-2", 12, "loss");
         SetPage(state, "RunPage", firstRun, selectedRun);
-        SetPage(state, "BattlePage", CreateBattle("battle-1", 11, "Won"), selectedBattle);
+        SetPage(state, "BattlePage", CreateBattle("battle-1", 11, "win"), selectedBattle);
         state.SelectedRunIndex = 1;
         state.SelectedBattleIndex = 1;
         state.SelectedGhostBattleIndex = 2;
@@ -408,7 +408,7 @@ public sealed class HistoryPanelFilteringTests : IDisposable
                 "The ordinary open after a cancel reads persisted records."
             );
 
-            SetPage(state, "GhostPage", CreateBattle("previous-account-battle", 12, "Won"));
+            SetPage(state, "GhostPage", CreateBattle("previous-account-battle", 12, "win"));
             state.CachedAccountId = "previous-account";
             coordinator.Tick(0f);
             Assert(
@@ -492,7 +492,7 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         );
 
         var favorite = new HistoryFavoriteRecord(
-            (HistoryBattleRecord)CreateBattle("favorite-1", 9, "Won"),
+            (HistoryBattleRecord)CreateBattle("favorite-1", 9, "win"),
             DateTimeOffset.Parse("2026-06-19T00:00:00Z"),
             "keep this one"
         );

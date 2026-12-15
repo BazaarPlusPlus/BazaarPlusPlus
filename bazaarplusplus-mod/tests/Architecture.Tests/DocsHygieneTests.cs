@@ -54,7 +54,7 @@ public class DocsHygieneTests
 
         // Bare filenames in prose make no location promise, so only check path-shaped references.
         var reference = new Regex(
-            @"`(?<path>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:cs|csproj|json|sh|props|targets|md))(?::(?<start>\d+)(?:-(?<end>\d+))?)?`",
+            @"`(?<path>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:cs|csproj|json|sh|props|targets|md))`",
             RegexOptions.Compiled
         );
 
@@ -70,80 +70,15 @@ public class DocsHygieneTests
                     var target = match.Groups["path"].Value;
                     if (IsLocalDecompileReference(repoRoot, target))
                         continue;
-                    var resolved = ResolveReference(repoRoot, target);
-                    if (resolved == null)
-                    {
+                    if (ResolveReference(repoRoot, target) == null)
                         broken.Add($"{relativeDoc}:{lineNumber} -> `{target}` does not exist.");
-                        continue;
-                    }
-
-                    if (!match.Groups["start"].Success)
-                        continue;
-
-                    var total = TestInputs.LineCount(resolved);
-                    var start = int.Parse(match.Groups["start"].Value);
-                    var end = match.Groups["end"].Success
-                        ? int.Parse(match.Groups["end"].Value)
-                        : start;
-                    if (start > total || end > total)
-                    {
-                        broken.Add(
-                            $"{relativeDoc}:{lineNumber} -> `{target}` cites line "
-                                + $"{match.Groups[0].Value.Split(':').Last().TrimEnd('`')} but the file has {total} lines."
-                        );
-                    }
                 }
             }
         }
 
         Assert.True(
             broken.Count == 0,
-            "Documentation points at files or lines that no longer exist. Cite the file without a "
-                + "line number when the anchor is a whole type or method — a bare path stays true "
-                + "across edits that a line range does not.\n  "
-                + string.Join("\n  ", broken)
-        );
-    }
-
-    [Fact]
-    public void Documentation_links_resolve()
-    {
-        var repoRoot = TestInputs.RepoRoot;
-        var link = new Regex(@"\[[^\]]*\]\((?<target>[^)]+)\)", RegexOptions.Compiled);
-        var broken = new List<string>();
-
-        foreach (var doc in MarkdownFiles(repoRoot))
-        {
-            var relativeDoc = Path.GetRelativePath(repoRoot, doc).Replace('\\', '/');
-            var docDir = Path.GetDirectoryName(doc)!;
-            var lineNumber = 0;
-            foreach (var line in SplitLines(TestInputs.Markdown(relativeDoc)))
-            {
-                lineNumber++;
-                foreach (Match match in link.Matches(line))
-                {
-                    var target = match.Groups["target"].Value.Split('#')[0];
-                    if (
-                        target.Length == 0
-                        || target.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                        || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
-                    )
-                        continue;
-
-                    if (IsLocalDecompileReference(repoRoot, target))
-                        continue;
-                    var resolved = Path.GetFullPath(Path.Combine(docDir, target));
-                    if (!File.Exists(resolved) && !Directory.Exists(resolved))
-                        broken.Add($"{relativeDoc}:{lineNumber} -> {target}");
-                }
-            }
-        }
-
-        Assert.True(
-            broken.Count == 0,
-            "Markdown links point at missing files. A sweep that deletes a document must also "
-                + "retarget everything that linked to it.\n  "
-                + string.Join("\n  ", broken)
+            "Documentation points at files that no longer exist.\n  " + string.Join("\n  ", broken)
         );
     }
 

@@ -10,9 +10,6 @@ const chineseRanks = new Map([
   ['silver', '白银'],
   ['gold', '黄金'],
   ['diamond', '钻石'],
-  ['master', '大师'],
-  ['masters', '大师'],
-  ['legend', '传说'],
   ['legendary', '传说']
 ]);
 

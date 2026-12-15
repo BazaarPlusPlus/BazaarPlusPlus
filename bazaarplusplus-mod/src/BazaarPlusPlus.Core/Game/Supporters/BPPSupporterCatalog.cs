@@ -47,13 +47,7 @@ public static class BPPSupporterCatalog
 
         ensureWarm?.Invoke();
         lock (SyncRoot)
-        {
-            return BPPSupporterListSourcePolicy.ResolveEntries(
-                useFixedList: false,
-                _currentEntries,
-                FallbackEntries
-            );
-        }
+            return _currentEntries is { Count: > 0 } ? _currentEntries : FallbackEntries;
     }
 
     // A placeholder cannot count as a loaded supporter catalog.
@@ -88,6 +82,5 @@ public static class BPPSupporterCatalog
     }
 
     private static bool IsFixedListEnabledUnderLock() =>
-        _config?.UseFixedSupporterListConfig.Value
-        ?? BPPSupporterListSourcePolicy.DefaultUseFixedList;
+        _config?.UseFixedSupporterListConfig.Value ?? false;
 }

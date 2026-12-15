@@ -76,7 +76,7 @@ test('root documents, each project and global inputs select their daily gates', 
     ['bazaarplusplus-installer/package.json'],
     ['installer', 'installer-windows', 'release']
   );
-  expectScopes(['bazaarplusplus-mod/docs/MEMORY.md'], ['mod-macos']);
+  expectScopes(['bazaarplusplus-mod/docs/MEMORY.md'], ['mod-macos', 'release']);
   expectScopes(
     ['bazaarplusplus-mod/src/BazaarPlusPlus.Mobile/Ui/ScrollTracker.cs'],
     ['mod']
@@ -130,14 +130,17 @@ test('shared inputs select owners and every contract consumer', () => {
       'bazaarplusplus-server/contracts/mod-api-errors.json',
       ['server', 'mod', 'analyzer', 'bot']
     ],
-    ['bazaarplusplus-server/docs/api-reference.md', ['server', 'mod', 'bot']],
+    [
+      'bazaarplusplus-server/docs/api-reference.md',
+      ['server', 'mod', 'bot', 'release']
+    ],
     [
       'bazaarplusplus-analyzer/contracts/v6/hero-aliases.json',
       ['analyzer', 'mod', 'site', 'installer', 'bot']
     ],
     [
       'bazaarplusplus-analyzer/docs/specs/consumer-data-contract.md',
-      ['analyzer', 'mod', 'site', 'installer', 'bot']
+      ['analyzer', 'mod', 'site', 'installer', 'bot', 'release']
     ],
     [
       'bazaarplusplus-mod/docs/contracts/run-payload-v6.md',
@@ -469,7 +472,7 @@ test('release, workspace scripts and agent configs select only their real consum
     'scripts/qqbot/hero-report.ts',
     'scripts/android/setup-device.ts',
     'scripts/just.test.ts',
-    '.agents/setup',
+    '.agents/skills/walkthrough/SKILL.md',
     '.claude/hooks/session-start.sh',
     '.github/scripts/codeql-scope.ts',
     '.github/scripts/checks-scope.test.ts'
@@ -649,7 +652,12 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
     'index.html',
     'static/image.png'
   ]) {
-    expectScopes([`bazaarplusplus-installer/${file}`], ['installer-frontend']);
+    expectScopes(
+      [`bazaarplusplus-installer/${file}`],
+      file.endsWith('.md')
+        ? ['installer-frontend', 'release']
+        : ['installer-frontend']
+    );
   }
   for (const file of [
     'src-tauri/build.rs',
@@ -907,10 +915,11 @@ test('repository metadata and project recipes do not fan out to all platforms', 
     ],
     ['mod', 'release']
   );
-  expectScopes(
-    ['packages/ui/package.json'],
-    ['ui', 'installer-frontend', 'site', 'ui-docs', 'release']
-  );
+  for (const file of ['packages/ui/package.json', 'packages/ui/README.md'])
+    expectScopes(
+      [file],
+      ['ui', 'installer-frontend', 'site', 'ui-docs', 'release']
+    );
   expectScopes(['bazaarplusplus-site/site.just'], ['site', 'release']);
   expectScopes(['bazaarplusplus-site/package.json'], ['site', 'release']);
   expectScopes(['bazaarplusplus-site/src/windows.ts'], ['site']);

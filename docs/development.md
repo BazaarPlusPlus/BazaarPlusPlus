@@ -59,7 +59,7 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 
 ### 根工具
 
-根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（`release` 和 `tooling` 两个测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。
+根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。
 
 根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项（根工具、packages/ui、installer、site、ui-docs 在 `vite.config.ts` 的 `fmt` 块，server 与 bot 在 `.oxfmtrc.json`），只有忽略路径不同。改格式选项时一起改。
 
@@ -91,7 +91,7 @@ Site 的 `site::ci` 在同一次验证中复用构建产物：部署预检和浏
 
 Android App 的 `android::ci` 在同一次 Gradle 调用中完成 `check` 和 `test` 的任务，省去第二次启动与配置；本地仍可独立执行这两个门禁。
 
-`Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。Mod 文档只在 macOS 执行包含文档约束的测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 Mod macOS 的链接检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
+`Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。任何项目的 Markdown 改动都选择根工具，由 `scripts/docs-hygiene.test.ts` 检查链接、锚点和行号引用；Mod 文档另在 macOS 执行 Mod 自己的文档约束测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 Mod macOS 的链接与路径引用检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
 
 staging/ptr 的 CompatCheck 编译只在 Snapshot Lock 更新、手动检查和桌面发布前执行；墙钟性能测试只在手动检查和桌面发布前执行，退出日常云端门禁。手动入口可按 scope/platform 显式选择平台并执行扩展检查，生成 `Manual checks (<scope>/<platform>)`，不能替代 PR 的 `Checks summary`。不可靠 diff 的自动运行保守补齐双平台及兼容检查。安全扫描（`codeql.yml`）由 `.github/scripts/codeql-scope.ts` 按改动语言独立裁剪，汇总为 `CodeQL summary` 门禁，每周定时全量扫描两种语言；`dependency-review.yml` 独立运行，不参与范围裁剪。
 

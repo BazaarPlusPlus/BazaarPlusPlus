@@ -17,41 +17,23 @@ internal sealed class PortraitResourceCache
     private readonly ConcurrentDictionary<string, PortraitResourceEntry> _ready = new(
         StringComparer.Ordinal
     );
-    private readonly ConcurrentDictionary<string, byte> _unmapped = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> _misses = new(StringComparer.Ordinal);
-    private readonly Task _loading;
-    private bool _legacyWindow;
-    private int _legacyProbes;
 
     internal PortraitResourceCache(string directory)
     {
         _directory = directory;
-        _loading = Task.Run(Load);
+        _ = Task.Run(Load);
     }
 
     internal bool TryGet(string key, out PortraitResourceEntry entry) =>
         _ready.TryGetValue(key, out entry!);
 
-    internal bool CanProbeLegacy(string key) =>
-        _loading.IsCompleted
-        && _legacyWindow
-        && !_unmapped.IsEmpty
-        && !_misses.ContainsKey(key)
-        && Interlocked.Increment(ref _legacyProbes) <= 64;
-
-    internal void MarkMiss(string key)
-    {
-        _misses.TryAdd(key, 0);
-        _ready.TryRemove(key, out _);
-    }
+    internal void MarkMiss(string key) => _ready.TryRemove(key, out _);
 
     internal void Record(string key, string source, string numericKey, PortraitComposition fit)
     {
         if (!ValidKey(key) || !ValidKey(numericKey) || !PortraitCompositionMatcher.IsReliable(fit))
             return;
         _ready[key] = new PortraitResourceEntry(source, fit);
-        _unmapped.TryRemove(numericKey, out _);
-        _misses.TryRemove(key, out _);
         if (!File.Exists(Path.Combine(_directory, numericKey + ".json")))
             return;
         try
@@ -81,12 +63,6 @@ internal sealed class PortraitResourceCache
         {
             if (!Directory.Exists(_directory))
                 return;
-            foreach (var path in Directory.EnumerateFiles(_directory, "*.json").Take(2048))
-            {
-                var key = Path.GetFileNameWithoutExtension(path);
-                if (ValidKey(key))
-                    _unmapped.TryAdd(key, 0);
-            }
             var links = Path.Combine(_directory, "Resources");
             foreach (
                 var path in Directory.Exists(links)
@@ -118,17 +94,9 @@ internal sealed class PortraitResourceCache
                         continue;
                     // A new live result wins if loading overlapped the first encounter.
                     _ready.TryAdd(key, new PortraitResourceEntry(link.Source, fit));
-                    _unmapped.TryRemove(link.NumericKey, out _);
                 }
                 catch (Exception ex)
                     when (ex is IOException or UnauthorizedAccessException or JsonException) { }
-            }
-            // Probe anonymous entries only once because obsolete aliases can delay every unknown portrait.
-            var marker = Path.Combine(links, "migration-v1.done");
-            if (!_unmapped.IsEmpty && !File.Exists(marker))
-            {
-                AtomicFileWriter.Write(marker, temp => File.WriteAllText(temp, "1"));
-                _legacyWindow = true;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

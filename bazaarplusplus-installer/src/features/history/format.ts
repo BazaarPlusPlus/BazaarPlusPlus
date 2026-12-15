@@ -15,9 +15,6 @@ const rankKeys: Record<string, MessageKey> = {
   silver: 'rankSilver',
   gold: 'rankGold',
   diamond: 'rankDiamond',
-  master: 'rankMaster',
-  masters: 'rankMaster',
-  legend: 'rankLegendary',
   legendary: 'rankLegendary'
 };
 

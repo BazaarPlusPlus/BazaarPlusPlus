@@ -156,6 +156,42 @@ public sealed class TestProjectRegistryTests
         );
     }
 
+    // A wildcard Compile Include that matches nothing is not a build error.
+    [Fact]
+    public void Test_folders_without_a_project_are_compiled_by_one()
+    {
+        var folders = Directory
+            .EnumerateDirectories(Path.Combine(TestInputs.RepoRoot, "tests"))
+            .ToArray();
+        var includes = folders
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.csproj"))
+            .SelectMany(project =>
+                TestInputs.MsBuild(TestInputs.RepoRelative(project)).Descendants("Compile")
+            )
+            .Select(compile => ((string?)compile.Attribute("Include") ?? "").Replace('\\', '/'))
+            .ToArray();
+
+        var orphaned = folders
+            .Where(folder =>
+                !Directory.EnumerateFiles(folder, "*.csproj").Any()
+                && Directory.EnumerateFiles(folder, "*.cs").Any()
+            )
+            .Select(folder => Path.GetFileName(folder))
+            .Where(name =>
+                !includes.Any(include =>
+                    include.StartsWith("../" + name + "/", StringComparison.Ordinal)
+                )
+            )
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(
+            orphaned.Length == 0,
+            "These test folders have sources but no project, and no project compiles them:\n  "
+                + string.Join("\n  ", orphaned)
+        );
+    }
+
     private static IEnumerable<(string Registry, IReadOnlyList<string> Names)> Registries()
     {
         yield return (DesktopSolution, DesktopProjects());

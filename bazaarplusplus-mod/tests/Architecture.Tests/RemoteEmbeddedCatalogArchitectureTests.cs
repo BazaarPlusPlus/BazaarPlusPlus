@@ -50,25 +50,16 @@ public sealed class RemoteEmbeddedCatalogArchitectureTests
     }
 
     [Fact]
-    public void Catalog_cache_paths_are_anchored_to_game_root()
+    public void Nothing_reads_Application_dataPath()
     {
         var dataPath = CompiledArtifacts.Universe.RequireMember(
             "UnityEngine.Application",
             "get_dataPath"
         );
         Holds(
-            "Catalog caches are written under the game root, never Application.dataPath.",
-            build =>
-                Accesses(
-                    new[]
-                    {
-                        build.Type(
-                            "BazaarPlusPlus.Game.LiveBuildPanel.Recommendations.TenWinBuildCatalogFactory"
-                        ),
-                        build.Type("BazaarPlusPlus.Game.VoiceSubtitles.VoiceLinesCatalogFactory"),
-                    },
-                    dataPath
-                )
+            "Mod files are written under BepInEx.Paths.GameRootPath, never Application.dataPath: "
+                + "a file inside the macOS .app breaks its codesign.",
+            build => Accesses(build.Types, dataPath)
         );
     }
 }

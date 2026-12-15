@@ -739,7 +739,7 @@ test('a release builds and signs its Android App and Interop Package, then strea
     fs.readFileSync(apk)
   );
   expect(store.objects.get(publisher.interop.key)!.bytes).toEqual(interopZip);
-  expect(fragment.adaptations!.play.signerSha256).toBe(
+  expect(fragment.adaptations.play.signerSha256).toBe(
     ANDROID_GAME_SIGNERS.play
   );
 

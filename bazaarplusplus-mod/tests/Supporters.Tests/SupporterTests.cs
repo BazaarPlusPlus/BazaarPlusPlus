@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Tests;
@@ -331,47 +332,70 @@ public sealed class SupporterTests
     [Fact]
     public void TestFixedSupporterListSourceIgnoresRemoteEntries()
     {
-        var remote = new[] { Entry("Remote Supporter", 4) };
-        var fallback = new[] { Entry("Fallback Supporter", 2) };
+        var settings = new BppSettings(new MemorySettings());
+        settings.UseFixedSupporterListConfig.Value = true;
+        BPPSupporterCatalog.Reset();
+        try
+        {
+            BPPSupporterCatalog.Install(settings);
+            BPPSupporterCatalog.Publish(new[] { Entry("Remote Supporter", 4) });
 
-        var entries = BPPSupporterListSourcePolicy.ResolveEntries(
-            useFixedList: true,
-            currentEntries: remote,
-            fallbackEntries: fallback
-        );
-
-        AssertTrue(
-            ReferenceEquals(entries, BPPSupporterFixedList.Entries),
-            "Fixed supporter list mode should return the bundled fixed list."
-        );
-        AssertFalse(
-            entries.Any(entry => entry.Name == "Remote Supporter"),
-            "Fixed supporter list mode should ignore remote/cache entries."
-        );
-        AssertFalse(
-            entries.Any(entry => entry.Name == "Fallback Supporter"),
-            "Fixed supporter list mode should ignore fallback entries."
-        );
+            AssertTrue(
+                ReferenceEquals(
+                    BPPSupporterCatalog.GetCurrentEntries(),
+                    BPPSupporterFixedList.Entries
+                ),
+                "Fixed supporter list mode should return the bundled fixed list."
+            );
+        }
+        finally
+        {
+            BPPSupporterCatalog.Reset();
+        }
     }
 
     [Fact]
     public void TestDefaultSupporterListSourceUsesRemoteEntriesBeforeFallback()
     {
-        var remote = new[] { Entry("Remote Supporter", 4) };
-        var fallback = new[] { Entry("Fallback Supporter", 2) };
+        BPPSupporterCatalog.Reset();
+        try
+        {
+            var placeholders = BPPSupporterCatalog.GetCurrentEntries();
+            BPPSupporterCatalog.Publish(new[] { Entry("Remote Supporter", 4) });
+            var entries = BPPSupporterCatalog.GetCurrentEntries();
 
-        var entries = BPPSupporterListSourcePolicy.ResolveEntries(
-            useFixedList: false,
-            currentEntries: remote,
-            fallbackEntries: fallback
-        );
+            AssertTrue(
+                placeholders.Count > 0,
+                "Without a published list the facade should return placeholders."
+            );
+            AssertEqual(1, entries.Count, "Remote/cache entries should win in default mode.");
+            AssertEqual(
+                "Remote Supporter",
+                entries[0].Name,
+                "Default mode should preserve remote entries."
+            );
+        }
+        finally
+        {
+            BPPSupporterCatalog.Reset();
+        }
+    }
 
-        AssertEqual(1, entries.Count, "Remote/cache entries should win in default mode.");
-        AssertEqual(
-            "Remote Supporter",
-            entries[0].Name,
-            "Default mode should preserve remote entries."
-        );
+    private sealed class MemorySettings : IBppSettingsStore
+    {
+        public ISetting<T> Bind<T>(
+            string section,
+            string key,
+            T defaultValue,
+            string description,
+            SettingRange<T>? acceptableRange = null
+        )
+            where T : IComparable => new Setting<T> { Value = defaultValue };
+
+        private sealed class Setting<T> : ISetting<T>
+        {
+            public T Value { get; set; } = default!;
+        }
     }
 
     [Fact]

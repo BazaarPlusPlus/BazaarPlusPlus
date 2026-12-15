@@ -135,7 +135,7 @@ export async function uploadAndroid(
   for (const source of ['publisher', 'play'] as const) {
     await putImmutable(
       store,
-      key(fragment.adaptations![source].interop),
+      key(fragment.adaptations[source].interop),
       bytes[source].interop
     );
     await putImmutable(

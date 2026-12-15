@@ -13,9 +13,7 @@ CANONICAL_HEROES = (
     "TheDragons",
     "Vanessa",
 )
-CANONICAL_RANKS = frozenset(
-    {"Bronze", "Silver", "Gold", "Diamond", "Master", "Masters", "Legendary"}
-)
+CANONICAL_RANKS = frozenset({"Bronze", "Silver", "Gold", "Diamond", "Legendary"})
 LEGEND_RANK = "Legendary"
 
 

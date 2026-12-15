@@ -228,3 +228,5 @@ downloads["android-aarch64"] = {
 2. **平台清单加 `adaptations`，换游戏时 App 重新暂存。** 一个契约 PR，包含：App 的门禁、适配包选择、暂存与携带版本，mod 的版本检查，release 的构建与校验，以及下载页。这个 PR 在推广新清单之前合并，所以下载页先上线。
 3. **App 更新提醒改为比较运行时摘要。**
 4. **发布。** 合并最低 API 32 的改动，提升 `VERSION`，构建 13113 与 13168 两个适配包，发布 Android，再推广。
+
+2026-12-15 修订：`latest/android-aarch64.json` 与 `latest/mod/android-aarch64.json` 都已带 `adaptations`，所以"下载页与游戏状态"里"下载页也能解析没有 `adaptations` 的清单"这条已删除。没有 `adaptations` 的 Android 平台清单现在按格式错误处理：发布校验拒绝它，下载页与 QQ 机器人按读不到 Android 版本处理。

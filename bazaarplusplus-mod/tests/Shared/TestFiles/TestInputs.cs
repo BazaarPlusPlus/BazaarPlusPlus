@@ -33,20 +33,6 @@ internal static class TestInputs
         return File.ReadAllText(path);
     }
 
-    internal static int LineCount(string path)
-    {
-        var full = Path.GetFullPath(path);
-        RejectDecompiled(full);
-        if (!File.Exists(full))
-            throw new InvalidOperationException($"LineCount target '{path}' does not exist.");
-
-        var count = 0;
-        using var reader = new StreamReader(File.OpenRead(full));
-        while (reader.ReadLine() != null)
-            count++;
-        return count;
-    }
-
     internal static IReadOnlyList<EditorConfigSection> EditorConfig(string relativePath)
     {
         var path = ResolveRepoFile(relativePath);

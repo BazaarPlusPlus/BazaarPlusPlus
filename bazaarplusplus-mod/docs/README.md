@@ -1,10 +1,10 @@
 # BazaarPlusPlus Docs
 
-The documentation inventory, and the mod-specific rules for changing it. `AGENTS.md`'s header table decides when to open each document; the repo-wide documentation policy is in `../AGENTS.md`.
+The documentation inventory, and the mod-specific rules for changing it.
 
 ## Inventory
 
-- [MEMORY.md](MEMORY.md) — invariants, settled decisions, and cross-feature traps that fail silently.
+- [MEMORY.md](MEMORY.md) — silent runtime and build traps that code and compiler checks cannot show.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — how the plugin is assembled and what seams are shared, with per-feature detail under [architecture/](architecture/).
 - [../GLOSSARY.md](../GLOSSARY.md) — the glossary.
 - [adr/](adr/) — decision records.
@@ -14,7 +14,7 @@ The documentation inventory, and the mod-specific rules for changing it. `AGENTS
 
 ## Decision records
 
-Every record in [adr/](adr/) is accepted; filenames carry the topic, and [MEMORY.md](MEMORY.md)'s "Architecture decisions" section is the one-line index. An ADR keeps the decision, its load-bearing rationale, guardrails, and current code evidence, and may be corrected or compressed when the code drifts. A record whose decision has become plain system description is retired: its residual value moves into ARCHITECTURE or MEMORY and the file is deleted. Numbers are never reused, so the sequence may have gaps; retired records live in git history.
+Every record in [adr/](adr/) is accepted; filenames carry the topic. An ADR keeps the decision, its load-bearing rationale, guardrails, and current code evidence, and may be corrected or compressed when the code drifts. A record whose decision has become plain system description is retired: its residual value moves into ARCHITECTURE or MEMORY and the file is deleted. Numbers are never reused, so the sequence may have gaps; retired records live in git history.
 
 ## Document lifecycle
 
@@ -30,4 +30,4 @@ Each layer owns one thing, and links rather than restating: `AGENTS.md` owns pro
 
 ## Historical material
 
-Retired documents live only in git history. The last complete `docs/archive/` tree is recoverable at commit `82412f0c` (`git show 82412f0c:docs/archive/<path>`). Recheck any historical claim against current code before acting on it.
+Retired documents live only in git history. Recheck any historical claim against current code before acting on it.

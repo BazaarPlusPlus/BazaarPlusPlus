@@ -246,7 +246,6 @@ function decodeChunkIndex(
   };
 }
 
-// Manifests without adaptations still support the publisher's game (ADR 0019).
 export function decodeAndroidDownload(
   manifest: unknown,
   platformKey: string = DOWNLOAD_PLATFORM_KEYS.android
@@ -264,12 +263,11 @@ export function decodeAndroidDownload(
   const interop = artifact(record?.interop, '/android/interop/');
   const game = decodeAndroidGame(record?.game);
   const adaptations = object(record?.adaptations);
-  const games = adaptations
-    ? ANDROID_SOURCES.map((source) => ({
-        source,
-        game: decodeAndroidGame(object(adaptations[source])?.game)
-      }))
-    : [{ source: 'publisher' as const, game }];
+  if (!adaptations) return null;
+  const games = ANDROID_SOURCES.map((source) => ({
+    source,
+    game: decodeAndroidGame(object(adaptations[source])?.game)
+  }));
   if (games.some(({ game: adapted }) => !adapted)) return null;
   if (
     !app ||

@@ -88,17 +88,11 @@ public static class GhostBattleLocalProjector
         if (string.Equals(trimmed, "unknown", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        if (
-            string.Equals(trimmed, "Win", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "Won", StringComparison.OrdinalIgnoreCase)
-        )
-            return "Lost";
+        if (string.Equals(trimmed, "win", StringComparison.OrdinalIgnoreCase))
+            return "loss";
 
-        if (
-            string.Equals(trimmed, "Loss", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "Lost", StringComparison.OrdinalIgnoreCase)
-        )
-            return "Won";
+        if (string.Equals(trimmed, "loss", StringComparison.OrdinalIgnoreCase))
+            return "win";
 
         return trimmed;
     }

@@ -40,8 +40,6 @@ const RANKS: Record<string, string> = {
   Silver: '白银',
   Gold: '黄金',
   Diamond: '钻石',
-  Master: '大师',
-  Masters: '大师',
   Legendary: '传奇'
 };
 const TIERS = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];

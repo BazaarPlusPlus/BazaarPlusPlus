@@ -13,10 +13,7 @@ import { settle } from './page';
 
 type Manifest = { downloads: Record<string, { mainlandUrl?: string }> };
 type AndroidManifest = {
-  downloads: Record<
-    string,
-    { app: { url: string; size: number }; adaptations?: unknown }
-  >;
+  downloads: Record<string, { app: { url: string; size: number } }>;
 };
 
 function androidFixture(): AndroidManifest {
@@ -328,22 +325,5 @@ test('a publisher update does not change Play compatibility', async ({
   expect(await gameStatus(card, 'Google Play')).toEqual({
     version: '1.0.6',
     conclusion: 'Adapted'
-  });
-});
-
-test('a publisher-only release shows Play as unsupported', async ({ page }) => {
-  const manifest = androidFixture();
-  for (const download of Object.values(manifest.downloads))
-    delete download.adaptations;
-  await installGoldenRoutes(
-    page,
-    goldenSources({ android: { json: manifest } })
-  );
-  await page.goto('/download?lang=en');
-  const card = platformCard(page, 'Android');
-  await expect(card.getByText('Google Play', { exact: true })).toBeVisible();
-  expect(await gameStatus(card, 'Google Play')).toEqual({
-    version: null,
-    conclusion: 'Not adapted yet'
   });
 });

@@ -65,21 +65,8 @@ function findActool(): string | null {
   return null;
 }
 
-export interface CompileMacOSIconOptions {
-  allowFlatFallback?: boolean;
-}
-
-export type CompileMacOSIconResult =
-  | { platform: 'skipped'; compiled: false }
-  | { platform: 'macos'; compiled: false; fallback: true }
-  | { platform: 'macos'; compiled: true; outputDir: string };
-
-export function compileMacOSIcon({
-  allowFlatFallback = false
-}: CompileMacOSIconOptions = {}): CompileMacOSIconResult {
-  if (!isMacOSBuild()) {
-    return { platform: 'skipped', compiled: false };
-  }
+function compileMacOSIcon(): void {
+  if (!isMacOSBuild()) return;
 
   if (!fs.existsSync(iconSource)) {
     throw new Error(`Missing macOS Icon Composer source: ${iconSource}`);
@@ -87,16 +74,9 @@ export function compileMacOSIcon({
 
   const actool = findActool();
   if (!actool) {
-    if (allowFlatFallback) {
-      console.warn(
-        'compile-macos-icon: Xcode actool is unavailable; keeping the checked-in ICNS fallback'
-      );
-      return { platform: 'macos', compiled: false, fallback: true };
-    }
     throw new Error(
       'Xcode 26 actool is required to compile the macOS .icon asset. ' +
-        'Install Xcode or set BPP_ACTOOL to its actool path. ' +
-        'For a local flat-icon test only, set BPP_ALLOW_FLAT_MACOS_ICON_FALLBACK=1.'
+        'Install Xcode or set BPP_ACTOOL to its actool path.'
     );
   }
 
@@ -135,11 +115,6 @@ export function compileMacOSIcon({
   }
 
   fs.rmSync(partialInfoPlist, { force: true });
-  return { platform: 'macos', compiled: true, outputDir };
 }
 
-if (import.meta.main) {
-  compileMacOSIcon({
-    allowFlatFallback: process.env.BPP_ALLOW_FLAT_MACOS_ICON_FALLBACK === '1'
-  });
-}
+compileMacOSIcon();

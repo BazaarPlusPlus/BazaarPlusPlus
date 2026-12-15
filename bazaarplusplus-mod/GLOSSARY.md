@@ -80,7 +80,7 @@ A waiting seal job whose failure came from the loaded runtime (a missing member,
 _Avoid_: JSON failure
 
 **Seal-Eligible Run**:
-A completed, non-PTR Ranked Run, not History-Only and not an Empty Run, with neither a seal job nor any outbox row; job discovery gives it a waiting job. `BundleQueueStore.SealEligibleRunCondition` is the one SQL rule (root `AGENTS.md` Contracts).
+A completed, non-PTR Ranked Run, not History-Only and not an Empty Run, with neither a seal job nor any outbox row; job discovery gives it a waiting job. `BundleQueueStore.SealEligibleRunCondition` is the one SQL rule.
 _Avoid_: sealable run
 
 ## Cards
