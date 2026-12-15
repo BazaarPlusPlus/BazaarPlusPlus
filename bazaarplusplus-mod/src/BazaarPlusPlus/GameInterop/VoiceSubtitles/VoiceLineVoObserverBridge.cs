@@ -2,7 +2,6 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -15,33 +14,18 @@ namespace BazaarPlusPlus.GameInterop.VoiceSubtitles;
 
 internal static class VoiceLineVoObserverBridge
 {
-    private static readonly PropertyInfo? CardAudioVoBankNameProperty =
-        typeof(CardAudio).GetProperty(
-            "VOBankName",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-        );
-    private static readonly MethodInfo? TryGetPendingVoBankLoadMethod =
-        typeof(SoundManager).GetMethod(
-            "TryGetPendingVOBankLoad",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null,
-            [typeof(string), typeof(Task<bool>).MakeByRefType()],
-            modifiers: null
-        );
-    private static readonly FieldInfo? LateCardAudioLoadField = typeof(VOPlayer).GetField(
-        "LateCardAudioLoad",
-        BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-    );
-
     private static readonly HashSet<int> InstalledPlayers = new();
     private static int _nextAttemptId;
-    private static volatile VoiceAttemptContext _pendingContext = VoiceAttemptContext.Unknown;
-    private static volatile VoiceAttemptContext _activeContext = VoiceAttemptContext.Unknown;
+    private static VoiceAttemptContext _pendingContext = VoiceAttemptContext.Unknown;
+    private static VoiceAttemptContext _activeContext = VoiceAttemptContext.Unknown;
     private static VoiceSubtitleObserverCallbacks _callbacks = VoiceSubtitleObserverCallbacks.Empty;
 
-    internal static VoiceAttemptContext PendingContext => _pendingContext;
+    [ThreadStatic]
+    private static int _currentPlayVoScopeAttemptId;
 
-    internal static VoiceAttemptContext ActiveContext => _activeContext;
+    internal static VoiceAttemptContext PendingContext => Volatile.Read(ref _pendingContext);
+
+    internal static VoiceAttemptContext ActiveContext => Volatile.Read(ref _activeContext);
 
     internal static void Configure(VoiceSubtitleObserverCallbacks callbacks)
     {
@@ -72,7 +56,7 @@ internal static class VoiceLineVoObserverBridge
 
     internal static void BeginVoiceAttempt(VoiceAttemptContext context)
     {
-        _pendingContext = context;
+        Volatile.Write(ref _pendingContext, context);
 #if DEBUG
         BppLog.DebugEvent(
             new BppLogEvent(BppLogFeatureScope.VoiceSubtitles, "voice_subtitles.attempt.started"),
@@ -91,75 +75,34 @@ internal static class VoiceLineVoObserverBridge
 #endif
     }
 
-    internal static bool IsPlayVoDeferredByPendingBankLoad(
+    internal static int EnterPlayVoCall()
+    {
+        var previousAttemptId = _currentPlayVoScopeAttemptId;
+        _currentPlayVoScopeAttemptId = 0;
+        return previousAttemptId;
+    }
+
+    internal static void ExitPlayVoCall(int previousScopeAttemptId)
+    {
+        var startedAttemptId = _currentPlayVoScopeAttemptId;
+        _currentPlayVoScopeAttemptId = previousScopeAttemptId;
+        if (startedAttemptId > 0)
+            ClearVoiceAttempt(startedAttemptId, VoiceObserverLogReasonCode.PlayVoCompleted);
+    }
+
+    internal static void BeginPlayVoAttempt(
         VOPlayer? player,
         bool isHero,
-        CardAudio.AudioHookType audioHookType
+        CardAudio.AudioHookType audioHookType,
+        IntPtr eventInstanceHandle = default
     )
     {
-        if (CardAudioVoBankNameProperty == null || TryGetPendingVoBankLoadMethod == null)
-            return false;
+        if (!IsSubtitleObservationEnabled())
+            return;
 
-        try
-        {
-            if (
-                !isHero
-                && audioHookType != CardAudio.AudioHookType.OnChoiceSelect
-                && IsLateCardAudioLoadPending(player)
-            )
-                return false;
-
-            if (
-                !Services.TryGet<SoundManager>(out var soundManager)
-                || soundManager == null
-                || soundManager.CardAudioHandler == null
-            )
-                return false;
-
-            var cardAudio = ResolveCardAudio(soundManager.CardAudioHandler, isHero, audioHookType);
-            if (cardAudio == null)
-                return false;
-
-            return HasPendingVoBankLoad(
-                soundManager,
-                cardAudio,
-                CardAudioVoBankNameProperty,
-                TryGetPendingVoBankLoadMethod
-            );
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    internal static bool HasPendingVoBankLoad(
-        object soundManager,
-        object cardAudio,
-        PropertyInfo? voBankNameProperty,
-        MethodInfo? tryGetPendingVoBankLoadMethod
-    )
-    {
-        if (voBankNameProperty == null || tryGetPendingVoBankLoadMethod == null)
-            return false;
-
-        var bankName = voBankNameProperty.GetValue(cardAudio) as string;
-        if (string.IsNullOrEmpty(bankName))
-            return false;
-
-        object?[] args = [bankName, null];
-        return tryGetPendingVoBankLoadMethod.Invoke(soundManager, args) is true;
-    }
-
-    private static bool IsLateCardAudioLoadPending(VOPlayer? player)
-    {
-        if (LateCardAudioLoadField == null)
-            return false;
-        if (!LateCardAudioLoadField.IsStatic && player == null)
-            return false;
-
-        return LateCardAudioLoadField.GetValue(LateCardAudioLoadField.IsStatic ? null : player)
-            is true;
+        var attempt = CreateVoiceAttempt(player, isHero, audioHookType, eventInstanceHandle);
+        BeginVoiceAttempt(attempt);
+        _currentPlayVoScopeAttemptId = attempt.AttemptId;
     }
 
     private static CardAudio? ResolveCardAudio(
@@ -176,7 +119,8 @@ internal static class VoiceLineVoObserverBridge
     internal static VoiceAttemptContext CreateVoiceAttempt(
         VOPlayer? player,
         bool isHero,
-        CardAudio.AudioHookType audioHookType
+        CardAudio.AudioHookType audioHookType,
+        IntPtr eventInstanceHandle = default
     )
     {
         const string origin = "PlayVO";
@@ -214,7 +158,14 @@ internal static class VoiceLineVoObserverBridge
             );
         }
 
-        return CreateVoiceAttempt(player, origin, sourceLabel, hookName, eventRef);
+        return CreateVoiceAttempt(
+            player,
+            origin,
+            sourceLabel,
+            hookName,
+            eventRef,
+            eventInstanceHandle
+        );
     }
 
     internal static VoiceAttemptContext CreateVoiceAttempt(
@@ -222,7 +173,8 @@ internal static class VoiceLineVoObserverBridge
         string origin,
         string sourceLabel,
         string hookName,
-        EventReference eventRef
+        EventReference eventRef,
+        IntPtr eventInstanceHandle = default
     )
     {
         var attemptId = Interlocked.Increment(ref _nextAttemptId);
@@ -278,7 +230,8 @@ internal static class VoiceLineVoObserverBridge
             eventReferenceText,
             eventPath,
             durationSeconds,
-            Stopwatch.GetTimestamp()
+            Stopwatch.GetTimestamp(),
+            eventInstanceHandle
         );
     }
 
@@ -290,56 +243,78 @@ internal static class VoiceLineVoObserverBridge
         if (expectedAttemptId <= 0)
             return;
 
-        var current = _pendingContext;
+        var current = Volatile.Read(ref _pendingContext);
         if (!current.IsKnown || current.AttemptId != expectedAttemptId)
             return;
 
-        ClearVoiceAttempt(reasonCode);
+        if (
+            ReferenceEquals(
+                Interlocked.CompareExchange(
+                    ref _pendingContext,
+                    VoiceAttemptContext.Unknown,
+                    current
+                ),
+                current
+            )
+        )
+        {
+            LogAttemptCleared(current, reasonCode);
+        }
     }
 
     internal static void ClearVoiceAttempt(VoiceObserverLogReasonCode reasonCode)
     {
-#if DEBUG
-        var context = _pendingContext;
-        if (context.IsKnown)
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.VoiceSubtitles,
-                    "voice_subtitles.attempt.cleared"
-                ),
-                () =>
-                    [
-                        ("attempt_id", context.AttemptId, BppLogCorrelationPolicy.Full),
-                        ("reason_code", reasonCode),
-                        ("age_ms", AgeMilliseconds(context)),
-                    ]
-            );
-        }
-#endif
-
-        _pendingContext = VoiceAttemptContext.Unknown;
+        var context = Interlocked.Exchange(ref _pendingContext, VoiceAttemptContext.Unknown);
+        LogAttemptCleared(context, reasonCode);
     }
 
     internal static void Reset()
     {
         InstalledPlayers.Clear();
-        _pendingContext = VoiceAttemptContext.Unknown;
-        _activeContext = VoiceAttemptContext.Unknown;
+        Volatile.Write(ref _pendingContext, VoiceAttemptContext.Unknown);
+        Volatile.Write(ref _activeContext, VoiceAttemptContext.Unknown);
+        _currentPlayVoScopeAttemptId = 0;
         _nextAttemptId = 0;
     }
 
-    internal static void OnVoSoundPlayed(VOPlayer? player, IntPtr soundPtr)
+    internal static void OnVoSoundPlayed(
+        VOPlayer? player,
+        IntPtr eventInstanceHandle,
+        IntPtr soundPtr
+    )
     {
         if (!IsSubtitleObservationEnabled())
             return;
 
-        var context = _activeContext;
-        var pendingContext = _pendingContext;
-        if (!context.IsKnown && pendingContext.IsKnown)
+        var context = Volatile.Read(ref _activeContext);
+        var pendingContext = Volatile.Read(ref _pendingContext);
+        if (
+            pendingContext.IsKnown
+            && (
+                !context.IsKnown
+                || (
+                    eventInstanceHandle != IntPtr.Zero
+                    && pendingContext.EventInstanceHandle == eventInstanceHandle
+                )
+            )
+        )
         {
-            _activeContext = pendingContext;
+            Volatile.Write(ref _activeContext, pendingContext);
             context = pendingContext;
+        }
+        else if (
+            context.IsKnown
+            && (
+                !string.Equals(context.Origin, "PlayVO", StringComparison.Ordinal)
+                || (
+                    eventInstanceHandle != IntPtr.Zero
+                    && context.EventInstanceHandle != IntPtr.Zero
+                    && context.EventInstanceHandle != eventInstanceHandle
+                )
+            )
+        )
+        {
+            return;
         }
 
         if (!context.IsKnown)
@@ -427,11 +402,38 @@ internal static class VoiceLineVoObserverBridge
         LogLookupResolved(context, resolution, soundDurationSeconds, durationSeconds);
     }
 
-    internal static void OnVoPlaybackStopped(VOPlayer? player)
+    internal static void OnVoPlaybackStopped(VOPlayer? player, IntPtr eventInstanceHandle = default)
     {
+        var context = Volatile.Read(ref _activeContext);
+        if (
+            !context.IsKnown
+            || !string.Equals(context.Origin, "PlayVO", StringComparison.Ordinal)
+            || (
+                eventInstanceHandle != IntPtr.Zero
+                && context.EventInstanceHandle != IntPtr.Zero
+                && context.EventInstanceHandle != eventInstanceHandle
+            )
+        )
+        {
+            return;
+        }
+
+        if (
+            !ReferenceEquals(
+                Interlocked.CompareExchange(
+                    ref _activeContext,
+                    VoiceAttemptContext.Unknown,
+                    context
+                ),
+                context
+            )
+        )
+        {
+            return;
+        }
+
 #if DEBUG
-        var context = _activeContext;
-        if (context.IsKnown && IsSubtitleObservationEnabled())
+        if (IsSubtitleObservationEnabled())
         {
             BppLog.DebugEvent(
                 new BppLogEvent(
@@ -447,8 +449,27 @@ internal static class VoiceLineVoObserverBridge
             );
         }
 #endif
+    }
 
-        _activeContext = VoiceAttemptContext.Unknown;
+    private static void LogAttemptCleared(
+        VoiceAttemptContext context,
+        VoiceObserverLogReasonCode reasonCode
+    )
+    {
+#if DEBUG
+        if (!context.IsKnown)
+            return;
+
+        BppLog.DebugEvent(
+            new BppLogEvent(BppLogFeatureScope.VoiceSubtitles, "voice_subtitles.attempt.cleared"),
+            () =>
+                [
+                    ("attempt_id", context.AttemptId, BppLogCorrelationPolicy.Full),
+                    ("reason_code", reasonCode),
+                    ("age_ms", AgeMilliseconds(context)),
+                ]
+        );
+#endif
     }
 
     private static void OnVoDebugPrint(string eventReferenceText)
@@ -456,7 +477,7 @@ internal static class VoiceLineVoObserverBridge
         if (!IsSubtitleObservationEnabled())
             return;
 
-        var context = _pendingContext;
+        var context = Volatile.Read(ref _pendingContext);
         if (!context.IsKnown)
         {
             ReportObserverDegraded(
@@ -470,7 +491,7 @@ internal static class VoiceLineVoObserverBridge
         }
         else
         {
-            _activeContext = context;
+            Volatile.Write(ref _activeContext, context);
         }
 
         var sourceLabel = context.SourceLabel == "Unknown" ? "Hero" : context.SourceLabel;
@@ -881,7 +902,8 @@ internal static class VoiceLineVoObserverBridge
             string? eventReferenceText,
             string? eventPath,
             float durationSeconds,
-            long createdAtTimestamp
+            long createdAtTimestamp,
+            IntPtr eventInstanceHandle = default
         )
         {
             AttemptId = attemptId;
@@ -893,6 +915,7 @@ internal static class VoiceLineVoObserverBridge
             EventPath = eventPath;
             DurationSeconds = durationSeconds;
             CreatedAtTimestamp = createdAtTimestamp;
+            EventInstanceHandle = eventInstanceHandle;
         }
 
         public int AttemptId { get; }
@@ -912,6 +935,8 @@ internal static class VoiceLineVoObserverBridge
         public float DurationSeconds { get; }
 
         public long CreatedAtTimestamp { get; }
+
+        public IntPtr EventInstanceHandle { get; }
 
         public bool IsKnown => AttemptId > 0;
     }

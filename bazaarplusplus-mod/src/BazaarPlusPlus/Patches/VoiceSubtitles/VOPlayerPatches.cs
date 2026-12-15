@@ -5,6 +5,7 @@ using System.Reflection.Emit;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using FMOD;
 using FMOD.Studio;
 using FMODUnity;
 using HarmonyLib;
@@ -64,41 +65,44 @@ internal static class VOPlayerPlayVOPatch
         ?? AccessTools.Method(voPlayerType, nameof(VOPlayer.PlayVO));
 
     [HarmonyPrefix]
-    internal static void Prefix(
-        VOPlayer __instance,
-        bool isHero,
-        CardAudio.AudioHookType audioHookType,
-        out int __state
-    )
-    {
-        __state = 0;
-        if (!VoiceLineVoObserverBridge.IsSubtitleObservationEnabled())
-            return;
-        if (
-            VoiceLineVoObserverBridge.IsPlayVoDeferredByPendingBankLoad(
-                __instance,
-                isHero,
-                audioHookType
-            )
-        )
-            return;
-
-        var attempt = VoiceLineVoObserverBridge.CreateVoiceAttempt(
-            __instance,
-            isHero,
-            audioHookType
-        );
-        VoiceLineVoObserverBridge.BeginVoiceAttempt(attempt);
-        __state = attempt.AttemptId;
-    }
+    internal static void Prefix(out int __state) =>
+        __state = VoiceLineVoObserverBridge.EnterPlayVoCall();
 
     [HarmonyFinalizer]
-    internal static void Finalizer(int __state)
+    internal static void Finalizer(int __state) =>
+        VoiceLineVoObserverBridge.ExitPlayVoCall(__state);
+
+    internal static RESULT RegisterCallbackAndBeginAttempt(
+        ref EventInstance instance,
+        EVENT_CALLBACK callback,
+        EVENT_CALLBACK_TYPE callbackMask,
+        VOPlayer player,
+        bool isHero,
+        CardAudio.AudioHookType audioHookType
+    )
     {
-        VoiceLineVoObserverBridge.ClearVoiceAttempt(
-            __state,
-            VoiceObserverLogReasonCode.PlayVoCompleted
-        );
+        try
+        {
+            VoiceLineVoObserverBridge.BeginPlayVoAttempt(
+                player,
+                isHero,
+                audioHookType,
+                instance.handle
+            );
+        }
+        catch (Exception exception)
+        {
+            BppLog.ErrorEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.VoiceSubtitles,
+                    "voice_subtitles.observer.failed"
+                ),
+                exception,
+                ("reason_code", VoicePatchLogReasonCode.ObserverInstallFailed)
+            );
+        }
+
+        return instance.setCallback(callback, callbackMask);
     }
 
     [HarmonyTranspiler]
@@ -112,29 +116,63 @@ internal static class VOPlayerPlayVOPatch
             nameof(EventInstance.setCallback),
             new[] { typeof(EVENT_CALLBACK), typeof(EVENT_CALLBACK_TYPE) }
         );
-        if (setCallback == null)
+        var registerHelper = AccessTools.Method(
+            typeof(VOPlayerPlayVOPatch),
+            nameof(RegisterCallbackAndBeginAttempt),
+            [
+                typeof(EventInstance).MakeByRefType(),
+                typeof(EVENT_CALLBACK),
+                typeof(EVENT_CALLBACK_TYPE),
+                typeof(VOPlayer),
+                typeof(bool),
+                typeof(CardAudio.AudioHookType),
+            ]
+        );
+        if (setCallback == null || registerHelper == null)
         {
             ReportPatchDegraded(VoicePatchLogReasonCode.CallbackApiUnavailable, actualCount: 0);
             return codes;
         }
 
         var callbackMask = (int)(EVENT_CALLBACK_TYPE.STOPPED | EVENT_CALLBACK_TYPE.SOUND_PLAYED);
+        var result = new List<CodeInstruction>(codes.Count + 3);
         var patched = 0;
 
         for (var i = 0; i < codes.Count; i++)
         {
             if (
-                !codes[i].Calls(setCallback)
-                || i == 0
-                || !codes[i - 1].LoadsConstant(StoppedCallbackMask)
+                i + 1 < codes.Count
+                && codes[i + 1].Calls(setCallback)
+                && codes[i].LoadsConstant(StoppedCallbackMask)
             )
-                continue;
+            {
+                var maskInstruction = new CodeInstruction(OpCodes.Ldc_I4, callbackMask);
+                maskInstruction.labels.AddRange(codes[i].labels);
+                maskInstruction.blocks.AddRange(codes[i].blocks);
+                result.Add(maskInstruction);
 
-            var replacement = new CodeInstruction(OpCodes.Ldc_I4, callbackMask);
-            replacement.labels.AddRange(codes[i - 1].labels);
-            replacement.blocks.AddRange(codes[i - 1].blocks);
-            codes[i - 1] = replacement;
-            patched++;
+                var loadPlayer = new CodeInstruction(OpCodes.Ldarg_0);
+                loadPlayer.labels.AddRange(codes[i + 1].labels);
+                var callHelper = new CodeInstruction(OpCodes.Call, registerHelper);
+                foreach (var block in codes[i + 1].blocks)
+                {
+                    if (block.blockType == ExceptionBlockType.EndExceptionBlock)
+                        callHelper.blocks.Add(block);
+                    else
+                        loadPlayer.blocks.Add(block);
+                }
+
+                result.Add(loadPlayer);
+                result.Add(new CodeInstruction(OpCodes.Ldarg_1));
+                result.Add(new CodeInstruction(OpCodes.Ldarg_2));
+                result.Add(callHelper);
+
+                patched++;
+                i++;
+                continue;
+            }
+
+            result.Add(codes[i]);
         }
 
         if (patched == ExpectedPatchCount)
@@ -148,12 +186,10 @@ internal static class VOPlayerPlayVOPatch
                 () => [("actual_count", patched), ("expected_count", ExpectedPatchCount)]
             );
 #endif
-        }
-        else
-        {
-            ReportPatchDegraded(VoicePatchLogReasonCode.PatchCountMismatch, patched);
+            return result;
         }
 
+        ReportPatchDegraded(VoicePatchLogReasonCode.PatchCountMismatch, patched);
         return codes;
     }
 
@@ -204,16 +240,31 @@ internal static class VOPlayerPlayTutorialVOPatch
 internal static class VOPlayerOnVOStopInternalPatch
 {
     [HarmonyPrefix]
-    private static void Prefix(VOPlayer __instance, EVENT_CALLBACK_TYPE type, IntPtr parameters)
+    private static void Prefix(
+        VOPlayer __instance,
+        EVENT_CALLBACK_TYPE type,
+        EventInstance instance,
+        IntPtr parameters
+    )
     {
-        if (type == EVENT_CALLBACK_TYPE.SOUND_PLAYED)
-            VoiceLineVoObserverBridge.OnVoSoundPlayed(__instance, parameters);
+        if (type != EVENT_CALLBACK_TYPE.SOUND_PLAYED)
+            return;
+
+        var eventInstance = instance;
+        VoiceLineVoObserverBridge.OnVoSoundPlayed(__instance, eventInstance.handle, parameters);
     }
 
     [HarmonyPostfix]
-    private static void Postfix(VOPlayer __instance, EVENT_CALLBACK_TYPE type)
+    private static void Postfix(
+        VOPlayer __instance,
+        EVENT_CALLBACK_TYPE type,
+        EventInstance instance
+    )
     {
-        if (type == EVENT_CALLBACK_TYPE.STOPPED)
-            VoiceLineVoObserverBridge.OnVoPlaybackStopped(__instance);
+        if (type != EVENT_CALLBACK_TYPE.STOPPED)
+            return;
+
+        var eventInstance = instance;
+        VoiceLineVoObserverBridge.OnVoPlaybackStopped(__instance, eventInstance.handle);
     }
 }

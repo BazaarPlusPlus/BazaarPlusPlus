@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Host;
@@ -45,7 +46,7 @@ public sealed class VOPlayerPlayVOPatchTests
     }
 
     [Fact]
-    public void Loaded_VOPlayer_target_matches_channel_shape_and_binds_prefix_parameters()
+    public void Loaded_VOPlayer_target_matches_channel_shape_and_transpiler_argument_slots()
     {
         var target = VOPlayerPlayVOPatch.TargetMethod();
         Assert.NotNull(target);
@@ -59,6 +60,7 @@ public sealed class VOPlayerPlayVOPatchTests
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
             ) != null;
         Assert.Equal(hasPlayVoInternal ? "PlayVOInternal" : "PlayVO", target!.Name);
+        Assert.False(target.IsStatic);
 
         var parameters = target.GetParameters();
         Assert.True(parameters.Length >= 3);
@@ -69,7 +71,7 @@ public sealed class VOPlayerPlayVOPatchTests
     }
 
     [Fact]
-    public void Transpiler_rewrites_single_stopped_callback_mask_on_loaded_VOPlayer()
+    public void Transpiler_rewrites_single_stopped_callback_to_register_and_begin_attempt_on_loaded_VOPlayer()
     {
         var target = VOPlayerPlayVOPatch.TargetMethod();
         Assert.NotNull(target);
@@ -93,48 +95,68 @@ public sealed class VOPlayerPlayVOPatchTests
             "setCallback",
             [callbackDelegateType, callbackTypeEnum]
         );
+        var registerHelper = typeof(VOPlayerPlayVOPatch).GetMethod(
+            nameof(VOPlayerPlayVOPatch.RegisterCallbackAndBeginAttempt),
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+        );
         Assert.NotNull(setCallback);
+        Assert.NotNull(registerHelper);
 
         using var capture = new LogCapture();
         var patched = VOPlayerPlayVOPatch.Transpiler(original).ToArray();
 
         Assert.Empty(capture.Events("voice_subtitles.callback_patch.degraded"));
-        Assert.Equal(original.Count, patched.Length);
+        Assert.Equal(original.Count + 3, patched.Length);
 
         var changed = 0;
-        for (var i = 0; i < original.Count; i++)
+        var dst = 0;
+        for (var src = 0; src < original.Count; src++)
         {
-            Assert.Equal(original[i].labels, patched[i].labels);
-            Assert.Equal(original[i].blocks, patched[i].blocks);
-
             if (
-                i + 1 < original.Count
-                && original[i + 1].Calls(setCallback!)
-                && original[i].LoadsConstant(StoppedCallbackMask)
+                src + 1 < original.Count
+                && original[src + 1].Calls(setCallback!)
+                && original[src].LoadsConstant(StoppedCallbackMask)
             )
             {
-                Assert.Equal(OpCodes.Ldc_I4, patched[i].opcode);
-                Assert.Equal(expectedMask, patched[i].operand);
+                Assert.Equal(OpCodes.Ldc_I4, patched[dst].opcode);
+                Assert.Equal(expectedMask, patched[dst].operand);
+                Assert.Equal(original[src].labels, patched[dst].labels);
+                Assert.Equal(original[src].blocks, patched[dst].blocks);
+
+                Assert.Equal(OpCodes.Ldarg_0, patched[dst + 1].opcode);
+                Assert.Equal(original[src + 1].labels, patched[dst + 1].labels);
+                Assert.Equal(OpCodes.Ldarg_1, patched[dst + 2].opcode);
+                Assert.Equal(OpCodes.Ldarg_2, patched[dst + 3].opcode);
+                Assert.Equal(OpCodes.Call, patched[dst + 4].opcode);
+                Assert.Equal(registerHelper, patched[dst + 4].operand);
+
                 changed++;
+                src++;
+                dst += 5;
+                continue;
             }
-            else
-            {
-                Assert.Equal(original[i].opcode, patched[i].opcode);
-                Assert.Equal(original[i].operand, patched[i].operand);
-            }
+
+            Assert.Equal(original[src].opcode, patched[dst].opcode);
+            Assert.Equal(original[src].operand, patched[dst].operand);
+            Assert.Equal(original[src].labels, patched[dst].labels);
+            Assert.Equal(original[src].blocks, patched[dst].blocks);
+            dst++;
         }
 
         Assert.Equal(1, changed);
+        Assert.Equal(patched.Length, dst);
     }
 
     [Fact]
-    public void Transpiler_reports_degraded_when_stopped_callback_mask_is_missing()
+    public void Transpiler_reports_degraded_and_preserves_il_when_stopped_callback_mask_is_missing()
     {
         using var capture = new LogCapture();
+        var input = new[] { new CodeInstruction(OpCodes.Ret) };
 
-        var patched = VOPlayerPlayVOPatch.Transpiler([new CodeInstruction(OpCodes.Ret)]).ToArray();
+        var patched = VOPlayerPlayVOPatch.Transpiler(input).ToArray();
 
         Assert.Single(patched);
+        Assert.Equal(OpCodes.Ret, patched[0].opcode);
         var degraded = Assert.Single(capture.Events("voice_subtitles.callback_patch.degraded"));
         Assert.Equal(LogLevel.Warning, degraded.Level);
         Assert.Contains("reason_code=patch_count_mismatch", degraded.Data?.ToString());
@@ -142,109 +164,257 @@ public sealed class VOPlayerPlayVOPatchTests
     }
 
     [Fact]
-    public void Patch_hooks_declare_consistent_harmony_attributes_and_state_contract()
+    public void Patch_hooks_declare_consistent_harmony_attributes_and_parameter_contracts()
     {
-        var patchType = typeof(VOPlayerPlayVOPatch);
+        var playPatchType = typeof(VOPlayerPlayVOPatch);
         var target = VOPlayerPlayVOPatch.TargetMethod();
         Assert.NotNull(target);
-        Assert.NotNull(patchType.GetCustomAttribute<HarmonyPatch>());
+        Assert.NotNull(playPatchType.GetCustomAttribute<HarmonyPatch>());
 
-        var targetMethodAttr = patchType
+        var targetMethodAttr = playPatchType
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(m => m.GetCustomAttribute<HarmonyTargetMethod>() != null);
         Assert.Equal(nameof(VOPlayerPlayVOPatch.TargetMethod), targetMethodAttr.Name);
 
-        var prefix = patchType
+        var prefix = playPatchType
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(m => m.GetCustomAttribute<HarmonyPrefix>() != null);
-        var finalizer = patchType
+        var finalizer = playPatchType
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(m => m.GetCustomAttribute<HarmonyFinalizer>() != null);
-        var transpiler = patchType
+        var transpiler = playPatchType
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(m => m.GetCustomAttribute<HarmonyTranspiler>() != null);
         Assert.Equal(nameof(VOPlayerPlayVOPatch.Transpiler), transpiler.Name);
 
-        var targetParams = target!.GetParameters().ToDictionary(p => p.Name!, p => p.ParameterType);
-        foreach (var param in prefix.GetParameters())
-        {
-            if (param.Name == "__instance")
-            {
-                Assert.Equal(target.DeclaringType, param.ParameterType);
-            }
-            else if (param.Name == "__state")
-            {
-                Assert.True(param.IsOut);
-                Assert.Equal(typeof(int).MakeByRefType(), param.ParameterType);
-            }
-            else
-            {
-                Assert.True(targetParams.TryGetValue(param.Name!, out var targetParamType));
-                Assert.Equal(targetParamType, param.ParameterType);
-            }
-        }
+        var prefixState = Assert.Single(prefix.GetParameters());
+        Assert.Equal("__state", prefixState.Name);
+        Assert.True(prefixState.IsOut);
+        Assert.Equal(typeof(int).MakeByRefType(), prefixState.ParameterType);
 
         var finalizerState = Assert.Single(finalizer.GetParameters());
         Assert.Equal("__state", finalizerState.Name);
         Assert.Equal(typeof(int), finalizerState.ParameterType);
-    }
 
-    [Fact]
-    public void Pending_vo_bank_load_detection_tracks_inflight_and_completed_banks()
-    {
-        var cardAudio = new FakeCardAudio("VO_Merchant");
-        var soundManager = new FakeSoundManager();
-        var bankProp = typeof(FakeCardAudio).GetProperty(
-            nameof(FakeCardAudio.VOBankName),
+        var stopPatchType = typeof(VOPlayerOnVOStopInternalPatch);
+        var stopTarget = target!.DeclaringType!.GetMethod(
+            "OnVOStopInternal",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
         );
-        var tryGetMethod = typeof(FakeSoundManager).GetMethod(
-            nameof(FakeSoundManager.TryGetPendingVOBankLoad),
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null,
-            [typeof(string), typeof(Task<bool>).MakeByRefType()],
-            modifiers: null
-        );
-        Assert.NotNull(bankProp);
-        Assert.NotNull(tryGetMethod);
+        Assert.NotNull(stopTarget);
+        var stopTargetParams = stopTarget!
+            .GetParameters()
+            .ToDictionary(p => p.Name!, p => p.ParameterType);
 
-        Assert.False(
-            VoiceLineVoObserverBridge.HasPendingVoBankLoad(soundManager, cardAudio, null, null)
-        );
-        Assert.False(
-            VoiceLineVoObserverBridge.HasPendingVoBankLoad(
-                soundManager,
-                cardAudio,
-                bankProp,
-                tryGetMethod
-            )
-        );
-
-        var tcs = new TaskCompletionSource<bool>();
-        soundManager.Pending["VO_Merchant"] = tcs.Task;
-        Assert.True(
-            VoiceLineVoObserverBridge.HasPendingVoBankLoad(
-                soundManager,
-                cardAudio,
-                bankProp,
-                tryGetMethod
-            )
-        );
-
-        soundManager.Pending.Remove("VO_Merchant");
-        tcs.SetResult(true);
-        Assert.False(
-            VoiceLineVoObserverBridge.HasPendingVoBankLoad(
-                soundManager,
-                cardAudio,
-                bankProp,
-                tryGetMethod
-            )
-        );
+        foreach (
+            var hook in stopPatchType
+                .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m =>
+                    m.GetCustomAttribute<HarmonyPrefix>() != null
+                    || m.GetCustomAttribute<HarmonyPostfix>() != null
+                )
+        )
+        {
+            foreach (var param in hook.GetParameters())
+            {
+                if (param.Name == "__instance")
+                {
+                    Assert.Equal(stopTarget.DeclaringType, param.ParameterType);
+                }
+                else
+                {
+                    Assert.True(stopTargetParams.TryGetValue(param.Name!, out var expectedType));
+                    Assert.Equal(expectedType, param.ParameterType);
+                }
+            }
+        }
     }
 
     [Fact]
-    public void Attempt_lifecycle_clears_pending_state_without_leaking_or_clobbering_nested_attempts()
+    public void Enabled_deferred_and_late_load_lifecycle_creates_single_attempt_and_promotes_active_context()
+    {
+        VoiceLineVoObserverBridge.Reset();
+        try
+        {
+            var runtime = Assembly.Load("TheBazaarRuntime");
+            var voPlayerType = runtime.GetType("VOPlayer", throwOnError: true)!;
+            var audioHookType = runtime.GetType("CardAudio+AudioHookType", throwOnError: true)!;
+            var onEnter = Enum.ToObject(audioHookType, 0);
+            var player = RuntimeHelpers.GetUninitializedObject(voPlayerType);
+            var installMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "Install",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var beginAttemptMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "BeginPlayVoAttempt",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var stopMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "OnVoPlaybackStopped",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var debugPrintField = voPlayerType.GetField(
+                "VODebugPrint",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+
+            installMethod.Invoke(null, [player]);
+            VoiceLineVoObserverBridge.Configure(
+                new VoiceSubtitleObserverCallbacks(
+                    _ => VoiceSubtitleLookupResult.Empty,
+                    () => true,
+                    _ => { }
+                )
+            );
+
+            // 1. Uncached / deferred bank load (including uncached LateCardAudioLoad):
+            // PlayVOInternal schedules PlayVOWhenLoaded and returns before setCallback.
+            VOPlayerPlayVOPatch.Prefix(out var deferredState);
+            VOPlayerPlayVOPatch.Finalizer(deferredState);
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
+            Assert.False(VoiceLineVoObserverBridge.ActiveContext.IsKnown);
+
+            // 2. Deferred retry once the VO bank finishes loading:
+            // reaches setCallback -> BeginPlayVoAttempt -> VODebugPrint -> Finalizer.
+            var retryHandle = new IntPtr(0x1001);
+            VOPlayerPlayVOPatch.Prefix(out var retryState);
+            beginAttemptMethod.Invoke(null, [player, false, onEnter, retryHandle]);
+            Assert.Equal(1, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            Assert.Equal("Merchant", VoiceLineVoObserverBridge.PendingContext.SourceLabel);
+            Assert.Equal(retryHandle, VoiceLineVoObserverBridge.PendingContext.EventInstanceHandle);
+
+            var debugPrint = Assert.IsType<Action<string>>(debugPrintField.GetValue(player));
+            debugPrint("event:/VO/Merchant/OnEnter");
+            Assert.Equal(1, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+            Assert.Equal(retryHandle, VoiceLineVoObserverBridge.ActiveContext.EventInstanceHandle);
+
+            VOPlayerPlayVOPatch.Finalizer(retryState);
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
+            Assert.Equal(1, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+
+            stopMethod.Invoke(null, [player, retryHandle]);
+            Assert.False(VoiceLineVoObserverBridge.ActiveContext.IsKnown);
+
+            // 3. Cached late-load immediate playback (no deferral):
+            // LateCardAudioLoad swaps ActiveCardAudio inside PlayVOInternal before setCallback,
+            // so BeginPlayVoAttempt runs once at callback registration with the effective audio.
+            var cachedHandle = new IntPtr(0x1002);
+            VOPlayerPlayVOPatch.Prefix(out var cachedState);
+            beginAttemptMethod.Invoke(null, [player, false, onEnter, cachedHandle]);
+            Assert.Equal(2, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            debugPrint("event:/VO/Merchant/CachedLateLoad");
+            VOPlayerPlayVOPatch.Finalizer(cachedState);
+
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
+            Assert.Equal(2, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+            Assert.Equal(cachedHandle, VoiceLineVoObserverBridge.ActiveContext.EventInstanceHandle);
+
+            stopMethod.Invoke(null, [player, cachedHandle]);
+            Assert.False(VoiceLineVoObserverBridge.ActiveContext.IsKnown);
+        }
+        finally
+        {
+            VoiceLineVoObserverBridge.Configure(VoiceSubtitleObserverCallbacks.Empty);
+            VoiceLineVoObserverBridge.Reset();
+        }
+    }
+
+    [Fact]
+    public void Stale_fmod_stop_callback_does_not_clear_superseding_or_tutorial_active_context()
+    {
+        VoiceLineVoObserverBridge.Reset();
+        try
+        {
+            var runtime = Assembly.Load("TheBazaarRuntime");
+            var voPlayerType = runtime.GetType("VOPlayer", throwOnError: true)!;
+            var audioHookType = runtime.GetType("CardAudio+AudioHookType", throwOnError: true)!;
+            var onEnter = Enum.ToObject(audioHookType, 0);
+            var player = RuntimeHelpers.GetUninitializedObject(voPlayerType);
+            var installMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "Install",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var beginAttemptMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "BeginPlayVoAttempt",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var stopMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "OnVoPlaybackStopped",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+            var debugPrintField = voPlayerType.GetField(
+                "VODebugPrint",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            )!;
+
+            installMethod.Invoke(null, [player]);
+            VoiceLineVoObserverBridge.Configure(
+                new VoiceSubtitleObserverCallbacks(
+                    _ => VoiceSubtitleLookupResult.Empty,
+                    () => true,
+                    _ => { }
+                )
+            );
+            var debugPrint = Assert.IsType<Action<string>>(debugPrintField.GetValue(player));
+
+            var oldHandle = new IntPtr(0x2001);
+            var newHandle = new IntPtr(0x2002);
+
+            VOPlayerPlayVOPatch.Prefix(out var firstState);
+            beginAttemptMethod.Invoke(null, [player, true, onEnter, oldHandle]);
+            debugPrint("event:/VO/Hero/First");
+            VOPlayerPlayVOPatch.Finalizer(firstState);
+            Assert.Equal(1, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+
+            VOPlayerPlayVOPatch.Prefix(out var secondState);
+            beginAttemptMethod.Invoke(null, [player, true, onEnter, newHandle]);
+            debugPrint("event:/VO/Hero/Second");
+            VOPlayerPlayVOPatch.Finalizer(secondState);
+            Assert.Equal(2, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+
+            // A delayed STOPPED callback from the superseded instance must not clear the new active attempt.
+            stopMethod.Invoke(null, [player, oldHandle]);
+            Assert.Equal(2, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+            Assert.Equal(newHandle, VoiceLineVoObserverBridge.ActiveContext.EventInstanceHandle);
+
+            // Matching STOPPED callback clears the active attempt.
+            stopMethod.Invoke(null, [player, newHandle]);
+            Assert.False(VoiceLineVoObserverBridge.ActiveContext.IsKnown);
+
+            // A stale DialogueVOEvent STOPPED callback must not clear an active tutorial VO attempt.
+            var tutorialContext = (VoiceLineVoObserverBridge.VoiceAttemptContext)
+                Activator.CreateInstance(
+                    typeof(VoiceLineVoObserverBridge.VoiceAttemptContext),
+                    99,
+                    player,
+                    "PlayTutorialVO",
+                    "Hero",
+                    "Tutorial",
+                    null,
+                    null,
+                    0f,
+                    0L,
+                    IntPtr.Zero
+                )!;
+            VoiceLineVoObserverBridge.BeginVoiceAttempt(tutorialContext);
+            debugPrint("event:/VO/Tutorial/Line1");
+            VoiceLineVoObserverBridge.ClearVoiceAttempt(
+                VoiceObserverLogReasonCode.PlayTutorialVoCompleted
+            );
+            Assert.Equal(99, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+
+            stopMethod.Invoke(null, [player, newHandle]);
+            Assert.Equal(99, VoiceLineVoObserverBridge.ActiveContext.AttemptId);
+        }
+        finally
+        {
+            VoiceLineVoObserverBridge.Configure(VoiceSubtitleObserverCallbacks.Empty);
+            VoiceLineVoObserverBridge.Reset();
+        }
+    }
+
+    [Fact]
+    public void Disabled_observation_and_exception_or_nested_exits_leave_no_leaked_state()
     {
         VoiceLineVoObserverBridge.Reset();
         try
@@ -252,8 +422,8 @@ public sealed class VOPlayerPlayVOPatchTests
             var runtime = Assembly.Load("TheBazaarRuntime");
             var audioHookType = runtime.GetType("CardAudio+AudioHookType", throwOnError: true)!;
             var onEnter = Enum.ToObject(audioHookType, 0);
-            var prefix = typeof(VOPlayerPlayVOPatch).GetMethod(
-                "Prefix",
+            var beginAttemptMethod = typeof(VoiceLineVoObserverBridge).GetMethod(
+                "BeginPlayVoAttempt",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
             )!;
 
@@ -264,12 +434,11 @@ public sealed class VOPlayerPlayVOPatchTests
                     _ => { }
                 )
             );
-            object?[] disabledArgs = [null, true, onEnter, 0];
-            prefix.Invoke(null, disabledArgs);
-            var disabledState = Assert.IsType<int>(disabledArgs[3]);
-            Assert.Equal(0, disabledState);
+            VOPlayerPlayVOPatch.Prefix(out var disabledState);
+            beginAttemptMethod.Invoke(null, [null, true, onEnter, new IntPtr(0x3001)]);
             Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
             VOPlayerPlayVOPatch.Finalizer(disabledState);
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
 
             VoiceLineVoObserverBridge.Configure(
                 new VoiceSubtitleObserverCallbacks(
@@ -279,21 +448,24 @@ public sealed class VOPlayerPlayVOPatchTests
                 )
             );
 
-            var first = CreateAttemptContext(attemptId: 101, "Merchant", "OnEnter");
-            var second = CreateAttemptContext(attemptId: 102, "Hero", "OnBuy");
+            // Exception or early abort after callback registration must still clear pending state in Finalizer.
+            VOPlayerPlayVOPatch.Prefix(out var abortState);
+            beginAttemptMethod.Invoke(null, [null, true, onEnter, new IntPtr(0x3002)]);
+            Assert.Equal(1, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            VOPlayerPlayVOPatch.Finalizer(abortState);
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
 
-            VoiceLineVoObserverBridge.BeginVoiceAttempt(first);
-            Assert.Equal(101, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            // Nested PlayVO calls preserve isolated scope state and do not clobber outer cleanup.
+            VOPlayerPlayVOPatch.Prefix(out var outerState);
+            VOPlayerPlayVOPatch.Prefix(out var innerState);
+            beginAttemptMethod.Invoke(null, [null, false, onEnter, new IntPtr(0x3003)]);
+            Assert.Equal(2, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            VOPlayerPlayVOPatch.Finalizer(innerState);
+            Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
 
-            // Clearing with an unmatched attempt ID must not clobber a newer pending attempt.
-            VoiceLineVoObserverBridge.BeginVoiceAttempt(second);
-            VoiceLineVoObserverBridge.ClearVoiceAttempt(
-                101,
-                VoiceObserverLogReasonCode.PlayVoCompleted
-            );
-            Assert.Equal(102, VoiceLineVoObserverBridge.PendingContext.AttemptId);
-
-            VOPlayerPlayVOPatch.Finalizer(102);
+            beginAttemptMethod.Invoke(null, [null, true, onEnter, new IntPtr(0x3004)]);
+            Assert.Equal(3, VoiceLineVoObserverBridge.PendingContext.AttemptId);
+            VOPlayerPlayVOPatch.Finalizer(outerState);
             Assert.False(VoiceLineVoObserverBridge.PendingContext.IsKnown);
         }
         finally
@@ -301,27 +473,6 @@ public sealed class VOPlayerPlayVOPatchTests
             VoiceLineVoObserverBridge.Configure(VoiceSubtitleObserverCallbacks.Empty);
             VoiceLineVoObserverBridge.Reset();
         }
-    }
-
-    private static VoiceLineVoObserverBridge.VoiceAttemptContext CreateAttemptContext(
-        int attemptId,
-        string sourceLabel,
-        string hookName
-    )
-    {
-        return (VoiceLineVoObserverBridge.VoiceAttemptContext)
-            Activator.CreateInstance(
-                typeof(VoiceLineVoObserverBridge.VoiceAttemptContext),
-                attemptId,
-                null,
-                "PlayVO",
-                sourceLabel,
-                hookName,
-                null,
-                null,
-                0f,
-                0L
-            )!;
     }
 
     private sealed class StagingVoPlayerShape
@@ -347,19 +498,6 @@ public sealed class VOPlayerPlayVOPatchTests
             int audioHookType,
             params (string parameterName, string parameterValue)[] parameters
         ) { }
-    }
-
-    private sealed class FakeCardAudio(string voBankName)
-    {
-        internal string VOBankName { get; } = voBankName;
-    }
-
-    private sealed class FakeSoundManager
-    {
-        internal Dictionary<string, Task<bool>> Pending { get; } = new();
-
-        internal bool TryGetPendingVOBankLoad(string metadataName, out Task<bool>? load) =>
-            Pending.TryGetValue(metadataName, out load);
     }
 
     private sealed class LogCapture : IDisposable
