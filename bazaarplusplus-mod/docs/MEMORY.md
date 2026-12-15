@@ -9,7 +9,6 @@ Silent runtime and build traps that code and compiler checks cannot show.
 - Bump `RunLogSchema.LocalDatabaseSchemaVersion` only for column changes, never data repairs; retired indexes or changed triggers need an explicit `DROP`. [`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`]
 - `runs.player_account_id` writes via queue: active Runs may read NULL; only completed/abandoned Runs drain first. [`src/BazaarPlusPlus.Storage/RunLog/Replication/QueuedRunLogStore.cs`]
 - Categorized degradation events must include the category field in `storm: ["reason_code", ...]`. [`src/BazaarPlusPlus.Core/Logging/BppLogPipeline.cs`]
-- Anchor mod file writes on `BepInEx.Paths.GameRootPath` or `<GameRoot>/BazaarPlusPlusV6/` — never `Application.dataPath` (breaks macOS `.app` `codesign`). [`src/BazaarPlusPlus/Host/BepInExPathProvider.cs`]
 - Runtime `Card` tags omit static template tags (`DTOUtils.CreateCard` never copies them); use Core's `EffectiveCardTags`. [`src/BazaarPlusPlus.Core/Cards/EffectiveCardTags.cs`]
 - Harmony postfixes on `async Task` game methods run at the first `await` suspension — bind pre-state in a **prefix**.
 - Programmatic `Button.onClick` can no-op behind `AllowInteraction`; verify the resulting game-state transition.
