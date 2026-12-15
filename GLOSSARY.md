@@ -49,7 +49,7 @@ The binding of one product version to one game's code. On desktop it is the Snap
 One Interop Snapshot packed as a deterministic zip, published content-addressed in the public bucket with an RSA signature binding it to its Game Code Hash (ADR 0012). The Android App verifies it and adds it to the game's resources so LemonLoader extracts it; releases sharing a snapshot share one object.
 
 **Launch Record** (启动记录):
-The file the Android App writes into LemonLoader's `UserData/` before every BPP launch, naming the App, release, game, and interop for that launch (ADR 0012; contract owner in `AGENTS.md`). Its absence means the mod was not launched from the App's manifest flow; unreadable or stale records are logged while the mod runs normally.
+The file the Android App writes into LemonLoader's `UserData/` before every BPP launch, naming the App, release, game, and interop for that launch (ADR 0012). Its absence means the mod was not launched from the App's manifest flow; unreadable or stale records are logged while the mod runs normally.
 
 **Managed Payload** (托管 Payload):
 One platform's `managed` and `history-contract` Payload entries (`MelonLoader/Mods/` and `MelonLoader/UserLibs/` on Android), published as a zip signed with the Tauri updater key: what desktop self-update or the Android App stages for the Updater to swap in. Applied only when the history database schema and `nonManagedPayloadDigest` (every other Payload file, the Updater included) match the release; otherwise the installer or a new Android App updates first.
