@@ -99,7 +99,8 @@ public sealed partial class HistoryPanelCoordinator
                 accountId!,
                 auth.Platform,
                 auth.Flavor,
-                _session.Token
+                _session.Token,
+                auth.IsSdk ? "sdk" : null
             );
         }
         catch (OperationCanceledException)
@@ -186,11 +187,14 @@ public sealed partial class HistoryPanelCoordinator
         try
         {
             var snapshot = _gameAuthReader?.Invoke();
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.AccessToken))
+                return null;
             if (
-                snapshot == null
-                || string.IsNullOrWhiteSpace(snapshot.AccessToken)
-                || string.IsNullOrWhiteSpace(snapshot.Platform)
-                || string.IsNullOrWhiteSpace(snapshot.Flavor)
+                !snapshot.IsSdk
+                && (
+                    string.IsNullOrWhiteSpace(snapshot.Platform)
+                    || string.IsNullOrWhiteSpace(snapshot.Flavor)
+                )
             )
                 return null;
             return snapshot;

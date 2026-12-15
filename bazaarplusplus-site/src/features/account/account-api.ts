@@ -14,7 +14,11 @@ export type AccountRecord = {
 
 export type Me = {
   email: string;
-  game: { user_name: string | null; linked_at_ms: number } | null;
+  game: {
+    user_name: string | null;
+    linked_at_ms: number;
+    can_upgrade_sdk?: boolean;
+  } | null;
 };
 
 export type BindCode = { code: string; expires_at_ms: number };
@@ -37,6 +41,15 @@ export function isSignedOut(error: unknown): boolean {
     error instanceof AccountHttpError &&
     error.status === 401 &&
     (error.code === null || error.code === 'unauthorized')
+  );
+}
+
+/** The active session or link state changed in another tab/window. */
+export function isAccountMismatch(error: unknown): boolean {
+  return (
+    error instanceof AccountHttpError &&
+    error.status === 409 &&
+    error.code === 'account_mismatch'
   );
 }
 
@@ -201,7 +214,7 @@ type PostPath =
 
 export async function postAccount<T = unknown>(
   path: PostPath,
-  data: Record<string, string> = {}
+  data: Record<string, string | number | null> = {}
 ): Promise<T> {
   const response = await request(path, {
     method: 'POST',

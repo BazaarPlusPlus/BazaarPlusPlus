@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
 import {
   CardCatalog,
@@ -26,7 +26,6 @@ import { getIntlLocale } from '../../shared/lib/intl-locale';
 import { ReviewIcon } from '../runs/ReviewIcon';
 import { ACHIEVEMENT_TOTAL, earnedAchievements } from '../runs/review-ids';
 import {
-  loadMe,
   loadReviewAchievements,
   loadRuns,
   type AccountRecord
@@ -35,6 +34,7 @@ import {
   ACCOUNT_QUERY,
   RunOutcome,
   RunWinLoss,
+  loadSyncedMe,
   runRatingDelta,
   useSignedOutRedirect
 } from './account-ui';
@@ -442,9 +442,10 @@ export default function RecordsPage({ location, replacePage }: Props) {
   const { locale } = location;
   const siteCopy = getSiteCopy(locale);
   const copy = siteCopy.account;
+  const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
-    queryFn: ({ signal }) => loadMe(signal),
+    queryFn: ({ signal }) => loadSyncedMe(queryClient, signal),
     staleTime: 0,
     retry: false
   });
@@ -500,7 +501,8 @@ export default function RecordsPage({ location, replacePage }: Props) {
           }
         />
       )}
-      {me.data &&
+      {!failed &&
+        me.data &&
         records.data &&
         (!me.data.game ? (
           <StatusPanel

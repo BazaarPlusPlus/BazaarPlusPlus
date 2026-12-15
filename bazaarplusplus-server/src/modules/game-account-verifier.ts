@@ -1,36 +1,189 @@
 import { validIdentifier } from '../bundle/manifest';
 import { apiError } from '../errors';
 
-// Hardcoded upstream origin and read-only path; never accept a client-supplied URL.
+// Hardcoded upstream origins and read-only paths; never accept a client-supplied URL.
 export const OFFICIAL_ACCOUNT_SUMMARY_URL =
   'https://enter.playthebazaar.com/api/Accounts/me/summary';
+export const OFFICIAL_SDK_ACCOUNT_URL = 'https://api.playthebazaar.com/account';
 
 const OFFICIAL_API_TIMEOUT_MS = 10_000;
+const LEGACY_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SDK_INT64_PATTERN = /^[1-9][0-9]{0,18}$/;
+const MAX_INT64 = 9_223_372_036_854_775_807n;
+
+export type GameAuthProvider = 'legacy' | 'sdk';
 
 export interface OfficialGameAccount {
   readonly id: string;
   readonly userName: string;
 }
 
-export interface VerifyGameAccountInput {
-  readonly gameToken: string;
-  readonly platform: string;
-  readonly flavor: string;
+export type VerifyGameAccountInput =
+  | {
+      readonly authProvider?: 'legacy';
+      readonly gameToken: string;
+      readonly platform: string;
+      readonly flavor: string;
+    }
+  | {
+      readonly authProvider: 'sdk';
+      readonly gameToken: string;
+      readonly platform?: string;
+      readonly flavor?: string;
+    };
+
+export function isLegacyUuid(value: string): boolean {
+  return LEGACY_UUID_PATTERN.test(value);
 }
 
-export async function verifyOfficialGameAccount(
-  input: VerifyGameAccountInput
-): Promise<OfficialGameAccount> {
+export function isSdkInt64AccountId(value: string): boolean {
+  if (!SDK_INT64_PATTERN.test(value)) return false;
+  return BigInt(value) <= MAX_INT64;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function skipWhitespace(text: string, index: number): number {
+  let i = index;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    if (code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function scanJsonStringEnd(text: string, quoteStart: number): number {
+  let i = quoteStart + 1;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '"') return i + 1;
+    i++;
+  }
+  return -1;
+}
+
+function scanJsonValueEnd(text: string, start: number): number {
+  const ch = text[start];
+  if (ch === '"') return scanJsonStringEnd(text, start);
+  if (ch === '{' || ch === '[') {
+    let depth = 0;
+    let i = start;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '"') {
+        i = scanJsonStringEnd(text, i);
+        if (i < 0) return -1;
+        continue;
+      }
+      if (c === '{' || c === '[') {
+        depth++;
+      } else if (c === '}' || c === ']') {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+      i++;
+    }
+    return -1;
+  }
+
+  let i = start;
+  while (i < text.length) {
+    const c = text[i];
+    if (
+      c === ',' ||
+      c === '}' ||
+      c === ']' ||
+      c === ' ' ||
+      c === '\t' ||
+      c === '\n' ||
+      c === '\r'
+    ) {
+      break;
+    }
+    i++;
+  }
+  return i;
+}
+
+// Extracts the exact raw JSON token for a top-level property from an already-validated JSON object,
+// avoiding IEEE-754 precision loss on int64 IDs above Number.MAX_SAFE_INTEGER.
+export function extractTopLevelJsonPropertyRaw(
+  rawJson: string,
+  targetKey: string
+): string | null {
+  let i = skipWhitespace(rawJson, 0);
+  if (rawJson[i] !== '{') return null;
+  i++;
+
+  let found: string | null = null;
+  while (i < rawJson.length) {
+    i = skipWhitespace(rawJson, i);
+    if (rawJson[i] === '}') break;
+    if (rawJson[i] !== '"') return null;
+
+    const keyEnd = scanJsonStringEnd(rawJson, i);
+    if (keyEnd < 0) return null;
+    let key: string;
+    try {
+      key = JSON.parse(rawJson.slice(i, keyEnd)) as string;
+    } catch {
+      return null;
+    }
+    i = skipWhitespace(rawJson, keyEnd);
+    if (rawJson[i] !== ':') return null;
+    i = skipWhitespace(rawJson, i + 1);
+
+    const valueStart = i;
+    const valueEnd = scanJsonValueEnd(rawJson, valueStart);
+    if (valueEnd < 0) return null;
+    if (key === targetKey) {
+      found = rawJson.slice(valueStart, valueEnd);
+    }
+
+    i = skipWhitespace(rawJson, valueEnd);
+    if (rawJson[i] === ',') {
+      i++;
+      continue;
+    }
+    if (rawJson[i] === '}') break;
+    return null;
+  }
+  return found;
+}
+
+function parseSdkAccountId(rawJson: string, parsedId: unknown): string | null {
+  if (typeof parsedId === 'string') {
+    const trimmed = parsedId.trim();
+    return isSdkInt64AccountId(trimmed) ? trimmed : null;
+  }
+  if (typeof parsedId === 'number') {
+    const rawToken = extractTopLevelJsonPropertyRaw(rawJson, 'id');
+    return rawToken !== null && isSdkInt64AccountId(rawToken) ? rawToken : null;
+  }
+  return null;
+}
+
+async function fetchOfficialJsonText(
+  url: string,
+  headers: Record<string, string>
+): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(OFFICIAL_ACCOUNT_SUMMARY_URL, {
+    response = await fetch(url, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${input.gameToken}`,
-        'X-Platform': input.platform,
-        'X-ClientFlavor': input.flavor,
-        Accept: 'application/json'
-      },
+      headers,
+      redirect: 'manual',
       signal: AbortSignal.timeout(OFFICIAL_API_TIMEOUT_MS)
     });
   } catch {
@@ -53,24 +206,47 @@ export async function verifyOfficialGameAccount(
     );
   }
 
-  let body: unknown;
   try {
-    body = await response.json();
+    return await response.text();
   } catch {
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an invalid response'
     );
   }
+}
 
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+function parseJsonObjectText(rawText: string): Record<string, unknown> {
+  let body: unknown;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
+    throw apiError(
+      'game_api_unavailable',
+      'Official game API returned an invalid response'
+    );
+  }
+  if (!isPlainObject(body)) {
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an unexpected payload'
     );
   }
+  return body;
+}
 
-  const record = body as Record<string, unknown>;
+async function verifyLegacyGameAccount(input: {
+  readonly gameToken: string;
+  readonly platform: string;
+  readonly flavor: string;
+}): Promise<OfficialGameAccount> {
+  const rawText = await fetchOfficialJsonText(OFFICIAL_ACCOUNT_SUMMARY_URL, {
+    Authorization: `Bearer ${input.gameToken}`,
+    'X-Platform': input.platform,
+    'X-ClientFlavor': input.flavor,
+    Accept: 'application/json'
+  });
+  const record = parseJsonObjectText(rawText);
   const id = typeof record.id === 'string' ? record.id.trim() : '';
   const rawUserName =
     typeof record.userName === 'string' ? record.userName.trim() : '';
@@ -86,4 +262,43 @@ export async function verifyOfficialGameAccount(
     id,
     userName: rawUserName.slice(0, 128)
   };
+}
+
+async function verifySdkGameAccount(input: {
+  readonly gameToken: string;
+}): Promise<OfficialGameAccount> {
+  const rawText = await fetchOfficialJsonText(OFFICIAL_SDK_ACCOUNT_URL, {
+    Authorization: `Bearer ${input.gameToken}`,
+    Accept: 'application/json'
+  });
+  const record = parseJsonObjectText(rawText);
+  const id = parseSdkAccountId(rawText, record.id);
+  const player = isPlainObject(record.player) ? record.player : null;
+  const profile =
+    player !== null && isPlainObject(player.profile) ? player.profile : null;
+  const rawUserName =
+    profile !== null && typeof profile.username === 'string'
+      ? profile.username.trim()
+      : '';
+  if (id === null || !validIdentifier(id) || rawUserName.length === 0) {
+    throw apiError(
+      'game_api_unavailable',
+      'Official game API response lacked account identity'
+    );
+  }
+
+  // Keep only id and username; discard identities and all other fields immediately.
+  return {
+    id,
+    userName: rawUserName.slice(0, 128)
+  };
+}
+
+export async function verifyOfficialGameAccount(
+  input: VerifyGameAccountInput
+): Promise<OfficialGameAccount> {
+  if (input.authProvider === 'sdk') {
+    return verifySdkGameAccount(input);
+  }
+  return verifyLegacyGameAccount(input);
 }

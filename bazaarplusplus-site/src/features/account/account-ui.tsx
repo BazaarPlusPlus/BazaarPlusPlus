@@ -1,4 +1,5 @@
 import { useEffect, type InputHTMLAttributes } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
 import { Badge, Field as UiField, Input } from '@bazaarplusplus/ui';
 import {
   RankBadge,
@@ -13,7 +14,13 @@ import {
   type AccountErrorKey
 } from '../../content/site-copy';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
-import { errorCode, isSignedOut, type AccountRecord } from './account-api';
+import {
+  errorCode,
+  isSignedOut,
+  loadMe,
+  type AccountRecord,
+  type Me
+} from './account-api';
 
 export function RunOutcome({
   locale,
@@ -91,6 +98,62 @@ export function useSignedOutRedirect(
 }
 
 export const ACCOUNT_QUERY = ['account'] as const;
+
+export const ACCOUNT_LINK_DEPENDENT_KEYS = [
+  'runs',
+  'review-achievements',
+  'run',
+  'run-detail',
+  'run-decisions',
+  'run-review',
+  'review-share'
+] as const;
+
+export function clearAccountDependentQueries(queryClient: QueryClient): void {
+  for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
+    const queryKey = [...ACCOUNT_QUERY, key];
+    queryClient.removeQueries({ queryKey, type: 'inactive' });
+    void queryClient.resetQueries({ queryKey, type: 'active' });
+  }
+}
+
+export async function loadSyncedMe(
+  queryClient: QueryClient,
+  signal: AbortSignal
+): Promise<Me> {
+  const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
+  const raw = await loadMe(signal);
+  if (signal.aborted) return raw;
+  // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
+  // preserve an active legacy upgrade state only for the same account link
+  // until the server explicitly reports false.
+  const next =
+    raw.game &&
+    raw.game.can_upgrade_sdk === undefined &&
+    previous?.email === raw.email &&
+    previous.game?.linked_at_ms === raw.game.linked_at_ms &&
+    previous.game.can_upgrade_sdk === true
+      ? { ...raw, game: { ...raw.game, can_upgrade_sdk: true } }
+      : raw;
+
+  if (previous !== undefined) {
+    const accountChanged = previous.email !== next.email;
+    const linkChanged =
+      previous.game?.linked_at_ms !== next.game?.linked_at_ms ||
+      previous.game?.can_upgrade_sdk !== next.game?.can_upgrade_sdk;
+    if (accountChanged) {
+      // Never retain or display another BPP account's cached records/reviews.
+      clearAccountDependentQueries(queryClient);
+    } else if (linkChanged) {
+      for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
+        void queryClient.invalidateQueries({
+          queryKey: [...ACCOUNT_QUERY, key]
+        });
+      }
+    }
+  }
+  return next;
+}
 
 export function runRatingDelta(run: AccountRecord, locale: Locale) {
   if (run.final_player_rating == null || run.final_player_rating_delta == null)

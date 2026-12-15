@@ -30,6 +30,7 @@ test('the completed migrations isolate reviews from the primary domain tables', 
     'run_choice_reviews'
   ]);
   expect(await tableNames(env.DB)).toEqual([
+    'bpp_account_game_identities',
     'bpp_accounts',
     'bpp_bind_codes',
     'bpp_email_challenges',

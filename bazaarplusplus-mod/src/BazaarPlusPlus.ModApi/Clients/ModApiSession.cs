@@ -80,7 +80,8 @@ public sealed class ModApiSession : IDisposable
         string gameAccountId,
         string platform,
         string flavor,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string? authProvider = null
     ) =>
         _accounts.BindAsync(
             bindCode,
@@ -88,7 +89,8 @@ public sealed class ModApiSession : IDisposable
             gameAccountId,
             platform,
             flavor,
-            cancellationToken
+            cancellationToken,
+            authProvider
         );
 
     public void Dispose()

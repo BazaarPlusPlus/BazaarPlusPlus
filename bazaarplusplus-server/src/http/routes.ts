@@ -283,9 +283,11 @@ export const ROUTES = [
       summary: 'Link a game account to a BPP Account with a Bind Code',
       description:
         'The player creates the BPP Account and its Bind Code on bazaarplusplus.com. The Worker ' +
-        'verifies the official game token against the read-only official account summary ' +
-        'endpoint and links the game account in one D1 batch that consumes the code. A game ' +
-        'account linked to another BPP Account leaves the code unused.',
+        'verifies the official game token against the hardcoded read-only official account ' +
+        'endpoint (legacy enter.playthebazaar.com or Bazaar.Sdk api.playthebazaar.com) and ' +
+        'links or upgrades the game account in one D1 batch that consumes the code while ' +
+        'preserving any prior legacy UUID identity. A game account linked to another BPP ' +
+        'Account leaves the code unused.',
       requestBody: {
         required: true,
         content: {

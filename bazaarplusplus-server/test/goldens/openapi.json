@@ -1175,7 +1175,7 @@
           "Account"
         ],
         "summary": "Link a game account to a BPP Account with a Bind Code",
-        "description": "The player creates the BPP Account and its Bind Code on bazaarplusplus.com. The Worker verifies the official game token against the read-only official account summary endpoint and links the game account in one D1 batch that consumes the code. A game account linked to another BPP Account leaves the code unused.",
+        "description": "The player creates the BPP Account and its Bind Code on bazaarplusplus.com. The Worker verifies the official game token against the hardcoded read-only official account endpoint (legacy enter.playthebazaar.com or Bazaar.Sdk api.playthebazaar.com) and links or upgrades the game account in one D1 batch that consumes the code while preserving any prior legacy UUID identity. A game account linked to another BPP Account leaves the code unused.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1741,6 +1741,16 @@
   "components": {
     "schemas": {
       "AccountBindRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LegacyAccountBindRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SdkAccountBindRequest"
+          }
+        ]
+      },
+      "LegacyAccountBindRequest": {
         "type": "object",
         "properties": {
           "bind_code": {
@@ -1748,18 +1758,31 @@
             "description": "The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive"
           },
           "game_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
           },
           "game_account_id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
             "description": "Opaque identity"
           },
+          "auth_provider": {
+            "description": "Legacy official verification backend (`enter.playthebazaar.com`); default when omitted",
+            "type": "string",
+            "const": "legacy"
+          },
           "platform": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
           },
           "flavor": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
           }
         },
         "required": [
@@ -1768,6 +1791,49 @@
           "game_account_id",
           "platform",
           "flavor"
+        ],
+        "additionalProperties": false
+      },
+      "SdkAccountBindRequest": {
+        "type": "object",
+        "properties": {
+          "bind_code": {
+            "type": "string",
+            "description": "The 8-character Bind Code from bazaarplusplus.com/account; spaces and `-` are ignored, case-insensitive"
+          },
+          "game_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "game_account_id": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-7])$",
+            "description": "Positive signed 64-bit decimal Bazaar.Sdk account ID"
+          },
+          "auth_provider": {
+            "type": "string",
+            "const": "sdk",
+            "description": "Bazaar.Sdk official verification backend (`api.playthebazaar.com`)"
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          },
+          "flavor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          }
+        },
+        "required": [
+          "bind_code",
+          "game_token",
+          "game_account_id",
+          "auth_provider"
         ],
         "additionalProperties": false
       },

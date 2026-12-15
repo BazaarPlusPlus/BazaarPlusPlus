@@ -180,3 +180,545 @@ test('a linked account reads its records by a seek on its uploader index', async
     'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
   );
 });
+
+test('an upgraded dual-identity account reads its records by index seeks on its uploader index', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await seedBundleBacklog(env.DB, 1000, NOW - 60_000);
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = 'someone-else'
+     WHERE bundle_id < '01J9' || printf('%022d', 900)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '11111111-2222-3333-4444-555555555555'
+     WHERE bundle_id >= '01J9' || printf('%022d', 900)
+       AND bundle_id < '01J9' || printf('%022d', 950)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '9007199254740993'
+     WHERE bundle_id >= '01J9' || printf('%022d', 950)`
+  ).run();
+  await env.DB.prepare(`UPDATE bundles SET ended_at_ms = stored_at_ms`).run();
+
+  const session = 'B'.repeat(43);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms)
+       VALUES ('plan-dual', 'dual@example.com', 'x', '9007199254740993', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES ('11111111-2222-3333-4444-555555555555', 'plan-dual', 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_web_sessions (session_hash, account_id, created_at_ms, expires_at_ms)
+       VALUES (?1, 'plan-dual', 1, ?2)`
+    ).bind(await sha256Hex(session), NOW + 60_000)
+  ]);
+
+  const queries = recordD1(env.DB);
+  const response = await handleWebApiRequest(
+    new Request('https://bazaarplusplus.com/api/runs', {
+      headers: { Cookie: `__Host-bpp_session=${session}` }
+    }),
+    env
+  );
+  expect((await response.json<{ runs: unknown[] }>()).runs).toHaveLength(100);
+  const records = query(
+    queries,
+    /FROM bundles INDEXED BY idx_bundles_uploader_stored/
+  );
+  // 100 index+row reads + 100 temp B-tree merge reads for ORDER BY across 2 IDs;
+  // the 900 unrelated rows from other uploaders are never scanned.
+  expect(records.result.meta.rows_read).toBeLessThan(250);
+});
+
+test('pending review discovery stays bounded on sparse linked identities over a large backlog', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await seedBundleBacklog(env.DB, 2000, NOW - 60_000);
+  // Spread timestamps across the backlog so newest rows are unlinked and the
+  // 10 eligible bundles sit at the oldest end of the 2,000-row window.
+  await env.DB.prepare(
+    `UPDATE bundles
+     SET uploader_account_id = 'unlinked-player',
+         stored_at_ms = ?1 + CAST(substr(bundle_id, 5) AS INTEGER),
+         ended_at_ms = ?1 + CAST(substr(bundle_id, 5) AS INTEGER)`
+  )
+    .bind(NOW - 60_000)
+    .run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '33333333-4444-5555-6666-777777777777'
+     WHERE bundle_id < '01J9' || printf('%022d', 5)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '9007199254740999'
+     WHERE bundle_id >= '01J9' || printf('%022d', 5)
+       AND bundle_id < '01J9' || printf('%022d', 10)`
+  ).run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms)
+       VALUES ('plan-pending', 'pending@example.com', 'x', '9007199254740999', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES ('33333333-4444-5555-6666-777777777777', 'plan-pending', 1)`
+    )
+  ]);
+
+  const queries = recordD1(env.DB);
+  const response = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(response.status).toBe(200);
+  const body = await response.json<{ reviews: Array<{ run_id: string }> }>();
+  expect(body.reviews).toHaveLength(10);
+  expect(new Set(body.reviews.map((r) => r.run_id)).size).toBe(10);
+
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  // Bounded probe (~300 raw rows) + identity fallback (~10 eligible rows);
+  // never scans the 1,990 unlinked rows.
+  expect(totalRowsRead).toBeLessThan(800);
+});
+
+test('pending review discovery stays bounded across multi-page scans on a dense eligible backlog', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // Seed 500 linked accounts (each with a primary SDK ID + preserved legacy UUID)
+  // and 5,000 eligible Bundles spread across both identities, with all but the oldest 3 reviewed.
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       )
+       SELECT 'dense-' || n, 'dense-' || n || '@example.com', 'x', CAST(100000 + n AS TEXT), 1, 1, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       SELECT '00000000-0000-0000-0000-' || printf('%012d', n), 'dense-' || n, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 4999)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J8' || printf('%022d', n),
+              'dense-run-' || printf('%04d', n),
+              CASE WHEN (n % 2) = 0
+                THEN CAST(100000 + (n % 500) AS TEXT)
+                ELSE '00000000-0000-0000-0000-' || printf('%012d', n % 500)
+              END,
+              'bundles/2026-08-01/01J8' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 4999)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'dense-run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  expect(first.next_cursor).toEqual({
+    after_stored_at_ms: base + 3000,
+    after_run_id: 'dense-run-3000'
+  });
+
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  // Bounded flat time-order windows scan ~2,100 raw rows + identity probes across
+  // the 2,000-candidate budget, never sorting the 5,000-row eligible backlog per page.
+  expect(totalRowsRead).toBeLessThan(8_000);
+
+  // Resume through the remaining pages and verify the oldest 3 unreviewed runs are reached cleanly.
+  const secondResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${first.next_cursor!.after_stored_at_ms}&after_run_id=${first.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(secondResp.status).toBe(200);
+  const second = await secondResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(second.reviews).toEqual([]);
+  expect(second.has_more).toBe(true);
+  expect(second.next_cursor).toEqual({
+    after_stored_at_ms: base + 1000,
+    after_run_id: 'dense-run-1000'
+  });
+
+  const thirdResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${second.next_cursor!.after_stored_at_ms}&after_run_id=${second.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(thirdResp.status).toBe(200);
+  const third = await thirdResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: unknown;
+  }>();
+  expect(third.reviews.map((r) => r.run_id)).toEqual([
+    'dense-run-0002',
+    'dense-run-0001',
+    'dense-run-0000'
+  ]);
+  expect(third.has_more).toBe(false);
+  expect(third.next_cursor).toBeNull();
+});
+
+test('pending review discovery re-enters bounded time scanning after crossing multiple unlinked gaps', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // 500 dual-identity accounts, 5,000 older dense eligible bundles (n=0..4999)
+  // preceded by three groups of 100 eligible + 300 unlinked bursts (n=5000..6199).
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       )
+       SELECT 'mix-' || n, 'mix-' || n || '@example.com', 'x', CAST(200000 + n AS TEXT), 1, 1, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       SELECT '11111111-0000-0000-0000-' || printf('%012d', n), 'mix-' || n, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 6199)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J6' || printf('%022d', n),
+              'mix-run-' || printf('%04d', n),
+              CASE
+                WHEN n >= 5000 AND ((n - 5000) % 400) >= 100 THEN 'unlinked-burst'
+                WHEN (n % 2) = 0 THEN CAST(200000 + (n % 500) AS TEXT)
+                ELSE '11111111-0000-0000-0000-' || printf('%012d', n % 500)
+              END,
+              'bundles/2026-08-01/01J6' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 6199)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'mix-run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  // 300 eligible in the 3 leading groups + 1,700 from the dense 5,000-row tail -> stops at n = 3300.
+  expect(first.next_cursor).toEqual({
+    after_stored_at_ms: base + 3300,
+    after_run_id: 'mix-run-3300'
+  });
+
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  // Three identity jumps over the leading gaps + bounded time windows across the 5,000-row dense tail
+  // (never 20 repeated global sorts over all 5,300 eligible rows, which would exceed 110,000 rows_read).
+  expect(totalRowsRead).toBeLessThan(65_000);
+});
+
+test('pending review discovery enforces its raw time-window budget at threshold density and resumes cleanly', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // 20 eligible reviewed rows per 299 distinct timestamps across 9,000 rows (~600 eligible total),
+  // with the oldest 2 eligible rows unreviewed (n=0, n=1).
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       ) VALUES ('thresh-acc', 'thresh@example.com', 'x', '300001', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 8999)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J5' || printf('%022d', n),
+              'thresh-run-' || printf('%04d', n),
+              CASE WHEN (n % 299) < 20 THEN '300001' ELSE 'unlinked-filler' END,
+              'bundles/2026-08-01/01J5' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(2) UNION ALL SELECT n + 1 FROM seq WHERE n < 8999)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'thresh-run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq
+     WHERE (n % 299) < 20`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  expect(first.next_cursor).not.toBeNull();
+  // Capped at 20 time windows (6,000 raw rows) instead of scanning all 9,000+ raw rows.
+  const timeWindowQueries = queries.filter(({ sql }) =>
+    sql.includes('idx_bundles_stored_retention')
+  );
+  expect(timeWindowQueries.length).toBeLessThanOrEqual(20);
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  expect(totalRowsRead).toBeLessThan(12_000);
+
+  // Resuming from next_cursor reaches the oldest 2 unreviewed runs with no gap.
+  const secondResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${first.next_cursor!.after_stored_at_ms}&after_run_id=${first.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(secondResp.status).toBe(200);
+  const second = await secondResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: unknown;
+  }>();
+  expect(second.reviews.map((r) => r.run_id)).toEqual([
+    'thresh-run-0001',
+    'thresh-run-0000'
+  ]);
+  expect(second.has_more).toBe(false);
+  expect(second.next_cursor).toBeNull();
+});
+
+test('pending review discovery stops at the raw time-window budget even when the final window falls below the sparse threshold', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // 500 dual-identity accounts, 5,000 dense eligible bundles at the tail (n=0..4999)
+  // preceded by 19 time windows of 20 eligible rows per 299 distinct timestamps and a
+  // 20th window with 19 eligible rows (n=5000..10979). All rows except n=0..2 are reviewed.
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       )
+       SELECT 'edge-' || n, 'edge-' || n || '@example.com', 'x', CAST(400000 + n AS TEXT), 1, 1, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       SELECT '22222222-0000-0000-0000-' || printf('%012d', n), 'edge-' || n, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 10979)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J4' || printf('%022d', n),
+              'edge-run-' || printf('%05d', n),
+              CASE
+                WHEN n < 5000 THEN
+                  CASE WHEN (n % 2) = 0
+                    THEN CAST(400000 + (n % 500) AS TEXT)
+                    ELSE '22222222-0000-0000-0000-' || printf('%012d', n % 500)
+                  END
+                WHEN (10979 - n) < 19 * 299 AND ((10979 - n) % 299) < 20 THEN
+                  CAST(400000 + (n % 500) AS TEXT)
+                WHEN (10979 - n) >= 19 * 299 AND ((10979 - n) % 299) < 19 THEN
+                  CAST(400000 + (n % 500) AS TEXT)
+                ELSE 'unlinked-filler'
+              END,
+              'bundles/2026-08-01/01J4' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 10979)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'edge-run-' || printf('%05d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq
+     WHERE n < 5000
+        OR ((10979 - n) < 19 * 299 AND ((10979 - n) % 299) < 20)
+        OR ((10979 - n) >= 19 * 299 AND ((10979 - n) % 299) < 19)`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  expect(first.next_cursor).toEqual({
+    after_stored_at_ms: base + 5280,
+    after_run_id: 'edge-run-05280'
+  });
+
+  // Must stop right at the 20-window / 6,000 raw-row budget without entering
+  // repeated identity-driven global sorts across the 5,000-row dense tail.
+  const timeWindowQueries = queries.filter(({ sql }) =>
+    sql.includes('idx_bundles_stored_retention')
+  );
+  const identitySortQueries = queries.filter(({ sql }) =>
+    sql.includes('WITH linked_identities(')
+  );
+  expect(timeWindowQueries.length).toBeLessThanOrEqual(20);
+  expect(identitySortQueries).toHaveLength(0);
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  expect(totalRowsRead).toBeLessThan(12_000);
+
+  // Resuming from next_cursor walks the dense 5,000-row tail cleanly to n=0..2.
+  let cursor = first.next_cursor;
+  let unreviewed: string[] = [];
+  for (let page = 0; page < 4 && cursor !== null; page++) {
+    const resp = await worker.fetch(
+      new Request(
+        `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${cursor.after_stored_at_ms}&after_run_id=${cursor.after_run_id}`,
+        { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+      ),
+      env
+    );
+    expect(resp.status).toBe(200);
+    const body = await resp.json<{
+      reviews: Array<{ run_id: string }>;
+      has_more: boolean;
+      next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+    }>();
+    unreviewed = unreviewed.concat(body.reviews.map((r) => r.run_id));
+    cursor = body.has_more ? body.next_cursor : null;
+  }
+  expect(cursor).toBeNull();
+  expect(unreviewed).toEqual([
+    'edge-run-00002',
+    'edge-run-00001',
+    'edge-run-00000'
+  ]);
+});

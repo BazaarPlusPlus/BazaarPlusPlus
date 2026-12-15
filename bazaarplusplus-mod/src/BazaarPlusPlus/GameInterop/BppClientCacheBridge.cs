@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Reflection;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarGameShared.TempoNet.Models;
@@ -30,11 +31,65 @@ internal static class BppClientCacheBridge
     public static string? TryGetProfileAccountId()
     {
         var profile = TryGetProfileValue();
-        if (profile == null)
-            return null;
+        if (profile != null)
+        {
+            var accountId = ReadMember(profile, "AccountId");
+            if (TryFormatProfileAccountId(accountId, out var formatted))
+                return formatted;
+        }
 
-        var accountId = ReadMember(profile, "AccountId");
-        return accountId?.ToString();
+        return TryGetSdkAccountId();
+    }
+
+    private static string? TryGetSdkAccountId()
+    {
+        try
+        {
+            var session = GetAccountSession();
+            if (session == null)
+                return null;
+
+            return ReadMember(session, "AccountId") is long accountId && accountId > 0
+                ? accountId.ToString(CultureInfo.InvariantCulture)
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static bool TryFormatProfileAccountId(object? value, out string formatted)
+    {
+        formatted = string.Empty;
+        if (value == null)
+            return false;
+
+        if (value is Guid guid)
+        {
+            if (guid == Guid.Empty)
+                return false;
+            formatted = guid.ToString();
+            return true;
+        }
+
+        if (value is long longId)
+        {
+            if (longId <= 0)
+                return false;
+            formatted = longId.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        var text = value.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (Guid.TryParse(text, out var parsed) && parsed == Guid.Empty)
+            return false;
+
+        formatted = text!;
+        return true;
     }
 
     public static string? TryGetProfileDisplayUsername()

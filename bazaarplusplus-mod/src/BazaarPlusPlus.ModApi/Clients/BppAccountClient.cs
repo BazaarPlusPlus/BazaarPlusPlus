@@ -24,7 +24,8 @@ internal sealed class BppAccountClient
         string gameAccountId,
         string platform,
         string flavor,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string? authProvider = null
     )
     {
         var payload = new JObject
@@ -32,9 +33,13 @@ internal sealed class BppAccountClient
             ["bind_code"] = bindCode,
             ["game_token"] = gameToken,
             ["game_account_id"] = gameAccountId,
-            ["platform"] = platform,
-            ["flavor"] = flavor,
         };
+        if (!string.IsNullOrWhiteSpace(authProvider))
+            payload["auth_provider"] = authProvider;
+        if (!string.IsNullOrWhiteSpace(platform))
+            payload["platform"] = platform;
+        if (!string.IsNullOrWhiteSpace(flavor))
+            payload["flavor"] = flavor;
         var (parsed, transportError) = await PostJsonAsync(
                 _routes.AccountBind,
                 payload,
