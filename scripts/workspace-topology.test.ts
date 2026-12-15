@@ -149,3 +149,28 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
   }
   expect(missing).toEqual([]);
 });
+
+test('Bun-running projects pin the root Bun and share the worker tool configs', () => {
+  const manifest = (dir: string) => JSON.parse(read(`${dir}/package.json`));
+  const { packageManager, engines } = manifest('.');
+  for (const dir of [
+    'bazaarplusplus-installer',
+    'bazaarplusplus-server',
+    'bazaarplusplus-bot'
+  ]) {
+    const pins = manifest(dir);
+    expect(pins.packageManager, dir).toBe(packageManager);
+    expect(pins.engines.bun, dir).toBe(engines.bun);
+  }
+  for (const dir of ['bazaarplusplus-site', 'bazaarplusplus-ui-docs']) {
+    const pins = manifest(dir);
+    expect(pins.packageManager, dir).toBeUndefined();
+    expect(pins.engines, dir).toBeUndefined();
+  }
+
+  for (const file of ['.oxfmtrc.json', '.oxlintrc.json'])
+    expect(read(`bazaarplusplus-bot/${file}`), file).toBe(
+      read(`bazaarplusplus-server/${file}`)
+    );
+  expect(read('bazaarplusplus-bot/bunfig.toml')).toBe(read('bunfig.toml'));
+});

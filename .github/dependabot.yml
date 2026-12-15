@@ -24,18 +24,6 @@ updates:
       # workspace member manifests and the root vite alias on its PR.
       vite-plus:
         patterns: ['vite-plus']
-      typescript:
-        patterns: ['typescript']
-        update-types: ['patch']
-      react:
-        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
-        update-types: ['patch']
-      cloudflare:
-        patterns: ['wrangler', 'miniflare', '@cloudflare/*']
-        update-types: ['patch']
-      tauri:
-        patterns: ['@tauri-apps/*']
-        update-types: ['patch']
       tooling:
         patterns: ['*']
         update-types: ['patch']
@@ -43,43 +31,14 @@ updates:
         patterns: ['*']
         update-types: ['minor']
   - package-ecosystem: 'bun'
-    directory: '/bazaarplusplus-server'
+    directories: ['/bazaarplusplus-server', '/bazaarplusplus-bot']
     schedule:
       interval: 'weekly'
     open-pull-requests-limit: 3
     cooldown:
       default-days: 7
     commit-message:
-      prefix: 'build(server)'
-    # Coupled toolchain majors need a deliberate compatibility upgrade.
-    ignore:
-      - dependency-name: 'vitest'
-        update-types: ['version-update:semver-major']
-      - dependency-name: '@vitest/*'
-        update-types: ['version-update:semver-major']
-    groups:
-      cloudflare:
-        patterns:
-          ['wrangler', 'miniflare', '@cloudflare/*', 'vitest', '@vitest/*']
-        update-types: ['patch']
-      other:
-        patterns: ['*']
-        update-types: ['patch']
-      minor-updates:
-        patterns: ['*']
-        update-types: ['minor']
-      cloudflare-security:
-        applies-to: security-updates
-        patterns: ['wrangler', 'miniflare', 'undici', '@cloudflare/*']
-  - package-ecosystem: 'bun'
-    directory: '/bazaarplusplus-bot'
-    schedule:
-      interval: 'weekly'
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: 'build(bot)'
+      prefix: 'build(workers)'
     # Coupled toolchain majors need a deliberate compatibility upgrade.
     ignore:
       - dependency-name: 'vitest'
