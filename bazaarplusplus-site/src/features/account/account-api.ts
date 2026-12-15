@@ -44,6 +44,15 @@ export function isSignedOut(error: unknown): boolean {
   );
 }
 
+/** The active session or link state changed in another tab/window. */
+export function isAccountMismatch(error: unknown): boolean {
+  return (
+    error instanceof AccountHttpError &&
+    error.status === 409 &&
+    error.code === 'account_mismatch'
+  );
+}
+
 export function errorCode(error: unknown): string | null {
   return error instanceof AccountHttpError ? error.code : null;
 }
@@ -205,7 +214,7 @@ type PostPath =
 
 export async function postAccount<T = unknown>(
   path: PostPath,
-  data: Record<string, string> = {}
+  data: Record<string, string | number | null> = {}
 ): Promise<T> {
   const response = await request(path, {
     method: 'POST',

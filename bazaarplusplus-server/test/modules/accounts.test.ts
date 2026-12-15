@@ -2317,4 +2317,171 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
       ).toBe(false);
     }
   });
+
+  test('bind-code, unlink, logout, and delete reject cross-account or stale-link mutations when expected identity preconditions do not match', async () => {
+    const harness = makeHarness();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const aliceUuid = '77777777-4444-5555-6666-777777777771';
+    const bobUuid = '77777777-4444-5555-6666-777777777772';
+    const bobSdkId = '9007199254740998';
+
+    const alice = await linkedAccount(
+      harness,
+      'guard-alice@example.com',
+      aliceUuid,
+      'GuardAlice'
+    );
+    const bob = await linkedAccount(
+      harness,
+      'guard-bob@example.com',
+      bobUuid,
+      'GuardBob'
+    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const bobMeBefore = await (
+      await webGet(harness, '/api/me', bob.cookie)
+    ).json<{ game: { linked_at_ms: number } }>();
+    const bobLegacyLinkedAt = bobMeBefore.game.linked_at_ms;
+
+    // Bob's cookie with Alice's expected_email is rejected on bind-code without touching Bob's bind codes.
+    const wrongAccountBindCode = await webPost(
+      harness,
+      '/api/bind-code',
+      {
+        expected_email: 'guard-alice@example.com',
+        expected_linked_at_ms: bobLegacyLinkedAt
+      },
+      bob.cookie
+    );
+    expect(wrongAccountBindCode.status).toBe(409);
+    expect(
+      (await wrongAccountBindCode.json<{ error: { code: string } }>()).error
+        .code
+    ).toBe('account_mismatch');
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_bind_codes WHERE account_id = ?1`,
+        bob.accountId
+      )
+    ).toBe(0);
+
+    // Matching expected_email and expected_linked_at_ms succeeds for Bob's legacy upgrade bind code.
+    const bobCodeResp = await webPost(
+      harness,
+      '/api/bind-code',
+      {
+        expected_email: 'guard-bob@example.com',
+        expected_linked_at_ms: bobLegacyLinkedAt
+      },
+      bob.cookie
+    );
+    expect(bobCodeResp.status).toBe(200);
+    const { code: bobUpgradeCode } = await bobCodeResp.json<{ code: string }>();
+
+    // Upgrade Bob to SDK int64 (preserving bobUuid in bpp_account_game_identities).
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(bobSdkId, 'GuardBobSdk')
+    );
+    expect(
+      (
+        await modPost(
+          harness,
+          '/account/bind',
+          sdkBindBody(bobUpgradeCode, bobSdkId)
+        )
+      ).status
+    ).toBe(200);
+
+    const bobMeAfter = await (
+      await webGet(harness, '/api/me', bob.cookie)
+    ).json<{ game: { linked_at_ms: number } }>();
+
+    // Stale expected_linked_at_ms on unlink (same account upgraded in another tab) is rejected,
+    // keeping Bob's SDK primary link AND preserved legacy UUID intact.
+    const staleLinkUnlink = await webPost(
+      harness,
+      '/api/unlink',
+      {
+        expected_email: 'guard-bob@example.com',
+        expected_linked_at_ms: bobLegacyLinkedAt - 1
+      },
+      bob.cookie
+    );
+    expect(staleLinkUnlink.status).toBe(409);
+    expect(
+      (await staleLinkUnlink.json<{ error: { code: string } }>()).error.code
+    ).toBe('account_mismatch');
+
+    // Cross-account unlink (Alice's expected_email with Bob's cookie) is also rejected.
+    const wrongAccountUnlink = await webPost(
+      harness,
+      '/api/unlink',
+      {
+        expected_email: 'guard-alice@example.com',
+        expected_linked_at_ms: bobMeAfter.game.linked_at_ms
+      },
+      bob.cookie
+    );
+    expect(wrongAccountUnlink.status).toBe(409);
+    expect(
+      (await wrongAccountUnlink.json<{ error: { code: string } }>()).error.code
+    ).toBe('account_mismatch');
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_accounts WHERE account_id = ?1 AND game_account_id = ?2`,
+        bob.accountId,
+        bobSdkId
+      )
+    ).toBe(1);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1 AND game_account_id = ?2`,
+        bob.accountId,
+        bobUuid
+      )
+    ).toBe(1);
+
+    // Cross-account logout and delete reject without destroying Bob's session or account.
+    const wrongAccountLogout = await webPost(
+      harness,
+      '/api/logout',
+      { expected_email: 'guard-alice@example.com' },
+      bob.cookie
+    );
+    expect(wrongAccountLogout.status).toBe(409);
+    expect((await webGet(harness, '/api/me', bob.cookie)).status).toBe(200);
+
+    const wrongAccountDelete = await webPost(
+      harness,
+      '/api/account/delete',
+      {
+        password: PASSWORD,
+        expected_email: 'guard-alice@example.com'
+      },
+      bob.cookie
+    );
+    expect(wrongAccountDelete.status).toBe(409);
+    expect((await webGet(harness, '/api/me', bob.cookie)).status).toBe(200);
+
+    // Matching expected_email and current linked_at_ms unlinks cleanly.
+    const matchingUnlink = await webPost(
+      harness,
+      '/api/unlink',
+      {
+        expected_email: 'guard-bob@example.com',
+        expected_linked_at_ms: bobMeAfter.game.linked_at_ms
+      },
+      bob.cookie
+    );
+    expect(matchingUnlink.status).toBe(200);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1`,
+        bob.accountId
+      )
+    ).toBe(0);
+    // Keep Alice's account untouched throughout.
+    expect((await webGet(harness, '/api/me', alice.cookie)).status).toBe(200);
+  });
 });

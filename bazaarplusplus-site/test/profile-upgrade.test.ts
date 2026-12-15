@@ -912,4 +912,146 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).toContain('bob@example.com');
     expect(postCalls).toEqual([]);
   });
+
+  test('visible-window focus triggers /api/me revalidation and expected-identity mismatch guards reject cross-account mutations before syncing', async () => {
+    const copy = getSiteCopy('en').account;
+    let activeSession = {
+      email: 'alice@example.com',
+      userName: 'AliceLegacy',
+      linkedAtMs: 1_785_000_000_000
+    };
+    const appliedMutations: Array<{ url: string; email: string }> = [];
+    const seenPayloads: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        if (url === '/api/me') {
+          return jsonResponse({
+            email: activeSession.email,
+            game: {
+              user_name: activeSession.userName,
+              linked_at_ms: activeSession.linkedAtMs,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        if (url === '/api/bind-code' || url === '/api/unlink') {
+          const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+          const body = JSON.parse(rawBody) as Record<string, unknown>;
+          seenPayloads.push({ url, body });
+          if (
+            body.expected_email !== activeSession.email ||
+            body.expected_linked_at_ms !== activeSession.linkedAtMs
+          ) {
+            return jsonResponse(
+              {
+                error: {
+                  code: 'account_mismatch',
+                  message: 'Signed-in account changed',
+                  retryable: false,
+                  request_id: 'req-mismatch'
+                }
+              },
+              409
+            );
+          }
+          appliedMutations.push({ url, email: activeSession.email });
+          if (url === '/api/bind-code') {
+            return jsonResponse({
+              code: 'BBBB6789',
+              expires_at_ms: Date.now() + 600_000
+            });
+          }
+          return jsonResponse({ ok: true });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-visible-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+    expect(container.textContent).toContain('AliceLegacy');
+
+    // Scenario 1: Another visible window switches to Bob and the user directly clicks
+    // Generate upgrade code BEFORE any focus or visibilitychange event fires.
+    activeSession = {
+      email: 'bob@example.com',
+      userName: 'BobLegacy',
+      linkedAtMs: 1_785_100_000_000
+    };
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+
+    expect(seenPayloads[0]).toEqual({
+      url: '/api/bind-code',
+      body: {
+        expected_email: 'alice@example.com',
+        expected_linked_at_ms: 1_785_000_000_000
+      }
+    });
+    expect(appliedMutations).toEqual([]);
+    expect(container.textContent).not.toContain('BBBB-6789');
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+
+    // Scenario 2: Bob opens Unlink, another visible window switches to Carol WITHOUT
+    // focus/visibilitychange, and the user confirms Unlink -> server rejects 409 and UI syncs to Carol.
+    await act(async () => {
+      findButton(copy.unlink).click();
+    });
+    await settle();
+    const dialog = container.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+
+    activeSession = {
+      email: 'carol@example.com',
+      userName: 'CarolLegacy',
+      linkedAtMs: 1_785_200_000_000
+    };
+    const confirmUnlinkBtn = [...dialog!.querySelectorAll('button')].find(
+      (btn) => btn.textContent?.trim() === copy.unlink
+    );
+    await act(async () => {
+      confirmUnlinkBtn!.click();
+    });
+    await settle();
+
+    expect(seenPayloads[1]).toEqual({
+      url: '/api/unlink',
+      body: {
+        expected_email: 'bob@example.com',
+        expected_linked_at_ms: 1_785_100_000_000
+      }
+    });
+    expect(appliedMutations).toEqual([]);
+    expect(container.querySelector('dialog')).toBeNull();
+    expect(container.textContent).toContain('CarolLegacy');
+    expect(container.textContent).toContain('carol@example.com');
+
+    // Scenario 3: Another visible window switches to Dave and returning window focus
+    // (without visibilitychange) refreshes /api/me automatically.
+    activeSession = {
+      email: 'dave@example.com',
+      userName: 'DaveLegacy',
+      linkedAtMs: 1_785_300_000_000
+    };
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+
+    expect(container.textContent).toContain('DaveLegacy');
+    expect(container.textContent).toContain('dave@example.com');
+  });
 });

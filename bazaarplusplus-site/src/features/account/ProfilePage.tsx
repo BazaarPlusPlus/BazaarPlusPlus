@@ -3,7 +3,8 @@ import {
   onlineManager,
   useMutation,
   useQuery,
-  useQueryClient
+  useQueryClient,
+  type QueryClient
 } from '@tanstack/react-query';
 import {
   Badge,
@@ -27,7 +28,12 @@ import { fillCopy, getSiteCopy } from '../../content/site-copy';
 import { ChevronRightIcon } from '../../shared/components/icons';
 import PageLayout, { PageHeading } from '../../shared/components/PageLayout';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
-import { postAccount, type BindCode, type Me } from './account-api';
+import {
+  isAccountMismatch,
+  postAccount,
+  type BindCode,
+  type Me
+} from './account-api';
 import {
   ACCOUNT_QUERY,
   Field,
@@ -57,22 +63,39 @@ function assertOnline(): void {
   }
 }
 
+function refreshOnAccountMismatch(
+  queryClient: QueryClient,
+  error: unknown
+): void {
+  if (isAccountMismatch(error)) {
+    void queryClient.refetchQueries(
+      { queryKey: [...ACCOUNT_QUERY, 'me'] },
+      { cancelRefetch: false }
+    );
+  }
+}
+
 type Redirect = Props['replacePage'];
 
 function BindCodePanel({
   locale,
   replacePage,
   checkBinding,
+  expectedEmail,
+  expectedLinkedAtMs,
   mode = 'bind',
   revalidating = false
 }: {
   locale: Locale;
   replacePage: Redirect;
   checkBinding: () => Promise<boolean>;
+  expectedEmail: string;
+  expectedLinkedAtMs: number | null;
   mode?: 'bind' | 'upgrade';
   revalidating?: boolean;
 }) {
   const copy = getSiteCopy(locale).account;
+  const queryClient = useQueryClient();
   const intro = mode === 'upgrade' ? copy.upgradeIntro : copy.bindIntro;
   const steps = mode === 'upgrade' ? copy.upgradeSteps : copy.bindSteps;
   const generateLabel =
@@ -98,13 +121,19 @@ function BindCodePanel({
     retry: false,
     mutationFn: () => {
       assertOnline();
-      return postAccount<BindCode>('bind-code');
+      return postAccount<BindCode>('bind-code', {
+        expected_email: expectedEmail,
+        expected_linked_at_ms: expectedLinkedAtMs
+      });
     },
     onSuccess: (next) => {
       setCode(next);
       setNow(Date.now());
       setClipboardState('idle');
       verify.reset();
+    },
+    onError: (error) => {
+      refreshOnAccountMismatch(queryClient, error);
     }
   });
   useSignedOutRedirect([generate.error, verify.error], replacePage);
@@ -302,12 +331,19 @@ function GameAccount({
     retry: false,
     mutationFn: () => {
       assertOnline();
-      return postAccount('unlink');
+      return postAccount('unlink', {
+        expected_email: me.email,
+        expected_linked_at_ms: me.game?.linked_at_ms ?? null
+      });
     },
     onSuccess: () => {
       setConfirm(false);
       clearAccountDependentQueries(queryClient);
       void queryClient.invalidateQueries({ queryKey: ACCOUNT_QUERY });
+    },
+    onError: (error) => {
+      if (isAccountMismatch(error)) setConfirm(false);
+      refreshOnAccountMismatch(queryClient, error);
     }
   });
   useSignedOutRedirect([unlink.error], replacePage);
@@ -366,6 +402,8 @@ function GameAccount({
                 locale={locale}
                 replacePage={replacePage}
                 checkBinding={checkUpgrade}
+                expectedEmail={me.email}
+                expectedLinkedAtMs={me.game.linked_at_ms}
                 revalidating={revalidating}
               />
             </div>
@@ -377,6 +415,8 @@ function GameAccount({
           locale={locale}
           replacePage={replacePage}
           checkBinding={checkBinding}
+          expectedEmail={me.email}
+          expectedLinkedAtMs={null}
           revalidating={revalidating}
         />
       )}
@@ -398,12 +438,15 @@ function GameAccount({
 
 function DeleteAccount({
   locale,
+  expectedEmail,
   onDeleted
 }: {
   locale: Locale;
+  expectedEmail: string;
   onDeleted: () => void;
 }) {
   const copy = getSiteCopy(locale).account;
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const remove = useMutation({
@@ -411,9 +454,16 @@ function DeleteAccount({
     retry: false,
     mutationFn: () => {
       assertOnline();
-      return postAccount('account/delete', { password });
+      return postAccount('account/delete', {
+        password,
+        expected_email: expectedEmail
+      });
     },
-    onSuccess: onDeleted
+    onSuccess: onDeleted,
+    onError: (error) => {
+      if (isAccountMismatch(error)) setOpen(false);
+      refreshOnAccountMismatch(queryClient, error);
+    }
   });
   return (
     <>
@@ -468,6 +518,16 @@ export default function ProfilePage({ location, replacePage }: Props) {
     retry: false,
     refetchOnWindowFocus: true
   });
+  useEffect(() => {
+    const onFocus = () => {
+      void queryClient.refetchQueries(
+        { queryKey: [...ACCOUNT_QUERY, 'me'] },
+        { cancelRefetch: false }
+      );
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [queryClient]);
   function leave() {
     queryClient.removeQueries({ queryKey: ACCOUNT_QUERY });
     replacePage('login');
@@ -475,11 +535,15 @@ export default function ProfilePage({ location, replacePage }: Props) {
   const logout = useMutation({
     networkMode: 'always',
     retry: false,
-    mutationFn: () => {
+    mutationFn: (expectedEmail: string) => {
       assertOnline();
-      return postAccount('logout');
+      return postAccount('logout', { expected_email: expectedEmail });
     },
-    onSuccess: leave
+    onSuccess: leave,
+    onError: (error) => {
+      if (isAccountMismatch(error)) setConfirmLogoutEmail(null);
+      refreshOnAccountMismatch(queryClient, error);
+    }
   });
   const signedOut = useSignedOutRedirect([me.error, logout.error], replacePage);
   if (signedOut) return null;
@@ -554,7 +618,11 @@ export default function ProfilePage({ location, replacePage }: Props) {
                   >
                     {copy.logout}
                   </Button>
-                  <DeleteAccount locale={location.locale} onDeleted={leave} />
+                  <DeleteAccount
+                    locale={location.locale}
+                    expectedEmail={me.data.email}
+                    onDeleted={leave}
+                  />
                 </div>
               </div>
               {confirmLogoutEmail === me.data.email && (
@@ -570,7 +638,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
                       ? errorMessage(location.locale, logout.error)
                       : null
                   }
-                  onConfirm={() => logout.mutate()}
+                  onConfirm={() => logout.mutate(me.data.email)}
                   onClose={() => setConfirmLogoutEmail(null)}
                 />
               )}

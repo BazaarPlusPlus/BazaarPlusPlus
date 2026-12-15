@@ -217,6 +217,87 @@ async function newSession(
   return { cookie: buildSessionCookie(token), statement };
 }
 
+async function readOptionalJsonObject(
+  request: Request
+): Promise<Record<string, unknown>> {
+  let text: string;
+  try {
+    text = await request.text();
+  } catch {
+    throw apiError('invalid_body', 'Request body is not valid JSON');
+  }
+  if (text.trim() === '') return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw apiError('invalid_body', 'Request body is not valid JSON');
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw apiError('invalid_body', 'Request body must be a JSON object');
+  }
+  return value as Record<string, unknown>;
+}
+
+interface ExpectedSessionGuard {
+  expectedEmail?: string;
+  expectedLinkedAtMs?: number | null;
+}
+
+function readExpectedSessionGuard(
+  body: Record<string, unknown>
+): ExpectedSessionGuard {
+  const guard: ExpectedSessionGuard = {};
+  if (body.expected_email !== undefined) {
+    const email =
+      typeof body.expected_email === 'string'
+        ? normalizeEmail(body.expected_email)
+        : null;
+    if (email === null) {
+      throw apiError('invalid_body', 'expected_email is invalid', {
+        details: { field: 'expected_email' }
+      });
+    }
+    guard.expectedEmail = email;
+  }
+  if (body.expected_linked_at_ms !== undefined) {
+    const raw = body.expected_linked_at_ms;
+    if (
+      raw !== null &&
+      (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 0)
+    ) {
+      throw apiError(
+        'invalid_body',
+        'expected_linked_at_ms must be a non-negative integer or null',
+        { details: { field: 'expected_linked_at_ms' } }
+      );
+    }
+    guard.expectedLinkedAtMs = raw;
+  }
+  return guard;
+}
+
+function assertExpectedSession(
+  session: WebSession,
+  guard: ExpectedSessionGuard
+): void {
+  if (
+    guard.expectedEmail !== undefined &&
+    session.email !== guard.expectedEmail
+  ) {
+    throw apiError(
+      'account_mismatch',
+      'Signed-in account does not match the requested account'
+    );
+  }
+  if (
+    guard.expectedLinkedAtMs !== undefined &&
+    session.linkedAtMs !== guard.expectedLinkedAtMs
+  ) {
+    throw apiError('account_mismatch', 'Account link state has changed');
+  }
+}
+
 function readEmail(body: Record<string, unknown>): string {
   const email =
     typeof body.email === 'string' ? normalizeEmail(body.email) : null;
@@ -633,9 +714,35 @@ async function handleLogout(
   env: Env,
   requestId: string
 ): Promise<Response> {
+  const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
   const token = readSessionCookie(request);
   if (token !== null) {
     const sessionHash = await sha256Hex(token);
+    if (guard.expectedEmail !== undefined) {
+      let row: { email: string; expires_at_ms: number } | null;
+      try {
+        row = await env.DB.prepare(
+          `SELECT a.email, s.expires_at_ms
+           FROM bpp_web_sessions AS s
+           JOIN bpp_accounts AS a ON a.account_id = s.account_id
+           WHERE s.session_hash = ?1`
+        )
+          .bind(sessionHash)
+          .first();
+      } catch {
+        throw apiError('storage_unavailable', 'Session storage is unavailable');
+      }
+      if (
+        row !== null &&
+        row.expires_at_ms >= Date.now() &&
+        row.email !== guard.expectedEmail
+      ) {
+        throw apiError(
+          'account_mismatch',
+          'Signed-in account does not match the requested account'
+        );
+      }
+    }
     await env.DB.prepare(`DELETE FROM bpp_web_sessions WHERE session_hash = ?1`)
       .bind(sessionHash)
       .run()
@@ -911,6 +1018,8 @@ async function handleBindCode(
   await enforceAccountRateLimit(request, env);
   const secret = requireCodeSecret(env);
   const session = await authenticateWebSession(request, env.DB);
+  const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
+  assertExpectedSession(session, guard);
   if (session.gameAccountId !== null && !isLegacyUuid(session.gameAccountId)) {
     throw apiError(
       'game_account_already_bound',
@@ -920,24 +1029,51 @@ async function handleBindCode(
   const now = Date.now();
   const code = generateBindCode();
   const expiresAtMs = now + BIND_CODE_TTL_MS;
+  let result: D1Result;
   try {
-    await env.DB.prepare(
-      `INSERT INTO bpp_bind_codes (code_hash, account_id, created_at_ms, expires_at_ms)
-       VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(account_id) DO UPDATE SET
-         code_hash = excluded.code_hash,
-         created_at_ms = excluded.created_at_ms,
-         expires_at_ms = excluded.expires_at_ms`
-    )
-      .bind(
-        await hmacBindCode(secret, code),
-        session.accountId,
-        now,
-        expiresAtMs
-      )
-      .run();
+    const statement =
+      guard.expectedLinkedAtMs !== undefined
+        ? env.DB.prepare(
+            `INSERT INTO bpp_bind_codes (code_hash, account_id, created_at_ms, expires_at_ms)
+             SELECT ?1, account_id, ?3, ?4
+             FROM bpp_accounts
+             WHERE account_id = ?2
+               AND linked_at_ms IS ?5
+               AND game_account_id IS ?6
+             ON CONFLICT(account_id) DO UPDATE SET
+               code_hash = excluded.code_hash,
+               created_at_ms = excluded.created_at_ms,
+               expires_at_ms = excluded.expires_at_ms`
+          ).bind(
+            await hmacBindCode(secret, code),
+            session.accountId,
+            now,
+            expiresAtMs,
+            guard.expectedLinkedAtMs,
+            session.gameAccountId
+          )
+        : env.DB.prepare(
+            `INSERT INTO bpp_bind_codes (code_hash, account_id, created_at_ms, expires_at_ms)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(account_id) DO UPDATE SET
+               code_hash = excluded.code_hash,
+               created_at_ms = excluded.created_at_ms,
+               expires_at_ms = excluded.expires_at_ms`
+          ).bind(
+            await hmacBindCode(secret, code),
+            session.accountId,
+            now,
+            expiresAtMs
+          );
+    result = await statement.run();
   } catch {
     throw apiError('storage_unavailable', 'Failed to store Bind Code');
+  }
+  if (
+    guard.expectedLinkedAtMs !== undefined &&
+    (result.meta?.changes ?? 0) !== 1
+  ) {
+    throw apiError('account_mismatch', 'Account link state has changed');
   }
   return jsonResponse(
     { code, expires_at_ms: expiresAtMs },
@@ -951,22 +1087,75 @@ async function handleUnlink(
   requestId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
+  const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
+  assertExpectedSession(session, guard);
+  let results: D1Result[];
   try {
-    await env.DB.batch([
-      env.DB.prepare(`DELETE FROM bpp_bind_codes WHERE account_id = ?1`).bind(
-        session.accountId
-      ),
-      env.DB.prepare(
-        `DELETE FROM bpp_account_game_identities WHERE account_id = ?1`
-      ).bind(session.accountId),
-      env.DB.prepare(
-        `UPDATE bpp_accounts
-         SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
-         WHERE account_id = ?1`
-      ).bind(session.accountId, Date.now())
-    ]);
+    results =
+      guard.expectedLinkedAtMs !== undefined
+        ? await env.DB.batch([
+            env.DB.prepare(
+              `DELETE FROM bpp_bind_codes
+               WHERE account_id = ?1
+                 AND EXISTS (
+                   SELECT 1 FROM bpp_accounts
+                   WHERE account_id = ?1
+                     AND linked_at_ms IS ?2
+                     AND game_account_id IS ?3
+                 )`
+            ).bind(
+              session.accountId,
+              guard.expectedLinkedAtMs,
+              session.gameAccountId
+            ),
+            env.DB.prepare(
+              `DELETE FROM bpp_account_game_identities
+               WHERE account_id = ?1
+                 AND EXISTS (
+                   SELECT 1 FROM bpp_accounts
+                   WHERE account_id = ?1
+                     AND linked_at_ms IS ?2
+                     AND game_account_id IS ?3
+                 )`
+            ).bind(
+              session.accountId,
+              guard.expectedLinkedAtMs,
+              session.gameAccountId
+            ),
+            env.DB.prepare(
+              `UPDATE bpp_accounts
+               SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
+               WHERE account_id = ?1
+                 AND linked_at_ms IS ?3
+                 AND game_account_id IS ?4`
+            ).bind(
+              session.accountId,
+              Date.now(),
+              guard.expectedLinkedAtMs,
+              session.gameAccountId
+            )
+          ])
+        : await env.DB.batch([
+            env.DB.prepare(
+              `DELETE FROM bpp_bind_codes WHERE account_id = ?1`
+            ).bind(session.accountId),
+            env.DB.prepare(
+              `DELETE FROM bpp_account_game_identities WHERE account_id = ?1`
+            ).bind(session.accountId),
+            env.DB.prepare(
+              `UPDATE bpp_accounts
+               SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
+               WHERE account_id = ?1`
+            ).bind(session.accountId, Date.now())
+          ]);
   } catch {
     throw apiError('storage_unavailable', 'Failed to unlink game account');
+  }
+  if (
+    guard.expectedLinkedAtMs !== undefined &&
+    (results[2]?.meta?.changes ?? 0) < 1
+  ) {
+    throw apiError('account_mismatch', 'Account link state has changed');
   }
   return ok(requestId);
 }
@@ -978,7 +1167,9 @@ async function handleDeleteAccount(
 ): Promise<Response> {
   await enforceAccountRateLimit(request, env);
   const session = await authenticateWebSession(request, env.DB);
-  const password = readPassword(await readJsonObject(request));
+  const body = await readJsonObject(request);
+  assertExpectedSession(session, readExpectedSessionGuard(body));
+  const password = readPassword(body);
   const account = await findAccountByEmail(env.DB, session.email);
   if (
     account === null ||
