@@ -1,26 +1,7 @@
 {
+  "extends": "../../tsconfig.web.json",
   "compilerOptions": {
-    "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "customConditions": ["@bpp/source"],
-    "jsx": "react-jsx",
-    "jsxImportSource": "react",
-    "types": ["node"],
-    "strict": true,
-    "resolveJsonModule": true,
-    "allowImportingTsExtensions": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "isolatedModules": true,
-    "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": true,
-    "noEmit": true
+    "types": ["node"]
   },
   "include": [
     "src/**/*.ts",

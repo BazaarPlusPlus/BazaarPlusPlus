@@ -8,7 +8,7 @@ pre-commit:
   jobs:
     - name: workspace
       glob:
-        - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
+        - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
         - '{release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
         - &catalog '{packages/ui/catalog.ts,packages/ui/src/catalog/**,bazaarplusplus-installer/src-tauri/card-catalog/**}'
@@ -16,7 +16,8 @@ pre-commit:
         - 'bazaarplusplus-mod/{global.json,build/game-libs.lock.json,build/ManagedPath.props,build/InteropPath.props}'
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs'
         - &history 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/{history-database-v6.schema.sql,RunLog/RunLogSchema.cs,BazaarPlusPlus.history-database.json}'
-        - 'bazaarplusplus-installer/bunfig.toml'
+        - '{bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer,bazaarplusplus-server,bazaarplusplus-bot}/bunfig.toml'
+        - '{bazaarplusplus-server,bazaarplusplus-bot}/{package.json,.oxfmtrc.json,.oxlintrc.json}'
         - 'bazaarplusplus-installer/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json,tauri.macos.conf.json,tauri.windows.conf.json,history-database-compatibility.json}'
       run: just commands-check runs::check release::check
 
@@ -36,6 +37,7 @@ pre-commit:
     - name: ui
       glob:
         - '{packages/ui/**,JUSTFILE}'
+        - &webconfig '{tsconfig.web.json,scripts/web-vite.ts}'
         - &design 'design/{build.ts,*.test.ts,*.json,*.just,assets/Logos/*.svg}'
         - *catalog
       run: just ui::check-fast
@@ -60,6 +62,7 @@ pre-commit:
       glob:
         - '{bazaarplusplus-installer/**,tsconfig.json,release/**,VERSION,scripts/**,JUSTFILE}'
         - &web '{packages/ui/**,packages/runs/**,design/**}'
+        - *webconfig
         - *analyzer
         - *history
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BundleQueue/**'
@@ -71,6 +74,8 @@ pre-commit:
       glob:
         - '{bazaarplusplus-ui-docs/**,JUSTFILE}'
         - *web
+        - *webconfig
+        - &cardart 'scripts/card-art-dev.ts'
         - *catalog
       run: just ui-docs::check
 
@@ -78,6 +83,8 @@ pre-commit:
       glob:
         - '{bazaarplusplus-site/**,release/**,JUSTFILE}'
         - *web
+        - *webconfig
+        - *cardart
         - *catalog
         - *analyzer
         - 'bazaarplusplus-installer/static/support/**'

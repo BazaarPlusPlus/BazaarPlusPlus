@@ -83,6 +83,28 @@ test('root documents, each project and global inputs select their daily gates', 
   );
   expectScopes(['bazaarplusplus-analyzer/src/main.py'], ['analyzer']);
   expectScopes(['bazaarplusplus-site/src/main.tsx'], ['site']);
+  for (const project of ['server', 'bot'])
+    for (const file of [
+      'package.json',
+      'bunfig.toml',
+      '.oxfmtrc.json',
+      '.oxlintrc.json'
+    ])
+      expectScopes([`bazaarplusplus-${project}/${file}`], [project, 'release']);
+  for (const project of ['site', 'ui-docs'])
+    expectScopes(
+      [`bazaarplusplus-${project}/bunfig.toml`],
+      [project, 'release']
+    );
+  expectScopes(
+    ['tsconfig.web.json'],
+    ['ui', 'site', 'ui-docs', 'installer-frontend', 'release']
+  );
+  expectScopes(
+    ['scripts/web-vite.ts'],
+    ['ui', 'site', 'ui-docs', 'installer', 'release']
+  );
+  expectScopes(['scripts/card-art-dev.ts'], ['site', 'ui-docs', 'release']);
   for (const file of [
     'VERSION',
     'bun.lock',

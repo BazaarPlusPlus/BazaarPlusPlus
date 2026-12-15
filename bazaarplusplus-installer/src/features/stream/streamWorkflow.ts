@@ -161,7 +161,10 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     moveWindow: (delta) => this.moveWindow(delta)
   };
 
-  constructor(private readonly ports: StreamWorkflowPorts) {
+  private readonly ports: StreamWorkflowPorts;
+
+  constructor(ports: StreamWorkflowPorts) {
+    this.ports = ports;
     this.snapshot = this.deriveSnapshot();
   }
 

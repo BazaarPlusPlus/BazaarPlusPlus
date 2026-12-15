@@ -48,8 +48,8 @@ just mod::fetch macos online      # Windows 用 windows
 | 范围 | 版本来源 | 安装依赖 |
 | --- | --- | --- |
 | just | 本仓库用 `just 1.58.0` 验证 | macOS `brew install just`；Windows `winget install --id Casey.Just --exact` |
-| 根发布工具、`packages/*`、installer、site、ui-docs | 根 `package.json` 的 `packageManager` 与各自 `engines` | 根目录 `bun install --frozen-lockfile`；site 和 ui-docs 另需 `bun run playwright install chromium`（`site::e2e` 和 `ui-docs::test` 需要） |
-| server、bot | 各自 `package.json` 的 `engines` 与 `packageManager` | 各自目录 `bun install --frozen-lockfile` |
+| 根发布工具、`packages/*`、installer、site、ui-docs | 根 `package.json` 的 `packageManager` 与 `engines`；installer 声明相同版本 | 根目录 `bun install --frozen-lockfile`；site 和 ui-docs 另需 `bun run playwright install chromium`（`site::e2e` 和 `ui-docs::test` 需要） |
+| server、bot | 与根 `package.json` 相同的 `packageManager` 与 `engines`，`scripts/workspace-topology.test.ts` 校验各处一致 | 各自目录 `bun install --frozen-lockfile` |
 | mod | `bazaarplusplus-mod/global.json`；快照锁指向的游戏程序集，见[游戏程序集](#游戏程序集) | .NET restore |
 | installer Rust | `bazaarplusplus-installer/rust-toolchain.toml`；[Tauri 系统依赖](https://tauri.app/start/prerequisites/) | locked Cargo |
 | analyzer | `bazaarplusplus-analyzer/.python-version`、uv | analyzer 目录 `uv sync --locked` |
