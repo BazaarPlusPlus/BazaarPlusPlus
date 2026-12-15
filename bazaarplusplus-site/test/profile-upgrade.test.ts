@@ -1170,4 +1170,110 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
       queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
     ).toBeUndefined();
   });
+
+  test('focus revalidation cancels an in-flight cold-cache initial /api/me request so a delayed prior-session response cannot populate the page', async () => {
+    const copy = getSiteCopy('en').account;
+    let resolveDelayedAlice: ((response: Response) => void) | null = null;
+    let resolveBob: ((response: Response) => void) | null = null;
+    let firstSignal: AbortSignal | undefined;
+    let meCalls = 0;
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        if (url === '/api/me') {
+          meCalls++;
+          if (meCalls === 1) {
+            firstSignal = init?.signal ?? undefined;
+            // Delayed cold-cache initial /api/me for Alice (ignores AbortSignal).
+            return await new Promise<Response>((resolve) => {
+              resolveDelayedAlice = resolve;
+            });
+          }
+          // Replacement /api/me started on focus after session switched to Bob.
+          return await new Promise<Response>((resolve) => {
+            resolveBob = resolve;
+          });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Mount ProfilePage with an empty query cache while initial /api/me (#1) stays pending.
+    window.history.replaceState({}, '', '/account?lang=en');
+    const location = createSpaLocation().current();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ProfilePage, { location, replacePage: vi.fn() })
+        )
+      );
+    });
+    await settle();
+
+    expect(meCalls).toBe(1);
+    expect(resolveDelayedAlice).not.toBeNull();
+    expect(firstSignal?.aborted).toBe(false);
+    expect(container.textContent).toContain(copy.loading);
+
+    // Session switches to Bob and the window receives focus (also test consecutive visibility+focus dedup).
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+
+    expect(firstSignal?.aborted).toBe(true);
+    expect(meCalls).toBe(2);
+    expect(resolveBob).not.toBeNull();
+
+    // Alice's delayed initial response (#1) resolves BEFORE Bob's (#2):
+    // must NOT populate Alice's email, game username, upgrade panel, or controls.
+    await act(async () => {
+      resolveDelayedAlice!(
+        jsonResponse({
+          email: 'alice@example.com',
+          game: {
+            user_name: 'AliceLegacy',
+            linked_at_ms: 1_785_000_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+    });
+    await settle();
+
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // Bob's replacement /api/me (#2) resolves: Bob displays cleanly.
+    await act(async () => {
+      resolveBob!(
+        jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain(copy.loading);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+  });
 });

@@ -64,15 +64,32 @@ function assertOnline(): void {
   }
 }
 
+const ME_QUERY = [...ACCOUNT_QUERY, 'me'] as const;
+
+function revalidateMe(queryClient: QueryClient): void {
+  const state = queryClient.getQueryState(ME_QUERY);
+  if (
+    state !== undefined &&
+    state.data === undefined &&
+    state.fetchStatus !== 'idle'
+  ) {
+    void queryClient.cancelQueries(
+      { queryKey: ME_QUERY, exact: true },
+      { silent: true }
+    );
+  }
+  void queryClient.refetchQueries(
+    { queryKey: ME_QUERY, exact: true },
+    { cancelRefetch: true }
+  );
+}
+
 function refreshOnAccountMismatch(
   queryClient: QueryClient,
   error: unknown
 ): void {
   if (isAccountMismatch(error)) {
-    void queryClient.refetchQueries(
-      { queryKey: [...ACCOUNT_QUERY, 'me'] },
-      { cancelRefetch: true }
-    );
+    revalidateMe(queryClient);
   }
 }
 
@@ -513,18 +530,21 @@ export default function ProfilePage({ location, replacePage }: Props) {
   );
   const queryClient = useQueryClient();
   const me = useQuery({
-    queryKey: [...ACCOUNT_QUERY, 'me'],
+    queryKey: ME_QUERY,
     queryFn: ({ signal }) => loadSyncedMe(queryClient, signal),
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: false
   });
   useEffect(() => {
+    let scheduled = false;
     const revalidate = () => {
-      void queryClient.refetchQueries(
-        { queryKey: [...ACCOUNT_QUERY, 'me'] },
-        { cancelRefetch: true }
-      );
+      if (scheduled) return;
+      scheduled = true;
+      revalidateMe(queryClient);
+      queueMicrotask(() => {
+        scheduled = false;
+      });
     };
     const unsubscribeFocus = focusManager.subscribe((focused) => {
       if (focused) revalidate();
