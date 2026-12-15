@@ -167,11 +167,48 @@ interface PendingCandidate {
   object_key: string;
 }
 
+interface RawPendingWindowRow extends PendingCandidate {
+  eligible: number;
+}
+
 const PENDING_PAGE_SIZE = 100;
 const PENDING_MAX_PAGES = 20;
+const PENDING_MAX_CANDIDATES = PENDING_PAGE_SIZE * PENDING_MAX_PAGES;
+const PENDING_RAW_WINDOW_SIZE = 300;
+const PENDING_SPARSE_THRESHOLD = 20;
 const REVIEWED_QUERY_CHUNK_SIZE = 80;
 
-const PENDING_COLUMNS = `WITH linked_identities(game_account_id) AS (
+// Bounded flat time-order scan for dense backlogs: reads at most PENDING_RAW_WINDOW_SIZE
+// rows via idx_bundles_stored_retention with no CTE materialization or global sort.
+const PENDING_TIME_SELECT = `SELECT b.bundle_id, b.run_id, b.stored_at_ms, b.hero, b.object_key,
+    (
+      b.ended_at_ms IS NOT NULL
+      AND (
+        EXISTS (
+          SELECT 1 FROM bpp_accounts a
+          WHERE a.game_account_id = b.uploader_account_id
+        )
+        OR EXISTS (
+          SELECT 1 FROM bpp_account_game_identities gi
+          JOIN bpp_accounts a ON a.account_id = gi.account_id
+          WHERE gi.game_account_id = b.uploader_account_id
+            AND a.game_account_id IS NOT NULL
+        )
+      )
+    ) AS eligible
+  FROM bundles b INDEXED BY idx_bundles_stored_retention`;
+const PENDING_TIME_FIRST = `${PENDING_TIME_SELECT}
+  WHERE b.stored_at_ms >= ?1
+  ORDER BY b.stored_at_ms DESC, b.bundle_id DESC
+  LIMIT ?2`;
+const PENDING_TIME_AT_OR_BELOW = `${PENDING_TIME_SELECT}
+  WHERE b.stored_at_ms >= ?1 AND b.stored_at_ms <= ?2
+  ORDER BY b.stored_at_ms DESC, b.bundle_id DESC
+  LIMIT ?3`;
+
+// Identity-driven fallback for sparse linked sets or >PENDING_RAW_WINDOW_SIZE
+// same-millisecond ties: jumps directly to linked uploaders via idx_bundles_uploader_stored.
+const PENDING_IDENTITY_COLUMNS = `WITH linked_identities(game_account_id) AS (
     SELECT game_account_id FROM bpp_accounts WHERE game_account_id IS NOT NULL
     UNION
     SELECT gi.game_account_id
@@ -185,11 +222,21 @@ const PENDING_COLUMNS = `WITH linked_identities(game_account_id) AS (
     ON b.uploader_account_id = li.game_account_id
   WHERE b.stored_at_ms >= ?1 AND b.ended_at_ms IS NOT NULL`;
 const PENDING_ORDER = 'ORDER BY b.stored_at_ms DESC, b.run_id DESC';
-const PENDING_FIRST_PAGE = `${PENDING_COLUMNS} ${PENDING_ORDER} LIMIT ?2`;
-const PENDING_NEXT_PAGE = `${PENDING_COLUMNS}
+const PENDING_IDENTITY_FIRST = `${PENDING_IDENTITY_COLUMNS} ${PENDING_ORDER} LIMIT ?2`;
+const PENDING_IDENTITY_AT_OR_BELOW = `${PENDING_IDENTITY_COLUMNS}
+  AND b.stored_at_ms <= ?2
+  ${PENDING_ORDER} LIMIT ?3`;
+const PENDING_IDENTITY_AFTER_KEYSET = `${PENDING_IDENTITY_COLUMNS}
   AND b.stored_at_ms <= ?2
   AND (b.stored_at_ms < ?2 OR (b.stored_at_ms = ?2 AND b.run_id < ?3))
   ${PENDING_ORDER} LIMIT ?4`;
+
+function comparePendingDesc(a: PendingCandidate, b: PendingCandidate): number {
+  if (b.stored_at_ms !== a.stored_at_ms) {
+    return b.stored_at_ms - a.stored_at_ms;
+  }
+  return b.run_id > a.run_id ? 1 : b.run_id < a.run_id ? -1 : 0;
+}
 
 function parsePendingQuery(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -263,43 +310,124 @@ export async function listPendingRunReviews(
   const now = Date.now();
   const sinceMs = Math.max(query.sinceMs ?? 0, now - R2_RETENTION_MS);
   const pending: PendingCandidate[] = [];
-  let cursor = query.cursor;
+  let scanCursor: { storedAtMs: number; runId: string | null } | null =
+    query.cursor;
   let last: PendingCandidate | null = null;
   let hasMore = false;
+  let scanned = 0;
+  let useIdentityIndex = false;
   try {
-    scan: for (let page = 0; page < PENDING_MAX_PAGES; page++) {
-      const statement =
-        cursor === null
-          ? env.DB.prepare(PENDING_FIRST_PAGE).bind(
-              sinceMs,
-              PENDING_PAGE_SIZE + 1
-            )
-          : env.DB.prepare(PENDING_NEXT_PAGE).bind(
-              sinceMs,
-              cursor.storedAtMs,
-              cursor.runId,
-              PENDING_PAGE_SIZE + 1
-            );
-      // oxlint-disable-next-line no-await-in-loop -- each page starts after the previous one.
-      const { results } = await statement.all<PendingCandidate>();
-      const rows = results.slice(0, PENDING_PAGE_SIZE);
-      hasMore = results.length > PENDING_PAGE_SIZE;
-      // oxlint-disable-next-line no-await-in-loop -- the reviewed set filters this page only.
+    scan: while (scanned < PENDING_MAX_CANDIDATES) {
+      const remainingBudget = PENDING_MAX_CANDIDATES - scanned;
+      let rows: PendingCandidate[];
+      let nextFloorCursor: { storedAtMs: number; runId: null } | null = null;
+      let batchHasMore = false;
+
+      if (!useIdentityIndex) {
+        const statement =
+          scanCursor === null
+            ? env.DB.prepare(PENDING_TIME_FIRST).bind(
+                sinceMs,
+                PENDING_RAW_WINDOW_SIZE
+              )
+            : env.DB.prepare(PENDING_TIME_AT_OR_BELOW).bind(
+                sinceMs,
+                scanCursor.storedAtMs,
+                PENDING_RAW_WINDOW_SIZE
+              );
+        // oxlint-disable-next-line no-await-in-loop -- each bounded window advances the cursor.
+        const { results: rawRows } = await statement.all<RawPendingWindowRow>();
+        const rawCount = rawRows.length;
+        if (rawCount === 0) {
+          hasMore = false;
+          break;
+        }
+        const hitWindowLimit = rawCount >= PENDING_RAW_WINDOW_SIZE;
+        const floorMs = rawRows[rawCount - 1].stored_at_ms;
+        const keysetCursor =
+          scanCursor !== null && scanCursor.runId !== null ? scanCursor : null;
+        const eligible: PendingCandidate[] = [];
+        for (const row of rawRows) {
+          if (row.eligible !== 1) continue;
+          if (hitWindowLimit && row.stored_at_ms <= floorMs) continue;
+          if (
+            keysetCursor !== null &&
+            (row.stored_at_ms > keysetCursor.storedAtMs ||
+              (row.stored_at_ms === keysetCursor.storedAtMs &&
+                row.run_id >= keysetCursor.runId!))
+          ) {
+            continue;
+          }
+          eligible.push(row);
+        }
+        eligible.sort(comparePendingDesc);
+
+        if (eligible.length === 0) {
+          if (!hitWindowLimit) {
+            hasMore = false;
+            break;
+          }
+          useIdentityIndex = true;
+          continue;
+        }
+        batchHasMore = hitWindowLimit;
+        if (batchHasMore) {
+          nextFloorCursor = { storedAtMs: floorMs, runId: null };
+          if (eligible.length < PENDING_SPARSE_THRESHOLD) {
+            useIdentityIndex = true;
+          }
+        }
+        rows = eligible;
+      } else {
+        const pageLimit = Math.min(PENDING_PAGE_SIZE, remainingBudget);
+        const statement =
+          scanCursor === null
+            ? env.DB.prepare(PENDING_IDENTITY_FIRST).bind(
+                sinceMs,
+                pageLimit + 1
+              )
+            : scanCursor.runId === null
+              ? env.DB.prepare(PENDING_IDENTITY_AT_OR_BELOW).bind(
+                  sinceMs,
+                  scanCursor.storedAtMs,
+                  pageLimit + 1
+                )
+              : env.DB.prepare(PENDING_IDENTITY_AFTER_KEYSET).bind(
+                  sinceMs,
+                  scanCursor.storedAtMs,
+                  scanCursor.runId,
+                  pageLimit + 1
+                );
+        // oxlint-disable-next-line no-await-in-loop -- each page starts after the previous one.
+        const { results } = await statement.all<PendingCandidate>();
+        rows = results.slice(0, pageLimit);
+        batchHasMore = results.length > pageLimit;
+      }
+
+      const slice = rows.slice(0, remainingBudget);
+      const truncatedByBudget = rows.length > slice.length;
+      // oxlint-disable-next-line no-await-in-loop -- the reviewed set filters this slice only.
       const reviewed = await reviewedRunIds(
         env.REVIEWS_DB,
         query.rev,
-        rows.map((row) => row.run_id)
+        slice.map((row) => row.run_id)
       );
-      for (const [index, row] of rows.entries()) {
+      for (const [index, row] of slice.entries()) {
         last = row;
+        scanned++;
         if (!reviewed.has(row.run_id)) pending.push(row);
         if (pending.length === query.limit) {
-          hasMore ||= index < rows.length - 1;
+          hasMore =
+            batchHasMore || truncatedByBudget || index < slice.length - 1;
           break scan;
         }
       }
+      hasMore = batchHasMore || truncatedByBudget;
       if (!hasMore || last === null) break;
-      cursor = { storedAtMs: last.stored_at_ms, runId: last.run_id };
+      scanCursor = nextFloorCursor ?? {
+        storedAtMs: last.stored_at_ms,
+        runId: last.run_id
+      };
     }
   } catch {
     throw apiError('storage_unavailable', 'Pending review query failed');

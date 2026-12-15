@@ -239,17 +239,24 @@ test('pending review discovery stays bounded on sparse linked identities over a 
   await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
   await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
   await seedBundleBacklog(env.DB, 2000, NOW - 60_000);
+  // Spread timestamps across the backlog so newest rows are unlinked and the
+  // 10 eligible bundles sit at the oldest end of the 2,000-row window.
   await env.DB.prepare(
-    `UPDATE bundles SET uploader_account_id = 'unlinked-player', ended_at_ms = stored_at_ms`
-  ).run();
+    `UPDATE bundles
+     SET uploader_account_id = 'unlinked-player',
+         stored_at_ms = ?1 + CAST(substr(bundle_id, 5) AS INTEGER),
+         ended_at_ms = ?1 + CAST(substr(bundle_id, 5) AS INTEGER)`
+  )
+    .bind(NOW - 60_000)
+    .run();
   await env.DB.prepare(
     `UPDATE bundles SET uploader_account_id = '33333333-4444-5555-6666-777777777777'
-     WHERE bundle_id >= '01J9' || printf('%022d', 1990)
-       AND bundle_id < '01J9' || printf('%022d', 1995)`
+     WHERE bundle_id < '01J9' || printf('%022d', 5)`
   ).run();
   await env.DB.prepare(
     `UPDATE bundles SET uploader_account_id = '9007199254740999'
-     WHERE bundle_id >= '01J9' || printf('%022d', 1995)`
+     WHERE bundle_id >= '01J9' || printf('%022d', 5)
+       AND bundle_id < '01J9' || printf('%022d', 10)`
   ).run();
   await env.DB.batch([
     env.DB.prepare(
@@ -275,6 +282,136 @@ test('pending review discovery stays bounded on sparse linked identities over a 
   expect(body.reviews).toHaveLength(10);
   expect(new Set(body.reviews.map((r) => r.run_id)).size).toBe(10);
 
-  const pending = query(queries, /FROM linked_identities li/);
-  expect(pending.result.meta.rows_read).toBeLessThan(100);
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  // Bounded probe (~300 raw rows) + identity fallback (~10 eligible rows);
+  // never scans the 1,990 unlinked rows.
+  expect(totalRowsRead).toBeLessThan(800);
+});
+
+test('pending review discovery stays bounded across multi-page scans on a dense eligible backlog', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // Seed 500 linked accounts (each with a primary SDK ID + preserved legacy UUID)
+  // and 5,000 eligible Bundles spread across both identities, with all but the oldest 3 reviewed.
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       )
+       SELECT 'dense-' || n, 'dense-' || n || '@example.com', 'x', CAST(100000 + n AS TEXT), 1, 1, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       SELECT '00000000-0000-0000-0000-' || printf('%012d', n), 'dense-' || n, 1
+       FROM seq`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 4999)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J8' || printf('%022d', n),
+              'dense-run-' || printf('%04d', n),
+              CASE WHEN (n % 2) = 0
+                THEN CAST(100000 + (n % 500) AS TEXT)
+                ELSE '00000000-0000-0000-0000-' || printf('%012d', n % 500)
+              END,
+              'bundles/2026-08-01/01J8' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 4999)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'dense-run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  expect(first.next_cursor).toEqual({
+    after_stored_at_ms: base + 3000,
+    after_run_id: 'dense-run-3000'
+  });
+
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  // Bounded flat time-order windows scan ~2,100 raw rows + identity probes across
+  // the 2,000-candidate budget, never sorting the 5,000-row eligible backlog per page.
+  expect(totalRowsRead).toBeLessThan(8_000);
+
+  // Resume through the remaining pages and verify the oldest 3 unreviewed runs are reached cleanly.
+  const secondResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${first.next_cursor!.after_stored_at_ms}&after_run_id=${first.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(secondResp.status).toBe(200);
+  const second = await secondResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(second.reviews).toEqual([]);
+  expect(second.has_more).toBe(true);
+  expect(second.next_cursor).toEqual({
+    after_stored_at_ms: base + 1000,
+    after_run_id: 'dense-run-1000'
+  });
+
+  const thirdResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${second.next_cursor!.after_stored_at_ms}&after_run_id=${second.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(thirdResp.status).toBe(200);
+  const third = await thirdResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: unknown;
+  }>();
+  expect(third.reviews.map((r) => r.run_id)).toEqual([
+    'dense-run-0002',
+    'dense-run-0001',
+    'dense-run-0000'
+  ]);
+  expect(third.has_more).toBe(false);
+  expect(third.next_cursor).toBeNull();
 });

@@ -210,4 +210,85 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).not.toContain(copy.upgradeTitle);
     expect(container.textContent).not.toContain(copy.generateUpgradeCode);
   });
+
+  test('switching BPP accounts on refetch discards the previous account upgrade code and upgrade state', async () => {
+    const copy = getSiteCopy('en').account;
+    let activeAccount: 'a' | 'b-legacy' | 'b-old-worker' = 'a';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        if (activeAccount === 'a') {
+          return jsonResponse({
+            email: 'alice@example.com',
+            game: {
+              user_name: 'AliceLegacy',
+              linked_at_ms: 1_785_000_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        if (activeAccount === 'b-legacy') {
+          return jsonResponse({
+            email: 'bob@example.com',
+            game: {
+              user_name: 'BobLegacy',
+              linked_at_ms: 1_785_100_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        return jsonResponse({
+          email: 'carol@example.com',
+          game: {
+            user_name: 'CarolMixed',
+            linked_at_ms: 1_785_200_000_000
+          }
+        });
+      }
+      if (url === '/api/bind-code') {
+        return jsonResponse({
+          code: 'AAAA2345',
+          expires_at_ms: Date.now() + 600_000
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AliceLegacy');
+    expect(container.textContent).toContain('AAAA-2345');
+
+    // Another tab switches the session to legacy account B and this tab refetches /api/me.
+    activeAccount = 'b-legacy';
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await settle();
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.textContent).toContain(copy.generateUpgradeCode);
+
+    // Generate a code for Bob, then switch to Carol against a mixed-version Worker omitting `can_upgrade_sdk`.
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AAAA-2345');
+
+    activeAccount = 'b-old-worker';
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await settle();
+    expect(container.textContent).toContain('CarolMixed');
+    expect(container.textContent).toContain('carol@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.textContent).not.toContain(copy.upgradeTitle);
+  });
 });

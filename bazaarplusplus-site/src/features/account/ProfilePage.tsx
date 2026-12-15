@@ -315,6 +315,7 @@ function GameAccount({
                 {copy.upgradeTitle}
               </h3>
               <BindCodePanel
+                key={`${me.email}:${me.game.linked_at_ms}`}
                 mode="upgrade"
                 locale={locale}
                 replacePage={replacePage}
@@ -325,6 +326,7 @@ function GameAccount({
         </div>
       ) : (
         <BindCodePanel
+          key={`${me.email}:unlinked`}
           locale={locale}
           replacePage={replacePage}
           checkBinding={checkBinding}
@@ -409,10 +411,15 @@ export default function ProfilePage({ location, replacePage }: Props) {
     queryFn: async ({ signal }) => {
       const next = await loadMe(signal);
       // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
-      // preserve an active legacy upgrade state until the server explicitly reports false.
+      // preserve an active legacy upgrade state only for the same account link
+      // until the server explicitly reports false.
       if (next.game && next.game.can_upgrade_sdk === undefined) {
         const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
-        if (previous?.game?.can_upgrade_sdk === true) {
+        if (
+          previous?.email === next.email &&
+          previous.game?.linked_at_ms === next.game.linked_at_ms &&
+          previous.game.can_upgrade_sdk === true
+        ) {
           return {
             ...next,
             game: { ...next.game, can_upgrade_sdk: true }
@@ -469,6 +476,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
       {me.data && (
         <div className="grid min-w-0 max-w-2xl gap-4">
           <GameAccount
+            key={me.data.email}
             me={me.data}
             locale={location.locale}
             replacePage={replacePage}
