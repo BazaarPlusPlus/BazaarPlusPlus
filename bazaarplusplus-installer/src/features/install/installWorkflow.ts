@@ -191,7 +191,10 @@ class DefaultInstallWorkflow implements InstallWorkflow {
     acknowledgeNotice: (id) => this.acknowledgeNotice(id)
   };
 
-  constructor(private readonly ports: InstallWorkflowPorts) {
+  private readonly ports: InstallWorkflowPorts;
+
+  constructor(ports: InstallWorkflowPorts) {
+    this.ports = ports;
     this.snapshot = this.deriveSnapshot();
     this.confirmation.subscribe(() => {
       this.publish();

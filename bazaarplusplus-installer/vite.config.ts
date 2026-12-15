@@ -8,6 +8,7 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
+import { APP_LINT_RULES, webFmt, webLint } from '../scripts/web-vite.ts';
 
 const host = process.env.TAURI_DEV_HOST;
 const pkg = JSON.parse(readFileSync('package.json', 'utf-8')) as {
@@ -15,55 +16,25 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf-8')) as {
 };
 
 export default defineConfig({
-  fmt: {
-    singleQuote: true,
-    trailingComma: 'none',
-    printWidth: 80,
-    sortPackageJson: false,
-    ignorePatterns: [
-      'src/types/generated/**',
-      'src/__shell_snapshots__/**',
-      // Rust tests compare these goldens byte for byte.
-      'src-tauri/tests/goldens/**',
-      // Icon Composer owns this file.
-      'src-tauri/icons/source/**',
-      // oxfmt aligns tables by character count, which breaks Chinese tables.
-      '**/*.md'
-    ]
-  },
-  lint: {
-    plugins: [
-      'typescript',
-      'oxc',
-      'unicorn',
-      'react',
-      'jsx-a11y',
-      'import',
-      'promise',
-      'vitest'
-    ],
-    categories: {
-      correctness: 'error',
-      suspicious: 'error',
-      perf: 'error'
-    },
+  fmt: webFmt([
+    'src/types/generated/**',
+    'src/__shell_snapshots__/**',
+    // Rust tests compare these goldens byte for byte.
+    'src-tauri/tests/goldens/**',
+    // Icon Composer owns this file.
+    'src-tauri/icons/source/**',
+    // oxfmt aligns tables by character count, which breaks Chinese tables.
+    '**/*.md'
+  ]),
+  lint: webLint({
     ignorePatterns: [
       'build/**',
       'src-tauri/target/**',
       'src/types/generated/**'
     ],
     rules: {
-      'react/react-in-jsx-scope': 'off',
-      'unicorn/no-array-sort': 'off',
-      'unicorn/no-array-reverse': 'off',
-      'react/no-array-index-key': 'off',
-      'jsx-a11y/prefer-tag-over-role': 'off',
-      'jsx-a11y/control-has-associated-label': 'off',
+      ...APP_LINT_RULES,
       'eslint/no-await-in-loop': 'off',
-      'import/no-unassigned-import': 'off',
-      'typescript/no-unsafe-type-assertion': 'off',
-      'typescript/consistent-return': 'off',
-      'typescript/unbound-method': 'off',
       // This app intentionally uses latest-ref and trigger-dependency patterns and does not use the React Compiler.
       'react/refs': 'off',
       'react/exhaustive-effect-dependencies': 'off',
@@ -74,8 +45,7 @@ export default defineConfig({
       // Tauri and Vite inject `__NAME__` globals.
       'eslint/no-underscore-dangle': 'off',
       'import/no-named-as-default': 'off',
-      'promise/always-return': 'off',
-      'vite-plus/prefer-vite-plus-imports': 'error'
+      'promise/always-return': 'off'
     },
     overrides: [
       {
@@ -109,18 +79,8 @@ export default defineConfig({
           'typescript/no-non-null-assertion': 'off'
         }
       }
-    ],
-    options: {
-      typeAware: true,
-      typeCheck: true
-    },
-    jsPlugins: [
-      {
-        name: 'vite-plus',
-        specifier: 'vite-plus/oxlint-plugin'
-      }
     ]
-  },
+  }),
   plugins: lazyPlugins(() => [tailwindcss(), react()]),
   resolve: {
     conditions: ['@bpp/source', ...defaultClientConditions],

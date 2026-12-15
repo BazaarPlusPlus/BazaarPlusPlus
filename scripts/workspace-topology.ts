@@ -102,10 +102,20 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs',
     ['release']
   ],
-  ...WEB_PRODUCTS.map(({ dir }): [string, string[]] => [
-    `${dir}/package.json`,
-    ['release']
-  ]),
+  // scripts/workspace-topology.test.ts pins Bun-running projects to the root
+  // Bun and bunfig.toml, and the Workers to each other's tool configs.
+  ...[...WEB_PRODUCTS, ...STANDALONE_BUN].flatMap(({ dir }) =>
+    ['package.json', 'bunfig.toml'].map((file): [string, string[]] => [
+      `${dir}/${file}`,
+      ['release']
+    ])
+  ),
+  ...STANDALONE_BUN.flatMap(({ dir }) =>
+    ['.oxfmtrc.json', '.oxlintrc.json'].map((file): [string, string[]] => [
+      `${dir}/${file}`,
+      ['release']
+    ])
+  ),
   // Site browser goldens render the pinned hero portraits from the UI docs.
   ['bazaarplusplus-ui-docs/e2e/fixtures/card-art/', ['site']],
   ...[
@@ -134,7 +144,6 @@ export const SHARED_INPUTS: [string, string[]][] = [
   ],
   ['bazaarplusplus-installer/src-tauri/tauri.conf.json', ['mod', 'release']],
   ...[
-    'bunfig.toml',
     'src-tauri/tauri.macos.conf.json',
     'src-tauri/tauri.windows.conf.json'
   ].map((file): [string, string[]] => [

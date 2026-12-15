@@ -390,7 +390,10 @@ const SCRIPT_INPUTS: [string, string[]][] = [
   ['scripts/local-config.ts', ['release']],
   ['scripts/secrets.ts', ['release']],
   ['scripts/vite-plus.ts', ['release']],
-  ['scripts/install-hooks.ts', ['release']]
+  ['scripts/install-hooks.ts', ['release']],
+  // The installer builds its bundled frontend with this config.
+  ['scripts/web-vite.ts', ['ui', 'site', 'ui-docs', 'installer', 'release']],
+  ['scripts/card-art-dev.ts', ['site', 'ui-docs', 'release']]
 ];
 
 const GITHUB_SCRIPT_RELEASE_ONLY = new Set([
@@ -539,6 +542,9 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         for (const consumer of consumers)
           select(consumer, `Workspace script: ${file}`);
       }
+    } else if (file === 'tsconfig.web.json') {
+      for (const consumer of [...UI_CONSUMERS, 'release'])
+        select(consumer, `Web TypeScript base: ${file}`);
     } else if (file.startsWith('.agents/') || file.startsWith('.claude/')) {
       select('release', `Agent configuration: ${file}`);
     } else if (file.startsWith('docs/') || /^[^/]+\.md$/.test(file)) {
