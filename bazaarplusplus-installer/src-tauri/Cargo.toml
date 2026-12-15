@@ -3,8 +3,8 @@ name = "bppinstaller"
 version = "6.5.1"
 description = "BazaarPlusPlus Desktop App"
 authors = ["cauyxy <cauyxy@gmail.com>"]
-edition = "2021"
-rust-version = "1.100"
+edition.workspace = true
+rust-version.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -31,13 +31,13 @@ tauri = { version = "2.11.5", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2.7.3"
 tauri-plugin-process = "2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 base64 = "0.23.1"
 dirs = "7"
 keyvalues-parser = "0.2"
-zip = { version = "9", default-features = false, features = ["deflate"] }
-anyhow = "1"
+zip = { workspace = true, features = ["deflate"] }
+anyhow.workspace = true
 axum = "0.8"
 tower-http = { version = "0.7", features = ["cors"] }
 tokio = { version = "1.53.1", features = [
@@ -46,7 +46,7 @@ tokio = { version = "1.53.1", features = [
   "sync",
   "net"
 ] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { workspace = true, features = ["bundled"] }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 image = { version = "0.25", default-features = false, features = [
   "jpeg",
@@ -58,8 +58,8 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "=0.0.12"
 card-catalog = { path = "card-catalog" }
 tauri-specta = { version = "=2.0.0-rc.25", features = ["typescript"] }
-tempfile = "3"
-sha2 = "0.11.0"
+tempfile.workspace = true
+sha2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -80,6 +80,21 @@ workspace = true
 
 [workspace]
 members = [".", "card-catalog"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.100"
+
+# Versions shared by the members. Features stay in each member, so
+# card-catalog still builds alone without the installer's features.
+[workspace.dependencies]
+anyhow = "1"
+rusqlite = "0.43.0"
+serde = "1.0.229"
+serde_json = "1.0.151"
+sha2 = "0.11.0"
+tempfile = "3"
+zip = { version = "9", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
