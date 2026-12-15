@@ -215,6 +215,9 @@ internal static class BppTooltipSections
                 dividerLayout.preferredHeight = dividerRect.rect.height;
         }
 
+        var sourceTextController = passiveBlock.GetComponentInChildren<CardEffectTooltipController>(
+            includeInactive: true
+        );
         var textController = blockClone.GetComponentInChildren<CardEffectTooltipController>(
             includeInactive: true
         );
@@ -240,7 +243,10 @@ internal static class BppTooltipSections
         foreach (var other in blockClone.GetComponentsInChildren<CardEffectTooltipController>(true))
             if (other != textController)
                 other.gameObject.SetActive(false);
-        NativePassiveTooltipInterop.ResetClonedEffectController(textController);
+        NativePassiveTooltipInterop.ResetClonedEffectController(
+            textController,
+            sourceTextController
+        );
 
         // The seam to the block above already carries the native box's bottom
         // padding and the layout spacing; the clone's own top padding doubles it up.

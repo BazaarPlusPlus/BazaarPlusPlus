@@ -279,6 +279,56 @@ public sealed class PassiveTooltipStagingCompatibilityTests
         );
     }
 
+    [Fact]
+    public void CollectionTierTooltipPreview_uses_contributor_flags_when_original_segment_is_blank_and_keeps_nested_list()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
+        var nestedType = runtime.GetType(
+            "TheBazaar.Tooltips.TooltipNestedSegment",
+            throwOnError: true
+        )!;
+        var hasStagingFlags = segmentType.GetField("WorksFromStash") != null;
+
+        var originalNestedList = Activator.CreateInstance(
+            typeof(List<>).MakeGenericType(nestedType)
+        )!;
+        var originalSegment = InvokeStatic(
+            typeof(NativePassiveTooltipInterop),
+            "CreateSegment",
+            [" ", null, null, -1, originalNestedList, false, false]
+        )!;
+        var originalSegments = (IList)
+            Activator.CreateInstance(typeof(List<>).MakeGenericType(segmentType))!;
+        originalSegments.Add(originalSegment);
+
+        var tiers = new[] { ETier.Bronze, ETier.Silver };
+        var variants = new IReadOnlyList<CollectionTierTooltipPreview.SegmentSnapshot>[]
+        {
+            [new CollectionTierTooltipPreview.SegmentSnapshot(" ", false, false)],
+            [new CollectionTierTooltipPreview.SegmentSnapshot("Ability", true, true)],
+        };
+
+        var mergeMethod = typeof(CollectionTierTooltipPreview).GetMethod(
+            "MergeCapturedSegments",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+        )!;
+        mergeMethod.Invoke(null, [tiers, variants, originalSegments]);
+
+        Assert.Single(originalSegments);
+        var merged = originalSegments[0]!;
+        Assert.Equal("Ability", ReadField(merged, "Text"));
+        Assert.Same(originalNestedList, ReadField(merged, "NestedSegements"));
+        Assert.Equal(
+            hasStagingFlags,
+            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [merged])!
+        );
+        Assert.Equal(
+            hasStagingFlags,
+            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetWorksFromStash", [merged])!
+        );
+    }
+
     private static void VerifyPostfixContract(Type patchType, MethodInfo target)
     {
         var patchAttr = patchType.GetCustomAttribute<HarmonyPatch>();

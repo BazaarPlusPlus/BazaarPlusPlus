@@ -51,14 +51,22 @@ internal static class NativePassiveTooltipInterop
         );
 
     internal static TooltipSegment WithText(TooltipSegment original, string text) =>
+        WithTextAndFlags(original, text, ReadShouldDim(original), ReadWorksFromStash(original));
+
+    internal static TooltipSegment WithTextAndFlags(
+        TooltipSegment original,
+        string text,
+        bool shouldDim,
+        bool worksFromStash
+    ) =>
         CreateSegmentDelegate(
             text,
             original.Attribute,
             original.Value,
             original.AttributeCharacterIndex,
             original.NestedSegements,
-            ReadShouldDim(original),
-            ReadWorksFromStash(original)
+            shouldDim,
+            worksFromStash
         );
 
     internal static bool GetShouldDim(TooltipSegment segment) => ReadShouldDim(segment);
@@ -142,13 +150,23 @@ internal static class NativePassiveTooltipInterop
         return false;
     }
 
-    internal static void ResetClonedEffectController(CardEffectTooltipController controller)
+    internal static void ResetClonedEffectController(
+        CardEffectTooltipController controller,
+        CardEffectTooltipController? source = null
+    )
     {
         if (controller == null)
             return;
 
         try
         {
+            // Cloning a slot currently displaying a stash icon causes Awake() on the clone to
+            // capture the shifted text margins; copy the source slot's baseline first.
+            if (source != null && EffectControllerHooks.OriginalTextMargins != null)
+            {
+                var baselineMargins = EffectControllerHooks.OriginalTextMargins.GetValue(source);
+                EffectControllerHooks.OriginalTextMargins.SetValue(controller, baselineMargins);
+            }
             EffectControllerHooks.SetStashIconVisible?.Invoke(controller, [false]);
             EffectControllerHooks.Dim?.Invoke(controller, [false]);
             EffectControllerHooks.SetVisible?.Invoke(controller, [true]);
@@ -161,6 +179,12 @@ internal static class NativePassiveTooltipInterop
 
     private static class EffectControllerHooks
     {
+        internal static readonly FieldInfo? OriginalTextMargins =
+            typeof(CardEffectTooltipController).GetField(
+                "_originalTextMargins",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            );
+
         internal static readonly MethodInfo? SetStashIconVisible =
             typeof(CardEffectTooltipController).GetMethod(
                 "SetStashIconVisible",

@@ -194,10 +194,15 @@ internal static class CollectionTierTooltipPreview
 
             if (lineIndex < originalCount)
             {
-                originalSegments[lineIndex] = NativePassiveTooltipInterop.WithText(
-                    originalSegments[lineIndex],
-                    merged
-                );
+                var originalSegment = originalSegments[lineIndex];
+                originalSegments[lineIndex] = string.IsNullOrWhiteSpace(originalSegment.Text)
+                    ? NativePassiveTooltipInterop.WithTextAndFlags(
+                        originalSegment,
+                        merged,
+                        fallbackShouldDim,
+                        fallbackWorksFromStash
+                    )
+                    : NativePassiveTooltipInterop.WithText(originalSegment, merged);
             }
             else
             {
