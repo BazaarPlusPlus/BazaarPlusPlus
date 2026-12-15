@@ -10,16 +10,19 @@ internal sealed class ScreenshotService
     private readonly string _directoryPath;
     private readonly IRunSnapshotProbe _snapshotProbe;
     private readonly Func<DateTimeOffset> _nowProvider;
+    private readonly Func<ScreenshotCaptureMetadata>? _metadataProvider;
 
     public ScreenshotService(
         string directoryPath,
         IRunSnapshotProbe snapshotProbe,
-        Func<DateTimeOffset>? nowProvider = null
+        Func<DateTimeOffset>? nowProvider = null,
+        Func<ScreenshotCaptureMetadata>? metadataProvider = null
     )
     {
         _snapshotProbe = snapshotProbe ?? throw new ArgumentNullException(nameof(snapshotProbe));
         _directoryPath = directoryPath ?? throw new ArgumentNullException(nameof(directoryPath));
         _nowProvider = nowProvider ?? (() => DateTimeOffset.Now);
+        _metadataProvider = metadataProvider;
     }
 
     public ScreenshotCaptureSession BeginCaptureCurrentFrame(ScreenshotCaptureRequest request)
@@ -43,7 +46,10 @@ internal sealed class ScreenshotService
 
         var result = new ScreenshotCaptureResult
         {
-            Metadata = ScreenshotCaptureMetadata.Capture(_snapshotProbe),
+            Metadata =
+                _metadataProvider != null
+                    ? _metadataProvider()
+                    : ScreenshotCaptureMetadata.Capture(_snapshotProbe),
             ScreenshotId = request.ScreenshotId,
             RunId = request.RunId,
             HeroName = request.HeroName,

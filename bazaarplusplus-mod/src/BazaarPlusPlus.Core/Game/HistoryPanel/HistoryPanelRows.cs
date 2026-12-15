@@ -230,6 +230,7 @@ public static class HistoryPanelRows
         {
             "ranked" => HistoryPanelText.Ranked(),
             "unranked" => HistoryPanelText.Unranked(),
+            "tournament" => HistoryPanelText.Tournament(),
             _ => HistoryPanelText.Unknown(),
         };
         var head = $"{mode} · {HistoryPanelText.DayBadge(run.FinalDay)}";

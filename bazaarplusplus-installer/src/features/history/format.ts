@@ -4,10 +4,18 @@ import type { HistoryRunRow } from '../../types/backend';
 import type { Translate } from '../../i18n/LocaleProvider';
 
 export function formatGameMode(mode: string, t: Translate): string {
-  if (mode === 'Ranked') return t('runModeRanked');
-  if (mode === 'Unranked') return t('runModeUnranked');
-  if (mode === 'Normal') return t('runModeNormal');
-  return mode;
+  switch (mode.trim().toLowerCase()) {
+    case 'ranked':
+      return t('runModeRanked');
+    case 'unranked':
+      return t('runModeUnranked');
+    case 'normal':
+      return t('runModeNormal');
+    case 'tournament':
+      return t('runModeTournament');
+    default:
+      return mode;
+  }
 }
 
 const rankKeys: Record<string, MessageKey> = {

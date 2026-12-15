@@ -11,6 +11,7 @@ using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Favorites;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Storage.RunLog;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -1603,6 +1604,52 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         );
     }
 
+    [Fact]
+    public void TestRunRowFormatsTournamentModeAcrossLocales()
+    {
+        SynchronizationContext.SetSynchronizationContext(uiContext);
+        var ended = DateTimeOffset.Parse("2026-06-19T00:34:00Z");
+        try
+        {
+            L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
+            var english = HistoryPanelRows.Run(
+                Run(ended: ended, gameMode: "Tournament"),
+                hero => hero ?? "",
+                ended
+            );
+            Assert(
+                english.Meta == "Tournament · D10 · 34 min",
+                $"Expected English Tournament meta; got {english.Meta}."
+            );
+
+            L.Install(() => "zh-CN", () => BppChineseLocaleMode.Mainland);
+            var simplified = HistoryPanelRows.Run(
+                Run(ended: ended, gameMode: "tournament"),
+                hero => hero ?? "",
+                ended
+            );
+            Assert(
+                simplified.Meta == "锦标赛 · 10天 · 34 分钟",
+                $"Expected Simplified Chinese Tournament meta; got {simplified.Meta}."
+            );
+
+            L.Install(() => "zh-TW", () => BppChineseLocaleMode.Taiwan);
+            var traditional = HistoryPanelRows.Run(
+                Run(ended: ended, gameMode: "Tournament"),
+                hero => hero ?? "",
+                ended
+            );
+            Assert(
+                traditional.Meta == "錦標賽 · 10天 · 34 分鐘",
+                $"Expected Traditional Chinese Tournament meta; got {traditional.Meta}."
+            );
+        }
+        finally
+        {
+            L.Install(() => string.Empty, () => BppChineseLocaleMode.Mainland);
+        }
+    }
+
     [Theory]
     [InlineData(10, 2, 20, HistoryRowBadge.Diamond)]
     [InlineData(10, 1, 21, HistoryRowBadge.Diamond)]
@@ -1632,12 +1679,13 @@ public sealed class HistoryPanelFilteringTests : IDisposable
         int victories = 1,
         int losses = 0,
         int? prestige = 0,
-        string status = "completed"
+        string status = "completed",
+        string gameMode = "Ranked"
     ) =>
         new(
             "run-1",
             "Vanessa",
-            "Ranked",
+            gameMode,
             DateTimeOffset.Parse("2026-06-19T00:00:00Z"),
             ended,
             ended ?? DateTimeOffset.Parse("2026-06-19T00:10:00Z"),

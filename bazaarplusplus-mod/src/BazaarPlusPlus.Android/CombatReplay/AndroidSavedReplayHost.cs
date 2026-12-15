@@ -41,6 +41,8 @@ internal sealed class AndroidSavedReplayHost : ISavedReplayHost
 
     public bool InReplayState => IsInReplayState();
 
+    public bool IsSpectating => false;
+
     public bool LobbyLoaded => AndroidLobbyScene.IsLoaded();
 
     public bool RecordsVideo => false;

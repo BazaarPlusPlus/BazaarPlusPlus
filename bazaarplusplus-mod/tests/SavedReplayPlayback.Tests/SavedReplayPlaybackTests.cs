@@ -20,6 +20,9 @@ public sealed class SavedReplayPlaybackTests
         h.Services.RunContext.IsInGameRun = true;
         Assert.False(h.ReplaySaved(BattleA, recordVideo: false));
         h.Services.RunContext.IsInGameRun = false;
+        h.Host.IsSpectating = true;
+        Assert.False(h.ReplaySaved(BattleA, recordVideo: false));
+        h.Host.IsSpectating = false;
         h.Host.InReplayState = true;
         Assert.False(h.ReplaySaved(BattleA, recordVideo: false));
         h.Host.InReplayState = false;
@@ -40,15 +43,69 @@ public sealed class SavedReplayPlaybackTests
                 "invalid_battle_id",
                 "payload_unavailable",
                 "active_run",
+                "tournament_spectating",
                 "replay_already_active",
                 "payload_operation_busy",
             ],
             reasons
         );
-        Assert.Equal(["  ", "battle-missing", BattleA, BattleA, BattleA], h.Host.Forgotten);
+        Assert.Equal(
+            ["  ", "battle-missing", BattleA, BattleA, BattleA, BattleA],
+            h.Host.Forgotten
+        );
         Assert.True(h.LeaseIsFree());
         Assert.Null(h.Host.Start);
         Assert.Empty(h.Terminals());
+    }
+
+    [Fact]
+    public void Spectating_blocks_saved_ghost_and_favorite_replays_while_leaving_local_run_inactive()
+    {
+        using var h = new SavedReplayPlaybackHarness();
+        h.Save(BattleA);
+        Assert.Equal(
+            SavedBattleLoadOutcome.Loaded,
+            h.Playback.TryLoadSavedBattle(BattleA, out var manifest, out var payload)
+        );
+        Assert.NotNull(manifest);
+        Assert.NotNull(payload);
+
+        h.Host.IsSpectating = true;
+
+        Assert.False(h.Services.RunContext.IsInGameRun);
+        Assert.False(h.Playback.CanReplaySavedCombats(out var generalReason));
+        Assert.Contains("spectating", generalReason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(h.Playback.CanReplaySavedBattle(BattleA, out var battleReason));
+        Assert.Equal(generalReason, battleReason);
+        Assert.False(h.ReplaySaved(BattleA, recordVideo: false));
+        Assert.False(
+            h.Playback.ReplayLoadedBattle(
+                manifest!,
+                payload!,
+                recordVideo: false,
+                CombatReplayPlaybackSource.ImportedGhost
+            )
+        );
+        Assert.False(
+            h.Playback.ReplayLoadedBattle(
+                manifest!,
+                payload!,
+                recordVideo: false,
+                CombatReplayPlaybackSource.Favorite
+            )
+        );
+
+        Assert.False(h.Services.RunContext.IsInGameRun);
+        Assert.Null(h.Host.Start);
+        Assert.Empty(h.Host.Notices);
+        Assert.True(h.LeaseIsFree());
+        var reasons = h.LogLines("combat_replay.playback.request_rejected")
+            .Select(ReasonCode)
+            .ToList();
+        Assert.Equal(
+            ["tournament_spectating", "tournament_spectating", "tournament_spectating"],
+            reasons
+        );
     }
 
     [Fact]

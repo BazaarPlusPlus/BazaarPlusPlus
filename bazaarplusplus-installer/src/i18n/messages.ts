@@ -279,6 +279,7 @@ const zh = {
   runModeRanked: '排位',
   runModeUnranked: '匹配',
   runModeNormal: '普通',
+  runModeTournament: '锦标赛',
   // Rank labels follow the game's official Simplified Chinese copy.
   rankBronze: '青铜',
   rankSilver: '白银',
@@ -793,6 +794,7 @@ const en: Record<MessageKey, string> = {
   runModeRanked: 'Ranked',
   runModeUnranked: 'Unranked',
   runModeNormal: 'Normal',
+  runModeTournament: 'Tournament',
   rankBronze: 'Bronze',
   rankSilver: 'Silver',
   rankGold: 'Gold',

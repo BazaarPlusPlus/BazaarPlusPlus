@@ -3,6 +3,7 @@ using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.GameInterop;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using UnityEngine;
@@ -15,11 +16,13 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
     private readonly OpponentPortraitController _portrait;
     private readonly CombatReplayLoader _loader = new();
     private readonly Action _resetManagedRecordingUi;
+    private readonly Func<bool> _isSpectating;
 
     public DesktopSavedReplayHost(
         SavedReplayCatalog catalog,
         OpponentPortraitController portrait,
-        Action resetManagedRecordingUi
+        Action resetManagedRecordingUi,
+        Func<bool>? isSpectating = null
     )
     {
         if (catalog == null)
@@ -29,6 +32,7 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
         _resetManagedRecordingUi =
             resetManagedRecordingUi
             ?? throw new ArgumentNullException(nameof(resetManagedRecordingUi));
+        _isSpectating = isSpectating ?? TournamentSpectateState.IsSpectating;
     }
 
     // Unity calls the desktop on its main thread with no context to install.
@@ -37,6 +41,8 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
     public float Now => Time.realtimeSinceStartup;
 
     public bool InReplayState => AppState.CurrentState is ReplayState;
+
+    public bool IsSpectating => _isSpectating();
 
     public bool LobbyLoaded => SceneLoader.IsSceneLoaded(SceneID.HeroSelectScene);
 

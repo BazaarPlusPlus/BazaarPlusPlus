@@ -1,7 +1,9 @@
 #nullable enable
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Events;
+using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Heroes;
 using TheBazaar;
 using TheBazaar.UI.EndOfRun;
@@ -19,16 +21,44 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
     private const string TransitionCountFieldName = "_transitionCount";
     private readonly IBppServices _services;
     private readonly EndOfRunCaptureWorkflowCore<EndOfRunScreenController> _core;
+    private readonly Func<bool> _isSpectating;
+    private readonly Func<bool> _hasDeferredEndRun;
+    private readonly Func<(EHero? Hero, int? Victories)?> _readDeferredEndRun;
+    private readonly Func<EHero?> _readLivePlayerHero;
     private EndOfRunCaptureDriver? _driver;
     private string? _bufferedRunId;
     private string? _bufferedHeroName;
+    private RunBasicsSnapshot? _bufferedBasics;
+    private bool _sawSpectatingSinceLocalRun;
     private EHero _canonicalHeroIdSource;
     private string? _canonicalHeroId;
     private bool _disposed;
 
     internal EndOfRunCaptureWorkflow(IBppServices services)
+        : this(
+            services,
+            TournamentSpectateState.IsSpectating,
+            TournamentSpectateState.HasDeferredEndRun,
+            TournamentSpectateState.TryReadDeferredEndRun,
+            static () => Data.Run?.Player?.Hero
+        ) { }
+
+    internal EndOfRunCaptureWorkflow(
+        IBppServices services,
+        Func<bool> isSpectating,
+        Func<bool> hasDeferredEndRun,
+        Func<(EHero? Hero, int? Victories)?> readDeferredEndRun,
+        Func<EHero?> readLivePlayerHero
+    )
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _isSpectating = isSpectating ?? throw new ArgumentNullException(nameof(isSpectating));
+        _hasDeferredEndRun =
+            hasDeferredEndRun ?? throw new ArgumentNullException(nameof(hasDeferredEndRun));
+        _readDeferredEndRun =
+            readDeferredEndRun ?? throw new ArgumentNullException(nameof(readDeferredEndRun));
+        _readLivePlayerHero =
+            readLivePlayerHero ?? throw new ArgumentNullException(nameof(readLivePlayerHero));
         _core = new EndOfRunCaptureWorkflowCore<EndOfRunScreenController>(
             new EndOfRunArtifactPersistence(services, databaseOptions: null),
             new UnityEndOfRunCaptureClock(),
@@ -106,13 +136,26 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         }
     }
 
+    internal void ObserveSpectating()
+    {
+        if (!_disposed)
+            _sawSpectatingSinceLocalRun = true;
+    }
+
     internal void OnRunStarted()
     {
         if (_disposed)
             return;
+        if (_isSpectating())
+        {
+            _sawSpectatingSinceLocalRun = true;
+            return;
+        }
+        _sawSpectatingSinceLocalRun = false;
         _core.OnRunStarted();
         _bufferedRunId = null;
         _bufferedHeroName = null;
+        _bufferedBasics = null;
         RefreshBufferedRunContext();
     }
 
@@ -124,6 +167,14 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
 
     internal void ObserveRunInitialized(RunInitializedObserved observed)
     {
+        if (_disposed)
+            return;
+        if (_isSpectating())
+        {
+            _sawSpectatingSinceLocalRun = true;
+            return;
+        }
+        _sawSpectatingSinceLocalRun = false;
         if (!string.IsNullOrWhiteSpace(observed.RunId))
             _bufferedRunId = observed.RunId;
         RefreshBufferedRunContext();
@@ -206,7 +257,7 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         }
     }
 
-    private EndOfRunCaptureContext ReadContext()
+    internal EndOfRunCaptureContext ReadContext()
     {
         RefreshBufferedRunContext();
         return new EndOfRunCaptureContext(
@@ -217,15 +268,81 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         );
     }
 
+    internal ScreenshotCaptureMetadata CaptureMetadata()
+    {
+        RefreshBufferedRunContext();
+        var spectating = _isSpectating();
+        var hasDeferred = _hasDeferredEndRun();
+        if (!spectating && !hasDeferred && !_sawSpectatingSinceLocalRun)
+            return ScreenshotCaptureMetadata.Capture(_services.RunSnapshot);
+
+        var rank = _services.RunSnapshot.TryGetRankSnapshot(out var ranking) ? ranking : null;
+        var position = _services.RunSnapshot.TryGetLeaderboardPosition(out var placement)
+            ? placement
+            : null;
+        var deferred = hasDeferred ? _readDeferredEndRun() : null;
+        var hero = deferred?.Hero is { } deferredHero
+            ? CanonicalHeroId(deferredHero)
+            : _bufferedHeroName ?? _bufferedBasics?.Hero;
+        var victories = deferred?.Victories ?? _bufferedBasics?.Victories;
+        return new ScreenshotCaptureMetadata(
+            _bufferedBasics?.Day,
+            victories,
+            hero,
+            rank?.Rank,
+            rank?.Rating,
+            position
+        );
+    }
+
     private void RefreshBufferedRunContext()
     {
+        if (_isSpectating())
+        {
+            _sawSpectatingSinceLocalRun = true;
+            return;
+        }
+
+        if (_hasDeferredEndRun())
+        {
+            var deferred = _readDeferredEndRun();
+            if (deferred?.Hero is { } deferredHero)
+                _bufferedHeroName = CanonicalHeroId(deferredHero);
+            if (deferred?.Victories is { } deferredVictories)
+            {
+                _bufferedBasics = new RunBasicsSnapshot
+                {
+                    Day = _bufferedBasics?.Day,
+                    Hour = _bufferedBasics?.Hour,
+                    Victories = deferredVictories,
+                    Losses = _bufferedBasics?.Losses,
+                    Hero = _bufferedHeroName ?? _bufferedBasics?.Hero,
+                    GameMode = _bufferedBasics?.GameMode,
+                };
+            }
+            return;
+        }
+
+        if (_sawSpectatingSinceLocalRun)
+            return;
+
         var runId = _services.RunContext.CurrentServerRunId;
         if (!string.IsNullOrWhiteSpace(runId))
             _bufferedRunId = runId;
 
-        var heroName = Data.Run?.Player is { } player ? CanonicalHeroId(player.Hero) : null;
+        var heroName = _readLivePlayerHero() is { } liveHero ? CanonicalHeroId(liveHero) : null;
         if (!string.IsNullOrWhiteSpace(heroName))
             _bufferedHeroName = heroName;
+
+        if (_services.RunSnapshot.TryGetRunBasics(out var basics))
+        {
+            _bufferedBasics = basics;
+            if (
+                string.IsNullOrWhiteSpace(_bufferedHeroName)
+                && !string.IsNullOrWhiteSpace(basics.Hero)
+            )
+                _bufferedHeroName = basics.Hero;
+        }
     }
 
     private string CanonicalHeroId(EHero hero)
