@@ -440,17 +440,18 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       const sharedConsumers = SHARED_INPUTS.filter(([input]) =>
         covers(input, file)
       ).flatMap(([, consumers]) => consumers);
-      // Only mod (DocsHygieneTests, TenWinBuildMarkdownTests) and installer
-      // (docs:check) verify their own Markdown; other projects' non-contract
-      // docs only need root tooling checks (script-references.test.ts).
-      if (
-        file.endsWith('.md') &&
-        project !== 'mod' &&
-        project !== 'installer' &&
-        sharedConsumers.length === 0
-      ) {
+      if (file.endsWith('.md')) {
+        // Root tooling checks every tracked Markdown file
+        // (docs-hygiene.test.ts, script-references.test.ts).
         select('release', `Project documentation: ${file}`);
-        continue;
+        // Only mod (DocsHygieneTests, TenWinBuildMarkdownTests) and installer
+        // (docs:check) also verify their own Markdown.
+        if (
+          project !== 'mod' &&
+          project !== 'installer' &&
+          sharedConsumers.length === 0
+        )
+          continue;
       }
       select(
         project === 'installer' &&
@@ -489,11 +490,14 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         select('card-catalog', `Exporter contract: ${file}`);
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))
         select('release', `UI kit config: ${file}`);
+      if (file.endsWith('.md'))
+        select('release', `UI kit documentation: ${file}`);
     } else if (file.startsWith('packages/runs/')) {
       for (const scope of [...WEB_SCOPES, 'release']) select(scope, file);
     } else if (file.startsWith('design/')) {
       if (file.endsWith('.md')) {
-        // Removing or replacing design docs can break links checked by mod and installer.
+        // Removing or replacing design docs can break links and cited paths
+        // checked by mod and installer.
         const consumers =
           status === 'D' || status === 'T' ? DOC_LINK_CHECKERS : ['release'];
         for (const consumer of consumers)
@@ -548,9 +552,9 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
     } else if (file.startsWith('.agents/') || file.startsWith('.claude/')) {
       select('release', `Agent configuration: ${file}`);
     } else if (file.startsWith('docs/') || /^[^/]+\.md$/.test(file)) {
-      // Installer docs:check and mod DocsHygieneTests resolve links to root
-      // docs. Removing/moving their targets needs those checks too; editing
-      // prose only needs root tooling checks.
+      // Installer docs:check and mod DocsHygieneTests resolve links and cited
+      // paths to root docs. Removing/moving their targets needs those checks
+      // too; editing prose only needs root tooling checks.
       if (status === 'D' || status === 'T') {
         for (const consumer of DOC_LINK_CHECKERS)
           select(consumer, `Removed or replaced root documentation: ${file}`);
