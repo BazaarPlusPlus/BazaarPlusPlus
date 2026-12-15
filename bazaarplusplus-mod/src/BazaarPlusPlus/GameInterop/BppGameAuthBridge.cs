@@ -2,6 +2,8 @@
 using System.Reflection;
 using BazaarPlusPlus.Core.GameAuth;
 using HarmonyLib;
+using TheBazaar;
+using TheBazaar.AppFramework;
 
 namespace BazaarPlusPlus.GameInterop;
 
@@ -13,25 +15,79 @@ internal static class BppGameAuthBridge
     private const BindingFlags AnyInstance =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
+    private static readonly Type? GameInstanceType = typeof(ClientCache).Assembly.GetType(
+        "TheBazaar.GameInstance",
+        throwOnError: false
+    );
+
+    private static readonly Type? LegacyDataProviderType = AccessTools.TypeByName(
+        "Core.Data.Providers.DataProvider"
+    );
+
+    private static readonly bool LegacyAuthRuntime =
+        (
+            GameInstanceType?.GetProperty("AccessTokenProvider", AnyInstance) != null
+            || GameInstanceType?.GetField("_accessTokenProvider", AnyInstance) != null
+        )
+        && LegacyDataProviderType != null;
+
+    private static readonly Type? AccountSessionType = typeof(ClientCache).Assembly.GetType(
+        "TheBazaar.Auth.AccountSessionCoordinator",
+        throwOnError: false
+    );
+
+    private static readonly PropertyInfo? SdkAccessTokenProperty = AccountSessionType?.GetProperty(
+        "AccessToken",
+        AnyInstance
+    );
+
     public static BppGameAuthSnapshot? TryRead()
     {
         try
         {
-            var token = TryReadAccessToken();
-            var platform = TryReadPlatform();
-            var flavor = TryReadClientFlavor();
-            if (
-                string.IsNullOrWhiteSpace(token)
-                || string.IsNullOrWhiteSpace(platform)
-                || string.IsNullOrWhiteSpace(flavor)
-            )
-                return null;
-            return new BppGameAuthSnapshot(token!.Trim(), platform!.Trim(), flavor!.Trim());
+            if (LegacyAuthRuntime)
+                return TryReadLegacy();
+
+            return TryReadSdk();
         }
         catch
         {
             return null;
         }
+    }
+
+    internal static bool HasLegacyAuthRuntime() => LegacyAuthRuntime;
+
+    internal static bool HasSdkAuthRuntime() =>
+        AccountSessionType != null && SdkAccessTokenProperty != null;
+
+    private static BppGameAuthSnapshot? TryReadLegacy()
+    {
+        var token = TryReadAccessToken();
+        var platform = TryReadPlatform();
+        var flavor = TryReadClientFlavor();
+        if (
+            string.IsNullOrWhiteSpace(token)
+            || string.IsNullOrWhiteSpace(platform)
+            || string.IsNullOrWhiteSpace(flavor)
+        )
+            return null;
+        return new BppGameAuthSnapshot(token!.Trim(), platform!.Trim(), flavor!.Trim());
+    }
+
+    private static BppGameAuthSnapshot? TryReadSdk()
+    {
+        if (AccountSessionType == null || SdkAccessTokenProperty == null)
+            return null;
+
+        if (
+            !Services._serviceMap.TryGetValue(AccountSessionType, out var session)
+            || session == null
+        )
+            return null;
+
+        var token = SdkAccessTokenProperty.GetValue(session, null) as string;
+        return string.IsNullOrWhiteSpace(token) ? null : BppGameAuthSnapshot.ForSdk(token!.Trim());
     }
 
     private static string? TryReadAccessToken()

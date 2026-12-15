@@ -267,8 +267,12 @@ export const AccountBindRequest = z
     }),
     game_token: z.string(),
     game_account_id: identifier,
-    platform: z.string(),
-    flavor: z.string()
+    auth_provider: z.enum(['legacy', 'sdk']).optional().meta({
+      description:
+        'Official verification backend: `legacy` (default, enter.playthebazaar.com) or `sdk` (Bazaar.Sdk, api.playthebazaar.com)'
+    }),
+    platform: z.string().optional(),
+    flavor: z.string().optional()
   })
   .meta({ id: 'AccountBindRequest' });
 

@@ -29,6 +29,7 @@ import {
 } from './account-crypto';
 import { renderVerificationEmail, sendAccountEmail } from './account-email';
 import { readJsonObject, requireCodeSecret } from './account-service';
+import { isLegacyUuid } from './game-account-verifier';
 import {
   loadRunReview,
   loadSharedReview,
@@ -152,6 +153,7 @@ async function authenticateWebSession(
   if (row === null || row.expires_at_ms < Date.now()) {
     throw apiError('unauthorized', 'Sign in is required');
   }
+
   return {
     accountId: row.account_id,
     email: row.email,
@@ -159,6 +161,30 @@ async function authenticateWebSession(
     gameUserName: row.game_user_name,
     linkedAtMs: row.linked_at_ms
   };
+}
+
+async function loadLinkedGameAccountIds(
+  db: D1Database,
+  session: WebSession
+): Promise<readonly string[]> {
+  if (session.gameAccountId === null) return [];
+  const ids = new Set<string>([session.gameAccountId]);
+  try {
+    const identityRows = await db
+      .prepare(
+        `SELECT game_account_id
+         FROM bpp_account_game_identities
+         WHERE account_id = ?1`
+      )
+      .bind(session.accountId)
+      .all<{ game_account_id: string }>();
+    for (const identity of identityRows.results) {
+      ids.add(identity.game_account_id);
+    }
+  } catch {
+    throw apiError('storage_unavailable', 'Records query failed');
+  }
+  return [...ids];
 }
 
 // The session row is inserted only while `guard` (SQL over ?5 and later) holds,
@@ -630,9 +656,14 @@ async function handleGetMe(
   return jsonResponse(body, { status: 200, requestId });
 }
 
-const RECORD_PREDICATE = `uploader_account_id = ?1
-  AND stored_at_ms >= ?2
-  AND ended_at_ms IS NOT NULL`;
+function uploaderPredicate(count: number, startParam: number): string {
+  if (count === 1) return `uploader_account_id = ?${startParam}`;
+  const placeholders = Array.from(
+    { length: count },
+    (_, index) => `?${startParam + index}`
+  ).join(', ');
+  return `uploader_account_id IN (${placeholders})`;
+}
 
 const RECORD_COLUMNS = `run_id, hero, victories, losses, prestige, final_player_rank,
   final_player_rating, final_player_rating_delta, ended_at_ms`;
@@ -651,18 +682,24 @@ async function handleListRuns(
   requestId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
+  const gameAccountIds = await loadLinkedGameAccountIds(env.DB, session);
   let runs: AccountRecord[] = [];
-  if (session.gameAccountId !== null) {
+  if (gameAccountIds.length > 0) {
+    const idCount = gameAccountIds.length;
+    const sinceParam = idCount + 1;
+    const limitParam = idCount + 2;
     try {
       runs = (
         await env.DB.prepare(
           `SELECT ${RECORD_COLUMNS}
            FROM bundles INDEXED BY idx_bundles_uploader_stored
-           WHERE ${RECORD_PREDICATE}
+           WHERE ${uploaderPredicate(idCount, 1)}
+             AND stored_at_ms >= ?${sinceParam}
+             AND ended_at_ms IS NOT NULL
            ORDER BY stored_at_ms DESC, bundle_id DESC
-           LIMIT ?3`
+           LIMIT ?${limitParam}`
         )
-          .bind(session.gameAccountId, recordWindowStart(), RECORDS_LIMIT)
+          .bind(...gameAccountIds, recordWindowStart(), RECORDS_LIMIT)
           .all<AccountRecord>()
       ).results;
     } catch {
@@ -678,19 +715,24 @@ async function handleGetReviewAchievements(
   requestId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
-  if (session.gameAccountId === null) {
+  const gameAccountIds = await loadLinkedGameAccountIds(env.DB, session);
+  if (gameAccountIds.length === 0) {
     return jsonResponse(
       { totalReviewed: 0, titles: {}, badges: {} },
       { status: 200, requestId }
     );
   }
+  const idCount = gameAccountIds.length;
+  const sinceParam = idCount + 1;
   let runIds: string[];
   try {
     const { results } = await env.DB.prepare(
       `SELECT run_id FROM bundles INDEXED BY idx_bundles_uploader_stored
-       WHERE ${RECORD_PREDICATE}`
+       WHERE ${uploaderPredicate(idCount, 1)}
+         AND stored_at_ms >= ?${sinceParam}
+         AND ended_at_ms IS NOT NULL`
     )
-      .bind(session.gameAccountId, recordWindowStart())
+      .bind(...gameAccountIds, recordWindowStart())
       .all<{ run_id: string }>();
     runIds = results.map(({ run_id }) => run_id);
   } catch {
@@ -721,7 +763,11 @@ async function findOwnedRun(
   runId: string,
   includeShareDays = false
 ): Promise<RecordRow> {
-  if (session.gameAccountId === null) throw runNotFound();
+  const gameAccountIds = await loadLinkedGameAccountIds(db, session);
+  if (gameAccountIds.length === 0) throw runNotFound();
+  const idCount = gameAccountIds.length;
+  const sinceParam = idCount + 1;
+  const runIdParam = idCount + 2;
   let row: RecordRow | null;
   try {
     row = await db
@@ -734,9 +780,12 @@ async function findOwnedRun(
                     : 'NULL'
                 } AS days
          FROM bundles
-         WHERE run_id = ?3 AND ${RECORD_PREDICATE}`
+         WHERE run_id = ?${runIdParam}
+           AND ${uploaderPredicate(idCount, 1)}
+           AND stored_at_ms >= ?${sinceParam}
+           AND ended_at_ms IS NOT NULL`
       )
-      .bind(session.gameAccountId, recordWindowStart(), runId)
+      .bind(...gameAccountIds, recordWindowStart(), runId)
       .first<RecordRow>();
   } catch {
     throw apiError('storage_unavailable', 'Records query failed');
@@ -854,7 +903,7 @@ async function handleBindCode(
   await enforceAccountRateLimit(request, env);
   const secret = requireCodeSecret(env);
   const session = await authenticateWebSession(request, env.DB);
-  if (session.gameAccountId !== null) {
+  if (session.gameAccountId !== null && !isLegacyUuid(session.gameAccountId)) {
     throw apiError(
       'game_account_already_bound',
       'This BPP Account is already linked to a game account'
@@ -899,6 +948,9 @@ async function handleUnlink(
       env.DB.prepare(`DELETE FROM bpp_bind_codes WHERE account_id = ?1`).bind(
         session.accountId
       ),
+      env.DB.prepare(
+        `DELETE FROM bpp_account_game_identities WHERE account_id = ?1`
+      ).bind(session.accountId),
       env.DB.prepare(
         `UPDATE bpp_accounts
          SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2

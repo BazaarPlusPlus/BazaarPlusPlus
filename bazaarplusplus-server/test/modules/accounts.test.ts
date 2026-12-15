@@ -4,7 +4,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Env } from '../../src/env';
 import worker, { WebApi } from '../../src/index';
 import { pruneExpiredBundles } from '../../src/modules/d1-retention';
-import { OFFICIAL_ACCOUNT_SUMMARY_URL } from '../../src/modules/game-account-verifier';
+import {
+  OFFICIAL_ACCOUNT_SUMMARY_URL,
+  OFFICIAL_SDK_ACCOUNT_URL
+} from '../../src/modules/game-account-verifier';
 import { handleWebApiRequest } from '../../src/modules/web-account-api';
 import { makeBundleFixture, uploadRequest } from '../fixtures/bundle';
 
@@ -127,6 +130,69 @@ function cookieOf(response: Response): string {
 
 async function errorCode(response: Response): Promise<string> {
   return (await response.json<{ error: { code: string } }>()).error.code;
+}
+
+function officialSdkAccountRaw(
+  rawIdToken: string,
+  username: string,
+  prefixFields = ''
+): Response {
+  return new Response(
+    `{${prefixFields}"id":${rawIdToken},"state":"Active","identities":[{"provider":"steam","subject":"secret-steam-id"}],"player":{"gems":100,"profile":{"username":${JSON.stringify(username)},"activeTitleId":1}},"createdAt":"2026-01-01T00:00:00Z"}`,
+    { status: 200, headers: { 'Content-Type': 'application/json' } }
+  );
+}
+
+function sdkBindBody(bindCode: string, gameAccountId: string) {
+  return {
+    bind_code: bindCode,
+    game_token: 'sdk.access.token.secret',
+    game_account_id: gameAccountId,
+    auth_provider: 'sdk'
+  };
+}
+
+async function seedReview(
+  runId: string,
+  hero: string,
+  title: string,
+  badge: string
+): Promise<void> {
+  const payload = {
+    v: 1,
+    rev: '1',
+    s: 85,
+    title,
+    badges: [badge],
+    n: 10,
+    t1: 8,
+    t2: 1,
+    hl: [0],
+    c: [
+      {
+        d: 1,
+        h: 0,
+        k: 's',
+        ok: 1,
+        p: 0,
+        r: 0,
+        o: [['template-0', 'top', null, 1]],
+        tag: 'brilliant'
+      }
+    ]
+  };
+  const stream = new Response(
+    new TextEncoder().encode(JSON.stringify(payload))
+  ).body!.pipeThrough(new CompressionStream('gzip'));
+  const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+  const now = Date.now();
+  await env.REVIEWS_DB.prepare(
+    `INSERT OR REPLACE INTO run_choice_reviews
+      (run_id, hero, rev, title, badges_json, stored_at_ms, payload_gz, updated_at_ms)
+     VALUES (?1, ?2, '1', ?3, ?4, ?5, ?6, ?5)`
+  )
+    .bind(runId, hero, title, JSON.stringify([badge]), now, gz)
+    .run();
 }
 
 function officialSummary(id: string, userName: string): Response {
@@ -1485,6 +1551,7 @@ describe('website account API', () => {
     expect(deleted.headers.get('Set-Cookie')).toContain('Max-Age=0');
     for (const [table, column, value] of [
       ['bpp_accounts', 'account_id', linked.accountId],
+      ['bpp_account_game_identities', 'account_id', linked.accountId],
       ['bpp_web_sessions', 'account_id', linked.accountId],
       ['bpp_bind_codes', 'account_id', linked.accountId],
       ['bpp_email_challenges', 'email', 'delete@example.com']
@@ -1507,5 +1574,490 @@ describe('website account API', () => {
     expect(out.status).toBe(200);
     expect(out.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect((await webGet(harness, '/api/me', cookie)).status).toBe(401);
+  });
+});
+
+describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
+  const LEGACY_UUID = '11111111-2222-3333-4444-555555555555';
+  const LEGACY_UUID_OTHER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const SDK_BIG_INT64 = '9007199254740993';
+  const SDK_UPGRADE_INT64 = '9007199254740995';
+  const SDK_MAX_INT64 = '9223372036854775807';
+  const runBytesLegacy = new Uint8Array([0x1f, 0x8b, 0x08, 0, 0xaa, 0xbb]);
+  const runBytesSdk = new Uint8Array([0x1f, 0x8b, 0x08, 0, 0xcc, 0xdd, 0xee]);
+
+  async function uploadRun(
+    harness: Harness,
+    options: Parameters<typeof makeBundleFixture>[0]
+  ): Promise<void> {
+    const fixture = await makeBundleFixture({
+      createdAtMs: Date.now(),
+      ...options
+    });
+    const response = await worker.fetch(
+      uploadRequest(fixture.body, fixture.headers),
+      harness.bindings
+    );
+    expect(response.status).toBe(201);
+  }
+
+  test('fresh Bazaar.Sdk link verifies against api.playthebazaar.com with int64 precision safety and no platform headers', async () => {
+    const harness = makeHarness();
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const errSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const cookie = await register(harness, 'sdk-fresh@example.com');
+    const code = await newBindCode(harness, cookie);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    // Nested "id" and string literal containing "id" before the top-level int64 above MAX_SAFE_INTEGER.
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(
+        SDK_BIG_INT64,
+        'SdkPlayer',
+        '"meta":{"id":999,"note":"escaped \\"id\\":123}"},"id":1,'
+      )
+    );
+    const bound = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(code, SDK_BIG_INT64)
+    );
+    expect(bound.status).toBe(200);
+    expect(await bound.json()).toEqual({
+      user_name: 'SdkPlayer',
+      email_masked: 's***@example.com'
+    });
+
+    const [calledUrl, calledInit] = fetchSpy.mock.calls.at(-1) as [
+      string,
+      RequestInit
+    ];
+    expect(calledUrl).toBe(OFFICIAL_SDK_ACCOUNT_URL);
+    const headers = new Headers(calledInit.headers);
+    expect(headers.get('Authorization')).toBe('Bearer sdk.access.token.secret');
+    expect(headers.get('X-Platform')).toBeNull();
+    expect(headers.get('X-ClientFlavor')).toBeNull();
+
+    const accountId = await accountIdOf('sdk-fresh@example.com');
+    const identityRows = await env.DB.prepare(
+      `SELECT game_account_id FROM bpp_account_game_identities WHERE account_id = ?1`
+    )
+      .bind(accountId)
+      .all<{ game_account_id: string }>();
+    expect(identityRows.results.map((r) => r.game_account_id)).toEqual([
+      SDK_BIG_INT64
+    ]);
+
+    // Once bound to an SDK int64 ID, minting another Bind Code is refused.
+    const nextCode = await webPost(harness, '/api/bind-code', {}, cookie);
+    expect(nextCode.status).toBe(409);
+    expect(await errorCode(nextCode)).toBe('game_account_already_bound');
+
+    // Runs uploaded under the int64 ID are served cleanly.
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009001',
+      runId: 'run-sdk-fresh',
+      uploaderAccountId: SDK_BIG_INT64,
+      runProjection: RUN_PROJECTION,
+      runBytes: runBytesSdk
+    });
+    const listed = await webGet(harness, '/api/runs', cookie);
+    expect(listed.status).toBe(200);
+    expect(
+      (await listed.json<{ runs: Array<{ run_id: string }> }>()).runs.map(
+        (r) => r.run_id
+      )
+    ).toEqual(['run-sdk-fresh']);
+    const payload = await webGet(
+      harness,
+      '/api/runs/run-sdk-fresh/payload',
+      cookie
+    );
+    expect(payload.status).toBe(200);
+    expect(new Uint8Array(await payload.arrayBuffer())).toEqual(runBytesSdk);
+
+    // Also verifies string-encoded int64 and MAX_INT64.
+    const maxCookie = await register(harness, 'sdk-max@example.com');
+    const maxCode = await newBindCode(harness, maxCookie);
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(`"${SDK_MAX_INT64}"`, 'MaxInt64')
+    );
+    const maxBound = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(maxCode, SDK_MAX_INT64)
+    );
+    expect(maxBound.status).toBe(200);
+
+    const logs = JSON.stringify([...logSpy.mock.calls, ...errSpy.mock.calls]);
+    for (const secret of [
+      code,
+      'sdk.access.token.secret',
+      'secret-steam-id',
+      'sdk-fresh@example.com'
+    ]) {
+      expect(logs).not.toContain(secret);
+    }
+  });
+
+  test('Bazaar.Sdk verifier rejects bad payloads, auth failures, and invalid auth_provider claims', async () => {
+    const harness = makeHarness();
+    const cookie = await register(harness, 'sdk-errors@example.com');
+    const code = await newBindCode(harness, cookie);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const badProvider = await modPost(harness, '/account/bind', {
+      ...sdkBindBody(code, SDK_BIG_INT64),
+      auth_provider: 'unknown'
+    });
+    expect(badProvider.status).toBe(400);
+    expect(await errorCode(badProvider)).toBe('invalid_body');
+
+    const nonInt64Claim = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(code, LEGACY_UUID)
+    );
+    expect(nonInt64Claim.status).toBe(400);
+    expect(await errorCode(nonInt64Claim)).toBe('invalid_body');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    for (const status of [401, 403]) {
+      fetchSpy.mockResolvedValueOnce(new Response('nope', { status }));
+      const rejected = await modPost(
+        harness,
+        '/account/bind',
+        sdkBindBody(code, SDK_BIG_INT64)
+      );
+      expect(rejected.status).toBe(401);
+      expect(await errorCode(rejected)).toBe('game_token_rejected');
+    }
+
+    fetchSpy.mockResolvedValueOnce(officialSdkAccountRaw('123456', 'Mismatch'));
+    const mismatch = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(code, SDK_BIG_INT64)
+    );
+    expect(mismatch.status).toBe(409);
+    expect(await errorCode(mismatch)).toBe('account_mismatch');
+
+    for (const badResponse of [
+      new Response('upstream down', { status: 502 }),
+      new Response('not-json', { status: 200 }),
+      officialSdkAccountRaw('0', 'Zero'),
+      officialSdkAccountRaw('-42', 'Negative'),
+      officialSdkAccountRaw('12.5', 'Float'),
+      officialSdkAccountRaw('9223372036854775808', 'Overflow'),
+      new Response(JSON.stringify({ id: 42, player: { profile: {} } }), {
+        status: 200
+      })
+    ]) {
+      fetchSpy.mockResolvedValueOnce(badResponse);
+      const unavailable = await modPost(
+        harness,
+        '/account/bind',
+        sdkBindBody(code, SDK_BIG_INT64)
+      );
+      expect(unavailable.status).toBe(502);
+      expect(await errorCode(unavailable)).toBe('game_api_unavailable');
+    }
+
+    fetchSpy.mockRejectedValueOnce(
+      new DOMException('timed out', 'TimeoutError')
+    );
+    const timedOut = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(code, SDK_BIG_INT64)
+    );
+    expect(timedOut.status).toBe(502);
+    expect(await errorCode(timedOut)).toBe('game_api_unavailable');
+  });
+
+  test('upgrading a legacy UUID account to Bazaar.Sdk int64 preserves legacy runs, reviews, achievements, and pending review eligibility', async () => {
+    const harness = makeHarness();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const { cookie, accountId } = await linkedAccount(
+      harness,
+      'upgrade@example.com',
+      LEGACY_UUID,
+      'LegacyName'
+    );
+
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009101',
+      runId: 'run-legacy-reviewed',
+      uploaderAccountId: LEGACY_UUID,
+      runProjection: { ...RUN_PROJECTION, hero: 'Vanessa' },
+      runBytes: runBytesLegacy
+    });
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009102',
+      runId: 'run-legacy-pending',
+      uploaderAccountId: LEGACY_UUID,
+      runProjection: { ...RUN_PROJECTION, hero: 'Pygmalien' },
+      runBytes: runBytesLegacy
+    });
+    await seedReview(
+      'run-legacy-reviewed',
+      'Vanessa',
+      'legacy_captain',
+      'old_badge'
+    );
+
+    // Legacy UUID accounts may mint a Bind Code to upgrade to Bazaar.Sdk,
+    // but cannot swap to a different legacy UUID.
+    const upgradeCode = await newBindCode(harness, cookie);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(
+      officialSummary(LEGACY_UUID_OTHER, 'OtherLegacy')
+    );
+    const blockedLegacySwap = await modPost(
+      harness,
+      '/account/bind',
+      bindBody(upgradeCode, LEGACY_UUID_OTHER)
+    );
+    expect(blockedLegacySwap.status).toBe(409);
+    expect(await errorCode(blockedLegacySwap)).toBe(
+      'game_account_already_bound'
+    );
+
+    // Upgrade to SDK int64 preserves LEGACY_UUID in bpp_account_game_identities.
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(SDK_UPGRADE_INT64, 'UpgradedName')
+    );
+    const upgraded = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(upgradeCode, SDK_UPGRADE_INT64)
+    );
+    expect(upgraded.status).toBe(200);
+    expect(await upgraded.json()).toEqual({
+      user_name: 'UpgradedName',
+      email_masked: 'u***@example.com'
+    });
+
+    // Primary game_account_id is now int64; further bind codes are refused.
+    const me = await webGet(harness, '/api/me', cookie);
+    expect(await me.json()).toMatchObject({
+      email: 'upgrade@example.com',
+      game: { user_name: 'UpgradedName' }
+    });
+    expect((await webPost(harness, '/api/bind-code', {}, cookie)).status).toBe(
+      409
+    );
+    const ids = await env.DB.prepare(
+      `SELECT game_account_id FROM bpp_account_game_identities WHERE account_id = ?1 ORDER BY game_account_id`
+    )
+      .bind(accountId)
+      .all<{ game_account_id: string }>();
+    expect(ids.results.map((r) => r.game_account_id)).toEqual(
+      [LEGACY_UUID, SDK_UPGRADE_INT64].sort()
+    );
+
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009103',
+      runId: 'run-sdk-reviewed',
+      uploaderAccountId: SDK_UPGRADE_INT64,
+      runProjection: { ...RUN_PROJECTION, hero: 'Dooley' },
+      runBytes: runBytesSdk
+    });
+    await uploadRun(harness, {
+      bundleId: '01J00000000000000000009104',
+      runId: 'run-sdk-pending',
+      uploaderAccountId: SDK_UPGRADE_INT64,
+      runProjection: { ...RUN_PROJECTION, hero: 'Mak' },
+      runBytes: runBytesSdk
+    });
+    await seedReview('run-sdk-reviewed', 'Dooley', 'sdk_master', 'new_badge');
+
+    // /api/runs lists BOTH legacy UUID and SDK int64 runs.
+    const runsBody = await (
+      await webGet(harness, '/api/runs', cookie)
+    ).json<{ runs: Array<{ run_id: string }> }>();
+    expect(runsBody.runs.map((r) => r.run_id).sort()).toEqual([
+      'run-legacy-pending',
+      'run-legacy-reviewed',
+      'run-sdk-pending',
+      'run-sdk-reviewed'
+    ]);
+
+    // Detail, payload, review, and share work for BOTH legacy and SDK runs.
+    for (const [runId, expectedBytes] of [
+      ['run-legacy-reviewed', runBytesLegacy],
+      ['run-sdk-reviewed', runBytesSdk]
+    ] as const) {
+      expect(
+        (await webGet(harness, `/api/runs/${runId}`, cookie)).status,
+        runId
+      ).toBe(200);
+      const payloadResp = await webGet(
+        harness,
+        `/api/runs/${runId}/payload`,
+        cookie
+      );
+      expect(payloadResp.status, runId).toBe(200);
+      expect(new Uint8Array(await payloadResp.arrayBuffer())).toEqual(
+        expectedBytes
+      );
+      const reviewResp = await webGet(
+        harness,
+        `/api/runs/${runId}/review`,
+        cookie
+      );
+      expect(reviewResp.status, runId).toBe(200);
+      const shareResp = await webPost(
+        harness,
+        `/api/runs/${runId}/review/share`,
+        {},
+        cookie
+      );
+      expect(shareResp.status, runId).toBe(200);
+    }
+
+    // Achievements credit reviewed runs from BOTH identities.
+    const achievements = await (
+      await webGet(harness, '/api/reviews/achievements', cookie)
+    ).json<{
+      totalReviewed: number;
+      titles: Record<string, number>;
+      badges: Record<string, number>;
+    }>();
+    expect(achievements).toEqual({
+      totalReviewed: 2,
+      titles: { legacy_captain: 1, sdk_master: 1 },
+      badges: { old_badge: 1, new_badge: 1 }
+    });
+
+    // Pending review queue picks up BOTH legacy UUID and SDK int64 pending runs without duplicates.
+    const pendingResp = await worker.fetch(
+      new Request(`${MOD_ORIGIN}/internal/reviews/pending?rev=1&limit=50`, {
+        headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` }
+      }),
+      harness.bindings
+    );
+    expect(pendingResp.status).toBe(200);
+    const pendingBody = await pendingResp.json<{
+      reviews: Array<{ run_id: string }>;
+    }>();
+    const pendingIds = pendingBody.reviews.map((r) => r.run_id);
+    expect(pendingIds).toContain('run-legacy-pending');
+    expect(pendingIds).toContain('run-sdk-pending');
+    expect(new Set(pendingIds).size).toBe(pendingIds.length);
+
+    // Another BPP account cannot claim either the preserved legacy UUID or the upgraded int64 ID.
+    const strangerCookie = await register(harness, 'stranger-sdk@example.com');
+    const strangerCode = await newBindCode(harness, strangerCookie);
+    fetchSpy.mockResolvedValueOnce(officialSummary(LEGACY_UUID, 'LegacySteal'));
+    const stealLegacy = await modPost(
+      harness,
+      '/account/bind',
+      bindBody(strangerCode, LEGACY_UUID)
+    );
+    expect(stealLegacy.status).toBe(409);
+    expect(await errorCode(stealLegacy)).toBe('game_account_already_bound');
+
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(SDK_UPGRADE_INT64, 'SdkSteal')
+    );
+    const stealSdk = await modPost(
+      harness,
+      '/account/bind',
+      sdkBindBody(strangerCode, SDK_UPGRADE_INT64)
+    );
+    expect(stealSdk.status).toBe(409);
+    expect(await errorCode(stealSdk)).toBe('game_account_already_bound');
+
+    // Concurrent race against the preserved legacy UUID PK in bpp_account_game_identities
+    // rolls back the whole batch and preserves the loser's Bind Code and NULL link.
+    let hidden = false;
+    const racingDb = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === 'prepare') {
+          return (sql: string) =>
+            !hidden &&
+            sql.startsWith(
+              'SELECT account_id FROM bpp_accounts WHERE game_account_id'
+            )
+              ? ((hidden = true), { bind: () => ({ first: async () => null }) })
+              : target.prepare(sql);
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    });
+    fetchSpy.mockResolvedValueOnce(officialSummary(LEGACY_UUID, 'LegacyRace'));
+    const racedLegacy = await worker.fetch(
+      new Request(`${MOD_ORIGIN}/account/bind`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bindBody(strangerCode, LEGACY_UUID))
+      }),
+      { ...harness.bindings, DB: racingDb }
+    );
+    expect(hidden).toBe(true);
+    expect(racedLegacy.status).toBe(409);
+    expect(await errorCode(racedLegacy)).toBe('game_account_already_bound');
+    const strangerId = await accountIdOf('stranger-sdk@example.com');
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_bind_codes WHERE account_id = ?1`,
+        strangerId
+      )
+    ).toBe(1);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_accounts WHERE account_id = ?1 AND game_account_id IS NOT NULL`,
+        strangerId
+      )
+    ).toBe(0);
+
+    // Unlink removes both primary and preserved legacy identities cleanly.
+    expect((await webPost(harness, '/api/unlink', {}, cookie)).status).toBe(
+      200
+    );
+    expect(
+      await count(
+        `SELECT COUNT(*) AS c FROM bpp_account_game_identities WHERE account_id = ?1`,
+        accountId
+      )
+    ).toBe(0);
+    expect(await (await webGet(harness, '/api/runs', cookie)).json()).toEqual({
+      runs: []
+    });
+    expect(
+      (await webGet(harness, '/api/runs/run-legacy-reviewed', cookie)).status
+    ).toBe(404);
+    expect(
+      (await webGet(harness, '/api/runs/run-sdk-reviewed', cookie)).status
+    ).toBe(404);
+    const pendingAfterUnlink = await (
+      await worker.fetch(
+        new Request(`${MOD_ORIGIN}/internal/reviews/pending?rev=1&limit=50`, {
+          headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` }
+        }),
+        harness.bindings
+      )
+    ).json<{ reviews: Array<{ run_id: string }> }>();
+    const pendingAfterIds = pendingAfterUnlink.reviews.map((r) => r.run_id);
+    expect(pendingAfterIds).not.toContain('run-legacy-pending');
+    expect(pendingAfterIds).not.toContain('run-sdk-pending');
+
+    // After unlink, the int64 ID can be freshly linked again.
+    fetchSpy.mockResolvedValueOnce(
+      officialSdkAccountRaw(SDK_UPGRADE_INT64, 'ReboundSdk')
+    );
+    expect(
+      (
+        await modPost(
+          harness,
+          '/account/bind',
+          sdkBindBody(strangerCode, SDK_UPGRADE_INT64)
+        )
+      ).status
+    ).toBe(200);
   });
 });

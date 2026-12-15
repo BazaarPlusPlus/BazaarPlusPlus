@@ -180,3 +180,60 @@ test('a linked account reads its records by a seek on its uploader index', async
     'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
   );
 });
+
+test('an upgraded dual-identity account reads its records by index seeks on its uploader index', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await seedBundleBacklog(env.DB, 1000, NOW - 60_000);
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = 'someone-else'
+     WHERE bundle_id < '01J9' || printf('%022d', 900)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '11111111-2222-3333-4444-555555555555'
+     WHERE bundle_id >= '01J9' || printf('%022d', 900)
+       AND bundle_id < '01J9' || printf('%022d', 950)`
+  ).run();
+  await env.DB.prepare(
+    `UPDATE bundles SET uploader_account_id = '9007199254740993'
+     WHERE bundle_id >= '01J9' || printf('%022d', 950)`
+  ).run();
+  await env.DB.prepare(`UPDATE bundles SET ended_at_ms = stored_at_ms`).run();
+
+  const session = 'B'.repeat(43);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms)
+       VALUES ('plan-dual', 'dual@example.com', 'x', '9007199254740993', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES ('11111111-2222-3333-4444-555555555555', 'plan-dual', 1),
+              ('9007199254740993', 'plan-dual', 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_web_sessions (session_hash, account_id, created_at_ms, expires_at_ms)
+       VALUES (?1, 'plan-dual', 1, ?2)`
+    ).bind(await sha256Hex(session), NOW + 60_000)
+  ]);
+
+  const queries = recordD1(env.DB);
+  const response = await handleWebApiRequest(
+    new Request('https://bazaarplusplus.com/api/runs', {
+      headers: { Cookie: `__Host-bpp_session=${session}` }
+    }),
+    env
+  );
+  expect((await response.json<{ runs: unknown[] }>()).runs).toHaveLength(100);
+  const records = query(
+    queries,
+    /FROM bundles INDEXED BY idx_bundles_uploader_stored/
+  );
+  // 100 index+row reads + 100 temp B-tree merge reads for ORDER BY across 2 IDs;
+  // the 900 unrelated rows from other uploaders are never scanned.
+  expect(records.result.meta.rows_read).toBeLessThan(250);
+  expect(await plan(records)).toContain(
+    'idx_bundles_uploader_stored (uploader_account_id=? AND stored_at_ms>?)'
+  );
+});

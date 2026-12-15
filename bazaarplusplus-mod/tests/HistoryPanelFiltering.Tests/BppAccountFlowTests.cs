@@ -184,6 +184,101 @@ public sealed class BppAccountFlowTests
         }
     }
 
+    [Fact]
+    public async Task CoordinatorBindsSdkAccountWithoutPlatformHeadersAndKeepsTokenPrivate()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"bpp-sdk-acct-flow-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var requests = new List<(string Path, JObject? Body)>();
+            using var session =
+                ModApiSession.TryCreate(
+                    "https://mod-api-v6.bazaarplusplus.com",
+                    "6.0.0",
+                    "macos-arm64",
+                    "Test",
+                    TimeSpan.FromSeconds(15),
+                    new StubHandler(
+                        async (request, _) =>
+                        {
+                            var body =
+                                request.Content == null
+                                    ? null
+                                    : JObject.Parse(
+                                        await request
+                                            .Content.ReadAsStringAsync()
+                                            .ConfigureAwait(false)
+                                    );
+                            requests.Add((request.RequestUri!.AbsolutePath, body));
+                            return Json(
+                                HttpStatusCode.OK,
+                                """{"user_name":"SdkPlayer","email_masked":"s***@example.com"}"""
+                            );
+                        }
+                    )
+                ) ?? throw new InvalidOperationException("valid session");
+
+            var state = new HistoryPanelState();
+            var repository = new HistoryPanelRepository(Path.Combine(dir, "unused.sqlite3"));
+            var deps = new HistoryPanelDependencies(
+                new StubRunContext(),
+                new HistoryPanelDataService(repository, null),
+                new AcceptingReplay(),
+                session,
+                null,
+                null,
+                new BazaarDbAccountLinkStore(_ => false, _ => { }),
+                () => 0f,
+                () => "9007199254740993"
+            )
+            {
+                GameAuthReader = () => BppGameAuthSnapshot.ForSdk("sdk.secret.bearer.token"),
+            };
+
+            var logSink = new CapturingLogSink();
+            BppLog.Install(logSink);
+            using var coordinator = new HistoryPanelCoordinator(
+                state,
+                deps,
+                () => { },
+                () => { },
+                new HistoryPanelReplayReturnPort(() => { }, () => { }, () => null, () => false)
+            );
+
+            coordinator.OnPanelShown();
+            coordinator.ToggleBppAccountForm();
+            await coordinator.TryBindBppAccountAsync(BindCode);
+
+            Assert.Equal(StatusSeverity.Success, state.BppAccountBannerSeverity);
+            Assert.Contains("SdkPlayer", state.BppAccountBannerMessage);
+            Assert.Single(requests);
+            var payload = requests[0].Body!;
+            Assert.Equal("/account/bind", requests[0].Path);
+            Assert.Equal("sdk", payload["auth_provider"]!.ToString());
+            Assert.Equal("9007199254740993", payload["game_account_id"]!.ToString());
+            Assert.Equal("sdk.secret.bearer.token", payload["game_token"]!.ToString());
+            Assert.Null(payload["platform"]);
+            Assert.Null(payload["flavor"]);
+
+            BppLog.Flush();
+            foreach (var rendered in logSink.Messages)
+            {
+                Assert.DoesNotContain(
+                    "sdk.secret.bearer.token",
+                    rendered,
+                    StringComparison.Ordinal
+                );
+                Assert.DoesNotContain(BindCode, rendered, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

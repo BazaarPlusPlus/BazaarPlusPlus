@@ -100,8 +100,64 @@ public sealed class BppAccountClientTests
             Assert.Equal("acct-1", root.GetProperty("game_account_id").GetString());
             Assert.Equal("Steam", root.GetProperty("platform").GetString());
             Assert.Equal("Paid", root.GetProperty("flavor").GetString());
+            Assert.False(root.TryGetProperty("auth_provider", out _));
         }
         Assert.Null(requests[0].Auth);
+    }
+
+    [Fact]
+    public async Task BindSdkRouteMatchesContract()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string? Body)>();
+        var handler = new StubHandler(
+            async (req, _) =>
+            {
+                var body =
+                    req.Content == null
+                        ? null
+                        : await req.Content.ReadAsStringAsync().ConfigureAwait(false);
+                requests.Add((req.Method, req.RequestUri!.AbsolutePath, body));
+                return Json(
+                    HttpStatusCode.OK,
+                    """{"user_name":"SdkAlice","email_masked":"s***@example.com"}"""
+                );
+            }
+        );
+
+        using var session =
+            ModApiSession.TryCreate(
+                "https://mod-api-v6.bazaarplusplus.com",
+                "6.0.0",
+                "macos-arm64",
+                "Test",
+                TimeSpan.FromSeconds(15),
+                handler
+            ) ?? throw new InvalidOperationException("valid session");
+
+        var bind = await session.BindBppAccountAsync(
+            "K7M2-Q9XR",
+            "sdk.token.1",
+            "9007199254740993",
+            string.Empty,
+            string.Empty,
+            CancellationToken.None,
+            authProvider: "sdk"
+        );
+        Assert.True(bind.Succeeded);
+        Assert.Equal("SdkAlice", bind.UserName);
+        Assert.Equal("s***@example.com", bind.EmailMasked);
+
+        Assert.Single(requests);
+        Assert.Equal(HttpMethod.Post, requests[0].Method);
+        Assert.Equal("/account/bind", requests[0].Path);
+        using var bindBody = JsonDocument.Parse(requests[0].Body!);
+        var root = bindBody.RootElement;
+        Assert.Equal("K7M2-Q9XR", root.GetProperty("bind_code").GetString());
+        Assert.Equal("sdk.token.1", root.GetProperty("game_token").GetString());
+        Assert.Equal("9007199254740993", root.GetProperty("game_account_id").GetString());
+        Assert.Equal("sdk", root.GetProperty("auth_provider").GetString());
+        Assert.False(root.TryGetProperty("platform", out _));
+        Assert.False(root.TryGetProperty("flavor", out _));
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
