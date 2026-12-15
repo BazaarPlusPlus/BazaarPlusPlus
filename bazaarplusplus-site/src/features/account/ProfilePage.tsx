@@ -442,7 +442,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
   });
   const signedOut = useSignedOutRedirect([me.error, logout.error], replacePage);
   if (signedOut) return null;
-  const revalidating = me.isPending || me.isFetching;
+  const revalidating = me.isPending || me.fetchStatus !== 'idle';
   return (
     <PageLayout location={location} busy={revalidating}>
       <div className="w-full max-w-2xl">

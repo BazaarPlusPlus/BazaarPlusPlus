@@ -1,6 +1,11 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider
+} from '@tanstack/react-query';
 import {
   afterEach,
   beforeEach,
@@ -55,6 +60,7 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
   });
 
   afterEach(async () => {
+    onlineManager.setOnline(true);
     if (root !== null) {
       await act(async () => {
         root?.unmount();
@@ -679,6 +685,138 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     });
     await settle();
 
+    expect(container.textContent).not.toContain(copy.loading);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('BBBB-6789');
+  });
+
+  test('offline paused /api/me focus refresh hides upgrade code and controls until reconnect settles', async () => {
+    const copy = getSiteCopy('en').account;
+    let activeAccount: 'alice' | 'bob' = 'alice';
+    let nextCode = 'AAAA2345';
+    let meCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        meCalls++;
+        if (activeAccount === 'alice') {
+          return jsonResponse({
+            email: 'alice@example.com',
+            game: {
+              user_name: 'AliceLegacy',
+              linked_at_ms: 1_785_000_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        return jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        });
+      }
+      if (url === '/api/bind-code') {
+        return jsonResponse({
+          code: nextCode,
+          expires_at_ms: Date.now() + 600_000
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-secret-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { alice_title: 1 },
+      badges: {}
+    });
+
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AliceLegacy');
+    expect(container.textContent).toContain('AAAA-2345');
+    expect(meCalls).toBe(1);
+
+    // Go offline, switch accounts in another tab, and return focus to this tab.
+    // TanStack Query pauses the /api/me refresh (fetchStatus === 'paused').
+    activeAccount = 'bob';
+    await act(async () => {
+      onlineManager.setOnline(false);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await settle();
+
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'me'])?.fetchStatus
+    ).toBe('paused');
+    expect(meCalls).toBe(1);
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // Reconnecting resumes /api/me, loads Bob cleanly, discards Alice's code, and evicts Alice's caches.
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await settle();
+
+    expect(meCalls).toBe(2);
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'me'])?.fetchStatus
+    ).toBe('idle');
+    expect(container.textContent).not.toContain(copy.loading);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'review-achievements'])
+    ).toBeUndefined();
+
+    // Generate a code for Bob, pause offline on focus, and reconnect to the same account:
+    // Bob's upgrade code stays hidden while paused and is preserved once revalidation confirms Bob.
+    nextCode = 'BBBB6789';
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('BBBB-6789');
+
+    await act(async () => {
+      onlineManager.setOnline(false);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await settle();
+
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'me'])?.fetchStatus
+    ).toBe('paused');
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('BBBB-6789');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await settle();
+
+    expect(meCalls).toBe(3);
     expect(container.textContent).not.toContain(copy.loading);
     expect(container.textContent).toContain('BobLegacy');
     expect(container.textContent).toContain('BBBB-6789');
