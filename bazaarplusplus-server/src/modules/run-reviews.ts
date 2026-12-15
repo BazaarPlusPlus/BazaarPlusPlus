@@ -176,6 +176,7 @@ const PENDING_MAX_PAGES = 20;
 const PENDING_MAX_CANDIDATES = PENDING_PAGE_SIZE * PENDING_MAX_PAGES;
 const PENDING_RAW_WINDOW_SIZE = 300;
 const PENDING_SPARSE_THRESHOLD = 20;
+const PENDING_MAX_TIME_REPROBES = 2;
 const REVIEWED_QUERY_CHUNK_SIZE = 80;
 
 // Bounded flat time-order scan for dense backlogs: reads at most PENDING_RAW_WINDOW_SIZE
@@ -230,6 +231,23 @@ const PENDING_IDENTITY_AFTER_KEYSET = `${PENDING_IDENTITY_COLUMNS}
   AND b.stored_at_ms <= ?2
   AND (b.stored_at_ms < ?2 OR (b.stored_at_ms = ?2 AND b.run_id < ?3))
   ${PENDING_ORDER} LIMIT ?4`;
+
+// Exact existence lookahead at a full raw-window boundary without sorting.
+const PENDING_EXISTS_AT_OR_BELOW = `SELECT 1 AS found
+  FROM (
+    SELECT game_account_id FROM bpp_accounts WHERE game_account_id IS NOT NULL
+    UNION ALL
+    SELECT gi.game_account_id
+    FROM bpp_account_game_identities gi
+    JOIN bpp_accounts a ON a.account_id = gi.account_id
+    WHERE a.game_account_id IS NOT NULL
+  ) li
+  CROSS JOIN bundles b INDEXED BY idx_bundles_uploader_stored
+    ON b.uploader_account_id = li.game_account_id
+  WHERE b.stored_at_ms >= ?1
+    AND b.stored_at_ms <= ?2
+    AND b.ended_at_ms IS NOT NULL
+  LIMIT 1`;
 
 function comparePendingDesc(a: PendingCandidate, b: PendingCandidate): number {
   if (b.stored_at_ms !== a.stored_at_ms) {
@@ -316,12 +334,14 @@ export async function listPendingRunReviews(
   let hasMore = false;
   let scanned = 0;
   let useIdentityIndex = false;
+  let timeReprobes = 0;
   try {
     scan: while (scanned < PENDING_MAX_CANDIDATES) {
       const remainingBudget = PENDING_MAX_CANDIDATES - scanned;
       let rows: PendingCandidate[];
       let nextFloorCursor: { storedAtMs: number; runId: null } | null = null;
       let batchHasMore = false;
+      let floorHasKnownEligible = false;
 
       if (!useIdentityIndex) {
         const statement =
@@ -349,13 +369,16 @@ export async function listPendingRunReviews(
         const eligible: PendingCandidate[] = [];
         for (const row of rawRows) {
           if (row.eligible !== 1) continue;
-          if (hitWindowLimit && row.stored_at_ms <= floorMs) continue;
           if (
             keysetCursor !== null &&
             (row.stored_at_ms > keysetCursor.storedAtMs ||
               (row.stored_at_ms === keysetCursor.storedAtMs &&
                 row.run_id >= keysetCursor.runId!))
           ) {
+            continue;
+          }
+          if (hitWindowLimit && row.stored_at_ms <= floorMs) {
+            floorHasKnownEligible = true;
             continue;
           }
           eligible.push(row);
@@ -366,6 +389,9 @@ export async function listPendingRunReviews(
           if (!hitWindowLimit) {
             hasMore = false;
             break;
+          }
+          if (rawRows[0].stored_at_ms > floorMs) {
+            scanCursor = { storedAtMs: floorMs, runId: null };
           }
           useIdentityIndex = true;
           continue;
@@ -402,6 +428,17 @@ export async function listPendingRunReviews(
         const { results } = await statement.all<PendingCandidate>();
         rows = results.slice(0, pageLimit);
         batchHasMore = results.length > pageLimit;
+        // Re-probe the bounded time index once the identity fallback lands in a
+        // full page with distinct timestamps (e.g. after crossing a leading unlinked gap).
+        if (
+          batchHasMore &&
+          rows.length === pageLimit &&
+          rows[0].stored_at_ms !== rows[rows.length - 1].stored_at_ms &&
+          timeReprobes < PENDING_MAX_TIME_REPROBES
+        ) {
+          useIdentityIndex = false;
+          timeReprobes++;
+        }
       }
 
       const slice = rows.slice(0, remainingBudget);
@@ -417,12 +454,37 @@ export async function listPendingRunReviews(
         scanned++;
         if (!reviewed.has(row.run_id)) pending.push(row);
         if (pending.length === query.limit) {
-          hasMore =
-            batchHasMore || truncatedByBudget || index < slice.length - 1;
+          if (truncatedByBudget || index < slice.length - 1) {
+            hasMore = true;
+          } else if (batchHasMore && nextFloorCursor !== null) {
+            hasMore =
+              floorHasKnownEligible ||
+              // oxlint-disable-next-line no-await-in-loop -- single boundary lookahead before returning.
+              (await env.DB.prepare(PENDING_EXISTS_AT_OR_BELOW)
+                .bind(sinceMs, nextFloorCursor.storedAtMs)
+                .first<{ found: number }>()) !== null;
+          } else {
+            hasMore = batchHasMore;
+          }
           break scan;
         }
       }
-      hasMore = batchHasMore || truncatedByBudget;
+      if (truncatedByBudget) {
+        hasMore = true;
+      } else if (
+        scanned >= PENDING_MAX_CANDIDATES &&
+        batchHasMore &&
+        nextFloorCursor !== null
+      ) {
+        hasMore =
+          floorHasKnownEligible ||
+          // oxlint-disable-next-line no-await-in-loop -- single boundary lookahead at candidate budget cap.
+          (await env.DB.prepare(PENDING_EXISTS_AT_OR_BELOW)
+            .bind(sinceMs, nextFloorCursor.storedAtMs)
+            .first<{ found: number }>()) !== null;
+      } else {
+        hasMore = batchHasMore;
+      }
       if (!hasMore || last === null) break;
       scanCursor = nextFloorCursor ?? {
         storedAtMs: last.stored_at_ms,

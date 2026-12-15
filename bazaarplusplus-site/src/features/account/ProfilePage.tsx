@@ -476,7 +476,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
       {me.data && (
         <div className="grid min-w-0 max-w-2xl gap-4">
           <GameAccount
-            key={me.data.email}
+            key={`${me.data.email}:${me.data.game?.linked_at_ms ?? 'unlinked'}`}
             me={me.data}
             locale={location.locale}
             replacePage={replacePage}

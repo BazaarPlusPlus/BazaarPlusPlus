@@ -1252,6 +1252,30 @@ describe('GET /internal/reviews/pending', () => {
     expect(exact.next_cursor).toBeNull();
   });
 
+  test('reports has_more false on an exact limit page followed only by older unlinked Bundles', async () => {
+    const base = NOW - 3_600_000;
+    await env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 299)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J7' || printf('%022d', n), 'run-bound-' || printf('%04d', n),
+         CASE WHEN n >= 250 THEN ?1 ELSE 'game-unlinked' END,
+         'bundles/2026-08-01/01J7' || printf('%022d', n) || '.bundle',
+         printf('%064d', 0), 100, ?2 + n, ?2 + n, ?2 + n, 0, ?2 + n
+       FROM seq`
+    )
+      .bind(LINKED, base)
+      .run();
+
+    const exact = await page('rev=1&limit=50');
+    expect(exact.reviews).toHaveLength(50);
+    expect(exact.has_more).toBe(false);
+    expect(exact.next_cursor).toBeNull();
+  });
+
   test('since_ms bounds the scan and is raised to the retention floor', async () => {
     const floor = NOW - R2_RETENTION_MS;
     await seed([

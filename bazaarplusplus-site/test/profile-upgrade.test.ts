@@ -40,6 +40,14 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    HTMLDialogElement.prototype.showModal ??= function (
+      this: HTMLDialogElement
+    ) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -290,5 +298,51 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).toContain('carol@example.com');
     expect(container.textContent).not.toContain('AAAA-2345');
     expect(container.textContent).not.toContain(copy.upgradeTitle);
+  });
+
+  test('upgrading under the same email dismisses an open unlink confirmation dialog', async () => {
+    const copy = getSiteCopy('en').account;
+    let upgraded = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        return jsonResponse({
+          email: 'same@example.com',
+          game: upgraded
+            ? {
+                user_name: 'SameUpgraded',
+                linked_at_ms: 1_785_628_800_000,
+                can_upgrade_sdk: false
+              }
+            : {
+                user_name: 'SameLegacy',
+                linked_at_ms: 1_785_000_000_000,
+                can_upgrade_sdk: true
+              }
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    await act(async () => {
+      findButton(copy.unlink).click();
+    });
+    await settle();
+    expect(container.querySelector('dialog')).not.toBeNull();
+
+    // Same email completes the SDK upgrade in another tab and this tab refetches /api/me.
+    upgraded = true;
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await settle();
+
+    expect(container.textContent).toContain('SameUpgraded');
+    expect(container.querySelector('dialog')).toBeNull();
+    expect(
+      fetchMock.mock.calls.map(([input]) => requestUrl(input))
+    ).not.toContain('/api/unlink');
   });
 });
