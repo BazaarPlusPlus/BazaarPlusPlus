@@ -404,7 +404,9 @@ function DeleteAccount({
 export default function ProfilePage({ location, replacePage }: Props) {
   const siteCopy = getSiteCopy(location.locale);
   const copy = siteCopy.account;
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmLogoutEmail, setConfirmLogoutEmail] = useState<string | null>(
+    null
+  );
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
@@ -430,6 +432,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
           compact
           title={siteCopy.pageTitles.account}
           actions={
+            !me.isError &&
             me.data?.game && (
               <Button
                 href={buildRouteHref('/records', location.locale)}
@@ -454,7 +457,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
           }
         />
       )}
-      {me.data && (
+      {!me.isError && me.data && (
         <div className="grid min-w-0 max-w-2xl gap-4">
           <GameAccount
             key={`${me.data.email}:${me.data.game?.linked_at_ms ?? 'unlinked'}`}
@@ -481,7 +484,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
                   variant="ghost"
                   onClick={() => {
                     logout.reset();
-                    setConfirmLogout(true);
+                    setConfirmLogoutEmail(me.data.email);
                   }}
                 >
                   {copy.logout}
@@ -489,7 +492,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
                 <DeleteAccount locale={location.locale} onDeleted={leave} />
               </div>
             </div>
-            {confirmLogout && (
+            {confirmLogoutEmail === me.data.email && (
               <ConfirmDialog
                 id="logout-title"
                 title={copy.logout}
@@ -503,7 +506,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
                     : null
                 }
                 onConfirm={() => logout.mutate()}
-                onClose={() => setConfirmLogout(false)}
+                onClose={() => setConfirmLogoutEmail(null)}
               />
             )}
           </section>

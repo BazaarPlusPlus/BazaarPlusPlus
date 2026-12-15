@@ -449,4 +449,98 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
         ?.isInvalidated
     ).toBe(true);
   });
+
+  test('failed /api/me refresh hides previous account upgrade code and actions until retry recovers', async () => {
+    const copy = getSiteCopy('en').account;
+    let phase: 'alice' | 'error' | 'bob' = 'alice';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        if (phase === 'alice') {
+          return jsonResponse({
+            email: 'alice@example.com',
+            game: {
+              user_name: 'AliceLegacy',
+              linked_at_ms: 1_785_000_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        if (phase === 'error') {
+          return jsonResponse({ error: 'service_unavailable' }, 503);
+        }
+        return jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        });
+      }
+      if (url === '/api/bind-code') {
+        return jsonResponse({
+          code: 'AAAA2345',
+          expires_at_ms: Date.now() + 600_000
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-secret-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { alice_title: 1 },
+      badges: {}
+    });
+
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AliceLegacy');
+    expect(container.textContent).toContain('AAAA-2345');
+
+    // Another tab switches accounts, and this tab's /api/me refresh fails with 503.
+    // The stale account card, upgrade code, and interactive actions must all hide.
+    phase = 'error';
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: [...ACCOUNT_QUERY, 'me'] });
+    });
+    await settle();
+
+    expect(container.textContent).toContain(copy.loadError);
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    const visibleButtons = [...container.querySelectorAll('button')].map(
+      (btn) => btn.textContent?.trim()
+    );
+    expect(visibleButtons).toEqual([copy.retry]);
+
+    // Retrying once /api/me recovers with Account B renders Bob cleanly, keeps
+    // Alice's upgrade code gone, and evicts Alice's cached dependent queries.
+    phase = 'bob';
+    await act(async () => {
+      findButton(copy.retry).click();
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain(copy.loadError);
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.textContent).toContain(copy.generateUpgradeCode);
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'review-achievements'])
+    ).toBeUndefined();
+  });
 });

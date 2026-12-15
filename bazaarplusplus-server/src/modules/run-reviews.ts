@@ -338,7 +338,7 @@ export async function listPendingRunReviews(
   try {
     scan: while (
       scanned < PENDING_MAX_CANDIDATES &&
-      (useIdentityIndex || rawRowsScanned < PENDING_MAX_RAW_ROWS)
+      (rawRowsScanned < PENDING_MAX_RAW_ROWS || last === null)
     ) {
       const remainingBudget = PENDING_MAX_CANDIDATES - scanned;
       let rows: PendingCandidate[];
@@ -412,7 +412,10 @@ export async function listPendingRunReviews(
         batchHasMore = hitWindowLimit;
         if (batchHasMore) {
           nextFloorCursor = { storedAtMs: floorMs, runId: null };
-          if (eligible.length < PENDING_SPARSE_THRESHOLD) {
+          if (
+            eligible.length < PENDING_SPARSE_THRESHOLD &&
+            rawRowsScanned < PENDING_MAX_RAW_ROWS
+          ) {
             useIdentityIndex = true;
           }
         }
@@ -483,7 +486,7 @@ export async function listPendingRunReviews(
       }
       const hitRequestCap =
         scanned >= PENDING_MAX_CANDIDATES ||
-        (!useIdentityIndex && rawRowsScanned >= PENDING_MAX_RAW_ROWS);
+        (rawRowsScanned >= PENDING_MAX_RAW_ROWS && last !== null);
       if (truncatedByBudget) {
         hasMore = true;
       } else if (hitRequestCap && batchHasMore && nextFloorCursor !== null) {
