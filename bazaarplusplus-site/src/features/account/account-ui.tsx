@@ -123,6 +123,7 @@ export async function loadSyncedMe(
 ): Promise<Me> {
   const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
   const raw = await loadMe(signal);
+  if (signal.aborted) return raw;
   // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
   // preserve an active legacy upgrade state only for the same account link
   // until the server explicitly reports false.

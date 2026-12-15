@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  focusManager,
   onlineManager,
   useMutation,
   useQuery,
@@ -70,7 +71,7 @@ function refreshOnAccountMismatch(
   if (isAccountMismatch(error)) {
     void queryClient.refetchQueries(
       { queryKey: [...ACCOUNT_QUERY, 'me'] },
-      { cancelRefetch: false }
+      { cancelRefetch: true }
     );
   }
 }
@@ -516,17 +517,23 @@ export default function ProfilePage({ location, replacePage }: Props) {
     queryFn: ({ signal }) => loadSyncedMe(queryClient, signal),
     staleTime: 0,
     retry: false,
-    refetchOnWindowFocus: true
+    refetchOnWindowFocus: false
   });
   useEffect(() => {
-    const onFocus = () => {
+    const revalidate = () => {
       void queryClient.refetchQueries(
         { queryKey: [...ACCOUNT_QUERY, 'me'] },
-        { cancelRefetch: false }
+        { cancelRefetch: true }
       );
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    const unsubscribeFocus = focusManager.subscribe((focused) => {
+      if (focused) revalidate();
+    });
+    window.addEventListener('focus', revalidate);
+    return () => {
+      unsubscribeFocus();
+      window.removeEventListener('focus', revalidate);
+    };
   }, [queryClient]);
   function leave() {
     queryClient.removeQueries({ queryKey: ACCOUNT_QUERY });

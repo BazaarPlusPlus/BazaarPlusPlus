@@ -1054,4 +1054,120 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).toContain('DaveLegacy');
     expect(container.textContent).toContain('dave@example.com');
   });
+
+  test('focus revalidation cancels an in-flight /api/me check so a delayed prior-session response cannot restore the old upgrade code', async () => {
+    const copy = getSiteCopy('en').account;
+    let resolveDelayedAlice: ((response: Response) => void) | null = null;
+    let resolveBob: ((response: Response) => void) | null = null;
+    let meCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        meCalls++;
+        if (meCalls === 1) {
+          return jsonResponse({
+            email: 'alice@example.com',
+            game: {
+              user_name: 'AliceLegacy',
+              linked_at_ms: 1_785_000_000_000,
+              can_upgrade_sdk: true
+            }
+          });
+        }
+        if (meCalls === 2) {
+          // Delayed response from Alice's Check upgrade status (ignores AbortSignal).
+          return await new Promise<Response>((resolve) => {
+            resolveDelayedAlice = resolve;
+          });
+        }
+        // Third /api/me request started after session switched to Bob.
+        return await new Promise<Response>((resolve) => {
+          resolveBob = resolve;
+        });
+      }
+      if (url === '/api/bind-code') {
+        return jsonResponse({
+          code: 'AAAA2345',
+          expires_at_ms: Date.now() + 600_000
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-delayed-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+
+    // 1. Alice generates an upgrade code and clicks Check upgrade status (starts delayed /api/me #2).
+    await act(async () => {
+      findButton(copy.generateUpgradeCode).click();
+    });
+    await settle();
+    expect(container.textContent).toContain('AAAA-2345');
+
+    await act(async () => {
+      findButton(copy.checkUpgrade).click();
+    });
+    await settle();
+    expect(meCalls).toBe(2);
+    expect(resolveDelayedAlice).not.toBeNull();
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('AAAA-2345');
+
+    // 2. Session switches to Bob and window focus restarts /api/me with cancelRefetch: true (#3).
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+    expect(meCalls).toBe(3);
+    expect(resolveBob).not.toBeNull();
+
+    // 3. Alice's delayed response (#2) resolves BEFORE Bob's (#3): must NOT restore Alice's UI or code.
+    await act(async () => {
+      resolveDelayedAlice!(
+        jsonResponse({
+          email: 'alice@example.com',
+          game: {
+            user_name: 'AliceLegacy',
+            linked_at_ms: 1_785_000_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+    });
+    await settle();
+
+    expect(container.textContent).toContain(copy.loading);
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // 4. Bob's replacement /api/me (#3) resolves: Bob displays cleanly and Alice's code & cache are evicted.
+    await act(async () => {
+      resolveBob!(
+        jsonResponse({
+          email: 'bob@example.com',
+          game: {
+            user_name: 'BobLegacy',
+            linked_at_ms: 1_785_100_000_000,
+            can_upgrade_sdk: true
+          }
+        })
+      );
+    });
+    await settle();
+
+    expect(container.textContent).toContain('BobLegacy');
+    expect(container.textContent).toContain('bob@example.com');
+    expect(container.textContent).not.toContain('AliceLegacy');
+    expect(container.textContent).not.toContain('alice@example.com');
+    expect(container.textContent).not.toContain('AAAA-2345');
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+  });
 });
