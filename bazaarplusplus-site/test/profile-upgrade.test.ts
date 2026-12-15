@@ -13,6 +13,7 @@ import {
 import { createSpaLocation } from '../src/app/router';
 import { getSiteCopy } from '../src/content/site-copy';
 import ProfilePage from '../src/features/account/ProfilePage';
+import { ACCOUNT_QUERY } from '../src/features/account/account-ui';
 
 async function settle(rounds = 10) {
   if (rounds === 0) return;
@@ -326,6 +327,20 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const { queryClient } = await mountProfile();
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'runs'], []);
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { legacy_captain: 1 },
+      badges: {}
+    });
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'runs'])?.isInvalidated
+    ).toBe(false);
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'review-achievements'])
+        ?.isInvalidated
+    ).toBe(false);
+
     await act(async () => {
       findButton(copy.unlink).click();
     });
@@ -335,12 +350,19 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     // Same email completes the SDK upgrade in another tab and this tab refetches /api/me.
     upgraded = true;
     await act(async () => {
-      await queryClient.refetchQueries();
+      await queryClient.refetchQueries({ queryKey: [...ACCOUNT_QUERY, 'me'] });
     });
     await settle();
 
     expect(container.textContent).toContain('SameUpgraded');
     expect(container.querySelector('dialog')).toBeNull();
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'runs'])?.isInvalidated
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'review-achievements'])
+        ?.isInvalidated
+    ).toBe(true);
     expect(
       fetchMock.mock.calls.map(([input]) => requestUrl(input))
     ).not.toContain('/api/unlink');

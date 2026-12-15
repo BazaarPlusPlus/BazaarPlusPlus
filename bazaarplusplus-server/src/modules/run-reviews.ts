@@ -176,7 +176,6 @@ const PENDING_MAX_PAGES = 20;
 const PENDING_MAX_CANDIDATES = PENDING_PAGE_SIZE * PENDING_MAX_PAGES;
 const PENDING_RAW_WINDOW_SIZE = 300;
 const PENDING_SPARSE_THRESHOLD = 20;
-const PENDING_MAX_TIME_REPROBES = 2;
 const REVIEWED_QUERY_CHUNK_SIZE = 80;
 
 // Bounded flat time-order scan for dense backlogs: reads at most PENDING_RAW_WINDOW_SIZE
@@ -334,7 +333,6 @@ export async function listPendingRunReviews(
   let hasMore = false;
   let scanned = 0;
   let useIdentityIndex = false;
-  let timeReprobes = 0;
   try {
     scan: while (scanned < PENDING_MAX_CANDIDATES) {
       const remainingBudget = PENDING_MAX_CANDIDATES - scanned;
@@ -429,15 +427,13 @@ export async function listPendingRunReviews(
         rows = results.slice(0, pageLimit);
         batchHasMore = results.length > pageLimit;
         // Re-probe the bounded time index once the identity fallback lands in a
-        // full page with distinct timestamps (e.g. after crossing a leading unlinked gap).
+        // full page with distinct timestamps (e.g. after crossing an unlinked gap).
         if (
           batchHasMore &&
           rows.length === pageLimit &&
-          rows[0].stored_at_ms !== rows[rows.length - 1].stored_at_ms &&
-          timeReprobes < PENDING_MAX_TIME_REPROBES
+          rows[0].stored_at_ms !== rows[rows.length - 1].stored_at_ms
         ) {
           useIdentityIndex = false;
-          timeReprobes++;
         }
       }
 

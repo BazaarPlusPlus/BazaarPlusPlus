@@ -416,15 +416,15 @@ test('pending review discovery stays bounded across multi-page scans on a dense 
   expect(third.next_cursor).toBeNull();
 });
 
-test('pending review discovery re-enters bounded time scanning after crossing a leading unlinked gap', async () => {
+test('pending review discovery re-enters bounded time scanning after crossing multiple unlinked gaps', async () => {
   await env.DB.prepare(`DELETE FROM bundles`).run();
   await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
   await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
   await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
 
   const base = NOW - 3_600_000;
-  // 500 dual-identity accounts, 5,000 older eligible reviewed bundles (n=0..4999)
-  // preceded by 300 newest unlinked bundles (n=5000..5299).
+  // 500 dual-identity accounts, 5,000 older dense eligible bundles (n=0..4999)
+  // preceded by three groups of 100 eligible + 300 unlinked bursts (n=5000..6199).
   await env.DB.batch([
     env.DB.prepare(
       `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
@@ -441,7 +441,7 @@ test('pending review discovery re-enters bounded time scanning after crossing a 
        FROM seq`
     ),
     env.DB.prepare(
-      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 5299)
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 6199)
        INSERT INTO bundles (
          bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
          object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
@@ -450,7 +450,7 @@ test('pending review discovery re-enters bounded time scanning after crossing a 
        SELECT '01J6' || printf('%022d', n),
               'mix-run-' || printf('%04d', n),
               CASE
-                WHEN n >= 5000 THEN 'unlinked-burst'
+                WHEN n >= 5000 AND ((n - 5000) % 400) >= 100 THEN 'unlinked-burst'
                 WHEN (n % 2) = 0 THEN CAST(200000 + (n % 500) AS TEXT)
                 ELSE '11111111-0000-0000-0000-' || printf('%012d', n % 500)
               END,
@@ -460,7 +460,7 @@ test('pending review discovery re-enters bounded time scanning after crossing a 
     ).bind(base)
   ]);
   await env.REVIEWS_DB.prepare(
-    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 4999)
+    `WITH RECURSIVE seq(n) AS (VALUES(3) UNION ALL SELECT n + 1 FROM seq WHERE n < 6199)
      INSERT INTO run_choice_reviews (
        run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
      )
@@ -486,16 +486,17 @@ test('pending review discovery re-enters bounded time scanning after crossing a 
   }>();
   expect(first.reviews).toEqual([]);
   expect(first.has_more).toBe(true);
+  // 300 eligible in the 3 leading groups + 1,700 from the dense 5,000-row tail -> stops at n = 3300.
   expect(first.next_cursor).toEqual({
-    after_stored_at_ms: base + 3000,
-    after_run_id: 'mix-run-3000'
+    after_stored_at_ms: base + 3300,
+    after_run_id: 'mix-run-3300'
   });
 
   const totalRowsRead = queries.reduce(
     (sum, item) => sum + (item.result.meta.rows_read ?? 0),
     0
   );
-  // 1 leading unlinked window + at most 1 identity jump + bounded time windows across the dense region
-  // (never 20 repeated global sorts over all 5,000 eligible rows, which would exceed 100,000 rows_read).
-  expect(totalRowsRead).toBeLessThan(25_000);
+  // Three identity jumps over the leading gaps + bounded time windows across the 5,000-row dense tail
+  // (never 20 repeated global sorts over all 5,300 eligible rows, which would exceed 110,000 rows_read).
+  expect(totalRowsRead).toBeLessThan(65_000);
 });

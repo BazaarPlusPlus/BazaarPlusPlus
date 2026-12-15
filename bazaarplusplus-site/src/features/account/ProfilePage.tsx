@@ -41,6 +41,16 @@ function countdown(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+const ACCOUNT_LINK_DEPENDENT_KEYS = [
+  'runs',
+  'review-achievements',
+  'run',
+  'run-detail',
+  'run-decisions',
+  'run-review',
+  'review-share'
+] as const;
+
 type Redirect = Props['replacePage'];
 
 function BindCodePanel({
@@ -267,7 +277,7 @@ function GameAccount({
     mutationFn: () => postAccount('unlink'),
     onSuccess: () => {
       setConfirm(false);
-      for (const key of ['runs', 'run', 'run-detail', 'run-decisions']) {
+      for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
         queryClient.removeQueries({ queryKey: [...ACCOUNT_QUERY, key] });
       }
       void queryClient.invalidateQueries({ queryKey: ACCOUNT_QUERY });
@@ -409,21 +419,29 @@ export default function ProfilePage({ location, replacePage }: Props) {
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
     queryFn: async ({ signal }) => {
-      const next = await loadMe(signal);
+      const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
+      const raw = await loadMe(signal);
       // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
       // preserve an active legacy upgrade state only for the same account link
       // until the server explicitly reports false.
-      if (next.game && next.game.can_upgrade_sdk === undefined) {
-        const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
-        if (
-          previous?.email === next.email &&
-          previous.game?.linked_at_ms === next.game.linked_at_ms &&
-          previous.game.can_upgrade_sdk === true
-        ) {
-          return {
-            ...next,
-            game: { ...next.game, can_upgrade_sdk: true }
-          };
+      const next =
+        raw.game &&
+        raw.game.can_upgrade_sdk === undefined &&
+        previous?.email === raw.email &&
+        previous.game?.linked_at_ms === raw.game.linked_at_ms &&
+        previous.game.can_upgrade_sdk === true
+          ? { ...raw, game: { ...raw.game, can_upgrade_sdk: true } }
+          : raw;
+      if (
+        previous !== undefined &&
+        (previous.email !== next.email ||
+          previous.game?.linked_at_ms !== next.game?.linked_at_ms ||
+          previous.game?.can_upgrade_sdk !== next.game?.can_upgrade_sdk)
+      ) {
+        for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
+          void queryClient.invalidateQueries({
+            queryKey: [...ACCOUNT_QUERY, key]
+          });
         }
       }
       return next;
@@ -485,15 +503,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
             }
             checkUpgrade={async () => {
               const next = (await me.refetch({ throwOnError: true })).data;
-              const upgraded = Boolean(
-                next?.game && next.game.can_upgrade_sdk === false
-              );
-              if (upgraded) {
-                void queryClient.invalidateQueries({
-                  queryKey: [...ACCOUNT_QUERY, 'runs']
-                });
-              }
-              return upgraded;
+              return Boolean(next?.game && next.game.can_upgrade_sdk === false);
             }}
           />
           <section className="bpp-panel bpp-panel-pad">
