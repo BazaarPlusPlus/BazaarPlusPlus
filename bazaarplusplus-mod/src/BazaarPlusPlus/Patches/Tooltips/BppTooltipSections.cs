@@ -2,6 +2,7 @@
 #pragma warning disable CS0436
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.Fonts;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar.UI.Tooltips;
@@ -231,11 +232,15 @@ internal static class BppTooltipSections
         foreach (var group in blockClone.GetComponentsInChildren<CanvasGroup>(true))
             group.alpha = 1f;
 
-        // The cloned quest container can stay active and add dead height.
+        // The cloned quest container or extra passive slots on staging can stay active and add dead height.
         var textTransform = textController.transform;
         foreach (Transform child in blockClone.transform)
             if (child != textTransform && !textTransform.IsChildOf(child))
                 child.gameObject.SetActive(false);
+        foreach (var other in blockClone.GetComponentsInChildren<CardEffectTooltipController>(true))
+            if (other != textController)
+                other.gameObject.SetActive(false);
+        NativePassiveTooltipInterop.ResetClonedEffectController(textController);
 
         // The seam to the block above already carries the native box's bottom
         // padding and the layout spacing; the clone's own top padding doubles it up.

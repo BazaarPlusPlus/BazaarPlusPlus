@@ -7,6 +7,7 @@ using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
 using BazaarPlusPlus.GameInterop.Cards;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.Tooltips;
@@ -26,71 +27,31 @@ internal static class CollectionTierTooltipPreview
     public static void MergeActive(
         CardTooltipData tooltipData,
         List<TooltipSegment>? originalSegments
+    ) =>
+        MergeSegments(
+            tooltipData,
+            originalSegments,
+            static data => data.GetActiveAbilityTooltipBlock()
+        );
+
+    public static void MergePassiveSegments(
+        CardTooltipData tooltipData,
+        List<TooltipSegment>? originalSegments
     )
     {
-        if (
-            originalSegments == null
-            || !TryGetPreviewTiers(tooltipData, out var slot)
-            || slot.Tiers.Length < 2
-        )
+        if (RenderPassiveSegments is not { } renderPassiveSegments)
             return;
 
-        var tiers = slot.Tiers;
-
-        var variants = new List<IReadOnlyList<string>>(tiers.Length);
-        foreach (var tier in tiers)
-        {
-            if (tier == tooltipData.CardInstance.Tier)
-            {
-                variants.Add(originalSegments.Select(segment => segment.Text).ToArray());
-                continue;
-            }
-
-            var tierData = slot.VariantFor(tooltipData, tier);
-            var tierSegments = RenderVariant(tierData.GetActiveAbilityTooltipBlock);
-            try
-            {
-                variants.Add(tierSegments.Select(segment => segment.Text).ToArray());
-            }
-            finally
-            {
-                tierSegments.ReturnTooltipSegments();
-            }
-        }
-
-        var originalCount = originalSegments.Count;
-        var maximumCount = variants.Max(lines => lines.Count);
-        for (var lineIndex = 0; lineIndex < maximumCount; lineIndex++)
-        {
-            var merged = MergeLine(tiers, variants, lineIndex);
-            if (string.IsNullOrWhiteSpace(merged))
-                continue;
-
-            if (lineIndex < originalCount)
-            {
-                var original = originalSegments[lineIndex];
-                originalSegments[lineIndex] = new TooltipSegment(
-                    merged,
-                    original.Attribute,
-                    original.Value,
-                    original.AttributeCharacterIndex,
-                    original.NestedSegements
-                );
-            }
-            else
-            {
-                originalSegments.Add(new TooltipSegment(merged, null, null, -1));
-            }
-        }
+        MergeSegments(tooltipData, originalSegments, renderPassiveSegments);
     }
 
-    public static void MergePassive(
+    public static void MergePassiveLegacy(
         CardTooltipData tooltipData,
-        ref ValueTuple<StringBuilder, TooltipSegment?> original
+        ValueTuple<StringBuilder, TooltipSegment?> original
     )
     {
         if (
-            RenderPassive is not { } renderPassive
+            RenderPassiveLegacy is not { } renderPassive
             || original.Item1 == null
             || !TryGetPreviewTiers(tooltipData, out var slot)
             || slot.Tiers.Length < 2
@@ -127,6 +88,127 @@ internal static class CollectionTierTooltipPreview
             var merged = MergeLine(tiers, variants, lineIndex);
             if (!string.IsNullOrWhiteSpace(merged))
                 original.Item1.AppendLine(merged);
+        }
+    }
+
+    internal readonly record struct SegmentSnapshot(
+        string Text,
+        bool ShouldDim,
+        bool WorksFromStash
+    );
+
+    private static void MergeSegments(
+        CardTooltipData tooltipData,
+        List<TooltipSegment>? originalSegments,
+        Func<CardTooltipData, List<TooltipSegment>> renderTierSegments
+    )
+    {
+        if (
+            originalSegments == null
+            || !TryGetPreviewTiers(tooltipData, out var slot)
+            || slot.Tiers.Length < 2
+        )
+            return;
+
+        var tiers = slot.Tiers;
+
+        var variants = new List<IReadOnlyList<SegmentSnapshot>>(tiers.Length);
+        foreach (var tier in tiers)
+        {
+            if (tier == tooltipData.CardInstance.Tier)
+            {
+                variants.Add(CaptureSnapshots(originalSegments));
+                continue;
+            }
+
+            var tierData = slot.VariantFor(tooltipData, tier);
+            var tierSegments = RenderVariant(() => renderTierSegments(tierData));
+            try
+            {
+                variants.Add(CaptureSnapshots(tierSegments));
+            }
+            finally
+            {
+                tierSegments.ReturnTooltipSegments();
+            }
+        }
+
+        MergeCapturedSegments(tiers, variants, originalSegments);
+    }
+
+    private static SegmentSnapshot[] CaptureSnapshots(IReadOnlyList<TooltipSegment> segments)
+    {
+        var snapshots = new SegmentSnapshot[segments.Count];
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var segment = segments[i];
+            snapshots[i] = new SegmentSnapshot(
+                segment.Text,
+                NativePassiveTooltipInterop.GetShouldDim(segment),
+                NativePassiveTooltipInterop.GetWorksFromStash(segment)
+            );
+        }
+
+        return snapshots;
+    }
+
+    internal static void MergeCapturedSegments(
+        IReadOnlyList<ETier> tiers,
+        IReadOnlyList<IReadOnlyList<SegmentSnapshot>> variants,
+        List<TooltipSegment> originalSegments
+    )
+    {
+        if (variants.Count == 0 || tiers.Count == 0)
+            return;
+
+        var originalCount = originalSegments.Count;
+        var maximumCount = variants.Max(lines => lines.Count);
+        for (var lineIndex = 0; lineIndex < maximumCount; lineIndex++)
+        {
+            var lineVariants = new List<CollectionTierTooltipText>(tiers.Count);
+            var fallbackShouldDim = false;
+            var fallbackWorksFromStash = false;
+            var hasFallbackMetadata = false;
+
+            for (var tierIndex = 0; tierIndex < tiers.Count; tierIndex++)
+            {
+                var lines = variants[tierIndex];
+                if (lineIndex >= lines.Count || string.IsNullOrWhiteSpace(lines[lineIndex].Text))
+                    continue;
+
+                var snapshot = lines[lineIndex];
+                lineVariants.Add(
+                    new CollectionTierTooltipText(TierFacet(tiers[tierIndex]), snapshot.Text)
+                );
+                if (!hasFallbackMetadata)
+                {
+                    fallbackShouldDim = snapshot.ShouldDim;
+                    fallbackWorksFromStash = snapshot.WorksFromStash;
+                    hasFallbackMetadata = true;
+                }
+            }
+
+            var merged = CollectionTierTooltipTextMerger.Merge(lineVariants);
+            if (string.IsNullOrWhiteSpace(merged))
+                continue;
+
+            if (lineIndex < originalCount)
+            {
+                originalSegments[lineIndex] = NativePassiveTooltipInterop.WithText(
+                    originalSegments[lineIndex],
+                    merged
+                );
+            }
+            else
+            {
+                originalSegments.Add(
+                    NativePassiveTooltipInterop.CreateSegment(
+                        merged,
+                        shouldDim: fallbackShouldDim,
+                        worksFromStash: fallbackWorksFromStash
+                    )
+                );
+            }
         }
     }
 
@@ -231,19 +313,26 @@ internal static class CollectionTierTooltipPreview
         return slot.Tiers.Length > 0;
     }
 
-    // Some builds expose a parameterless GetPassiveTooltipBlock with a different return shape,
-    // so the passive patch stays unbound there.
+    // Online exposes GetPassiveTooltipBlock(Card) -> (StringBuilder, TooltipSegment?);
+    // Staging exposes GetPassiveTooltipBlock() -> List<TooltipSegment>.
     private static readonly Func<
         CardTooltipData,
         Card,
         ValueTuple<StringBuilder, TooltipSegment?>
-    >? RenderPassive = BindRenderPassive();
+    >? RenderPassiveLegacy = BindRenderPassiveLegacy();
+
+    private static readonly Func<CardTooltipData, List<TooltipSegment>>? RenderPassiveSegments =
+        BindRenderPassiveSegments();
+
+    internal static bool HasLegacyPassiveRenderer => RenderPassiveLegacy != null;
+
+    internal static bool HasSegmentPassiveRenderer => RenderPassiveSegments != null;
 
     private static Func<
         CardTooltipData,
         Card,
         ValueTuple<StringBuilder, TooltipSegment?>
-    >? BindRenderPassive()
+    >? BindRenderPassiveLegacy()
     {
         var method = AccessTools.DeclaredMethod(
             typeof(CardTooltipData),
@@ -254,6 +343,18 @@ internal static class CollectionTierTooltipPreview
             ? AccessTools.MethodDelegate<
                 Func<CardTooltipData, Card, ValueTuple<StringBuilder, TooltipSegment?>>
             >(method)
+            : null;
+    }
+
+    private static Func<CardTooltipData, List<TooltipSegment>>? BindRenderPassiveSegments()
+    {
+        var method = AccessTools.DeclaredMethod(
+            typeof(CardTooltipData),
+            nameof(CardTooltipData.GetPassiveTooltipBlock),
+            Type.EmptyTypes
+        );
+        return method?.ReturnType == typeof(List<TooltipSegment>)
+            ? AccessTools.MethodDelegate<Func<CardTooltipData, List<TooltipSegment>>>(method)
             : null;
     }
 

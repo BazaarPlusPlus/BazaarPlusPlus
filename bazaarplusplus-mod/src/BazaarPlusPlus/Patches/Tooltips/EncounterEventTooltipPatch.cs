@@ -3,6 +3,7 @@
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.Cards;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -25,11 +26,12 @@ internal static class EncounterEventTooltipPatch
     };
 
     [HarmonyPostfix]
-    private static void Postfix(CardTooltipController __instance, string text)
+    private static void Postfix(CardTooltipController __instance, object? __0)
     {
         try
         {
-            var content = ResolveContent(__instance, text);
+            var nativeText = NativePassiveTooltipInterop.ExtractPassiveText(__0);
+            var content = ResolveContent(__instance, nativeText);
             if (string.IsNullOrEmpty(content))
             {
                 BppTooltipSections.Hide(__instance, SectionKey);

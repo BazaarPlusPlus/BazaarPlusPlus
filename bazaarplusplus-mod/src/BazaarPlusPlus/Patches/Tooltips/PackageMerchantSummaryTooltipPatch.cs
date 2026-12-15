@@ -1,10 +1,9 @@
 #nullable enable
 #pragma warning disable CS0436
-using System.Text;
 using BazaarGameShared.Domain.Cards;
-using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.GameInterop.Cards;
 using BazaarPlusPlus.GameInterop.StaticCards;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -19,10 +18,7 @@ internal static class PackageMerchantSummaryTooltipPatch
 {
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Normal)]
-    private static void Postfix(
-        CardTooltipData __instance,
-        ref ValueTuple<StringBuilder, TooltipSegment?> __result
-    )
+    private static void Postfix(CardTooltipData __instance, object? __result)
     {
         try
         {
@@ -43,16 +39,13 @@ internal static class PackageMerchantSummaryTooltipPatch
                 return;
             }
 
-            if (__result.Item1 == null || __result.Item1.Length == 0)
+            if (!NativePassiveTooltipInterop.TryAppendPackageMerchantSummary(__result, summary))
             {
                 ReportDegraded(
                     PackageMerchantSummaryFailureReason.PassiveTextUnavailable,
                     merchantTemplateId
                 );
-                return;
             }
-
-            PackageMerchantSummaryText.AppendToPassiveBlock(__result.Item1, summary);
         }
         catch (Exception ex)
         {

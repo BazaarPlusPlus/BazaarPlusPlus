@@ -3,6 +3,7 @@
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.Tooltips;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -48,7 +49,7 @@ internal static class BppTooltipSectionRenderPatch
     [HarmonyPriority(Priority.Last)]
     private static void Postfix(
         CardTooltipController __instance,
-        string text,
+        object? __0,
         List<CardQuestGroupData>? questData
     )
     {
@@ -65,7 +66,8 @@ internal static class BppTooltipSectionRenderPatch
             if (string.IsNullOrEmpty(enchantContent))
                 return;
 
-            var (sectionKey, sectionStyle) = ResolveSectionLayout(text, questData.Count);
+            var passiveText = NativePassiveTooltipInterop.ExtractPassiveText(__0);
+            var (sectionKey, sectionStyle) = ResolveSectionLayout(passiveText, questData.Count);
 
             if (
                 BppTooltipSections.TryShow(

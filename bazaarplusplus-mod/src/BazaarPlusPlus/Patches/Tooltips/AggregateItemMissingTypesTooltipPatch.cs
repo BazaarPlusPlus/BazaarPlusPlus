@@ -5,6 +5,7 @@ using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.LiveCards;
 using BazaarPlusPlus.GameInterop.StaticCards;
+using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -23,7 +24,7 @@ internal static class AggregateItemMissingTypesTooltipPatch
     private static readonly BppTooltipSections.Style SectionStyle = new() { FontScale = 0.65f };
 
     [HarmonyPostfix]
-    private static void Postfix(CardTooltipController __instance, string text)
+    private static void Postfix(CardTooltipController __instance, object? __0)
     {
         try
         {
@@ -31,7 +32,9 @@ internal static class AggregateItemMissingTypesTooltipPatch
             if (!DetailedPreviewGate.IsEnabled())
                 return;
 
-            var content = string.IsNullOrEmpty(text) ? null : BuildContent(__instance);
+            var content = NativePassiveTooltipInterop.HasPassiveText(__0)
+                ? BuildContent(__instance)
+                : null;
             if (string.IsNullOrEmpty(content))
                 return;
 
