@@ -13,6 +13,8 @@ public interface ISavedReplayHost
 
     bool InReplayState { get; }
 
+    bool IsSpectating { get; }
+
     bool LobbyLoaded { get; }
 
     bool RecordsVideo { get; }

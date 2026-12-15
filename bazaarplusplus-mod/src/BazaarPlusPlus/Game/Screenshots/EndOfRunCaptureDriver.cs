@@ -60,7 +60,8 @@ internal sealed class EndOfRunCaptureDriver
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _screenshotService = new ScreenshotService(
             PathConstants.Screenshots(services.Paths.RequireDataRoot()),
-            services.RunSnapshot
+            services.RunSnapshot,
+            metadataProvider: workflow.CaptureMetadata
         );
 
         _workflow.AttachDriver(this);
@@ -102,6 +103,12 @@ internal sealed class EndOfRunCaptureDriver
 
     public EndOfRunScreenController? FindActiveScreen()
     {
+        if (TournamentSpectateState.IsSpectating())
+        {
+            _cachedScreen = null;
+            return null;
+        }
+
         var cached = _cachedScreen;
         if (cached != null)
         {
@@ -109,7 +116,13 @@ internal sealed class EndOfRunCaptureDriver
                 return cached;
             _cachedScreen = null;
         }
-        if (AppState.CurrentState is not { } appState || !appState.IsEndOfRunState())
+        if (
+            !CanScanForActiveScreen(
+                isSpectating: false,
+                TournamentSpectateState.HasDeferredEndRun(),
+                AppState.CurrentState
+            )
+        )
             return null;
 
         var now = Time.realtimeSinceStartup;
@@ -171,10 +184,24 @@ internal sealed class EndOfRunCaptureDriver
             _mouseBlocker.Detach();
     }
 
+    internal static bool CanScanForActiveScreen(
+        bool isSpectating,
+        bool hasDeferredEndRun,
+        object? currentAppState
+    ) =>
+        !isSpectating
+        && (
+            hasDeferredEndRun
+            || (currentAppState is AppState appState && appState.IsEndOfRunState())
+        );
+
     private void OnRunStarted()
     {
         if (TournamentSpectateState.IsSpectating())
+        {
+            _workflow?.ObserveSpectating();
             return;
+        }
         ResetVisualStability();
 #if DEBUG
         _samplingDiagnostics.Reset();
@@ -186,6 +213,8 @@ internal sealed class EndOfRunCaptureDriver
 
     private void OnEndOfRunScreenInitializing()
     {
+        if (TournamentSpectateState.IsSpectating())
+            return;
         ResetVisualStability();
 #if DEBUG
         _samplingDiagnostics.Reset();

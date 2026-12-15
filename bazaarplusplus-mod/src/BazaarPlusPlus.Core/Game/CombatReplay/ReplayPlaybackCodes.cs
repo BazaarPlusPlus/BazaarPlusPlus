@@ -50,6 +50,7 @@ public enum ReplayRequestRejectionReasonCode
     RuntimeUnavailable,
     ReplayAlreadyStarting,
     ActiveRun,
+    TournamentSpectating,
     ReplayAlreadyActive,
     PayloadUnavailable,
     PayloadOperationBusy,

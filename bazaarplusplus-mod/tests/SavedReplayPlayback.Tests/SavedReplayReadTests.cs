@@ -56,6 +56,7 @@ public sealed class SavedReplayReadTests
     [InlineData("cancel")]
     [InlineData("selection")]
     [InlineData("run")]
+    [InlineData("spectating")]
     [InlineData("replay")]
     [InlineData("exit")]
     [InlineData("failure")]
@@ -84,6 +85,9 @@ public sealed class SavedReplayReadTests
                 break;
             case "run":
                 h.Services.RunContext.IsInGameRun = true;
+                break;
+            case "spectating":
+                h.Host.IsSpectating = true;
                 break;
             case "replay":
                 h.Host.InReplayState = true;

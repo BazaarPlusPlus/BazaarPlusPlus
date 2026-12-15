@@ -276,6 +276,8 @@ internal sealed class InMemorySavedReplayHost(SavedReplayPlaybackHarness harness
         set => _inReplayState = value;
     }
 
+    public bool IsSpectating { get; set; }
+
     public bool LobbyLoaded
     {
         get

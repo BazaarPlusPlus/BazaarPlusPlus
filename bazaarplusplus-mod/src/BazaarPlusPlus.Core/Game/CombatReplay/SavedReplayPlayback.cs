@@ -111,6 +111,11 @@ public sealed class SavedReplayPlayback : ISavedReplayRuntime, IDisposable
                 "Saved replay playback is only available while you are outside an active gameplay session.";
             return false;
         }
+        if (_host.IsSpectating)
+        {
+            reason = "Saved replay playback is unavailable while spectating a tournament.";
+            return false;
+        }
         if (_host.InReplayState)
         {
             reason = "A replay is already in progress.";
@@ -209,7 +214,12 @@ public sealed class SavedReplayPlayback : ISavedReplayRuntime, IDisposable
                     "History selection is no longer active.",
                     cancellationToken
                 );
-            if (pending.Interrupted || _services.RunContext.IsInGameRun || _host.InReplayState)
+            if (
+                pending.Interrupted
+                || _services.RunContext.IsInGameRun
+                || _host.IsSpectating
+                || _host.InReplayState
+            )
                 return false;
             if (exception != null)
                 ExceptionDispatchInfo.Capture(exception).Throw();
@@ -664,6 +674,8 @@ public sealed class SavedReplayPlayback : ISavedReplayRuntime, IDisposable
             return ReplayRequestRejectionReasonCode.ReplayAlreadyStarting;
         if (_services.RunContext.IsInGameRun)
             return ReplayRequestRejectionReasonCode.ActiveRun;
+        if (_host.IsSpectating)
+            return ReplayRequestRejectionReasonCode.TournamentSpectating;
         if (_host.InReplayState)
             return ReplayRequestRejectionReasonCode.ReplayAlreadyActive;
         return ReplayRequestRejectionReasonCode.RuntimeUnavailable;
