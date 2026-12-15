@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -14,11 +15,33 @@ namespace BazaarPlusPlus.GameInterop.VoiceSubtitles;
 
 internal static class VoiceLineVoObserverBridge
 {
+    private static readonly PropertyInfo? CardAudioVoBankNameProperty =
+        typeof(CardAudio).GetProperty(
+            "VOBankName",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+        );
+    private static readonly MethodInfo? TryGetPendingVoBankLoadMethod =
+        typeof(SoundManager).GetMethod(
+            "TryGetPendingVOBankLoad",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            binder: null,
+            [typeof(string), typeof(Task<bool>).MakeByRefType()],
+            modifiers: null
+        );
+    private static readonly FieldInfo? LateCardAudioLoadField = typeof(VOPlayer).GetField(
+        "LateCardAudioLoad",
+        BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+    );
+
     private static readonly HashSet<int> InstalledPlayers = new();
     private static int _nextAttemptId;
     private static volatile VoiceAttemptContext _pendingContext = VoiceAttemptContext.Unknown;
     private static volatile VoiceAttemptContext _activeContext = VoiceAttemptContext.Unknown;
     private static VoiceSubtitleObserverCallbacks _callbacks = VoiceSubtitleObserverCallbacks.Empty;
+
+    internal static VoiceAttemptContext PendingContext => _pendingContext;
+
+    internal static VoiceAttemptContext ActiveContext => _activeContext;
 
     internal static void Configure(VoiceSubtitleObserverCallbacks callbacks)
     {
@@ -68,6 +91,88 @@ internal static class VoiceLineVoObserverBridge
 #endif
     }
 
+    internal static bool IsPlayVoDeferredByPendingBankLoad(
+        VOPlayer? player,
+        bool isHero,
+        CardAudio.AudioHookType audioHookType
+    )
+    {
+        if (CardAudioVoBankNameProperty == null || TryGetPendingVoBankLoadMethod == null)
+            return false;
+
+        try
+        {
+            if (
+                !isHero
+                && audioHookType != CardAudio.AudioHookType.OnChoiceSelect
+                && IsLateCardAudioLoadPending(player)
+            )
+                return false;
+
+            if (
+                !Services.TryGet<SoundManager>(out var soundManager)
+                || soundManager == null
+                || soundManager.CardAudioHandler == null
+            )
+                return false;
+
+            var cardAudio = ResolveCardAudio(soundManager.CardAudioHandler, isHero, audioHookType);
+            if (cardAudio == null)
+                return false;
+
+            return HasPendingVoBankLoad(
+                soundManager,
+                cardAudio,
+                CardAudioVoBankNameProperty,
+                TryGetPendingVoBankLoadMethod
+            );
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool HasPendingVoBankLoad(
+        object soundManager,
+        object cardAudio,
+        PropertyInfo? voBankNameProperty,
+        MethodInfo? tryGetPendingVoBankLoadMethod
+    )
+    {
+        if (voBankNameProperty == null || tryGetPendingVoBankLoadMethod == null)
+            return false;
+
+        var bankName = voBankNameProperty.GetValue(cardAudio) as string;
+        if (string.IsNullOrEmpty(bankName))
+            return false;
+
+        object?[] args = [bankName, null];
+        return tryGetPendingVoBankLoadMethod.Invoke(soundManager, args) is true;
+    }
+
+    private static bool IsLateCardAudioLoadPending(VOPlayer? player)
+    {
+        if (LateCardAudioLoadField == null)
+            return false;
+        if (!LateCardAudioLoadField.IsStatic && player == null)
+            return false;
+
+        return LateCardAudioLoadField.GetValue(LateCardAudioLoadField.IsStatic ? null : player)
+            is true;
+    }
+
+    private static CardAudio? ResolveCardAudio(
+        CardAudioHandler handler,
+        bool isHero,
+        CardAudio.AudioHookType audioHookType
+    )
+    {
+        return isHero ? handler.HeroCardAudio
+            : audioHookType == CardAudio.AudioHookType.OnChoiceSelect ? handler.RewardCardAudio
+            : handler.ActiveCardAudio;
+    }
+
     internal static VoiceAttemptContext CreateVoiceAttempt(
         VOPlayer? player,
         bool isHero,
@@ -81,14 +186,21 @@ internal static class VoiceLineVoObserverBridge
 
         try
         {
-            var handler = Services.Get<SoundManager>().CardAudioHandler;
-            var cardAudio =
-                isHero ? handler.HeroCardAudio
-                : audioHookType == CardAudio.AudioHookType.OnChoiceSelect ? handler.RewardCardAudio
-                : handler.ActiveCardAudio;
-            var hook = cardAudio?.GetAudioHook(audioHookType);
-            if (hook != null)
-                eventRef = hook.EventRef;
+            if (
+                Services.TryGet<SoundManager>(out var soundManager)
+                && soundManager != null
+                && soundManager.CardAudioHandler != null
+            )
+            {
+                var cardAudio = ResolveCardAudio(
+                    soundManager.CardAudioHandler,
+                    isHero,
+                    audioHookType
+                );
+                var hook = cardAudio?.GetAudioHook(audioHookType);
+                if (hook != null)
+                    eventRef = hook.EventRef;
+            }
         }
         catch (Exception exception)
         {
@@ -168,6 +280,21 @@ internal static class VoiceLineVoObserverBridge
             durationSeconds,
             Stopwatch.GetTimestamp()
         );
+    }
+
+    internal static void ClearVoiceAttempt(
+        int expectedAttemptId,
+        VoiceObserverLogReasonCode reasonCode
+    )
+    {
+        if (expectedAttemptId <= 0)
+            return;
+
+        var current = _pendingContext;
+        if (!current.IsKnown || current.AttemptId != expectedAttemptId)
+            return;
+
+        ClearVoiceAttempt(reasonCode);
     }
 
     internal static void ClearVoiceAttempt(VoiceObserverLogReasonCode reasonCode)

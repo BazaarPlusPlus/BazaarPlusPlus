@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Reflection;
 using System.Reflection.Emit;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Infrastructure;
@@ -34,35 +35,74 @@ internal static class SoundManagerInitializedPatch
     }
 }
 
-[HarmonyPatch(typeof(VOPlayer), nameof(VOPlayer.PlayVO))]
+[HarmonyPatch]
 internal static class VOPlayerPlayVOPatch
 {
     private const int StoppedCallbackMask = 0x20;
     private const int ExpectedPatchCount = 1;
 
+    [HarmonyTargetMethod]
+    internal static MethodBase? TargetMethod() => ResolveTargetMethod(typeof(VOPlayer));
+
+    internal static MethodBase? ResolveTargetMethod(Type voPlayerType) =>
+        AccessTools.Method(
+            voPlayerType,
+            "PlayVOInternal",
+            [
+                typeof(bool),
+                typeof(CardAudio.AudioHookType),
+                typeof((string, string)[]),
+                typeof(bool),
+            ]
+        )
+        ?? AccessTools.Method(voPlayerType, "PlayVOInternal")
+        ?? AccessTools.Method(
+            voPlayerType,
+            nameof(VOPlayer.PlayVO),
+            [typeof(bool), typeof(CardAudio.AudioHookType), typeof((string, string)[])]
+        )
+        ?? AccessTools.Method(voPlayerType, nameof(VOPlayer.PlayVO));
+
     [HarmonyPrefix]
-    private static void Prefix(
+    internal static void Prefix(
         VOPlayer __instance,
         bool isHero,
-        CardAudio.AudioHookType audioHookType
+        CardAudio.AudioHookType audioHookType,
+        out int __state
     )
     {
+        __state = 0;
         if (!VoiceLineVoObserverBridge.IsSubtitleObservationEnabled())
             return;
+        if (
+            VoiceLineVoObserverBridge.IsPlayVoDeferredByPendingBankLoad(
+                __instance,
+                isHero,
+                audioHookType
+            )
+        )
+            return;
 
-        VoiceLineVoObserverBridge.BeginVoiceAttempt(
-            VoiceLineVoObserverBridge.CreateVoiceAttempt(__instance, isHero, audioHookType)
+        var attempt = VoiceLineVoObserverBridge.CreateVoiceAttempt(
+            __instance,
+            isHero,
+            audioHookType
+        );
+        VoiceLineVoObserverBridge.BeginVoiceAttempt(attempt);
+        __state = attempt.AttemptId;
+    }
+
+    [HarmonyFinalizer]
+    internal static void Finalizer(int __state)
+    {
+        VoiceLineVoObserverBridge.ClearVoiceAttempt(
+            __state,
+            VoiceObserverLogReasonCode.PlayVoCompleted
         );
     }
 
-    [HarmonyPostfix]
-    private static void Postfix()
-    {
-        VoiceLineVoObserverBridge.ClearVoiceAttempt(VoiceObserverLogReasonCode.PlayVoCompleted);
-    }
-
     [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> Transpiler(
+    internal static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions
     )
     {
