@@ -22,12 +22,14 @@ import { fillCopy, getSiteCopy } from '../../content/site-copy';
 import { ChevronRightIcon } from '../../shared/components/icons';
 import PageLayout, { PageHeading } from '../../shared/components/PageLayout';
 import { getIntlLocale } from '../../shared/lib/intl-locale';
-import { loadMe, postAccount, type BindCode, type Me } from './account-api';
+import { postAccount, type BindCode, type Me } from './account-api';
 import {
   ACCOUNT_QUERY,
   Field,
   FormError,
+  clearAccountDependentQueries,
   errorMessage,
+  loadSyncedMe,
   useSignedOutRedirect
 } from './account-ui';
 
@@ -40,16 +42,6 @@ function countdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
-
-const ACCOUNT_LINK_DEPENDENT_KEYS = [
-  'runs',
-  'review-achievements',
-  'run',
-  'run-detail',
-  'run-decisions',
-  'run-review',
-  'review-share'
-] as const;
 
 type Redirect = Props['replacePage'];
 
@@ -277,9 +269,7 @@ function GameAccount({
     mutationFn: () => postAccount('unlink'),
     onSuccess: () => {
       setConfirm(false);
-      for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
-        queryClient.removeQueries({ queryKey: [...ACCOUNT_QUERY, key] });
-      }
+      clearAccountDependentQueries(queryClient);
       void queryClient.invalidateQueries({ queryKey: ACCOUNT_QUERY });
     }
   });
@@ -418,34 +408,7 @@ export default function ProfilePage({ location, replacePage }: Props) {
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'me'],
-    queryFn: async ({ signal }) => {
-      const previous = queryClient.getQueryData<Me>([...ACCOUNT_QUERY, 'me']);
-      const raw = await loadMe(signal);
-      // During a mixed-version rollout an older Worker omits `can_upgrade_sdk`;
-      // preserve an active legacy upgrade state only for the same account link
-      // until the server explicitly reports false.
-      const next =
-        raw.game &&
-        raw.game.can_upgrade_sdk === undefined &&
-        previous?.email === raw.email &&
-        previous.game?.linked_at_ms === raw.game.linked_at_ms &&
-        previous.game.can_upgrade_sdk === true
-          ? { ...raw, game: { ...raw.game, can_upgrade_sdk: true } }
-          : raw;
-      if (
-        previous !== undefined &&
-        (previous.email !== next.email ||
-          previous.game?.linked_at_ms !== next.game?.linked_at_ms ||
-          previous.game?.can_upgrade_sdk !== next.game?.can_upgrade_sdk)
-      ) {
-        for (const key of ACCOUNT_LINK_DEPENDENT_KEYS) {
-          void queryClient.invalidateQueries({
-            queryKey: [...ACCOUNT_QUERY, key]
-          });
-        }
-      }
-      return next;
-    },
+    queryFn: ({ signal }) => loadSyncedMe(queryClient, signal),
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: true

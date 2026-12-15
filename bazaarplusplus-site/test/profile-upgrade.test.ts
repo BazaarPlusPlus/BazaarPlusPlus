@@ -13,6 +13,7 @@ import {
 import { createSpaLocation } from '../src/app/router';
 import { getSiteCopy } from '../src/content/site-copy';
 import ProfilePage from '../src/features/account/ProfilePage';
+import RecordsPage from '../src/features/account/RecordsPage';
 import { ACCOUNT_QUERY } from '../src/features/account/account-ui';
 
 async function settle(rounds = 10) {
@@ -265,6 +266,15 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const { queryClient } = await mountProfile();
+    queryClient.setQueryData(
+      [...ACCOUNT_QUERY, 'runs'],
+      [{ run_id: 'alice-secret-run', hero: 'Vanessa', ended_at_ms: 1 }]
+    );
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { alice_title: 1 },
+      badges: {}
+    });
     await act(async () => {
       findButton(copy.generateUpgradeCode).click();
     });
@@ -273,15 +283,22 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(container.textContent).toContain('AAAA-2345');
 
     // Another tab switches the session to legacy account B and this tab refetches /api/me.
+    // Account A's cached runs and achievements must be evicted, never retained for Account B.
     activeAccount = 'b-legacy';
     await act(async () => {
-      await queryClient.refetchQueries();
+      await queryClient.refetchQueries({ queryKey: [...ACCOUNT_QUERY, 'me'] });
     });
     await settle();
     expect(container.textContent).toContain('BobLegacy');
     expect(container.textContent).toContain('bob@example.com');
     expect(container.textContent).not.toContain('AAAA-2345');
     expect(container.textContent).toContain(copy.generateUpgradeCode);
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'runs'])
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData([...ACCOUNT_QUERY, 'review-achievements'])
+    ).toBeUndefined();
 
     // Generate a code for Bob, then switch to Carol against a mixed-version Worker omitting `can_upgrade_sdk`.
     await act(async () => {
@@ -366,5 +383,70 @@ describe('ProfilePage legacy UUID to Bazaar.Sdk upgrade flow', () => {
     expect(
       fetchMock.mock.calls.map(([input]) => requestUrl(input))
     ).not.toContain('/api/unlink');
+  });
+
+  test('navigating directly to RecordsPage after an upgrade invalidates cached achievements', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    // Pre-upgrade cached state from earlier in the session.
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'me'], {
+      email: 'records-first@example.com',
+      game: {
+        user_name: 'LegacyPlayer',
+        linked_at_ms: 1_785_000_000_000,
+        can_upgrade_sdk: true
+      }
+    });
+    queryClient.setQueryData([...ACCOUNT_QUERY, 'review-achievements'], {
+      totalReviewed: 1,
+      titles: { legacy_captain: 1 },
+      badges: {}
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url === '/api/me') {
+        return jsonResponse({
+          email: 'records-first@example.com',
+          game: {
+            user_name: 'UpgradedPlayer',
+            linked_at_ms: 1_785_628_800_000,
+            can_upgrade_sdk: false
+          }
+        });
+      }
+      if (url === '/api/runs') {
+        return jsonResponse({ runs: [] });
+      }
+      if (url === '/api/reviews/achievements') {
+        return jsonResponse({
+          totalReviewed: 2,
+          titles: { legacy_captain: 1, sdk_master: 1 },
+          badges: {}
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.history.replaceState({}, '', '/records?lang=en');
+    const location = createSpaLocation().current();
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(RecordsPage, { location, replacePage: vi.fn() })
+        )
+      );
+    });
+    await settle();
+
+    expect(
+      queryClient.getQueryState([...ACCOUNT_QUERY, 'review-achievements'])
+        ?.isInvalidated
+    ).toBe(true);
   });
 });

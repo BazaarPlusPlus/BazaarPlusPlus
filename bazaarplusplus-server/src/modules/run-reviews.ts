@@ -175,6 +175,7 @@ const PENDING_PAGE_SIZE = 100;
 const PENDING_MAX_PAGES = 20;
 const PENDING_MAX_CANDIDATES = PENDING_PAGE_SIZE * PENDING_MAX_PAGES;
 const PENDING_RAW_WINDOW_SIZE = 300;
+const PENDING_MAX_RAW_ROWS = PENDING_MAX_PAGES * PENDING_RAW_WINDOW_SIZE;
 const PENDING_SPARSE_THRESHOLD = 20;
 const REVIEWED_QUERY_CHUNK_SIZE = 80;
 
@@ -332,9 +333,13 @@ export async function listPendingRunReviews(
   let last: PendingCandidate | null = null;
   let hasMore = false;
   let scanned = 0;
+  let rawRowsScanned = 0;
   let useIdentityIndex = false;
   try {
-    scan: while (scanned < PENDING_MAX_CANDIDATES) {
+    scan: while (
+      scanned < PENDING_MAX_CANDIDATES &&
+      (useIdentityIndex || rawRowsScanned < PENDING_MAX_RAW_ROWS)
+    ) {
       const remainingBudget = PENDING_MAX_CANDIDATES - scanned;
       let rows: PendingCandidate[];
       let nextFloorCursor: { storedAtMs: number; runId: null } | null = null;
@@ -356,6 +361,7 @@ export async function listPendingRunReviews(
         // oxlint-disable-next-line no-await-in-loop -- each bounded window advances the cursor.
         const { results: rawRows } = await statement.all<RawPendingWindowRow>();
         const rawCount = rawRows.length;
+        rawRowsScanned += rawCount;
         if (rawCount === 0) {
           hasMore = false;
           break;
@@ -390,6 +396,15 @@ export async function listPendingRunReviews(
           }
           if (rawRows[0].stored_at_ms > floorMs) {
             scanCursor = { storedAtMs: floorMs, runId: null };
+          }
+          if (rawRowsScanned >= PENDING_MAX_RAW_ROWS && last !== null) {
+            hasMore =
+              floorHasKnownEligible ||
+              // oxlint-disable-next-line no-await-in-loop -- single boundary lookahead at raw-row budget cap.
+              (await env.DB.prepare(PENDING_EXISTS_AT_OR_BELOW)
+                .bind(sinceMs, floorMs)
+                .first<{ found: number }>()) !== null;
+            break;
           }
           useIdentityIndex = true;
           continue;
@@ -427,11 +442,12 @@ export async function listPendingRunReviews(
         rows = results.slice(0, pageLimit);
         batchHasMore = results.length > pageLimit;
         // Re-probe the bounded time index once the identity fallback lands in a
-        // full page with distinct timestamps (e.g. after crossing an unlinked gap).
+        // full page with distinct timestamps while raw-window budget remains.
         if (
           batchHasMore &&
           rows.length === pageLimit &&
-          rows[0].stored_at_ms !== rows[rows.length - 1].stored_at_ms
+          rows[0].stored_at_ms !== rows[rows.length - 1].stored_at_ms &&
+          rawRowsScanned < PENDING_MAX_RAW_ROWS
         ) {
           useIdentityIndex = false;
         }
@@ -465,16 +481,15 @@ export async function listPendingRunReviews(
           break scan;
         }
       }
+      const hitRequestCap =
+        scanned >= PENDING_MAX_CANDIDATES ||
+        (!useIdentityIndex && rawRowsScanned >= PENDING_MAX_RAW_ROWS);
       if (truncatedByBudget) {
         hasMore = true;
-      } else if (
-        scanned >= PENDING_MAX_CANDIDATES &&
-        batchHasMore &&
-        nextFloorCursor !== null
-      ) {
+      } else if (hitRequestCap && batchHasMore && nextFloorCursor !== null) {
         hasMore =
           floorHasKnownEligible ||
-          // oxlint-disable-next-line no-await-in-loop -- single boundary lookahead at candidate budget cap.
+          // oxlint-disable-next-line no-await-in-loop -- single boundary lookahead at request budget cap.
           (await env.DB.prepare(PENDING_EXISTS_AT_OR_BELOW)
             .bind(sinceMs, nextFloorCursor.storedAtMs)
             .first<{ found: number }>()) !== null;

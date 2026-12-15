@@ -500,3 +500,95 @@ test('pending review discovery re-enters bounded time scanning after crossing mu
   // (never 20 repeated global sorts over all 5,300 eligible rows, which would exceed 110,000 rows_read).
   expect(totalRowsRead).toBeLessThan(65_000);
 });
+
+test('pending review discovery enforces its raw time-window budget at threshold density and resumes cleanly', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await env.REVIEWS_DB.prepare(`DELETE FROM run_choice_reviews`).run();
+
+  const base = NOW - 3_600_000;
+  // 20 eligible reviewed rows per 299 distinct timestamps across 9,000 rows (~600 eligible total),
+  // with the oldest 2 eligible rows unreviewed (n=0, n=1).
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (
+         account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms
+       ) VALUES ('thresh-acc', 'thresh@example.com', 'x', '300001', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 8999)
+       INSERT INTO bundles (
+         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
+         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms,
+         has_screenshot, ended_at_ms
+       )
+       SELECT '01J5' || printf('%022d', n),
+              'thresh-run-' || printf('%04d', n),
+              CASE WHEN (n % 299) < 20 THEN '300001' ELSE 'unlinked-filler' END,
+              'bundles/2026-08-01/01J5' || printf('%022d', n) || '.bundle',
+              printf('%064d', 0), 100, ?1 + n, ?1 + n, ?1 + n, 0, ?1 + n
+       FROM seq`
+    ).bind(base)
+  ]);
+  await env.REVIEWS_DB.prepare(
+    `WITH RECURSIVE seq(n) AS (VALUES(2) UNION ALL SELECT n + 1 FROM seq WHERE n < 8999)
+     INSERT INTO run_choice_reviews (
+       run_id, hero, rev, badges_json, stored_at_ms, payload_gz, updated_at_ms
+     )
+     SELECT 'thresh-run-' || printf('%04d', n), 'Vanessa', '1', '[]', ?1, x'00', ?1
+     FROM seq
+     WHERE (n % 299) < 20`
+  )
+    .bind(NOW)
+    .run();
+
+  const queries = recordD1(env.DB);
+  const firstResp = await worker.fetch(
+    new Request(
+      'https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50',
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(firstResp.status).toBe(200);
+  const first = await firstResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: { after_stored_at_ms: number; after_run_id: string } | null;
+  }>();
+  expect(first.reviews).toEqual([]);
+  expect(first.has_more).toBe(true);
+  expect(first.next_cursor).not.toBeNull();
+  // Capped at 20 time windows (6,000 raw rows) instead of scanning all 9,000+ raw rows.
+  const timeWindowQueries = queries.filter(({ sql }) =>
+    sql.includes('idx_bundles_stored_retention')
+  );
+  expect(timeWindowQueries.length).toBeLessThanOrEqual(20);
+  const totalRowsRead = queries.reduce(
+    (sum, item) => sum + (item.result.meta.rows_read ?? 0),
+    0
+  );
+  expect(totalRowsRead).toBeLessThan(12_000);
+
+  // Resuming from next_cursor reaches the oldest 2 unreviewed runs with no gap.
+  const secondResp = await worker.fetch(
+    new Request(
+      `https://mod-api-v6.bazaarplusplus.com/internal/reviews/pending?rev=1&limit=50&after_stored_at_ms=${first.next_cursor!.after_stored_at_ms}&after_run_id=${first.next_cursor!.after_run_id}`,
+      { headers: { Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}` } }
+    ),
+    env
+  );
+  expect(secondResp.status).toBe(200);
+  const second = await secondResp.json<{
+    reviews: Array<{ run_id: string }>;
+    has_more: boolean;
+    next_cursor: unknown;
+  }>();
+  expect(second.reviews.map((r) => r.run_id)).toEqual([
+    'thresh-run-0001',
+    'thresh-run-0000'
+  ]);
+  expect(second.has_more).toBe(false);
+  expect(second.next_cursor).toBeNull();
+});
