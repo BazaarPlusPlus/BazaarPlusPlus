@@ -65,11 +65,11 @@ internal static class VOPlayerPlayVOPatch
         ?? AccessTools.Method(voPlayerType, nameof(VOPlayer.PlayVO));
 
     [HarmonyPrefix]
-    internal static void Prefix(out int __state) =>
+    internal static void Prefix(out VoiceLineVoObserverBridge.PlayVoCallScope __state) =>
         __state = VoiceLineVoObserverBridge.EnterPlayVoCall();
 
     [HarmonyFinalizer]
-    internal static void Finalizer(int __state) =>
+    internal static void Finalizer(VoiceLineVoObserverBridge.PlayVoCallScope __state) =>
         VoiceLineVoObserverBridge.ExitPlayVoCall(__state);
 
     internal static RESULT RegisterCallbackAndBeginAttempt(
