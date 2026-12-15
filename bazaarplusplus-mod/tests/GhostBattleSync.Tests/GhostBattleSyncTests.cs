@@ -542,6 +542,11 @@ public sealed class GhostBattleSyncTests
             GhostBattleLocalProjector.ProjectResultToLocal("unknown") == null,
             "Unknown server result must map to the local unknown result."
         );
+        Assert(
+            GhostBattleLocalProjector.ProjectResultToLocal("win") == "loss"
+                && GhostBattleLocalProjector.ProjectResultToLocal("loss") == "win",
+            "The challenger's result must flip to the local player's side."
+        );
         var record = CreateImport(
             "battle-unknown",
             "01K1ABCDEF0123456789ABCDEJ",

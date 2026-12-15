@@ -33,16 +33,10 @@ public static class HistoryPanelGhostBattleFilter
             return HistoryPanelGhostBattleOutcome.Lost;
 
         var result = battle.Result?.Trim();
-        if (
-            string.Equals(result, "Win", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(result, "Won", StringComparison.OrdinalIgnoreCase)
-        )
+        if (string.Equals(result, "win", StringComparison.OrdinalIgnoreCase))
             return HistoryPanelGhostBattleOutcome.Won;
 
-        if (
-            string.Equals(result, "Loss", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(result, "Lost", StringComparison.OrdinalIgnoreCase)
-        )
+        if (string.Equals(result, "loss", StringComparison.OrdinalIgnoreCase))
             return HistoryPanelGhostBattleOutcome.Lost;
 
         return HistoryPanelGhostBattleOutcome.Unknown;
