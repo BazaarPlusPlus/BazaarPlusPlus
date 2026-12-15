@@ -139,50 +139,18 @@ pub fn load_latest_overlay_snapshot(
     let offset_value = i64::try_from(offset)?;
     let from_ms = from.map(overlay_from_ms);
     let mut stmt = if from.is_some() {
-        conn.prepare(
-            "
-select
-  rs.screenshot_id,
-  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
-  'End of run' as game_mode,
-  rs.captured_utc_offset_minutes,
-  rs.image_relative_path as image_path,
-  rs.victories_at_capture as wins,
-  rs.day as battle_count,
-  nullif(trim(rs.player_rank), '') as player_rank,
-  rs.player_rating as player_rating,
-  rs.captured_at_ms,
-  r.prestige
-from run_screenshots rs
-left join runs r on r.run_id = rs.run_id and r.status = 'completed'
-where rs.capture_source = 'end_of_run_auto'
-  and rs.captured_at_ms >= ?1
+        conn.prepare(&format!(
+            "{OVERLAY_SNAPSHOT_SELECT}  and rs.captured_at_ms >= ?1
 order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit 1 offset ?2
-",
-        )
+"
+        ))
     } else {
-        conn.prepare(
-            "
-select
-  rs.screenshot_id,
-  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
-  'End of run' as game_mode,
-  rs.captured_utc_offset_minutes,
-  rs.image_relative_path as image_path,
-  rs.victories_at_capture as wins,
-  rs.day as battle_count,
-  nullif(trim(rs.player_rank), '') as player_rank,
-  rs.player_rating as player_rating,
-  rs.captured_at_ms,
-  r.prestige
-from run_screenshots rs
-left join runs r on r.run_id = rs.run_id and r.status = 'completed'
-where rs.capture_source = 'end_of_run_auto'
-order by rs.captured_at_ms desc, rs.screenshot_id desc
+        conn.prepare(&format!(
+            "{OVERLAY_SNAPSHOT_SELECT}order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit 1 offset ?1
-",
-        )
+"
+        ))
     }?;
     let mut rows = if let Some(from_ms) = from_ms {
         stmt.query((from_ms, offset_value))?
@@ -245,50 +213,18 @@ pub fn load_overlay_snapshot_list(
 
     let mut records = Vec::new();
     let mut stmt = if from.is_some() {
-        conn.prepare(
-            "
-select
-  rs.screenshot_id,
-  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
-  'End of run' as game_mode,
-  rs.captured_utc_offset_minutes,
-  rs.image_relative_path as image_path,
-  rs.victories_at_capture as wins,
-  rs.day as battle_count,
-  nullif(trim(rs.player_rank), '') as player_rank,
-  rs.player_rating as player_rating,
-  rs.captured_at_ms,
-  r.prestige
-from run_screenshots rs
-left join runs r on r.run_id = rs.run_id and r.status = 'completed'
-where rs.capture_source = 'end_of_run_auto'
-  and rs.captured_at_ms >= ?1
+        conn.prepare(&format!(
+            "{OVERLAY_SNAPSHOT_SELECT}  and rs.captured_at_ms >= ?1
 order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit ?2
-",
-        )
+"
+        ))
     } else {
-        conn.prepare(
-            "
-select
-  rs.screenshot_id,
-  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
-  'End of run' as game_mode,
-  rs.captured_utc_offset_minutes,
-  rs.image_relative_path as image_path,
-  rs.victories_at_capture as wins,
-  rs.day as battle_count,
-  nullif(trim(rs.player_rank), '') as player_rank,
-  rs.player_rating as player_rating,
-  rs.captured_at_ms,
-  r.prestige
-from run_screenshots rs
-left join runs r on r.run_id = rs.run_id and r.status = 'completed'
-where rs.capture_source = 'end_of_run_auto'
-order by rs.captured_at_ms desc, rs.screenshot_id desc
+        conn.prepare(&format!(
+            "{OVERLAY_SNAPSHOT_SELECT}order by rs.captured_at_ms desc, rs.screenshot_id desc
 limit ?1
-",
-        )
+"
+        ))
     }?;
     let mut rows = if let Some(from_ms) = from_ms {
         stmt.query((from_ms, limit_value))?
@@ -308,27 +244,11 @@ pub fn load_overlay_snapshot_by_id(
 ) -> anyhow::Result<Option<OverlaySnapshotRow>> {
     let conn = open_connection(database_path)?;
 
-    let mut stmt = conn.prepare(
-        "
-select
-  rs.screenshot_id,
-  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
-  'End of run' as game_mode,
-  rs.captured_utc_offset_minutes,
-  rs.image_relative_path as image_path,
-  rs.victories_at_capture as wins,
-  rs.day as battle_count,
-  nullif(trim(rs.player_rank), '') as player_rank,
-  rs.player_rating as player_rating,
-  rs.captured_at_ms,
-  r.prestige
-from run_screenshots rs
-left join runs r on r.run_id = rs.run_id and r.status = 'completed'
-where rs.capture_source = 'end_of_run_auto'
-  and rs.screenshot_id = ?1
+    let mut stmt = conn.prepare(&format!(
+        "{OVERLAY_SNAPSHOT_SELECT}  and rs.screenshot_id = ?1
 limit 1
-",
-    )?;
+"
+    ))?;
 
     let mut rows = stmt.query([record_id])?;
     let Some(row) = rows.next()? else {
@@ -357,6 +277,25 @@ pub fn load_screenshot_image_path(
     .optional()
     .map_err(anyhow::Error::from)
 }
+
+/// `map_overlay_snapshot_row` reads these columns by position.
+const OVERLAY_SNAPSHOT_SELECT: &str = "
+select
+  rs.screenshot_id,
+  coalesce(nullif(trim(rs.hero_name), ''), 'Unknown') as hero,
+  'End of run' as game_mode,
+  rs.captured_utc_offset_minutes,
+  rs.image_relative_path as image_path,
+  rs.victories_at_capture as wins,
+  rs.day as battle_count,
+  nullif(trim(rs.player_rank), '') as player_rank,
+  rs.player_rating as player_rating,
+  rs.captured_at_ms,
+  r.prestige
+from run_screenshots rs
+left join runs r on r.run_id = rs.run_id and r.status = 'completed'
+where rs.capture_source = 'end_of_run_auto'
+";
 
 fn map_overlay_snapshot_row(row: &rusqlite::Row<'_>) -> anyhow::Result<OverlaySnapshotRow> {
     let captured_at_ms: i64 = row.get(9)?;
