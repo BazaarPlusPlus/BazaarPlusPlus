@@ -15,7 +15,8 @@ export async function signDownloadPage(
   signer: BundleDownloadSigner,
   objectKeys: readonly string[],
   issuedAtMs: number,
-  failureMessage: string
+  failureMessage: string,
+  ttlSeconds = PRESIGNED_GET_TTL_SECONDS
 ): Promise<SignedBundleDownload[]> {
   const signedByKey = new Map<string, Promise<SignedBundleDownload>>();
   try {
@@ -24,14 +25,14 @@ export async function signDownloadPage(
     if (firstKey !== undefined) {
       signedByKey.set(
         firstKey,
-        Promise.resolve(await signer.sign(firstKey, issuedAtMs))
+        Promise.resolve(await signer.sign(firstKey, issuedAtMs, ttlSeconds))
       );
     }
     return await Promise.all(
       objectKeys.map((objectKey) => {
         let signed = signedByKey.get(objectKey);
         if (signed === undefined) {
-          signed = signer.sign(objectKey, issuedAtMs);
+          signed = signer.sign(objectKey, issuedAtMs, ttlSeconds);
           signedByKey.set(objectKey, signed);
         }
         return signed;
@@ -65,19 +66,23 @@ export function createBundleDownloadSigner(env: Env) {
   return {
     async sign(
       objectKey: string,
-      issuedAtMs: number
+      issuedAtMs: number,
+      ttlSeconds = PRESIGNED_GET_TTL_SECONDS
     ): Promise<SignedBundleDownload> {
       if (
         !validObjectKey(objectKey) ||
         !Number.isSafeInteger(issuedAtMs) ||
-        issuedAtMs < 0
+        issuedAtMs < 0 ||
+        !Number.isSafeInteger(ttlSeconds) ||
+        ttlSeconds <= 0 ||
+        ttlSeconds > PRESIGNED_GET_TTL_SECONDS
       ) {
         throw new Error('R2 object key or signing time is invalid');
       }
       const url = new URL(
         `https://${BUNDLE_BUCKET_NAME}.${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${objectKey}`
       );
-      url.searchParams.set('X-Amz-Expires', String(PRESIGNED_GET_TTL_SECONDS));
+      url.searchParams.set('X-Amz-Expires', String(ttlSeconds));
       const request = await client.sign(url, {
         method: 'GET',
         aws: {
@@ -89,7 +94,7 @@ export function createBundleDownloadSigner(env: Env) {
       });
       return {
         url: request.url,
-        expiresAtMs: issuedAtMs + PRESIGNED_GET_TTL_SECONDS * 1_000
+        expiresAtMs: issuedAtMs + ttlSeconds * 1_000
       };
     }
   };

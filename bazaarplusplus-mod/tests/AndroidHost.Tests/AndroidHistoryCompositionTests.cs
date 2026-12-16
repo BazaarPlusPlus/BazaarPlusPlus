@@ -273,11 +273,49 @@ public sealed class AndroidHistoryCompositionTests : IDisposable
         Assert.Equal(new[] { "kept" }, payloads.ListBattleIds());
     }
 
+    [Fact]
+    public async Task Android_history_wires_game_auth_reader_into_ghost_battle_sync()
+    {
+        string? discoveryAuth = null;
+        var sessionExchanges = 0;
+        using var session = Session(request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/ghost-battles/session")
+            {
+                sessionExchanges++;
+                var expiresMs = DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeMilliseconds();
+                return Json(
+                    $$"""{"session_token":"bppg1.android.sig","account_id":"{{LocalAccount}}","expires_at_ms":{{expiresMs}}}"""
+                );
+            }
+
+            discoveryAuth = request.Headers.Authorization?.ToString();
+            return Json(GhostSummaryContract());
+        });
+        var dependencies = Compose(
+            session,
+            new StandInRuntime(),
+            gameAuthReader: static () =>
+                new BazaarPlusPlus.Core.GameAuth.BppGameAuthSnapshot(
+                    "android-game-tok",
+                    "Android",
+                    "Paid"
+                )
+        );
+
+        var synced = await dependencies.DataService.SyncGhostBattlesAsync(CancellationToken.None);
+
+        Assert.True(synced.Succeeded);
+        Assert.Equal(1, sessionExchanges);
+        Assert.Equal("Bearer bppg1.android.sig", discoveryAuth);
+    }
+
     private HistoryPanelDependencies Compose(
         ModApiSession? session,
         ISavedReplayRuntime runtime,
         BazaarDbLinkClient? accountLinkClient = null,
-        Func<AccountLinkGate>? accountLinkGate = null
+        Func<AccountLinkGate>? accountLinkGate = null,
+        BazaarPlusPlus.Core.GameAuth.BppGameAuthReader? gameAuthReader = null
     ) =>
         AndroidComposition.CreateHistoryDependencies(
             new RunContextStore(),
@@ -290,7 +328,8 @@ public sealed class AndroidHistoryCompositionTests : IDisposable
             static () => 0f,
             new BazaarDbAccountLinkStore(static _ => false, static _ => { }),
             accountLinkClient,
-            accountLinkGate
+            accountLinkGate,
+            gameAuthReader
         );
 
     private static ModApiSession Session(Func<HttpRequestMessage, HttpResponseMessage> respond) =>

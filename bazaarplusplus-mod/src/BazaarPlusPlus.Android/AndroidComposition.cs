@@ -351,7 +351,8 @@ internal sealed class AndroidComposition
                     session,
                     profileAccountId,
                     AndroidPvpBattleEvidence.Instance,
-                    hasCardTemplate
+                    hasCardTemplate,
+                    gameAuthReader
                 );
         var data = new HistoryPanelDataService(
             repository,

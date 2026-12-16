@@ -10,10 +10,13 @@ import type {
 import {
   GHOST_DEFAULT_LIMIT,
   GHOST_LOOKBACK_MS,
-  GHOST_MAX_LIMIT
+  GHOST_MAX_LIMIT,
+  GHOST_PRESIGNED_GET_TTL_SECONDS
 } from '../limits';
 import { logEvent } from '../observability';
 import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
+import { requireCodeSecret } from './account-service';
+import { parseBearerToken, verifyGhostSessionToken } from './ghost-session';
 
 interface GhostRow {
   uploader_account_id: string;
@@ -44,22 +47,32 @@ async function accountHash(accountId: string): Promise<string> {
   return toHex(bytes.subarray(0, 8));
 }
 
+type GhostAuthMode = 'optional' | 'required';
+
+function resolveGhostAuthMode(env: Env): GhostAuthMode {
+  const mode = env.GHOST_AUTH_MODE;
+  if (mode === undefined || mode === 'optional') return 'optional';
+  if (mode === 'required') return 'required';
+  throw apiError('internal_error', 'Ghost auth mode configuration is invalid');
+}
+
 export async function discoverGhostBattles(
   request: Request,
   env: Env,
   requestId: string
 ): Promise<GhostDiscoveryResponse> {
   const startedAt = Date.now();
+  const rateLimitKey = clientRateLimitKey(request);
   let rateLimit: RateLimitOutcome;
   try {
     rateLimit = await env.GHOST_BATTLE_RATE_LIMITER.limit({
-      key: clientRateLimitKey(request)
+      key: rateLimitKey
     });
   } catch {
     throw apiError('storage_unavailable', 'Ghost rate limiter is unavailable');
   }
   // Workers advance Date.now() only across I/O, so URL signing time reads as zero.
-  const rateLimitMs = Date.now() - startedAt;
+  let rateLimitMs = Date.now() - startedAt;
   if (!rateLimit.success) {
     logEvent('ghost.discovery', {
       request_id: requestId,
@@ -69,6 +82,47 @@ export async function discoverGhostBattles(
     throw apiError('rate_limited', 'Ghost Battle request rate exceeded', {
       headers: { 'Retry-After': '60' }
     });
+  }
+
+  const authMode = resolveGhostAuthMode(env);
+  const bearer = parseBearerToken(request);
+  let authenticatedAccountId: string | null = null;
+  if (bearer.present) {
+    const secret = requireCodeSecret(env);
+    const verified =
+      bearer.token === null
+        ? null
+        : await verifyGhostSessionToken(secret, bearer.token, Date.now());
+    if (verified === null) {
+      throw apiError('unauthorized', 'A valid Ghost session token is required');
+    }
+    authenticatedAccountId = verified.gameAccountId;
+  } else if (authMode === 'required') {
+    throw apiError('unauthorized', 'A valid Ghost session token is required');
+  } else {
+    let unauthLimit: RateLimitOutcome;
+    try {
+      unauthLimit = await env.GHOST_UNAUTH_RATE_LIMITER.limit({
+        key: rateLimitKey
+      });
+    } catch {
+      throw apiError(
+        'storage_unavailable',
+        'Ghost rate limiter is unavailable'
+      );
+    }
+    rateLimitMs = Date.now() - startedAt;
+    if (!unauthLimit.success) {
+      logEvent('ghost.discovery', {
+        request_id: requestId,
+        limited: true,
+        auth: 'none',
+        rate_limit_ms: rateLimitMs
+      });
+      throw apiError('rate_limited', 'Ghost Battle request rate exceeded', {
+        headers: { 'Retry-After': '60' }
+      });
+    }
   }
 
   const url = new URL(request.url);
@@ -82,13 +136,43 @@ export async function discoverGhostBattles(
       });
     }
   }
-  const accountId = oneQueryValue(url.searchParams, 'player_account_id', true);
-  if (accountId === null || !validIdentifier(accountId)) {
-    throw apiError('invalid_query', 'player_account_id is invalid', {
-      details: {
-        field: 'player_account_id'
+  let accountId: string;
+  if (authenticatedAccountId !== null) {
+    const claimedAccountId = oneQueryValue(
+      url.searchParams,
+      'player_account_id',
+      false
+    );
+    if (claimedAccountId !== null) {
+      if (!validIdentifier(claimedAccountId)) {
+        throw apiError('invalid_query', 'player_account_id is invalid', {
+          details: {
+            field: 'player_account_id'
+          }
+        });
       }
-    });
+      if (claimedAccountId !== authenticatedAccountId) {
+        throw apiError(
+          'account_mismatch',
+          'Authenticated Ghost session does not match player_account_id'
+        );
+      }
+    }
+    accountId = authenticatedAccountId;
+  } else {
+    const queriedAccountId = oneQueryValue(
+      url.searchParams,
+      'player_account_id',
+      true
+    );
+    if (queriedAccountId === null || !validIdentifier(queriedAccountId)) {
+      throw apiError('invalid_query', 'player_account_id is invalid', {
+        details: {
+          field: 'player_account_id'
+        }
+      });
+    }
+    accountId = queriedAccountId;
   }
   const limitValue = oneQueryValue(url.searchParams, 'limit', false);
   let limit = GHOST_DEFAULT_LIMIT;
@@ -143,7 +227,8 @@ export async function discoverGhostBattles(
     createBundleDownloadSigner(env),
     rows.map((row) => row.object_key),
     issuedAt,
-    'Ghost Battle URL signing failed'
+    'Ghost Battle URL signing failed',
+    GHOST_PRESIGNED_GET_TTL_SECONDS
   );
   const battles = rows.map((row, index): GhostBattleSummary => {
     return {
@@ -176,6 +261,7 @@ export async function discoverGhostBattles(
   logEvent('ghost.discovery', {
     request_id: requestId,
     account_hash: await accountHash(accountId),
+    auth: authenticatedAccountId !== null ? 'session' : 'none',
     row_count: rows.length,
     limited: false,
     rate_limit_ms: rateLimitMs,

@@ -111,11 +111,13 @@ function readAuthProvider(body: Record<string, unknown>): GameAuthProvider {
   });
 }
 
-type GameAccountClaim = VerifyGameAccountInput & {
+export type GameAccountClaim = VerifyGameAccountInput & {
   readonly gameAccountId: string;
 };
 
-function readGameAccountClaim(body: Record<string, unknown>): GameAccountClaim {
+export function readGameAccountClaim(
+  body: Record<string, unknown>
+): GameAccountClaim {
   const authProvider = readAuthProvider(body);
   const gameToken = requiredString(body, 'game_token', 8192);
   const gameAccountId = requiredString(body, 'game_account_id', 128);
@@ -145,7 +147,7 @@ function readGameAccountClaim(body: Record<string, unknown>): GameAccountClaim {
   };
 }
 
-async function verifyClaim(
+export async function verifyGameAccountClaim(
   claim: GameAccountClaim
 ): Promise<OfficialGameAccount> {
   const official = await verifyOfficialGameAccount(claim);
@@ -211,7 +213,7 @@ export async function bindGameAccount(
   const claim = readGameAccountClaim(body);
   if (bindCode === null) throw invalidBindCode();
 
-  const official = await verifyClaim(claim);
+  const official = await verifyGameAccountClaim(claim);
   const codeHash = await hmacBindCode(secret, bindCode);
   const now = Date.now();
 

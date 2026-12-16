@@ -98,7 +98,8 @@ internal static class HistoryPanelFactory
             modApiSession,
             BppClientCacheBridge.TryGetProfileAccountId,
             DesktopPvpBattleEvidence.Instance,
-            DesktopHistoryCardTemplates.Instance.Contains
+            DesktopHistoryCardTemplates.Instance.Contains,
+            BppGameAuthBridge.TryRead
         );
     }
 }

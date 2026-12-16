@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using BazaarPlusPlus.Core.GameAuth;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
@@ -244,6 +245,179 @@ public sealed class GhostBattleSyncTests
                 && fixture.Handler.Count == 2,
             "An account without fresh discovery must still respect the cooldown."
         );
+    }
+
+    [Fact]
+    public async Task GhostSessionExchangesOnceCachesAndRetriesOnUnauthorized()
+    {
+        var sessionRequests = 0;
+        var discoveryAuths = new List<string?>();
+        var account = "account-local";
+        var rejectFirstDiscovery = true;
+
+        using var fixture = new GhostFixture(
+            request =>
+            {
+                if (request.RequestUri?.AbsolutePath == "/ghost-battles/session")
+                {
+                    sessionRequests++;
+                    var token = $"bppg1.token-{sessionRequests}.sig";
+                    var expiresMs = DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeMilliseconds();
+                    return JsonResponse(
+                        $$"""{"session_token":"{{token}}","account_id":"{{account}}","expires_at_ms":{{expiresMs}}}"""
+                    );
+                }
+
+                if (request.RequestUri?.AbsolutePath != "/ghost-battles")
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+                discoveryAuths.Add(request.Headers.Authorization?.ToString());
+                if (rejectFirstDiscovery && discoveryAuths.Count == 2)
+                {
+                    rejectFirstDiscovery = false;
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                    {
+                        Content = new StringContent(
+                            """{"error":{"code":"unauthorized","message":"expired","retryable":false}}"""
+                        ),
+                    };
+                }
+
+                return JsonResponse("""{"battles":[]}""");
+            },
+            () => account,
+            () => new BppGameAuthSnapshot("game-tok", "Steam", "Paid")
+        );
+
+        var first = await fixture.Service.SyncRecentBattlesAsync(CancellationToken.None);
+        Assert(first.Succeeded, "First authenticated sync must succeed.");
+        Assert(sessionRequests == 1, "Initial sync must exchange one Ghost session.");
+        Assert(
+            discoveryAuths.Count == 1 && discoveryAuths[0] == "Bearer bppg1.token-1.sig",
+            "Discovery must attach the exchanged Bearer token."
+        );
+
+        // Trigger a second discovery through an expired replay URL refresh so the cached session is reused,
+        // rejected with 401, refreshed once, and retried with the new token.
+        fixture.Repository.UpsertGhostBattles(
+            account,
+            [
+                CreateImport(
+                    "battle-retry",
+                    "bundle-retry",
+                    "https://r2.example/expired",
+                    DateTimeOffset.UtcNow.AddMinutes(-1)
+                ),
+            ]
+        );
+        var localId = fixture
+            .Repository.ListGhostBattles(
+                account,
+                HistoryPanelDataService.RecorderOutcome(GhostBattleFilter.All),
+                false,
+                new()
+            )
+            .Rows.Single()
+            .BattleId;
+        await fixture.Service.DownloadReplayAsync(
+            localId,
+            Path.Combine(fixture.Root, "CombatReplays"),
+            CancellationToken.None
+        );
+
+        Assert(
+            sessionRequests == 2,
+            "401 on cached session must exchange exactly one replacement session."
+        );
+        Assert(
+            discoveryAuths.Count == 3
+                && discoveryAuths[1] == "Bearer bppg1.token-1.sig"
+                && discoveryAuths[2] == "Bearer bppg1.token-2.sig",
+            "Refresh must try cached session, then retry once with the refreshed session."
+        );
+
+        // Switching accounts exchanges a fresh session for the new account.
+        account = "account-other";
+        var switched = await fixture.Service.SyncRecentBattlesAsync(CancellationToken.None);
+        Assert(switched.Succeeded, "Switched account sync must succeed.");
+        Assert(
+            sessionRequests == 3 && discoveryAuths[3] == "Bearer bppg1.token-3.sig",
+            "Account switch must not reuse another account's Ghost session."
+        );
+    }
+
+    [Fact]
+    public async Task GhostSessionHandlesMissingAuthRateLimitAndNotFoundFallback()
+    {
+        BppGameAuthSnapshot? snapshot = null;
+        using (
+            var missingAuth = new GhostFixture(
+                _ => JsonResponse("""{"battles":[]}"""),
+                () => "account-local",
+                () => snapshot
+            )
+        )
+        {
+            var failed = await missingAuth.Service.SyncRecentBattlesAsync(CancellationToken.None);
+            Assert(
+                !failed.Succeeded
+                    && failed.Error == "game_auth_unavailable"
+                    && failed.ReasonCode == HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+                    && missingAuth.Handler.Count == 0,
+                "Missing game auth snapshot must fail closed without sending network requests."
+            );
+        }
+
+        using (
+            var limited = new GhostFixture(
+                request =>
+                {
+                    var response = new HttpResponseMessage((HttpStatusCode)429)
+                    {
+                        Content = new StringContent(
+                            """{"error":{"code":"rate_limited","retryable":true}}"""
+                        ),
+                    };
+                    response.Headers.RetryAfter = new RetryConditionHeaderValue(
+                        TimeSpan.FromSeconds(60)
+                    );
+                    return response;
+                },
+                () => "account-local",
+                () => BppGameAuthSnapshot.ForSdk("sdk-tok")
+            )
+        )
+        {
+            var first = await limited.Service.SyncRecentBattlesAsync(CancellationToken.None);
+            var second = await limited.Service.SyncRecentBattlesAsync(CancellationToken.None);
+            Assert(
+                !first.Succeeded && !second.Succeeded && limited.Handler.Count == 1,
+                "429 on session exchange must start cooldown and suppress retries."
+            );
+        }
+
+        var fallbackPaths = new List<string>();
+        using (
+            var fallback = new GhostFixture(
+                request =>
+                {
+                    fallbackPaths.Add(request.RequestUri!.AbsolutePath);
+                    if (request.RequestUri.AbsolutePath == "/ghost-battles/session")
+                        return new HttpResponseMessage(HttpStatusCode.NotFound);
+                    return JsonResponse("""{"battles":[]}""");
+                },
+                () => "account-local",
+                () => BppGameAuthSnapshot.ForSdk("sdk-tok")
+            )
+        )
+        {
+            var ok = await fallback.Service.SyncRecentBattlesAsync(CancellationToken.None);
+            Assert(
+                ok.Succeeded
+                    && fallbackPaths.SequenceEqual(["/ghost-battles/session", "/ghost-battles"]),
+                "404 on /ghost-battles/session must fall back to unauthenticated discovery."
+            );
+        }
     }
 
     [Fact]
@@ -692,7 +866,8 @@ internal sealed class GhostFixture : IDisposable
 
     public GhostFixture(
         Func<HttpRequestMessage, HttpResponseMessage> respond,
-        Func<string?>? profileAccountId = null
+        Func<string?>? profileAccountId = null,
+        BppGameAuthReader? gameAuthReader = null
     )
     {
         Root = Path.Combine(Path.GetTempPath(), $"bpp-ghost-{Guid.NewGuid():N}");
@@ -705,7 +880,8 @@ internal sealed class GhostFixture : IDisposable
             _session,
             profileAccountId ?? (() => "account-local"),
             FakePvpBattleEvidence.Instance,
-            templateId => templateId != Guid.Empty
+            templateId => templateId != Guid.Empty,
+            gameAuthReader
         );
     }
 

@@ -83,3 +83,15 @@ test('a later signing failure retains the page error contract', async () => {
     message: 'page failed'
   });
 });
+
+test('supports bounded shorter TTLs and rejects out-of-range TTLs', async () => {
+  const signer = createBundleDownloadSigner(env);
+  const key = 'bundles/2026-08-02/01J00000000000000000000805.bundle';
+  const issuedAt = 1_785_715_200_000;
+  const signed = await signer.sign(key, issuedAt, 900);
+  expect(signed.expiresAtMs).toBe(issuedAt + 900_000);
+  expect(new URL(signed.url).searchParams.get('X-Amz-Expires')).toBe('900');
+
+  await expect(signer.sign(key, issuedAt, 0)).rejects.toThrow();
+  await expect(signer.sign(key, issuedAt, 604_801)).rejects.toThrow();
+});

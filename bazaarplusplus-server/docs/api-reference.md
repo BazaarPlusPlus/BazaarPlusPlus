@@ -13,7 +13,8 @@ The Worker exposes exactly these routes:
 | `GET` | `/health` | None |
 | `POST` | `/bundles` | None; per-client rate limited |
 | `GET` | `/bundles` | `BUNDLE_SYNC_TOKEN` |
-| `GET` | `/ghost-battles` | None; per-client rate limited |
+| `POST` | `/ghost-battles/session` | Official game access token in JSON body; per-client rate limited |
+| `GET` | `/ghost-battles` | Ghost session Bearer token (`GHOST_AUTH_MODE=required`; optional during rollout with tighter unauthenticated rate limit); per-client rate limited |
 | `GET` | `/bazaardb/bundles` | `BAZAARDB_DELIVERY_TOKEN` |
 | `GET` | `/bot/players` | `BOT_STATS_TOKEN` |
 | `GET` | `/bot/bundles` | `BOT_STATS_TOKEN` |
@@ -23,7 +24,7 @@ The Worker exposes exactly these routes:
 | `GET` | `/openapi.json` | None |
 | `GET` | `/docs` | None |
 
-There is no Bundle download route. Discovery responses contain a seven-day R2 presigned `GET` URL, and clients download the complete Bundle directly from the R2 S3 endpoint.
+There is no Bundle download route. Discovery responses contain an R2 presigned `GET` URL (seven days for Bundle sync, BazaarDB, Bot, and pending reviews; 15 minutes for Ghost Battles), and clients download the complete Bundle directly from the R2 S3 endpoint.
 
 ## Common HTTP behavior
 
@@ -309,17 +310,48 @@ Items sort by `available_at_ms ASC, bundle_id ASC`. `next_after` is `null` on th
 
 Route errors: `400 invalid_query`, `400 window_not_settled`, `401 unauthorized`, `403 insufficient_scope`, `410 window_expired`, `500 internal_error` (invalid service token configuration), and `503 storage_unavailable`.
 
+## `POST /ghost-battles/session`
+
+Exchanges an official game access token for a stateless Ghost discovery session token:
+
+```http
+POST /ghost-battles/session
+Content-Type: application/json
+```
+
+Rate limited per client via `ACCOUNT_RATE_LIMITER` (`namespace_id = 1004`) before body parsing or upstream verification. Accepts the same official game account claim shape as `POST /account/bind` without `bind_code` (`{ game_token, game_account_id, auth_provider?, platform?, flavor? }`), supporting both legacy (`enter.playthebazaar.com`) and Bazaar.Sdk (`api.playthebazaar.com`) game tokens.
+
+Response `200`:
+
+```json
+{
+  "session_token": "bppg1.<payload>.<signature>",
+  "account_id": "account-local",
+  "expires_at_ms": 1785671900000
+}
+```
+
+The session token is signed with HMAC-SHA256 using `ACCOUNT_CODE_SECRET` (domain-separated from Bind Codes and email codes), requires no D1 storage, and stays valid for 12 hours. The official game token is discarded immediately without storage or logging.
+
+Route errors: `400 invalid_body`, `401 game_token_rejected`, `409 account_mismatch`, `429 rate_limited`, `500 internal_error`, `502 game_api_unavailable`, and `503 storage_unavailable`.
+
 ## `GET /ghost-battles`
 
-Public directional Ghost projection discovery:
+Directional Ghost projection discovery:
 
 ```http
 GET /ghost-battles?player_account_id=account-id&limit=200
+Authorization: Bearer bppg1.<payload>.<signature>
 ```
 
-The route is [rate limited per client](#common-http-behavior) before business query parsing or D1 access; a denied request performs no D1 query or signing.
+The route calls `GHOST_BATTLE_RATE_LIMITER` first, before auth, query parsing, or D1 access; a denied request performs no D1 query or signing. Authentication is controlled by `GHOST_AUTH_MODE`:
 
-`player_account_id` is required. `limit` defaults to 200 and accepts 1–200. Both may appear only once; unknown parameters are invalid. The server lookback is exactly five days.
+- When `Authorization` is present, the Bearer token must be a valid, unexpired `bppg1.` session token from `POST /ghost-battles/session`; any malformed, expired, or invalid header returns `401 unauthorized` regardless of `GHOST_AUTH_MODE`. `player_account_id` is optional when authenticated and defaults to the token's verified account; if provided and different, the route returns `409 account_mismatch`.
+- Under `GHOST_AUTH_MODE = "required"`, requests without `Authorization` return `401 unauthorized` before query parsing or D1 access.
+- Under `GHOST_AUTH_MODE = "optional"` (two-phase rollout for legacy Mod versions), requests without `Authorization` must pass the stricter `GHOST_UNAUTH_RATE_LIMITER` (`namespace_id = 1006`) and must supply `player_account_id`.
+- Any unrecognized `GHOST_AUTH_MODE` value fails closed with `500 internal_error`.
+
+`limit` defaults to 200 and accepts 1–200. Parameters may appear only once; unknown parameters are invalid. The server lookback is exactly five days, and presigned R2 download URLs expire after 15 minutes (`900` seconds).
 
 Response `200`:
 
@@ -349,8 +381,8 @@ Response `200`:
         "prestige": 5,
         "victories": 6
       },
-      "download_url": "https://bazaarplusplus-bundle-v6.<ACCOUNT_ID>.r2.cloudflarestorage.com/bundles/...bundle?X-Amz-Expires=604800&...",
-      "download_expires_at_ms": 1786233800000
+      "download_url": "https://bazaarplusplus-bundle-v6.<ACCOUNT_ID>.r2.cloudflarestorage.com/bundles/...bundle?X-Amz-Expires=900&...",
+      "download_expires_at_ms": 1785629600000
     }
   ]
 }
@@ -360,7 +392,7 @@ Rows sort by `recorded_at_ms DESC, battle_id DESC`. The response is reconstructe
 
 At ingest, a projection is inserted only when its opponent is the uploader or the opponent already exists in `bundle_uploaders`. The uploader is added only as the final write of a successful Bundle D1 batch. Filtered history is never backfilled. Cross-Bundle duplicate `(uploader_account_id, battle_id)` rows keep the first projection.
 
-Route errors: `400 invalid_query`, `429 rate_limited`, and `503 storage_unavailable`. An unknown account returns `200 {"battles":[]}`.
+Route errors: `400 invalid_query`, `401 unauthorized`, `409 account_mismatch`, `429 rate_limited`, `500 internal_error`, and `503 storage_unavailable`. An unknown account returns `200 {"battles":[]}`.
 
 The discovery summary omits both sides’ `hero_id`; `player.level`, `player.prestige`, and `player.victories`; `opponent.display_name`, `opponent.rank`, and `opponent.rating`; and `encounter_id`, `combat_kind`, and `loser_combatant_id`. The upload manifest contract and complete R2 Bundle/Run remain unchanged. Download capabilities are signed at query time using the parent Bundle object key.
 
@@ -412,7 +444,7 @@ All discovery routes use the same signer contract:
 - operation: S3 `GetObject` only;
 - endpoint: `https://bazaarplusplus-bundle-v6.<ACCOUNT_ID>.r2.cloudflarestorage.com`;
 - region: `auto`;
-- lifetime: 604,800 seconds;
+- lifetime: 604,800 seconds (seven days) for Bundle sync, BazaarDB, Bot, and pending review feeds; 900 seconds (15 minutes) for Ghost Battle discovery;
 - key: a validated `bundles/<yyyy-mm-dd>/<bundle_id>.bundle` value read from D1.
 
 One response signs each distinct object key once.
