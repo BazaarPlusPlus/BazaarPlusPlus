@@ -58,6 +58,9 @@ export default defineConfig({
             path.join(rootDir, 'migrations-reviews')
           ),
           R2_ACCOUNT_ID: 'test-account-id',
+          // Discovery tests exercise the query through the unauthenticated
+          // path; tests of "required" set the mode themselves.
+          GHOST_AUTH_MODE: 'optional',
           R2_PRESIGN_ACCESS_KEY_ID: 'test-access-key-id',
           R2_PRESIGN_SECRET_ACCESS_KEY: 'test-secret-access-key',
           BOT_STATS_TOKEN: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
