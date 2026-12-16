@@ -64,7 +64,7 @@ export function generateSixDigitCode(): string {
   }
 }
 
-function toBase64Url(bytes: Uint8Array): string {
+export function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) {
     binary += String.fromCharCode(byte);
@@ -75,7 +75,7 @@ function toBase64Url(bytes: Uint8Array): string {
     .replace(/=+$/g, '');
 }
 
-function fromBase64Url(text: string): Uint8Array | null {
+export function fromBase64Url(text: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
   const padded = text
     .replace(/-/g, '+')

@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Core.GameAuth;
 using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
@@ -18,16 +19,21 @@ public sealed class GhostBattleSyncService
     private readonly HistoryPanelRepository _repository;
     private readonly ModApiSession _modApiSession;
     private readonly Func<string?> _profileAccountId;
+    private readonly BppGameAuthReader? _gameAuthReader;
     private readonly IPvpBattleEvidenceBinding _evidence;
     private readonly Func<Guid, bool> _hasCardTemplate;
 
     // Avoid a discovery request every time the player returns to Ghost.
     private static readonly TimeSpan SyncTtl = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SessionRefreshSkew = TimeSpan.FromMinutes(2);
     private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+    private readonly object _sessionLock = new();
 
     // Read and write only under _syncGate.
     private readonly Dictionary<string, long> _lastSyncedUtcTicks = new(StringComparer.Ordinal);
     private long _cooldownUntilUtcTicks;
+    private CachedGhostSession? _cachedSession;
 
     public GhostBattleSyncService(
         HistoryPanelRepository repository,
@@ -35,6 +41,16 @@ public sealed class GhostBattleSyncService
         Func<string?> profileAccountId,
         IPvpBattleEvidenceBinding evidence,
         Func<Guid, bool> hasCardTemplate
+    )
+        : this(repository, modApiSession, profileAccountId, evidence, hasCardTemplate, null) { }
+
+    public GhostBattleSyncService(
+        HistoryPanelRepository repository,
+        ModApiSession modApiSession,
+        Func<string?> profileAccountId,
+        IPvpBattleEvidenceBinding evidence,
+        Func<Guid, bool> hasCardTemplate,
+        BppGameAuthReader? gameAuthReader
     )
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -44,6 +60,7 @@ public sealed class GhostBattleSyncService
         _evidence = evidence ?? throw new ArgumentNullException(nameof(evidence));
         _hasCardTemplate =
             hasCardTemplate ?? throw new ArgumentNullException(nameof(hasCardTemplate));
+        _gameAuthReader = gameAuthReader;
     }
 
     public async Task<GhostBattleSyncResult> SyncRecentBattlesAsync(
@@ -74,7 +91,8 @@ public sealed class GhostBattleSyncService
                     HistoryPanelGhostSyncReasonCode.QueryFailed
                 );
 
-            var result = await QueryAndPersistAsync(playerAccountId!, cancellationToken)
+            var gameAuth = ResolveGameAuthSnapshot();
+            var result = await QueryAndPersistAsync(playerAccountId!, gameAuth, cancellationToken)
                 .ConfigureAwait(false);
             if (result.Succeeded)
                 _lastSyncedUtcTicks[playerAccountId!] = DateTimeOffset.UtcNow.UtcTicks;
@@ -102,6 +120,7 @@ public sealed class GhostBattleSyncService
 
         cancellationToken.ThrowIfCancellationRequested();
         var account = ResolvePlayerAccountId();
+        var gameAuth = ResolveGameAuthSnapshot();
         var reference = _repository.TryGetGhostBundleReference(battleId);
         if (reference == null)
             return Failure("ghost_battle_missing", HistoryPanelReplayReasonCode.ReplayUnavailable);
@@ -138,7 +157,7 @@ public sealed class GhostBattleSyncService
         var refreshed = false;
         if (reference.DownloadExpiresAtMs <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
         {
-            reference = await RefreshReferenceAsync(reference, cancellationToken)
+            reference = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
                 .ConfigureAwait(false);
             refreshed = true;
             if (reference == null)
@@ -157,7 +176,7 @@ public sealed class GhostBattleSyncService
             .ConfigureAwait(false);
         if (!download.Succeeded && download.StatusCode is 403 or 404 && !refreshed)
         {
-            reference = await RefreshReferenceAsync(reference, cancellationToken)
+            reference = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
                 .ConfigureAwait(false);
             refreshed = true;
             if (reference != null)
@@ -211,22 +230,56 @@ public sealed class GhostBattleSyncService
 
     private async Task<GhostBattleSyncResult> QueryAndPersistAsync(
         string playerAccountId,
+        BppGameAuthSnapshot? gameAuth,
         CancellationToken cancellationToken
     )
     {
-        var result = await _modApiSession
-            .QueryGhostBattlesAgainstMeAsync(playerAccountId, MaxSyncBattleLimit, cancellationToken)
+        var session = await AcquireSessionAsync(
+                playerAccountId,
+                gameAuth,
+                forceRefresh: false,
+                cancellationToken
+            )
             .ConfigureAwait(false);
+        if (!session.Succeeded)
+            return session.Failure;
+
+        var result = await _modApiSession
+            .QueryGhostBattlesAgainstMeAsync(
+                playerAccountId,
+                MaxSyncBattleLimit,
+                cancellationToken,
+                session.Token
+            )
+            .ConfigureAwait(false);
+        if (!result.Succeeded && session.UsedCached && result.StatusCode is 401 or 409)
+        {
+            var refreshed = await AcquireSessionAsync(
+                    playerAccountId,
+                    gameAuth,
+                    forceRefresh: true,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (!refreshed.Succeeded)
+                return refreshed.Failure;
+
+            result = await _modApiSession
+                .QueryGhostBattlesAgainstMeAsync(
+                    playerAccountId,
+                    MaxSyncBattleLimit,
+                    cancellationToken,
+                    refreshed.Token
+                )
+                .ConfigureAwait(false);
+        }
+
         if (!result.Succeeded)
         {
+            if (result.StatusCode is 401 or 409)
+                ClearCachedSession(playerAccountId);
             if (result.StatusCode == 429)
-            {
-                var cooldown = TimeSpan.FromSeconds(Math.Max(1, result.RetryAfterSeconds ?? 60));
-                Interlocked.Exchange(
-                    ref _cooldownUntilUtcTicks,
-                    DateTimeOffset.UtcNow.Add(cooldown).UtcTicks
-                );
-            }
+                RecordCooldown(result.RetryAfterSeconds);
             return GhostBattleSyncResult.Failure(
                 result.Error ?? "ghost_sync_failed",
                 HistoryPanelGhostSyncReasonCode.QueryFailed,
@@ -256,12 +309,150 @@ public sealed class GhostBattleSyncService
         }
     }
 
-    private async Task<GhostBundleReference?> RefreshReferenceAsync(
-        GhostBundleReference reference,
+    private async Task<GhostSessionAcquireResult> AcquireSessionAsync(
+        string playerAccountId,
+        BppGameAuthSnapshot? gameAuth,
+        bool forceRefresh,
         CancellationToken cancellationToken
     )
     {
-        var result = await QueryAndPersistAsync(reference.LocalPlayerAccountId, cancellationToken)
+        if (_gameAuthReader == null)
+            return GhostSessionAcquireResult.NoAuth();
+
+        if (!forceRefresh && TryGetFreshCachedSession(playerAccountId, out var cachedToken))
+            return GhostSessionAcquireResult.Authenticated(cachedToken!, usedCached: true);
+
+        await _sessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!forceRefresh && TryGetFreshCachedSession(playerAccountId, out cachedToken))
+                return GhostSessionAcquireResult.Authenticated(cachedToken!, usedCached: true);
+
+            if (forceRefresh)
+                ClearCachedSession(playerAccountId);
+
+            if (gameAuth == null)
+            {
+                return GhostSessionAcquireResult.Failed(
+                    GhostBattleSyncResult.Failure(
+                        "game_auth_unavailable",
+                        HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+                    )
+                );
+            }
+
+            var exchanged = await _modApiSession
+                .CreateGhostSessionAsync(
+                    gameAuth.AccessToken,
+                    playerAccountId,
+                    gameAuth.Platform,
+                    gameAuth.Flavor,
+                    cancellationToken,
+                    gameAuth.IsSdk ? "sdk" : null
+                )
+                .ConfigureAwait(false);
+            if (exchanged.Succeeded)
+            {
+                if (!string.Equals(exchanged.AccountId, playerAccountId, StringComparison.Ordinal))
+                {
+                    return GhostSessionAcquireResult.Failed(
+                        GhostBattleSyncResult.Failure(
+                            "account_mismatch",
+                            HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+                        )
+                    );
+                }
+
+                lock (_sessionLock)
+                {
+                    _cachedSession = new CachedGhostSession(
+                        exchanged.AccountId!,
+                        exchanged.SessionToken!,
+                        exchanged.ExpiresAtUtc.UtcTicks
+                    );
+                }
+                return GhostSessionAcquireResult.Authenticated(
+                    exchanged.SessionToken!,
+                    usedCached: false
+                );
+            }
+
+            // Allow a newer Mod build to degrade cleanly if a server has not enabled /ghost-battles/session yet.
+            if (exchanged.StatusCode == 404)
+                return GhostSessionAcquireResult.NoAuth();
+
+            if (exchanged.StatusCode == 429)
+                RecordCooldown(exchanged.RetryAfterSeconds);
+
+            return GhostSessionAcquireResult.Failed(
+                GhostBattleSyncResult.Failure(
+                    exchanged.ErrorCode ?? "ghost_session_failed",
+                    HistoryPanelGhostSyncReasonCode.QueryFailed,
+                    exchanged.DiagnosticException
+                )
+            );
+        }
+        finally
+        {
+            _sessionGate.Release();
+        }
+    }
+
+    private bool TryGetFreshCachedSession(string playerAccountId, out string? token)
+    {
+        var minExpiryTicks = DateTimeOffset.UtcNow.Add(SessionRefreshSkew).UtcTicks;
+        lock (_sessionLock)
+        {
+            if (
+                _cachedSession is { } cached
+                && string.Equals(cached.AccountId, playerAccountId, StringComparison.Ordinal)
+                && cached.ExpiresAtUtcTicks > minExpiryTicks
+            )
+            {
+                token = cached.Token;
+                return true;
+            }
+        }
+        token = null;
+        return false;
+    }
+
+    private void ClearCachedSession(string playerAccountId)
+    {
+        lock (_sessionLock)
+        {
+            if (
+                _cachedSession != null
+                && string.Equals(
+                    _cachedSession.AccountId,
+                    playerAccountId,
+                    StringComparison.Ordinal
+                )
+            )
+                _cachedSession = null;
+        }
+    }
+
+    private void RecordCooldown(int? retryAfterSeconds)
+    {
+        var cooldown = TimeSpan.FromSeconds(Math.Max(1, retryAfterSeconds ?? 60));
+        Interlocked.Exchange(
+            ref _cooldownUntilUtcTicks,
+            DateTimeOffset.UtcNow.Add(cooldown).UtcTicks
+        );
+    }
+
+    private async Task<GhostBundleReference?> RefreshReferenceAsync(
+        GhostBundleReference reference,
+        BppGameAuthSnapshot? gameAuth,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await QueryAndPersistAsync(
+                reference.LocalPlayerAccountId,
+                gameAuth,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         return result.Succeeded
             ? _repository.TryGetGhostBundleReference(reference.LocalBattleId)
@@ -412,6 +603,67 @@ public sealed class GhostBattleSyncService
             );
             return null;
         }
+    }
+
+    private BppGameAuthSnapshot? ResolveGameAuthSnapshot()
+    {
+        if (_gameAuthReader == null)
+            return null;
+
+        try
+        {
+            var snapshot = _gameAuthReader();
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.AccessToken))
+                return null;
+            if (
+                !snapshot.IsSdk
+                && (
+                    string.IsNullOrWhiteSpace(snapshot.Platform)
+                    || string.IsNullOrWhiteSpace(snapshot.Flavor)
+                )
+            )
+                return null;
+            return snapshot;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed record CachedGhostSession(
+        string AccountId,
+        string Token,
+        long ExpiresAtUtcTicks
+    );
+
+    private readonly struct GhostSessionAcquireResult
+    {
+        private GhostSessionAcquireResult(
+            bool succeeded,
+            string? token,
+            bool usedCached,
+            GhostBattleSyncResult failure
+        )
+        {
+            Succeeded = succeeded;
+            Token = token;
+            UsedCached = usedCached;
+            Failure = failure;
+        }
+
+        public bool Succeeded { get; }
+        public string? Token { get; }
+        public bool UsedCached { get; }
+        public GhostBattleSyncResult Failure { get; }
+
+        public static GhostSessionAcquireResult NoAuth() => new(true, null, false, default);
+
+        public static GhostSessionAcquireResult Authenticated(string token, bool usedCached) =>
+            new(true, token, usedCached, default);
+
+        public static GhostSessionAcquireResult Failed(GhostBattleSyncResult failure) =>
+            new(false, null, false, failure);
     }
 
     private static GhostBattleReplayDownloadResult Failure(

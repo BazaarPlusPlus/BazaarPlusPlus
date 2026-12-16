@@ -34,7 +34,12 @@ async function uploadAndDiscover(
   expect(uploaded.status).toBe(201);
   const response = await worker.fetch(
     new Request(
-      `https://worker.test/ghost-battles?player_account_id=${opponentAccountId}`
+      `https://worker.test/ghost-battles?player_account_id=${opponentAccountId}`,
+      {
+        headers: {
+          'CF-Connecting-IP': `198.51.100.${opponentAccountId.length}`
+        }
+      }
     ),
     env
   );

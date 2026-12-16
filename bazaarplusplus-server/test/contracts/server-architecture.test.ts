@@ -186,7 +186,8 @@ describe('server architecture contracts', () => {
         }
       ),
       GHOST_BATTLE_RATE_LIMITER: { limit: async () => ({ success: false }) },
-      BUNDLE_UPLOAD_RATE_LIMITER: { limit: async () => ({ success: false }) }
+      BUNDLE_UPLOAD_RATE_LIMITER: { limit: async () => ({ success: false }) },
+      ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: false }) }
     } as unknown as Cloudflare.Env;
 
     const ghostRes = await worker.fetch(
@@ -196,6 +197,19 @@ describe('server architecture contracts', () => {
       poisonedEnv
     );
     expect(ghostRes.status).toBe(429);
+
+    const sessionRes = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles/session',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: 'invalid'
+        }
+      ),
+      poisonedEnv
+    );
+    expect(sessionRes.status).toBe(429);
 
     const uploadRes = await worker.fetch(
       new Request('https://mod-api-v6.bazaarplusplus.com/bundles', {

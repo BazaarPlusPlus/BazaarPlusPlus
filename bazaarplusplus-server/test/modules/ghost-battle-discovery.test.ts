@@ -2,7 +2,25 @@ import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import worker from '../../src/index';
+import {
+  signGhostSessionToken,
+  verifyGhostSessionToken
+} from '../../src/modules/ghost-session';
 import { makeBundleFixture, uploadRequest } from '../fixtures/bundle';
+
+const allowAllLimiters = {
+  GHOST_BATTLE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  GHOST_UNAUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: true }) }
+};
+
+function testEnv(overrides: Partial<Cloudflare.Env> = {}): Cloudflare.Env {
+  return {
+    ...env,
+    ...allowAllLimiters,
+    ...overrides
+  };
+}
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -43,7 +61,7 @@ describe('GET /ghost-battles', () => {
       new Request(
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
       ),
-      env
+      testEnv()
     );
     const { battles } = await response.json<{
       battles: Array<{
@@ -61,7 +79,7 @@ describe('GET /ghost-battles', () => {
     });
     expect(
       battles.map(({ download_expires_at_ms }) => download_expires_at_ms)
-    ).toEqual([clock.ms + 604_800_000, clock.ms + 604_800_000]);
+    ).toEqual([clock.ms + 900_000, clock.ms + 900_000]);
     expect(battles[1].download_url).toBe(battles[0].download_url);
     expect(new URL(battles[0].download_url).pathname).toBe(`/${objectKey}`);
   });
@@ -155,7 +173,7 @@ describe('GET /ghost-battles', () => {
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${accountB}`,
         { headers: { 'CF-Connecting-IP': '203.0.113.9' } }
       ),
-      env
+      testEnv()
     );
     expect(response.status).toBe(200);
     const body = await response.json<{
@@ -175,11 +193,12 @@ describe('GET /ghost-battles', () => {
       new URL(body.battles[0].download_url as string).searchParams.get(
         'X-Amz-Expires'
       )
-    ).toBe('604800');
+    ).toBe('900');
     const event = log.mock.calls
       .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
       .find(({ event }) => event === 'ghost.discovery');
     expect(event).toMatchObject({
+      auth: 'none',
       row_count: 2,
       limited: false,
       rate_limit_ms: expect.any(Number),
@@ -288,7 +307,7 @@ describe('GET /ghost-battles', () => {
       new Request(
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
       ),
-      env
+      testEnv()
     );
     const body = await response.json<{
       battles: Array<{ bundle_id: string }>;
@@ -334,7 +353,7 @@ describe('GET /ghost-battles', () => {
       new Request(
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
       ),
-      env
+      testEnv()
     );
     const body = await response.json<{
       battles: Array<{ battle_id: string }>;
@@ -395,7 +414,7 @@ describe('GET /ghost-battles', () => {
           new Request(
             `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
           ),
-          env
+          testEnv()
         );
         return response.json<{
           battles: Array<{ battle_id: string; player: { account_id: string } }>;
@@ -411,14 +430,13 @@ describe('GET /ghost-battles', () => {
   });
 
   test('returns storage_unavailable when the Ghost query fails', async () => {
-    const failingEnv = {
-      ...env,
+    const failingEnv = testEnv({
       DB: {
         prepare() {
           throw new Error('injected D1 query failure');
         }
-      }
-    } as unknown as Cloudflare.Env;
+      } as unknown as D1Database
+    });
 
     const response = await worker.fetch(
       new Request(
@@ -466,7 +484,7 @@ describe('GET /ghost-battles', () => {
       new Request(
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
       ),
-      env
+      testEnv()
     );
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
@@ -476,5 +494,329 @@ describe('GET /ghost-battles', () => {
         retryable: true
       }
     });
+  });
+
+  test('enforces the stricter unauthenticated limiter only on legacy requests in optional mode', async () => {
+    let unauthCalls = 0;
+    const account = 'ghost-unauth-limit-account';
+    const { sessionToken } = await signGhostSessionToken(
+      env.ACCOUNT_CODE_SECRET!,
+      account
+    );
+    const limitedEnv = testEnv({
+      GHOST_AUTH_MODE: 'optional',
+      GHOST_UNAUTH_RATE_LIMITER: {
+        async limit() {
+          unauthCalls += 1;
+          return { success: false };
+        }
+      }
+    });
+
+    const unauthRes = await worker.fetch(
+      new Request(
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+        { headers: { 'CF-Connecting-IP': '198.51.100.44' } }
+      ),
+      limitedEnv
+    );
+    expect(unauthRes.status).toBe(429);
+    expect(unauthRes.headers.get('retry-after')).toBe('60');
+    expect(unauthCalls).toBe(1);
+
+    const authRes = await worker.fetch(
+      new Request(
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+        {
+          headers: {
+            'CF-Connecting-IP': '198.51.100.44',
+            Authorization: `Bearer ${sessionToken}`
+          }
+        }
+      ),
+      limitedEnv
+    );
+    expect(authRes.status).toBe(200);
+    expect(unauthCalls).toBe(1);
+  });
+
+  test('authenticated session scopes discovery to the verified account and allows omitting player_account_id', async () => {
+    const now = Date.now();
+    const account = 'ghost-auth-owner';
+    const otherAccount = 'ghost-auth-other';
+    const fixture = await makeBundleFixture({
+      bundleId: '01J00000000000000000000251',
+      runId: 'ghost-auth-run-1',
+      uploaderAccountId: account,
+      opponentAccountId: account,
+      createdAtMs: now - 5_000
+    });
+    expect(
+      (await worker.fetch(uploadRequest(fixture.body, fixture.headers), env))
+        .status
+    ).toBe(201);
+
+    const { sessionToken } = await signGhostSessionToken(
+      env.ACCOUNT_CODE_SECRET!,
+      account,
+      now
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const omittedQuery = await worker.fetch(
+      new Request('https://mod-api-v6.bazaarplusplus.com/ghost-battles', {
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      }),
+      testEnv({ GHOST_AUTH_MODE: 'required' })
+    );
+    expect(omittedQuery.status).toBe(200);
+    const body = await omittedQuery.json<{
+      battles: Array<{ opponent: { account_id: string } }>;
+    }>();
+    expect(body.battles).toHaveLength(1);
+    expect(body.battles[0].opponent.account_id).toBe(account);
+    const event = log.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find(({ event }) => event === 'ghost.discovery');
+    expect(event).toMatchObject({ auth: 'session', row_count: 1 });
+
+    const mismatch = await worker.fetch(
+      new Request(
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${otherAccount}`,
+        { headers: { Authorization: `Bearer ${sessionToken}` } }
+      ),
+      testEnv({ GHOST_AUTH_MODE: 'required' })
+    );
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toMatchObject({
+      error: { code: 'account_mismatch', retryable: false }
+    });
+  });
+
+  test('rejects invalid, tampered, expired, or wrong-scheme Authorization headers even in optional mode', async () => {
+    const now = Date.now();
+    const { sessionToken } = await signGhostSessionToken(
+      env.ACCOUNT_CODE_SECRET!,
+      'ghost-bad-token-acct',
+      now
+    );
+    const parts = sessionToken.split('.');
+    const base64UrlAlphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const tampered = `${parts[0]}.${parts[1]}.${parts[2].startsWith('A') ? 'B' : 'A'}${parts[2].slice(1)}`;
+    const lastSigIndex = base64UrlAlphabet.indexOf(parts[2].slice(-1));
+    expect(lastSigIndex % 4).toBe(0);
+    const nonCanonicalSig = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -1)}${base64UrlAlphabet[lastSigIndex + 1]}`;
+    const expired = (
+      await signGhostSessionToken(
+        env.ACCOUNT_CODE_SECRET!,
+        'ghost-bad-token-acct',
+        now - 13 * 60 * 60 * 1000
+      )
+    ).sessionToken;
+
+    for (const header of [
+      '',
+      'Basic dXNlcjpwYXNz',
+      'Bearer',
+      'Bearer not-a-token',
+      `Bearer ${tampered}`,
+      `Bearer ${nonCanonicalSig}`,
+      `Bearer ${expired}`
+    ]) {
+      const response = await worker.fetch(
+        new Request(
+          'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=ghost-bad-token-acct',
+          { headers: { Authorization: header } }
+        ),
+        testEnv({ GHOST_AUTH_MODE: 'optional' })
+      );
+      expect(response.status, `header=${header}`).toBe(401);
+      expect(await response.json()).toMatchObject({
+        error: { code: 'unauthorized', retryable: false }
+      });
+    }
+  });
+
+  test('required auth mode rejects unauthenticated callers before query parsing or D1 access', async () => {
+    let dbTouched = false;
+    const response = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?unknown=1'
+      ),
+      testEnv({
+        GHOST_AUTH_MODE: 'required',
+        DB: {
+          prepare() {
+            dbTouched = true;
+            throw new Error('DB must not be touched');
+          }
+        } as unknown as D1Database
+      })
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'unauthorized', retryable: false }
+    });
+    expect(dbTouched).toBe(false);
+  });
+
+  test('invalid GHOST_AUTH_MODE fails closed with internal_error', async () => {
+    const errorLog = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const response = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=account-local'
+      ),
+      testEnv({ GHOST_AUTH_MODE: 'requried' })
+    );
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'internal_error', retryable: true }
+    });
+    expect(errorLog).toHaveBeenCalledOnce();
+  });
+});
+
+describe('POST /ghost-battles/session', () => {
+  const sessionRequest = (body: unknown) =>
+    new Request('https://mod-api-v6.bazaarplusplus.com/ghost-battles/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+  test('issues a 12-hour stateless session token for legacy and Bazaar.Sdk game credentials', async () => {
+    const now = 1_789_210_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ id: 'legacy-uuid-acct', userName: 'LegacyPlayer' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const legacyRes = await worker.fetch(
+      sessionRequest({
+        game_token: 'legacy-tok',
+        game_account_id: 'legacy-uuid-acct',
+        platform: 'Steam',
+        flavor: 'Paid'
+      }),
+      testEnv()
+    );
+    expect(legacyRes.status).toBe(200);
+    const legacyBody = await legacyRes.json<{
+      session_token: string;
+      account_id: string;
+      expires_at_ms: number;
+    }>();
+    expect(legacyBody.account_id).toBe('legacy-uuid-acct');
+    expect(legacyBody.expires_at_ms).toBe(now + 12 * 60 * 60 * 1000);
+    expect(legacyBody.session_token).toMatch(/^bppg1\./);
+    expect(
+      await verifyGhostSessionToken(
+        env.ACCOUNT_CODE_SECRET!,
+        legacyBody.session_token,
+        now
+      )
+    ).toEqual({
+      gameAccountId: 'legacy-uuid-acct',
+      expiresAtMs: now + 12 * 60 * 60 * 1000
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        '{"id":9007199254740993,"player":{"profile":{"username":"SdkPlayer"}}}',
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const sdkRes = await worker.fetch(
+      sessionRequest({
+        auth_provider: 'sdk',
+        game_token: 'sdk-tok',
+        game_account_id: '9007199254740993'
+      }),
+      testEnv()
+    );
+    expect(sdkRes.status).toBe(200);
+    const sdkBody = await sdkRes.json<{
+      session_token: string;
+      account_id: string;
+      expires_at_ms: number;
+    }>();
+    expect(sdkBody.account_id).toBe('9007199254740993');
+    expect(
+      await verifyGhostSessionToken(
+        env.ACCOUNT_CODE_SECRET!,
+        sdkBody.session_token,
+        now
+      )
+    ).toEqual({
+      gameAccountId: '9007199254740993',
+      expiresAtMs: now + 12 * 60 * 60 * 1000
+    });
+  });
+
+  test('rejects invalid game tokens, account mismatches, and upstream errors', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    fetchSpy.mockResolvedValueOnce(new Response('denied', { status: 401 }));
+    const rejected = await worker.fetch(
+      sessionRequest({
+        game_token: 'bad-tok',
+        game_account_id: 'acct-1',
+        platform: 'Steam',
+        flavor: 'Paid'
+      }),
+      testEnv()
+    );
+    expect(rejected.status).toBe(401);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: 'game_token_rejected', retryable: false }
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 'other-acct', userName: 'Other' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+    const mismatch = await worker.fetch(
+      sessionRequest({
+        game_token: 'valid-tok',
+        game_account_id: 'acct-1',
+        platform: 'Steam',
+        flavor: 'Paid'
+      }),
+      testEnv()
+    );
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toMatchObject({
+      error: { code: 'account_mismatch', retryable: false }
+    });
+
+    const errorLog = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    fetchSpy.mockResolvedValueOnce(
+      new Response('upstream down', { status: 503 })
+    );
+    const unavailable = await worker.fetch(
+      sessionRequest({
+        game_token: 'valid-tok',
+        game_account_id: 'acct-1',
+        platform: 'Steam',
+        flavor: 'Paid'
+      }),
+      testEnv()
+    );
+    expect(unavailable.status).toBe(502);
+    expect(await unavailable.json()).toMatchObject({
+      error: { code: 'game_api_unavailable', retryable: true }
+    });
+    expect(errorLog).toHaveBeenCalledOnce();
   });
 });

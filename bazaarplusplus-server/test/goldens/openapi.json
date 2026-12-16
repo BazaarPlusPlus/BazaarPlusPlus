@@ -840,24 +840,194 @@
         }
       }
     },
+    "/ghost-battles/session": {
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Exchange an official game token for a Ghost discovery session",
+        "description": "Per-client rate limited before parsing. Verifies the official game token against the read-only official account endpoint and mints a 12-hour stateless HMAC-signed Bearer token (`bppg1.…`) scoped to the verified game account for `GET /ghost-battles`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GhostSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ghost discovery session issued",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GhostSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `invalid_body`: Missing, malformed, or invalid JSON request body",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `game_token_rejected`: Official game API rejected the game access token",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `account_mismatch`: Official game account ID differs from the claimed game account ID",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `rate_limited` (retryable): Request rate exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "const": "60"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "- `internal_error` (retryable): Unclassified server error or invalid service configuration",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "- `game_api_unavailable` (retryable): Official game API is unavailable or timed out",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "- `storage_unavailable` (retryable): Storage, email delivery, signing, or rate limiter unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ghost-battles": {
       "get": {
         "tags": [
           "Discovery"
         ],
         "summary": "Discover Ghost Battles against a player",
-        "description": "Per-client rate limited before parsing. Looks back exactly five days. An unknown account returns an empty list.",
+        "description": "Per-client rate limited before parsing. Accepts a `Bearer` session token from `POST /ghost-battles/session` (mandatory when `GHOST_AUTH_MODE=required`; legacy unauthenticated callers under `GHOST_AUTH_MODE=optional` are capped by a stricter rate limiter). Looks back exactly five days and signs 15-minute R2 download URLs. An unknown account returns an empty list.",
         "parameters": [
           {
             "in": "query",
             "name": "player_account_id",
             "schema": {
+              "description": "The local player whose Ghosts to find; optional when authenticated via a Ghost session token (must match the token subject if provided), required for legacy unauthenticated requests",
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
-              "description": "The local player whose Ghosts to find"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
             },
-            "required": true,
-            "description": "The local player whose Ghosts to find"
+            "description": "The local player whose Ghosts to find; optional when authenticated via a Ghost session token (must match the token subject if provided), required for legacy unauthenticated requests"
           },
           {
             "in": "query",
@@ -868,6 +1038,15 @@
               "minimum": 1,
               "maximum": 200
             }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "Optional during rollout (`GHOST_AUTH_MODE=optional`), required under `GHOST_AUTH_MODE=required`: `Bearer <session_token>` from `POST /ghost-battles/session`",
+              "type": "string"
+            },
+            "description": "Optional during rollout (`GHOST_AUTH_MODE=optional`), required under `GHOST_AUTH_MODE=required`: `Bearer <session_token>` from `POST /ghost-battles/session`"
           }
         ],
         "responses": {
@@ -891,6 +1070,42 @@
           },
           "400": {
             "description": "- `invalid_query`: Missing, repeated, unknown, or invalid query parameter",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "headers": {
+              "X-Request-Id": {
+                "description": "CF-Ray, or a server UUID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `account_mismatch`: Official game account ID differs from the claimed game account ID",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1740,6 +1955,93 @@
   },
   "components": {
     "schemas": {
+      "GhostSessionRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LegacyGhostSessionRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SdkGhostSessionRequest"
+          }
+        ]
+      },
+      "LegacyGhostSessionRequest": {
+        "type": "object",
+        "properties": {
+          "game_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "game_account_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Opaque identity"
+          },
+          "auth_provider": {
+            "description": "Legacy official verification backend (`enter.playthebazaar.com`); default when omitted",
+            "type": "string",
+            "const": "legacy"
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          },
+          "flavor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          }
+        },
+        "required": [
+          "game_token",
+          "game_account_id",
+          "platform",
+          "flavor"
+        ],
+        "additionalProperties": false
+      },
+      "SdkGhostSessionRequest": {
+        "type": "object",
+        "properties": {
+          "game_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "game_account_id": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-7])$",
+            "description": "Positive signed 64-bit decimal Bazaar.Sdk account ID"
+          },
+          "auth_provider": {
+            "type": "string",
+            "const": "sdk",
+            "description": "Bazaar.Sdk official verification backend (`api.playthebazaar.com`)"
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          },
+          "flavor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n\\t]{1,64}$"
+          }
+        },
+        "required": [
+          "game_token",
+          "game_account_id",
+          "auth_provider"
+        ],
+        "additionalProperties": false
+      },
       "AccountBindRequest": {
         "oneOf": [
           {
@@ -2288,6 +2590,32 @@
         ],
         "additionalProperties": false
       },
+      "GhostSessionResponse": {
+        "type": "object",
+        "properties": {
+          "session_token": {
+            "type": "string",
+            "description": "Stateless HMAC-signed Bearer token (`bppg1.…`) scoped to `account_id` for `GET /ghost-battles`"
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Opaque identity"
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Unix time in milliseconds"
+          }
+        },
+        "required": [
+          "session_token",
+          "account_id",
+          "expires_at_ms"
+        ],
+        "additionalProperties": false
+      },
       "GhostDiscoveryResponse": {
         "type": "object",
         "properties": {
@@ -2447,7 +2775,7 @@
           "download_url": {
             "type": "string",
             "format": "uri",
-            "description": "Seven-day R2 presigned GET URL; a bearer capability for the complete Bundle"
+            "description": "Fifteen-minute R2 presigned GET URL; a bearer capability for the complete Bundle"
           },
           "download_expires_at_ms": {
             "type": "integer",

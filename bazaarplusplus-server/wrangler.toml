@@ -23,6 +23,11 @@ head_sampling_rate = 1.0
 
 [vars]
 R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
+# Two-phase rollout switch for GET /ghost-battles authentication:
+# - "optional": accepts verified bppg1. session tokens and allows legacy
+#   unauthenticated Mod clients under GHOST_UNAUTH_RATE_LIMITER.
+# - "required": rejects unauthenticated GET /ghost-battles with 401.
+GHOST_AUTH_MODE = "optional"
 
 [[routes]]
 pattern = "mod-api-v6.bazaarplusplus.com"
@@ -50,7 +55,17 @@ name = "GHOST_BATTLE_RATE_LIMITER"
 namespace_id = "1002"
 
 [ratelimits.simple]
-limit = 60
+limit = 15
+period = 60
+
+[[ratelimits]]
+name = "GHOST_UNAUTH_RATE_LIMITER"
+# Tighter per-client cap applied only to legacy unauthenticated Ghost queries
+# while GHOST_AUTH_MODE = "optional". Unique in the account.
+namespace_id = "1006"
+
+[ratelimits.simple]
+limit = 1
 period = 60
 
 [[ratelimits]]

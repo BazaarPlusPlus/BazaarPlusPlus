@@ -3,12 +3,14 @@ export interface Env {
   REVIEWS_DB: D1Database;
   BUNDLE_BUCKET: R2Bucket;
   GHOST_BATTLE_RATE_LIMITER: RateLimit;
+  GHOST_UNAUTH_RATE_LIMITER: RateLimit;
   BUNDLE_UPLOAD_RATE_LIMITER: RateLimit;
   ACCOUNT_RATE_LIMITER: RateLimit;
   LOGIN_EMAIL_RATE_LIMITER: RateLimit;
   EMAIL?: SendEmail;
 
   R2_ACCOUNT_ID: string;
+  GHOST_AUTH_MODE?: string;
   R2_PRESIGN_ACCESS_KEY_ID: string;
 
   R2_PRESIGN_SECRET_ACCESS_KEY: string;

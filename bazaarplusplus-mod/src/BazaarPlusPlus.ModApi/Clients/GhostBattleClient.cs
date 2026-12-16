@@ -1,14 +1,18 @@
 #nullable enable
 using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.ModApi.Http;
 using BazaarPlusPlus.ModApi.Models;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace BazaarPlusPlus.ModApi.Clients;
 
 internal sealed class GhostBattleClient
 {
+    private static readonly TimeSpan SessionRequestTimeout = TimeSpan.FromSeconds(15);
     private readonly HttpClient _httpClient;
     private readonly ModApiRoutes _routes;
 
@@ -18,10 +22,94 @@ internal sealed class GhostBattleClient
         _routes = routes ?? throw new ArgumentNullException(nameof(routes));
     }
 
+    public async Task<GhostSessionResult> CreateSessionAsync(
+        string gameToken,
+        string gameAccountId,
+        string platform,
+        string flavor,
+        CancellationToken cancellationToken,
+        string? authProvider = null
+    )
+    {
+        if (string.IsNullOrWhiteSpace(gameToken))
+            return GhostSessionResult.Failure("game_token_required");
+        if (string.IsNullOrWhiteSpace(gameAccountId))
+            return GhostSessionResult.Failure("game_account_id_required");
+
+        var payload = new JObject
+        {
+            ["game_token"] = gameToken.Trim(),
+            ["game_account_id"] = gameAccountId.Trim(),
+        };
+        if (!string.IsNullOrWhiteSpace(authProvider))
+            payload["auth_provider"] = authProvider!.Trim();
+        if (!string.IsNullOrWhiteSpace(platform))
+            payload["platform"] = platform.Trim();
+        if (!string.IsNullOrWhiteSpace(flavor))
+            payload["flavor"] = flavor.Trim();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SessionRequestTimeout);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, _routes.CreateGhostSession)
+            {
+                Content = new StringContent(
+                    payload.ToString(Formatting.None),
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+            using var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            var parsed = await ModApiResponse
+                .ReadAsync(response, ModApiBodyReadPolicy.Json, timeout.Token)
+                .ConfigureAwait(false);
+            if (!parsed.IsSuccess || parsed.StatusCode != 200)
+            {
+                return GhostSessionResult.Failure(
+                    ResolveErrorCode(parsed),
+                    parsed.StatusCode,
+                    parsed.RetryAfterSeconds
+                );
+            }
+
+            try
+            {
+                var body = JObject.Parse(parsed.Body);
+                var sessionToken = ReadString(body, "session_token");
+                var accountId = ReadString(body, "account_id");
+                if (
+                    sessionToken != null
+                    && accountId != null
+                    && TryReadUnixMilliseconds(body["expires_at_ms"], out var expiresAt)
+                )
+                    return GhostSessionResult.Success(sessionToken, accountId, expiresAt);
+            }
+            catch { }
+
+            return GhostSessionResult.Failure("invalid_response", parsed.StatusCode);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return GhostSessionResult.Failure("request_timeout");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return GhostSessionResult.Failure("transport_error", diagnosticException: ex);
+        }
+    }
+
     public async Task<GhostBattleQueryResult> QueryAgainstMeAsync(
         string playerAccountId,
         int limit,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string? sessionToken = null
     )
     {
         if (string.IsNullOrWhiteSpace(playerAccountId))
@@ -35,6 +123,11 @@ internal sealed class GhostBattleClient
                     $"player_account_id={Uri.EscapeDataString(playerAccountId.Trim())}&limit={Math.Clamp(limit, 1, 200)}",
             }.Uri.ToString();
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            if (!string.IsNullOrWhiteSpace(sessionToken))
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    "Bearer",
+                    sessionToken!.Trim()
+                );
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
@@ -216,6 +309,12 @@ internal sealed class GhostBattleClient
             ? value.ToLowerInvariant()
             : "unknown";
 
+    private static string ResolveErrorCode(ModApiResponse response) =>
+        response.Error.Shape == ModApiEnvelopeShape.Nested
+        && !string.IsNullOrWhiteSpace(response.Error.Code)
+            ? response.Error.Code!
+            : response.UserCode;
+
     private static string? ReadString(JObject source, string name)
     {
         var value =
@@ -340,4 +439,60 @@ public readonly struct GhostBundleDownloadResult
 
     public static GhostBundleDownloadResult Failure(string error, int? statusCode = null) =>
         Failure(new ModApiFailure(error), statusCode);
+}
+
+public readonly struct GhostSessionResult
+{
+    private GhostSessionResult(
+        bool succeeded,
+        string? sessionToken,
+        string? accountId,
+        DateTimeOffset expiresAtUtc,
+        string? errorCode,
+        int? statusCode,
+        int? retryAfterSeconds,
+        Exception? diagnosticException
+    )
+    {
+        Succeeded = succeeded;
+        SessionToken = sessionToken;
+        AccountId = accountId;
+        ExpiresAtUtc = expiresAtUtc;
+        ErrorCode = errorCode;
+        StatusCode = statusCode;
+        RetryAfterSeconds = retryAfterSeconds;
+        DiagnosticException = diagnosticException;
+    }
+
+    public bool Succeeded { get; }
+    public string? SessionToken { get; }
+    public string? AccountId { get; }
+    public DateTimeOffset ExpiresAtUtc { get; }
+    public string? ErrorCode { get; }
+    public int? StatusCode { get; }
+    public int? RetryAfterSeconds { get; }
+    public Exception? DiagnosticException { get; }
+
+    public static GhostSessionResult Success(
+        string sessionToken,
+        string accountId,
+        DateTimeOffset expiresAtUtc
+    ) => new(true, sessionToken, accountId, expiresAtUtc, null, 200, null, null);
+
+    public static GhostSessionResult Failure(
+        string errorCode,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        Exception? diagnosticException = null
+    ) =>
+        new(
+            false,
+            null,
+            null,
+            default,
+            errorCode,
+            statusCode,
+            retryAfterSeconds,
+            diagnosticException
+        );
 }

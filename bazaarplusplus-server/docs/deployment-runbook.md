@@ -36,7 +36,7 @@ Create an R2 S3 API credential scoped to `bazaarplusplus-bundle-v6` with Object 
 
 ## 3. Configure rate limiting and secrets
 
-`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. V6 uses `1002` for Ghost discovery (60 calls per 60 seconds), `1003` for Bundle upload (120 calls per 60 seconds, far above one mod's three uploads per 180-second pump tick, so a shared NAT stays under it), `1004` for account requests per client, and `1005` for website logins per email.
+`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. V6 uses `1002` for Ghost discovery (15 calls per 60 seconds), `1003` for Bundle upload (120 calls per 60 seconds, far above one mod's three uploads per 180-second pump tick, so a shared NAT stays under it), `1004` for account and Ghost session requests per client (20 calls per 60 seconds), `1005` for website logins per email, and `1006` for legacy unauthenticated Ghost discovery while `GHOST_AUTH_MODE = "optional"` (1 call per 60 seconds). Once authenticated Mod builds have rolled out (tracked via `event = "ghost.discovery"` grouped by `auth`), switch `GHOST_AUTH_MODE` in `wrangler.toml` to `"required"` and redeploy to reject unauthenticated Ghost queries with `401 unauthorized`.
 
 Generate two independent service tokens for V6. They must differ from each other and from every other token:
 

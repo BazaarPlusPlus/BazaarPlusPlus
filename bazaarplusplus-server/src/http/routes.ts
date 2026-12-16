@@ -9,6 +9,7 @@ import {
 import { collectBotBundles, findBotPlayers } from '../modules/bot-queries';
 import { ingestBundle } from '../modules/bundle-ingest';
 import { discoverGhostBattles } from '../modules/ghost-battle-discovery';
+import { createGhostSession } from '../modules/ghost-session';
 import {
   ingestRunReviews,
   listPendingRunReviews
@@ -26,8 +27,11 @@ import {
   BundleCollectionPage,
   BundleReceipt,
   CollectionQuery,
+  GhostAuthHeaders,
   GhostDiscoveryResponse,
   GhostQuery,
+  GhostSessionRequest,
+  GhostSessionResponse,
   HealthResponse,
   IngestHeaders,
   RunReviewBatchRequest,
@@ -217,6 +221,46 @@ export const ROUTES = [
     }
   },
   {
+    path: '/ghost-battles/session',
+    method: 'POST',
+    handler: async (context) => ({
+      status: 200,
+      body: await createGhostSession(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Discovery'],
+      summary: 'Exchange an official game token for a Ghost discovery session',
+      description:
+        'Per-client rate limited before parsing. Verifies the official game token against the ' +
+        'read-only official account endpoint and mints a 12-hour stateless HMAC-signed Bearer ' +
+        'token (`bppg1.…`) scoped to the verified game account for `GET /ghost-battles`.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: GhostSessionRequest }
+        }
+      },
+      responses: {
+        '200': {
+          description: 'Ghost discovery session issued',
+          content: { 'application/json': { schema: GhostSessionResponse } }
+        }
+      },
+      errors: [
+        'invalid_body',
+        'game_token_rejected',
+        'account_mismatch',
+        'rate_limited',
+        'game_api_unavailable',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
     path: '/ghost-battles',
     method: 'GET',
     handler: async (context) => ({
@@ -231,16 +275,25 @@ export const ROUTES = [
       tags: ['Discovery'],
       summary: 'Discover Ghost Battles against a player',
       description:
-        'Per-client rate limited before parsing. Looks back exactly five days. An unknown account ' +
-        'returns an empty list.',
-      requestParams: { query: GhostQuery },
+        'Per-client rate limited before parsing. Accepts a `Bearer` session token from ' +
+        '`POST /ghost-battles/session` (mandatory when `GHOST_AUTH_MODE=required`; legacy ' +
+        'unauthenticated callers under `GHOST_AUTH_MODE=optional` are capped by a stricter ' +
+        'rate limiter). Looks back exactly five days and signs 15-minute R2 download URLs. ' +
+        'An unknown account returns an empty list.',
+      requestParams: { query: GhostQuery, header: GhostAuthHeaders },
       responses: {
         '200': {
           description: 'Ghost Battle summaries',
           content: { 'application/json': { schema: GhostDiscoveryResponse } }
         }
       },
-      errors: ['invalid_query', 'rate_limited', 'storage_unavailable']
+      errors: [
+        'invalid_query',
+        'unauthorized',
+        'account_mismatch',
+        'rate_limited',
+        'storage_unavailable'
+      ]
     }
   },
   {
