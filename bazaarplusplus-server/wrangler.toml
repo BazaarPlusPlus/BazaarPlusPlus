@@ -27,7 +27,7 @@ R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
 # - "optional": accepts verified bppg1. session tokens and allows legacy
 #   unauthenticated Mod clients under GHOST_UNAUTH_RATE_LIMITER.
 # - "required": rejects unauthenticated GET /ghost-battles with 401.
-GHOST_AUTH_MODE = "optional"
+GHOST_AUTH_MODE = "required"
 
 [[routes]]
 pattern = "mod-api-v6.bazaarplusplus.com"
