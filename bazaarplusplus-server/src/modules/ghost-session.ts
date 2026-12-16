@@ -99,7 +99,11 @@ export async function verifyGhostSessionToken(
     return null;
   }
   const sigBytes = fromBase64Url(sigB64);
-  if (sigBytes === null || sigBytes.byteLength !== HMAC_SHA256_BYTES) {
+  if (
+    sigBytes === null ||
+    sigBytes.byteLength !== HMAC_SHA256_BYTES ||
+    toBase64Url(sigBytes) !== sigB64
+  ) {
     return null;
   }
 

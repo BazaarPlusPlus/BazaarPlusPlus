@@ -601,7 +601,12 @@ describe('GET /ghost-battles', () => {
       now
     );
     const parts = sessionToken.split('.');
-    const tampered = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -1)}${parts[2].endsWith('A') ? 'B' : 'A'}`;
+    const base64UrlAlphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const tampered = `${parts[0]}.${parts[1]}.${parts[2].startsWith('A') ? 'B' : 'A'}${parts[2].slice(1)}`;
+    const lastSigIndex = base64UrlAlphabet.indexOf(parts[2].slice(-1));
+    expect(lastSigIndex % 4).toBe(0);
+    const nonCanonicalSig = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -1)}${base64UrlAlphabet[lastSigIndex + 1]}`;
     const expired = (
       await signGhostSessionToken(
         env.ACCOUNT_CODE_SECRET!,
@@ -616,6 +621,7 @@ describe('GET /ghost-battles', () => {
       'Bearer',
       'Bearer not-a-token',
       `Bearer ${tampered}`,
+      `Bearer ${nonCanonicalSig}`,
       `Bearer ${expired}`
     ]) {
       const response = await worker.fetch(
