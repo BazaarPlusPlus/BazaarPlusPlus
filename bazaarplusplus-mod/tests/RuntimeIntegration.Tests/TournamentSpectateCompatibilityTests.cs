@@ -410,6 +410,8 @@ public sealed class TournamentSpectateCompatibilityTests
         }
         finally
         {
+            // Pooled connections keep bazaarplusplus.db open on Windows.
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (Directory.Exists(tempRoot))
                 Directory.Delete(tempRoot, recursive: true);
         }
