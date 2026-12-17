@@ -6,7 +6,7 @@ Source: `Badge` in `packages/ui/src/Badge.tsx` (`.bpp-badge*`), which the instal
 
 - Tones: `ok` (success), `warn` (warning), `bad` (danger-text), `busy` (accent, pulsing dot), `accent` (accent, static) and `neutral` (the default tone: text-2 on bg-hover).
 - Each tone is its colour as text on its own `-subtle` fill, and every pairing holds 4.5:1.
-- Always say the status in words: 已安装 / Installed, 需要重新安装 / Needs reinstall, Checking. Never show a dot or a colour alone.
+- Always say the status in words: 已安装 / Installed, 需要重新安装 / Reinstall required, Checking. Never show a dot or a colour alone.
 
 ## Outcome tiers: no dot
 

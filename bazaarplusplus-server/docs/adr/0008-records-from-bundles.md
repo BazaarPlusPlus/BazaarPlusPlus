@@ -10,7 +10,7 @@
 ## 决策
 
 1. **战绩就是 Bundle**：已链接账号的战绩，是 `bundles` 中 `uploader_account_id` 属于该账号链接的游戏账号 ID（主 ID，或 [ADR 0007](0007-site-first-accounts.md) 保留的旧版 UUID）、而且对象仍在 R2 中的行，也就是最近 8 天（`R2_RETENTION_MS`）上传的排位局（只有排位局会生成 Bundle）。服务端不复制、不长期保存战绩；Bundle 过期，战绩也随之消失。
-2. **摘要存在 Bundle 行上**：每次 Bundle 入库都把 manifest 的 `projection.run` 终局字段（英雄、胜负、段位、分数、分数变化、结束时间）和 Run 段在对象中的字节范围写进 `bundles` 的列。列表与统计只读 D1；单局详情按字节范围从原 Bundle 对象读出 Run 段，交给浏览器解码。没有终局字段的行（发布版 Mod 写空 `projection.run`）不算战绩。
+2. **摘要存在 Bundle 行上**：每次 Bundle 入库都把 manifest 的 `projection.run` 终局字段（英雄、胜负、最终声望、段位、分数、分数变化、结束时间）和 Run 段在对象中的字节范围写进 `bundles` 的列。列表与统计只读 D1；单局详情按字节范围从原 Bundle 对象读出 Run 段，交给浏览器解码。没有终局字段的行（发布版 Mod 写空 `projection.run`）不算战绩。
 3. **三条网站路由用同一个归属条件**：`uploader_account_id` 属于会话账号链接的游戏账号 ID，`stored_at_ms` 在 R2 保留窗口内，`ended_at_ms` 不为空。列表、单局摘要和 Run 段都按它判断，所以不会列出对象已经删除的局。
 4. **没有设备令牌**：删除 `bpp_device_tokens`、`POST /account/devices`、`GET /account/me`、上传与 Ghost 查询上的影子鉴权，以及 Mod 中的令牌存储。`POST /account/bind` 用绑定码和官方游戏令牌链接游戏账号后，只返回游戏昵称和打码邮箱。Mod 不保存链接状态；链接状态只在网站上看。
 5. **解绑与注销不删除 Bundle**：这些 Bundle 是普通的 Ghost 数据，和未绑定玩家的一样按 ADR 0002 过期。解绑后网站不再显示它们。
@@ -25,7 +25,7 @@ Bundle 里的 `player_account_id` 是客户端自报的。Ghost 已经按它分�
 
 - 绑定后，最近 8 天里由能写终局字段的 Mod 上传的局立即出现，不需要补传。
 - 网站只显示最近 8 天，统计也只算这 8 天。
-- 每个 Bundle 行多 9 列。15 天的 D1 保留窗口里约 54 万行，约多 50 MB。
+- 每个 Bundle 行多 10 列（迁移 0007 的 9 列加迁移 0008 的 `prestige`）。15 天的 D1 保留窗口里约 54 万行，约多 50 MB。
 - ADR 0002 的保留规则不变；R2 的 `account-runs/` 前缀不再使用。
 
 ## 替代方案

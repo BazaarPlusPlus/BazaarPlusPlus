@@ -1,4 +1,4 @@
-name: Steam snapshot watch
+name: Operations / Steam snapshot watch
 
 on:
   schedule:

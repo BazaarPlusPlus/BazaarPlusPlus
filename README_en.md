@@ -49,20 +49,20 @@ All platforms upload run and replay data in the background while outside a run, 
 
 ## Development
 
-| Directory                   | Contents                                                                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `bazaarplusplus-mod/`       | The in-game mod: shared Core, desktop BepInEx Host, Android MelonLoader Host                    |
-| `bazaarplusplus-installer/` | The desktop installer (Tauri 2 + React)                                                         |
-| `bazaarplusplus-android/`   | The Android app: launches the official game and loads the mod                                   |
-| `bazaarplusplus-server/`    | Cloudflare Worker: Bundle upload, Ghost discovery, BazaarDB delivery, BPP Accounts, and Records |
-| `bazaarplusplus-bot/`       | QQ commands, account bindings, and player report images                                         |
-| `bazaarplusplus-analyzer/`  | Turns Bundles into hero and build snapshots                                                     |
-| `bazaarplusplus-ui-docs/`   | [UI kit documentation](https://ui.bazaarplusplus.com)                                           |
-| `bazaarplusplus-site/`      | bazaarplusplus.com                                                                              |
-| `packages/ui/`              | Standalone React 19 + Tailwind 4 UI kit (`@bazaarplusplus/ui`)                                  |
-| `packages/runs/`            | Shared internal run message stream and decision projection (`@bpp/runs`)                        |
-| `design/`                   | Cross-platform design tokens, brand mark, and guidelines                                        |
-| `VERSION`, `release/`       | Product version and the release pipeline                                                        |
+| Directory                                                | Contents                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | The in-game mod: shared Core, desktop BepInEx Host, Android MelonLoader Host                    |
+| [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | The desktop installer (Tauri 2 + React)                                                         |
+| [`bazaarplusplus-android/`](bazaarplusplus-android/)     | The Android app: launches the official game and loads the mod                                   |
+| [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker: Bundle upload, Ghost discovery, BazaarDB delivery, BPP Accounts, and Records |
+| [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ commands, account bindings, and player report images                                         |
+| [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | Turns Bundles into hero and build snapshots                                                     |
+| [`bazaarplusplus-ui-docs/`](bazaarplusplus-ui-docs/)     | [UI kit documentation](https://ui.bazaarplusplus.com)                                           |
+| [`bazaarplusplus-site/`](bazaarplusplus-site/)           | bazaarplusplus.com                                                                              |
+| [`packages/ui/`](packages/ui/)                           | Standalone React 19 + Tailwind 4 UI kit (`@bazaarplusplus/ui`)                                  |
+| [`packages/runs/`](packages/runs/)                       | Shared internal run message stream and decision projection (`@bpp/runs`)                        |
+| [`design/`](design/)                                     | Cross-platform design tokens, brand mark, and guidelines                                        |
+| `VERSION`, `release/`                                    | Product version and the release pipeline                                                        |
 
 ```bash
 just setup    # Local config, locked dependencies, Git hooks
@@ -70,7 +70,7 @@ just doctor   # What is still missing on this machine
 just          # Every command, grouped by project
 ```
 
-Toolchains, game assemblies, and Android smoke tests are in the [development guide](docs/development.md); releases are in the [product release guide](docs/release.md) (both in Chinese); cross-project conventions are in [`AGENTS.md`](AGENTS.md). Each project directory has its own `README.md`.
+Toolchains, game assemblies, and Android smoke tests are in the [development guide](docs/development.md); releases are in the [product release guide](docs/release.md); visual rules are in the [design guide](docs/design.md) (all three in Chinese). Cross-project terms are in [`GLOSSARY.md`](GLOSSARY.md), cross-project decision records in [`docs/adr/`](docs/adr/), and cross-project conventions in [`AGENTS.md`](AGENTS.md).
 
 > [!IMPORTANT]
 > If you build on top of this project, follow _The Bazaar_ official [Mod Policy](https://www.playthebazaar.com/mod-policy).

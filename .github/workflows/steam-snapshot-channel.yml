@@ -1,4 +1,4 @@
-name: Steam snapshot channel
+name: Operations / Steam snapshot channel
 
 on:
   workflow_call:

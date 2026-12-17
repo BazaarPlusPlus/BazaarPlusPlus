@@ -24,7 +24,7 @@ Emphasis has a budget:
 
 ## Sprites
 
-Each `DesktopKitArt` slot has one source. A plate slot is a PNG of BPP's own, embedded in the plugin and decoded once. A rule or glyph slot is a game sprite, loaded by address on its own. To change the look, replace the PNGs; the slots, the kit and this table's states stay.
+Each `DesktopKitArt` slot has one source. A plate slot is a PNG of BPP's own, embedded in the plugin and decoded once. A rule or glyph slot is a game sprite, loaded by address on its own; `IconHeart` is the one glyph of BPP's own. To change the look, replace the PNGs; the slots, the kit and this table's states stay.
 
 | `DesktopKitArt` | Source | Use |
 |---|---|---|
@@ -37,6 +37,7 @@ Each `DesktopKitArt` slot has one source. A plate slot is a PNG of BPP's own, em
 | `Divider` | the game's `Btn_MatchHistory_Run_Common_Divider_TUI` | Rules under section headers and between rows |
 | `MarkCompleted`, `MarkAbandoned`, `MarkActive`, `MarkWon`, `MarkLost` | `mark-*.png` | A run's state when it has no trophy, and a battle's outcome in the day strip |
 | `IconClose`, `IconSearch`, `IconArrow` | the game's `Icon_RingBtn_X_TUI`, `Icon_RingBtn_Search_TUI`, `Icon_Menu_Dropdown_02_TUI` | Close, search, and the arrow (turned for left and right) |
+| `IconHeart` | `icon-heart.png` | The heart (`KitIcon.Heart`), as in the supporter line |
 
 ### The plate art
 
