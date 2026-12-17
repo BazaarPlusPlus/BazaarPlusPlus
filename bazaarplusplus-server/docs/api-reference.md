@@ -265,7 +265,7 @@ The route calls `GHOST_BATTLE_RATE_LIMITER` first, before auth, query parsing, o
 - When `Authorization` is present, the Bearer token must be a valid, unexpired `bppg1.` session token from `POST /ghost-battles/session`; any malformed, expired, or invalid header returns `401 unauthorized` regardless of `GHOST_AUTH_MODE`. `player_account_id` is optional when authenticated and defaults to the token's verified account; if provided and different, the route returns `409 account_mismatch`.
 - Production runs `GHOST_AUTH_MODE = "required"`: a request without `Authorization` returns `401 unauthorized` before query parsing or D1 access.
 - `GHOST_AUTH_MODE = "optional"` is a fallback switch for unauthenticated Mod clients. A request without `Authorization` must then pass the stricter `GHOST_UNAUTH_RATE_LIMITER` and must supply `player_account_id`.
-- Any unrecognized `GHOST_AUTH_MODE` value fails closed with `500 internal_error`.
+- An unset `GHOST_AUTH_MODE` counts as `optional`; any unrecognized value fails closed with `500 internal_error`.
 
 `limit` defaults to 200 and accepts 1–200. Parameters may appear only once; unknown parameters are invalid. The server lookback is exactly five days, and presigned R2 download URLs expire after 15 minutes (`900` seconds).
 

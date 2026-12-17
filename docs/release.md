@@ -39,7 +39,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 一个平台先发、另一个平台稍后跟上时，第 6 步用 `promote --platform <platform>`，见[按平台发布](#按平台发布)。
 
-各平台 `promote` 之后，用 `/qq-announce <版本>` 把更新公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表、公告模板和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
+各平台 `promote` 之后，用 `/qq-announce <更新说明>`（各平台版本由它的 dry run 从线上清单读出）把更新公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表、公告模板和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
 
 第 2 到第 5 步默认由 [GitHub Actions 发版工作流](#github-actions-发版)执行：两个托管 runner 各跑一遍 `prepare`、`build`、`upload`，输入与本机相同，之后 `mainland-mirror` job 逐平台执行 `mirror`；本机执行是 runner 不可用或要调试打包时的备用路径。第 6 步只在本机手动执行。
 
@@ -51,7 +51,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 游戏程序集来自快照锁指向的 online 条目（[ADR 0004](adr/0004-snapshot-lock.md)）：条目为空时 `mod::fetch` 失败并指出要采集哪个快照，不会退回本机 Steam。原生录制插件沿用 `release/native-recorder-input.ts` 的新鲜度判断：已提交的产物新鲜就直接复用；不新鲜时在 runner 上重建，但重建会改动跟踪文件，工作流随即以具名错误失败并把差异作为 `native-recorder-inputs-<platform>` 产物上传，用 `git apply` 合入提交后重跑，不会上传一个脏构建。
 
-每个 GitHub secret 和变量的名字、作用域和本地来源只在 `release/github-secrets.json` 里维护：`release` 环境持有签名 secret、大陆镜像的 SSH 私钥与 Apple 三个标识符变量；仓库级变量 `CLOUDFLARE_ACCOUNT_ID`、仓库级 secret `CLOUDFLARE_API_TOKEN`（操作员 token，所有用到它的工作流共用）放在仓库级。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读同一张表按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。R2 的 S3 密钥对不是 secret：`release/r2-store.ts` 从 `CLOUDFLARE_API_TOKEN` 推导（Access Key ID 是 token id，Secret 是 token 值的 SHA-256）。
+除 `vite-plus-sync.yml` 的 deploy key `VITE_PLUS_SYNC_SSH_KEY`（[ADR 0017](adr/0017-vite-plus.md)）和仓库变量 `ANDROID_UPDATE_ASSIGNEE`（见[Android 发布顺序](#android-发布顺序)）外，每个 GitHub secret 和变量的名字、作用域和本地来源只在 `release/github-secrets.json` 里维护：`release` 环境持有签名 secret、大陆镜像的 SSH 私钥与 Apple 三个标识符变量；仓库级变量 `CLOUDFLARE_ACCOUNT_ID`、仓库级 secret `CLOUDFLARE_API_TOKEN`（操作员 token，所有用到它的工作流共用）放在仓库级。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读同一张表按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。R2 的 S3 密钥对不是 secret：`release/r2-store.ts` 从 `CLOUDFLARE_API_TOKEN` 推导（Access Key ID 是 token id，Secret 是 token 值的 SHA-256）。
 
 | 名字 | GitHub 作用域 | 本地来源 | 用途 |
 |---|---|---|---|
@@ -64,7 +64,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 | `APPLE_API_KEY_P8` | `release` 环境 secret | `keys/AuthKey_<APPLE_API_KEY>.p8` 的内容 | macOS 公证 |
 | `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | `release` 环境 secret | `keys/developer-id.p12`（从 Keychain Access 导出的 Developer ID Application 证书含私钥，推送时转 base64）与 `config.toml` `[signing] APPLE_CERTIFICATE_PASSWORD` | 导入 runner 的临时 keychain；`bundle.ts` 在 Tauri 打包前就要 codesign 内嵌资源，所以不能交给 Tauri 自己导入 |
 
-发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。只有四件事要人工做：在 Cloudflare dashboard 造操作员 token（`release/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
+发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。人工步骤只有这些：在 Cloudflare dashboard 造操作员 token（`release/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
 
 大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform> --build "$GITHUB_SHA"`（镜像主机的 `rrsync` 对目标目录加排他锁，并行推送会直接报错；显式传 `--build` 防止后续提交的上传覆盖当前运行的目标候选），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：同一提交重编出的非确定性字节会被该候选目录的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
 
@@ -190,7 +190,7 @@ just release::promote --platform android
 1. 在目标 `VERSION` 对应的干净提交上构建（可与桌面不同提交，见 [ADR 0001](adr/0001-product-release-promotion.md)）。本机发版在取包后，对每个来源执行 `BppAndroidSource=<publisher|play> just verify mod::android-build mod::test-core`。`mod::fetch android <来源>` 把锁条目 `android-<来源>` 的 Interop Snapshot 与 Loader Release 取到 `bazaarplusplus-mod/game-libs/`。
 2. `prepare` 为每个 Android 来源构建一个 Game Adaptation（[ADR 0012](adr/0012-android-app.md)）：对照这个来源锁定的 interop 与 Loader Release 编译 Android 宿主，暂存到 `target/android/<来源>/payload/`，并核对暂存的 Android Payload 恰好是 Payload Inventory 里由 mod 构建产生的 `melonloader` 条目：清单要求而宿主没有产出的文件会被逐一点名。每个来源用自己的 interop，所以 `prepare` 拒绝 `-p:InteropPath=`；`-p:LemonLoaderPath=` 仍可覆盖，但覆盖的必须是锁条目钉住的那一份。
 3. `build` 重做 `prepare`，然后对每个来源：
-   - 把 Payload 打成确定性的 Managed Payload zip（对象键 `<版本>/android-aarch64/managed/<来源>/`），用 Tauri updater 私钥签名；签名走 installer 锁定的 Tauri CLI，所以要先在 `bazaarplusplus-installer` 执行 `bun install --frozen-lockfile`。
+   - 把 Payload 打成确定性的 Managed Payload zip（对象键 `<版本>/android-aarch64/managed/<来源>/`），用 Tauri updater 私钥签名；签名走 installer 依赖的 Tauri CLI（Bun Workspaces 用根 `bun.lock` 锁定并装到根 `node_modules`），所以要先在仓库根目录执行 `bun install --frozen-lockfile`。
    - 用 `buildInteropPackage` 打 Interop Package，用 Android 发布密钥签它的 `release <版本>` interop 声明。私钥由 `openssl pkcs12` 经密码文件从 keystore 取出，只放在系统临时目录，签完即删；keystore 里的证书必须是钉住的发布证书。
    - 所有来源的 `nonManagedPayloadDigest` 必须相同，因为 App 只带一份运行时；不同就停止。
    - 用 `release/android-app.ts` 的 `stageAndroidAppRuntime` 暂存 Android App 携带的运行时，写进算好的 `nonManagedPayloadDigest`；Updater 取自 Payload 里的同一份文件。再用 `stageCarriedRelease` 把每个来源的两个 zip 和 `androidCarriedRelease` 写的文档放进 `assets/bpp-release/`，所以新装的 App 不用下载就能运行这个版本。

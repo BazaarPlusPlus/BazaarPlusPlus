@@ -38,7 +38,7 @@ mirror platform *args:
 verify-mirror *args:
     bun release/cli.ts verify-mirror "$@"
 
-# Publish every platform at VERSION; with --platform, publish one platform's manifest.
+# Publish Windows and macOS at VERSION; with --platform, publish one platform's manifest (Android only this way).
 promote *args:
     bun scripts/workspace.ts run release -- bun release/cli.ts promote "$@"
 

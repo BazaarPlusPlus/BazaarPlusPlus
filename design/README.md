@@ -30,7 +30,7 @@ The standard is [Voice and writing](writing.md): voice, glossary, capitalisation
 
 ## Typography
 
-- Use system UI faces only (`--bpp-font-ui`): -apple-system, Segoe UI Variable Text and the PingFang / Microsoft YaHei / Noto Sans SC fallbacks for Chinese. **Fonts are never loaded from a CDN**, so the app renders on mainland networks. On Windows the installer can download Noto Sans SC in the background and moves it to the front of the stack once it is ready.
+- Use system UI faces only (`--bpp-font-ui`): -apple-system, Segoe UI Variable Text and the PingFang / Microsoft YaHei / Noto Sans SC fallbacks for Chinese. **Rendering never waits on a font CDN**, so the app renders on mainland networks. On Windows the installer can download Noto Sans SC in the background and moves it to the front of the stack once it is ready.
 - One scale serves the installer and the site: five sizes (13, 14, 15, 18, 24) and two working weights (500, 600) over 400. Text is sized for reading Chinese comfortably at desktop distance: nothing in the product is smaller than 13px, and all running text is 15px.
 
 | Style | Size / line / weight | Use |
@@ -106,7 +106,7 @@ The brand mark, its variants, the app icon and their rules are in [`assets/Logos
 
 ## Game objects on the web
 
-A board preserves the ten sockets and each item’s width. Skills sit below it in capture order. Game objects may use the game’s look. The card frame shows its tier. An enchanted item may animate its recorded material over the art. Tier and enchantment names are available in the card’s accessible name, detail and chips. The product supplies observation labels and computes changes between battles.
+A board preserves the ten sockets and each item’s width. Skills sit below it from Legendary to Bronze, unranked last, in capture order within a tier. Game objects may use the game’s look. The card frame shows its tier. An enchanted item may animate its recorded material over the art. Tier and enchantment names are available in the card’s accessible name, detail and chips. The product supplies observation labels and computes changes between battles.
 
 ## Android App
 

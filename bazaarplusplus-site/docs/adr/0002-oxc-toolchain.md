@@ -34,6 +34,7 @@ lint 配置写在 `scripts/web-vite.ts` 的 `webLint`，site 的 `vite.config.ts
 | `jsx-a11y/prefer-tag-over-role`、`jsx-a11y/control-has-associated-label` | 前者要求把 `role="group"` 的 div 换成 `fieldset` 等语义标签，是主观改写；后者看不穿动态 `{label}` 子节点 |
 | `typescript/no-unsafe-type-assertion` | 主要命中 CSS 自定义属性的 `as CSSProperties`，是 React 的既定写法 |
 | `typescript/consistent-return` | 命中 useEffect 的早返回，是标准 React 清理函数写法 |
+| `react/no-array-index-key` | 命中骨架屏占位和固定文案段落等静态列表；这些列表不增删、不重排，索引就是稳定的 key |
 | `typescript/unbound-method` | 命中 `spaLocation.replaceScope`，它是闭包捕获 `notify` 的对象字面量简写方法，不触碰 `this` |
 
 `oxfmt` 只接管代码，`**/*.md` 排除在外：它按字符数而非显示宽度对齐表格，会把仓库里以中文为主的文档表格排歪。

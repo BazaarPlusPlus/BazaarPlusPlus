@@ -32,7 +32,7 @@ just mod::fetch macos online      # Windows 用 windows
 
 它说不出来的约定：
 
-- 显式 `-p:ManagedPath`（或 `config.toml` `[machine]` 的 `BPP_MANAGED_PATH`）绕过锁解析，但只是换一种取包方式，不是换一套程序集：`mod::check` 里的 `lock-check` 对它解析到的目录核对，版本串被某个锁条目记录而 sha256 不一致即失败，不被任何条目记录只告警；`release::prepare` 则直接拒绝不对应任何锁条目的目录。
+- 显式 `-p:ManagedPath`（或 `config.toml` `[machine]` 的 `BPP_MANAGED_PATH`）绕过锁解析，但只是换一种取包方式，不是换一套程序集：`mod::check` 里的 `lock-check` 对 `BPP_MANAGED_PATH`（未设时为 `ManagedPath.props` 解析出的目录）核对，版本串被某个锁条目记录而 sha256 不一致即失败，不被任何条目记录只告警，只写在命令行上的 `-p:ManagedPath` 不经过这项核对；`release::prepare` 则直接拒绝不对应任何锁条目的目录。
 - 锁条目为空时 `mod::lock-check` 和 `release::check` 只告警；构建仍须解析所选渠道的锁条目，不会借用其他渠道的条目。
 - Linux 没有本机 Steam 安装，`ManagedPath.props` 默认取 macos 锁条目。云端 Claude session 由 `.claude/hooks/session-start.sh` 在启动时执行 `just mod::fetch macos online`，凭据来自云端环境变量 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`；只编译 macOS 这一份程序集，Windows 程序集上的差异仍由 CI 的 Windows lane 发现。
 - installer 的 Rust 代码在 Linux 上也能编译并跑 `installer::check`、`installer::test`，前提是装好 [Tauri 的 Linux 系统依赖](https://tauri.app/start/prerequisites/)（云端由环境的 setup script 安装）。只在 macOS 或 Windows 上用到的代码要按平台加 `cfg`，否则 Linux 上的 Clippy 会报未使用；靠文件权限位制造失败的测试在 root 下用 `test_support::permission_bits_are_bypassed` 跳过。macOS 与 Windows 的实际行为仍由 CI 的对应 lane 验证。
@@ -60,7 +60,7 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 
 根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）、`packages/ui` 和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。
 
-根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项（根工具、packages/ui、installer、site、ui-docs 在 `vite.config.ts` 的 `fmt` 块，server 与 bot 在 `.oxfmtrc.json`），只有忽略路径不同。改格式选项时一起改。
+根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项，只有忽略路径不同。选项写在三处：`scripts/web-vite.ts` 的 `webFmt`（packages/ui、installer、site、ui-docs 共用）、根 `vite.config.ts` 的 `fmt` 块、server 与 bot 的 `.oxfmtrc.json`；改格式选项时三处一起改。
 
 - Bun 直接运行 `.ts` 文件，没有单独的构建步骤。继续限制为可擦除的语法：`erasableSyntaxOnly` 拒绝 enum、namespace 和参数属性。相对 import 写 `.ts` 扩展名。类型 import 写成 `import type`，避免隐式运行时依赖。
 - 新脚本按用途放：发布模块放 `release/`，开发者工具和共享 helper 放 `scripts/`（Android 设备工具在 `scripts/android/`，开发维护脚本在 `scripts/dev/`），只给 CI 用的放 `.github/scripts/`。测试和模块放在同一目录，命名为 `<模块>.test.ts`。

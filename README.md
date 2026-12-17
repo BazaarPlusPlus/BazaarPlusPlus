@@ -49,20 +49,20 @@ BazaarPlusPlus 不改变游戏平衡，只做信息增强与记录：卡牌图�
 
 ## 开发
 
-| 目录                        | 内容                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `bazaarplusplus-mod/`       | 游戏内模组：共享 Core、桌面 BepInEx Host、Android MelonLoader Host            |
-| `bazaarplusplus-installer/` | 桌面安装器（Tauri 2 + React）                                                 |
-| `bazaarplusplus-android/`   | Android App：启动官方游戏并加载模组                                           |
-| `bazaarplusplus-server/`    | Cloudflare Worker：Bundle 上传、Ghost 发现、BazaarDB 投递、BPP 账号与云端战绩 |
-| `bazaarplusplus-bot/`       | QQ 群命令、账号绑定与战绩图片                                                 |
-| `bazaarplusplus-analyzer/`  | 把 Bundle 汇总成英雄与阵容快照                                                |
-| `bazaarplusplus-ui-docs/`   | [组件文档](https://ui.bazaarplusplus.com)                                     |
-| `bazaarplusplus-site/`      | bazaarplusplus.com                                                            |
-| `packages/ui/`              | 独立 React 19 + Tailwind 4 UI Kit（`@bazaarplusplus/ui`）                     |
-| `packages/runs/`            | 共享对局消息流与决策投影内部包（`@bpp/runs`）                                 |
-| `design/`                   | 跨端设计 token、品牌标志与规范                                                |
-| `VERSION`、`release/`       | 产品版本与发布流程                                                            |
+| 目录                                                     | 内容                                                                          |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | 游戏内模组：共享 Core、桌面 BepInEx Host、Android MelonLoader Host            |
+| [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | 桌面安装器（Tauri 2 + React）                                                 |
+| [`bazaarplusplus-android/`](bazaarplusplus-android/)     | Android App：启动官方游戏并加载模组                                           |
+| [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker：Bundle 上传、Ghost 发现、BazaarDB 投递、BPP 账号与云端战绩 |
+| [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ 群命令、账号绑定与战绩图片                                                 |
+| [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | 把 Bundle 汇总成英雄与阵容快照                                                |
+| [`bazaarplusplus-ui-docs/`](bazaarplusplus-ui-docs/)     | [组件文档](https://ui.bazaarplusplus.com)                                     |
+| [`bazaarplusplus-site/`](bazaarplusplus-site/)           | bazaarplusplus.com                                                            |
+| [`packages/ui/`](packages/ui/)                           | 独立 React 19 + Tailwind 4 UI Kit（`@bazaarplusplus/ui`）                     |
+| [`packages/runs/`](packages/runs/)                       | 共享对局消息流与决策投影内部包（`@bpp/runs`）                                 |
+| [`design/`](design/)                                     | 跨端设计 token、品牌标志与规范                                                |
+| `VERSION`、`release/`                                    | 产品版本与发布流程                                                            |
 
 ```bash
 just setup    # 本地配置、锁定依赖、Git hooks
@@ -70,7 +70,7 @@ just doctor   # 列出本机还缺什么
 just          # 按项目分组列出全部命令
 ```
 
-工具链、游戏程序集和 Android 冒烟见 [开发命令](docs/development.md)，发版见 [产品发布](docs/release.md)，跨项目约定见 [`AGENTS.md`](AGENTS.md)。各项目目录下也有自己的 `README.md`。
+工具链、游戏程序集和 Android 冒烟见 [开发命令](docs/development.md)，发版见 [产品发布](docs/release.md)，视觉规范见 [视觉规范](docs/design.md)；跨项目术语见 [`GLOSSARY.md`](GLOSSARY.md)，跨项目决策记录见 [`docs/adr/`](docs/adr/)，跨项目约定见 [`AGENTS.md`](AGENTS.md)。
 
 > [!IMPORTANT]
 > 基于本项目进行二次开发时，请遵循《The Bazaar》官方 [Mod Policy](https://www.playthebazaar.com/mod-policy)。

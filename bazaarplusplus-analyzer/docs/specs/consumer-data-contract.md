@@ -120,8 +120,9 @@ A completed Accepted Run contributes a layout when:
   tier (Bronze, Silver, Gold, Diamond, or Legendary), and an in-range slot;
 - the items occupy all 10 board slots exactly once.
 
-Socket-effect overlays (`card_type = 7`) share a socket with an item. They are
-removed before identity and occupancy are evaluated.
+Socket-effect overlays (`card_type = 7`) share a socket with an item. Every item
+with a non-zero `card_type` is removed before identity and occupancy are
+evaluated.
 
 A layout with any invalid item excludes the entire Run from Build Corpus
 statistics and Representative Layout selection. It does not change the

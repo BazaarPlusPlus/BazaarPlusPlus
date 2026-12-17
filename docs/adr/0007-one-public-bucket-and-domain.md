@@ -15,7 +15,7 @@
 私有数据按"谁能读"分桶，不按用途分：
 
 - `bazaarplusplus-bundle-v6`：玩家 Bundle（`bundles/`，8 天生命周期规则只作用于这个前缀）和 analyzer 状态（`analyzer-state/`）。
-- `bazaarplusplus-game-libs`：游戏派生的构建输入。CI 和 Dependabot 的只读 token 只能按桶授权，单独一个桶，它们就读不到玩家数据。
+- `bazaarplusplus-game-libs`：游戏派生的构建输入。分桶原是为了让 CI 和 Dependabot 的只读 token 读不到玩家数据；2026-10-30（#702）起它们与本机共用一把可读写所有桶的操作员 token（见[开发命令](../development.md#新-clone-与本地配置)），这条边界已不由 token 执行。
 
 游戏本体文件（游戏程序集、官方 APK、`libil2cpp.so`、`global-metadata.dat`）不进公开桶。公开桶里的游戏派生物各有自己的决定：interop 包见 [ADR 0012](0012-android-app.md)，卡图与卡牌文本见 [ADR 0020](0020-card-catalog.md)。
 
@@ -24,7 +24,7 @@
 ## 否决的方案
 
 - 沿用旧安装包桶当公开桶。省一次复制，但桶名与内容不符，仍要改目录。
-- game-libs 并进私有数据桶。桶少一个，但只读 token 会读到玩家截图。
+- game-libs 并进私有数据桶。桶少一个，但只读 token 会读到玩家截图（#702 改用一把可读写所有桶的 token 后，这条理由已不成立；两个桶保持不变）。
 - 按子域名区分内容。每类内容仍要一个域名和一条 DNS 记录。
 - 复制全部历史安装包，再用 Cloudflare URL Rewrite 把旧域名改写到新桶。5.x 不需要桥接，但要复制全部历史、长期维护改写规则，6.0.0 也要等迁移完成才能发布。
 

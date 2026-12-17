@@ -1,4 +1,4 @@
-name: Android APK watch
+name: Operations / Android APK watch
 
 on:
   schedule:

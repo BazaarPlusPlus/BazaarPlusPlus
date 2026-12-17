@@ -58,7 +58,7 @@ mod 编译依赖游戏本身：
 - **Google Play。** CI 拿不到 Play 的 APK。同一个工作流只比较商店页的版本，较新时开 issue。由人从设备取 base 与 split APK，上传私有桶，再手动运行 `android-apk-watch.yml` 并传入 `play_apks`。
 - 每次采集只开一个只改锁的 PR，由人合并，不升 `VERSION`（[ADR 0016](0016-one-game-compatibility-rule.md)）。
 - 这些 PR 由 `GITHUB_TOKEN` 开，不触发检查。所以 `code` 采集由 watch 自己跑 Mod 检查，结果写进 PR 正文。检查失败也开 PR：这正是游戏改动的提前信号，适配提交加在这个分支上。更新的 build 会关闭旧的机器人 PR，但不关闭带人工提交的 PR。
-- Steam 登录与访问代码只放在 `steam` GitHub Environment 的 `STEAM_SNAPSHOT_LOGIN` 与 `STEAM_BETA_PASSWORDS` 里，只有读 Steam 的两个步骤能拿到。工具运行时带着登录，所以它的 NuGet 依赖由提交的 `packages.lock.json` 锁定。
+- Steam 登录与访问代码只放在 `steam` GitHub Environment 的 `STEAM_SNAPSHOT_LOGIN` 与 `STEAM_BETA_PASSWORDS` 里，只有 `steam-snapshot-channel.yml` 与 `card-art.yml` 中读 Steam 的步骤能拿到（`card-art.yml` 只用登录）。工具运行时带着登录，所以它的 NuGet 依赖由提交的 `packages.lock.json` 锁定。
 - `android-apk-watch.yml` 对第三方 APK 运行 Patcher 与 Cpp2IL，所以它只用仓库级的 R2 token，不进持有 Android 发布密钥的 `release` 环境。
 - 手动采集仍然可用：`just mod::steam-capture`、`just mod::snapshot-android`。没有 Steam 登录的机器用 `just mod::snapshot` 采集本机挂着的分支。
 

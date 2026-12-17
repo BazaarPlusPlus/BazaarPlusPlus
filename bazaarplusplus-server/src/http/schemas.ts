@@ -214,7 +214,7 @@ export const GhostQuery = z.strictObject({
 export const GhostAuthHeaders = z.object({
   Authorization: z.string().optional().meta({
     description:
-      'Optional during rollout (`GHOST_AUTH_MODE=optional`), required under `GHOST_AUTH_MODE=required`: `Bearer <session_token>` from `POST /ghost-battles/session`'
+      'Required in production (`GHOST_AUTH_MODE=required`); optional only under the `GHOST_AUTH_MODE=optional` fallback: `Bearer <session_token>` from `POST /ghost-battles/session`'
   })
 });
 
