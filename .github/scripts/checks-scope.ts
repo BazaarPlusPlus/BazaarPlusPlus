@@ -28,7 +28,11 @@ export interface ManualSelection {
 }
 
 export interface ChecksEvent {
-  pull_request?: { head?: { sha?: string }; base?: { sha?: string } };
+  pull_request?: {
+    head?: { sha?: string };
+    base?: { sha?: string };
+    author_association?: string;
+  };
   before?: string;
   after?: string;
   inputs?: ManualInputs;
@@ -46,7 +50,13 @@ export interface PlanRunResult {
   plan: ChecksPlan;
   compatibility: boolean;
   performance: boolean;
+  local: boolean;
 }
+
+// Members verify on their machines. Their release pull request changes
+// VERSION and runs every lane. Bot and outside pull requests have no local
+// verification, so they keep the classified lanes.
+const LOCAL_VERIFIERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const PROJECT_SCOPES: Partial<Record<string, string[]>> = {
   installer: ['installer-frontend', 'installer-macos', 'installer-windows'],
@@ -627,14 +637,19 @@ export function planRun({
   runGit,
   dependencyProblems = []
 }: PlanRunOptions): PlanRunResult {
-  const result = (plan: ChecksPlan, compatibility = false): PlanRunResult => {
+  const result = (
+    plan: ChecksPlan,
+    compatibility = false,
+    local = false
+  ): PlanRunResult => {
     const desktop = ['mod-macos', 'mod-windows'].some(
       (scope) => plan[scope].length > 0
     );
     return {
       plan,
       compatibility: desktop && compatibility,
-      performance: desktop && eventName === 'workflow_dispatch'
+      performance: desktop && eventName === 'workflow_dispatch',
+      local
     };
   };
   if (dependencyProblems.length) {
@@ -648,6 +663,16 @@ export function planRun({
     return result(manualScope(event.inputs), true);
   try {
     const changes = readChanges(eventName, event, cwd, runGit);
+    if (
+      eventName === 'pull_request' &&
+      LOCAL_VERIFIERS.has(event.pull_request?.author_association ?? '') &&
+      !changes.some(({ file }) => file === 'VERSION')
+    )
+      return result(
+        Object.fromEntries(SCOPES.map((scope) => [scope, []])),
+        false,
+        true
+      );
     return result(
       classifyChanges(changes),
       changes.some(
@@ -676,7 +701,7 @@ if (import.meta.main) {
   }
   if (process.env.HISTORY_FETCH_OUTCOME !== 'success')
     dependencyProblems.push('History fetch failed');
-  const { plan, compatibility, performance } = planRun({
+  const { plan, compatibility, performance, local } = planRun({
     eventName: process.env.GITHUB_EVENT_NAME,
     event,
     dependencyProblems
@@ -687,7 +712,7 @@ if (import.meta.main) {
     .join('\n');
   fs.appendFileSync(
     process.env.GITHUB_OUTPUT as string,
-    `${output}\ncompatibility=${compatibility}\nperformance=${performance}\nplan=${JSON.stringify(plan)}\n`
+    `${output}\ncompatibility=${compatibility}\nperformance=${performance}\nlocal=${local}\nplan=${JSON.stringify(plan)}\n`
   );
   console.log(JSON.stringify(plan, null, 2));
 }

@@ -35,15 +35,17 @@ pub(crate) enum GameStoppedOperation {
     Reset,
     BepinexReset,
     LegacyDelete,
+    Uninstall,
 }
 
 impl GameStoppedOperation {
     #[cfg(test)]
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Install,
         Self::Reset,
         Self::BepinexReset,
         Self::LegacyDelete,
+        Self::Uninstall,
     ];
 
     pub(crate) fn problem_code(self) -> SemanticProblemCode {
@@ -52,6 +54,7 @@ impl GameStoppedOperation {
             Self::Reset => SemanticProblemCode::ResetBlockedByGame,
             Self::BepinexReset => SemanticProblemCode::BepinexResetBlockedByGame,
             Self::LegacyDelete => SemanticProblemCode::LegacyDeleteBlockedByGame,
+            Self::Uninstall => SemanticProblemCode::UninstallBlockedByGame,
         }
     }
 
@@ -61,6 +64,7 @@ impl GameStoppedOperation {
             Self::Reset => "reset_blocked_by_game",
             Self::BepinexReset => "bepinex_reset_blocked_by_game",
             Self::LegacyDelete => "legacy_delete_blocked_by_game",
+            Self::Uninstall => "uninstall_blocked_by_game",
         }
     }
 }
@@ -262,6 +266,10 @@ mod tests {
             (
                 GameStoppedOperation::LegacyDelete,
                 SemanticProblemCode::LegacyDeleteBlockedByGame,
+            ),
+            (
+                GameStoppedOperation::Uninstall,
+                SemanticProblemCode::UninstallBlockedByGame,
             ),
         ];
         assert_eq!(expected.len(), GameStoppedOperation::ALL.len());

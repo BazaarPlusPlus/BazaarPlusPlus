@@ -17,7 +17,8 @@ type GameRunningProblemCode =
   | 'install_blocked_by_game'
   | 'reset_blocked_by_game'
   | 'bepinex_reset_blocked_by_game'
-  | 'legacy_delete_blocked_by_game';
+  | 'legacy_delete_blocked_by_game'
+  | 'uninstall_blocked_by_game';
 
 export type InstallProblem = UiProblem<InstallProblemCode>;
 
@@ -36,6 +37,7 @@ export function installProblemFromError(error: unknown): InstallProblem {
     case 'reset_blocked_by_game':
     case 'bepinex_reset_blocked_by_game':
     case 'legacy_delete_blocked_by_game':
+    case 'uninstall_blocked_by_game':
     case 'install_unexpected':
       return problem as InstallProblem;
     default:
@@ -125,6 +127,8 @@ function installProblemMessageKey(problem: InstallProblem): MessageKey {
       return 'resetBepinexBlockedByGame';
     case 'legacy_delete_blocked_by_game':
       return 'legacyDeleteBlockedByGame';
+    case 'uninstall_blocked_by_game':
+      return 'uninstallBlockedByGame';
     case 'install_partial_failure':
       switch (problem.params.operation) {
         case 'reset_bepinex':

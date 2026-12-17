@@ -68,6 +68,7 @@ const problems = [
     createUiProblem('legacy_delete_blocked_by_game'),
     'legacyDeleteBlockedByGame'
   ],
+  [createUiProblem('uninstall_blocked_by_game'), 'uninstallBlockedByGame'],
   [
     createUiProblem('install_partial_failure', {
       params: { operation: 'reset_bpp_data', count: '2' }
