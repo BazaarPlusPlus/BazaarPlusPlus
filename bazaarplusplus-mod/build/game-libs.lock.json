@@ -10,11 +10,11 @@
       "capturedAt": "2026-11-11T23:03:14.906Z"
     },
     "macos-staging": {
-      "gameVersion": "1.0.13506-staging-macos-arm64-3d5e9836",
-      "sha256": "30da96b497e10b39db48b90f224b8af2a4f5644643294878b2584f855e0e4625",
-      "buildid": "27444862",
+      "gameVersion": "1.0.13547-staging-macos-arm64-7e65a87e",
+      "sha256": "75bada44d3ff7de68fda61e51fc13cf96433de5680241d2ea76be8aab1ea2de0",
+      "buildid": "27463628",
       "steamBranch": "staging",
-      "capturedAt": "2026-12-16T21:25:28.943Z"
+      "capturedAt": "2026-12-17T10:36:13.382Z"
     },
     "macos-ptr": {
       "gameVersion": "1.0.13121-ptr-macos-arm64-84d93d55",
@@ -31,11 +31,11 @@
       "capturedAt": "2026-11-11T23:03:19.515Z"
     },
     "windows-staging": {
-      "gameVersion": "1.0.13527-staging-windows-x64-d13d1287",
-      "sha256": "3050fe9fa06c97f4a0216459bef901ab5e053d9f03c3c6a443a55f286f9e556a",
-      "buildid": "27444862",
+      "gameVersion": "1.0.13546-staging-windows-x64-7e65a87e",
+      "sha256": "14f7da31a2c94044d8f42a8f8823ac38289396e599f1d6e7e7d6cee3ff317bed",
+      "buildid": "27463628",
       "steamBranch": "staging",
-      "capturedAt": "2026-12-16T21:25:37.176Z"
+      "capturedAt": "2026-12-17T10:36:20.339Z"
     },
     "windows-ptr": {
       "gameVersion": "1.0.13122-ptr-windows-x64-84d93d55",
