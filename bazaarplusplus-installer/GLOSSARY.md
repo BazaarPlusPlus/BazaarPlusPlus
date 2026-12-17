@@ -14,7 +14,7 @@ The native contract supplying detected paths, readiness, warnings, and action ga
 Explicit deletion of the current Data Root, distinct from uninstall, which preserves every Data Root.
 
 **Running-Game Refusal**:
-The fail-closed check that blocks Install, Reset, BepInEx reset, and Legacy Root deletion while *The Bazaar* is running or cannot be confirmed closed; each operation has its own problem code.
+The fail-closed check that blocks Install, Uninstall, Reset, BepInEx reset, and Legacy Root deletion while *The Bazaar* is running or cannot be confirmed closed; each operation has its own problem code.
 
 **Data Maintenance Lock**:
 The installer-wide lock that serializes Install, History cleanup, Reset, BepInEx reset, and Legacy Root deletion; acquired before the stream lifecycle gate.

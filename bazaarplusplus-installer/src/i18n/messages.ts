@@ -142,6 +142,8 @@ const zh = {
     'The Bazaar 仍在运行，或无法确认游戏已退出。请先退出游戏，再安装 BazaarPlusPlus。',
   legacyDeleteBlockedByGame:
     'The Bazaar 仍在运行，或无法确认游戏已退出。请先退出游戏，再删除旧数据文件夹。',
+  uninstallBlockedByGame:
+    'The Bazaar 仍在运行，或无法确认游戏已退出。请先退出游戏，再卸载 BazaarPlusPlus。',
   installProblemDetectionFailed: '检测安装状态失败，请重试。',
   installProblemChooseDirectoryFailed: '无法打开游戏目录选择器，请重试。',
   installProblemInstallFailed:
@@ -641,6 +643,8 @@ const en: Record<MessageKey, string> = {
     'The Bazaar is still running, or the installer could not confirm that it has closed. Quit the game before installing BazaarPlusPlus.',
   legacyDeleteBlockedByGame:
     'The Bazaar is still running, or the installer could not confirm that it has closed. Quit the game before deleting the legacy data folder.',
+  uninstallBlockedByGame:
+    'The Bazaar is still running, or the installer could not confirm that it has closed. Quit the game before uninstalling BazaarPlusPlus.',
   installProblemDetectionFailed:
     'Installation state could not be detected. Try again.',
   installProblemChooseDirectoryFailed:
