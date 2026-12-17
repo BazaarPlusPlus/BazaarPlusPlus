@@ -23,6 +23,7 @@ pub enum SemanticProblemCode {
     ResetBlockedByGame,
     BepinexResetBlockedByGame,
     LegacyDeleteBlockedByGame,
+    UninstallBlockedByGame,
     StreamServiceFailed,
     StreamWindowFailed,
     StreamCropFailed,

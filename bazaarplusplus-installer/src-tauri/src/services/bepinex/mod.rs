@@ -216,16 +216,24 @@ pub fn install_bepinex(resource_dir: &Path, game_path: &Path) -> anyhow::Result<
 
 pub fn uninstall_bpp(
     _app: tauri::AppHandle,
-    _steam_path: String,
+    steam_path: String,
     game_path: String,
-) -> anyhow::Result<()> {
-    let game_path = Path::new(&game_path);
+) -> Result<(), ActionError> {
+    uninstall_bpp_with(&steam_path, Path::new(&game_path), &SystemGameProcessProbe)
+}
+
+fn uninstall_bpp_with(
+    _steam_path: &str,
+    game_path: &Path,
+    probe: &impl GameProcessProbe,
+) -> Result<(), ActionError> {
     payload::ensure_valid_game_path(game_path)?;
+    ensure_game_stopped_with(probe, game_path, GameStoppedOperation::Uninstall)?;
 
     #[cfg(target_os = "macos")]
     let steam = crate::services::tempo::steam_config(
         game_path,
-        (!_steam_path.trim().is_empty()).then(|| Path::new(&_steam_path)),
+        (!_steam_path.trim().is_empty()).then(|| Path::new(_steam_path)),
     );
     #[cfg(target_os = "macos")]
     if let Some(steam) = steam {
@@ -452,6 +460,25 @@ mod tests {
             assert!(data_dir.join("history.db").is_file());
             assert!(plugins.join("BazaarPlusPlus.dll").is_file());
         }
+    }
+
+    #[test]
+    fn uninstall_refuses_and_removes_nothing_while_the_game_runs() {
+        fn running(_: &Path) -> anyhow::Result<bool> {
+            Ok(true)
+        }
+        let tmp = make_valid_game_dir();
+        let plugins = tmp.path().join("BepInEx/plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::fs::write(plugins.join("BazaarPlusPlus.dll"), b"bpp").unwrap();
+
+        let refusal = uninstall_bpp_with("", tmp.path(), &running).unwrap_err();
+
+        assert_eq!(
+            refusal.into_problem("uninstall").code,
+            SemanticProblemCode::UninstallBlockedByGame
+        );
+        assert!(plugins.join("BazaarPlusPlus.dll").is_file());
     }
 
     #[tokio::test]
