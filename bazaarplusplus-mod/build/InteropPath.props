@@ -1,10 +1,10 @@
 <Project>
   <!--
-    Android host build inputs (root docs/adr/0008-interop-snapshots-in-snapshot-lock.md, the
+    Android host build inputs (root docs/adr/0004-snapshot-lock.md, the
     Interop Snapshot and Loader Release in the root GLOSSARY.md). A project that compiles against
     the Interop assemblies imports this file; Directory.Build.props does not, so desktop builds
     never evaluate it. BppAndroidSource picks the lock entry android-<source>: publisher (default)
-    or play (root docs/adr/0019-android-launcher-adaptations.md). Each path resolves in this order
+    or play (root docs/adr/0012-android-app.md). Each path resolves in this order
     and nowhere else:
       1. an explicit -p:InteropPath or -p:LemonLoaderPath;
       2. the android-<source> entry of game-libs.lock.json: InteropPath is

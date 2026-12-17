@@ -366,7 +366,7 @@ export function validateDesktopPlatformManifest(
   return manifest;
 }
 
-// Installers fall back to latest.json, so it cannot advance ahead of any Lockstep Platform (ADR 0003).
+// Installers fall back to latest.json, so it cannot advance ahead of any Lockstep Platform (ADR 0001).
 export function mergeReleaseManifest({
   platformManifests,
   existingLatest

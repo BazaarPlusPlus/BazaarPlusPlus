@@ -127,7 +127,7 @@ public class PlatformManifestTest {
         JSONObject unsourced = new JSONObject(fixture());
         adaptation(unsourced, "publisher").getJSONObject("managedPayload").put("url",
                 "https://cdn.bazaarplusplus.com/installer/3.1.2/android-aarch64/managed/BazaarPlusPlus_3.1.2_android-aarch64-managed.zip");
-        assertThrows("the key before ADR 0019 names no source", MalformedReleaseException.class,
+        assertThrows("a managed key without a source names no source", MalformedReleaseException.class,
                 () -> PlatformManifest.decode(unsourced.toString(), ReleaseOrigin.PUBLIC));
 
         JSONObject older = new JSONObject(fixture());

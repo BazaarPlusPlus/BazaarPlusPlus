@@ -24,13 +24,13 @@ For macOS Steam installations, `plan_install` keeps Steam running when detected 
 
 ## Data Maintenance Lock
 
-`DataMaintenanceLock` in `src-tauri/src/services/data_maintenance.rs` serializes the installer's data-mutating operations: Install, History cleanup, Reset, BepInEx reset, and Legacy Root deletion wait for one another rather than interleave. Reset also stops an OBS overlay serving the same installation through `StreamRuntime::exclusive_maintenance`; it always takes the data maintenance lock first and the stream lifecycle gate second, and nothing holding the lifecycle gate waits for the data lock, so the two cannot deadlock.
+`DataMaintenanceLock` in `src-tauri/src/services/data_maintenance.rs` serializes the installer's data-mutating operations: Install, History cleanup, Reset, BepInEx reset, and Legacy Root deletion wait for one another rather than interleave. Reset, and an Install that moves Tempo data into the library, also stop an OBS overlay serving the same installation through `StreamRuntime::exclusive_maintenance`; each always takes the data maintenance lock first and the stream lifecycle gate second, and nothing holding the lifecycle gate waits for the data lock, so the two cannot deadlock.
 
 ## Desktop launch
 
 `launch_selected_game` in `src-tauri/src/services/install/mod.rs` uses the game directory displayed on the Install page. Steam copies open the Steam app entry. For a Tempo copy, the installer opens Tempo Launcher and the player clicks Play there. Steam takes precedence during automatic discovery. With both copies installed, or with a custom Tempo library, select the active build folder containing `TheBazaar.exe` on Windows or `TheBazaar_ARM64.app` on Apple Silicon.
 
-Tempo replaces the build folder during a game download. The Desktop Host and Updater also migrate build-local data on first start. If the move fails, they use the existing directory and Install or Repair can retry it. History, Stream and Reset resolve that same directory. If an update removes the native recorder or macOS launch bootstrap, the Install page offers Repair. On macOS, Tempo installations use the same trampoline as Steam and skip Steam configuration. See [Windows Tempo Launcher](adr/0011-windows-tempo-launcher.md) and [macOS Tempo Launcher](adr/0012-macos-tempo-launcher.md).
+Tempo replaces the build folder during a game download. The Desktop Host and Updater also migrate build-local data on first start. If the move fails, they use the existing directory and Install or Repair can retry it. History, Stream and Reset resolve that same directory. If an update removes the native recorder or macOS launch bootstrap, the Install page offers Repair. On macOS, Tempo installations use the same trampoline as Steam and skip Steam configuration. See [Tempo Launcher Handoff](adr/0011-tempo-launcher-handoff.md).
 
 If macOS reports “Operation not permitted” while writing inside the game bundle, allow BazaarPlusPlus under System Settings → Privacy & Security → App Management and retry.
 
@@ -47,9 +47,10 @@ If macOS reports “Operation not permitted” while writing inside the game bun
 
 ## Headless Developer Commands
 
-`run_headless` in `src-tauri/src/lib.rs` dispatches CLI arguments before the
-Tauri shell starts. `just installer::cli --help` documents the arguments;
-`scripts/headless.ts` runs that binary from source without a prepared Payload.
+`run` in `src-tauri/src/headless.rs` (exported as `run_headless`) dispatches
+CLI arguments before the Tauri shell starts. `just installer::cli --help`
+documents the arguments; `scripts/headless.ts` runs that binary from source
+without a prepared Payload.
 
 The repair command calls `repair_deployed_game` in
 `src-tauri/src/services/bepinex/mod.rs`. It requires an installed macOS game

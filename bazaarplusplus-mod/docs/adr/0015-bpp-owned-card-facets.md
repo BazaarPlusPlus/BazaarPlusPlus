@@ -15,7 +15,12 @@ ADR-0012 moves into Core only what compiles without game types. Collection and m
 
    The PvP battle model (`PvpBattleCardSnapshot`) carries facets, and its stored forms keep names. A `battle_snapshots` document stores each facet's member name; a card the game gave no size (its unnamed value 0) stores `"0"`, reads back with no size, and reaches the Bundle as size 0 (`PvpBattleSnapshotsCodec`, `PvpBattleCardDocument.NoSize`). A Bundle card read back into a Ghost manifest maps its integers through the host's names (`IPvpBattleEvidenceBinding.TryCardEnumName`), with size 0 again a card without a size. Ghost and favorite payload files store every enum of their manifest by member name (`MessagePackGzipCodec`'s `enumsAsNames`), so a file written with integers does not decode.
 
-   Amended 2026-10-25: both hosts capture a PvP card through their adapter's `Captured*` methods (ADR-0021), Android's included. A type with no facet fails that board to Missing; a size, section or socket with no facet is null.
+   Amended 2026-10-25: both hosts capture a PvP card through their adapter's `Captured*` methods ([capture](../architecture/capture.md)), Android's included. A type with no facet fails that board to Missing; a size, section or socket with no facet is null.
+
+5. Item boards (`BppItemBoard`, `BppItemBoardCard`, the slot planner) and the live card snapshot (`LiveCardSnapshot`, `LiveCardSnapshotSet`) live in Core on these facets, with three exceptions for boards:
+   - A socket is an `int` position from 0 to 9 on the ten-socket board. It is not a property of a card, so it is not a facet, and it does not mirror the game's enum values. Each host converts it at its boundary. History turns a captured card's `CardSocket` into the index through `CardFacetOrder.SocketRank`.
+   - Attributes are an `IReadOnlyDictionary<string, int>` keyed by the game's member name. No Core code reads an attribute: the bag passes from a host's reader to that host's native mapper. A closed facet would only turn each new game attribute into a pin-test failure. Hidden tags are closed (item 3) because Core reads them through closed lists. The one attribute Core sets is the socket effect: `HistoryBoardProjection` raises Heated or Chilled on the items over a socket effect, and the host names that attribute (`IHistoryCardTemplates.SocketEffectAttribute`). A socket-effect field on each card was rejected: it changes two Core types for one rule.
+   - A board card whose tier or size has no facet still renders, as Bronze or as one Small socket, because a board shows recorded data. An enchantment without a facet reads as none, and a hero without a facet reads as no hero. The catalog still leaves such a card out (item 2).
 
 ## Guardrails
 
@@ -25,7 +30,7 @@ ADR-0012 moves into Core only what compiles without game types. Collection and m
 
 ## Relationship to ADR-0012
 
-This decision adds no new boundary. It supplies the BPP-owned snapshot types that ADR-0012's guardrail requires before game-enum-typed features can move. Collection is the first consumer. History, LiveBuild, and the Android Collection panel reuse the same facets and adapters. ADR-0017 narrows this decision for item boards: sockets stay positional indexes, attributes stay game member names, and an unmapped tier or size renders instead of being left out.
+This decision adds no new boundary. It supplies the BPP-owned snapshot types that ADR-0012's guardrail requires before game-enum-typed features can move. Collection is the first consumer. History, LiveBuild, and the Android Collection panel reuse the same facets and adapters.
 
 ## Evidence
 
@@ -34,4 +39,5 @@ This decision adds no new boundary. It supplies the BPP-owned snapshot types tha
 - Desktop projection: `CollectionCardVmProjection` in `src/BazaarPlusPlus/Game/CollectionPanel/Data/`
 - Map behavior and the Collection core: `tests/CollectionFilterEngine.Tests/`, `tests/CollectionViewState.Tests/` (both reference Core alone, no host source)
 - Vocabulary pins: `tests/CollectionCardProjection.Tests/`, `tests/AndroidHost.Tests/AndroidCardFacetVocabularyTests.cs`
+- Item boards: `src/BazaarPlusPlus.Core/Cards/ItemBoards/`, `src/BazaarPlusPlus.Core/Cards/LiveCards/` (`LiveCardSnapshotRead.cs` places the cards and applies the board fallbacks for both hosts), `src/BazaarPlusPlus.Core/Game/HistoryPanel/Data/HistoryBoardProjection.cs`; tests in `tests/LiveBuildPanel.Tests/`, `tests/LiveBuildRecommendationCore.Tests/`, `tests/HistoryPanelPreview.Tests/`
 - PvP battle model and its stored forms: `src/BazaarPlusPlus.Core/Game/PvpBattles/PvpBattleSnapshotsCodec.cs`; the size-less card through the database and the Bundle in `tests/BundlePipeline.Tests/BattleSnapshotShapeTests.cs`; payload files by name in `tests/GhostBattleSync.Tests/PayloadFacetNameTests.cs`

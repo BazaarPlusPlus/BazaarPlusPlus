@@ -66,7 +66,7 @@ Use exactly these words. A term not listed here gets added before it ships.
 **English**
 
 - Use sentence case for everything: buttons, titles, menu items, badges and tabs. Write "Choose game directory", "Delete local data", "Not installed".
-- Never use ALL CAPS. A run result reads "Gold victory".
+- Never use ALL CAPS, and never put an uppercase "eyebrow" label above a heading. A run result reads "Gold victory".
 - Buttons, titles, labels, badges and one-phrase toasts take no period. Full sentences in descriptions, banners and dialogs end with one.
 - Use American spelling ("canceled") and a single "…" character for ongoing progress.
 

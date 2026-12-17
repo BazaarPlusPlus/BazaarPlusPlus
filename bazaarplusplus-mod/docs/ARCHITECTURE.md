@@ -2,7 +2,7 @@
 
 How the plugin is assembled: startup and teardown order, the layer and assembly boundaries, the seams features share, and where runtime data lives. Per-feature detail is under [architecture/](architecture/); this file holds only what spans features.
 
-Terms are defined in [../GLOSSARY.md](../GLOSSARY.md); why a boundary is where it is, in [adr/](adr/), indexed one line each in [MEMORY.md](MEMORY.md).
+Terms are defined in [../GLOSSARY.md](../GLOSSARY.md); why a boundary is where it is, in [adr/](adr/).
 
 ## Runtime Shape
 
@@ -30,7 +30,7 @@ Each host ships five BPP assemblies. Dependencies run host → Core → {Storage
 
 | Assembly | Contents |
 |---|---|
-| `BazaarPlusPlus.dll` (desktop) / `BazaarPlusPlus.Android.dll` (Android) | game integration, patches, resources, `DesktopComposition` / `AndroidComposition`; Android compiles the Mobile UI, `src/BazaarPlusPlus.Mobile/` (ADR-0025) |
+| `BazaarPlusPlus.dll` (desktop) / `BazaarPlusPlus.Android.dll` (Android) | game integration, patches, resources, `DesktopComposition` / `AndroidComposition`; Android compiles the Mobile UI, `src/BazaarPlusPlus.Mobile/` |
 | `BazaarPlusPlus.Core.dll` | the shared core every host references (directories below) |
 | `BazaarPlusPlus.ModApi.dll` | HTTP client, routes, DTOs, MessagePack/gzip helpers for the mod backend |
 | `BazaarPlusPlus.Storage.dll` | SQLite schema, repositories, path interfaces, local persistence models |
@@ -40,7 +40,7 @@ No shared project references a game, Unity, or loader assembly, so the compiler 
 
 | Core directory | Owns |
 |---|---|
-| `Cards/`, `Config/`, `Events/`, `GameState/`, `RunContext/`, `Runtime/` | card facets, item boards, live cards, settings port, event bus, BPP snapshots, pull probes (`IEncounterStateProbe`, `IRunSnapshotProbe`; consumers never read game globals), run context, `CoreComposition` |
+| `Cards/`, `Combat/`, `Config/`, `Data/`, `Events/`, `GameAuth/`, `GameState/`, `RunContext/`, `Runtime/`, `Ui/` | card facets, item boards, live cards, combat timeline, settings port, Collection sources, event bus, BPP snapshots, pull probes (`IEncounterStateProbe`, `IRunSnapshotProbe`; consumers never read game globals), run context, `CoreComposition`, touch layout rules |
 | `Logging/` | the `BppLog` facade and pipeline, the `IBppLogSink` port, operational health tracking |
 | `Localization/` | localization resolution, language and Chinese-mode helpers |
 | `Infrastructure/` | Release Manifest client, self-update staging, remote embedded catalogs, atomic and file-backed writes, async load cache, plugin version |
@@ -97,7 +97,7 @@ An in-memory event bus decouples the feature modules registered at startup (`src
 
 `RunLoggingModule` (Core) is the feature-owned event intake; hosts supply its ports. `Start` creates its replicated/queued store chain and session manager only after composition construction succeeds, subscribes once to run lifecycle, run initialization, PvP, and replay-drained events, then links a matching `PVPCombat` battle to its run. Battles attach to the stable active or deferred run id before the event append and checkpoint. Interrupted runs stay resumable; normal completion owns an active, cancellable deadline for replay persistence and a Ranked Run's rank refresh; `Stop` is a quiescence barrier that forces any deferred completion before unsubscribing and disposing the store. No Run Logging `MonoBehaviour` is mounted. Every time it writes comes from the module's one injected clock, which it hands to `RunLogRecordMapper` and `RunLogSessionManager`. `tests/RunLoggingPipeline.Tests` is its end-to-end anchor: it drives the real bus, queue, and SQLite stores from an empty database and fails unless the schema dump and per-step rows match `src/BazaarPlusPlus.Storage/history-database-v6.schema.sql` (the schema file the installer's tests load) and `tests/RunLoggingPipeline.Tests/fixtures/history-database-v6.rows.json` byte for byte. Regenerate them only with `BPP_UPDATE_GOLDENS=1` and review the diff (`HistoryDatabaseArtifacts`).
 
-PvP battle evidence comes from Core's PvP Battle Capture Window (`PvpBattleCaptureWindow`, ADR-0021); each host supplies an `IPvpBattleReads` adapter and owns persistence.
+PvP battle evidence comes from Core's PvP Battle Capture Window (`PvpBattleCaptureWindow`, [capture](architecture/capture.md)); each host supplies an `IPvpBattleReads` adapter and owns persistence.
 
 ## Per-feature detail
 

@@ -18,13 +18,9 @@ Every displayed number carries dimension, basis, coverage, and provenance in the
 - `CombatImpactAmountLedger` keeps authoritative totals and observed amounts separate. A numeric residual exists only for comparable semantics, unit, and direction; a negative difference is an `OverObserved` diagnostic.
 - Periodic attribution returns allocations and residuals with an `Exact` or `Proportional` proof. Presentation may hide a complete pure-self breakdown but never deletes its ledger entries.
 
-## Producer boundary
+## Attribution
 
-Attribution follows the native ability graph, never card identity. [`CombatImpactAttributionRuleReader`](../../src/BazaarPlusPlus/Game/PostCombatImpact/Data/CombatImpactAttributionRuleReader.cs) reads structural rules, [`CombatImpactProjector`](../../src/BazaarPlusPlus.Core/Game/PostCombatImpact/Data/CombatImpactProjector.cs) reconciles explicit executions with native metrics, and Core's [`EffectiveCardTags`](../../src/BazaarPlusPlus.Core/Cards/EffectiveCardTags.cs) merges runtime, template, and active-enchantment tags needed after replay rehydration, supplied by `GameInterop/Cards/DesktopEffectiveCardTags.Read`. Metrics stay attached to the instance that produced them.
-
-The ledger, its aggregation, and its tooltip copy are host-free and live in Core (ADR-0012). The ledger knows an entity only as `CombatImpactLedgerEntity` (identity, name, kind, order); the producer reads the facts attribution needs from `CombatImpactEntity`, and the native preview reads them back only from the entities it produced.
-
-Amended 2026-10-24: the producer and `CombatImpactEntity` moved into Core on BPP combat facets and a copied combat timeline (ADR-0019). The host keeps the readers over game templates and the adapter that copies a `CombatSim`; this replaces the earlier rule that the producer stays per host.
+Attribution follows the native ability graph, never card identity, and metrics stay attached to the instance that produced them. ADR-0019 places the producer and its readers.
 
 Critical attribution is evidence-bounded. A critical outcome requires a native critical health adjustment, an exact unambiguous doubled amount, or an executed `TTriggerOnCardCritted` ability whose source identifies the originating card. The listener path attaches one occurrence to a representative explicit effect and deduplicates stronger evidence. The listener execution is only evidence about the originating activation: its derived action is normalized as non-critical and cannot become the origin or an ambiguous-recovery candidate. Without one of those proofs, the outcome remains unknown.
 

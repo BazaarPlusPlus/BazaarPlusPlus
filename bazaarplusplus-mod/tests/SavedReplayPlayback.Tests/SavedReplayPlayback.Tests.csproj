@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Saved Replay Playback (ADR-0020) through its public interface, with an in-memory host and
+  <!-- Saved Replay Playback (docs/architecture/capture.md) through its public interface, with an in-memory host and
        real Core collaborators. Needs no game snapshot, so `mod::test` and `mod::test-core` both
        run it. The host adapters' compiled rules are checked by AndroidHost.Tests. -->
   <PropertyGroup>

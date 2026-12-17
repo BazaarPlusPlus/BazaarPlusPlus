@@ -42,7 +42,7 @@ Android Host 单独构建：先执行 `just mod::fetch android publisher` 获取
 ## 数据与网络行为
 
 - 对局记录与战斗回放保存在本地；桌面版默认保存终局截图，Android 仅在开启 BazaarDB 上传时采集并随 Bundle 上传终局截图。
-- 云同步不携带任何鉴权凭证，且只在非 live run 状态下执行上传扫描。
+- 对局与回放上传不携带鉴权凭证，且只在非 live run 状态下执行上传扫描；Ghost 对战发现与 BPP 账号绑定使用游戏的 session token。
 - 十胜阵容种子由构建管线嵌入，运行时在本地缓存过期后后台刷新；桌面与 Android 共用的语音字幕目录也沿用这一加载流程。
 - 云端后端（上传、ghost battles、BazaarDB 快照投递）在 monorepo 的 `bazaarplusplus-server/`；mod 侧 HTTP 客户端在 `src/BazaarPlusPlus.ModApi/`。
 

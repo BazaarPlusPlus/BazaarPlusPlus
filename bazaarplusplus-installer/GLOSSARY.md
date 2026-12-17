@@ -10,17 +10,14 @@ The session-scoped *The Bazaar* installation shared by Install, History, and Str
 **InstallState**:
 The native contract supplying detected paths, readiness, warnings, and action gates to the Install workflow.
 
-**Legacy Root** (installer scope):
-Defined in [the root glossary](../GLOSSARY.md). The Install page measures and deletes Legacy Roots one at a time ([Install and reset](docs/install-reset.md#legacy-roots)).
-
 **Reset Local Data**:
 Explicit deletion of the current Data Root, distinct from uninstall, which preserves every Data Root.
 
 **Running-Game Refusal**:
-The fail-closed check that blocks any operation touching game-directory files while *The Bazaar* is running or cannot be confirmed closed; each operation has its own problem code.
+The fail-closed check that blocks Install, Reset, BepInEx reset, and Legacy Root deletion while *The Bazaar* is running or cannot be confirmed closed; each operation has its own problem code.
 
 **Data Maintenance Lock**:
-The installer-wide lock that serializes History cleanup, Reset, BepInEx reset, and Legacy Root deletion; acquired before the stream lifecycle gate.
+The installer-wide lock that serializes Install, History cleanup, Reset, BepInEx reset, and Legacy Root deletion; acquired before the stream lifecycle gate.
 
 **Semantic Problem**:
 A stable error code plus typed parameters and an optional diagnostic; frontend copy derives from the code rather than native error text.
@@ -34,7 +31,7 @@ The TypeScript command client exported from Rust command signatures; generated f
 The paginated view of local runs selected by filter (hero, period, result, Key Card), with totals across every matching run (or the complete local history when unfiltered). Its selected page and filter are distinct from Run Detail and from thumbnail availability.
 
 **Final Board**:
-The items on a run's board in its last local battle whose board the mod captured; socket effects are not items. The analyzer's Build Identity is computed from the same board in Bundles.
+The items on a run's board in its last local battle whose board the mod captured; socket effects are not items. The analyzer's Build Identity reads only the Run's final battle and has no earlier-battle fallback, so the two can differ.
 
 **Key Card**:
 One item a History List filter requires the Final Board to hold, matched by template id and shown under the game's own title for it.

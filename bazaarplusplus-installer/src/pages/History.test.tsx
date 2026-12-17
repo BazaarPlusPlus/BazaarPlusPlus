@@ -345,7 +345,7 @@ describe('history pagination', () => {
         finishRecovery = resolve;
       })
     );
-    // AnimatedOutlet remounts route content on location.key in the production shell.
+    // RouteOutlet remounts route content on location.key in the production shell.
     await render('/history', true);
     vi.mocked(listHistoryRuns).mockRejectedValueOnce({
       code: 'history_read_blocked_by_game',

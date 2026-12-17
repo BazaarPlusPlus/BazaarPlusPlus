@@ -52,7 +52,7 @@
       Link="fixtures/managed-payload-manifest.txt"
       CopyToOutputDirectory="PreserveNewest"
     />
-    <!-- The Android App's Launch Record golden (root AGENTS.md, Contracts): the App writes it,
+    <!-- The Android App's Launch Record golden (root ADR 0012): the App writes it,
          the Updater and the Android Host read it. -->
     <EmbeddedResource
       Include="../../../bazaarplusplus-android/contracts/launch-record.v1.json"

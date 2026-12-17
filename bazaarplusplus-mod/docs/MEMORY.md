@@ -6,7 +6,7 @@ Silent runtime and build traps that code and compiler checks cannot show.
 
 - MessagePack DTOs in Unity/Mono must keep their whole serialized graph `public`.
 - Key entities by template GUID; package cards are `EHiddenTag.Package` via `PackageIdentity.IsPackage` — never display name or `ArtKey`. [`src/BazaarPlusPlus/GameInterop/Cards/PackageIdentity.cs`]
-- Bump `RunLogSchema.LocalDatabaseSchemaVersion` only for column changes, never data repairs; retired indexes or changed triggers need an explicit `DROP`. [`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`]
+- A retired index or a changed trigger needs an explicit `DROP`; the schema version tracks columns only (ADR-0011). [`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`]
 - `runs.player_account_id` writes via queue: active Runs may read NULL; only completed/abandoned Runs drain first. [`src/BazaarPlusPlus.Storage/RunLog/Replication/QueuedRunLogStore.cs`]
 - Categorized degradation events must include the category field in `storm: ["reason_code", ...]`. [`src/BazaarPlusPlus.Core/Logging/BppLogPipeline.cs`]
 - Runtime `Card` tags omit static template tags (`DTOUtils.CreateCard` never copies them); use Core's `EffectiveCardTags`. [`src/BazaarPlusPlus.Core/Cards/EffectiveCardTags.cs`]

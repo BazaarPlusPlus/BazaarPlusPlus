@@ -272,7 +272,7 @@ describe('CardCatalog', () => {
     await vi.waitFor(() => expect(names()).toEqual(['Renamed Sword']));
   });
 
-  it('retries a failed index fetch after remounting (ADR 0025)', async () => {
+  it('retries a failed index fetch after remounting', async () => {
     const saved = files['index.json'];
     delete files['index.json'];
     await render('en', 'retry-case', [input('SWORD')]);

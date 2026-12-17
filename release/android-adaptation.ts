@@ -11,7 +11,7 @@ export function captureKind(
   if (!next) throw new Error('No captured Android entry to compare');
   if (!previous) return 'code';
   // A recapture of the locked APKs regenerates the interop, and
-  // interop-manifest.json records when (ADR 0008): its digest differs.
+  // interop-manifest.json records when (ADR 0004): its digest differs.
   if (
     [previous.apkSha256, ...previous.splitApkSha256s].join() ===
     [next.apkSha256, ...next.splitApkSha256s].join()

@@ -36,7 +36,7 @@ Create an R2 S3 API credential scoped to `bazaarplusplus-bundle-v6` with Object 
 
 ## 3. Configure rate limiting and secrets
 
-`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. V6 uses `1002` for Ghost discovery (15 calls per 60 seconds), `1003` for Bundle upload (120 calls per 60 seconds, far above one mod's three uploads per 180-second pump tick, so a shared NAT stays under it), `1004` for account and Ghost session requests per client (20 calls per 60 seconds), `1005` for website logins per email, and `1006` for legacy unauthenticated Ghost discovery while `GHOST_AUTH_MODE = "optional"` (1 call per 60 seconds). Once authenticated Mod builds have rolled out (tracked via `event = "ghost.discovery"` grouped by `auth`), switch `GHOST_AUTH_MODE` in `wrangler.toml` to `"required"` and redeploy to reject unauthenticated Ghost queries with `401 unauthorized`.
+`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. `wrangler.toml` owns each V6 limiter's namespace ID and threshold. The upload limit stays far above one mod's three uploads per 180-second pump tick, so players behind a shared NAT stay under it. `GHOST_UNAUTH_RATE_LIMITER` applies only when `GHOST_AUTH_MODE` is switched to the `"optional"` fallback; production runs `"required"`, which rejects unauthenticated Ghost queries with `401 unauthorized`.
 
 Generate two independent service tokens for V6. They must differ from each other and from every other token:
 
@@ -63,7 +63,7 @@ bun run wrangler deploy
 
 `wrangler deploy` attaches the custom domain from `[[routes]]` (`custom_domain = true`). The `bazaarplusplus.com` zone must be on this account and `mod-api-v6` must have no existing DNS record; otherwise the deploy fails and names the conflict.
 
-Set the four secrets on the new Worker without putting them in shell history or repository files:
+Set the four storage and service secrets on the new Worker without putting them in shell history or repository files:
 
 ```sh
 bun run wrangler secret put R2_PRESIGN_ACCESS_KEY_ID
@@ -78,6 +78,18 @@ Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus
 
 ```sh
 bun run wrangler secret put GITHUB_DISPATCH_TOKEN
+```
+
+BPP Accounts and Ghost discovery need `ACCOUNT_CODE_SECRET`, a random value of at least 16 characters. It signs Bind Codes, email codes, and Ghost session tokens; until it is set, `POST /account/bind`, the website routes that issue or check those codes, `POST /ghost-battles/session`, and authenticated `GET /ghost-battles` fail closed with `500 internal_error`. Rotating it invalidates every outstanding Bind Code, email code, and Ghost session at once. Account emails come from `ACCOUNT_EMAIL_FROM`, which defaults to `noreply@bazaarplusplus.com`.
+
+```sh
+bun run wrangler secret put ACCOUNT_CODE_SECRET
+```
+
+The Bot query routes need `BOT_STATS_TOKEN`, one more 43-character token generated as in section 3 and distinct from the others. Until it is set, they fail closed and every other route works. Give the same value to the Bot.
+
+```sh
+bun run wrangler secret put BOT_STATS_TOKEN
 ```
 
 Encounter-choice reviews need `REVIEW_INGEST_TOKEN`, one more 43-character token generated as in section 3 and distinct from the others. Until it is set, `POST /internal/reviews/batch` and `GET /internal/reviews/pending` fail closed with `500 internal_error` and every other route works. Give the same value to the job that pulls and pushes reviews.
@@ -102,7 +114,7 @@ After deployment, use a generated Bundle from the checked-in V6 contract impleme
 6. After the 60-second settle lag, list both with the Bundle Sync token. Confirm keyset ordering, `X-Amz-Expires=604800`, and the `bazaarplusplus-bundle-v6` host.
 7. Download one URL twice with `GET`; both responses must equal the uploaded bytes.
 8. Change the URL object key, use `HEAD`, change `X-Amz-Expires`, and change one signature character. R2 must reject every modified request.
-9. Query a seeded eligible Ghost account. Confirm the five-day projection and direct R2 Bundle download.
+9. Exchange a test game account's official game token for a session with `POST /ghost-battles/session`, then query `GET /ghost-battles` with that Bearer token for a seeded eligible account. Confirm `401 unauthorized` without the token, the five-day projection, `X-Amz-Expires=900`, and direct R2 Bundle download.
 10. Exceed the Ghost limit from a controlled test address. Confirm `429`, `Retry-After: 60`, and no D1/presign activity in route logs. An upload burst over the upload limit returns the same `429` before any storage access.
 11. List the same window from `GET /bazaardb/bundles` with the BazaarDB token. Only the Screenshot-bearing Bundle appears, with its `run_id` and `sha256`; download it once and compare the digest.
 12. Inject a D1 commit failure after a valid R2 PUT, then repeat the original `POST /bundles` and confirm the idempotent retry commits the R2-only object while preserving its R2 upload time.
@@ -198,6 +210,8 @@ Bundles each, oldest first. A Bundle delete cascades to its Ghost projections.
 `bundle_uploaders` is deployment-lifetime
 trust state and is never deleted. The handler requires only D1, without R2 credentials
 or service tokens, and makes no R2 calls. The R2 bucket keeps its separate 8-day rule.
+The same handler deletes expired web sessions and Bind Codes, and email codes expired
+for 24 hours; it never prunes BPP Accounts.
 
 Preview the first eligible page:
 

@@ -186,7 +186,7 @@ export function subscribeResource<T>(
   });
   return () => {
     found.listeners.delete(notify);
-    // Evict a failed fetch once unmounted so the next open retries (ADR 0025),
+    // Evict a failed fetch once unmounted so the next open retries,
     // without triggering a re-fetch loop while still mounted.
     if (
       found.listeners.size === 0 &&

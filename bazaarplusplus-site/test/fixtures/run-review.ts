@@ -6,7 +6,7 @@ export const REVIEW_UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
 
 /**
  * Six choices over three days: a start, encounters, two monster picks and a
- * PvP. Each offer is `[templateId, band, wrBand, rank]`: the start and the
+ * PvP. Each offer is `[templateId, band, winRate, rank]`: the start and the
  * last monster took the 1st pick, the day-2 encounter took an `alt` 2nd pick,
  * and the last monster's 1st and 2nd picks are both on the top line.
  */

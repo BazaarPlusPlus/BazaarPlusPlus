@@ -108,7 +108,7 @@ function readLock(): Lock {
 
 /**
  * Snapshot directory names of the lock's macOS and Android entries. ptr is left out: PTR Runs
- * are never sealed (mod ADR-0028).
+ * are never sealed (mod docs/ARCHITECTURE.md, Game Build Channel And PTR Isolation).
  */
 function lockedSnapshots(lock: Lock): string[] {
   return Object.entries(lock.entries).flatMap(([key, entry]) =>

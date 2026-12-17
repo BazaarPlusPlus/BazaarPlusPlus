@@ -41,8 +41,7 @@ sample-bearing AAC track with audible in-game audio in the finished recording.
 ## Where it ships
 
 The mod build **never reads the copy in this directory.** It reads the prebuilt from the
-installer project, referenced by `BazaarPlusPlus.csproj` via `BPPInstallerSourcePath`, exactly
-like `libe_sqlite3.dylib`:
+installer project, referenced by `BazaarPlusPlus.csproj` via `BPPInstallerSourcePath`:
 
 ```
 bazaarplusplus-installer/src-tauri/resources/SourceForBuild/macos/BepInEx/plugins/libBppMacAudio.dylib
@@ -61,6 +60,6 @@ build may choose another side-effect-free output directory with its first argume
 - The artifact is **`libBppMacAudio.dylib`** (lib-prefixed) but C# binds
   `[DllImport("BppMacAudio")]`; Unity-Mono resolves it via its `lib{name}.dylib` probe — the
   same path that loads `libe_sqlite3.dylib` from `[DllImport("e_sqlite3")]`.
-- The csproj mirrors sqlite: a **Debug-target** `<Copy>` into the game's `BepInEx/plugins/`,
-  and **no Release-target native `<Copy>`** — the promoted dylib is packed by the installer-owned
-  archive preparation step.
+- The dylib is not a `BppPayloadFile` item of the mod build. The csproj gives it its own **Debug-target** `<Copy>` into the
+  game's `BepInEx/plugins/`, and **no Release-target native `<Copy>`** — the promoted dylib is
+  packed by the installer-owned archive preparation step.

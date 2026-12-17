@@ -256,7 +256,7 @@ async function main(argv: string[]): Promise<void> {
     args: rest,
     options: { out: { type: 'string' }, source: { type: 'string' } }
   });
-  // The App carries one runtime for both sources (ADR 0019), so stage-runtime
+  // The App carries one runtime for both sources (ADR 0012), so stage-runtime
   // reads the publisher entry.
   const source = ANDROID_SOURCES.find(
     (name) => name === (values.source ?? 'publisher')

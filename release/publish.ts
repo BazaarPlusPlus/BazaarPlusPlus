@@ -450,7 +450,7 @@ async function preparePlatformPromotion({
 
 // First-write-wins commitment point written before the first CopyObject into
 // <version>/<platform>/ so concurrent promotes cannot interleave artifacts and
-// crash retries resume the committed buildId (ADR 0027).
+// crash retries resume the committed buildId (ADR 0001).
 async function commitPlatformPromotion(
   store: ObjectStore,
   plan: PlatformPromotionPlan

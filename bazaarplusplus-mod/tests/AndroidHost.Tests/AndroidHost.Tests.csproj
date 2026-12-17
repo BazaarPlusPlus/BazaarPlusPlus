@@ -77,7 +77,7 @@
     />
   </ItemGroup>
 
-  <!-- The Android App's Launch Record golden (root AGENTS.md, Contracts), which decides what the
+  <!-- The Android App's Launch Record golden (root ADR 0012), which decides what the
        host may send. -->
   <ItemGroup>
     <EmbeddedResource

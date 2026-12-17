@@ -143,7 +143,7 @@ export const ENTRY_FIELDS: readonly (keyof ManagedLockEntry)[] = Object.freeze([
   'steamBranch',
   'capturedAt'
 ]);
-// With --interop, the toolchain pins describe regeneration inputs (ADR 0008).
+// With --interop, the toolchain pins describe regeneration inputs (ADR 0004).
 // android-apk-watch.yml compares the publisher's strong ETag when one was captured.
 const INTEROP_ENTRY_FIELDS: readonly (keyof InteropLockEntry)[] = Object.freeze(
   [
@@ -170,7 +170,7 @@ export const GAME_VERSION_PATTERN =
   /\d+\.\d+\.\d+(?:-[a-z0-9]+)*-(?:(?:macos|windows)-[a-z0-9]+|android)-[0-9a-f]+/g;
 
 // Google Play builds carry the bare store versionName as Application.version
-// (ADR 0019): no build number, channel or platform token.
+// (ADR 0004): no build number, channel or platform token.
 export const PLAY_GAME_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 export function lockKey(

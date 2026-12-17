@@ -181,7 +181,7 @@ final class LauncherScreen {
                 facts.adaptedVersion, false);
     }
 
-    /** A different runtime digest matters because the Updater rejects Mods for another runtime (ADR 0019). */
+    /** A different runtime digest matters because the Updater rejects Mods for another runtime (ADR 0012). */
     static AppUpdate appUpdate(String ownDigest, long ownVersionCode, String releaseDigest,
             long releaseVersionCode, String releaseVersion, String url) {
         if (ownDigest == null || releaseVersionCode <= ownVersionCode || ownDigest.equals(releaseDigest)) return null;

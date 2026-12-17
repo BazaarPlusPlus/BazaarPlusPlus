@@ -39,7 +39,7 @@ export type AndroidLoader = Pick<LoaderPin, 'tag' | 'sha256'>;
 
 export type AndroidAdaptations = Record<AndroidSource, AndroidAdaptation>;
 
-// Older Apps and mods read the publisher's adaptation from the top-level fields (ADR 0019).
+// Older Apps and mods read the publisher's adaptation from the top-level fields (ADR 0012).
 export type AndroidReleaseFacts = {
   app: AndroidAppDownload;
   managedPayload: ManagedPayloadDownload;
@@ -117,7 +117,7 @@ export type AndroidCarriedReleaseOptions = Omit<
   'app' | 'selfUpdatable'
 >;
 
-// The Android App selects an adaptation by the installed game's signer (ADR 0019).
+// The Android App selects an adaptation by the installed game's signer (ADR 0012).
 export const ANDROID_GAME_SIGNERS: Readonly<Record<AndroidSource, string>> =
   Object.freeze({
     publisher:

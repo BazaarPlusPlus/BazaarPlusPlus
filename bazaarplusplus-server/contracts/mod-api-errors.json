@@ -46,7 +46,7 @@
       "code": "unauthorized",
       "status": 401,
       "retryable": false,
-      "meaning": "Missing or invalid service token or web session"
+      "meaning": "Missing or invalid service token, Ghost session token, or web session"
     },
     {
       "code": "invalid_credentials",
@@ -106,7 +106,7 @@
       "code": "account_mismatch",
       "status": 409,
       "retryable": false,
-      "meaning": "Official game account ID differs from the claimed game account ID"
+      "meaning": "Claimed account differs from the verified one, or the signed-in account or its link changed"
     },
     {
       "code": "game_account_already_bound",

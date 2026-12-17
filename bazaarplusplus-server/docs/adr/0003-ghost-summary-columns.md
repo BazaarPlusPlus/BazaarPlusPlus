@@ -36,7 +36,7 @@ HTTP 仍按上传者视角构造 `player` 和 `opponent` 对象；`player` 是�
 - 主键仍为 `(uploader_account_id, battle_id)`，冲突时 `DO NOTHING`，不合并、不回填首次投影。
 - 资格过滤仍只接受自身对手或已经记录的上传者。`bundle_uploaders` 仍为 Bundle 批次的最后一条提交语句，不成为认证事实。
 - 两个 Ghost 索引为 `idx_ghost_summaries_query` 和 `idx_ghost_summaries_bundle`。前者服务对手及时间查询，后者服务 Bundle 外键级联。
-- Ghost 查询五天，D1 按父 Bundle 的 `stored_at_ms` 保留十五天，每十五分钟有界级联删除。R2 生命周期八天、GetObject 能力七天。
+- Ghost 查询五天，D1 按父 Bundle 的 `stored_at_ms` 保留十五天，每十五分钟有界级联删除。R2 生命周期八天，Ghost 下载 URL 15 分钟有效。
 
 ## 替代方案
 

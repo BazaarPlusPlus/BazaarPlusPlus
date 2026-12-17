@@ -1,16 +1,9 @@
 # BazaarLens
 
 BazaarLens converts verified Bundle V6 deliveries into local hourly facts and
-two independent current snapshots:
-
-```text
-heroes/latest.json
-builds/latest.json
-```
-
-Both publish to `metrics/v6/` in the public bucket, served at
-`https://cdn.bazaarplusplus.com/metrics/v6`; see
-[Publication target](docs/architecture.md#publication-target).
+two independent current snapshots, defined in the
+[consumer data contract](docs/specs/consumer-data-contract.md) and published to
+the [Publication target](docs/architecture.md#publication-target).
 
 ## Operate
 

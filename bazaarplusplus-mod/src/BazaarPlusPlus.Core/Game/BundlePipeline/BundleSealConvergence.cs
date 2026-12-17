@@ -127,7 +127,7 @@ public static class BundleSealConvergence
     }
 }
 
-// Poll for Replay Payloads because the Android Host emits no persistence-drained event.
+// Poll while seal inputs such as Replay Payloads are still pending.
 // The idle cap also recovers Runs whose completion signal was missed.
 public static class BundleSealWakeSchedule
 {

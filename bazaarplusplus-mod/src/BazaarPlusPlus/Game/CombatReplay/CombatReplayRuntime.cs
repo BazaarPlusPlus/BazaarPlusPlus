@@ -54,7 +54,7 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
 
     public static CombatReplayRuntime? Instance { get; private set; }
 
-    /// <summary>Saved Replay Playback (ADR-0020); null until <see cref="Initialize"/>.</summary>
+    /// <summary>Saved Replay Playback (docs/architecture/capture.md); null until <see cref="Initialize"/>.</summary>
     public SavedReplayPlayback? SavedReplays { get; private set; }
 
     public bool IsSavedReplayPlaybackActive => SavedReplays?.IsSavedReplayPlaybackActive == true;

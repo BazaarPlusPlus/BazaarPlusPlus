@@ -18,7 +18,7 @@ public sealed class InGameUiColourTests
         "BazaarPlusPlus.Infrastructure.DesktopKit",
     };
 
-    // The Kit Gallery is compiled only into Debug builds (ADR-0027 §5).
+    // The Kit Gallery is compiled only into Debug builds (ADR-0026 §8).
     private const string KitGallery = "BazaarPlusPlus.Game.KitGallery";
 
     private static IEnumerable<string> ScopeOf(CompiledBuild build) =>

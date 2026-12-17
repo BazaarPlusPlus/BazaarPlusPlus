@@ -128,9 +128,8 @@ statistics and Representative Layout selection. It does not change the
 Accepted Run population used by Hero metrics. Tier names are trimmed and
 matched without case sensitivity.
 
-A Build Identity is its hero plus the sorted multiset of card template IDs.
-Position, tier, and enchantment belong to layouts, not identity. Every eligible
-run with that identity contributes to `completed_run_count`; every such Run
+Every eligible run with a given Build Identity contributes to
+`completed_run_count`; every such Run
 with 10 victories and non-negative losses contributes to
 `ten_win_run_count`. An identity becomes a candidate after at least one
 Ten-Win Run.
@@ -173,9 +172,11 @@ For each hero, candidates are ordered by:
 3. ascending `p75_ten_win_final_day`, with `null` last;
 4. ascending Build Identity.
 
-The core corpus is the first 500 candidates. For every candidate card absent
-from that core, append the highest-ranked candidate containing it. Appended
-candidates retain the same ranking order and may cover several absent cards.
+The core corpus is the first 500 candidates. Then, for each candidate card
+absent from that core in ascending card template ID order, append the
+highest-ranked candidate containing it, unless an earlier append already
+covers that card. Appended candidates follow that card order, not the ranking
+order, and may cover several absent cards.
 
 ## Validation and publication
 

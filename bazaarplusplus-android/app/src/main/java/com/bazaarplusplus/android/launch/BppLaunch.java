@@ -73,7 +73,7 @@ final class BppLaunch {
         String release = manifest.version;
         File updates = dirs.updates;
         String staged = null;
-        // Mods built for another game's interop can crash it. The Updater compares versions only (ADR 0019).
+        // Mods built for another game's interop can crash it. The Updater compares versions only (ADR 0012).
         String game = adaptation.game.hash.toString();
         boolean switched = !game.equals(ManagedPayloadStaging.remembered(dirs.stagedGame));
         if (switched || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0) {
