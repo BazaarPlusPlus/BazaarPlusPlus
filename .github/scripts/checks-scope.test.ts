@@ -979,3 +979,37 @@ test('extended checks belong only to selected desktop Mod jobs', () => {
   }
   assert.equal(planChecks({ eventName: 'push', event: {} }).performance, false);
 });
+
+test('member pull requests run no lanes unless they change VERSION; bot and outside pull requests keep theirs', () => {
+  const pullRequest = (association: string | undefined, file: string) =>
+    planChecks({
+      eventName: 'pull_request',
+      event: {
+        pull_request: {
+          head: { sha: 'b'.repeat(40) },
+          base: { sha: 'a'.repeat(40) },
+          author_association: association
+        }
+      },
+      runGit: ([command]) =>
+        command === 'merge-base' ? 'a'.repeat(40) : `M\0${file}\0`
+    });
+  const source = 'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Example.cs';
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    const member = pullRequest(association, source);
+    assert.deepEqual(selected(member.plan), [], association);
+    assert.equal(member.local, true, association);
+    const release = pullRequest(association, 'VERSION');
+    assert.deepEqual(selected(release.plan), [...SCOPES].sort(), association);
+    assert.equal(release.local, false, association);
+  }
+  for (const association of ['CONTRIBUTOR', 'NONE', undefined]) {
+    const other = pullRequest(association, source);
+    assert.deepEqual(
+      selected(other.plan),
+      ['mod-android', 'mod-macos'],
+      String(association)
+    );
+    assert.equal(other.local, false, String(association));
+  }
+});

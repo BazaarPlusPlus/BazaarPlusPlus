@@ -40,6 +40,7 @@ export interface SummaryResult {
   errors: string[];
   rows: SummaryRow[];
   coverage: string[];
+  local: boolean;
 }
 
 export interface RenderSummaryOptions {
@@ -58,6 +59,7 @@ export function summarize({
   const errors: string[] = [];
   const rows: SummaryRow[] = [];
   const coverage: string[] = [];
+  let local = false;
   let plan: ChecksPlan = {};
   try {
     if (needs.classify?.result !== 'success')
@@ -75,14 +77,20 @@ export function summarize({
       )
     )
       throw new Error('Invalid classification plan');
-    if (!SCOPES.some((scope) => plan[scope].length))
-      throw new Error('Classification selected no checks');
+    for (const flag of ['compatibility', 'performance', 'local'])
+      if (!['true', 'false'].includes(needs.classify.outputs[flag]))
+        throw new Error(`Invalid classification flag: ${flag}`);
+    local = needs.classify.outputs.local === 'true';
+    // Only a member's pull request may select nothing, and it selects nothing.
+    if (SCOPES.some((scope) => plan[scope].length) === local)
+      throw new Error(
+        local
+          ? 'Local verification selected checks'
+          : 'Classification selected no checks'
+      );
     for (const scope of SCOPES)
       if (needs.classify.outputs[scope] !== String(plan[scope].length > 0))
         throw new Error(`Inconsistent selection: ${scope}`);
-    for (const flag of ['compatibility', 'performance'])
-      if (!['true', 'false'].includes(needs.classify.outputs[flag]))
-        throw new Error(`Invalid classification flag: ${flag}`);
     if (['mod-macos', 'mod-windows'].some((scope) => plan[scope].length)) {
       coverage.push('online');
       if (needs.classify.outputs.compatibility === 'true')
@@ -116,7 +124,7 @@ export function summarize({
       }
       rows.push({ job, status, reasons });
     }
-  return { ok: errors.length === 0, errors, rows, coverage };
+  return { ok: errors.length === 0, errors, rows, coverage, local };
 }
 
 export function renderSummary(
@@ -139,6 +147,9 @@ export function renderSummary(
       : []),
     ...(result.coverage.length
       ? [`Planned Mod desktop checks: ${result.coverage.join(' + ')}`]
+      : []),
+    ...(result.local
+      ? ['成员 PR：由本地验证。云端检查在修改 VERSION 的发布 PR 上全量运行。']
       : []),
     '',
     '| Job | Result | Selection reason |',

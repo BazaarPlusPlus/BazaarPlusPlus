@@ -45,15 +45,9 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
-      - if: github.event_name != 'push'
-        run: bun run playwright install --with-deps chromium
+      - run: bun run playwright install --with-deps chromium
         working-directory: bazaarplusplus-ui-docs
-      - if: github.event_name == 'push'
-        run: |
-          just ui-docs::check
-          bun run --cwd bazaarplusplus-ui-docs test
-      - if: github.event_name != 'push'
-        run: BPP_UI_DOCS_PREBUILT=1 just ui-docs::check ui-docs::test
+      - run: BPP_UI_DOCS_PREBUILT=1 just ui-docs::check ui-docs::test
       - name: Deploy checked assets
         working-directory: bazaarplusplus-ui-docs
         env:

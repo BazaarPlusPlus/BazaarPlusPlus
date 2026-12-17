@@ -30,6 +30,7 @@ function fixture(plan = fullScope('fixture')): Fixture {
     plan: JSON.stringify(plan),
     compatibility: 'false',
     performance: 'false',
+    local: 'false',
     ...Object.fromEntries(
       Object.entries(plan).map(([scope, reasons]) => [
         scope,
@@ -137,6 +138,25 @@ test('internal and Dependabot Mod selections fail without credentials; forks hav
   );
   f.eventName = 'workflow_dispatch';
   assert.equal(summarize(f).ok, false, 'fork exception is PR-only');
+});
+
+test('only a member pull request may select no checks', () => {
+  const none = Object.fromEntries(SCOPES.map((scope) => [scope, []]));
+  const member = fixture(none);
+  member.needs.classify.outputs.local = 'true';
+  const result = summarize(member);
+  assert.equal(result.ok, true);
+  assert.ok(
+    renderSummary(result, {
+      eventName: member.eventName,
+      ref: 'refs/pull/1/merge',
+      sha: 'abc'
+    }).includes('成员 PR：由本地验证')
+  );
+  assert.equal(summarize(fixture(none)).ok, false, 'empty without local');
+  const selected = fixture();
+  selected.needs.classify.outputs.local = 'true';
+  assert.equal(summarize(selected).ok, false, 'local with selected checks');
 });
 
 test('workflow wiring summarizes every optional job and isolates every manual run', () => {
@@ -263,7 +283,7 @@ test('summary distinguishes daily, snapshot and manual desktop verification', ()
   }
   const android = fixture(manualScope({ scope: 'mod', platform: 'android' }));
   assert.deepEqual(summarize(android).coverage, []);
-  for (const flag of ['compatibility', 'performance']) {
+  for (const flag of ['compatibility', 'performance', 'local']) {
     const f = fixture();
     delete f.needs.classify.outputs[flag];
     assert.equal(summarize(f).ok, false, `missing ${flag}`);

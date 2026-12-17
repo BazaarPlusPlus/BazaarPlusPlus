@@ -86,9 +86,11 @@ Mod 的自动更新只开放测试工具白名单。编译期依赖同样可能�
 
 云端 Actions 按用途命名为 `CI /`（代码验证）、`Security /`（安全扫描）、`Delivery /`（发布部署）和 `Operations /`（后台任务与依赖维护）。代码验证由 `.github/scripts/checks-scope.ts` 的 `classifyChanges` 选择项目，`planRun` 决定是否附加快照兼容性和性能检查；`.github/workflows/checks.yml` 执行计划，汇总消费同一份范围清单并显示本次计划验证的内容。PR 比较 merge-base 到 head，master push 比较 before 到 after，删除与重命名的新旧路径都参与分类。项目自己的命令 recipe 只选择本项目及根工具；已识别的仓库元数据、非契约文档、`design/**/*.md`（非删除）及仅由根工具使用的 `release/` / `scripts/` 模块只选根工具。未知共享输入或无法取得可靠 diff 时仍全量验证。跨项目契约扩展到消费者；未登记的源码依赖（含 `release/`、`scripts/` 与 `design/` 的传递导入）由根工具测试阻止规则漂移。
 
-Site 的 `site::ci` 在同一次验证中复用构建产物：部署预检和浏览器测试检查的是同一份 `dist`，独立的本地 preview 和 e2e 仍先构建。`deploy-site.yml` 在 `master` push 的预览部署只执行 `site::build`（PR 门禁已跑过完整 `site::ci`），手动部署仍执行 `site::check site::test`；`deploy-ui-docs.yml` 在 `master` push 的生产部署执行 `ui-docs::check` 与单元测试、跳过已在 PR 跑过的 Playwright E2E，手动部署仍执行完整 E2E。
+Site 的 `site::ci` 在同一次验证中复用构建产物：部署预检和浏览器测试检查的是同一份 `dist`，独立的本地 preview 和 e2e 仍先构建。`deploy-site.yml` 在 `master` push 的预览部署只执行 `site::build`，手动部署执行 `site::check site::test`；`deploy-ui-docs.yml` 直接部署生产，push 和手动都执行完整的 `ui-docs::check ui-docs::test`（含 Playwright E2E）。
 
 Android App 的 `android::ci` 在同一次 Gradle 调用中完成 `check` 和 `test` 的任务，省去第二次启动与配置；本地仍可独立执行这两个门禁。
+
+成员（`author_association` 为 OWNER、MEMBER 或 COLLABORATOR）的 PR 由本地验证，云端不选择任何项目，`Checks summary` 直接通过；修改 `VERSION` 的发布 PR 全量验证。Dependabot、自动化和外部贡献者的 PR 没有本地验证，仍按改动范围选择项目。成员 PR 引入的问题可能到发布 PR 或下一个机器人 PR 才在云端发现。
 
 `Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。任何项目的 Markdown 改动都选择根工具，由 `scripts/docs-hygiene.test.ts` 检查链接、锚点和行号引用；Mod 文档另在 macOS 执行 Mod 自己的文档约束测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 Mod macOS 的链接与路径引用检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
 
