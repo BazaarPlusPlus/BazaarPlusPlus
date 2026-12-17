@@ -11,7 +11,7 @@ The official `com.tempogames.thebazaar` as reported by Android's package manager
 The `PathClassLoader` the App builds over `bridge.dex` and every Installed Game APK, with the Library Links directory as its native search path. The game's Java code and the Bridge Activity run in it.
 
 **Bridge Activity**:
-`GameActivity` in `src/bridge/`, a subclass of the game's `UnityPlayerActivity` defined by the Game Class Loader. `GameComponentFactory` instantiates it; it wraps its base Context in a Game Context.
+`GameActivity` in `app/src/bridge/`, a subclass of the game's `UnityPlayerActivity` defined by the Game Class Loader. `GameComponentFactory` instantiates it; it wraps its base Context in a Game Context.
 
 **Game Context**:
 `GameContext`, the `ContextWrapper` that reports the official game's package name, `ApplicationInfo`, and resources while keeping every writable directory inside the App's sandbox.
@@ -31,7 +31,7 @@ The release bundled inside a release APK so it can run without a download: `asse
 The `.lemonloader-*` markers and generated files under the App's `MelonLoader/` files directory. `LoaderDeployment` resets them whenever the App's `versionCode` or the Interop Package changes so LemonLoader deploys the new runtime instead of silently reusing the old one.
 
 **Launch Tier**:
-The `launch/LaunchGate` decision for the Installed Game against the Platform Release Manifest's `adaptations`: `NORMAL`, `NEWER_WAITING`, `OLDER`, `NOT_INSTALLED`, `ANDROID_RELEASE_APK`, plus `OFFLINE_NO_CACHE`. A Game Code Hash matching any adaptation resolves to `NORMAL` with that adaptation; otherwise only the adaptation for the installed game's Android Source (by signer) is compared (root ADR 0019).
+The `launch/LaunchGate` decision for the Installed Game against the Platform Release Manifest's `adaptations`: `NORMAL`, `NEWER_WAITING`, `OLDER`, `NOT_INSTALLED`, `ANDROID_RELEASE_APK`, plus `OFFLINE_NO_CACHE`. A Game Code Hash matching any adaptation resolves to `NORMAL` with that adaptation; otherwise only the adaptation for the installed game's Android Source (by signer) is compared (root ADR 0012).
 
 **Release Cache**:
 `release/ReleaseCache`, the last decoded Platform Release Manifest stored in internal storage (`files/release/`, or `files/release-dev/` for a Development Origin) for offline launches.
@@ -45,7 +45,7 @@ The Game Code Hash of the Game Adaptation whose Managed Payload the App last sta
 ## Development overrides
 
 **Development Origin**:
-A debug build's local release source `http://127.0.0.1:<port>`, configured by `files/dev/manifest-port` (`just android::dev-manifest-port`) over `adb reverse`, serving the public bucket's `installer/` layout; debug builds also trust `files/dev/trusted-cert.der` (`just android::dev-signing-key`) for interop statements. Release builds have neither (`src/release/.../DevOverrides`).
+A debug build's local release source `http://127.0.0.1:<port>`, configured by `files/dev/manifest-port` (`just android::dev-manifest-port`) over `adb reverse`, serving the public bucket's `installer/` layout; debug builds also trust `files/dev/trusted-cert.der` (`just android::dev-signing-key`) for interop statements. Release builds have neither (`app/src/release/.../DevOverrides`).
 
 **Development Interop**:
 An Interop Package placed at `files/dev/interop.zip` in the debug App's internal storage by `just android::push-interop`. While present, BPP launch uses it and skips the manifest, Managed Payload staging, and Launch Record (deleting any stale record), overriding any Development Origin.

@@ -16,7 +16,7 @@ An analyzer run costs about two and a half minutes of setup, restore, and mirror
 - `0 1 * * *` and `0 12 * * *` start `analyzer.yml`. The 01:00 run seals the previous UTC day, so the report's analyzer run at 01:50 has about one Source Hour of intake; the 12:00 run caps the gap before 01:00 at thirteen hours.
 - `50 1 * * *` starts `daily-report.yml` with `send=report`. The workflow has no `on.schedule`, so GitHub's late run cannot send a second report.
 
-`scheduled` looks up `controller.cron`; the retention trigger never dispatches, and a dispatch trigger never prunes. `analyzer.yml` keeps its hourly GitHub schedule; its `analyzer-v6` concurrency group serializes the Worker's runs with GitHub's.
+`scheduled` looks up `controller.cron`; the retention trigger never dispatches, and a dispatch trigger never prunes. `analyzer.yml` keeps its own GitHub schedule, now every three hours; its `analyzer-v6` concurrency group serializes the Worker's runs with GitHub's.
 
 The token is the Worker secret `GITHUB_DISPATCH_TOKEN`: a fine-grained token for `BazaarPlusPlus/BazaarPlusPlus` only, with Actions read and write and nothing else. A missing token, a failed request, or a rejected request fails the invocation and logs `workflow.dispatch.failed` with the workflow, and the HTTP status when GitHub answered. There is no retry: a second dispatch after a lost response would send the report twice.
 

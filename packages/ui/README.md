@@ -26,7 +26,7 @@ All component styles live inside `@layer components` and consume `--bpp-*` CSS c
 @import '@bazaarplusplus/ui/styles.css';
 ```
 
-`@bazaarplusplus/ui/theme.css` is **additive**: it registers `bg-bpp-*`, `text-bpp-*`, `border-bpp-*`, `rounded-bpp-*`, `font-bpp-sans`, `font-bpp-mono`, and typography utilities (`text-bpp-body`, `text-bpp-title`, etc.) without resetting Tailwind's default color or font scales (`bg-white`, `text-black`, `bg-blue-500`, etc. remain intact).
+`@bazaarplusplus/ui/theme.css` is **additive**: it registers `bg-bpp-*`, `text-bpp-*`, `border-bpp-*`, `rounded-bpp-*`, `font-bpp-sans`, `font-bpp-mono`, and typography utilities (`text-bpp-body`, `text-bpp-title`, etc.) without resetting Tailwind's default color or font scales (`bg-white`, `text-black`, `bg-blue-500`, etc. remain intact). A typography utility sets only the font size, not the line height.
 
 Or import only what you use:
 

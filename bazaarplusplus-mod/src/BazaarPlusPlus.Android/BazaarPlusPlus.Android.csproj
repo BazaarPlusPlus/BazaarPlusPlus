@@ -55,7 +55,7 @@
 
   <!--
     Shared code comes from Core's net10.0 output (ADR-0012), never from linked desktop sources;
-    the one linked source is the Mobile UI tree below (ADR-0025). Storage and ModApi arrive
+    the one linked source is the Mobile UI tree below (docs/architecture/mobile-ui.md). Storage and ModApi arrive
     through Core. They keep their serializer packages private (ADR-0013 §2), so the host
     references the same pinned packages and copies every runtime dependency beside itself:
     Payload.targets picks the MelonLoader/UserLibs files from there.

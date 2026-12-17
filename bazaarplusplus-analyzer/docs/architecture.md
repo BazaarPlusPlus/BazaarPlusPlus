@@ -18,9 +18,9 @@ The Python package and operator entry point are both `bazaarlens`.
 | `driver.py`                                                         | Run ordering, Source Day scheduling, lock ownership, and retention decisions           |
 | `operational_evidence.py`                                           | Run reports, live status, history, and logs                                            |
 
-Paths in the table are relative to `src/bazaarlens/`. `SourceHourIntake` in
-`hour_intake.py` coordinates collection through `bundle_source.py` and the
-facts modules. Facts do not depend on consumer products or publication.
+Paths in the table are relative to `src/bazaarlens/`. `SourceHourIntake`
+coordinates collection ([Modes and evidence](#modes-and-evidence)). Facts do
+not depend on consumer products or publication.
 
 `ConsumerProduct` in `products/base.py` declares each product's fact tables,
 builder, semantic validator, contract, destinations, and report counters.
@@ -68,7 +68,8 @@ current snapshots with their input evidence, status, run history, and logs.
 - A day seal names exactly 24 verified hourly commit identities. A retention-
   expired day that cannot be completed is recorded as abandoned.
 - Analysis reads explicit Parquet paths from checked day seals and verifies
-  referenced file sizes. Deep verification re-hashes the files separately.
+  referenced file sizes. `bazaarlens verify` re-hashes the files separately;
+  `--deep` also validates the local consumer snapshots.
 - Projection admits Runs and normalizes hero, final rank, and Battle winner
   side once. Analysis reads those stored columns as-is and reads every hour
   with the one owned table schema, so a change to admission or to a fact
@@ -103,8 +104,8 @@ lets the site read Hero metrics from the browser: allowed method `GET` only, no 
 `https://bazaarplusplus.com`, the preview site
 `https://bazaarplusplus-site-preview.cauyxy.workers.dev`, and the local dev
 servers `http://localhost:3000`, `:4173`, `:5173`, `http://127.0.0.1:3000` and
-`http://0.0.0.0:3000`. The site ADR
-`bazaarplusplus-site/docs/adr/0001-direct-metrics-origin.md` depends on it.
+`http://0.0.0.0:3000`. The site's Hero Metrics Dataset fetch depends on it
+(`bazaarplusplus-site/docs/ARCHITECTURE.md`).
 
 ## Production runs
 
@@ -112,17 +113,18 @@ Production runs are `.github/workflows/analyzer.yml` on a GitHub-hosted runner,
 plus manual dispatch with an optional `--no-publish`. Its periodic `schedule`
 is best-effort: GitHub drops many of those events, and the next run that fires
 ingests every settled hour since the last one. The Mod API Worker also
-dispatches it at 01:00 and 12:00 UTC. A runner starts
-empty, so the Data Root lives under `analyzer-state/` in the private Bundle
-bucket `bazaarplusplus-bundle-v6` (whose 8-day lifecycle rule covers only
-`bundles/`) and `.github/scripts/analyzer-state.sh`
-mirrors it around each run:
+dispatches it on fixed Cron Triggers
+([server ADR 0005](../../bazaarplusplus-server/docs/adr/0005-workflow-dispatch.md)).
+A runner starts empty, so the state directory (`BPP_DATA_ROOT`) lives under
+`analyzer-state/` in the private Bundle bucket `bazaarplusplus-bundle-v6`
+(root [ADR 0007](../../docs/adr/0007-one-public-bucket-and-domain.md)) and
+`.github/scripts/analyzer-state.sh` mirrors it around each run:
 
-- A pull into an empty Data Root discards local hour directories without
+- A pull into an empty state directory discards local hour directories without
   `_commit.json` so intake can rebuild hours interrupted during upload.
   `bazaarlens verify --deep` still checks every sealed day before the run starts.
 - Both upload modes sync Parquet files first, then hourly commits, then day
-  seals and the rest of the Data Root. Each phase gets up to three attempts.
+  seals and the rest of the state directory. Each phase gets up to three attempts.
   A failed phase stops the sync before any dependent records are uploaded.
 - Only a successful run mirrors retention deletions. It removes expired day
   seals before hourly commits and hourly commits before Parquet files.
@@ -156,15 +158,15 @@ checkouts. `BPP_DATA_ROOT` can override it for a runner or an existing data dire
 The periodic schedule keeps each run's intake small and leaves room for skipped
 schedules within the eight-day Bundle retention. `BPP_MAX_RUN_SECONDS` is set below the six-hour job
 limit so a long heal stops itself and its committed hours are mirrored before
-the runner is reclaimed. The workflow's secrets live in the `analyzer` GitHub
-Environment, listed in `release/github-secrets.json`; its R2 token reaches only
-the V6 metrics and state buckets.
+the runner is reclaimed. `release/github-secrets.json` lists the workflow's
+secrets: `BPP_BUNDLE_SYNC_TOKEN` lives in the `analyzer` GitHub Environment,
+and the R2 credential is the repository-wide `CLOUDFLARE_API_TOKEN`, which
+can read and write every bucket.
 
 `.github/workflows/daily-report.yml` calls `analyzer.yml` once a day at
-about 10:00 Beijing time (02:00 UTC). The Mod API Worker's Cron Triggers
-dispatch it at 01:50 UTC and `analyzer.yml` at 01:00 and 12:00 UTC, because
-GitHub started its schedules hours late or dropped them
-(`bazaarplusplus-server/docs/adr/0005-workflow-dispatch.md`). The call
+about 10:00 Beijing time. The Mod API Worker's Cron Triggers dispatch both
+workflows, because GitHub started its schedules hours late or dropped them
+([server ADR 0005](../../bazaarplusplus-server/docs/adr/0005-workflow-dispatch.md)). The call
 seals and publishes the previous UTC day even when scheduled runs were dropped. That run also returns the
 `window.end` it analyzed and the Daily Highlights `bazaarlens highlights`
 prints for it from the restored facts; the report job renders three images
@@ -191,7 +193,8 @@ once. Collection and publication update the same report; a later failure,
 including retention failure, preserves completed publication and analysis
 facts. The driver retains pipeline ordering and lock-ownership decisions.
 
-`SourceHourIntake` in `src/bazaarlens/hour_intake.py` owns one Source Hour's
+`SourceHourIntake` in `src/bazaarlens/hour_intake.py` coordinates collection
+through `bundle_source.py` and the facts modules. It owns one Source Hour's
 index and ingest stages, cumulative admission counts, timings, and terminal
 result. Its synchronous progress observations reach Operational Evidence during streaming, before the next
 Bundle is projected; the driver does not reconstruct these facts from callbacks

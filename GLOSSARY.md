@@ -1,168 +1,179 @@
 # BazaarPlusPlus
 
-Terms used by more than one project. A project glossary may narrow one of these terms for its own use; it links here for the definition. User-facing UI copy vocabulary lives separately in `design/writing.md`.
+The words that more than one project in this repo uses. A project glossary may narrow a term for its own use and links here for the definition; user-facing copy has its own word list in [design/writing.md](design/writing.md).
 
-## Product release and hosts
+## Language
+
+### Releases
 
 **Product Release**:
-The mod, the installer, the Android App, and the published release record for one product version. Each platform ships a product version at most once, may skip it, and may promote it from its own git commit (ADR 0027). The product version says nothing about a database schema, a native ABI, or the version a user has installed.
+One product version of BPP: the mod, the installer, the **Android App**, and the published record of them. Each platform ships a version at most once and may skip it; the version says nothing about a database schema or about what a user has installed.
 
-**Candidate Build** (候选构建) / **Build ID** (构建标识):
-An immutable, pre-promotion platform upload keyed by product version and **Build ID**—the 12-character lowercase short Git commit SHA of that platform's clean build (`candidates/<version>/<buildId>/<platform>/...`, ADR 0027). Before Release Promotion, a platform may upload a replacement Candidate Build from a new commit without bumping `VERSION`; Release Promotion commits one Build ID (`promoted.json`) and server-side copies its versioned artifacts into the immutable `<version>/<platform>/...` release directory.
+**Candidate Build** (候选构建):
+An immutable upload of one platform's build for a **Product Release**, made before **Release Promotion**. Before promotion, a platform may replace it with a build of a newer commit without a new version.
+
+**Build ID** (构建标识):
+The short commit hash that names a **Candidate Build**.
+
+**Release Promotion**:
+The step that fixes one platform's **Candidate Build** as its release and publishes the **Platform Release Manifest**. It needs complete artifacts and a recorded or explicitly waived **Mainland Mirror**; repeating it changes nothing.
+
+**Platform Release Manifest**:
+One platform's record of its newest promoted release: its version, downloads, **Managed Payload**, **Mainland Mirror**, and on Android its **Game Adaptations**. The installer and website read it at one address, the mod at another; platforms may be at different versions.
+
+**Release Manifest**:
+The newest **Product Release** that every **Lockstep Platform** promoted at the same version. An installer that cannot read its own **Platform Release Manifest** falls back to it, so it never runs ahead of a Lockstep Platform.
+
+**Lockstep Platform** (lockstep 平台):
+A platform the **Release Manifest** waits for: Windows and macOS. Android is a release platform but not a Lockstep Platform, so its game-driven cadence never holds back a desktop release.
+
+**Mainland Mirror**:
+A verified copy of one platform's download on a server that mainland-China networks can reach, recorded in its **Platform Release Manifest**. It is a manual download fallback, never a second release source or an update endpoint.
+
+### Mod and payload
 
 **Host** (宿主):
-One loader and runtime combination the mod runs under, with the assembly and composition root that adapt `BazaarPlusPlus.Core` to it: the Desktop Host (BepInEx on Mono, `BazaarPlusPlus.dll`, shared by `macos` and `windows`) and the Android Host (LemonLoader on CoreCLR beside an IL2CPP game, `BazaarPlusPlus.Android.dll`). Core references no loader, engine, or game assembly; the Android Host is distinct from the Android App that loads it (`bazaarplusplus-mod/docs/adr/0012-shared-core-and-per-host-adapters.md`).
+One loader and runtime that the mod runs under, with the assembly that adapts the shared Core to it: the Desktop Host (BepInEx, for Windows and macOS) and the Android Host (LemonLoader, inside the **Android App**). The Core knows no loader, engine, or game.
 _Avoid_: platform (a release target such as `macos`), loader (one part of a host)
 
 **Payload**:
-The files the mod loader host loads: on desktop, what the installer carries and installs into the game directory; on Android, what sits under the Android App's `MelonLoader/` files directory and inside the Android App APK. Each file's ownership decides which paths install, repair, and uninstall may change.
+The files a **Host** loads: on desktop, what the installer installs into the game directory; on Android, what the **Android App** carries and stages. The owner of each file decides what install, repair, and uninstall may change.
 
 **Payload Inventory**:
-The shared manifest of Payload files (`release/payload.json`): current files, their host (`bepinex` or `melonloader`) and platform scope, ownership, producer, and retired files. Each release platform installs only its own host's entries. User data and third-party plugins are outside it.
-
-**Platform Release Manifest**:
-One platform's newest promoted release. The installer and website read `latest/<platformKey>.json`; the mod reads the same record at `latest/mod/<platformKey>.json`. A desktop manifest carries its version, updater package, installer download URL, Managed Payload, and recorded Mainland Mirror address; the Android manifest carries the Android App APK, recorded Mainland Mirror address, and per-source `adaptations` (each with its adapted game, Interop Package, and Managed Payload). Platforms may be at different versions.
-
-**Lockstep Platform** (lockstep 平台):
-A platform the Release Manifest waits for: Windows and macOS (`LOCKSTEP_PLATFORM_KEYS` in `release/release-platforms.ts`). Android is a release platform but not a Lockstep Platform, so its game-driven cadence never holds back a desktop release.
-
-**Release Manifest**:
-The newest Product Release that every Lockstep Platform promoted at the same version, in the same Tauri shape for each (`latest.json`). It carries a top-level `gitCommit` when Lockstep Platforms share one commit, or per-platform `gitCommits` when they diverge (ADR 0027). Installers whose own Platform Release Manifest fails to load fall back to it, so it never runs ahead of any Lockstep Platform.
-
-**Release Promotion**:
-Publishing both update endpoints of one platform's Platform Release Manifest once its complete artifacts are in place and its Mainland Mirror is recorded or explicitly waived; the Release Manifest advances when every Lockstep Platform names the same release. Repeating the promotion of the same release leaves the existing artifacts unchanged.
-
-**Android App** (BPP Android App):
-BPP's own Android application (`com.bazaarplusplus.android`; `.dev` in development builds), in `bazaarplusplus-android/`. It loads the user's installed official game in its own process, provides LemonLoader its carried Loader Release and downloaded Interop Package, stages the Managed Payload, writes the Launch Record, and also opens the official App unchanged ("native launch"). It carries the Loader Release, `libe_sqlite3.so`, and the Updater—never the game, interop, or Mods—and has no account of its own (`docs/adr/0012-android-app.md`). It replaced the retired **Android Release APK** (injected official game APKs signed by BPP; old copies under `installer/android/apk/` are never updated).
-_Avoid_: host app (clashes with Host), launcher, BPP APK
-
-**Game Code Identity** (游戏代码身份):
-What decides whether an installed game matches the adapted build on every platform (ADR 0016): on Windows and macOS, the sha256 digest of `Managed/` (`managedDirectoryDigest`); on Android, the Game Code Hash. A content-only game update leaves it unchanged, so game version strings and build numbers play no part.
-
-**Game Code Hash** (游戏代码哈希):
-Android's Game Code Identity: the sha256 pair of the installed official game's `libil2cpp.so` and `global-metadata.dat` across its base and split APKs. The Android App compares it against each adaptation's `game` in the Platform Release Manifest's `adaptations`; `versionName` and APK sha256 play no part.
-
-**Game Adaptation** (适配):
-The binding of one product version to one game's code. On desktop it is the Snapshot Lock entry compiled against (recorded as `game` in the desktop Platform Release Manifest). On Android there is one per Android Source—that source's Snapshot Lock entry, Interop Snapshot, and compiled Mods—published together with its signing certificate in `adaptations` (ADR 0019).
-
-**Interop Package** (interop 包):
-One Interop Snapshot packed as a deterministic zip, published content-addressed in the public bucket with an RSA signature binding it to its Game Code Hash (ADR 0012). The Android App verifies it and adds it to the game's resources so LemonLoader extracts it; releases sharing a snapshot share one object.
-
-**Launch Record** (启动记录):
-The file the Android App writes into LemonLoader's `UserData/` before every BPP launch, naming the App, release, game, and interop for that launch (ADR 0012). Its absence means the mod was not launched from the App's manifest flow; unreadable or stale records are logged while the mod runs normally.
+The one shared list of **Payload** files, with each file's host, platforms, owner, and producer, and the retired files. User data and third-party plugins are not in it.
 
 **Managed Payload** (托管 Payload):
-One platform's `managed` and `history-contract` Payload entries (`MelonLoader/Mods/` and `MelonLoader/UserLibs/` on Android), published as a zip signed with the Tauri updater key: what desktop self-update or the Android App stages for the Updater to swap in. Applied only when the history database schema and `nonManagedPayloadDigest` (every other Payload file, the Updater included) match the release; otherwise the installer or a new Android App updates first.
+The part of a **Payload** that the mod build produces and that the mod can update by itself, published per platform as a signed zip. The **Updater** applies it only when the rest of the Payload and the history database schema match its release; otherwise the installer or a new **Android App** must update first.
 _Avoid_: Android Mod Payload, Mods zip
 
 **Managed Payload Manifest** (托管 Payload 清单):
-The signed line-format list of one Managed Payload's files (sha256 and size), version, platform, history database schema, and `nonManagedPayloadDigest` (`release/managed-payload.ts`). Shipped inside the zip as `manifest.txt` and installed beside the mod as `BazaarPlusPlus.managed-manifest.txt`.
+The signed list of a **Managed Payload**'s files and of the release facts it requires, shipped in the zip and installed beside the mod.
 
 **Updater** (更新器):
-`BazaarPlusPlus.Updater.dll`, the loader-stage component (BepInEx preloader patcher on desktop, MelonLoader plugin on Android) that swaps a staged Managed Payload into place before the mod loads. Shipped by the installer or Android App, never part of the Managed Payload, and distinct from the installer's Tauri updater.
+The loader-stage component that swaps a staged **Managed Payload** into place before the mod loads. The installer or the **Android App** ships it; it is never part of the Managed Payload and is not the installer's own updater.
 _Avoid_: patcher, self-updater
 
-**Mainland Mirror**:
-A verified copy of one platform's download (desktop installer or Android App APK) hosted on a self-hosted server reachable from mainland-China networks, recorded per platform in its Platform Release Manifest before Release Promotion. Consumers read its URL directly and never derive it; it is a manual download fallback, never a second release source or an updater endpoint.
+### Android
 
-## Game snapshots
+**Android App** (BPP Android App):
+BPP's own Android application. It runs the user's installed official game in its own process with the mod loaded, or opens the official game unchanged. It carries the **Loader Release**, the **Updater**, and its release's **Interop Packages** and **Managed Payloads**, never the game, and has no account. It replaced the retired Android Release APK (official game APKs injected and re-signed by BPP).
+_Avoid_: host app (clashes with Host), launcher, BPP APK
+
+**Android Source** (Android 来源):
+Where an Android player gets the official game: the publisher's APK or Google Play. The two ship different builds signed by different keys, so each has its own **Game Adaptation**. Not a channel.
+_Avoid_: Android channel, store
+
+**Game Adaptation** (适配):
+The binding of one **Product Release** to one game build's code. On desktop it is the **Game Assembly Snapshot** the mod compiles against; on Android there is one per **Android Source**: its **Interop Package** and the **Managed Payload** compiled against it.
+
+**Game Code Identity** (游戏代码身份):
+What decides whether an installed game matches a **Game Adaptation**: on desktop the digest of the game's managed assemblies, on Android the **Game Code Hash**. A content-only game update leaves it unchanged, so version strings and build numbers play no part.
+
+**Game Code Hash** (游戏代码哈希):
+The Android **Game Code Identity**: the hashes of the official game's native code and metadata files.
+
+**Interop Package** (interop 包):
+An **Interop Snapshot** packed for distribution and signed for the game code it fits. The **Android App** verifies it and gives it to LemonLoader.
+
+**Loader Release** (加载器发行包):
+One pinned LemonLoader release for Android: the native bootstrap, runtime, and loader assemblies that the Android Host compiles against and the **Android App** carries.
+_Avoid_: MelonLoader install, loader runtime
+
+**Launch Record** (启动记录):
+The file the **Android App** writes before each launch with the mod, naming the App, release, game, and interop of that launch. The mod logs a missing or unreadable record and runs normally.
+
+### Game snapshots
 
 **Game Assembly Snapshot** (游戏程序集快照):
-One captured copy of the desktop game's `Managed/` directory, identified by Unity's `globalgamemanagers` version string and verified by DLL sha256s (ADR 0015). Captured per platform (`macos`, `windows`) and Steam channel (`online`, `staging`, `ptr`), stored content-addressed in the private `bazaarplusplus-game-libs` bucket as a build and test input, never part of the Payload. Keeps `staging` and `ptr` apart, which the mod's runtime Game Build Channel folds into `Ptr`.
+One captured copy of the desktop game's managed assemblies for one platform and one Steam channel, identified by the game's version string. A private build and test input, never part of the **Payload**. Its channel keeps `staging` and `ptr` apart, which the mod's runtime Game Build Channel does not.
 _Avoid_: Steam branch copy, game-libs archive
 
 **Interop Snapshot** (互操作快照):
-The Android counterpart of a Game Assembly Snapshot: Il2CppInterop proxy assemblies, generator databases, and `interop-manifest.json` generated from one official Android build and a pinned toolchain, keyed by Android Source and `versionCode` and verified by file sha256s (ADR 0008). Stored content-addressed in the private bucket as a build input, never part of the Payload.
+The Android counterpart of a **Game Assembly Snapshot**: the proxy assemblies and generator data made from one official Android build with a pinned toolchain. A private build input, never part of the **Payload**.
 _Avoid_: interop dump, IL2CPP managed folder
 
-**Loader Release** (加载器发行包):
-One tagged LemonLoader Android release zip (`LemonLoader-Android-arm64.zip`): the native bootstrap, CoreCLR runtime, and managed loader assemblies that the Android Host compiles against and the Android App carries. Pinned by tag and sha256 in the Snapshot Lock and mirrored in the private bucket.
-_Avoid_: MelonLoader install, loader runtime
-
-**Android Source** (Android 来源):
-Where an Android player installs the official game from: `publisher` (the APK at `data.playthebazaar.com`) or `play` (Google Play's base APK and ABI split). Both connect to online servers, but ship different builds signed by different keys, so each has its own Snapshot Lock entry and Game Adaptation (ADR 0019). Not a channel.
-_Avoid_: Android channel, store
-
-**Game Status** (游戏状态):
-The current online game version and Game Code Identity per platform, published as two public-bucket objects (`game-status/latest.json` for desktop Steam `online`, `game-status/android.json` for Android `publisher`; none covers Google Play) that the site compares against each Platform Release Manifest's `game`. Shared goldens live in `release/fixtures/`.
-
 **Snapshot Lock** (快照锁):
-`bazaarplusplus-mod/build/game-libs.lock.json` (`release/snapshot-lock.ts`): the committed binding of mod source to one Game Assembly Snapshot per desktop platform × channel (`online`, `staging`, `ptr`) and one Interop Snapshot, Loader Release, and official APK set per Android Source (`android-publisher`, `android-play`). Desktop products compile against `online` while `staging` and `ptr` feed compatibility checks; `ManagedPath`, `InteropPath`, and `LemonLoaderPath` resolve only from it unless explicitly overridden. Changed only through a pull request.
+The committed binding of the mod source to its game inputs: one **Game Assembly Snapshot** per desktop platform and channel, and one **Interop Snapshot**, **Loader Release**, and official APK set per **Android Source**. It changes only through a pull request.
 _Avoid_: game-libs manifest, Steam buildid pin
 
-## Card catalog
+**Game Status** (游戏状态):
+The published current online game version and **Game Code Identity**, for desktop Steam and for the Android publisher source. The website compares it with each **Platform Release Manifest**.
+
+### Card Catalog
 
 **Card Catalog** (卡牌目录):
-One `index.json` with the Card Art, Card Text, and Enchantment FX files it names, together with the UI kit component (`CardCatalog` in `packages/ui/src/game/`) that renders them. The site reads the published CDN set; the installer reads the set it exports from the installed game (ADR 0024, ADR 0025, ADR 0026).
+The **Card Art**, **Card Text**, **Encounter Catalog**, and **Enchantment FX** of one game build with their index, and the UI kit component that renders them. The website reads the published set; the installer exports its own set from the installed game.
 
 **Card Art** (卡图):
-Item and skill artwork extracted as content-addressed WebP files from the Steam online Addressables bundles and keyed by TemplateId in `index.json` (`cards` for art files, `names` for English titles across all card types including encounters; ADR 0020). Used by the Card Catalog and the QQ bot.
+Item and skill artwork extracted from the game, keyed by template ID, with the English card names.
 
 **Card Text** (卡牌文本):
-Localized item and skill definitions keyed by TemplateId in the Card Catalog's locale files, carrying tier attributes, tooltip lines, and deduplicated enchantment definitions from GameData (ADR 0021). A captured Run instance's values can differ from Card Text.
+Localized item and skill definitions from the game data, keyed by template ID: tier attributes, tooltip lines, and enchantments. A **Run** can carry values that differ from Card Text.
 
 **Encounter Catalog** (遭遇目录):
-Optional per-locale content-addressed JSON files (`encounters-{en,zh}-<sha20>.json`) referenced by `index.json`'s `encounters` map, carrying monster boards/skills/rewards, trainer and merchant structured offer-pool rules plus compact per-card filter metadata (`cardMeta`), event choices, and pedestal behaviors from GameData (ADR 0021 addendum). Loaded lazily by `CardCatalog` when inspecting encounters or browsing the site's Game Codex (`/codex`).
+Localized encounter definitions from the game data: monster boards, skills, and rewards, merchant and trainer offer rules, event choices, and pedestal behaviors. Loaded only when someone inspects an encounter.
 
 **Enchantment FX** (附魔特效):
-The persistent material effect on an enchanted item, optionally mapped by TemplateId in the Card Catalog `index.json` to a material descriptor with renderer profile, keyword sets, values, and texture bindings (ADR 0022).
+The persistent material effect on an enchanted item, published as a material description per item.
 
-## Local data
+### Local data
 
 **Data Root** (数据根目录):
-The folder where the mod keeps its local SQLite database, screenshots, and replays (`BazaarPlusPlusV6`): inside the game directory on Steam, beside the game build on Tempo Launcher, and beside MelonLoader under the game's external `files/` on Android. Mod (`PathConstants.DataRootDirectoryName`), installer (`BAZAAR_DATA_DIRECTORY`), and Android App (`AppFiles.DATA_ROOT`) must agree; unrelated to the analyzer's `BPP_DATA_ROOT`.
+The folder where the mod keeps its local database, screenshots, and replays: in the game directory on Steam, beside the game build on Tempo Launcher, and in the game's external files on Android. The mod, the installer, and the **Android App** must agree on its name. Not the analyzer's state directory.
 
 **Legacy Root** (旧数据根目录):
-A Data Root an earlier major version wrote (`BazaarPlusPlus/`, `BazaarPlusPlusV4/`, `BazaarPlusPlusV5/`), owned by the user. The mod never reads it; the installer measures it and deletes one only on explicit user confirmation.
+A **Data Root** that an earlier major version wrote. It belongs to the user: the mod never reads it, and the installer deletes one only when the user confirms.
 
 **History-Only Run** (仅历史对局):
-A run in the current Data Root that the mod never seals, uploads, or protects from cleanup as a seal candidate: V5-imported runs (kept in databases created before 6.2.0 removed V5 import) and dev `just history-sample` runs (`sample-` run id, `sample:` mod version). Unlike a **Run**, it is never carried inside a Bundle.
+A run in the **Data Root** that the mod never seals, uploads, or protects from cleanup: runs imported from V5, and development sample runs. Unlike a **Run**, it is never carried in a **Bundle**.
 
-## Data pipeline
+### Data pipeline
 
 **Bundle**:
-The immutable unit of upload, storage, and delivery (`bazaarplusplus-server/contracts/v6/`): exactly one Run and zero or one Screenshot. The mod writes it, the server stores and delivers it, and the analyzer and bot read it.
+The immutable unit of upload, storage, and delivery: exactly one **Run** and at most one **Screenshot**. The mod writes it, the server stores and delivers it, and the analyzer and bot read it.
 
 **Run**:
-The immutable facts, battles, card state, and replay inputs of one completed game run, carried inside a Bundle. Excludes the Screenshot.
+The immutable facts, battles, card state, and replay inputs of one completed game run, carried in a **Bundle**. It does not include the **Screenshot**.
 
 **Screenshot**:
-The optional end-of-run image stored inside a Bundle. Its absence never invalidates the Bundle.
+The optional end-of-run image in a **Bundle**. A Bundle without one is still valid.
+
+**Empty Run**:
+A completed **Run** with no wins and no losses: the player left before the first fight. The mod does not seal it, and the server rejects it.
+_Avoid_: bot run
 
 **Run Message Stream**:
-The messages the game received and the commands it sent during one run, recorded as the game's own bytes in order by both mod Hosts and carried inside the Run (`bazaarplusplus-mod/docs/adr/0028-record-the-run-message-stream.md`).
+The messages the game received and the commands it sent during one run, recorded in order as the game's own bytes and carried in the **Run**.
 _Avoid_: event stream, replay (a replay is one battle)
 
 **Game Message Schema** (游戏消息结构):
-The cumulative MessagePack layout of the game's network messages (member keys, union tags, enum values by qualified type name), merged across Game Assembly Snapshots (`packages/runs/`). Used to decode a Run Message Stream.
+The cumulative layout of the game's network messages, merged across **Game Assembly Snapshots** and used to decode a **Run Message Stream**.
 _Avoid_: message map, proto
 
 **Decision Path** (决策路径):
-The per-day, per-hour visit and action sequence projected from a Run Message Stream (`packages/runs/`, ADR 0023): what was offered, what the player did with it, and the Battle that followed.
-_Avoid_: replay, timeline (the Battle list)
-
-**Empty Run**:
-A completed Run with zero wins and zero losses: the player left it before the first fight. The mod does not seal it, and the server rejects any Bundle with no Battle projection (`run_without_battles`).
-_Avoid_: bot run
+The day-by-day, hour-by-hour sequence of visits and actions projected from a **Run Message Stream**: what was offered, what the player did, and the battle that followed.
+_Avoid_: replay, timeline (the battle list)
 
 **Ghost Battle**:
-A directional query projection derived from a Bundle manifest for a PvP battle in which one player's uploaded build fought inside another player's run. Served by the server as a query projection (not authoritative Battle data) and imported by the mod into local history.
+A PvP battle in which one player's uploaded build fought inside another player's run, derived from **Bundles**. The server serves it as a query projection, not as authoritative battle data, and the mod imports it into local history.
 
 **BazaarDB Feed**:
-The Screenshot-bearing subset of Bundle collection served to BazaarDB at `GET /bazaardb/bundles` (`bazaarplusplus-server/docs/adr/0004-bazaardb-cursor-feed.md`). The server keeps no delivery state; BazaarDB owns its cursor and retries (no claim, lease, or settle).
+The **Bundles** with a **Screenshot** that the server serves to BazaarDB. BazaarDB owns its cursor and its retries; the server keeps no delivery state.
 
-## Accounts and design
+### Accounts
 
 **BPP Account** (BPP 账号):
-A site account (one normalized email address and password) created on bazaarplusplus.com and stored in the server's D1 (`bpp_accounts`, server ADR 0007). Optionally linked to one game account ID via a Bind Code verified against the official game account summary API; unlinking keeps the account. Distinct from the QQ bot's Binding.
+A website account with one email address and a password. It can link to the player's game account through a **Bind Code** and keeps an older game account ID that it upgraded from; unlinking keeps the account. Not the QQ bot's binding.
 
 **Bind Code** (绑定码):
-An 8-character single-use code (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`) generated by an unlinked BPP Account on the site, valid 10 minutes, one active per account (stored in D1 as HMAC). Redeemed in the mod's History panel via `POST /account/bind` to link a game account.
+A short, single-use code that a **BPP Account** makes on the website and the player enters in the mod's History panel, to link a game account or upgrade the link. It expires after a few minutes.
 
 **Record** (云端战绩):
-A Bundle shown to a linked BPP Account on bazaarplusplus.com as one of its Runs: matching `run.player_account_id`, still in R2 within the 8-day retention window, with terminal `projection.run` facts in D1 (server ADR 0008). The site decodes its Run segment by byte range; a Record ends when its Bundle expires, while unlinking only stops showing it. In UI copy (`design/writing.md`), "战绩" also names the local `History` page.
+A **Bundle** that the website shows to a linked **BPP Account** as one of its runs, while the server still keeps the Bundle. It ends when the Bundle expires; unlinking only hides it. In UI copy, "战绩" also names the local History page.
 _Avoid_: Run Summary, Run detail copy
 
+### Design
+
 **Design System** (设计系统):
-The single cross-platform visual and writing source in `design/` (design tokens, brand mark, brand book, and user-facing copy glossary in `design/writing.md`), paired with the shared Web UI kit (`@bazaarplusplus/ui` in `packages/ui/`) and live documentation at `bazaarplusplus-ui-docs/` (`docs/design.md`, ADR 0026).
+The one cross-platform source of visual and writing rules (tokens, brand mark, brand book, and the copy word list), with the shared web UI kit and its live documentation.
 _Avoid_: style guide, theme

@@ -6,7 +6,7 @@ using BazaarPlusPlus.Game.PvpBattles;
 
 namespace BazaarPlusPlus.Game.HistoryPanel.Data;
 
-/// <summary>The game's recorded board applies a socket effect to every item covering its socket instead of displaying the effect as a card (ADR-0017).</summary>
+/// <summary>The game's recorded board applies a socket effect to every item covering its socket instead of displaying the effect as a card (ADR-0015).</summary>
 public static class HistoryBoardProjection
 {
     public static BppItemBoard Items(

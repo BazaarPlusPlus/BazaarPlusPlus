@@ -1410,7 +1410,7 @@ test("an Android fragment names its own version's App, the content-addressed int
   const { app, interop, ...rest } = fragment;
   expect(() =>
     validatePlatformFragment(
-      // Deliberately the ADR 0010 shape, which no fragment type admits.
+      // Deliberately the retired injected-APK shape, which no fragment type admits.
       {
         ...rest,
         kind: 'android',

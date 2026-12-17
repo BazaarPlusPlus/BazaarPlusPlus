@@ -1,63 +1,56 @@
-# 独立 `@bazaarplusplus/ui`、`@bpp/runs` 包与前端白名单 Bun Workspaces
+# Web 共享代码分成 `@bazaarplusplus/ui` 和 `@bpp/runs` 两个包
 
-状态：已接受（2026-11-27）
-
-## 背景
-
-[ADR-0018](0018-one-web-component-library.md) 和 [ADR-0023](0023-shared-run-decisions.md) 把共享 Web 组件和决策投影放在根目录 `design/ui/` 与 `runs/`，无 `package.json`、无独立构建，由各消费端通过 Vite alias 和 tsconfig paths 源码直编。随着组件库成熟（接入 `CardCatalog`、`DecisionReplay` 和 WebGL2 Enchantment FX，见 [ADR-0025](0025-card-catalog-in-the-ui-kit.md)）以及在线组件文档 `bazaarplusplus-ui-docs/`（`https://ui.bazaarplusplus.com`）上线，旧结构暴露出四个限制：
-
-1. **外部项目无法直接调用**：`design/ui/` 没有标准包边界、类型声明或样式导出，且耦合了 `design/components/bundle.css` 中的产品私有样式及相对路径 `../../../runs/decisions`。
-2. **跨端设计真源与 Web 组件混在同一目录**：改动任意 React 组件就会触发 `design/` 的全平台门禁（包括 Android、Server、Bot）。
-3. **样式层叠与消费形态单一**：`bundle.css` 处于未分层 CSS，既不利于 Tailwind CSS v4 工具类覆盖，也让仅用基础原语的外部应用不得不拉入游戏组件样式。
-4. **Claude.ai Design System Artifact 冗余**：`design/design-system.json` 与 23 份 `preview.html` 原本只用于给外部工具维护设计系统预览，已被真实运行、持续测试的 `bazaarplusplus-ui-docs/` 完整取代。
+网站、安装器和组件文档站都用 React 19、Tailwind 4 和 Vite+。它们要画同样的组件、卡牌、游戏术语和整局回放。网站从 Run segment 的 key 8 读消息，安装器从本地历史数据库读同一局的消息。两端要按相同的游戏状态、响应序号和战斗记录还原拜访与决策。外部项目也要能直接用这些组件。
 
 ## 决定
 
-### 1. 拆分跨端设计真源与独立 Web UI Kit（`@bazaarplusplus/ui`）
+### `@bazaarplusplus/ui`
 
-- `design/` 回归纯跨端设计真源（`tokens.json`、`build.ts`、品牌手册、文案规范、品牌标志、封面图、桌面游戏内 Kit 贴图），继续服务 Web、Mod、Android、Server 邮件与 Bot。
-- Web 组件库迁移至 `packages/ui/`，包名 `@bazaarplusplus/ui`（`peerDependencies`: `react@^19.0.0`, `react-dom@^19.0.0`），采用双入口导出：
-  - `@bazaarplusplus/ui`：通用 UI 原语与图标（`Button`、`Badge`、`Dialog`、`PageHeader`、`SegmentedControl`、`StatusBanner`、`StatusPanel`、icons）；
-  - `@bazaarplusplus/ui/game`：*The Bazaar* 领域组件（`CardTile`、`Board`、`CardDetail`、`DayCard`、`RunReplay`、`DecisionReplay`、`FrameInspector`、`CardCatalog`、`createCardCatalogClient`、`gameTerms` 及结构化 replay 类型）。
-- 样式拆分为 `packages/ui/styles/` 并包裹在 `@layer components` 中，由 `design/build.ts` 生成 `tokens.css` 与 Tailwind v4 `@theme inline` 桥接文件 `theme.css`，与手写的 `primitives.css`、`game.css`、`all.css` 一并作为子路径导出（`./tokens.css`、`./theme.css`、`./primitives.css`、`./game.css`、`./styles.css`）。这样 Tailwind CSS v4 工具类可自然覆盖组件样式，非 Tailwind 项目亦可直接引入。
-- 原 `design/components/bundle.css` 中仅属单个产品的样式迁回对应产品（installer 壳层样式迁至 `bazaarplusplus-installer/src/styles/shell.css`，site 的 `.panel` 与 `.bpp-hero-badge*` 迁至 `bazaarplusplus-site/src/styles/global.css`）。
-- 构建产物使用 `vp pack`（`unbundle: true`, `dts: true`, `sourcemap: true`），保留 17 个 WebGL2 Enchantment FX 动态 shader 模块拆分，确保消费端可按需加载且不破坏 `bazaarplusplus-site` 的 `route-chunks.json`。
-- 仓库内零构建开发体验通过自定义条件 `"@bpp/source"` 实现（消费端 Vite `resolve.conditions` 与 `tsconfig.json` `customConditions` 启用）；发布前由 `packages/ui/tools/publish-manifest.ts` 剥离 `"@bpp/source"`。
-- 外部可用性增强：
-  - `CardCatalog` 新增 `createCardCatalogClient({ fetch })` 与 `client` prop，支持隔离缓存、自定义 fetcher 与手动清理，同时保留无参默认行为和 ADR-0025 失败重试语义；
-  - `CardDetail` 新增受控 `showAllEnchantments` / `onShowAllEnchantmentsChange` props，传入时绕过共享 `localStorage` 以适配 SSR 与外部状态管理；
-  - `packages/ui/tools/pack-check.ts`（`just ui::pack-check`）每次打包真实 `.tgz` 并在外部 React 19 + Tailwind 4 与纯 CSS 两个隔离消费工程中执行 `tsc --noEmit` + `vp build` 冒烟验证。
-- 2026-11-30 修订：发布目标由 GitHub Packages 改为公开 npm。GitHub Packages 的安装认证会阻塞外部消费项目在新机器上安装，因此把认证收敛到 `.github/workflows/publish-ui.yml` 的 npm Trusted Publishing。
-- 2026-12-01 修订（`@bazaarplusplus/ui@0.3.0`）：为保证公开 npm 消费端零样式/变量冲突，全面启用 `bpp-` 命名空间与可组合架构：
-  - **CSS 与 Tailwind 命名空间隔离**：所有生成的 CSS 自定义属性统一带 `--bpp-*` 前缀（含 `--bpp-cursor-interactive`），全局工具/组件类统一带 `.bpp-*` 前缀（如 `.bpp-mono`、`.bpp-tnum`、`.bpp-selectable`）；`packages/ui/styles/theme.css` 改为纯增量 `bpp-*` 映射（`--color-bpp-*`、`--radius-bpp-*`、`--font-bpp-*`、`--text-bpp-*`），移除 `--color-*: initial` 与 `--font-*: initial` 重置以保留宿主工程的 Tailwind 默认色板与字体；移除 `tokens.css` 中的 `:root { color-scheme: dark; }`，改由各产品全局样式自行声明 `html { color-scheme: dark; }`；`just design::check` 强制校验零颜色字面量、零未前缀类与零 `*: initial` 重置。
-  - **补齐标准表单原语**：`@bazaarplusplus/ui` 新增导出 `FilterPill`、`Input`、`Select`、`Field`，替代各产品内联表单样式与重复筛选按钮。
-  - **游戏领域单一真源（SSOT）**：`@bazaarplusplus/ui/game` 导出 `HEROES`、`canonicalHeroId`、`heroName`（统一中英文英雄名与 `Hero8`/`TheDragons` 规范化）以及 `GAME_ICON_KEYS` / `CARD_CHROME_KEYS`（单测与 `bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs` 逐项对齐）。
-  - **双模式卡牌数值与深模块拆分**：`CardStats` 支持 `native`（游戏原生 2D 宝石与弹药条，超 6 格自动折叠）与 `flat`（列表徽章）双模式；拆分纯 TS `catalog-store.ts`（有界 LRU 缓存与 `encounterArt.fullBleed` 读取）、`HoverPreview.tsx` 与 `replay-projection.ts`，并在 `CardCatalog` 中分离资源/FX 与多语言文本缓存与 memo 以避免加载中文词典时重建 WebGL `CardFx`。
+- `packages/ui/` 是公开 npm 包 `@bazaarplusplus/ui`。React 19 是 peer dependency。
+- 它有三个入口：
+  - `@bazaarplusplus/ui`：通用原语。
+  - `@bazaarplusplus/ui/game`：The Bazaar 游戏组件，含卡牌、`CardCatalog`、`gameTerms`、`DecisionReplay`、英雄数据（`HEROES`、`heroName` 等）和 `HeroBadge`。
+  - `@bazaarplusplus/ui/catalog`：Card Catalog 的数据读取，不依赖 React。发布工具和独立的 Bot 按源码路径引入 `packages/ui/catalog.ts`。
+- 两端相同的游戏数据读取和游戏术语归 ui。产品不再自己把卡牌引用变成卡牌，也不再自己定义品阶、附魔和操作名。Card Catalog 的生产见 [ADR 0020](0020-card-catalog.md)。
+- 只用原语的应用不会打包游戏组件和附魔特效着色器。
+- 样式包在 `@layer components` 里，变量和类都带 `bpp-` 前缀。宿主的 Tailwind 工具类能覆盖组件样式，也不会和库的取值冲突。不用 Tailwind 的项目直接引入 CSS。
+- 仓库里的消费者经自定义条件 `@bpp/source` 直接编译源码，不必先构建。发布前去掉这个条件。
 
-### 2. 独立内部包 `@bpp/runs`（`packages/runs/`）
+### `@bpp/runs`
 
-- 原根目录 `runs/` 迁移至 `packages/runs/`（`name: "@bpp/runs"`, `private: true`）。主入口导出 `decodeRunPayload` 和 `buildDecisionReplay`，仅保留 `./decisions` 和 `./test/fixtures/*` 两个子路径。消息解码和 Game Message Schema 仍由包内按需加载。
-- `@bazaarplusplus/ui/game` 不再依赖 `@bpp/runs`；`packages/ui/src/game/replay-types.ts` 定义结构化类型，`DecisionReplay` 与 `StreamFrames` 仅依赖这些结构化接口，外部项目无需安装内部解析包即可复用回放组件。
+- `packages/runs/` 是私有 workspace 包 `@bpp/runs`。它持有 V6 Run 解码、Game Message Schema 和 Decision Path 投影。网站、安装器和组件文档站都用它。
+- 每局只投影一次决策步骤和消息帧。结果的 `presentation()` 按语言生成战斗快照和卡名查询，切换语言时不重新投影。
+- mod 持有本地事件行和 key 8 的写入契约。网站负责账户请求。安装器把 SQLite 经 IPC 返回的行转换成同一投影的输入。
 
-### 3. 白名单根 Bun Workspaces
+### 两个包互不依赖
 
-- 根目录 `package.json` 启用白名单 `workspaces`：`["packages/*", "bazaarplusplus-site", "bazaarplusplus-installer", "bazaarplusplus-ui-docs"]`，合并这 5 个成员的 `bun.lock` 与根 `overrides`，消除消费端路径别名和 React 去重 hack。
-- `bazaarplusplus-server` 与 `bazaarplusplus-bot` 仍保持独立目录与独立 `bun.lock`，不加入根 workspace，因为两者依赖 Vitest 4 + `@cloudflare/vitest-pool-workers@0.23.0`（见 [ADR-0017](0017-vite-plus.md)）。
-- 根目录 `release/version-sync.ts` 同步更新根 `bun.lock` 中 `bazaarplusplus-installer` 的 workspace 版本记录；`scripts/vite-plus.ts` 将 `packages/ui` 纳入 `vite-plus` 版本对齐范围。
-- CI（`.github/scripts/checks-scope.ts` 与 `.github/workflows/checks.yml`）新增独立 `ui` scope 与 job：仅改 `packages/ui/` 时只跑 `ui`、`installer-frontend`、`site`、`ui-docs`，不再扩散至 `mod`、`android`、`server`、`bot`。
+- ui 不依赖 runs。`DecisionReplay` 只依赖 ui 自己的结构化类型（`packages/ui/src/game/replay-types.ts`）。产品把 runs 的输出传给 ui。外部项目不装内部解析包也能用回放组件。
+- runs 也不依赖 ui。`scripts/workspace-boundaries.test.ts` 检查两个方向。
 
-### 4. 下线 Claude.ai Design System Artifact
+### `design/` 和产品
 
-- 删除 `design/design-system.json` 与 `design/components/*/preview.html`，设计系统的在线预览与 Token 文档唯一归属 `bazaarplusplus-ui-docs/`（`https://ui.bazaarplusplus.com`）。
+- `design/` 只持有跨平台设计源（token、品牌、文案规范、组件规格和素材）和由它生成的文件。它服务 Web、mod、Android 和 server 邮件。组件代码和组件样式归 `packages/ui/`。
+- 产品持有自己的数据（这一局、账户请求、SQLite 和 IPC）、路由、弹窗栈和产品文案。只有一个产品用的组件留在产品里。
 
-## 后果
+### 根 Bun workspace
 
-- 本决定取代 [ADR-0018](0018-one-web-component-library.md)，并修订 [ADR-0017](0017-vite-plus.md)（关于根 Bun workspace 与 `packages/ui`）、[ADR-0023](0023-shared-run-decisions.md)（`runs/` 迁至 `packages/runs/`）和 [ADR-0025](0025-card-catalog-in-the-ui-kit.md)（`CardCatalog` 迁至 `packages/ui/src/game/` 并支持可注入 `client`、`@bazaarplusplus/ui` 不再直接引用 `runs/`）。
-- 外部项目可从公开 npm 匿名安装 `@bazaarplusplus/ui`，按需引入原语或游戏组件，并自由搭配 Tailwind CSS v4 或纯 CSS。
-- `lefthook.yml` 中的 `ui` 钩子调用 `just ui::check-fast`（不清理 `dist/`），避免与并行运行的消费端 `vp lint --type-aware` 竞争 `packages/ui/dist/`；完整 `vp pack` 与 `pack-check` 在 `just ui::check` 和 CI `ui` job 中执行。
+- 根 `package.json` 的 `workspaces` 是白名单：`packages/*`、site、installer 和 ui-docs。它们共用根 `bun.lock` 和 `overrides`，不再需要路径别名和 React 去重。
+- server 和 bot 不加入。它们的测试依赖 `@cloudflare/vitest-pool-workers`，这个包只支持 Vitest 4，而根工具链用 Vite+ 自带的 Vitest 5（[ADR 0017](0017-vite-plus.md)）。它们各自保留 `bun.lock`。`scripts/workspace-topology.test.ts` 检查成员和锁文件。
 
-2026-12-12 补充：Card Catalog 的 v4 索引结构、内容摘要文件名、各载荷版本、英雄代码与图标键在 [contract.json](../../packages/ui/src/catalog/contract.json) 中定义。UI 包的 `@bazaarplusplus/ui/catalog` 入口只读数据，打包时带上契约。未安装根工作区依赖的 Card Art 工作流和独立的 Bot 使用同一入口的 [源码导出](../../packages/ui/catalog.ts)。Rust 导出器用契约校验自己的资源表和输出，安装器离线协议复用导出器的文件名规则。
+## 否决的方案
 
-契约变动会额外运行 Bot、发布工具与独立的 `card-catalog` 检查。该检查在 Linux 上用安装器的 Cargo.lock 单独编译并测试导出器。嵌入安装器的普通模块还要过 macOS 集成检查，原生 WebP 接口、crate 入口、构建配置与未分类的输入继续检查 Windows。
+- 两个产品各写一份组件：曾经如此。StatusPanel、Button 和 Dialog 的属性和行为已经分开。两个产品的技术栈相同，没有理由维护两份。
+- `design/ui/` 源码组件库：曾经用过。它没有 `package.json`，产品用 Vite 别名和 tsconfig 路径把它编译进自己。决策投影同样放在根目录 `runs/`。放弃它的原因：
+  - 外部项目用不了。它没有包边界、类型声明和样式导出，还耦合产品私有样式和指向 `runs/` 的相对路径。
+  - 它没有自己的 `node_modules`，除 `react` 外不能有运行时依赖，各产品还要做 React 去重。
+  - 改任何 React 组件都会触发 `design/` 的全平台检查。
+  - 样式没有分层，Tailwind 工具类盖不住组件样式。只用原语的应用也要拉入游戏组件样式。
+- 产品各自写卡牌目录和游戏术语：卡牌引用到卡牌的转换写了三遍，安装器写死了 CDN 地址。术语在网站、安装器和文档站各写一份，回放接入写了两遍。
+- ui 直接引入 runs：曾经这样接入回放。外部项目要装内部解析包才能用回放组件，所以改为结构化类型。
+- claude.ai 的 Design System artifact：`design/design-system.json` 和各组件的 `preview.html` 只给外部工具做预览。真实运行、持续测试的组件文档站 `bazaarplusplus-ui-docs/` 取代了它。
+- 发布到 GitHub Packages：最初的发布目标。安装要认证，外部项目在新机器上装不上，所以改为公开 npm。
 
-同日补充，`design/` 只从设计源生成文件。`hero-*` 生成 UI 包的颜色表，`ingame-*` 生成模组 Core 赞助者富文本的颜色。`just design::check` 检查生成结果，手改生成文件也会触发这项检查。组件样式规则改由 `just ui::check` 按包内的 CSS 声明检查。`HeroBadge` 和它的样式归 UI 包。网站和安装器从 `@bazaarplusplus/ui/game` 读取英雄名、别名、颜色和已完成对局的结果分档。网站的图鉴链接测试对照分析器的 v6 契约检查别名。
+## 代价
+
+- `@bazaarplusplus/ui` 是公开包。改它的导出或样式类名会影响外部项目，要按版本号发布。
+- 改 ui 或 runs 的接口时，installer、site 和 ui-docs 都要跑检查。

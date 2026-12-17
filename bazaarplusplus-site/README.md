@@ -8,6 +8,4 @@ Start with the [workspace development guide](../docs/development.md) for setup a
 
 ## Deploy
 
-`.github/workflows/deploy-site.yml` owns the deploy commands and triggers. A push to `master` that touches the site, the shared release modules, or the workflow deploys the preview Worker. Production deploys only from a manual run of that workflow, and the `site-production` GitHub Environment holds the run until a reviewer approves it. Both environments hold the Cloudflare credentials and accept deploys from `master` only; nobody runs `wrangler deploy` with personal credentials for a shared deploy.
-
-The download page reads the Platform Release Manifests described in [Architecture](docs/ARCHITECTURE.md). Publish a complete manifest before a production deploy that depends on it; the preview deploy does not change that order.
+`.github/workflows/deploy-site.yml` owns the deploy commands and triggers. A push to `master` on one of its paths deploys the preview Worker. Production deploys only from a manual run of that workflow, and the `site-production` GitHub Environment holds the run until a reviewer approves it. Both environments accept deploys from `master` only. The Cloudflare credentials are the repository secret `CLOUDFLARE_API_TOKEN` and the repository variable `CLOUDFLARE_ACCOUNT_ID`; nobody runs `wrangler deploy` with personal credentials for a shared deploy.

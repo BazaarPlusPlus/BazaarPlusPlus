@@ -83,7 +83,7 @@ Every Desktop panel thanks its supporters in one form (`BPPSupporterNativeAttrib
 
 ### Collection
 
-Collection keeps its UI Toolkit tree and is not drawn on the kit's plates. It is the panel players use most, and on the warm plates it read too yellow, so it draws flat fills from its own neutral, cool tokens (`ingame-neutral-*`, `ingame-select`; mod ADR-0026, amended 2026-11-12). Its title keeps the kit's Title face.
+Collection keeps its UI Toolkit tree and is not drawn on the kit's plates. It is the panel players use most, and on the warm plates it read too yellow, so it draws flat fills from its own neutral, cool tokens (`ingame-neutral-*`, `ingame-select`; mod ADR-0026). Its title keeps the kit's Title face.
 
 ### Contrast
 
@@ -109,7 +109,7 @@ A button that pages (a list's pager, the ends of a day strip, the Ten-Win Builds
 
 ## Touch art
 
-The Mobile UI keeps its own kit and layout (`UiKit`, `TouchChrome`; ADR-0025 in the mod). It shares this kit's art: `design/kit-art.ts` also draws the touch controls' two plates (`control-normal.png`, `control-selected.png`: the same material and rim on a larger silhouette, sliced 40 px, which is 6 dp on a device) and the touch History's two badge atlases from the kit's marks. Touch History, Ten-Win Builds and Collection draw their buttons with these plates (`TouchPlates`, `TouchHistoryBadges`, `NativeSkin`), so a button, a selected tab and a run's mark look the same on both hosts.
+The Mobile UI keeps its own kit and layout (`UiKit`, `TouchChrome`; `bazaarplusplus-mod/docs/architecture/mobile-ui.md`). It shares this kit's art: `design/kit-art.ts` also draws the touch controls' two plates (`control-normal.png`, `control-selected.png`: the same material and rim on a larger silhouette, sliced 40 px, which is 6 dp on a device) and the touch History's two badge atlases from the kit's marks. Touch History, Ten-Win Builds and Collection draw their buttons with these plates (`TouchPlates`, `TouchHistoryBadges`, `NativeSkin`), so a button, a selected tab and a run's mark look the same on both hosts.
 
 ## The consumer provides
 

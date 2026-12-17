@@ -5,7 +5,7 @@ using BazaarPlusPlus.ManagedPayload;
 
 namespace BazaarPlusPlus.Android.Host;
 
-// A missing or untrusted Launch Record leaves the host operational (root ADR 0013).
+// A missing or untrusted Launch Record leaves the host operational (root ADR 0012).
 internal sealed class AndroidLaunch
 {
     private AndroidLaunch(LaunchRecordReading reading) => Reading = reading;

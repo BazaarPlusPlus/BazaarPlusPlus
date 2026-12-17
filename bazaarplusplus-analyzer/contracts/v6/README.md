@@ -22,6 +22,7 @@ the pipeline no longer reproduces them.
 ## Hero aliases
 
 `hero-aliases.json` owns the mapping from legacy hero ids to canonical ones.
-The analyzer normalizes heroes with it, and consumer tests read it. It owns
-only the mapping: each reader keeps its own matching rule (the analyzer matches
-the trimmed id exactly; the mod and installer ignore ASCII case).
+The analyzer and the Bot normalize heroes with it, and consumer tests read it.
+It owns only the mapping: each reader keeps its own matching rule (the analyzer
+and the Bot match the trimmed id exactly; the mod and installer ignore ASCII
+case).

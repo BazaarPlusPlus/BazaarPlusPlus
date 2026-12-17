@@ -30,8 +30,8 @@ and the compressed-segment SHA-256 are handled before this payload is decompress
 | 8 | `MessageStream` | `RunMessageFrameV6[]` or null | The Run Message Stream; absent before the key existed |
 
 Every time is a Unix millisecond integer (MessagePack int): `RunFactsV6` keys `3` and `4`
-(`StartedAtMs`, nullable `EndedAtMs`), `RunEventV6` key `1` (`TimestampMs`), and `BattleFactsV6`
-key `0` (`RecordedAtMs`).
+(`StartedAtMs`, nullable `EndedAtMs`), `RunEventV6` key `1` (`TimestampMs`), `RunMessageFrameV6`
+key `1` (`TimestampMs`), and `BattleFactsV6` key `0` (`RecordedAtMs`).
 
 ## Nested objects
 
@@ -45,7 +45,7 @@ not recorded, and absent from a payload sealed before the key existed:
 - `22` `ServerBuildId`: the `BuildId` the game server sends in its run-initialized message
   (`NetMessageRunInitialized`), as text. It is not the Steam build id or the client version.
 - `23` `GameDataEtag`: the ETag of the `GameData.db` the game had loaded, from the manifest the
-  game keeps beside that file, without its HTTP quotes: the form `gameDataEtag` in
+  game keeps beside that file, without its HTTP quotes: the form `sourceEtag` in
   `release/card-art.ts` reads from the public GameData URL. Both Desktop and Android Hosts read it.
 - `24` `BundlerVersion`: the mod version that sealed the Bundle (may differ from `ModVersion` when
   the mod updated between starting and sealing the Run).
@@ -63,8 +63,9 @@ version (`BundleLimitsV6.RunFormatVersion`) covers them.
 `RunPayloadComposer.EventPayloadBody` does the stripping. The Bundle pipeline does not reinterpret it.
 A `run_started` or `run_resumed` event also carries `server_build_id` and `game_data_etag`, the
 values above as read when that event was written; a field that was not read is omitted. A resumed
-Run can carry a newer game version than its `run_started` event, so `run_resumed` is protected from
-size-budget event trimming alongside terminal lifecycle events.
+Run can carry a newer game version than its `run_started` event, so size-budget event trimming
+never drops `run_resumed`, nor the lifecycle events `run_started`, `run_completed` and
+`run_abandoned` (`RunPayloadComposer.IsProtectedEvent`).
 
 A `pve_combat_recorded` event carries a lightweight summary extracted from a PvE `NetMessageCombatSim`
 (when preceded by a matching `Combat`-state `NetMessageGameSim`) via `PveCombatSummaryBuilder` on both
@@ -146,10 +147,11 @@ Hand and Stash containers as the combat opened. Both Desktop and Android Hosts r
 predicate, and trimmed with the replay by the size budget.
 
 `PayloadDegradationV6` uses keys `0..3` for categories, replay-omitted Battle IDs, omitted event
-count, and whether a requested Screenshot was omitted. The size budget drops, in order,
-non-projection replays, the whole Run Message Stream (`message_stream_omitted`), projected Battles,
-snapshots without a replay, and non-terminal events. It describes the final immutable payload;
-it is not a retry state.
+count, and whether a requested Screenshot was omitted. The size budget drops, in order, the replays
+and snapshots of non-projection Battles, the whole Run Message Stream (`message_stream_omitted`),
+the replays and snapshots of projected Battles oldest first, snapshots without a replay, and events
+oldest first, except the protected `run_started`, `run_resumed`, `run_completed` and
+`run_abandoned`. It describes the final immutable payload; it is not a retry state.
 
 ## Run Message Stream
 

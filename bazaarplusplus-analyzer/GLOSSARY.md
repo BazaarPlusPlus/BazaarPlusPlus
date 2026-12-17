@@ -33,36 +33,20 @@ A Run whose hero and final rank are recognized. A Run without a recognized
 final rank, together with its associated Battles and card snapshots, is not
 part of the analyzed population.
 
-**Legend Segment**:
-Accepted Runs whose canonical source value for final rank is `Legendary`.
-
-**Non-Legend Segment**:
-Accepted Runs whose final rank is recognized and is not Legend.
-
-**All Segment**:
-The union of the Legend Segment and Non-Legend Segment. It is derived by
+**Segment**:
+The `legend` (final rank `Legendary`) or `non_legend` (any other recognized
+final rank) subset of Accepted Runs. `all` is their sum; it is derived by
 addition rather than stored separately.
 
-**Scored Run**:
-A completed Accepted Run whose victory and loss values place it in a defined
-outcome bucket.
-
 **Ten-Win Run**:
-A completed Accepted Run with ten victories, including both perfect and
-non-perfect results.
-
-**Ten-Win Rate**:
-Ten-Win Runs divided by completed Accepted Runs in the same hero, segment,
-and time scope.
+A completed Accepted Run with ten victories and non-negative losses, including
+both perfect and non-perfect results.
 
 ## Battles and builds
 
 **Matchup**:
 The decided Battles played by one hero against another hero. A Matchup's
 segment is owned by the player's Run, not by the opponent.
-
-**Matchup Win Rate**:
-Player-side Battle wins divided by decided Matchup Battles.
 
 **Build Identity**:
 A hero plus the sorted multiset of card template identifiers in a completed

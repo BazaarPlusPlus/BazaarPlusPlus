@@ -1,6 +1,6 @@
 # BazaarPlusPlus Mod
 
-Domain vocabulary and boundaries for the mod. Cross-project terms (`Host`, `Payload`, `Data Root`, `Bundle`, `Run`, `Run Message Stream`, `Ghost Battle`, `Platform Release Manifest`, `Managed Payload`, `Updater`, `Snapshot Lock`) live in [the root glossary](../GLOSSARY.md); internal module seams and mechanics live in code and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Domain vocabulary and boundaries for the mod. Cross-project terms live in [the root glossary](../GLOSSARY.md); internal module seams and mechanics live in code and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run and encounters
 
@@ -47,15 +47,15 @@ Combat Impact's acceptance input in BPP types, exported host-side from game payl
 The manual update of the Live Build Panel's recommendation corpus; one successful pull per panel lifetime.
 
 **Main Overlay Panel**:
-A full-screen mod overlay on either Host: Collection, History, or Live Build Panel; at most one is open. Not the Mobile UI's HUD, which registers with the Overlay Panel Host but never opens.
+A full-screen mod overlay on either Host: Collection, History, or Live Build Panel; at most one is open.
 _Avoid_: popup, window
 
 **Overlay Panel Host**:
-Core's `OverlayPanelHost` plus a thin adapter per Host, owning Main Overlay Panel lifecycle (ADR-0022). It also ticks the Mobile UI's HUD, registered as `hud`, which never opens: nothing calls `RequestOpen` on it.
+Core's `OverlayPanelHost` plus a thin adapter per Host, owning Main Overlay Panel lifecycle ([panels](docs/architecture/panels.md)).
 _Avoid_: panel mutex
 
 **Walkthrough Control**:
-The Overlay Panel Host's file trigger for the device walkthrough: `open <panel id>` in `walkthrough-command.txt` in the Data Root opens that Main Overlay Panel as a hotkey toggle would, on every Host; `shot <name>` captures the desktop window to `ui-shots/` (ADR-0027).
+The Overlay Panel Host's file trigger for the device walkthrough: `open <panel id>` in `walkthrough-command.txt` in the Data Root opens that Main Overlay Panel as a hotkey toggle would, on every Host; `shot <name>` captures the desktop window to `ui-shots/` (ADR-0026).
 _Avoid_: debug menu, test hook
 
 **Panel Switch-Off**:
@@ -76,7 +76,7 @@ The cosmetics of one category that the game's Randomize may equip for one hero a
 ## Uploads
 
 **Environment-Blocked Seal**:
-A waiting seal job whose failure came from the loaded runtime (a missing member, type load, or assembly binding failure) rather than its data; it is retried once per launch.
+A waiting seal job whose failure came from the loaded runtime (a missing member, type load, type initializer, or assembly binding failure) rather than its data; it is retried once per launch.
 _Avoid_: JSON failure
 
 **Seal-Eligible Run**:
@@ -93,7 +93,7 @@ A Core enum for one card or combat property (`CardSize`, `CardSocket`), named me
 _Avoid_: game enums in Core
 
 **Saved Card Values**:
-A card's attribute values as captured (battle snapshot, build, combat), keyed by the game's member name (ADR-0017); a card BPP sets up shows them over its template's (`NativeCardSetUp`, `AndroidNativeCardSetUp`).
+A card's attribute values as captured (battle snapshot, build, combat), keyed by the game's member name (ADR-0015); a card BPP sets up shows them over its template's (`NativeCardSetUp`, `AndroidNativeCardSetUp`).
 _Avoid_: instance values, template values
 
 **Tiny**:
@@ -102,11 +102,11 @@ A Medium or Large item the game shrank one size for the rest of the Run (`TActio
 ## Mobile UI
 
 **Mobile UI**:
-BPP's touch surfaces, one source tree (`src/BazaarPlusPlus.Mobile/`) compiled by the Android host (ADR-0025). The Desktop UI is the Desktop Host's mouse-and-keyboard surfaces.
+BPP's touch surfaces, one source tree (`src/BazaarPlusPlus.Mobile/`) compiled only by the Android host ([mobile-ui.md](docs/architecture/mobile-ui.md)). The Desktop UI is the Desktop Host's mouse-and-keyboard surfaces.
 _Avoid_: Android UI, touch port
 
 **Mobile Platform Port**:
-What the Android host gives the Mobile UI to reach its runtime (`IMobilePlatformPort`): main-thread work, control actions, borrowed game art and font, card rental, game reads, and overlay registration. Panel and HUD frames come from overlay registration ticks (ADR-0025).
+What the Android host gives the Mobile UI to reach its runtime (`IMobilePlatformPort`): main-thread work, control actions, borrowed game art and font, card rental, game reads, and overlay registration. Panel and HUD frames come from overlay registration ticks.
 _Avoid_: shim, `#if` branch
 
 **Native Adjustment**:
@@ -131,7 +131,7 @@ The source chip category: `Merchant` sources offer Items, `Trainer` sources offe
 ## Remote data and build
 
 **Remote Embedded Catalog**:
-The shared runtime lifecycle (`IRemoteEmbeddedCatalog<T>`) for data shipped as an embedded seed, cached under `<GameRoot>/BazaarPlusPlusV6/`, and refreshed remotely; features keep their parser and refresh policy (ADR-0007).
+The shared runtime lifecycle (`IRemoteEmbeddedCatalog<T>`) for data shipped as an embedded seed, cached in the Data Root, and refreshed remotely; features keep their parser and refresh policy (ADR-0007).
 _Avoid_: feature repository loader
 
 **Platform Release Manifest** (mod scope):

@@ -15,14 +15,7 @@ Scope: the installer app, the website, and the start screen of the Android App (
 
 ## Content fundamentals
 
-The full standard is the **Voice and writing** section: voice, glossary, capitalisation, punctuation, message patterns and number formats. In short:
-
-- **Chinese first, one language per screen.** Every string ships in `zh` and `en`, key for key. Only proper nouns (The Bazaar, BazaarPlusPlus, BepInEx, Steam, OBS) stay in English inside Chinese. The language toggle names the other language: "EN" / "中文".
-- **One word per thing.** 战绩 / History, 对局 / run, 回放 / replay, 本地数据 / local data, 游戏目录 / game directory, 插件 / plugin. Never a synonym.
-- **Plain, calm and exact.** Buttons are a verb plus an object (选择游戏目录 / Choose game directory). Progress is "正在…" / "-ing…". A failure says what failed and what to do next. No exclamation marks, no emoji, no slang.
-- **Sentence case in English, everywhere,** and never ALL CAPS. Never put an uppercase "eyebrow" label above a heading.
-- **Say less.** One label per thing. Add a second line only when the first cannot stand alone; a row titled 本地数据 needs a 删除 button, not a description and a 删除本地数据 button.
-- **Say what happens and what is kept.** A destructive confirmation names its target, says what it deletes and what survives, and asks for an explicit acknowledgement.
+The standard is [Voice and writing](writing.md): voice, glossary, capitalisation, punctuation, message patterns and number formats.
 
 ## Colour
 
@@ -33,7 +26,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 - Every tinted fill is its hue at 14% (`-subtle`) and every tinted border is its hue at 32% (`-line`). A status fill pairs with its own text and border: `success` on `success-subtle` with `success-line`, `warning` on `warning-subtle` with `warning-line`, and `danger-text` on `danger-subtle` with `danger-line`. Keep `danger` itself for icons and dots; as small text on its own tint it falls under 4.5:1.
 - Run-outcome pills use `tier-bronze`, `tier-silver`, `accent` (gold), `tier-diamond`, `text-2` (misfortune) and `success` (an active run). Each pill is the tier colour as text on a 14% tint of itself.
 - Hero colours (`hero-stelle` … `hero-dragons`, `hero-unknown`) are only for dots and chart series. Several are too dark to stand alone on the chip fill, so a dot always sits beside the hero's code or name in `text-1`.
-- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or Tailwind's additive `bpp-*` utilities (`bg-bpp-panel`, `text-bpp-text-2`, `border-bpp-line`, `rounded-bpp-control`, `text-bpp-body`, `bg-bpp-accent/10`). `just ui::check` rejects hardcoded colour literals, unprefixed root classes, and `*: initial` resets in `packages/ui/styles/`.
+- Never write a colour literal in a component. Reference the namespaced token: `var(--bpp-accent)`, or the additive Tailwind `bpp-*` utilities ([`packages/ui/README.md`](../packages/ui/README.md#with-tailwind-css-v4)). `just ui::check` enforces this; its rules are listed under [Typography](#typography).
 
 ## Typography
 
@@ -63,7 +56,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 - Use `space-6` from an icon to its label, `space-8` between sibling controls, `space-12` inside banners, toasts, notes and rows, and `space-16` inside panels and dialogs and between page sections. The page padding is `space-24` (40px at the foot), and the main column is at most `content-max` (1080px).
 - There are two control heights: `control-md` (36px) and `control-sm` (30px). Every button, input, select, title-bar control and close button is one of them. Labels are `badge-height` (24px).
 - There are three icon sizes: `icon-sm` (14px) in small controls and badges, `icon-md` (16px) in buttons, banners, toasts and menus, and `icon-lg` (22px) in the rail and StatusPanel marks.
-- Radius follows nesting: `r-inner` (4px) inside a control, `r-control` (6px) for anything you click or type into, `r-panel` (8px) for containers, `r-dialog` (12px) for dialogs, and `r-pill` for every 22px label.
+- Radius follows nesting: `r-inner` (4px) inside a control, `r-control` (6px) for anything you click or type into, `r-panel` (8px) for containers, `r-dialog` (12px) for dialogs, and `r-pill` for every 24px label.
 
 ## Alignment
 
@@ -78,10 +71,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 
 ## Layout
 
-- **Installer shell:** a `titlebar-height` (44px) title bar, a `rail-width` (72px) icon rail and a scrolling main column.
-  - On macOS the title bar is the window's overlay title bar. It leaves 78px for the traffic lights (14px in full screen) and the whole bar is a drag region except its controls.
-  - On Windows the window is frameless, with in-app window controls on the right (46px wide; close hovers `window-close` with white).
-- The rail lists the pages Install, History, Stream and About, with Support and the language toggle at its foot. Each item is a 22px icon over a 13px `micro` label, and the active item is `bg-selected` with an `accent` icon.
+- **Installer shell:** a `titlebar-height` (44px) [title bar](components/TitleBar/README.md), a `rail-width` (72px) [icon rail](components/NavRail/README.md) and a scrolling main column.
 - **Site:** a sticky header with the app icon, primary navigation and a language toggle over centred content, built from the same tokens through the generated additive Tailwind bridge (`packages/ui/styles/theme.css`), which the installer and UI docs import too.
 
 ## Elevation and borders
@@ -112,13 +102,7 @@ The full standard is the **Voice and writing** section: voice, glossary, capital
 
 ## Logos
 
-- The **brand mark** is a chevron over a gem: flat, two shapes on a 32-unit grid with 45° edges. The chevron is `text-1` and the gem is `accent`. It is the same silhouette as the app icon and the macOS menu-bar mark, flattened for UI sizes.
-  - `bpp-mark.svg` is for dark grounds. Use it at 20px beside "BazaarPlusPlus" in `body-strong` in the title bar and larger on the Install status panel. The site header uses its existing `public/bazaarplusplus-icon.webp` app icon beside the product name.
-  - `bpp-mark-on-light.svg` swaps the chevron to `bg-selected` ink for light grounds such as documents and store pages.
-  - `bpp-mark-mono-white.svg` is a single white ink for the menu bar and other one-colour places.
-  - Give the mark clear space of at least a quarter of its width. Never add a radius, bevel, gradient, glow or outline, and never recolour the gem away from `accent`.
-- The **app icon** (`bazaarplusplus-icon.webp`, `app-icon.png`: silver chevron, amber "++" gem and a BAZAAR++ plate on a dark squircle) is the desktop app icon, and the Android App's launcher icon too: `design/assets/Logos/app-icon.png` is the source, and `design/launcher-icon.ts` (`just design::launcher-icon`) turns it into the Android adaptive icon. `favicon.webp` is the site's browser-tab icon.
-- If an image is unavailable, set "BazaarPlusPlus" in `body-strong`.
+The brand mark, its variants, the app icon and their rules are in [`assets/Logos/`](assets/Logos/README.md).
 
 ## Game objects on the web
 
@@ -126,15 +110,7 @@ A board preserves the ten sockets and each item’s width. Skills sit below it i
 
 ## Android App
 
-The Android App is a launcher: one screen that shows the game, its status and the next action. It builds it natively from `components/Launcher/` and the tokens: `just design::build` generates its `res/values/bpp_tokens.xml`.
-
-- **The same visual language, sized for touch.** Same colours, type scale and status rules as the desktop. Every tappable thing has a `touch-target` (48) hit area, and type follows the system text size (`sp`).
-- **A native mobile page, not a web page.** The cover art runs full bleed under the status bar; a panel at `r-dialog` rises over its bottom edge with the status, the stats, one source row and the primary pinned at the bottom. One floating More button holds the support actions. No app bar, no footer.
-- **Android shapes.** Buttons are `r-pill` with a popup menu and Material dialogs; the source row is `r-touch` (12).
-- **Layout follows the window size.** Below `pane-breakpoint` (600) the screen is one column; from it the cover stays on top over two equal panes, so a book-style fold falls in the gutter; only a window wider than tall from `cover-pane-breakpoint` (840) puts the cover in the start half and the content in the end half. Accessibility text sizes keep one column. The launcher is portrait only and the game landscape only; a fold only changes the width.
-- **Art without effects.** The cover is Steam store art, bundled in the App from `assets/Covers/`: the library hero (the hunter) on a wide cover, the promotional hero capsule on a portrait one, each cropped around its subject and shown as is: no gradient, scrim, logo overlay or shadow. The logo stays clear of the system's areas, so a camera cutout never covers it.
-- **One progress bar.** A download with a known size is the one place the system shows a progress bar (`progress-height`).
-- **A newer App is a reminder.** A dialog once per version; it never takes an action away.
+The Android App is a launcher: one screen that shows the game, its status and the next action. [`components/Launcher/`](components/Launcher/README.md) is its spec, built natively on the tokens: `just design::build` generates its `res/values/bpp_tokens.xml`.
 
 ## In game
 
@@ -145,12 +121,12 @@ The mod's panels sit inside The Bazaar, so they speak the game's language rather
 - **Warm brown ground, parchment ink, gold emphasis.** `ingame-backdrop` → `ingame-panel` → `ingame-dialog` are the grounds; `ingame-ink` and `ingame-ink-muted` the text; `ingame-accent` (the game's gold) is the one emphasis colour, as `accent` is in the installer. Status is `ingame-success`, `ingame-failure`, `ingame-warning` and `ingame-pending`, each one value on both hosts. The desktop Collection is the one exception: it is the panel players use most, so it sits on neutral charcoal (`ingame-neutral-ground`, `-surface`, `-chip`, `-rule`, `-ink`, `-ink-muted`) and selects in cool blue (`ingame-select`, `ingame-select-rule`).
 - **Shared values, per-host states.** A native-art button's state tints are `ingame-tint-*`: `ingame-tint-rest` and `ingame-tint-rest-hover` for a resting record row, `ingame-tint-quiet-hover` for an unselected tab, `ingame-tint-pressed` and `ingame-tint-disabled`. Supporter names are `ingame-supporter-1` to `-4`, card qualities on a chip `ingame-tier-bronze` to `ingame-tier-legendary`, and a hero badge outside the hero table is `ingame-hero-none` (no hero) or `ingame-hero-unlisted`, with `ingame-hero-ink-dark` text on a light hero colour. Each host decides which state takes which tint; the desktop alone dims a button that still takes input (`ingame-tint-dimmed-hover`).
 - **No literals, checked.** The mod's `InGameUiColourTests` and `MobileUiColourTests` fail on a colour constructed or parsed in a covered panel (ADR-0026 in the mod); `just design::build` generates the same colours as inline hex for Core's supporter rich text in `BPPSupporterAttribution.Colors.g.cs`.
-- **Two layouts.** The desktop lays panels out for a mouse (the Desktop UI kit's layout groups, `LiveBuildPanelLayout`, `UiTokens/Sizes.cs`); Android lays them out for touch from `TouchChrome` and `TouchMetrics` (48dp targets, 12sp minimum text, ADR-0018 in the mod). A panel looks the same on both and is arranged for its input; the desktop Collection's palette is the one difference.
+- **Two layouts.** The desktop lays panels out for a mouse (the Desktop UI kit's layout groups, `LiveBuildPanelLayout`, `UiTokens/Sizes.cs`); Android lays them out for touch from `TouchChrome` and `TouchMetrics` (48dp targets, 12sp minimum text; `bazaarplusplus-mod/docs/architecture/mobile-ui.md`). A panel looks the same on both and is arranged for its input; the desktop Collection's palette is the one difference.
 - **One kit for desktop controls.** The Desktop UI's buttons, segmented controls, chips, fields, list rows and the day strip come from the Desktop Kit, drawn on BPP's own soft rounded plate art with the game's rule and glyphs. Its sizes are `control-*`, `badge-height`, `space-*` and the `ingame-text-*` type sizes, generated into `InGameSizes.g.cs`. `components/InGameKit/` is its spec; panels move to it one at a time.
 - `components/InGamePanel/` previews the panels that have not moved yet.
 
 ## Exceptions
 
 - **Live documentation.** Interactive previews and source examples live in `bazaarplusplus-ui-docs/` (published at https://ui.bazaarplusplus.com).
-- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream; site `.panel`) stay in each product's stylesheet, on the same tokens.
+- **Page-specific and shell styles** (installer shell chrome, toast, confirm dialog, History run cards and stats, Run detail, Stream) stay in each product's stylesheet, on the same tokens.
 - **Outside this system:** the OBS stream overlay (`src-tauri/resources/stream/`, with its Cinzel font and hero badge SVGs), the mod's native art (it is the game's), and the third-party WeChat Pay and Xiaohongshu marks under `static/support/`.

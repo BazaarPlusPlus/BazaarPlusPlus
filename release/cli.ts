@@ -121,9 +121,9 @@ const usage = `Product release commands (run from any directory):
                                                     signer; Android never moves latest.json
 
 Use windows on the Windows build host. Prepare/build accept -- -p:ManagedPath=<path>;
-android accepts -- -p:InteropPath=<dir> -p:LemonLoaderPath=<dir> instead, and its
-build needs the Android App's JDK and SDK build-tools, openssl, and the Android
-release keystore in BPP_SIGNING_SECRETS_DIR.
+android accepts only -- -p:LemonLoaderPath=<dir> (each Game Adaptation builds
+against its locked Interop Snapshot), and its build needs the Android App's JDK and
+SDK build-tools, openssl, and the Android release keystore in BPP_SIGNING_SECRETS_DIR.
 --build accepts a 12-character short commit SHA or full Git commit SHA; when omitted,
 mirror, verify-mirror and promote resolve each platform's latest uploaded candidate.
 mirror pushes over rsync with the SSH key in MAINLAND_MIRROR_SSH_KEY and refuses

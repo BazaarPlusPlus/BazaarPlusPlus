@@ -19,9 +19,9 @@ D1 只存 Binding。绑定不验证归属；任何人可查询仍被绑定的账
 
 ## 本地验证
 
-从根目录 `just setup` 安装依赖。`just bot::check bot::test bot::build` 做类型、lint、Cloudflare 本地测试和两个 Worker 的 dry-run 构建。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在本项目执行 `bun run playwright install chromium` 安装预览浏览器。
+从根目录 `just setup` 安装依赖。`just bot::check bot::test bot::build` 做类型、lint、Cloudflare 本地测试和两个 Worker 的 dry-run 构建。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成仓库根目录 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在本项目执行 `bun run playwright install chromium` 安装预览浏览器。
 
-阵容图用公开的卡图（Card Art，根目录 ADR 0020）。安装器的 Rust crate `card-catalog`（根目录 ADR 0024）从 Steam 文件和游戏的 GameData 提取卡图，`.github/workflows/card-art.yml` 在游戏更新后自动重新提取并发布到 `https://cdn.bazaarplusplus.com/card-art/`。本地提取：`just release::card-art download <目录>`（需要 Steam 登录），然后 `just installer::card-art <目录> <输出目录> --zh-etag <ETag>`。
+阵容图用公开的卡图（Card Art，根目录 ADR 0020）。安装器的 Rust crate `card-catalog`（根目录 ADR 0020）从 Steam 文件和游戏的 GameData 提取卡图，`.github/workflows/card-art.yml` 在游戏更新后自动重新提取并发布到 `https://cdn.bazaarplusplus.com/card-art/`。本地提取：`just release::card-art download <目录>`（需要 Steam 登录），然后 `just installer::card-art <目录> <输出目录> --zh-etag <ETag>`。
 
 共享 `config.toml` 的 `[qqbot]` 提供既有 QQ 凭据，`[bot] BOT_STATS_TOKEN` 提供独立的服务 token。`just setup --skip-deps` 将它们投影到 `.dev.vars`，Bot token 同时投影到 server。`just bot::dev` 刷新配置后启动本地双 Worker。
 
@@ -32,7 +32,7 @@ D1 只存 Binding。绑定不验证归属；任何人可查询仍被绑定的账
 1. 在同一 Cloudflare 账号创建 Queue 和 D1（名字由两个 Wrangler 配置持有），将真实 D1 ID 写入 `wrangler.consumer.toml`。启用 Browser Run。
 2. 对 server 应用新增迁移，对 Bot 应用 `migrations/`；在 server 与 consumer 设置相同的 `BOT_STATS_TOKEN`，其格式与现有 service token 相同且值必须不同。在两个 Worker 设置 `QQ_BOT_APP_SECRET`、`QQ_BOT_APP_ID`。本地 `.dev.vars` 不会自动上传。
 3. 部署 server、consumer、webhook。将 webhook 的 HTTPS `/webhook` 地址填入 QQ 开放平台，订阅 `GROUP_AT_MESSAGE_CREATE`。
-4. 用 `just zh-names`（`scripts/dev/zh-names.ts`）重新生成并发布现有名称数据：新增 `cards` 字段将模板 ID 对应到英文名称，原来的 `names` 再映射为中文。未更新时未知物品显示“物品资料待更新”，不展示 UUID。
+4. 用 `just zh-names <文件>`（`scripts/dev/zh-names.ts`）生成名称数据，再用 `just release::mod-data zh-names <文件>` 发布。`cards` 字段把模板 ID 对应到英文名称，`names` 再把英文名称映射为中文。名称数据缺少某个物品时，显示“物品资料待更新”，不展示 UUID。
 5. 测试群依次验证帮助、绑定、只 @、战绩 游戏名、英雄、解绑、未绑定查询；再由同一 QQ 用户在第二个测试群查自己，确认平台的 `member_openid` 跨群稳定。代码不混用 `author.id`；若实测不稳定，应先调整身份方案再开放使用。
 6. 检查 Browser Run 的中文字体、真实 Bundle 解码耗时与回复时限，以及 QQ 图片额度。失败日志只记录类型和错误码，不记录凭据、下载 URL 或对局正文。持续图片限额失败时可使用文字回退，或单独申请查询机器人。
 

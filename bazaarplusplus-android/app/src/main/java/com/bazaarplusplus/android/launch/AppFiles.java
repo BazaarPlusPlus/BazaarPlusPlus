@@ -8,7 +8,7 @@ import java.io.File;
 import java.io.IOException;
 
 final class AppFiles {
-    /** The Data Root's name: the mod's PathConstants.DataRootDirectoryName (root AGENTS.md, Contracts). */
+    /** The Data Root's name: the mod's PathConstants.DataRootDirectoryName (root GLOSSARY.md, Data Root). */
     static final String DATA_ROOT = "BazaarPlusPlusV6";
 
     private AppFiles() {}

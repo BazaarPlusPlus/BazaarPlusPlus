@@ -18,13 +18,13 @@ typescript-eslint does not support TS 7.0.
 
 ## Decision
 
-采用 oxc 工具链：`oxlint` 做 lint，`oxlint-tsgolint` 提供类型感知规则，`oxfmt` 做格式化。TypeScript 保持 7.x。
+采用 oxc 工具链：`oxlint` 做 lint 和类型感知规则，`oxfmt` 做格式化。TypeScript 保持 7.x。
 
-`oxlint-tsgolint` 基于 tsgolint，不依赖 TS 的 JS 编译器 API，因此类型感知 lint 与 TypeScript 7 可以共存，ESLint 路线做不到这一点。
+oxlint 的类型感知后端（现在是 `tsrs`）不依赖 TS 的 JS 编译器 API，因此类型感知 lint 与 TypeScript 7 可以共存，ESLint 路线做不到这一点。
 
-`vite.config.ts` 的 `lint.options.typeAware` 固定开启类型感知；不带该 flag 只跑语法级规则，会漏掉一整类检查。
+lint 配置写在 `scripts/web-vite.ts` 的 `webLint`，site 的 `vite.config.ts` 只调用它。`webLint` 的 `options.typeAware` 固定开启类型感知；不开只跑语法级规则，会漏掉一整类检查。
 
-`vite.config.ts` 的 `lint` 块启用 `correctness` / `suspicious` / `perf` 三个 category 为 error。`pedantic` 不启用：在本仓库产出 238 条几乎全为噪音的告警（`require-unicode-regexp`、`max-lines-per-function` 等）。以下规则单独关闭，因为它们对本仓库的既有写法系统性误报：
+`webLint` 启用 `correctness` / `suspicious` / `perf` 三个 category 为 error。`pedantic` 不启用：在本仓库产出 238 条几乎全为噪音的告警（`require-unicode-regexp`、`max-lines-per-function` 等）。`webLint` 和同文件的 `APP_LINT_RULES` 单独关闭以下规则，因为它们对本仓库的既有写法系统性误报：
 
 | 规则 | 关闭原因 |
 | --- | --- |
@@ -33,14 +33,14 @@ typescript-eslint does not support TS 7.0.
 | `import/no-unassigned-import` | 命中 `main.tsx` 的 CSS 副作用导入 |
 | `jsx-a11y/prefer-tag-over-role`、`jsx-a11y/control-has-associated-label` | 前者要求把 `role="group"` 的 div 换成 `fieldset` 等语义标签，是主观改写；后者看不穿动态 `{label}` 子节点 |
 | `typescript/no-unsafe-type-assertion` | 主要命中 CSS 自定义属性的 `as CSSProperties`，是 React 的既定写法 |
-| `typescript/consistent-return` | 命中 `DialogShell` 的 useEffect 早返回，是标准 React 清理函数写法 |
+| `typescript/consistent-return` | 命中 useEffect 的早返回，是标准 React 清理函数写法 |
 | `typescript/unbound-method` | 命中 `spaLocation.replaceScope`，它是闭包捕获 `notify` 的对象字面量简写方法，不触碰 `this` |
 
 `oxfmt` 只接管代码，`**/*.md` 排除在外：它按字符数而非显示宽度对齐表格，会把仓库里以中文为主的文档表格排歪。
 
 ## Consequences
 
-- `typescript` 与 `oxlint-tsgolint` 的主版本必须同步升级。`oxlint-tsgolint` 的版本号对齐 TypeScript 主版本（`7.0.2001` 对应 TS 7），单独升 `typescript` 会让类型感知 lint 失配。oxlint、oxfmt 和 `oxlint-tsgolint` 现在由 `vite-plus` 固定版本（根目录 [ADR 0017](../../../docs/adr/0017-vite-plus.md)），升 TypeScript 主版本时要换成带对应 `oxlint-tsgolint` 的 `vite-plus`。
+- oxlint、oxfmt 和类型感知后端由 `vite-plus` 固定版本（根目录 [ADR 0017](../../../docs/adr/0017-vite-plus.md)）。
 - 放弃 typescript-eslint 的规则广度。若后续需要它独有的规则，需回退到 TypeScript 6，届时应新开 ADR 推翻本决策。
 - 首次接入 `oxfmt` 产生了一次性全量重排。此后由 `just site::check` 把关，本地 pre-commit 和 CI 都跑它。
 - 关闭的规则清单是对本仓库既有写法的判断，不是通用建议；写法变化时应重新评估。

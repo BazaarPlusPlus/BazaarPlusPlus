@@ -108,7 +108,7 @@ function intIn(value: unknown, min: number, max: number): number | null {
     : null;
 }
 
-/** `[templateId, band, monsterWinRate, rank]`. */
+/** `[templateId, band, winRate, rank]`. */
 function decodeOffer(value: unknown): ReviewOffer[] {
   if (!Array.isArray(value)) return [];
   const templateId = text(value[0]);

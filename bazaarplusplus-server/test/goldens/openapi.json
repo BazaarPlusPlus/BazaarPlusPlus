@@ -94,7 +94,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -271,7 +271,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -499,7 +499,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -913,7 +913,7 @@
             }
           },
           "409": {
-            "description": "- `account_mismatch`: Official game account ID differs from the claimed game account ID",
+            "description": "- `account_mismatch`: Claimed account differs from the verified one, or the signed-in account or its link changed",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1087,7 +1087,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1105,7 +1105,7 @@
             }
           },
           "409": {
-            "description": "- `account_mismatch`: Official game account ID differs from the claimed game account ID",
+            "description": "- `account_mismatch`: Claimed account differs from the verified one, or the signed-in account or its link changed",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1292,7 +1292,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1457,7 +1457,7 @@
             }
           },
           "409": {
-            "description": "- `account_mismatch`: Official game account ID differs from the claimed game account ID\n- `game_account_already_bound`: Game account is linked to another BPP Account, or this BPP Account is already linked",
+            "description": "- `account_mismatch`: Claimed account differs from the verified one, or the signed-in account or its link changed\n- `game_account_already_bound`: Game account is linked to another BPP Account, or this BPP Account is already linked",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1615,7 +1615,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
@@ -1795,7 +1795,7 @@
             }
           },
           "401": {
-            "description": "- `unauthorized`: Missing or invalid service token or web session",
+            "description": "- `unauthorized`: Missing or invalid service token, Ghost session token, or web session",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",
