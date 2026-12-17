@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'vite-plus/test';
+import { gitEnvironment } from '../../scripts/git-command.ts';
 import type { TestContext } from 'vite-plus/test';
 import {
   CENTRAL_PACKAGES,
@@ -183,7 +184,9 @@ test('CLI runs standalone from a temp dir, ignores base-branch drift and rejects
   const check = (head: string) =>
     spawnSync(process.execPath, [standaloneScript, advancedBase, head], {
       cwd: repo,
-      encoding: 'utf8'
+      encoding: 'utf8',
+      // A commit hook in a linked worktree exports GIT_DIR of the real repository.
+      env: gitEnvironment()
     });
 
   assert.equal(check(bot).status, 0);
