@@ -132,7 +132,7 @@ function revealReplayStep(button: HTMLElement | null, scrollPage: boolean) {
     else if (row.bottom > pane.bottom)
       timeline.scrollTop += row.bottom - pane.bottom;
   } else if (scrollPage) {
-    button.scrollIntoView({ block: 'nearest' });
+    button.scrollIntoView?.({ block: 'nearest' });
   }
 }
 
