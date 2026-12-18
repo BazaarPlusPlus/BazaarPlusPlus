@@ -28,6 +28,22 @@ public sealed class PassiveTooltipStagingCompatibilityTests
         };
     }
 
+    [Theory]
+    [InlineData(typeof(CollectionTierAmmoTooltipPatch), "AmmoRenderer", "RenderFromTooltip")]
+    [InlineData(typeof(CollectionTierCritTooltipPatch), "CritRenderer", "RenderFromTooltip")]
+    [InlineData(typeof(CollectionTierSellPriceTooltipPatch), "SellPriceRenderer", "Render")]
+    public void Collection_stat_patches_bind_to_the_loaded_renderers(
+        Type patch,
+        string renderer,
+        string method
+    )
+    {
+        var type = Assembly
+            .Load("TheBazaarRuntime")
+            .GetType("TheBazaar.UI.Tooltips." + renderer, throwOnError: true)!;
+        VerifyPostfixContract(patch, type.GetMethod(method)!);
+    }
+
     [Fact]
     public void All_five_passive_tooltip_patches_bind_cleanly_to_loaded_runtime_methods()
     {
@@ -354,6 +370,12 @@ public sealed class PassiveTooltipStagingCompatibilityTests
                 // Avoid ref object covariance with reference-type returns (List<TooltipSegment>).
                 Assert.False(param.ParameterType.IsByRef);
                 Assert.True(param.ParameterType.IsAssignableFrom(target.ReturnType));
+            }
+            else if (param.Name!.StartsWith("___", StringComparison.Ordinal))
+            {
+                var field = AccessTools.Field(target.DeclaringType, param.Name[3..]);
+                Assert.NotNull(field);
+                Assert.Equal(field.FieldType, param.ParameterType);
             }
             else if (param.Name!.StartsWith("__", StringComparison.Ordinal))
             {

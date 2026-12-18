@@ -1,12 +1,17 @@
 #nullable enable
 using System.Text;
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
+using TheBazaar;
+using TheBazaar.AppFramework;
+using TheBazaar.Localization;
 using TheBazaar.Tooltips;
 using TheBazaar.UI.Tooltips;
+using TheBazaar.Utilities;
 
 namespace BazaarPlusPlus.Patches.CollectionPanel;
 
@@ -67,7 +72,7 @@ internal static class CollectionTierCooldownTooltipPatch
             if (
                 !CollectionTierTooltipPreview.TryGetTierAttributeValues(
                     tooltipData,
-                    BazaarGameShared.Domain.Core.Types.ECardAttributeType.CooldownMax,
+                    ECardAttributeType.CooldownMax,
                     "0.#",
                     out var values
                 )
@@ -85,6 +90,110 @@ internal static class CollectionTierCooldownTooltipPatch
         catch (Exception ex)
         {
             CollectionTierTooltipLog.ReportDegraded(CollectionTierField.Cooldown, ex);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(AmmoRenderer), nameof(AmmoRenderer.RenderFromTooltip))]
+internal static class CollectionTierAmmoTooltipPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(AmmoRenderer __instance, CardTooltipData tooltipData)
+    {
+        try
+        {
+            if (
+                !CollectionTierTooltipPreview.TryGetTierAttributeValues(
+                    tooltipData,
+                    ECardAttributeType.AmmoMax,
+                    "0",
+                    out var values
+                )
+            )
+                return;
+
+            if (values.Count == 2)
+            {
+                __instance.SetAmmo(values[0].Text, canFuse: true, values[1].Text);
+                return;
+            }
+
+            __instance.SetAmmo(CollectionTierTooltipTextMerger.MergeAmmo(values));
+        }
+        catch (Exception ex)
+        {
+            CollectionTierTooltipLog.ReportDegraded(CollectionTierField.Ammo, ex);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(CritRenderer), nameof(CritRenderer.RenderFromTooltip))]
+internal static class CollectionTierCritTooltipPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(CritRenderer __instance, CardTooltipData tooltipData)
+    {
+        try
+        {
+            if (CollectionTierTooltipPreview.MergedCrit(tooltipData) is { } text)
+                __instance.SetCritText(text);
+        }
+        catch (Exception ex)
+        {
+            CollectionTierTooltipLog.ReportDegraded(CollectionTierField.Crit, ex);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(SellPriceRenderer), nameof(SellPriceRenderer.Render))]
+internal static class CollectionTierSellPriceTooltipPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(
+        CardTooltipController ____controller,
+        TextMeshProUGUI ____text,
+        LocalizableText ____defaultText
+    )
+    {
+        try
+        {
+            if (
+                ____controller == null
+                || ____text == null
+                || ____controller.CurrentCard is not { Owner: null, Type: ECardType.Item }
+                || ____controller.CurrentTooltipData is not CardTooltipData data
+                || !CollectionTierTooltipPreview.TryGetTierAttributeValues(
+                    data,
+                    ECardAttributeType.SellPrice,
+                    "0",
+                    out var values
+                )
+            )
+                return;
+
+            var price = Data
+                .TooltipTypography.GetAttributeStringWithIcon(
+                    ECardAttributeType.SellPrice,
+                    CollectionTierTooltipTextMerger.Merge(values)
+                )
+                .tooltipSegment;
+            var format = Services
+                .Get<LocalizationService>()
+                .TryGetText(____defaultText, out var translation)
+                ? translation
+                : ____defaultText.Text;
+            ____text.text = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                format,
+                price
+            );
+        }
+        catch (Exception ex)
+        {
+            CollectionTierTooltipLog.ReportDegraded(CollectionTierField.SellPrice, ex);
         }
     }
 }

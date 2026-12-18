@@ -47,6 +47,7 @@ internal sealed class TouchCollectionInspection
     private List<(CardEnchantment Type, string Text)>? _enchantmentEffects;
     private string _text = string.Empty;
     private string _cooldown = string.Empty;
+    private string _crit = string.Empty;
     private string _ammo = string.Empty;
 
     public TouchCollectionInspection(
@@ -317,10 +318,11 @@ internal sealed class TouchCollectionInspection
         var card = _card!;
         var texts = new List<CollectionTierTooltipText>();
         var cooldowns = new List<CollectionTierTooltipText>();
+        var crits = new List<CollectionTierTooltipText>();
         var ammunition = new List<CollectionTierTooltipText>();
         foreach (var tier in ReachableTiers(card.StartingTier))
         {
-            var (text, cooldown, ammo) = MobilePlatform.Port.CardPreview(
+            var (text, cooldown, ammo, crit) = MobilePlatform.Port.CardPreview(
                 new CardRentalSubject(card.Id, tier)
             );
             if (text != null)
@@ -330,6 +332,13 @@ internal sealed class TouchCollectionInspection
                     new CollectionTierTooltipText(
                         tier,
                         cooldown.Value.ToString("0.#", CultureInfo.InvariantCulture)
+                    )
+                );
+            if (crit is > 0)
+                crits.Add(
+                    new CollectionTierTooltipText(
+                        tier,
+                        crit.Value.ToString("0.#", CultureInfo.InvariantCulture) + "%"
                     )
                 );
             if (ammo is >= 0)
@@ -345,6 +354,7 @@ internal sealed class TouchCollectionInspection
                 ? card.Description
                 : CollectionTierTooltipTextMerger.MergeLines(texts, keepValuesTogether: true);
         _cooldown = CollectionTierTooltipTextMerger.Merge(cooldowns);
+        _crit = CollectionTierTooltipTextMerger.Merge(crits);
         _ammo = CollectionTierTooltipTextMerger.Merge(ammunition);
     }
 
@@ -377,6 +387,8 @@ internal sealed class TouchCollectionInspection
             );
         if (_ammo.Length > 0)
             stats.Add((L.Resolve(new LocalizedTextSet("Ammo", "弹药", "彈藥")), _ammo, 1f));
+        if (_crit.Length > 0)
+            stats.Add((L.Resolve(new LocalizedTextSet("Crit", "暴击", "暴擊")), _crit, 2f));
         if (stats.Count > 0)
         {
             flow.Attributes(stats);

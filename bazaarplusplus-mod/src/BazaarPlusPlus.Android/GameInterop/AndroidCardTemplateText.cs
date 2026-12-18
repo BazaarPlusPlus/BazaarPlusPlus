@@ -42,18 +42,21 @@ internal static class AndroidCardTemplateText
         return tooltip == null ? Authored(template) : DescriptionFrom(tooltip, template);
     }
 
-    public static (string? Text, float? Cooldown, float? Ammo) Preview(CardRentalSubject subject)
+    public static (string? Text, float? Cooldown, float? Ammo, float? Crit) Preview(
+        CardRentalSubject subject
+    )
     {
         var template = Template(subject.TemplateId);
         if (template == null)
-            return (null, null, null);
+            return (null, null, null, null);
         var tooltip = Guarded("tooltip_data", () => TooltipData(template, subject));
         if (tooltip == null)
-            return (Authored(template), null, null);
+            return (Authored(template), null, null, null);
         return (
             DescriptionFrom(tooltip, template),
             ReadAttribute(tooltip, ECardAttributeType.CooldownMax),
-            ReadAttribute(tooltip, ECardAttributeType.AmmoMax)
+            ReadAttribute(tooltip, ECardAttributeType.AmmoMax),
+            ReadAttribute(tooltip, ECardAttributeType.CritChance)
         );
     }
 

@@ -3,6 +3,7 @@ using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Game.CollectionPanel.Grid;
 using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
+using BazaarPlusPlus.Localization;
 using Xunit;
 
 namespace CollectionGrid.Tests;
@@ -80,6 +81,70 @@ public sealed class CollectionGridLayoutTests
                 }
             ),
             "Values shared by every available tier should render only once."
+        );
+    }
+
+    [Fact]
+    public void Ammo_stacks_whole_numbers_in_the_narrow_pill()
+    {
+        Assert.Equal(
+            "<size=50%><color=#B46241>6</color>\n<color=#C0C0C0>8</color>\n<color=#FFD700>10</color>\n<color=#00FFFF>12</color></size>",
+            CollectionTierTooltipTextMerger.MergeAmmo([
+                new(CardTier.Bronze, "6"),
+                new(CardTier.Silver, "8"),
+                new(CardTier.Gold, "10"),
+                new(CardTier.Diamond, "12"),
+            ])
+        );
+        Assert.Empty(CollectionTierTooltipTextMerger.MergeAmmo([]));
+    }
+
+    [Fact]
+    public void Changed_wording_preserves_the_base_effect_and_groups_later_multipliers()
+    {
+        L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
+        var merged = CollectionTierTooltipTextMerger.MergeLines(
+            [
+                new(CardTier.Bronze, "Heal equal to this item's value"),
+                new(CardTier.Silver, "Heal equal to 2 times this item's value"),
+                new(CardTier.Gold, "Heal equal to 3 times this item's value"),
+                new(CardTier.Diamond, "Heal equal to 4 times this item's value"),
+            ],
+            keepValuesTogether: true
+        );
+        Assert.Equal(
+            "<color=#B46241>Bronze</color>: Heal equal to this item's value\n"
+                + "<color=#C0C0C0>Silver</color>·<color=#FFD700>Gold</color>·<color=#00FFFF>Diamond</color>: Heal equal to "
+                + "<nobr><color=#C0C0C0>2</color> <sprite name=Fusion> <color=#FFD700>3</color> <sprite name=Fusion> <color=#00FFFF>4</color></nobr> times this item's value",
+            merged
+        );
+        Assert.Equal(
+            "<color=#FFD700>Gold</color>: Burn equal to this item's damage\n<color=#00FFFF>Diamond</color>: Burn equal to 2 times this item's Damage",
+            CollectionTierTooltipTextMerger.Merge([
+                new(CardTier.Gold, "Burn equal to this item's damage"),
+                new(CardTier.Diamond, "Burn equal to 2 times this item's Damage"),
+            ])
+        );
+    }
+
+    [Fact]
+    public void Tier_stats_keep_percent_tokens_and_zero_starting_prices()
+    {
+        Assert.Equal(
+            "Crit <color=#FFD700>10%</color> <sprite name=Fusion> <color=#00FFFF>20%</color>",
+            CollectionTierTooltipTextMerger.Merge([
+                new(CardTier.Gold, "Crit 10%"),
+                new(CardTier.Diamond, "Crit 20%"),
+            ])
+        );
+        Assert.Equal(
+            "<color=#B46241>0</color> <sprite name=Fusion> <color=#C0C0C0>1</color> <sprite name=Fusion> <color=#FFD700>2</color> <sprite name=Fusion> <color=#00FFFF>3</color>",
+            CollectionTierTooltipTextMerger.Merge([
+                new(CardTier.Bronze, "0"),
+                new(CardTier.Silver, "1"),
+                new(CardTier.Gold, "2"),
+                new(CardTier.Diamond, "3"),
+            ])
         );
     }
 
