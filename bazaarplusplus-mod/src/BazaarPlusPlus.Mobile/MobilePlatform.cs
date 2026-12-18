@@ -56,7 +56,9 @@ internal interface IMobilePlatformPort
 
     Task<Sprite?> EncounterPortrait(Guid templateId);
 
-    (string? Text, float? Cooldown, float? Ammo) CardPreview(CardRentalSubject subject);
+    (string? Text, float? Cooldown, float? Ammo, float? Crit) CardPreview(
+        CardRentalSubject subject
+    );
 
     Func<CardRentalSubject, CardEnchantment, string?> EnchantmentEffects(Guid templateId);
 

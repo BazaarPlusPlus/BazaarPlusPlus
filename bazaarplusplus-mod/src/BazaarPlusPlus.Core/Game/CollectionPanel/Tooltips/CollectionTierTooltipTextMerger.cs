@@ -63,6 +63,26 @@ public static class CollectionTierTooltipTextMerger
         return string.Join("\n", output);
     }
 
+    public static string WithTierMarkers(
+        IReadOnlyList<CollectionTierTooltipText> variants,
+        string text
+    )
+    {
+        var markers = string.Join(
+            "·",
+            variants.Select(variant =>
+                $"<color=#{EncounterPreviewText.TierColorHex(variant.Tier)}>{EncounterPreviewText.Tier(variant.Tier)}</color>"
+            )
+        );
+        return markers + ": " + text;
+    }
+
+    public static string MergeAmmo(IReadOnlyList<CollectionTierTooltipText> variants)
+    {
+        var merged = Merge(variants, "\n");
+        return string.IsNullOrEmpty(merged) ? merged : $"<size=50%>{merged}</size>";
+    }
+
     public static string MergeCooldown(IReadOnlyList<CollectionTierTooltipText> variants)
     {
         var merged = Merge(variants, CooldownArrow);
@@ -92,7 +112,21 @@ public static class CollectionTierTooltipTextMerger
                 || first.Values.Count != parsed[index].Values.Count
             )
             {
-                return variants[0].Text;
+                // Each line identifies its tiers even when the wording has no numbers.
+                return string.Join(
+                    "\n",
+                    Enumerable
+                        .Range(0, variants.Count)
+                        .GroupBy(i => (parsed[i].Skeleton, parsed[i].Values.Count))
+                        .Select(group =>
+                        {
+                            var members = group.Select(i => variants[i]).ToArray();
+                            return WithTierMarkers(
+                                members,
+                                Merge(members, separator, keepValuesTogether)
+                            );
+                        })
+                );
             }
         }
 

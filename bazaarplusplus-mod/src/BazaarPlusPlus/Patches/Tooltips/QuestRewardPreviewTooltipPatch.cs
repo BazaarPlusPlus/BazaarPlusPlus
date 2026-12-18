@@ -8,6 +8,7 @@ using BazaarPlusPlus.Game.QuestPreview;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Patches.CollectionPanel;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.Tooltips;
@@ -62,13 +63,13 @@ internal static class QuestRewardPreviewTooltipPatch
             // field right before this postfix, so it is read back instead of paying a
             // second RenderQuestTooltips pass.
             var questText = descriptionText.text;
-            var passiveRewardText = currentTooltipData.RenderQuestTooltips(
-                rewardTooltips,
-                ETooltipType.Passive
+            var passiveRewardText = CollectionTierTooltipPreview.RenderReward(
+                currentTooltipData,
+                data => data.RenderQuestTooltips(rewardTooltips, ETooltipType.Passive)
             );
-            var activeRewardText = currentTooltipData.RenderQuestTooltips(
-                rewardTooltips,
-                ETooltipType.Active
+            var activeRewardText = CollectionTierTooltipPreview.RenderReward(
+                currentTooltipData,
+                data => data.RenderQuestTooltips(rewardTooltips, ETooltipType.Active)
             );
             var text = BppQuestRewardPreviewText.AppendRewardPreview(
                 questText,

@@ -143,6 +143,7 @@ export type CardDefinition = {
       {
         CooldownMax?: number;
         AmmoMax?: number;
+        CritChance?: number;
         Multicast?: number;
         [key: string]: number | undefined;
       }
@@ -159,6 +160,7 @@ export type CardDetailLabels = {
   allEnchantments: string;
   cooldown: string;
   ammo: string;
+  crit?: string;
   multicast?: string;
   seconds: string;
   unavailable: string;
@@ -199,6 +201,7 @@ export function CardDetail({
 }) {
   const catalog = useOptionalCardCatalog();
   const cooldownIcon = catalog?.icon('cooldown') ?? null;
+  const critIcon = catalog?.icon('crit') ?? null;
   const ammoIcon = catalog?.icon('ammo') ?? null;
   const multicastIcon = catalog?.icon('multicast') ?? null;
   const controlled = showAllEnchantments !== undefined;
@@ -223,6 +226,7 @@ export function CardDetail({
     (t) => definition?.attributes[t] != null
   );
   const cooldownEntries: TierAttributeEntry[] = [];
+  const critEntries: TierAttributeEntry[] = [];
   const ammoEntries: TierAttributeEntry[] = [];
   const multicastEntries: TierAttributeEntry[] = [];
   for (const t of orderedTiers) {
@@ -237,6 +241,9 @@ export function CardDetail({
     if (tierAttrs.AmmoMax != null && tierAttrs.AmmoMax > 0) {
       ammoEntries.push({ tier: t, value: tierAttrs.AmmoMax });
     }
+    if (tierAttrs.CritChance != null && tierAttrs.CritChance > 0) {
+      critEntries.push({ tier: t, value: tierAttrs.CritChance });
+    }
     if (tierAttrs.Multicast != null && tierAttrs.Multicast > 0) {
       multicastEntries.push({
         tier: t,
@@ -246,7 +253,10 @@ export function CardDetail({
   }
   const hasMulticast = multicastEntries.some((entry) => entry.value > 1);
   const showStats =
-    cooldownEntries.length > 0 || ammoEntries.length > 0 || hasMulticast;
+    cooldownEntries.length > 0 ||
+    ammoEntries.length > 0 ||
+    critEntries.length > 0 ||
+    hasMulticast;
 
   const renderTierGate = (tiers: CardTier[]) => {
     const tierNodes = tiers.map((t, idx) => (
@@ -371,6 +381,25 @@ export function CardDetail({
                   <TierStatValues
                     entries={ammoEntries}
                     activeTier={card.tier}
+                  />
+                </span>
+              )}
+              {critEntries.length > 0 && (
+                <span className="bpp-detail-stat">
+                  {critIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={critIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
+                  {labels.crit ?? 'Crit'}{' '}
+                  <TierStatValues
+                    entries={critEntries}
+                    activeTier={card.tier}
+                    suffix="%"
                   />
                 </span>
               )}

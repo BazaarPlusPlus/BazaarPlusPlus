@@ -217,6 +217,48 @@ internal static class CollectionTierTooltipPreview
         }
     }
 
+    public static string? MergedCrit(CardTooltipData data)
+    {
+        if (IsRenderingVariant || !TryGetPreviewTiers(data, out var slot) || slot.Tiers.Length < 2)
+            return null;
+
+        var variants = new List<CollectionTierTooltipText>();
+        string? original = null;
+        foreach (var tier in slot.Tiers)
+        {
+            var current = tier == data.CardInstance.Tier;
+            var preview = current ? data : slot.VariantFor(data, tier);
+            var text = RenderVariant(() => preview.RenderCritChanceTooltip()?.Text);
+            if (current)
+                original = text;
+            if (!string.IsNullOrWhiteSpace(text))
+                variants.Add(new CollectionTierTooltipText(TierFacet(tier), text));
+        }
+        var merged = CollectionTierTooltipTextMerger.Merge(variants);
+        if (merged.Length == 0)
+            return null;
+        if (variants.Count < slot.Tiers.Length)
+            return CollectionTierTooltipTextMerger.WithTierMarkers(variants, merged);
+        return merged != original ? merged : null;
+    }
+
+    public static string RenderReward(CardTooltipData data, Func<CardTooltipData, string> render)
+    {
+        if (IsRenderingVariant || !TryGetPreviewTiers(data, out var slot) || slot.Tiers.Length < 2)
+            return render(data);
+
+        // Native tooltip tokens look up quest reward attributes using the instance tier.
+        var variants = new List<CollectionTierTooltipText>(slot.Tiers.Length);
+        foreach (var tier in slot.Tiers)
+        {
+            var preview = tier == data.CardInstance.Tier ? data : slot.VariantFor(data, tier);
+            variants.Add(
+                new CollectionTierTooltipText(TierFacet(tier), RenderVariant(() => render(preview)))
+            );
+        }
+        return CollectionTierTooltipTextMerger.MergeLines(variants);
+    }
+
     public static bool TryGetTierAttributeValues(
         CardTooltipData tooltipData,
         ECardAttributeType attributeType,
@@ -238,7 +280,11 @@ internal static class CollectionTierTooltipPreview
                     ? tooltipData
                     : slot.VariantFor(tooltipData, tier);
             var value = tierData.GetCurrentAttributeValue(attributeType);
-            if (!value.HasValue || value.Value <= 0f)
+            if (
+                !value.HasValue
+                || value.Value < 0f
+                || (value.Value == 0f && attributeType != ECardAttributeType.SellPrice)
+            )
                 return false;
             result.Add(
                 new CollectionTierTooltipText(

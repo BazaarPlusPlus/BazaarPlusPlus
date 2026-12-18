@@ -91,8 +91,9 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     public Task<Sprite?> EncounterPortrait(Guid templateId) =>
         AndroidPortraits.Encounter(templateId);
 
-    public (string? Text, float? Cooldown, float? Ammo) CardPreview(CardRentalSubject subject) =>
-        AndroidCardTemplateText.Preview(subject);
+    public (string? Text, float? Cooldown, float? Ammo, float? Crit) CardPreview(
+        CardRentalSubject subject
+    ) => AndroidCardTemplateText.Preview(subject);
 
     public Func<CardRentalSubject, CardEnchantment, string?> EnchantmentEffects(Guid templateId)
     {

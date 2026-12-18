@@ -44,6 +44,9 @@ internal enum CollectionTierField
     Active,
     Passive,
     Cooldown,
+    Ammo,
+    Crit,
+    SellPrice,
 }
 
 internal enum CollectionPortraitReasonCode

@@ -321,8 +321,8 @@ it('renders tier-scaled cooldown and ammo in canonical tier order even when tier
     size: 'Small',
     startingTier: 'Silver' as const,
     attributes: {
-      Diamond: { CooldownMax: 4000, AmmoMax: 3, Multicast: 2 },
-      Gold: { CooldownMax: 5000, AmmoMax: 2, Multicast: 2 },
+      Diamond: { CooldownMax: 4000, AmmoMax: 3, CritChance: 25, Multicast: 2 },
+      Gold: { CooldownMax: 5000, AmmoMax: 2, CritChance: 10, Multicast: 2 },
       Silver: { CooldownMax: 6000, AmmoMax: 1, Multicast: 1 }
     },
     tags: [],
@@ -335,6 +335,7 @@ it('renders tier-scaled cooldown and ammo in canonical tier order even when tier
     allEnchantments: '显示全部附魔',
     cooldown: '冷却',
     ammo: '弹药',
+    crit: '暴击',
     multicast: '多重释放',
     seconds: '秒',
     unavailable: '暂无'
@@ -377,6 +378,7 @@ it('renders tier-scaled cooldown and ammo in canonical tier order even when tier
   const statsText = container.querySelector('.bpp-detail-stats')?.textContent;
   expect(statsText).toContain('冷却 6»5»4 秒');
   expect(statsText).toContain('弹药 1»2»3');
+  expect(statsText).toContain('暴击 10»25%');
   expect(statsText).toContain('多重释放 ×1»×2»×2');
   expect(
     container.querySelector('.bpp-detail-stats strong.bpp-tier-gold')
@@ -404,6 +406,32 @@ it('renders tier-scaled cooldown and ammo in canonical tier order even when tier
     '冷却 6»5»4 秒'
   );
   expect(container.querySelector('.bpp-detail-stats strong')).toBeNull();
+
+  const checkCrit = async (value?: number) => {
+    await render(
+      <CardDetail
+        card={{
+          name: '信使麻雀',
+          art: null,
+          tier: 'Gold',
+          tierLabel: '黄金',
+          enchant: null,
+          enchantLabel: ''
+        }}
+        definition={{ ...baseDef, attributes: { Gold: { CritChance: value } } }}
+        tagLabels={{}}
+        labels={labels}
+        tierLabels={{ Gold: '黄金' }}
+        enchantLabels={enchantLabels}
+      />
+    );
+    expect(container.querySelector('.bpp-detail-stats')?.textContent).toBe(
+      value ? '暴击 15%' : undefined
+    );
+  };
+  await checkCrit(15);
+  await checkCrit(0);
+  await checkCrit();
 });
 
 const tags = (selector: string) =>
