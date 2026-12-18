@@ -1113,7 +1113,7 @@ const zh: LocalizedSiteCopy = {
     community: {
       title: '社区版（非官方）',
       linux:
-        'Linux / Fedora：社区维护的 RPM，BPP 团队不提供支持，问题请到该 fork 的 Issues 反馈。',
+        'Linux / Steam Proton：社区维护，BPP 团队不提供支持，问题请到该 fork 的 Issues 反馈。',
       linkLabel: 'yceachan/BazaarPlusPlus'
     },
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
@@ -1841,7 +1841,7 @@ const en: LocalizedSiteCopy = {
     community: {
       title: 'Community builds (unofficial)',
       linux:
-        "Linux / Fedora: a community-maintained RPM. The BPP team doesn't support it; report problems on that fork's Issues.",
+        "Linux / Steam Proton: community-maintained. The BPP team doesn't support it; report problems on that fork's Issues.",
       linkLabel: 'yceachan/BazaarPlusPlus'
     },
     desktopNoteTitle: 'Windows and macOS install notes',
