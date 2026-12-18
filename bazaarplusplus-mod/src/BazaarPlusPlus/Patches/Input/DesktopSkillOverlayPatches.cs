@@ -15,7 +15,6 @@ internal static class DesktopSkillOverlayPlatformPatch
     [HarmonyTargetMethods]
     internal static IEnumerable<MethodBase> TargetMethods()
     {
-        yield return AccessTools.Method(typeof(MobileSkillBoardInputHandler), "Awake");
         yield return AccessTools.Method(
             typeof(MobileSkillBoardInputHandler),
             nameof(MobileSkillBoardInputHandler.TryOpenOverlay)
@@ -100,6 +99,17 @@ internal static class DesktopSkillBoardTooltipPatch
             Data.TooltipParentComponent.HideCardTooltipController();
         }
     }
+}
+
+[HarmonyPatch(
+    typeof(MobileSkillBoardInputHandler),
+    nameof(MobileSkillBoardInputHandler.OnPointerClick)
+)]
+internal static class DesktopSkillBoardBackgroundClickPatch
+{
+    // Ignore clicks bubbling up from non-skill children. Skill icons call TryOpenOverlay directly.
+    [HarmonyPrefix]
+    internal static bool Prefix() => false;
 }
 
 [HarmonyPatch(typeof(SkillProxyRenderer), nameof(SkillProxyRenderer.OnPointerClick))]
