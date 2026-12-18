@@ -41,11 +41,11 @@ public sealed class DesktopSkillOverlayPatchTests
     }
 
     [Fact]
-    public void Native_skill_overlay_keeps_every_instruction_except_its_four_platform_guards()
+    public void Native_skill_overlay_keeps_every_instruction_except_its_three_platform_guards()
     {
         var targets = DesktopSkillOverlayPlatformPatch.TargetMethods().ToArray();
-        Assert.Equal(4, targets.Length);
-        Assert.Contains(targets, method => method.Name == "Awake");
+        Assert.Equal(3, targets.Length);
+        Assert.DoesNotContain(targets, method => method.Name == "Awake");
         Assert.Contains(targets, method => method.Name == "TryOpenOverlay");
         Assert.Contains(targets, method => method.Name == "MoveNext");
         Assert.Contains(targets, method => method.Name == "Show");
@@ -79,6 +79,21 @@ public sealed class DesktopSkillOverlayPatchTests
             }
             Assert.Equal(1, changed);
         }
+    }
+
+    [Fact]
+    public void Board_clicks_are_suppressed_without_blocking_direct_overlay_calls()
+    {
+        var patch = typeof(DesktopSkillBoardBackgroundClickPatch);
+        var target = patch.GetCustomAttribute<HarmonyPatch>()!.info;
+        Assert.Equal("MobileSkillBoardInputHandler", target.declaringType.Name);
+        Assert.Equal("OnPointerClick", target.methodName);
+        var prefix = AccessTools.Method(
+            patch,
+            nameof(DesktopSkillBoardBackgroundClickPatch.Prefix)
+        );
+        Assert.True(prefix.IsDefined(typeof(HarmonyPrefix)));
+        Assert.False(DesktopSkillBoardBackgroundClickPatch.Prefix());
     }
 
     [Fact]
