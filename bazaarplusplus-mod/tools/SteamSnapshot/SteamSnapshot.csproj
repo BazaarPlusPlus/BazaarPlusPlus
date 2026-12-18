@@ -14,6 +14,7 @@
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="SteamKit2" />
   </ItemGroup>
 </Project>

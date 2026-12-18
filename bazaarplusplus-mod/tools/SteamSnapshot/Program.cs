@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BazaarPlusPlus.SteamSnapshot;
+using QRCoder;
 
 // stdout carries one JSON line for steamToolRunner in release/game-assembly-snapshot.ts; everything else goes to stderr.
 const string Usage = """
@@ -104,13 +105,23 @@ static async Task Login(string output)
 {
     if (Console.IsInputRedirected)
         throw new InvalidOperationException("login needs a terminal");
-    await Console.Error.WriteAsync("Steam account: ");
-    var account = Console.ReadLine()?.Trim();
-    await Console.Error.WriteAsync("Steam password: ");
-    var password = ReadHidden();
-    if (string.IsNullOrEmpty(account) || string.IsNullOrEmpty(password))
-        throw new InvalidOperationException("An account and a password are required");
-    var login = await SteamSession.CreateLogin(account, password);
+    await Console.Error.WriteAsync("Steam account (press Enter to scan a QR code): ");
+    var account = Console.ReadLine()?.Trim() ?? throw new EndOfStreamException();
+    SteamLogin login;
+    if (account.Length == 0)
+    {
+        if (Console.IsErrorRedirected)
+            throw new InvalidOperationException("QR login needs a terminal on stderr");
+        login = await SteamSession.CreateQrLogin(ShowQrCode);
+    }
+    else
+    {
+        await Console.Error.WriteAsync("Steam password: ");
+        var password = ReadHidden();
+        if (password.Length == 0)
+            throw new InvalidOperationException("A password is required");
+        login = await SteamSession.CreateLogin(account, password);
+    }
     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
     var mode = OperatingSystem.IsWindows()
         ? new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write }
@@ -125,6 +136,15 @@ static async Task Login(string output)
     await Console.Error.WriteLineAsync(
         $"Saved the login of {login.Account} to {output}. Run 'just secrets-sync' to copy it to GitHub."
     );
+}
+
+static void ShowQrCode(string challenge)
+{
+    using var data = QRCodeGenerator.GenerateQrCode(challenge, QRCodeGenerator.ECCLevel.M);
+    using var code = new AsciiQRCode(data);
+    Console.Error.WriteLine("Scan the latest code with Steam Guard and confirm the login:");
+    foreach (var line in code.GetGraphicSmall(invert: true).Split('\n'))
+        Console.Error.WriteLine($"\u001b[30;107m{line}\u001b[0m");
 }
 
 static string ReadHidden()
