@@ -105,6 +105,23 @@ public sealed class SteamSession : IDisposable
         return new SteamLogin(result.AccountName, result.RefreshToken);
     }
 
+    public static async Task<SteamLogin> CreateQrLogin(Action<string> showCode)
+    {
+        using var session = await Connect();
+        var auth = await session.Client.Authentication.BeginAuthSessionViaQRAsync(
+            new AuthSessionDetails
+            {
+                IsPersistentSession = true,
+                DeviceFriendlyName = "BazaarPlusPlus SteamSnapshot",
+            }
+        );
+        void Show() => showCode(auth.ChallengeURL);
+        auth.ChallengeURLChanged = Show;
+        Show();
+        var result = await auth.PollingWaitForResultAsync();
+        return new SteamLogin(result.AccountName, result.RefreshToken);
+    }
+
     public void Dispose()
     {
         stop.Cancel();
