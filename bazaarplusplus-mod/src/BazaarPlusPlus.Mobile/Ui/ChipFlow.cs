@@ -252,26 +252,24 @@ internal sealed class ChipFlow
         _y += Gap;
     }
 
-    public void Attributes(IReadOnlyList<(string Label, string Value, float Weight)> attributes)
+    public void Attributes(IReadOnlyList<(string Label, string Value)> attributes)
     {
         Break();
         if (attributes.Count == 0)
             return;
-        var availableWidth = Math.Max(1f, _parent.rect.width - Gap * (attributes.Count - 1));
-        var totalWeight = attributes.Sum(entry => entry.Weight);
+        var availableWidth = Math.Max(1f, _parent.rect.width);
         var rowHeight = 0f;
         var x = 0f;
         foreach (var entry in attributes)
         {
-            var width = availableWidth * entry.Weight / totalWeight;
             var text = $"<color=#B8A98F><size=60%>{entry.Label}</size></color>\n{entry.Value}";
             var rect = UiKit.Rect(
                 "Attribute",
                 _parent,
                 new(0f, 1f),
                 new(0f, 1f),
-                new(x, -_y),
-                new(x + width, -_y)
+                Vector2.zero,
+                Vector2.zero
             );
             var label = UiKit.Text(
                 rect,
@@ -282,10 +280,23 @@ internal sealed class ChipFlow
                 UiKit.TextColor
             );
             KeywordSprites.Apply(label);
-            var height = label.GetPreferredValues(text, Math.Max(1f, width), 0f).y;
+            // Wrap whole attributes, measuring the tier separators with their native sprites.
+            var preferred = label.GetPreferredValues(text);
+            var width = Math.Min(availableWidth, Mathf.Ceil(preferred.x));
+            if (x > 0f && x + width > availableWidth)
+            {
+                _y += rowHeight + Gap;
+                rowHeight = 0f;
+                x = 0f;
+            }
+            var height =
+                preferred.x > availableWidth
+                    ? label.GetPreferredValues(text, availableWidth, 0f).y
+                    : preferred.y;
             rect.offsetMin = new(x, -_y - height);
+            rect.offsetMax = new(x + width, -_y);
             rowHeight = Math.Max(rowHeight, height);
-            x += width + Gap;
+            x += width + 2f * Gap;
         }
         _y += rowHeight + Gap;
     }

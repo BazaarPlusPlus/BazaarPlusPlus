@@ -56,9 +56,7 @@ internal interface IMobilePlatformPort
 
     Task<Sprite?> EncounterPortrait(Guid templateId);
 
-    (string? Text, float? Cooldown, float? Ammo, float? Crit) CardPreview(
-        CardRentalSubject subject
-    );
+    MobileCardPreview CardPreview(CardRentalSubject subject);
 
     Func<CardRentalSubject, CardEnchantment, string?> EnchantmentEffects(Guid templateId);
 
@@ -88,6 +86,14 @@ internal interface IMobilePlatformPort
     // The vault rect uses canvas units at referenceHeight.
     bool TryReadVault(float referenceHeight, out TouchRect vault);
 }
+
+internal readonly record struct MobileCardPreview(
+    string? Text,
+    float? Cooldown = null,
+    float? Ammo = null,
+    float? Crit = null,
+    float? SellPrice = null
+);
 
 // Layer and icon rects are fractions of the native button's bounds.
 internal sealed record NativeRoundArt(IReadOnlyList<NativeArtLayer> Layers, TouchRect? Icon);

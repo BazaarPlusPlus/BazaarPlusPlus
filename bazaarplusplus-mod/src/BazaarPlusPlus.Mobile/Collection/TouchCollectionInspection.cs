@@ -1,4 +1,3 @@
-using System.Globalization;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Cards.CardRental;
 using BazaarPlusPlus.Core.Ui;
@@ -45,10 +44,7 @@ internal sealed class TouchCollectionInspection
     private readonly NativeSkin _skin;
     private bool _showEnchantments;
     private List<(CardEnchantment Type, string Text)>? _enchantmentEffects;
-    private string _text = string.Empty;
-    private string _cooldown = string.Empty;
-    private string _crit = string.Empty;
-    private string _ammo = string.Empty;
+    private TouchCollectionPreview _preview;
 
     public TouchCollectionInspection(
         RectTransform parent,
@@ -135,7 +131,7 @@ internal sealed class TouchCollectionInspection
         _card = card;
         _showEnchantments = false;
         _enchantmentEffects = null;
-        UpdatePreview();
+        _preview = TouchCollectionPreview.Build(card, MobilePlatform.Port.CardPreview);
         _name.text = card.DisplayName;
         var bounds = TouchCollectionGrid.NaturalBounds(card);
         var widthScale =
@@ -278,7 +274,7 @@ internal sealed class TouchCollectionInspection
             foreach (var enchantment in _card.Enchantments.Keys.OrderBy(value => value))
             {
                 var effects = new List<CollectionTierTooltipText>();
-                foreach (var tier in ReachableTiers(_card.StartingTier))
+                foreach (var tier in TouchCollectionPreview.ReachableTiers(_card.StartingTier))
                 {
                     var effect = effectAt(new CardRentalSubject(_card.Id, tier), enchantment);
                     if (!string.IsNullOrWhiteSpace(effect))
@@ -313,51 +309,6 @@ internal sealed class TouchCollectionInspection
         );
     }
 
-    private void UpdatePreview()
-    {
-        var card = _card!;
-        var texts = new List<CollectionTierTooltipText>();
-        var cooldowns = new List<CollectionTierTooltipText>();
-        var crits = new List<CollectionTierTooltipText>();
-        var ammunition = new List<CollectionTierTooltipText>();
-        foreach (var tier in ReachableTiers(card.StartingTier))
-        {
-            var (text, cooldown, ammo, crit) = MobilePlatform.Port.CardPreview(
-                new CardRentalSubject(card.Id, tier)
-            );
-            if (text != null)
-                texts.Add(new CollectionTierTooltipText(tier, text));
-            if (cooldown is > 0)
-                cooldowns.Add(
-                    new CollectionTierTooltipText(
-                        tier,
-                        cooldown.Value.ToString("0.#", CultureInfo.InvariantCulture)
-                    )
-                );
-            if (crit is > 0)
-                crits.Add(
-                    new CollectionTierTooltipText(
-                        tier,
-                        crit.Value.ToString("0.#", CultureInfo.InvariantCulture) + "%"
-                    )
-                );
-            if (ammo is >= 0)
-                ammunition.Add(
-                    new CollectionTierTooltipText(
-                        tier,
-                        ammo.Value.ToString("0", CultureInfo.InvariantCulture)
-                    )
-                );
-        }
-        _text =
-            texts.Count == 0
-                ? card.Description
-                : CollectionTierTooltipTextMerger.MergeLines(texts, keepValuesTogether: true);
-        _cooldown = CollectionTierTooltipTextMerger.Merge(cooldowns);
-        _crit = CollectionTierTooltipTextMerger.Merge(crits);
-        _ammo = CollectionTierTooltipTextMerger.Merge(ammunition);
-    }
-
     private void RenderDetail()
     {
         for (var index = _detail.childCount - 1; index >= 0; index--)
@@ -376,26 +327,29 @@ internal sealed class TouchCollectionInspection
             identity.Insert(0, CollectionPanelText.Size(card.Size));
         if (identity.Count > 0)
             flow.Tags(identity);
-        var stats = new List<(string Label, string Value, float Weight)>();
-        if (_cooldown.Length > 0)
+        var stats = new List<(string Label, string Value)>();
+        if (_preview.Cooldown.Length > 0)
             stats.Add(
                 (
                     L.Resolve(new LocalizedTextSet("Cooldown", "冷却", "冷卻")),
-                    $"{_cooldown}<size=65%> s</size>",
-                    3f
+                    $"{_preview.Cooldown}<size=65%> s</size>"
                 )
             );
-        if (_ammo.Length > 0)
-            stats.Add((L.Resolve(new LocalizedTextSet("Ammo", "弹药", "彈藥")), _ammo, 1f));
-        if (_crit.Length > 0)
-            stats.Add((L.Resolve(new LocalizedTextSet("Crit", "暴击", "暴擊")), _crit, 2f));
+        if (_preview.Ammo.Length > 0)
+            stats.Add((L.Resolve(new LocalizedTextSet("Ammo", "弹药", "彈藥")), _preview.Ammo));
+        if (_preview.Crit.Length > 0)
+            stats.Add((L.Resolve(new LocalizedTextSet("Crit", "暴击", "暴擊")), _preview.Crit));
+        if (_preview.SellPrice.Length > 0)
+            stats.Add(
+                (L.Resolve(new LocalizedTextSet("Sell Price", "售价", "售價")), _preview.SellPrice)
+            );
         if (stats.Count > 0)
         {
             flow.Attributes(stats);
             flow.Divider();
         }
-        if (!string.IsNullOrWhiteSpace(_text))
-            flow.Note(_text, UiKit.TextColor, chrome.ButtonFont);
+        if (!string.IsNullOrWhiteSpace(_preview.Text))
+            flow.Note(_preview.Text, UiKit.TextColor, chrome.ButtonFont);
         if (card.IsEnchantable && card.Enchantments.Count > 0)
         {
             flow.Divider();
@@ -417,17 +371,6 @@ internal sealed class TouchCollectionInspection
                 );
         }
         _detail.sizeDelta = new Vector2(0f, flow.Height + chrome.Gap);
-    }
-
-    private static IEnumerable<CardTier> ReachableTiers(CardTier starting)
-    {
-        if (starting == CardTier.Legendary)
-        {
-            yield return CardTier.Legendary;
-            yield break;
-        }
-        for (var tier = starting; tier <= CardTier.Diamond; tier++)
-            yield return tier;
     }
 
     private static TouchRect Local(TouchRect rect, TouchRect origin, float inset) =>
