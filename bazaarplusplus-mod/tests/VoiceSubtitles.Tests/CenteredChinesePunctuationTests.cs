@@ -21,7 +21,7 @@ public sealed class CenteredChinesePunctuationTests
     {
         Assert.Equal(
             expected,
-            VoiceLineDisplay.ConvertCenteredChineseTrailingPunctuation(
+            VoiceSubtitleText.ConvertCenteredChineseTrailingPunctuation(
                 source,
                 SubtitlePosition.TopCenter
             )
@@ -38,7 +38,7 @@ public sealed class CenteredChinesePunctuationTests
     {
         Assert.Equal(
             source,
-            VoiceLineDisplay.ConvertCenteredChineseTrailingPunctuation(
+            VoiceSubtitleText.ConvertCenteredChineseTrailingPunctuation(
                 source,
                 (SubtitlePosition)position
             )

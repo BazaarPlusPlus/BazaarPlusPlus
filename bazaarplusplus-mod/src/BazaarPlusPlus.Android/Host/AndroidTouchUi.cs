@@ -184,6 +184,6 @@ internal sealed class AndroidTouchUi
         var keyboard = UnityEngine.InputSystem.Keyboard.current;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             _panels.TryConsumeBack("keyboard");
-        _subtitles.Tick(_root.transform);
+        _subtitles.Tick(_root.transform, _hud);
     }
 }

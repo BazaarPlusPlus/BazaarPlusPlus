@@ -4,26 +4,47 @@ using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Mobile.Hud;
 
 internal sealed class TouchVoiceSubtitle
 {
-    private TextMeshProUGUI? _label;
-    private string? _stem;
-    private string? _screen;
-    private SubtitleLanguageMode _language;
-    private BppChineseLocaleMode _script;
+    private readonly record struct DisplayKey(
+        string Stem,
+        string Screen,
+        SubtitleLanguageMode Language,
+        BppChineseLocaleMode Script,
+        SubtitlePosition Position,
+        float EnglishScale,
+        float ChineseScale,
+        TouchRect? Gear,
+        TouchRect? Clock
+    );
+
+    private DisplayKey? _shown;
+    private RectTransform? _root;
+    private TextMeshProUGUI? _english;
+    private TextMeshProUGUI? _chinese;
 
     public void Hide()
     {
-        if (_stem == null)
+        if (_shown == null)
             return;
-        _stem = null;
-        _label?.gameObject.SetActive(false);
+        _shown = null;
+        if (Il2CppUi.IsAlive(_root))
+            _root.gameObject.SetActive(false);
     }
 
-    public void Show(Transform parent, VoiceLine line, SubtitleLanguageMode language)
+    public void Show(
+        Transform parent,
+        VoiceLine line,
+        SubtitleLanguageMode language,
+        SubtitlePosition position,
+        float englishScale,
+        float chineseScale,
+        TouchHud hud
+    )
     {
         if (string.IsNullOrEmpty(line.Stem))
         {
@@ -32,64 +53,123 @@ internal sealed class TouchVoiceSubtitle
         }
 
         var screen = TouchScreen.Key();
-        if (
-            _stem == line.Stem
-            && _language == language
-            && _script == L.CurrentMode
-            && screen == _screen
-        )
+        var key = new DisplayKey(
+            line.Stem,
+            screen,
+            language,
+            L.CurrentMode,
+            position,
+            englishScale,
+            chineseScale,
+            hud.Shortcuts.GearFor(screen),
+            hud.ClockPanel
+        );
+        if (key == _shown)
             return;
 
+        var english = VoiceSubtitleText.English(line, language);
+        var chinese =
+            language == SubtitleLanguageMode.EnglishOnly
+                ? string.Empty
+                : VoiceSubtitleText.ConvertCenteredChineseTrailingPunctuation(
+                    L.ResolveChinese(line.Chinese?.Trim() ?? string.Empty),
+                    position
+                );
+        if (english.Length == 0 && chinese.Length == 0)
+        {
+            Hide();
+            return;
+        }
         var metrics = TouchScreen.Read();
-        var safe = metrics.SafeArea;
-        if (_label == null)
+        var layout = TouchVoiceSubtitleLayout.For(
+            metrics,
+            position,
+            englishScale,
+            chineseScale,
+            english.Length > 0 && chinese.Length > 0,
+            key.Gear,
+            key.Clock
+        );
+        var alignment = position switch
+        {
+            SubtitlePosition.TopLeft => TextAlignmentOptions.TopLeft,
+            SubtitlePosition.TopRight => TextAlignmentOptions.TopRight,
+            _ => TextAlignmentOptions.Top,
+        };
+        if (!Il2CppUi.IsAlive(_root) || !Il2CppUi.IsAlive(_english) || !Il2CppUi.IsAlive(_chinese))
         {
             var font = MobilePlatform.Port.GameFont();
             if (font == null)
                 return;
-            _label = UiKit.Text(
-                TouchScreen.Child("VoiceSubtitle", parent, default),
-                font,
-                string.Empty,
-                metrics.Sp(14),
-                TextAlignmentOptions.Top,
-                UiKit.TextColor
-            );
-            _label.richText = false;
-            _label.fontStyle = FontStyles.Normal;
-            _label.outlineColor = InGameTheme.Outline;
-            _label.outlineWidth = 0.1f;
+            _root = TouchScreen.Child("VoiceSubtitle", parent, layout.Bounds);
+            // TMP must allow overflow to keep the first glyph. Clip the final mesh at the HUD boundary.
+            _root.gameObject.AddComponent<RectMask2D>();
+            _english = CreateLabel("English", _root, font, layout.EnglishFont, alignment);
+            _chinese = CreateLabel("Chinese", _root, font, layout.ChineseFont, alignment);
         }
-        _label.fontSize = metrics.Sp(14);
-        _stem = line.Stem;
-        _language = language;
-        _script = L.CurrentMode;
-        _screen = screen;
-        var english =
-            language == SubtitleLanguageMode.ChineseOnly
-            || string.Equals(line.Stem, line.English, StringComparison.OrdinalIgnoreCase)
-                ? string.Empty
-                : line.English;
-        var chinese =
-            language == SubtitleLanguageMode.EnglishOnly
-                ? string.Empty
-                : L.ResolveChinese(line.Chinese);
-        _label.text =
-            string.IsNullOrEmpty(english) ? chinese
-            : string.IsNullOrEmpty(chinese) ? english
-            : english + "\n" + chinese;
-        MobilePlatform.Port.CoverText(_label);
-        var width = safe.Width * 0.84f;
-        var height = _label.GetPreferredValues(_label.text, width, 0f).y;
-        TouchScreen.Place(
-            _label.rectTransform,
-            new TouchRect(
-                safe.Left + (safe.Width - width) * 0.5f,
-                safe.Top + metrics.Dp(8),
-                width,
-                height
-            )
+        _root.gameObject.SetActive(true);
+        TouchScreen.Place(_root, layout.Bounds);
+        var englishLabel = _english!;
+        var chineseLabel = _chinese!;
+        SetText(englishLabel, english, alignment);
+        SetText(chineseLabel, chinese, alignment);
+
+        var width = layout.Bounds.Width;
+        var englishHeight = Measure(englishLabel, english, width, layout.EnglishFont);
+        var chineseHeight = Measure(chineseLabel, chinese, width, layout.ChineseFont);
+        var available = layout.Bounds.Height;
+        if (englishHeight + chineseHeight > available)
+        {
+            var fit = layout.FitHeight(englishHeight + chineseHeight, metrics.BodyText);
+            englishHeight = Measure(englishLabel, english, width, fit.EnglishFont);
+            chineseHeight = Measure(chineseLabel, chinese, width, fit.ChineseFont);
+        }
+        englishHeight = Math.Min(englishHeight, available);
+        chineseHeight = Math.Min(chineseHeight, available - englishHeight);
+        TouchScreen.Place(englishLabel.rectTransform, new(0, 0, width, englishHeight));
+        TouchScreen.Place(chineseLabel.rectTransform, new(0, englishHeight, width, chineseHeight));
+        _shown = key;
+    }
+
+    private static TextMeshProUGUI CreateLabel(
+        string name,
+        Transform parent,
+        TMP_FontAsset font,
+        float size,
+        TextAlignmentOptions alignment
+    )
+    {
+        var label = UiKit.Text(
+            TouchScreen.Child(name, parent, default),
+            font,
+            string.Empty,
+            size,
+            alignment,
+            UiKit.TextColor
         );
-        _label.gameObject.SetActive(_label.text.Length > 0);
+        label.richText = false;
+        label.raycastTarget = false;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Overflow;
+        label.fontStyle = FontStyles.Normal;
+        label.outlineColor = InGameTheme.Outline;
+        label.outlineWidth = 0.1f;
+        return label;
+    }
+
+    private static void SetText(TextMeshProUGUI label, string text, TextAlignmentOptions alignment)
+    {
+        label.gameObject.SetActive(text.Length > 0);
+        label.alignment = alignment;
+        label.text = text;
+        MobilePlatform.Port.CoverText(label);
+    }
+
+    private static float Measure(TextMeshProUGUI label, string text, float width, float size)
+    {
+        if (text.Length == 0)
+            return 0;
+        label.fontSize = size;
+        return label.GetPreferredValues(text, width, 0f).y;
     }
 }

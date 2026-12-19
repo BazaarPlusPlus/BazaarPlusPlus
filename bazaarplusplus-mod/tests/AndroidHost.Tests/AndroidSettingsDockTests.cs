@@ -27,6 +27,9 @@ public sealed class AndroidSettingsDockTests
                 "EnchantPreview",
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
+                "VoiceSubtitlesPosition",
+                "VoiceSubtitlesEnglishFontScale",
+                "VoiceSubtitlesChineseFontScale",
                 "GameHistory",
                 "UpgradePreview",
                 "GameUpdate",
@@ -45,6 +48,9 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
@@ -87,6 +93,9 @@ public sealed class AndroidSettingsDockTests
                 "EnchantPreview",
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
+                "VoiceSubtitlesPosition",
+                "VoiceSubtitlesEnglishFontScale",
+                "VoiceSubtitlesChineseFontScale",
                 "RenderScale",
                 "TooltipPosition",
                 "GameHistory",
@@ -117,6 +126,49 @@ public sealed class AndroidSettingsDockTests
             state => Assert.False(state.Interactable)
         );
         Assert.True(states.Single(state => state.Key == "DetailedPreview").ToggleOn);
+    }
+
+    [Fact]
+    public void Subtitle_position_defaults_to_center_and_writes_the_shared_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("VoiceSubtitlesPosition");
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(new[] { "Top Left", "Top Right", "Top Center" }, state.Options);
+        Assert.Equal(2, state.SelectedIndex);
+        Assert.Equal(SubtitlePosition.TopCenter, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        row.SelectStandardChoice!(0);
+        Assert.Equal(SubtitlePosition.TopLeft, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        row.SelectStandardChoice(1);
+        Assert.Equal(SubtitlePosition.TopRight, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        Assert.Equal(1, row.ResolveChoiceState("en").SelectedIndex);
+        Assert.False(dock.Shared.EnableVoiceSubtitlesConfig.Value);
+    }
+
+    [Theory]
+    [InlineData("VoiceSubtitlesEnglishFontScale", "English Size", 1.75f, 1f)]
+    [InlineData("VoiceSubtitlesChineseFontScale", "Chinese Size", 1f, 1.75f)]
+    public void Subtitle_sizes_offer_the_shared_ladder_and_change_independently(
+        string key,
+        string label,
+        float english,
+        float chinese
+    )
+    {
+        var dock = new Dock();
+        var row = dock.Row(key);
+        Assert.Equal(label, row.ResolveLabel("en"));
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(
+            new[] { "1x", "1.25x", "1.5x", "1.75x", "2x", "2.25x", "2.5x" },
+            state.Options
+        );
+        Assert.Equal(0, state.SelectedIndex);
+        row.SelectStandardChoice!(3);
+        Assert.Equal(english, dock.Shared.VoiceSubtitlesEnglishFontScaleConfig.Value);
+        Assert.Equal(chinese, dock.Shared.VoiceSubtitlesChineseFontScaleConfig.Value);
+        Assert.Equal(3, row.ResolveChoiceState("en").SelectedIndex);
+        Assert.False(dock.Shared.EnableVoiceSubtitlesConfig.Value);
     }
 
     [Fact]

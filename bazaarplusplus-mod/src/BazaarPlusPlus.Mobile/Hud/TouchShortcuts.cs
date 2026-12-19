@@ -35,6 +35,9 @@ internal sealed class TouchShortcuts : IDisposable
         _openLiveBuild = openLiveBuild;
     }
 
+    public TouchRect? GearFor(string screen) =>
+        _inRun && _laidOutScreen == screen ? _laidOutAnchor : null;
+
     public long Relayouts { get; private set; }
 
     public TouchHudIcons Icons => _icons ??= new TouchHudIcons();

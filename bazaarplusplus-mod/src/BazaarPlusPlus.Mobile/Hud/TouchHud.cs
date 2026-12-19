@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using BazaarPlusPlus.Mobile.Previews;
@@ -45,6 +46,8 @@ internal sealed class TouchHud : IDisposable
     }
 
     public TouchShortcuts Shortcuts { get; }
+
+    public TouchRect? ClockPanel => _clock?.VisiblePanel;
 
     private void Tick()
     {

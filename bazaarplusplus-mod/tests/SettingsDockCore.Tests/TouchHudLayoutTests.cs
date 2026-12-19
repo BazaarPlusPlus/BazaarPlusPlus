@@ -151,7 +151,7 @@ public sealed class TouchHudLayoutTests
         }
     }
 
-    private static TouchRect[] Gears(TouchMetrics metrics)
+    internal static TouchRect[] Gears(TouchMetrics metrics)
     {
         var safe = metrics.SafeArea;
         var large = metrics.MinTarget * 1.5f;

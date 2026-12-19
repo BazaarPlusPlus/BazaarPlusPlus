@@ -185,7 +185,7 @@ internal static class AndroidSettingsDock
                 hooks.OpenHistory
             )
         );
-        registry.Register(VoiceSubtitleModeSetting.Create());
+        VoiceSubtitlesSettingsDockEntry.RegisterAll(registry);
         registry.Register(ChineseTranslationSettingsDockEntry.Create());
         registry.Register(new GameUpdateEntry(hooks));
         registry.Register(

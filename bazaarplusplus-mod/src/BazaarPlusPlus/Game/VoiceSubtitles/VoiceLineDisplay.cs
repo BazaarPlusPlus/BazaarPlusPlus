@@ -16,8 +16,6 @@ namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
 internal static class VoiceLineDisplay
 {
-    private const float ScaleComparisonTolerance = 0.0001f;
-    private const float BilingualChineseScaleMultiplier = 1.08f;
     internal const int MaxQueuedShows = 8;
 
     private static GameObject? _labelRoot;
@@ -311,10 +309,7 @@ internal static class VoiceLineDisplay
     {
         var settings = VoiceLineSettings.Current;
         var keptSimplified = false;
-        var english =
-            settings.LanguageMode == SubtitleLanguageMode.ChineseOnly || ShouldHideEnglish(line)
-                ? string.Empty
-                : line.English.Trim();
+        var english = VoiceSubtitleText.English(line, settings.LanguageMode);
         var chinese =
             settings.LanguageMode == SubtitleLanguageMode.EnglishOnly
                 ? string.Empty
@@ -331,16 +326,6 @@ internal static class VoiceLineDisplay
             return DisplayText.Empty;
 
         return new DisplayText(english, chinese);
-    }
-
-    private static bool ShouldHideEnglish(VoiceLine line)
-    {
-        return line.Stem.IndexOf("Dooley", StringComparison.OrdinalIgnoreCase) >= 0
-            && string.Equals(
-                line.English.Trim(),
-                line.Stem.Trim(),
-                StringComparison.OrdinalIgnoreCase
-            );
     }
 
     private static bool TryApplySettingsToLabel(
@@ -654,20 +639,12 @@ internal static class VoiceLineDisplay
     private static float ResolveEffectiveChineseFontScale(
         VoiceLineSettings settings,
         DisplayText? currentText
-    )
-    {
-        if (
-            currentText.HasValue
-            && currentText.Value.HasEnglishAndChinese
-            && AreScalesEquivalent(settings.EnglishFontScale, settings.ChineseFontScale)
-        )
-        {
-            // The render-only multiplier offsets the smaller apparent size of Chinese glyphs at the same configured scale.
-            return settings.EnglishFontScale * BilingualChineseScaleMultiplier;
-        }
-
-        return settings.ChineseFontScale;
-    }
+    ) =>
+        VoiceSubtitleText.ChineseScale(
+            settings.EnglishFontScale,
+            settings.ChineseFontScale,
+            currentText?.HasEnglishAndChinese == true
+        );
 
     private static TextMeshProUGUI? ChineseRenderer() => _combinedLabel ?? _chineseUiLabel;
 
@@ -684,7 +661,7 @@ internal static class VoiceLineDisplay
         keptSimplified =
             !string.Equals(resolved, simplified, StringComparison.Ordinal)
             && !HasConvertedGlyphs(simplified, resolved, hasGlyph);
-        return ConvertCenteredChineseTrailingPunctuation(
+        return VoiceSubtitleText.ConvertCenteredChineseTrailingPunctuation(
             keptSimplified ? simplified : resolved,
             position
         );
@@ -704,41 +681,6 @@ internal static class VoiceLineDisplay
 
         return true;
     }
-
-    internal static string ConvertCenteredChineseTrailingPunctuation(
-        string chinese,
-        SubtitlePosition position
-    )
-    {
-        if (position != SubtitlePosition.TopCenter || string.IsNullOrEmpty(chinese))
-            return chinese;
-
-        var punctuationIndex = chinese.Length - 1;
-        while (punctuationIndex >= 0 && IsClosingQuote(chinese[punctuationIndex]))
-            punctuationIndex--;
-
-        if (punctuationIndex < 0)
-            return chinese;
-
-        var halfwidthPunctuation = chinese[punctuationIndex] switch
-        {
-            '。' => '｡', // U+3002 IDEOGRAPHIC FULL STOP -> U+FF61 HALFWIDTH IDEOGRAPHIC FULL STOP
-            '！' => '!',
-            '？' => '?',
-            _ => '\0',
-        };
-        if (halfwidthPunctuation == '\0')
-            return chinese;
-
-        return chinese.Substring(0, punctuationIndex)
-            + halfwidthPunctuation
-            + chinese.Substring(punctuationIndex + 1);
-    }
-
-    private static bool IsClosingQuote(char value) => value is '」' or '』' or '”' or '’';
-
-    private static bool AreScalesEquivalent(float left, float right) =>
-        Math.Abs(left - right) <= ScaleComparisonTolerance;
 
     private static string? SafeAnchorPath(TextMeshProUGUI? label)
     {

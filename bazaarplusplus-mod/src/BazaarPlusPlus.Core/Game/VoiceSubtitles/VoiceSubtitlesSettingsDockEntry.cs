@@ -6,9 +6,9 @@ using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Game.VoiceSubtitles;
 
-internal static class VoiceSubtitlesSettingsDockEntry
+public static class VoiceSubtitlesSettingsDockEntry
 {
-    internal static void RegisterAll(SettingsDockEntryRegistry registry)
+    public static void RegisterAll(SettingsDockEntryRegistry registry)
     {
         if (registry == null)
             throw new ArgumentNullException(nameof(registry));
@@ -20,7 +20,7 @@ internal static class VoiceSubtitlesSettingsDockEntry
     }
 }
 
-internal static class VoiceSubtitlesPositionSettingsDockEntry
+public static class VoiceSubtitlesPositionSettingsDockEntry
 {
     private static readonly LocalizedTextSet Label = new(
         "Subtitle Position",
@@ -31,7 +31,7 @@ internal static class VoiceSubtitlesPositionSettingsDockEntry
     private static readonly LocalizedTextSet TopRight = new("Top Right", "右上", "右上");
     private static readonly LocalizedTextSet TopCenter = new("Top Center", "顶部居中", "頂部置中");
 
-    internal static CyclingSettingsDockEntry<SubtitlePosition> Create() =>
+    public static CyclingSettingsDockEntry<SubtitlePosition> Create() =>
         new(
             BppSettingsDockOrder.VoiceSubtitlesPosition,
             "VoiceSubtitlesPosition",
@@ -70,9 +70,9 @@ internal static class VoiceSubtitlesPositionSettingsDockEntry
         text.Resolve(languageCode, L.CurrentMode);
 }
 
-internal static class VoiceSubtitlesEnglishFontScaleSettingsDockEntry
+public static class VoiceSubtitlesEnglishFontScaleSettingsDockEntry
 {
-    internal static CyclingSettingsDockEntry<float> Create() =>
+    public static CyclingSettingsDockEntry<float> Create() =>
         VoiceSubtitlesFontScaleDockEntryFactory.Create(
             BppSettingsDockOrder.VoiceSubtitlesEnglishFontScale,
             "VoiceSubtitlesEnglishFontScale",
@@ -85,9 +85,9 @@ internal static class VoiceSubtitlesEnglishFontScaleSettingsDockEntry
         );
 }
 
-internal static class VoiceSubtitlesChineseFontScaleSettingsDockEntry
+public static class VoiceSubtitlesChineseFontScaleSettingsDockEntry
 {
-    internal static CyclingSettingsDockEntry<float> Create() =>
+    public static CyclingSettingsDockEntry<float> Create() =>
         VoiceSubtitlesFontScaleDockEntryFactory.Create(
             BppSettingsDockOrder.VoiceSubtitlesChineseFontScale,
             "VoiceSubtitlesChineseFontScale",
@@ -100,12 +100,12 @@ internal static class VoiceSubtitlesChineseFontScaleSettingsDockEntry
         );
 }
 
-internal static class VoiceSubtitlesFontScaleDockEntryFactory
+public static class VoiceSubtitlesFontScaleDockEntryFactory
 {
     private const float ComparisonTolerance = 0.0001f;
     private static readonly float[] ScaleLadder = { 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f };
 
-    internal static CyclingSettingsDockEntry<float> Create(
+    public static CyclingSettingsDockEntry<float> Create(
         int order,
         string key,
         LocalizedTextSet label,
