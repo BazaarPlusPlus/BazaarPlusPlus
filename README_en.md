@@ -18,15 +18,12 @@
 
 BazaarPlusPlus leaves game balance alone and adds information and records: a card collection browser, ten-win build recommendations, run history with combat replays, enchant and upgrade previews, a combat status bar, and more.
 
-> [!NOTE]
-> The bulk of the codebase is led by [Codex](https://openai.com/codex), with [Claude Code](https://claude.com/product/claude-code) contributing in collaboration.
-
 ## Download and Install
 
 Get the package for your platform from the [download page](https://bazaarplusplus.com/download?lang=en); step-by-step instructions are in the [tutorial](https://bazaarplusplus.com/tutorial?lang=en).
 
 - **Windows / macOS**: close the game, run the installer, then launch the game once. The **Card Collection** button on the main menu means it worked. The installer also repairs, uninstalls, and updates.
-- **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 11+), and start the game from BazaarPlusPlus. Feedback: QQ group 1083470305.
+- **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 11+), and start the game from BazaarPlusPlus. Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
 - **Linux / Steam Proton (unofficial community build)**: community-maintained at [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases). Report problems on that fork's [Issues](https://github.com/yceachan/BazaarPlusPlus/issues).
 
 ## Features
@@ -45,24 +42,22 @@ Desktop includes Windows and macOS. ✅ supported　◐ partial　— not availa
 | Automatic end-of-run screenshots                  |   ✅    | ◐ only with BazaarDB upload on |
 | OBS stream overlay                                |   ✅    |               —                |
 
-All platforms upload run and replay data in the background while outside a run, powering Ghost Battles and the website's [hero statistics](https://bazaarplusplus.com/heroes?lang=en); the website also hosts the [game codex](https://bazaarplusplus.com/codex?lang=en). Battle data with account IDs and display names removed may also be kept longer and used for analysis and research. A player who binds a BPP Account can view their own ranked runs uploaded in the last 8 days, inspect encounter-choice reviews, and optionally create 30-day public review share links; the runs themselves are the same uploaded data, not a separate copy, and expire with it, while earned titles and achievements are kept permanently. See the [tutorial](https://bazaarplusplus.com/tutorial?lang=en) for the full feature list and platform differences.
+- **Background upload & website**: runs and replays upload outside active runs to power Ghost Battles and the website's [hero statistics](https://bazaarplusplus.com/heroes?lang=en); the website also hosts the [game codex](https://bazaarplusplus.com/codex?lang=en). Battle data with account IDs and display names removed may be kept longer for analysis and research.
+- **BPP Account & reviews**: once bound, view your ranked runs uploaded in the last 8 days, inspect encounter-choice reviews, and optionally create 30-day public share links; runs expire with the uploaded data, while earned titles and achievements are kept permanently.
+- See the [tutorial](https://bazaarplusplus.com/tutorial?lang=en) for the full feature list and platform differences.
 
 ## Development
 
-| Directory                                                | Contents                                                                                        |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | The in-game mod: shared Core, desktop BepInEx Host, Android MelonLoader Host                    |
-| [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | The desktop installer (Tauri 2 + React)                                                         |
-| [`bazaarplusplus-android/`](bazaarplusplus-android/)     | The Android app: launches the official game and loads the mod                                   |
-| [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker: Bundle upload, Ghost discovery, BazaarDB delivery, BPP Accounts, and Records |
-| [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ commands, account bindings, and player report images                                         |
-| [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | Turns Bundles into hero and build snapshots                                                     |
-| [`bazaarplusplus-ui-docs/`](bazaarplusplus-ui-docs/)     | [UI kit documentation](https://ui.bazaarplusplus.com)                                           |
-| [`bazaarplusplus-site/`](bazaarplusplus-site/)           | bazaarplusplus.com                                                                              |
-| [`packages/ui/`](packages/ui/)                           | Standalone React 19 + Tailwind 4 UI kit (`@bazaarplusplus/ui`)                                  |
-| [`packages/runs/`](packages/runs/)                       | Shared internal run message stream and decision projection (`@bpp/runs`)                        |
-| [`design/`](design/)                                     | Cross-platform design tokens, brand mark, and guidelines                                        |
-| `VERSION`, `release/`                                    | Product version and the release pipeline                                                        |
+| Directory                                                | Contents                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | The in-game mod: shared Core, desktop BepInEx Host, Android LemonLoader Host                                                                                                                                     |
+| [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | Desktop installer (Tauri 2 + React)                                                                                                                                                                              |
+| [`bazaarplusplus-android/`](bazaarplusplus-android/)     | Android app: launches the official game and loads the mod                                                                                                                                                        |
+| [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker: Bundle upload, Ghost discovery, BazaarDB delivery, BPP Accounts, and Records                                                                                                                  |
+| [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ commands, account bindings, and player report images                                                                                                                                                          |
+| [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | Turns Bundles into hero and build snapshots                                                                                                                                                                      |
+| [`bazaarplusplus-site/`](bazaarplusplus-site/)           | [Website](https://bazaarplusplus.com) (downloads, codex, hero statistics, and cloud records)                                                                                                                     |
+| Shared packages & release                                | UI kit ([`packages/ui/`](packages/ui/), [`bazaarplusplus-ui-docs/`](bazaarplusplus-ui-docs/)), run projection ([`packages/runs/`](packages/runs/)), design tokens ([`design/`](design/)), version and release ([`VERSION`](VERSION), [`release/`](release/)) |
 
 ```bash
 just setup    # Local config, locked dependencies, Git hooks
@@ -77,7 +72,7 @@ Toolchains, game assemblies, and Android smoke tests are in the [development gui
 
 ## Acknowledgements
 
-Inspired by [BazaarHelper](https://github.com/Duangi/BazaarHelper) and [BazaarPlannerMod](https://github.com/oceanseth/BazaarPlannerMod); data reference [bazaardb.gg](https://bazaardb.gg); built on [BepInEx](https://github.com/BepInEx/BepInEx), [MelonLoader](https://github.com/LavaGang/MelonLoader), [Harmony](https://github.com/pardeike/Harmony), [Tauri](https://tauri.app), [FFmpeg](https://ffmpeg.org), and more.
+Inspired by [BazaarHelper](https://github.com/Duangi/BazaarHelper) and [BazaarPlannerMod](https://github.com/oceanseth/BazaarPlannerMod); data reference [bazaardb.gg](https://bazaardb.gg); built on [BepInEx](https://github.com/BepInEx/BepInEx), [LemonLoader](https://github.com/LemonLoader) (built on [MelonLoader](https://github.com/LavaGang/MelonLoader)), [Harmony](https://github.com/pardeike/Harmony), [Tauri](https://tauri.app), [FFmpeg](https://ffmpeg.org), and more.
 
 Thanks to all our [supporters](https://bazaarplusplus.com/support?lang=en). To support continued maintenance, head to [Ko-fi](https://ko-fi.com/cauyxy).
 
