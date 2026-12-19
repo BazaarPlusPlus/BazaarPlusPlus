@@ -9,6 +9,30 @@ namespace BazaarPlusPlus.Tests.SettingsDockRegistry;
 public class BppSettingsTests
 {
     [Fact]
+    public void RunSkillImpact_defaults_on_and_persists_both_toggle_values()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"bpp-run-skill-{Guid.NewGuid():N}.cfg");
+        try
+        {
+            var file = new ConfigFile(path, saveOnInit: false);
+            var config = new BppSettings(new BepInExSettingsStore(file));
+            Assert.True(config.EnableRunSkillImpactConfig.Value);
+            foreach (var enabled in new[] { false, true })
+            {
+                config.EnableRunSkillImpactConfig.Value = enabled;
+                file.Save();
+                file = new ConfigFile(path, saveOnInit: false);
+                config = new BppSettings(new BepInExSettingsStore(file));
+                Assert.Equal(enabled, config.EnableRunSkillImpactConfig.Value);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void CombatStatusBarToggle_persists_visibility_without_resetting_speed()
     {
         var configPath = Path.Combine(

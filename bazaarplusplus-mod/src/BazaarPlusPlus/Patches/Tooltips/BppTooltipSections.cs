@@ -325,6 +325,7 @@ internal static class BppTooltipSections
             "aggregate-missing-types" => TooltipSectionId.AggregateMissingTypes,
             "encounter" => TooltipSectionId.EncounterPreview,
             "level-rewards" => TooltipSectionId.HeroLevelRewards,
+            "run-skill-impact" => TooltipSectionId.RunSkillImpact,
             _ => TooltipSectionId.Unknown,
         };
 

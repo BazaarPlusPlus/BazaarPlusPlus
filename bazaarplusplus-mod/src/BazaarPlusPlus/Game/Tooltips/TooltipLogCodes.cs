@@ -38,6 +38,7 @@ internal enum TooltipSectionId
     AggregateMissingTypes,
     EncounterPreview,
     HeroLevelRewards,
+    RunSkillImpact,
 }
 
 internal enum TooltipPreviewTargetOutcome
