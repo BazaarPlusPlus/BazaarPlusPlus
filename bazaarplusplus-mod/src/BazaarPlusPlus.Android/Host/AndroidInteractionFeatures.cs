@@ -13,6 +13,7 @@ internal sealed record AndroidInteractionFeatures(
     TouchEnchantPreview<CardTooltipData> EnchantPreview,
     TouchScreenFill ScreenFill,
     Game.AndroidEncounterPreview EncounterPreview,
+    Game.HeroPortraits.AndroidAnimatedHeroPortraitController HeroPortraits,
     ISetting<int> PreviewTextSize,
     ISetting<bool> BilingualItemNames,
     Game.AndroidAggregateItemPreview AggregateItemPreview,

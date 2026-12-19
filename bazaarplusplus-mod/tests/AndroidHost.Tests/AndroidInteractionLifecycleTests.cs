@@ -36,6 +36,8 @@ public sealed class AndroidInteractionLifecycleTests
                 "quest",
                 "guard:encounter_preview",
                 "encounter",
+                "guard:hero_portraits",
+                "portraits",
                 "guard:end_of_run_capture",
                 "end_of_run",
                 "guard:frame_rate",
@@ -52,6 +54,29 @@ public sealed class AndroidInteractionLifecycleTests
                 "guard:jit_warmup",
                 "warmup",
             },
+            events
+        );
+    }
+
+    [Fact]
+    public void Late_frame_runs_portrait_sync_under_its_own_guard()
+    {
+        var events = new List<string>();
+        var lifecycle = new AndroidInteractionLifecycle(
+            Steps(events) with
+            {
+                Guarded = (name, step) =>
+                {
+                    events.Add("guard:" + name);
+                    step();
+                },
+            }
+        );
+
+        lifecycle.LateFrame();
+
+        Assert.Equal(
+            new[] { "late_tooltip", "guard:hero_portraits_late", "late_portraits" },
             events
         );
     }
@@ -81,6 +106,8 @@ public sealed class AndroidInteractionLifecycleTests
                 "release",
                 "guard:scene_loaded:combat_status",
                 "reset",
+                "guard:scene_loaded:hero_portraits",
+                "scene_portraits",
                 "guard:scene_loaded:overlay_panels",
                 "scene_panels",
                 "guard:scene_loaded:version_check",
@@ -188,7 +215,13 @@ public sealed class AndroidInteractionLifecycleTests
         lifecycle.SceneLoaded(false);
 
         Assert.Equal(
-            new[] { "failed:scene_loaded:upgrade_preview", "reset", "scene_panels" },
+            new[]
+            {
+                "failed:scene_loaded:upgrade_preview",
+                "reset",
+                "scene_portraits",
+                "scene_panels",
+            },
             events
         );
     }
@@ -234,6 +267,10 @@ public sealed class AndroidInteractionLifecycleTests
             Touch = Named("touch"),
             Quest = Named("quest"),
             Encounter = Named("encounter"),
+            HeroPortraits = Named("portraits"),
+            LateTooltip = Named("late_tooltip"),
+            LateHeroPortraits = Named("late_portraits"),
+            SceneHeroPortraits = Named("scene_portraits"),
             EndOfRun = Named("end_of_run"),
             FrameRate = Named("frame_rate"),
             RenderScale = Named("render_scale"),

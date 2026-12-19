@@ -23,6 +23,7 @@ public sealed class AndroidInteractionOwnershipTests
     [InlineData("StartInteraction", "Start")]
     [InlineData("StartHistory", "StartHistory")]
     [InlineData("Frame", "Frame")]
+    [InlineData("LateFrame", "LateFrame")]
     [InlineData("SceneLoaded", "SceneLoaded")]
     [InlineData("OnPauseChanged", "PauseChanged")]
     [InlineData("Stop", "Stop")]

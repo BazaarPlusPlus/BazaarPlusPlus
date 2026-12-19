@@ -35,6 +35,7 @@ public sealed class AndroidSettingsDockTests
                 "GameHistory",
                 "UpgradePreview",
                 "GameUpdate",
+                "AnimatedHeroPortraits",
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RenderScale",
@@ -61,6 +62,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Action,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
@@ -92,6 +94,7 @@ public sealed class AndroidSettingsDockTests
                 "BazaarDbUpload",
                 "CombatStatusBar",
                 "UpgradePreview",
+                "AnimatedHeroPortraits",
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RunSkillImpact",
@@ -373,6 +376,23 @@ public sealed class AndroidSettingsDockTests
     [InlineData(400, "<size=150%>x</size>")]
     public void Preview_text_size_wraps_within_a_readable_range(int percent, string expected) =>
         Assert.Equal(expected, TouchPreviewTextSize.Wrap("x", percent));
+
+    [Fact]
+    public void Animated_portraits_start_off_and_follow_the_shared_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("AnimatedHeroPortraits");
+        Assert.Equal("Animated Portraits", row.ResolveLabel("en"));
+        Assert.Equal("动态英雄头像", row.ResolveLabel("zh-Hans"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("AnimatedHeroPortraits", "Enabled").Value);
+        Assert.True(row.ReadToggle());
+        dock.Shared.EnableAnimatedHeroPortraitsConfig.Value = false;
+        Assert.False(row.ReadToggle());
+        Assert.Empty(dock.Calls);
+    }
 
     [Fact]
     public void Frame_rate_priority_starts_off_and_writes_the_android_setting()

@@ -86,6 +86,10 @@ internal sealed class AndroidHostRuntime
                 Touch = _tickTouchUi,
                 Quest = () => AndroidPatchHost.Features?.QuestPreview.Tick(),
                 Encounter = () => AndroidPatchHost.Features?.EncounterPreview.Tick(),
+                HeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.Tick(),
+                LateTooltip = TooltipPositionPatch.LateTick,
+                LateHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.LateTick(),
+                SceneHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.OnSceneLoaded(),
                 EndOfRun = () => AndroidPatchHost.Features?.EndOfRunCapture?.Tick(),
                 FrameRate = () => _frameRate?.Tick(Time.unscaledTime),
                 RenderScale = () => _renderScale?.Tick(Time.unscaledTime),
@@ -166,7 +170,7 @@ internal sealed class AndroidHostRuntime
     /// LateUpdate. A tooltip position override only sticks when it is the last write of the frame,
     /// so the dock runs again here after the game's own Update has placed the column.
     /// </summary>
-    public void LateFrame() => Patches.TooltipPositionPatch.LateTick();
+    public void LateFrame() => _interaction.LateFrame();
 
     private void RefreshVersionLabel()
     {
@@ -221,6 +225,7 @@ internal sealed class AndroidHostRuntime
             .. _touchUi?.Summary() ?? [],
             .. AndroidNativeSettingsSection.Summary(),
             .. _endOfRunCapture?.Summary() ?? [],
+            .. AndroidPatchHost.Features?.HeroPortraits.Summary() ?? [],
         ];
 
     private void BindMainThread()
@@ -250,6 +255,7 @@ internal sealed class AndroidHostRuntime
         AndroidChineseTranslationCatalog.Reset();
         TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
+        features?.HeroPortraits.Dispose();
         features?.QuestPreview.Dispose();
         _endOfRunCapture?.Dispose();
         _endOfRunCapture = null;
@@ -432,6 +438,10 @@ internal sealed class AndroidHostRuntime
                         enchantPreview,
                         screenFill,
                         encounterPreview,
+                        new Game.HeroPortraits.AndroidAnimatedHeroPortraitController(
+                            shared,
+                            Path.Combine(AndroidPaths.DataRoot(melonBase), "PortraitCompositions")
+                        ),
                         previewTextSize,
                         shared.EnableBilingualItemNamesConfig,
                         aggregateItemPreview,

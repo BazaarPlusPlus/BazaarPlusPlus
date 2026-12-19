@@ -5,6 +5,7 @@ using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
+using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.NameOverride;
@@ -205,6 +206,7 @@ internal static class AndroidSettingsDock
         VoiceSubtitlesSettingsDockEntry.RegisterAll(registry);
         registry.Register(ChineseTranslationSettingsDockEntry.Create());
         registry.Register(new GameUpdateEntry(hooks));
+        registry.Register(AnimatedHeroPortraitsSettingsDockEntry.Create());
         registry.Register(
             CyclingSettingsDockEntry<bool>.Toggle(
                 BppSettingsDockOrder.FrameRatePriority,
