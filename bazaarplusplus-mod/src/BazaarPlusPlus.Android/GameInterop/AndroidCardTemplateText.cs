@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.Cards.CardRental;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Cards;
 using Il2CppBazaarGameShared.Domain.Core;
@@ -42,21 +43,20 @@ internal static class AndroidCardTemplateText
         return tooltip == null ? Authored(template) : DescriptionFrom(tooltip, template);
     }
 
-    public static (string? Text, float? Cooldown, float? Ammo, float? Crit) Preview(
-        CardRentalSubject subject
-    )
+    public static MobileCardPreview Preview(CardRentalSubject subject)
     {
         var template = Template(subject.TemplateId);
         if (template == null)
-            return (null, null, null, null);
+            return default;
         var tooltip = Guarded("tooltip_data", () => TooltipData(template, subject));
         if (tooltip == null)
-            return (Authored(template), null, null, null);
-        return (
+            return new MobileCardPreview(Authored(template));
+        return new MobileCardPreview(
             DescriptionFrom(tooltip, template),
             ReadAttribute(tooltip, ECardAttributeType.CooldownMax),
             ReadAttribute(tooltip, ECardAttributeType.AmmoMax),
-            ReadAttribute(tooltip, ECardAttributeType.CritChance)
+            ReadAttribute(tooltip, ECardAttributeType.CritChance),
+            ReadAttribute(tooltip, ECardAttributeType.SellPrice)
         );
     }
 

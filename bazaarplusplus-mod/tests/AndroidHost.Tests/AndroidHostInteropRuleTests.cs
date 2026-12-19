@@ -41,6 +41,51 @@ public sealed class AndroidHostInteropRuleTests
         Assert.Contains(("Il2CppTMPro.TMP_FontAsset", "set_atlasTextures"), setters);
     }
 
+    // Verified against Android 13269 libunity.so: Unity IL2CPP strips these ICalls even though
+    // Il2CppInterop exposes unstripped-stub wrappers that fail with MissingIl2CppInternalCallException.
+    [Fact]
+    public void No_stripped_android_unity_icall_is_referenced()
+    {
+        var path = typeof(AndroidHostInteropRuleTests)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "BppAndroidHostAssembly")
+            .Value!;
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        var names = new SignatureNames();
+
+        var forbidden = new HashSet<(string Owner, string Name)>
+        {
+            ("UnityEngine.Renderer", "get_forceRenderingOff"),
+            ("UnityEngine.Renderer", "set_forceRenderingOff"),
+            ("UnityEngine.SystemInfo", "get_supportsAsyncGPUReadback"),
+            ("UnityEngine.Rendering.AsyncGPUReadback", "Request"),
+            ("UnityEngine.MaterialPropertyBlock", "HasFloat"),
+        };
+
+        var violations = reader
+            .MemberReferences.Select(reader.GetMemberReference)
+            .Select(member =>
+                (
+                    Owner: OwnerName(reader, member.Parent, names) ?? string.Empty,
+                    Name: reader.GetString(member.Name)
+                )
+            )
+            .Where(forbidden.Contains)
+            .Distinct()
+            .OrderBy(member => member.Owner, StringComparer.Ordinal)
+            .ThenBy(member => member.Name, StringComparer.Ordinal)
+            .Select(member => $"{member.Owner}::{member.Name}")
+            .ToArray();
+
+        Assert.True(
+            violations.Length == 0,
+            "Do not call Unity APIs whose ICalls are stripped from Android libunity.so:\n  "
+                + string.Join("\n  ", violations)
+        );
+    }
+
     [Fact]
     public void No_interop_array_is_constructed_over_a_raw_pointer()
     {

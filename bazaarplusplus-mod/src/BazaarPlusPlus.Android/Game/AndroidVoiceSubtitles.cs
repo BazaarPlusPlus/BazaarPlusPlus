@@ -16,6 +16,7 @@ internal sealed class AndroidVoiceSubtitles(BppSettings settings, string dataRoo
 {
     private readonly TouchVoiceSubtitle _view = new();
     private IRemoteEmbeddedCatalog<VoiceLine[]>? _voices;
+    private VoiceLine _line;
     private float _nextVoiceRead;
     private static readonly HttpClient VoiceClient = BppHttpClientFactory.Create(
         BppPluginVersion.Current,
@@ -24,17 +25,15 @@ internal sealed class AndroidVoiceSubtitles(BppSettings settings, string dataRoo
         TimeSpan.FromSeconds(10)
     );
 
-    public void Tick(Transform parent)
+    public void Tick(Transform parent, TouchHud hud)
     {
         if (!settings.EnableVoiceSubtitlesConfig.Value || !run.IsInGameRun)
         {
+            _line = default;
+            _nextVoiceRead = 0;
             _view.Hide();
             return;
         }
-        var now = Time.unscaledTime;
-        if (now < _nextVoiceRead)
-            return;
-        _nextVoiceRead = now + 0.08f;
         if (_voices == null)
         {
             var catalog = VoiceLinesCatalogFactory.Create(
@@ -45,12 +44,25 @@ internal sealed class AndroidVoiceSubtitles(BppSettings settings, string dataRoo
             _voices = catalog;
             _ = Task.Run(async () => await catalog.WarmAsync());
         }
-        if (settings.VoiceSubtitlesLanguageModeConfig.Value != SubtitleLanguageMode.EnglishOnly)
+        var language = settings.VoiceSubtitlesLanguageModeConfig.Value;
+        if (language != SubtitleLanguageMode.EnglishOnly)
             AndroidGameFont.WarmChinese();
+
+        // Poll FMOD at the original cadence, but apply layout and settings changes every frame.
+        var now = Time.unscaledTime;
+        if (now >= _nextVoiceRead)
+        {
+            _nextVoiceRead = now + 0.08f;
+            _line = AndroidVoicePlayback.Read();
+        }
         _view.Show(
             parent,
-            AndroidVoicePlayback.Read(),
-            settings.VoiceSubtitlesLanguageModeConfig.Value
+            _line,
+            language,
+            settings.VoiceSubtitlesPositionConfig.Value,
+            settings.VoiceSubtitlesEnglishFontScaleConfig.Value,
+            settings.VoiceSubtitlesChineseFontScaleConfig.Value,
+            hud
         );
     }
 

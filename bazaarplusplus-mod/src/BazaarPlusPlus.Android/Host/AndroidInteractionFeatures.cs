@@ -13,7 +13,9 @@ internal sealed record AndroidInteractionFeatures(
     TouchEnchantPreview<CardTooltipData> EnchantPreview,
     TouchScreenFill ScreenFill,
     Game.AndroidEncounterPreview EncounterPreview,
+    Game.HeroPortraits.AndroidAnimatedHeroPortraitController HeroPortraits,
     ISetting<int> PreviewTextSize,
+    ISetting<bool> BilingualItemNames,
     Game.AndroidAggregateItemPreview AggregateItemPreview,
     Game.AndroidRunSkillImpactTooltip? RunSkillImpactTooltip,
     Game.AndroidQuestPreview QuestPreview,
@@ -21,5 +23,6 @@ internal sealed record AndroidInteractionFeatures(
     AndroidVersionCheck VersionCheck,
     AndroidUpdatePrompt UpdatePrompt,
     Game.Screenshots.AndroidEndOfRunCapture? EndOfRunCapture,
-    ISetting<TooltipPositionPreset> TooltipPosition
+    ISetting<TooltipPositionPreset> TooltipPosition,
+    ISetting<bool> EnableNameOverride
 );

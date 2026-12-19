@@ -36,6 +36,7 @@ internal sealed class AndroidInteractionLifecycle
         _operations.Guarded("touch_ui", _operations.Touch);
         _operations.Guarded("quest_preview", _operations.Quest);
         _operations.Guarded("encounter_preview", _operations.Encounter);
+        _operations.Guarded("hero_portraits", _operations.HeroPortraits);
         _operations.Guarded("end_of_run_capture", _operations.EndOfRun);
         _operations.Guarded("frame_rate", _operations.FrameRate);
         _operations.Guarded("render_scale", _operations.RenderScale);
@@ -48,10 +49,17 @@ internal sealed class AndroidInteractionLifecycle
         _operations.Guarded("jit_warmup", _operations.Warmup);
     }
 
+    public void LateFrame()
+    {
+        _operations.LateTooltip();
+        _operations.Guarded("hero_portraits_late", _operations.LateHeroPortraits);
+    }
+
     public void SceneLoaded(bool mainMenu)
     {
         _operations.Guarded("scene_loaded:upgrade_preview", _operations.ReleaseUpgrade);
         _operations.Guarded("scene_loaded:combat_status", _operations.ResetCombat);
+        _operations.Guarded("scene_loaded:hero_portraits", _operations.SceneHeroPortraits);
         _operations.Guarded("scene_loaded:overlay_panels", _operations.ScenePanels);
         if (mainMenu)
             _operations.Guarded("scene_loaded:version_check", _operations.BeginVersion);
@@ -100,6 +108,10 @@ internal sealed record AndroidInteractionOperations
     public required Action Touch { get; init; }
     public required Action Quest { get; init; }
     public required Action Encounter { get; init; }
+    public required Action HeroPortraits { get; init; }
+    public required Action LateTooltip { get; init; }
+    public required Action LateHeroPortraits { get; init; }
+    public required Action SceneHeroPortraits { get; init; }
     public required Action EndOfRun { get; init; }
     public required Action FrameRate { get; init; }
     public required Action RenderScale { get; init; }

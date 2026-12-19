@@ -54,6 +54,9 @@ internal sealed class TouchCombatClock : IDisposable
 
     private bool _builtWithoutArt;
 
+    private TouchRect _panel;
+    public TouchRect? VisiblePanel => _shown ? _panel : null;
+
     private bool _shown;
     private string? _shownTime;
     private bool? _shownPaused;
@@ -250,6 +253,7 @@ internal sealed class TouchCombatClock : IDisposable
         // the clock as it reappears; above the board HUD (order 0).
         _root = UiKit.CreateOverlayCanvas("BPP.CombatStatus", 149);
         var layout = TouchHudLayout.Playback(chrome.Metrics, _vault, _boardTop);
+        _panel = layout.Panel;
         var plaque = TouchScreen.Child("ClockPlaque", _root.transform, layout.Panel);
         var background = UiKit.Fill(plaque, UiKit.ButtonColor, false);
         if (!_skinScanned && (_skin == null || _skin.NeedsRefresh))

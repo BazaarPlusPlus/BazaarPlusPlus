@@ -1,11 +1,14 @@
 using System.Globalization;
 using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
+using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
+using BazaarPlusPlus.Game.NameOverride;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
@@ -25,7 +28,8 @@ internal sealed record AndroidSettingsDockHooks(
     Action OpenGameUpdate,
     Action? RefreshPreviews = null,
     Action? ChineseLocaleModeChanged = null,
-    Action? TooltipPositionChanged = null
+    Action? TooltipPositionChanged = null,
+    Action? RefreshNameOverride = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -104,6 +108,20 @@ internal static class AndroidSettingsDock
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(hooks);
 
+        registry.Register(
+            NameOverrideSettingsDockEntry.Create(enabled =>
+            {
+                LogChanged("StreamerMode", "EnableNameOverride", enabled);
+                hooks.RefreshNameOverride?.Invoke();
+            })
+        );
+        registry.Register(
+            BilingualItemNamesSettingsDockEntry.Create(enabled =>
+            {
+                LogChanged("BilingualItemNames", "Enabled", enabled);
+                hooks.RefreshPreviews?.Invoke();
+            })
+        );
         registry.Register(
             DetailedPreviewSettingsDockEntry.Create(enabled =>
             {
@@ -185,9 +203,10 @@ internal static class AndroidSettingsDock
                 hooks.OpenHistory
             )
         );
-        registry.Register(VoiceSubtitleModeSetting.Create());
+        VoiceSubtitlesSettingsDockEntry.RegisterAll(registry);
         registry.Register(ChineseTranslationSettingsDockEntry.Create());
         registry.Register(new GameUpdateEntry(hooks));
+        registry.Register(AnimatedHeroPortraitsSettingsDockEntry.Create());
         registry.Register(
             CyclingSettingsDockEntry<bool>.Toggle(
                 BppSettingsDockOrder.FrameRatePriority,

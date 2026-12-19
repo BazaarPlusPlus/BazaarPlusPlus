@@ -22,7 +22,8 @@ internal static class BilingualItemNamePatch
             var card = tooltipData.CardInstance;
             var enabled = BppPatchHost.Services.Config.EnableBilingualItemNamesConfig.Value;
             var currentLanguageIsChinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
-            var supportedCard = card != null && BilingualNameCardEligibility.IsSupported(card.Type);
+            var supportedCard =
+                card != null && DesktopBilingualNameCardEligibility.IsSupported(card.Type);
             if (!enabled || !supportedCard)
             {
                 BilingualItemNameSubtitle.Hide(controller);

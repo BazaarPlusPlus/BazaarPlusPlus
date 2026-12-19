@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Game.Supporters.Ui;
 using BazaarPlusPlus.GameInterop.Fonts;
@@ -30,7 +31,7 @@ internal sealed class KitGalleryView : IDisposable
     private readonly Sprite?[] _heroes = new Sprite?[6];
     private readonly NativeTrophyProvider _trophies = new();
     private Task<HeroPortraitLoadOutcome?>[]? _heroLoad;
-    private KitPortraitFocus?[]? _heroFocus;
+    private PortraitFocus?[]? _heroFocus;
     private Color[]? _heroGlow;
     private GameObject? _root;
     private DesktopKit? _kit;

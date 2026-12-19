@@ -20,6 +20,8 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                "NameOverride",
+                "BilingualItemNames",
                 "DetailedPreview",
                 "PreviewTextSize",
                 "BazaarDbUpload",
@@ -27,9 +29,13 @@ public sealed class AndroidSettingsDockTests
                 "EnchantPreview",
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
+                "VoiceSubtitlesPosition",
+                "VoiceSubtitlesEnglishFontScale",
+                "VoiceSubtitlesChineseFontScale",
                 "GameHistory",
                 "UpgradePreview",
                 "GameUpdate",
+                "AnimatedHeroPortraits",
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RenderScale",
@@ -42,15 +48,21 @@ public sealed class AndroidSettingsDockTests
             new[]
             {
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Action,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
@@ -76,10 +88,13 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                "NameOverride",
+                "BilingualItemNames",
                 "DetailedPreview",
                 "BazaarDbUpload",
                 "CombatStatusBar",
                 "UpgradePreview",
+                "AnimatedHeroPortraits",
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RunSkillImpact",
@@ -87,6 +102,9 @@ public sealed class AndroidSettingsDockTests
                 "EnchantPreview",
                 "ChineseLocaleMode",
                 "VoiceSubtitles",
+                "VoiceSubtitlesPosition",
+                "VoiceSubtitlesEnglishFontScale",
+                "VoiceSubtitlesChineseFontScale",
                 "RenderScale",
                 "TooltipPosition",
                 "GameHistory",
@@ -116,7 +134,68 @@ public sealed class AndroidSettingsDockTests
             states.Where(state => state.Kind == BppSettingsControlKind.Action),
             state => Assert.False(state.Interactable)
         );
+        Assert.False(states.Single(state => state.Key == "NameOverride").ToggleOn);
         Assert.True(states.Single(state => state.Key == "DetailedPreview").ToggleOn);
+    }
+
+    [Fact]
+    public void Subtitle_position_defaults_to_center_and_writes_the_shared_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("VoiceSubtitlesPosition");
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(new[] { "Top Left", "Top Right", "Top Center" }, state.Options);
+        Assert.Equal(2, state.SelectedIndex);
+        Assert.Equal(SubtitlePosition.TopCenter, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        row.SelectStandardChoice!(0);
+        Assert.Equal(SubtitlePosition.TopLeft, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        row.SelectStandardChoice(1);
+        Assert.Equal(SubtitlePosition.TopRight, dock.Shared.VoiceSubtitlesPositionConfig.Value);
+        Assert.Equal(1, row.ResolveChoiceState("en").SelectedIndex);
+        Assert.False(dock.Shared.EnableVoiceSubtitlesConfig.Value);
+    }
+
+    [Theory]
+    [InlineData("VoiceSubtitlesEnglishFontScale", "English Size", 1.75f, 1f)]
+    [InlineData("VoiceSubtitlesChineseFontScale", "Chinese Size", 1f, 1.75f)]
+    public void Subtitle_sizes_offer_the_shared_ladder_and_change_independently(
+        string key,
+        string label,
+        float english,
+        float chinese
+    )
+    {
+        var dock = new Dock();
+        var row = dock.Row(key);
+        Assert.Equal(label, row.ResolveLabel("en"));
+        var state = row.ResolveChoiceState!("en");
+        Assert.Equal(
+            new[] { "1x", "1.25x", "1.5x", "1.75x", "2x", "2.25x", "2.5x" },
+            state.Options
+        );
+        Assert.Equal(0, state.SelectedIndex);
+        row.SelectStandardChoice!(3);
+        Assert.Equal(english, dock.Shared.VoiceSubtitlesEnglishFontScaleConfig.Value);
+        Assert.Equal(chinese, dock.Shared.VoiceSubtitlesChineseFontScaleConfig.Value);
+        Assert.Equal(3, row.ResolveChoiceState("en").SelectedIndex);
+        Assert.False(dock.Shared.EnableVoiceSubtitlesConfig.Value);
+    }
+
+    [Fact]
+    public void Name_override_refreshes_after_each_shared_setting_write()
+    {
+        var dock = new Dock();
+        var row = dock.Row("NameOverride");
+        Assert.Equal("Anonymous Mode", row.ResolveLabel("en"));
+        Assert.Equal("匿名模式", row.ResolveLabel("zh-Hans"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("StreamerMode", "EnableNameOverride").Value);
+        Assert.True(row.ReadToggle());
+        row.WriteToggle(false);
+        Assert.False(dock.Shared.EnableNameOverrideConfig.Value);
+        Assert.Equal(new[] { "refresh_name:True", "refresh_name:False" }, dock.Calls);
     }
 
     [Fact]
@@ -168,6 +247,25 @@ public sealed class AndroidSettingsDockTests
         row.WriteToggle(false);
         Assert.False(dock.Shared.BazaarDbUploadEnabled.Value);
         Assert.Empty(dock.Calls);
+    }
+
+    [Fact]
+    public void Bilingual_names_default_off_and_refresh_the_preview_after_each_change()
+    {
+        var dock = new Dock();
+        var row = dock.Row("BilingualItemNames");
+        Assert.Equal("Bilingual Names", row.ResolveLabel("en"));
+        Assert.Equal("双语名称", row.ResolveLabel("zh-CN"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("BilingualItemNames", "Enabled").Value);
+        Assert.True(row.ReadToggle());
+        Assert.Equal(new[] { "refresh_previews" }, dock.Calls);
+
+        row.WriteToggle(false);
+        Assert.False(dock.Shared.EnableBilingualItemNamesConfig.Value);
+        Assert.Equal(new[] { "refresh_previews", "refresh_previews" }, dock.Calls);
     }
 
     [Fact]
@@ -278,6 +376,23 @@ public sealed class AndroidSettingsDockTests
     [InlineData(400, "<size=150%>x</size>")]
     public void Preview_text_size_wraps_within_a_readable_range(int percent, string expected) =>
         Assert.Equal(expected, TouchPreviewTextSize.Wrap("x", percent));
+
+    [Fact]
+    public void Animated_portraits_start_off_and_follow_the_shared_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("AnimatedHeroPortraits");
+        Assert.Equal("Animated Portraits", row.ResolveLabel("en"));
+        Assert.Equal("动态英雄头像", row.ResolveLabel("zh-Hans"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("AnimatedHeroPortraits", "Enabled").Value);
+        Assert.True(row.ReadToggle());
+        dock.Shared.EnableAnimatedHeroPortraitsConfig.Value = false;
+        Assert.False(row.ReadToggle());
+        Assert.Empty(dock.Calls);
+    }
 
     [Fact]
     public void Frame_rate_priority_starts_off_and_writes_the_android_setting()
@@ -448,7 +563,9 @@ public sealed class AndroidSettingsDockTests
                     () => Calls.Add("open_game_update"),
                     () => Calls.Add("refresh_previews"),
                     () => Calls.Add("locale_changed"),
-                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed")
+                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed"),
+                    RefreshNameOverride: () =>
+                        Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}")
                 )
             );
             Rows = registry

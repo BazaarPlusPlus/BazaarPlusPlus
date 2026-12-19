@@ -267,7 +267,11 @@ internal sealed class DesktopComposition : IDisposable
             })
         );
         _settingsDockRegistry.Register(LegendaryPositionSettingsDockEntry.Create());
-        _settingsDockRegistry.Register(NameOverrideSettingsDockEntry.Create());
+        _settingsDockRegistry.Register(
+            NameOverrideSettingsDockEntry.Create(_ =>
+                NameOverrideUiRefresh.TryRefreshVisibleHeroBanners()
+            )
+        );
         if (
             UnityEngine.Application.platform
             is UnityEngine.RuntimePlatform.OSXPlayer

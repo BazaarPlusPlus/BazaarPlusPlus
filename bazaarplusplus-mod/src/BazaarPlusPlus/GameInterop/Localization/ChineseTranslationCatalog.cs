@@ -5,6 +5,7 @@ using System.Text;
 using BazaarGameShared.Domain.Core;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Localization;
 using Microsoft.Data.Sqlite;
 using TheBazaar.DataManagement;
 

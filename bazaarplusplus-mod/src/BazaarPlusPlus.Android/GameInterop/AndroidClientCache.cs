@@ -22,14 +22,18 @@ internal static class AndroidClientCache
         }
     }
 
-    public static string? TryGetProfileUsername()
+    public static string? TryGetProfileUsername() => TryGetProfileName(display: false);
+
+    public static string? TryGetProfileDisplayUsername() => TryGetProfileName(display: true);
+
+    private static string? TryGetProfileName(bool display)
     {
         try
         {
             var profile = ClientCache.Profile;
             if (profile == null || !profile.HasData)
                 return null;
-            var username = profile.Value?.Username;
+            var username = display ? profile.Value?.GetDisplayUsername() : profile.Value?.Username;
             return string.IsNullOrWhiteSpace(username) ? null : username;
         }
         catch
