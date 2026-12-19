@@ -6,6 +6,12 @@ import schema from './contract.json' with { type: 'json' };
  */
 export type CardSource = { base: string; revision?: string };
 
+/** Joins a catalog directory and one of its validated file names. */
+export function catalogUrl(base: string, file: string): string {
+  const directory = base.endsWith('/') ? base : `${base}/`;
+  return directory + file.replace(/^\/+/, '');
+}
+
 /** The published Card Art set (root ADR 0020). */
 export const publishedCardSource: CardSource = {
   base: 'https://cdn.bazaarplusplus.com/card-art/'
@@ -85,6 +91,9 @@ export function isCatalogFile(name: string): boolean {
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
+
+/** Runtime guard shared by catalog payload readers. */
+export { record as isCatalogRecord };
 
 function art(value: unknown): value is string {
   return typeof value === 'string' && catalogFiles.art.test(value);

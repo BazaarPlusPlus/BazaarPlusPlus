@@ -332,6 +332,39 @@ describe('CardCatalog', () => {
     expect(calls).toBe(2);
   });
 
+  it('refreshes active catalog subscriptions when the client is cleared', async () => {
+    let calls = 0;
+    let title = 'Active Sword';
+    const client = createCardCatalogClient({
+      fetch: async () => {
+        calls += 1;
+        return Response.json({
+          version: 4,
+          cards: {},
+          names: { SWORD: title }
+        });
+      }
+    });
+
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/active-clear/' }}
+          locale="en"
+          client={client}
+        >
+          <Cards cards={[input('SWORD')]} />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() => expect(names()).toEqual(['Active Sword']));
+
+    title = 'Refreshed Active Sword';
+    client.clear();
+    await vi.waitFor(() => expect(names()).toEqual(['Refreshed Active Sword']));
+    expect(calls).toBe(2);
+  });
+
   it('resolves cardChrome for native frames and stats while keeping CSS fallback for named cards and frame=css', async () => {
     const frameFile = '11111111111111111111.webp';
     const skillFrameFile = '22222222222222222222.webp';

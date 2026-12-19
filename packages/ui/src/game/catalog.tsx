@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Button } from '../Button';
 import { Dialog, DialogBody, DialogCard } from '../Dialog';
+import { catalogUrl } from '../catalog';
 import { CloseIcon } from '../icons';
 import type { GameCard } from './Card';
 import { CardDetail } from './CardDetail';
@@ -105,7 +106,7 @@ function useCardText(
   const index = useIndex(internals, source);
   const language = index.data?.text[locale] ? locale : 'en';
   const file = index.data?.text[language];
-  const url = source && file ? source.base + file : null;
+  const url = source && file ? catalogUrl(source.base, file) : null;
   const load = useCallback(
     () =>
       url
@@ -136,7 +137,7 @@ function useEncountersResource(
   const index = useIndex(internals, source);
   const language = index.data?.encounters[locale] ? locale : 'en';
   const file = index.data?.encounters[language];
-  const url = source && file ? source.base + file : null;
+  const url = source && file ? catalogUrl(source.base, file) : null;
   const load = useCallback(
     () =>
       url
@@ -387,7 +388,7 @@ export function CardCatalog({
     const art = (id: string | null | undefined) => {
       if (!source || !id) return null;
       const file = index?.art.get(id.toLowerCase());
-      return file ? source.base + file : null;
+      return file ? catalogUrl(source.base, file) : null;
     };
     const englishName = (id: string) =>
       index?.names.get(id.toLowerCase()) ?? null;
@@ -398,19 +399,19 @@ export function CardCatalog({
       if (!source || !hero) return null;
       const icons = index?.heroes.get(canonicalHeroKey(hero));
       const file = icons?.[variant] ?? icons?.portrait ?? icons?.emblem;
-      return file ? source.base + file : null;
+      return file ? catalogUrl(source.base, file) : null;
     };
     const icon = (iconName: GameIconKey | (string & {}) | null | undefined) => {
       if (!source || !iconName) return null;
       const file = index?.icons.get(iconName.trim().toLowerCase());
-      return file ? source.base + file : null;
+      return file ? catalogUrl(source.base, file) : null;
     };
     const chrome = (
       chromeName: CardChromeKey | (string & {}) | null | undefined
     ) => {
       if (!source || !chromeName) return null;
       const file = index?.cardChrome.get(chromeName.trim().toLowerCase());
-      return file ? source.base + file : null;
+      return file ? catalogUrl(source.base, file) : null;
     };
     const fx = (id: string, tiny: boolean, slots?: number) => {
       const file = index?.fx.get(id.toLowerCase());
@@ -422,8 +423,8 @@ export function CardCatalog({
       const layers = index?.encounterArt.get(id.toLowerCase());
       if (!layers) return undefined;
       return {
-        background: source.base + layers.background,
-        portrait: source.base + layers.portrait,
+        background: catalogUrl(source.base, layers.background),
+        portrait: catalogUrl(source.base, layers.portrait),
         ...(layers.fullBleed ? { fullBleed: true } : {})
       };
     };

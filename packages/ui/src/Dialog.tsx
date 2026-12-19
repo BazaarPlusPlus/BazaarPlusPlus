@@ -141,17 +141,7 @@ export function DialogHeader({
   closeDisabled = false,
   closeLabel,
   className
-}: {
-  titleId: string;
-  title: ReactNode;
-  subtitle?: ReactNode;
-  icon?: ReactNode;
-  tone?: 'neutral' | 'accent' | 'danger';
-  onClose?: () => void;
-  closeDisabled?: boolean;
-  closeLabel?: string;
-  className?: string;
-}) {
+}: DialogHeaderProps) {
   return (
     <div className={cx('bpp-dialog-header', className)}>
       {icon && (
@@ -178,6 +168,29 @@ export function DialogHeader({
     </div>
   );
 }
+
+type DialogHeaderBaseProps = {
+  titleId: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  icon?: ReactNode;
+  tone?: 'neutral' | 'accent' | 'danger';
+  className?: string;
+};
+
+export type DialogHeaderProps = DialogHeaderBaseProps &
+  (
+    | {
+        onClose?: undefined;
+        closeDisabled?: boolean;
+        closeLabel?: string;
+      }
+    | {
+        onClose: () => void;
+        closeDisabled?: boolean;
+        closeLabel: string;
+      }
+  );
 
 export function DialogBody({
   ref,
