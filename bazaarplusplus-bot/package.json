@@ -22,15 +22,15 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
-    "@cloudflare/workers-types": "5.20261207.1",
+    "@cloudflare/workers-types": "5.20261210.1",
     "@types/node": "^26.6.11",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
-    "wrangler": "4.171.1"
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "sharp": "0.35.5",
