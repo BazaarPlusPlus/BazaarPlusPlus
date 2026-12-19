@@ -176,6 +176,14 @@ internal static class CardTooltipRenderPatch
         {
             AndroidPatchHost.ReportProbeError("preview_switches", exception);
         }
+        try
+        {
+            AndroidPatchHost.Features?.RunSkillImpactTooltip?.Prepare(controller, tooltipData);
+        }
+        catch (Exception exception)
+        {
+            AndroidPatchHost.ReportProbeError("run_skill_impact", exception);
+        }
         AndroidPatchHost.Features?.EnchantPreview?.Prepare(tooltipData);
         AndroidUpgradePreviewValues.Prepare(tooltipData);
     }
@@ -183,6 +191,7 @@ internal static class CardTooltipRenderPatch
     [HarmonyFinalizer]
     private static void Finalizer()
     {
+        AndroidPatchHost.Features?.RunSkillImpactTooltip?.Clear();
         AndroidPatchHost.Features?.EnchantPreview?.Clear();
         AndroidUpgradePreviewValues.Return();
     }
@@ -199,6 +208,21 @@ internal static class EnchantPreviewPassivePatch
             var section = AndroidPatchHost.Features?.EnchantPreview?.TakePending(
                 __instance._passiveText.textObject
             );
+            // TakePending restores the item's height. Restore the skill's height before
+            // fitting a new item on the same native label.
+            try
+            {
+                var features = AndroidPatchHost.Features;
+                features?.RunSkillImpactTooltip?.ApplyToPassive(
+                    __instance,
+                    text,
+                    EncounterPreviewPatch.PreviewTextPercent(features)
+                );
+            }
+            catch (Exception exception)
+            {
+                AndroidPatchHost.ReportProbeError("run_skill_impact", exception);
+            }
             if (section == null)
                 return;
             __instance._passiveParentVisibility.SetVisible(true);

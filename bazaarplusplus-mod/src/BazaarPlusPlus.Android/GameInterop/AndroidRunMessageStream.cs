@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.RunLogging;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -46,6 +47,7 @@ internal static class AndroidRunMessageStream
     private static PendingPveOpening? _pendingPveOpening;
     private static int _unsettledDirectResponses;
     private static int _lastCommandNumber;
+    private static int _lastRerollNumber;
     private static long _messages;
     private static long _commands;
     private static long _paired;
@@ -100,8 +102,13 @@ internal static class AndroidRunMessageStream
             // A reconnect's response is recorded before the command the game retries after it.
             Settle(bus, IntPtr.Zero);
             if (shape == AndroidRunCommands.InitializeRun)
+            {
                 _pendingPveOpening = null;
+                _lastRerollNumber = 0;
+            }
             var number = ++_lastCommandNumber;
+            if (shape == AndroidRunCommands.ReRollSelection)
+                _lastRerollNumber = number;
             bus.Publish(
                 new RunMessageStreamFrameObserved
                 {
@@ -208,6 +215,23 @@ internal static class AndroidRunMessageStream
             }
             return;
         }
+
+        // Observe each unpacked response once, including direct reconnects and both combat modes.
+        if (kind != MessageKind.Skipped)
+        {
+            try
+            {
+                AndroidPatchHost.Composition?.RunSkillImpactFeed.ObserveMessage(
+                    message,
+                    respondsTo is > 0 && respondsTo == _lastRerollNumber
+                );
+            }
+            catch (Exception exception)
+            {
+                AndroidPatchHost.ReportProbeError("run_skill_impact", exception);
+            }
+        }
+
         if (kind == MessageKind.CombatSim)
         {
             var opening = _pendingPveOpening;
