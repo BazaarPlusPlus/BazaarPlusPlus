@@ -78,4 +78,4 @@ just          # 按项目分组列出全部命令
 
 ## License
 
-[MIT License](LICENSE)
+代码采用 [MIT License](LICENSE) 开源；`BazaarPlusPlus`、`Bazaar++`、`BPP` 名称及 Logo / 应用图标等品牌资产不受 MIT 许可覆盖，使用规则见 [商标与品牌使用规范](TRADEMARKS.md)。

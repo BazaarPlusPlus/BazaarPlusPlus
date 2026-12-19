@@ -16,3 +16,4 @@ Kept where the products ship them, not in this folder:
 
 - Give the mark clear space of at least a quarter of its width. Never add a radius, bevel, gradient, glow or outline, and never recolour the gem away from `accent`.
 - If an image is unavailable, set "BazaarPlusPlus" in `body-strong`.
+- These marks and icons are reserved brand assets excluded from the repository's MIT code license; see [`TRADEMARKS.md`](../../../TRADEMARKS.md).
