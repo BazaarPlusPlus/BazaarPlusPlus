@@ -17,11 +17,11 @@
       "capturedAt": "2026-12-19T09:40:08.450Z"
     },
     "macos-ptr": {
-      "gameVersion": "1.0.13589-ptr-macos-arm64-02d6cb80",
-      "sha256": "213b955f62724298fe5648c222522ff77985b9a55d19f6377408fa14a7ff2636",
-      "buildid": "27513875",
+      "gameVersion": "1.0.13631-ptr-macos-arm64-c41a6018",
+      "sha256": "ba84960e7db1611b1989f30a73fb04e8e2f16206959d44680ac2a0a826f4b23f",
+      "buildid": "27534817",
       "steamBranch": "public_test_realm",
-      "capturedAt": "2026-12-19T00:54:39.359Z"
+      "capturedAt": "2026-12-19T19:20:22.577Z"
     },
     "windows-online": {
       "gameVersion": "1.0.13175-prod-windows-x64-2b11c7ea",
@@ -38,11 +38,11 @@
       "capturedAt": "2026-12-19T09:40:11.820Z"
     },
     "windows-ptr": {
-      "gameVersion": "1.0.13589-ptr-windows-x64-02d6cb80",
-      "sha256": "863f0fb23f0dc54d28b2b20ccd029d0680bc98a910a9efb3ea7ef3cb41f53451",
-      "buildid": "27513875",
+      "gameVersion": "1.0.13631-ptr-windows-x64-c41a6018",
+      "sha256": "7e65e8f8e4724bb8683a72ddf75948d59077158a0f02c94a797850ecfc7739e8",
+      "buildid": "27534817",
       "steamBranch": "public_test_realm",
-      "capturedAt": "2026-12-19T00:54:43.397Z"
+      "capturedAt": "2026-12-19T19:20:27.236Z"
     },
     "android-publisher": {
       "gameVersion": "1.0.13269-production-android-337a7d86",
