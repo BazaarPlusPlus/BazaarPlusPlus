@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.NativeSkin;
 using BazaarPlusPlus.Infrastructure.UiTokens;
@@ -874,7 +875,7 @@ internal sealed class DesktopKit
     internal static void ShowPortrait(
         Image portrait,
         Sprite? sprite,
-        KitPortraitFocus? focus = null,
+        PortraitFocus? focus = null,
         Color? glow = null
     )
     {

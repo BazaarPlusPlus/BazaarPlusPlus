@@ -1,16 +1,13 @@
 #nullable enable
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 namespace BazaarPlusPlus.Infrastructure.DesktopKit;
 
-// The center is relative to the opaque bounds, measured from the top left.
-// The square's side is a fraction of the bounds' height.
-internal readonly record struct KitPortraitFocus(float X, float Y, float Size);
-
 internal readonly record struct KitRgb(byte R, byte G, byte B);
 
 internal readonly record struct KitMedallion(
-    KitPortraitFocus? Focus,
+    PortraitFocus? Focus,
     KitRgb Glow,
     KitRgb Ground,
     KitRgb Rim,
@@ -32,7 +29,7 @@ internal static class KitArtReduction
     private const float HeadBandTop = .08f;
     private const float HeadBandBottom = .36f;
 
-    internal static Square? HeadSquare(PortraitImage image, KitPortraitFocus? focus = null)
+    internal static Square? HeadSquare(PortraitImage image, PortraitFocus? focus = null)
     {
         int top = -1,
             bottom = -1;
@@ -50,12 +47,9 @@ internal static class KitArtReduction
         if (focus is { } chosen)
         {
             var (left, right) = InkColumns(image);
-            var chosenSide = height * chosen.Size;
-            return new Square(
-                left + (right - left + 1) * chosen.X - chosenSide / 2f,
-                top + 1 - height * chosen.Y - chosenSide / 2f,
-                chosenSide
-            );
+            // Ink scans return inclusive pixel indices. Pass the outer pixel edges.
+            var (x, y, chosenSide) = chosen.Square(left, bottom, right + 1, top + 1);
+            return new Square(x - chosenSide / 2f, y - chosenSide / 2f, chosenSide);
         }
         var bandTop = top - (int)(height * HeadBandTop);
         var bandBottom = top - (int)(height * HeadBandBottom);

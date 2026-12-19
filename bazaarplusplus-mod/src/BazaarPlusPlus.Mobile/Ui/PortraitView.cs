@@ -111,28 +111,14 @@ internal sealed class PortraitView
             min = Vector2.Min(min, pixel);
             max = Vector2.Max(max, pixel);
         }
-        var visible = max - min;
-        if (visible.x <= 0f || visible.y <= 0f)
-        {
-            min = Vector2.zero;
-            max = source;
-            visible = source;
-        }
         var frame = image.rectTransform.parent.Cast<RectTransform>().rect.size;
-        var scale = Math.Min(frame.x / visible.x, frame.y / visible.y);
-        // Keep Dooley and multi-character portraits whole to preserve the full silhouette.
-        var zoom = hero switch
-        {
-            CardHero.Vanessa or CardHero.Pygmalien or CardHero.Karnok => 1.4f,
-            null => 1.4f,
-            _ => 0.94f,
-        };
-        scale *= zoom;
-        var center = (min + max) * 0.5f;
-        var position = (source * 0.5f - center) * scale;
-        if (zoom > 1f)
-            position.y = frame.y * 0.46f - (max.y - source.y * 0.5f) * scale;
-        image.rectTransform.sizeDelta = source * scale;
-        image.rectTransform.anchoredPosition = position;
+        var fit = PortraitFrame.Fit(
+            (source.x, source.y),
+            (min.x, min.y, max.x, max.y),
+            (frame.x, frame.y),
+            hero is { } value ? PortraitFocus.For(value) : null
+        );
+        image.rectTransform.sizeDelta = new Vector2(fit.Width, fit.Height);
+        image.rectTransform.anchoredPosition = new Vector2(fit.OffsetX, fit.OffsetY);
     }
 }
