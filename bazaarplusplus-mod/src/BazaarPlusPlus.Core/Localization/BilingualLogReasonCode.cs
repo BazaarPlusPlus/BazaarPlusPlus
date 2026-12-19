@@ -1,8 +1,8 @@
 #nullable enable
 
-namespace BazaarPlusPlus.GameInterop.Localization;
+namespace BazaarPlusPlus.Localization;
 
-internal enum BilingualLogReasonCode
+public enum BilingualLogReasonCode
 {
     DatabaseUnavailable,
     QueryException,

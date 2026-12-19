@@ -21,6 +21,7 @@ public sealed class AndroidSettingsDockTests
             new[]
             {
                 "NameOverride",
+                "BilingualItemNames",
                 "DetailedPreview",
                 "PreviewTextSize",
                 "BazaarDbUpload",
@@ -45,6 +46,7 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
@@ -85,6 +87,7 @@ public sealed class AndroidSettingsDockTests
             new[]
             {
                 "NameOverride",
+                "BilingualItemNames",
                 "DetailedPreview",
                 "BazaarDbUpload",
                 "CombatStatusBar",
@@ -241,6 +244,25 @@ public sealed class AndroidSettingsDockTests
         row.WriteToggle(false);
         Assert.False(dock.Shared.BazaarDbUploadEnabled.Value);
         Assert.Empty(dock.Calls);
+    }
+
+    [Fact]
+    public void Bilingual_names_default_off_and_refresh_the_preview_after_each_change()
+    {
+        var dock = new Dock();
+        var row = dock.Row("BilingualItemNames");
+        Assert.Equal("Bilingual Names", row.ResolveLabel("en"));
+        Assert.Equal("双语名称", row.ResolveLabel("zh-CN"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("BilingualItemNames", "Enabled").Value);
+        Assert.True(row.ReadToggle());
+        Assert.Equal(new[] { "refresh_previews" }, dock.Calls);
+
+        row.WriteToggle(false);
+        Assert.False(dock.Shared.EnableBilingualItemNamesConfig.Value);
+        Assert.Equal(new[] { "refresh_previews", "refresh_previews" }, dock.Calls);
     }
 
     [Fact]

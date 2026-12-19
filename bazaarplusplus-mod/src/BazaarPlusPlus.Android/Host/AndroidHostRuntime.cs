@@ -247,6 +247,7 @@ internal sealed class AndroidHostRuntime
         AndroidAppLifecycle.PauseChanged = null;
         var features = AndroidPatchHost.Features;
         AndroidPatchHost.Retire();
+        AndroidChineseTranslationCatalog.Reset();
         TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
         features?.QuestPreview.Dispose();
@@ -432,6 +433,7 @@ internal sealed class AndroidHostRuntime
                         screenFill,
                         encounterPreview,
                         previewTextSize,
+                        shared.EnableBilingualItemNamesConfig,
                         aggregateItemPreview,
                         _composition == null
                             ? null

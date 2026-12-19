@@ -14,6 +14,7 @@ internal sealed record AndroidInteractionFeatures(
     TouchScreenFill ScreenFill,
     Game.AndroidEncounterPreview EncounterPreview,
     ISetting<int> PreviewTextSize,
+    ISetting<bool> BilingualItemNames,
     Game.AndroidAggregateItemPreview AggregateItemPreview,
     Game.AndroidRunSkillImpactTooltip? RunSkillImpactTooltip,
     Game.AndroidQuestPreview QuestPreview,

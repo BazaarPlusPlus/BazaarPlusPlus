@@ -4,7 +4,7 @@ using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Game.BilingualItemNames;
 
-internal static class BilingualItemNamesSettingsDockEntry
+public static class BilingualItemNamesSettingsDockEntry
 {
     private static readonly LocalizedTextSet Labels = new(
         "Bilingual Names",
@@ -16,15 +16,13 @@ internal static class BilingualItemNamesSettingsDockEntry
         "Nomi Bilingue"
     );
 
-    internal static CyclingSettingsDockEntry<bool> Create() =>
+    public static CyclingSettingsDockEntry<bool> Create(Action<bool>? onChanged = null) =>
         CyclingSettingsDockEntry<bool>.Toggle(
             BppSettingsDockOrder.BilingualItemNames,
             "BilingualItemNames",
             languageCode => Labels.Resolve(languageCode, L.CurrentMode),
             config => config.EnableBilingualItemNamesConfig.Value,
-            (config, enabled) =>
-            {
-                config.EnableBilingualItemNamesConfig.Value = enabled;
-            }
+            (config, enabled) => config.EnableBilingualItemNamesConfig.Value = enabled,
+            onChanged
         );
 }

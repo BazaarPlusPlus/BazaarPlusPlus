@@ -1,6 +1,7 @@
 using System.Globalization;
 using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
@@ -111,6 +112,13 @@ internal static class AndroidSettingsDock
             {
                 LogChanged("StreamerMode", "EnableNameOverride", enabled);
                 hooks.RefreshNameOverride?.Invoke();
+            })
+        );
+        registry.Register(
+            BilingualItemNamesSettingsDockEntry.Create(enabled =>
+            {
+                LogChanged("BilingualItemNames", "Enabled", enabled);
+                hooks.RefreshPreviews?.Invoke();
             })
         );
         registry.Register(

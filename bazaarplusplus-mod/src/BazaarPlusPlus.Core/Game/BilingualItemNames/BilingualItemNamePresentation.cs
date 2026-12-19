@@ -1,9 +1,9 @@
 #nullable enable
 namespace BazaarPlusPlus.Game.BilingualItemNames;
 
-internal static class BilingualItemNamePresentation
+public static class BilingualItemNamePresentation
 {
-    internal static string? TryBuildSubtitle(string? primaryTitle, string? secondaryTitle)
+    public static string? TryBuildSubtitle(string? primaryTitle, string? secondaryTitle)
     {
         if (
             string.IsNullOrWhiteSpace(primaryTitle)
