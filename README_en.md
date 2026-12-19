@@ -78,4 +78,4 @@ Thanks to all our [supporters](https://bazaarplusplus.com/support?lang=en). To s
 
 ## License
 
-[MIT License](LICENSE)
+The source code is licensed under the [MIT License](LICENSE). The `BazaarPlusPlus`, `Bazaar++`, and `BPP` names, logos, and app icons are not covered by MIT; see the [Trademark and Brand Policy](TRADEMARKS.md).
