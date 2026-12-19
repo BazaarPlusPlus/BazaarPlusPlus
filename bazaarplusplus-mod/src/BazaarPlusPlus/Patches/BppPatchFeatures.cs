@@ -4,6 +4,7 @@ using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.PostCombatImpact;
 using BazaarPlusPlus.Game.RandomCosmetics;
+using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.SkillDetails;
 
@@ -14,7 +15,8 @@ internal sealed class BppPatchFeatures
     internal BppPatchFeatures(
         EncounterPreviewModule encounterPreview,
         IEndOfRunCaptureWorkflow endOfRunCaptureWorkflow,
-        PostCombatImpactModule postCombatImpact
+        PostCombatImpactModule postCombatImpact,
+        DesktopRunSkillImpactFeed runSkillImpact
     )
     {
         EncounterPreview =
@@ -22,6 +24,7 @@ internal sealed class BppPatchFeatures
         EndOfRunCaptureWorkflow =
             endOfRunCaptureWorkflow
             ?? throw new ArgumentNullException(nameof(endOfRunCaptureWorkflow));
+        RunSkillImpact = runSkillImpact ?? throw new ArgumentNullException(nameof(runSkillImpact));
         PostCombatImpact =
             postCombatImpact ?? throw new ArgumentNullException(nameof(postCombatImpact));
     }
@@ -35,5 +38,6 @@ internal sealed class BppPatchFeatures
 
     internal EncounterPreviewModule EncounterPreview { get; }
     internal IEndOfRunCaptureWorkflow EndOfRunCaptureWorkflow { get; }
+    internal DesktopRunSkillImpactFeed RunSkillImpact { get; }
     internal PostCombatImpactModule PostCombatImpact { get; }
 }

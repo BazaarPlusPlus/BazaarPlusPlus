@@ -428,6 +428,13 @@ internal sealed class AndroidHostRuntime
                         encounterPreview,
                         previewTextSize,
                         aggregateItemPreview,
+                        _composition == null
+                            ? null
+                            : new Game.AndroidRunSkillImpactTooltip(
+                                _composition.RunSkillImpact,
+                                shared,
+                                runContext
+                            ),
                         questPreview,
                         combatStatus,
                         versionCheck,

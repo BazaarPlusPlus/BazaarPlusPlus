@@ -15,6 +15,7 @@ internal sealed record AndroidInteractionFeatures(
     Game.AndroidEncounterPreview EncounterPreview,
     ISetting<int> PreviewTextSize,
     Game.AndroidAggregateItemPreview AggregateItemPreview,
+    Game.AndroidRunSkillImpactTooltip? RunSkillImpactTooltip,
     Game.AndroidQuestPreview QuestPreview,
     Game.AndroidCombatStatus CombatStatus,
     AndroidVersionCheck VersionCheck,

@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Android.CombatReplay;
+using BazaarPlusPlus.Android.Game;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Android.LiveBuild;
@@ -21,6 +22,7 @@ using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Game.RunLifecycle;
 using BazaarPlusPlus.Game.RunLogging;
+using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.ReleaseManifest;
@@ -121,6 +123,16 @@ internal sealed class AndroidComposition
             RunLifecycleSource
         );
         _core.Register(RunLifecycle);
+        var templates = new AndroidRunSkillTemplateProvider();
+        RunSkillImpact = new RunSkillImpactModule(
+            services.EventBus,
+            services.Config,
+            services.RunContext,
+            templates,
+            PathConstants.RunSkillImpact(dataRoot)
+        );
+        RunSkillImpactFeed = new AndroidRunSkillImpactFeed(RunSkillImpact, templates);
+        _core.Register(RunSkillImpact);
         var gameDataCache = TryGetGameDataCacheDirectory();
         _runLoggingModule = new RunLoggingModule(
             services.EventBus,
@@ -220,6 +232,8 @@ internal sealed class AndroidComposition
     public IBppServices Services => _core.Services;
 
     public RunLifecycleModule RunLifecycle { get; }
+    public RunSkillImpactModule RunSkillImpact { get; }
+    public AndroidRunSkillImpactFeed RunSkillImpactFeed { get; }
 
     public PvpBattleCatalog Battles { get; }
 
@@ -261,6 +275,7 @@ internal sealed class AndroidComposition
     {
         AndroidRunMessageStream.Tick(EventBus);
         _runLoggingModule.FlushPendingWrites(PauseFlushTimeout);
+        RunSkillImpact.Flush();
         _sealCoordinator.Pause();
     }
 

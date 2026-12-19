@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
+using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.VoiceSubtitles;
@@ -107,6 +108,13 @@ internal static class AndroidSettingsDock
             DetailedPreviewSettingsDockEntry.Create(enabled =>
             {
                 LogChanged("DetailedPreview", "Enabled", enabled);
+                hooks.RefreshPreviews?.Invoke();
+            })
+        );
+        registry.Register(
+            RunSkillImpactSettingsDockEntry.Create(enabled =>
+            {
+                LogChanged("RunSkillImpact", "Enabled", enabled);
                 hooks.RefreshPreviews?.Invoke();
             })
         );

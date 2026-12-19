@@ -30,6 +30,8 @@ public sealed class BppLogFeatureScope
         new("ItemEnchantPreview", "item_enchant_preview");
     public static BppLogFeatureScope CombatStatusBar { get; } =
         new("CombatStatusBar", "combat_status_bar");
+    public static BppLogFeatureScope RunSkillImpact { get; } =
+        new("RunSkillImpact", "run_skill_impact");
     public static BppLogFeatureScope PostCombatImpact { get; } =
         new("PostCombatImpact", "post_combat_impact");
     public static BppLogFeatureScope BilingualItemNames { get; } =
@@ -67,6 +69,7 @@ public sealed class BppLogFeatureScope
         EncounterPreview,
         ItemEnchantPreview,
         CombatStatusBar,
+        RunSkillImpact,
         PostCombatImpact,
         BilingualItemNames,
         CosmeticNames,

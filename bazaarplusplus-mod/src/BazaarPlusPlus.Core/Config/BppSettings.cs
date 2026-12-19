@@ -15,6 +15,8 @@ public sealed class BppSettings
 
     public ISetting<PreviewVisibilityMode> EnchantPreviewModeConfig { get; }
 
+    public ISetting<bool> EnableRunSkillImpactConfig { get; }
+
     public ISetting<bool> EnableDetailedPreviewConfig { get; }
 
     public ISetting<bool> EnableBilingualItemNamesConfig { get; }
@@ -86,6 +88,12 @@ public sealed class BppSettings
             "Mode",
             DefaultEnchantPreviewMode,
             "When to show enchant preview text in item tooltips. Off = hold Ctrl only. AutoOnPedestalChoice = auto-show while an enchant pedestal is offered on the choice screen, hold Ctrl otherwise. Always = append to every eligible tooltip."
+        );
+        EnableRunSkillImpactConfig = config.Bind(
+            "RunSkillImpact",
+            "Enabled",
+            true,
+            "Whether in-run skill tooltips show cumulative out-of-combat and permanent run impact for your equipped skills."
         );
         EnableDetailedPreviewConfig = config.Bind(
             "DetailedPreview",

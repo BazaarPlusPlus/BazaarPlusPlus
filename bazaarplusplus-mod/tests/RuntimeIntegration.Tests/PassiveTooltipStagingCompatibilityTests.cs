@@ -45,7 +45,7 @@ public sealed class PassiveTooltipStagingCompatibilityTests
     }
 
     [Fact]
-    public void All_five_passive_tooltip_patches_bind_cleanly_to_loaded_runtime_methods()
+    public void Passive_tooltip_patches_bind_cleanly_to_loaded_runtime_methods()
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
         var controllerType = runtime.GetType(
@@ -70,6 +70,7 @@ public sealed class PassiveTooltipStagingCompatibilityTests
 
         VerifyPostfixContract(typeof(EncounterEventTooltipPatch), renderPassive!);
         VerifyPostfixContract(typeof(BppTooltipSectionRenderPatch), renderPassive!);
+        VerifyPostfixContract(typeof(RunSkillImpactTooltipPatch), renderPassive!);
         VerifyPostfixContract(typeof(AggregateItemMissingTypesTooltipPatch), renderPassive!);
         VerifyPostfixContract(typeof(PackageMerchantSummaryTooltipPatch), getPassive!);
         VerifyPostfixContract(typeof(CollectionTierPassiveTooltipPatch), getPassive!);

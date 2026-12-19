@@ -7,6 +7,8 @@ using BazaarGameShared.Infra.Messages;
 using BazaarGameShared.Infra.Messages.CombatSimEvents;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.RunLogging;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using MessagePack;
 
 namespace BazaarPlusPlus.Patches.RunLogging;
@@ -23,6 +25,7 @@ internal static class RunMessageStreamTap
     private static readonly object Seen = new();
     private static PendingPveOpening? _pendingPveOpening;
     private static int _lastCommandNumber;
+    private static int _lastRerollCommandNumber;
 
     // The aggregate already contains its child messages, so recording their dispatch duplicates them.
     internal static void OnReceived(INetMessage message)
@@ -38,8 +41,13 @@ internal static class RunMessageStreamTap
     internal static int OnCommand(string method, string argsJson)
     {
         if (method == "SendInitializeRun")
+        {
             _pendingPveOpening = null;
+            Volatile.Write(ref _lastRerollCommandNumber, 0);
+        }
         var number = Interlocked.Increment(ref _lastCommandNumber);
+        if (method == "SendReRollSelection")
+            Volatile.Write(ref _lastRerollCommandNumber, number);
         BppPatchHost.Services.EventBus.Publish(
             new RunMessageStreamFrameObserved
             {
@@ -64,6 +72,26 @@ internal static class RunMessageStreamTap
         Record(response, number);
     }
 
+    private static void ObserveRunSkillImpact(INetMessage message, bool isReroll)
+    {
+        try
+        {
+            BppPatchHost.Features.RunSkillImpact.ObserveReceivedMessage(message, isReroll);
+        }
+        catch (Exception ex)
+        {
+            BppLog.WarnEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.RunSkillImpact,
+                    "run_skill_impact.feed.observe_failed",
+                    storm: ["reason_code"]
+                ),
+                ex,
+                ("reason_code", "observation_exception")
+            );
+        }
+    }
+
     private static void Record(INetMessage message, int? respondsTo)
     {
         Recorded.Remove(message);
@@ -75,6 +103,10 @@ internal static class RunMessageStreamTap
                     Record(child, respondsTo);
             return;
         }
+        ObserveRunSkillImpact(
+            message,
+            respondsTo is > 0 && respondsTo == Volatile.Read(ref _lastRerollCommandNumber)
+        );
         if (message is NetMessageCombatSim combatSim)
         {
             // Consume the one-use PvE opening so stale state can never be attributed to another fight.

@@ -34,6 +34,7 @@ public sealed class AndroidSettingsDockTests
                 "ChineseTranslationImprovements",
                 "RenderScale",
                 "TooltipPosition",
+                "RunSkillImpact",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -54,6 +55,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Toggle,
             },
             dock.Rows.Select(row => row.ControlKind)
         );
@@ -80,6 +82,7 @@ public sealed class AndroidSettingsDockTests
                 "UpgradePreview",
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
+                "RunSkillImpact",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "ChineseLocaleMode",
@@ -178,6 +181,23 @@ public sealed class AndroidSettingsDockTests
         Assert.False(dock.Shared.EnableDetailedPreviewConfig.Value);
         row.WriteToggle(true);
         Assert.True(dock.Shared.EnableDetailedPreviewConfig.Value);
+    }
+
+    [Fact]
+    public void Run_skill_impact_defaults_on_and_refreshes_previews_when_toggled()
+    {
+        var dock = new Dock();
+        var row = dock.Row("RunSkillImpact");
+        Assert.Equal("Run Skill Impact", row.ResolveLabel("en"));
+        Assert.Equal("技能本局收益", row.ResolveLabel("zh-CN"));
+        Assert.Equal("技能本局收益", row.ResolveLabel("zh-TW"));
+        Assert.True(row.ReadToggle!());
+        row.WriteToggle!(false);
+        Assert.False(dock.Shared.EnableRunSkillImpactConfig.Value);
+        Assert.False(row.ReadToggle());
+        row.WriteToggle(true);
+        Assert.True(dock.Shared.EnableRunSkillImpactConfig.Value);
+        Assert.Equal(new[] { "refresh_previews", "refresh_previews" }, dock.Calls);
     }
 
     [Fact]
