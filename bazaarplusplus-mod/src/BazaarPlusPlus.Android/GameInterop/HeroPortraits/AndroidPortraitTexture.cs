@@ -1,11 +1,9 @@
-using System.Runtime.InteropServices;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace BazaarPlusPlus.Android.GameInterop.HeroPortraits;
@@ -17,6 +15,8 @@ internal static class AndroidPortraitTexture
     // Check before any cached setup can hide the native sprite.
     internal static bool CanCapture(Sprite sprite)
     {
+        if (!PortraitObject.Alive(sprite) || !PortraitObject.Alive(sprite.texture))
+            return false;
         if (sprite.packed)
         {
             BppLog.WarnEvent(
@@ -30,17 +30,7 @@ internal static class AndroidPortraitTexture
             );
             return false;
         }
-        if (SystemInfo.supportsAsyncGPUReadback)
-            return true;
-        BppLog.WarnEvent(
-            new BppLogEvent(
-                BppLogFeatureScope.Android,
-                "android.hero_portrait.readback_unsupported",
-                storm: ["reason_code"]
-            ),
-            ("reason_code", "async_gpu_readback_unavailable")
-        );
-        return false;
+        return true;
     }
 
     internal static async Task<PortraitImage> CaptureAsync(
@@ -91,6 +81,8 @@ internal static class AndroidPortraitTexture
         }
     }
 
+    // Android IL2CPP strips AsyncGPUReadback.Request(Texture) and SystemInfo.supportsAsyncGPUReadback;
+    // blit into a small RenderTexture and read back with unstripped Texture2D.ReadPixels instead.
     private static async Task<PortraitImage> CaptureRawAsync(
         Texture texture,
         Rect rect,
@@ -116,22 +108,29 @@ internal static class AndroidPortraitTexture
             useMipMap = false,
             autoGenerateMips = false,
         };
+        Texture2D? readback = null;
         var released = false;
         void Release()
         {
             if (released)
                 return;
             released = true;
+            PortraitObject.Destroy(readback);
             if (!PortraitObject.Alive(rt))
                 return;
             rt.Release();
             Object.Destroy(rt);
         }
         using var cleanup = cancellation.Register(Release);
+        byte[] bytes;
         try
         {
             if (!rt.Create())
                 throw new InvalidOperationException("Cannot create the portrait readback texture.");
+            readback = new Texture2D(width, height, TextureFormat.RGBA32, false, false)
+            {
+                name = "BPP_PortraitReadbackPixels",
+            };
             var previous = RenderTexture.active;
             try
             {
@@ -141,31 +140,33 @@ internal static class AndroidPortraitTexture
                     new Vector2(rect.width / texture.width, rect.height / texture.height),
                     new Vector2(rect.x / texture.width, rect.y / texture.height)
                 );
+                RenderTexture.active = rt;
+                readback.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
             }
             finally
             {
                 RenderTexture.active = previous;
             }
-            var request = AsyncGPUReadback.Request(rt, 0, TextureFormat.RGBA32);
-            await AndroidMainThread.Host.WhenAsync(
-                () => request.done,
-                TimeSpan.FromSeconds(10),
-                cancellation
-            );
-            cancellation.ThrowIfCancellationRequested();
-            var expectedBytes = checked(width * height * 4);
-            if (request.hasError || request.layerDataSize != expectedBytes)
+            var pixels = readback.GetPixels32();
+            var expectedPixels = checked(width * height);
+            if (pixels == null || pixels.Length != expectedPixels)
                 throw new InvalidOperationException("Invalid portrait readback.");
-            var ptr = request.GetDataRaw(0);
-            if (ptr == IntPtr.Zero)
-                throw new InvalidOperationException("No portrait readback pixels.");
-            var bytes = new byte[expectedBytes];
-            Marshal.Copy(ptr, bytes, 0, expectedBytes);
-            return new PortraitImage(width, height, bytes);
+            bytes = new byte[checked(expectedPixels * 4)];
+            for (var i = 0; i < expectedPixels; i++)
+            {
+                var color = pixels[i];
+                var offset = i * 4;
+                bytes[offset] = color.r;
+                bytes[offset + 1] = color.g;
+                bytes[offset + 2] = color.b;
+                bytes[offset + 3] = color.a;
+            }
         }
         finally
         {
             Release();
         }
+        await AndroidMainThread.Host.FramesAsync(1, cancellation);
+        return new PortraitImage(width, height, bytes);
     }
 }

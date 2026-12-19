@@ -157,8 +157,9 @@ internal sealed class AndroidAnimatedHeroPortraitController(
         var sprite = data.portraitTextureReference;
         if (
             !Catalog.TryResolve(sprite, out var skin)
+            || !PortraitObject.Alive(sprite)
+            || !PortraitObject.Alive(sprite.texture)
             || sprite.packed
-            || !SystemInfo.supportsAsyncGPUReadback
             || !_preparation.HasPreparedCandidate(sprite, skin)
             || !Services.TryGet<AssetLoader>(out var loader)
             || loader == null
@@ -208,7 +209,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
         private readonly EncounterController? _encounter;
         private readonly EncounterAssetDataSO? _expectedData;
         private readonly TaskCompletionSource? _nativeReady;
-        private readonly bool _originalForceOff;
+        private readonly bool _originalPortraitEnabled;
         private readonly float _preparationStarted;
         private AndroidAnimatedHeroPortrait? _view;
         private bool _disposed;
@@ -248,14 +249,16 @@ internal sealed class AndroidAnimatedHeroPortraitController(
             _cachedSetup = cachedSetup;
             _encounter = encounter;
             _expectedData = expectedData;
-            _originalForceOff = portrait.forceRenderingOff;
+            // Android IL2CPP strips Renderer.forceRenderingOff; EncounterController toggles
+            // portrait visibility via GameObject.SetActive, so enabled can safely suppress it.
+            _originalPortraitEnabled = portrait.enabled;
             _preparationStarted = Time.unscaledTime;
             if (cachedSetup != null)
             {
                 _nativeReady = new TaskCompletionSource(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 );
-                portrait.forceRenderingOff = true;
+                portrait.enabled = false;
             }
         }
 
@@ -282,7 +285,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
         private void ReleaseStatic()
         {
             if (_cachedSetup?.ReleaseStatic() == true && PortraitObject.Alive(_portrait))
-                _portrait.forceRenderingOff = _originalForceOff;
+                _portrait.enabled = _originalPortraitEnabled;
         }
 
         internal async Task LoadAsync(AssetLoader loader, AndroidHeroPortraitSkin skin)
@@ -321,7 +324,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
                     _portrait,
                     skin,
                     prepared,
-                    _cachedSetup == null ? null : _originalForceOff,
+                    _cachedSetup == null ? null : _originalPortraitEnabled,
                     () => _cachedSetup?.HoldsStatic == true
                 );
                 if (!Current)

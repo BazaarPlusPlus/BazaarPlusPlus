@@ -14,7 +14,7 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
 {
     private readonly SpriteRenderer _portrait;
     private readonly Sprite _sprite;
-    private readonly bool _originalForceRenderingOff;
+    private readonly bool _originalPortraitEnabled;
     private readonly GameObject _root;
     private readonly SortingGroup _sortingGroup;
     private readonly Dictionary<int, Material> _ownedMaskMaterials = new();
@@ -39,14 +39,14 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
     private AndroidAnimatedHeroPortrait(
         SpriteRenderer portrait,
         PortraitComposition composition,
-        bool? originalForceOff,
+        bool? originalPortraitEnabled,
         bool directAppearance
     )
     {
         Composition = composition;
         _portrait = portrait;
         _sprite = portrait.sprite;
-        _originalForceRenderingOff = originalForceOff ?? portrait.forceRenderingOff;
+        _originalPortraitEnabled = originalPortraitEnabled ?? portrait.enabled;
         _directAppearance = directAppearance;
         _root = new GameObject("BPP_AnimatedHeroPortrait");
         try
@@ -67,14 +67,14 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         SpriteRenderer portrait,
         AndroidHeroPortraitSkin skin,
         AndroidPortraitPreparation.Prepared prepared,
-        bool? originalForceOff = null,
+        bool? originalPortraitEnabled = null,
         Func<bool>? keepStaticHidden = null
     )
     {
         var view = new AndroidAnimatedHeroPortrait(
             portrait,
             prepared.Composition,
-            originalForceOff,
+            originalPortraitEnabled,
             keepStaticHidden?.Invoke() == true
         );
         try
@@ -115,6 +115,7 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
             character.transform.GetChild(i).gameObject.SetActive(false);
         _skeleton.Initialize(false);
         _skeleton.enabled = true;
+        _skeleton.updateWhenInvisible = UpdateMode.FullUpdate;
         _skeleton.separatorSlots.Clear();
         _skeleton.maskInteraction = SpriteMaskInteraction.None;
         _skeleton.maskMaterials = new SkeletonRenderer.SpriteMaskInteractionMaterials();
@@ -138,7 +139,6 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         _renderer.shadowCastingMode = ShadowCastingMode.Off;
         _renderer.receiveShadows = false;
         _renderer.enabled = true;
-        _renderer.forceRenderingOff = true;
         var mesh = character.GetComponent<MeshFilter>().sharedMesh;
         if (!PortraitObject.Alive(mesh))
             throw new InvalidOperationException("The skin has no character mesh.");
@@ -170,8 +170,11 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         _mask.isCustomRangeActive = true;
         _skeleton.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
         _layers = AndroidPortraitLayeredRenderer.TryCreate(_skeleton, plan, applied);
-        SuppressRendering(true);
+        // Build the initial mesh while _renderer.enabled is true (_root is still inactive),
+        // because SkeletonRenderer.LateUpdateMesh skips non-layered updates when disabled.
         _skeleton.LateUpdateMesh();
+        _renderSuppressed = false;
+        SuppressRendering(true);
     }
 
     internal void Sync()
@@ -198,11 +201,10 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
             || _skeleton.Skeleton == null
         )
             throw new InvalidOperationException("The portrait renderer is unavailable.");
+        var portraitHiddenByUs = _published || _ownsInitialSuppression;
+        var portraitEnabled = portraitHiddenByUs ? _originalPortraitEnabled : _portrait.enabled;
         var visible =
-            _portrait.enabled
-            && _portrait.gameObject.activeInHierarchy
-            && !_originalForceRenderingOff
-            && _portrait.color.a > 0f;
+            portraitEnabled && _portrait.gameObject.activeInHierarchy && _portrait.color.a > 0f;
         if (!visible)
         {
             SuppressRendering(true);
@@ -237,14 +239,19 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
                 RestoreSprite();
             _publication.Stage(Time.frameCount);
             _root.SetActive(true);
-            // OnEnable can rebuild native renderers after SkeletonAnimation.LateUpdate has already run.
-            _skeleton.LateUpdateMesh();
+            // Layered portraits keep generateMeshOverride wired so LateUpdateMesh runs while hidden.
+            if (_layers != null)
+                _skeleton.LateUpdateMesh();
             return;
         }
         if (!_publication.CanPublish(Time.frameCount))
             return;
+        var wasSuppressed = _renderSuppressed;
         SuppressRendering(false);
-        _portrait.forceRenderingOff = true;
+        if (wasSuppressed && _layers == null)
+            _skeleton.LateUpdateMesh();
+        if (_portrait.enabled)
+            _portrait.enabled = false;
         _published = true;
         _directAppearance = true;
     }
@@ -254,7 +261,7 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
     private void HoldStatic()
     {
         if (!_published && !_ownsInitialSuppression)
-            _portrait.forceRenderingOff = true;
+            _portrait.enabled = false;
         _ownsInitialSuppression = true;
     }
 
@@ -264,14 +271,14 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
             return;
         _renderSuppressed = suppress;
         if (PortraitObject.Alive(_renderer))
-            _renderer.forceRenderingOff = suppress;
+            _renderer.enabled = !suppress;
         _layers?.SuppressRendering(suppress);
     }
 
     private void RestoreSprite()
     {
         if ((_published || _ownsInitialSuppression) && PortraitObject.Alive(_portrait))
-            _portrait.forceRenderingOff = _originalForceRenderingOff;
+            _portrait.enabled = _originalPortraitEnabled;
         _published = false;
         _ownsInitialSuppression = false;
     }

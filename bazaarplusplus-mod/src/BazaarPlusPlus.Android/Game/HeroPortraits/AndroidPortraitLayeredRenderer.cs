@@ -242,7 +242,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             _renderer.receiveShadows = false;
             _renderer.sortingLayerID = 0;
             _renderer.sortingOrder = 2;
-            _renderer.forceRenderingOff = true;
+            _renderer.enabled = false;
             _ring = CreateRing(plan.Frame, fit, out var bounds);
             _ringObject = new GameObject("BPP_PortraitExteriorMask");
             _ringObject.layer = skeleton.gameObject.layer;
@@ -302,7 +302,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
     {
         _suppressed = suppress;
         if (PortraitObject.Alive(_renderer))
-            _renderer.forceRenderingOff = suppress || Failed;
+            _renderer.enabled = !(suppress || Failed);
     }
 
     private void UpdateRoles(ISkeletonAnimation animation)
@@ -527,7 +527,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             if (main.HasPropertyBlock())
             {
                 main.GetPropertyBlock(_properties);
-                if (_properties.HasFloat(Shader.PropertyToID("_StencilComp")))
+                if (_properties.HasProperty(Shader.PropertyToID("_StencilComp")))
                     throw new InvalidOperationException(
                         "Portrait property block overrides its mask."
                     );
@@ -535,7 +535,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             }
             else
                 _renderer.SetPropertyBlock(null);
-            _renderer.forceRenderingOff = _suppressed;
+            _renderer.enabled = !_suppressed;
         }
         catch (Exception ex)
         {
@@ -547,7 +547,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
     {
         Failed = true;
         if (PortraitObject.Alive(_renderer))
-            _renderer.forceRenderingOff = true;
+            _renderer.enabled = false;
         if (PortraitObject.Alive(_mesh))
             _mesh.Clear();
         BppLog.DebugEvent(
