@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
+using BazaarPlusPlus.Game.NameOverride;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
@@ -25,7 +26,8 @@ internal sealed record AndroidSettingsDockHooks(
     Action OpenGameUpdate,
     Action? RefreshPreviews = null,
     Action? ChineseLocaleModeChanged = null,
-    Action? TooltipPositionChanged = null
+    Action? TooltipPositionChanged = null,
+    Action? RefreshNameOverride = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -104,6 +106,13 @@ internal static class AndroidSettingsDock
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(hooks);
 
+        registry.Register(
+            NameOverrideSettingsDockEntry.Create(enabled =>
+            {
+                LogChanged("StreamerMode", "EnableNameOverride", enabled);
+                hooks.RefreshNameOverride?.Invoke();
+            })
+        );
         registry.Register(
             DetailedPreviewSettingsDockEntry.Create(enabled =>
             {

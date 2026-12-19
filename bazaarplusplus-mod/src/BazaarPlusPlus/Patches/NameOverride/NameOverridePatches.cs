@@ -1,9 +1,8 @@
 #pragma warning disable CS0436
 #nullable enable
 using System.Reflection;
+using BazaarPlusPlus.Game.NameOverride;
 using BazaarPlusPlus.GameInterop;
-using BazaarPlusPlus.Infrastructure;
-using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
 using TheBazaar;
 
@@ -11,50 +10,27 @@ namespace BazaarPlusPlus.Patches.NameOverride;
 
 internal static class NameOverrideHelper
 {
-    private const string ReplacementName = "Anonymous";
+    public static bool IsEnabled => BppPatchHost.Services.Config.EnableNameOverrideConfig.Value;
 
-    public static bool IsEnabled()
+    public static void OverrideBanner(ref string name, ref int id, NameOverrideOperation operation)
     {
-        return BppPatchHost.Services.Config.EnableNameOverrideConfig.Value;
-    }
+        var enabled = IsEnabled;
+        var profileName = enabled ? BppClientCacheBridge.TryGetProfileUsername() : null;
+        if (enabled && string.IsNullOrWhiteSpace(profileName))
+            NameOverrideLog.ProfileUnavailable();
+        if (
+            !NameOverrideRules.TryGetReplacementName(
+                enabled,
+                profileName,
+                name,
+                out var replacement
+            )
+        )
+            return;
 
-    public static bool TryGetDisplayNameOverride(string originalName, out string? replacementName)
-    {
-        replacementName = null;
-
-        if (!IsEnabled())
-            return false;
-
-        replacementName = ReplacementName;
-        return !string.Equals(originalName, replacementName, StringComparison.Ordinal);
-    }
-
-    public static bool TryGetReplacementName(string originalName, out string? replacementName)
-    {
-        replacementName = null;
-
-        if (!IsEnabled())
-            return false;
-
-        var profileName = BppClientCacheBridge.TryGetProfileUsername();
-        if (string.IsNullOrEmpty(profileName))
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(BppLogFeatureScope.NameOverride, "name_override.value.skipped"),
-                () =>
-                    [
-                        ("operation", NameOverrideOperation.ResolveProfile),
-                        ("reason_code", NameOverrideReasonCode.ProfileUnavailable),
-                    ]
-            );
-            return false;
-        }
-
-        if (!string.Equals(originalName, profileName, StringComparison.Ordinal))
-            return false;
-
-        replacementName = ReplacementName;
-        return true;
+        name = replacement!;
+        id = 0;
+        NameOverrideLog.Applied(operation);
     }
 }
 
@@ -72,18 +48,17 @@ public static class PlayerProfileGetDisplayUsernamePatch
     [HarmonyPostfix]
     private static void Postfix(ref string __result)
     {
-        if (!NameOverrideHelper.TryGetDisplayNameOverride(__result, out var replacementName))
+        if (
+            !NameOverrideRules.TryGetDisplayNameOverride(
+                NameOverrideHelper.IsEnabled,
+                __result,
+                out var replacementName
+            )
+        )
             return;
 
         __result = replacementName!;
-        BppLog.DebugEvent(
-            new BppLogEvent(BppLogFeatureScope.NameOverride, "name_override.value.applied"),
-            () =>
-                [
-                    ("operation", NameOverrideOperation.DisplayUsername),
-                    ("reason_code", NameOverrideReasonCode.Replaced),
-                ]
-        );
+        NameOverrideLog.Applied(NameOverrideOperation.DisplayUsername);
     }
 }
 
@@ -102,51 +77,22 @@ public static class PlayerProfileGetDisplayUsernamePatch
 public static class UpdatePlayerPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(
-        HeroBannerController __instance,
-        ref string userName,
-        ref int nameId,
-        ref string titlePrefix,
-        TheBazaar.ProfileData.ISeasonRank currentSeasonRank,
-        int? leaderboardPosition
-    )
-    {
-        if (!NameOverrideHelper.TryGetReplacementName(userName, out var replacementName))
-            return true;
-
-        userName = replacementName!;
-        nameId = 0;
-        BppLog.DebugEvent(
-            new BppLogEvent(BppLogFeatureScope.NameOverride, "name_override.value.applied"),
-            () =>
-                [
-                    ("operation", NameOverrideOperation.UpdatePlayer),
-                    ("reason_code", NameOverrideReasonCode.Replaced),
-                ]
+    private static void Prefix(ref string userName, ref int nameId) =>
+        NameOverrideHelper.OverrideBanner(
+            ref userName,
+            ref nameId,
+            NameOverrideOperation.UpdatePlayer
         );
-        return true;
-    }
 }
 
 [HarmonyPatch(typeof(HeroBannerController), "SetHeroName")]
 public static class SetHeroNamePatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(ref string newName, ref int usernameId)
-    {
-        if (!NameOverrideHelper.TryGetReplacementName(newName, out var replacementName))
-            return true;
-
-        newName = replacementName!;
-        usernameId = 0;
-        BppLog.DebugEvent(
-            new BppLogEvent(BppLogFeatureScope.NameOverride, "name_override.value.applied"),
-            () =>
-                [
-                    ("operation", NameOverrideOperation.SetHeroName),
-                    ("reason_code", NameOverrideReasonCode.Replaced),
-                ]
+    private static void Prefix(ref string newName, ref int usernameId) =>
+        NameOverrideHelper.OverrideBanner(
+            ref newName,
+            ref usernameId,
+            NameOverrideOperation.SetHeroName
         );
-        return true;
-    }
 }

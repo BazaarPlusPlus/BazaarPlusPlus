@@ -403,6 +403,11 @@ internal sealed class AndroidHostRuntime
                             if (versionCheck.Update is { } update)
                                 OpenAppDownload(update);
                         },
+                        RefreshNameOverride: () =>
+                            Guarded(
+                                "name_override_refresh",
+                                Game.AndroidNameOverride.TryRefreshVisibleHeroBanners
+                            ),
                         RefreshPreviews: () =>
                             Guarded("preview_settings_refresh", RefreshNativePreview),
                         ChineseLocaleModeChanged: () =>
@@ -440,7 +445,8 @@ internal sealed class AndroidHostRuntime
                         versionCheck,
                         _updatePrompt,
                         _endOfRunCapture,
-                        tooltipPosition
+                        tooltipPosition,
+                        shared.EnableNameOverrideConfig
                     )
                 );
             },

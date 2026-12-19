@@ -222,7 +222,7 @@ public class SettingsDockRegistryTests
     {
         var refreshCount = 0;
         var definition = NameOverrideSettingsDockEntry
-            .Create(() => refreshCount++)
+            .Create(_ => refreshCount++)
             .Build(new BppSettings(new BepInExSettingsStore(UnsavedConfigFile())));
 
         definition.WriteToggle!(true);
@@ -390,7 +390,7 @@ public class SettingsDockRegistryTests
             registry.Register(DetailedPreviewSettingsDockEntry.Create());
             registry.Register(RunSkillImpactSettingsDockEntry.Create());
             registry.Register(LegendaryPositionSettingsDockEntry.Create(() => { }));
-            registry.Register(NameOverrideSettingsDockEntry.Create(() => { }));
+            registry.Register(NameOverrideSettingsDockEntry.Create());
 
             BppSettingsDockCatalog.Install(config, registry);
             var presented = BppSettingsDockCatalog.Definitions.ToArray();
@@ -1103,7 +1103,7 @@ public class SettingsDockRegistryTests
         key switch
         {
             "CombatStatusBar" => CombatStatusBarSettingsDockEntry.Create(),
-            "NameOverride" => NameOverrideSettingsDockEntry.Create(() => { }),
+            "NameOverride" => NameOverrideSettingsDockEntry.Create(),
             "LegendaryPositionDisplay" => LegendaryPositionSettingsDockEntry.Create(() => { }),
             "EnchantPreview" => ItemEnchantPreviewSettingsDockEntry.Create(),
             "UpgradePreviewActivation" => UpgradePreviewActivationSettingsDockEntry.Create(),

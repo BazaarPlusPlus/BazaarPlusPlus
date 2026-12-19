@@ -21,5 +21,6 @@ internal sealed record AndroidInteractionFeatures(
     AndroidVersionCheck VersionCheck,
     AndroidUpdatePrompt UpdatePrompt,
     Game.Screenshots.AndroidEndOfRunCapture? EndOfRunCapture,
-    ISetting<TooltipPositionPreset> TooltipPosition
+    ISetting<TooltipPositionPreset> TooltipPosition,
+    ISetting<bool> EnableNameOverride
 );

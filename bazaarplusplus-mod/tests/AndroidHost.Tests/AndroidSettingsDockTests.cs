@@ -20,6 +20,7 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                "NameOverride",
                 "DetailedPreview",
                 "PreviewTextSize",
                 "BazaarDbUpload",
@@ -44,6 +45,7 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
@@ -82,6 +84,7 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(
             new[]
             {
+                "NameOverride",
                 "DetailedPreview",
                 "BazaarDbUpload",
                 "CombatStatusBar",
@@ -125,6 +128,7 @@ public sealed class AndroidSettingsDockTests
             states.Where(state => state.Kind == BppSettingsControlKind.Action),
             state => Assert.False(state.Interactable)
         );
+        Assert.False(states.Single(state => state.Key == "NameOverride").ToggleOn);
         Assert.True(states.Single(state => state.Key == "DetailedPreview").ToggleOn);
     }
 
@@ -169,6 +173,23 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(chinese, dock.Shared.VoiceSubtitlesChineseFontScaleConfig.Value);
         Assert.Equal(3, row.ResolveChoiceState("en").SelectedIndex);
         Assert.False(dock.Shared.EnableVoiceSubtitlesConfig.Value);
+    }
+
+    [Fact]
+    public void Name_override_refreshes_after_each_shared_setting_write()
+    {
+        var dock = new Dock();
+        var row = dock.Row("NameOverride");
+        Assert.Equal("Anonymous Mode", row.ResolveLabel("en"));
+        Assert.Equal("匿名模式", row.ResolveLabel("zh-Hans"));
+        Assert.False(row.ReadToggle!());
+
+        row.WriteToggle!(true);
+        Assert.True(dock.Store.Bool("StreamerMode", "EnableNameOverride").Value);
+        Assert.True(row.ReadToggle());
+        row.WriteToggle(false);
+        Assert.False(dock.Shared.EnableNameOverrideConfig.Value);
+        Assert.Equal(new[] { "refresh_name:True", "refresh_name:False" }, dock.Calls);
     }
 
     [Fact]
@@ -500,7 +521,9 @@ public sealed class AndroidSettingsDockTests
                     () => Calls.Add("open_game_update"),
                     () => Calls.Add("refresh_previews"),
                     () => Calls.Add("locale_changed"),
-                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed")
+                    TooltipPositionChanged: () => Calls.Add("tooltip_position_changed"),
+                    RefreshNameOverride: () =>
+                        Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}")
                 )
             );
             Rows = registry
