@@ -38,4 +38,5 @@ public static class BppSettingsDockOrder
     public const int ClassicHeroSelection = 27;
     public const int RenderScale = 28;
     public const int TooltipPosition = 29;
+    public const int RunSkillImpact = 30;
 }

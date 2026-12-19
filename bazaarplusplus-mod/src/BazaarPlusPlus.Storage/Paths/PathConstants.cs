@@ -5,6 +5,7 @@ public static class PathConstants
 {
     public const string RunLogDatabaseFileName = "bazaarplusplus.db";
     public const string DataRootDirectoryName = "BazaarPlusPlusV6";
+    private const string RunSkillImpactDirectoryName = "RunSkillImpact";
     private const string CombatReplayDirectoryName = "CombatReplays";
     private const string ScreenshotsDirectoryName = "Screenshots";
     private const string BundleOutboxDirectoryName = "BundleOutbox";
@@ -13,6 +14,9 @@ public static class PathConstants
 
     public static string RunLogDatabase(string dataRoot) =>
         Combine(dataRoot, RunLogDatabaseFileName);
+
+    public static string RunSkillImpact(string dataRoot) =>
+        Combine(dataRoot, RunSkillImpactDirectoryName);
 
     public static string CombatReplays(string dataRoot) =>
         Combine(dataRoot, CombatReplayDirectoryName);

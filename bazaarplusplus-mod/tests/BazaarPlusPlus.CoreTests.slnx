@@ -4,6 +4,7 @@
         <Project Path="CombatImpactLedger.Tests/CombatImpactLedger.Tests.csproj" />
         <Project Path="CombatStatusBarState.Tests/CombatStatusBarState.Tests.csproj" />
         <Project Path="EncounterPreview.Tests/EncounterPreview.Tests.csproj" />
+        <Project Path="RunSkillImpact.Tests/RunSkillImpact.Tests.csproj" />
         <Project Path="PostCombatImpact.Tests/PostCombatImpact.Tests.csproj" />
         <Project Path="PvpBattleCaptureWindow.Tests/PvpBattleCaptureWindow.Tests.csproj" />
         <Project Path="SavedReplayPlayback.Tests/SavedReplayPlayback.Tests.csproj" />
