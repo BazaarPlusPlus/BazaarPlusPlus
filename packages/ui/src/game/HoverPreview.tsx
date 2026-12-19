@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type FocusEvent,
@@ -28,11 +29,13 @@ function markPreviewActive() {
 
 function Preview({
   anchor,
+  id,
   placement,
   onDismiss,
   children
 }: {
   anchor: HTMLElement;
+  id: string;
   placement: PreviewPlacement;
   onDismiss: () => void;
   children: PreviewContent;
@@ -123,9 +126,10 @@ function Preview({
   const node = (
     <div
       ref={ref}
+      id={id}
       popover={fallback ? undefined : 'manual'}
       data-fallback={fallback ? 'true' : undefined}
-      aria-hidden="true"
+      role="tooltip"
       className="bpp-card-preview"
     >
       {content}
@@ -143,6 +147,7 @@ export function usePreview(
   placement: PreviewPlacement = 'beside'
 ) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const previewId = useId();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback(() => {
@@ -186,9 +191,17 @@ export function usePreview(
   };
 
   return {
-    hover: handlers,
+    hover: {
+      ...handlers,
+      'aria-describedby': anchor ? previewId : undefined
+    },
     panel: anchor && (
-      <Preview anchor={anchor} placement={placement} onDismiss={dismiss}>
+      <Preview
+        id={previewId}
+        anchor={anchor}
+        placement={placement}
+        onDismiss={dismiss}
+      >
         {preview}
       </Preview>
     )

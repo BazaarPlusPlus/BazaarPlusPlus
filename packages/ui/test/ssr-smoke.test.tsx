@@ -103,7 +103,12 @@ describe('SSR smoke', () => {
         <StatusPanel kind="empty" title="Empty" />
         <Dialog onClose={() => {}} ariaLabel="SSR Dialog">
           <DialogCard>
-            <DialogHeader titleId="ssr-dlg" title="Title" onClose={() => {}} />
+            <DialogHeader
+              titleId="ssr-dlg"
+              title="Title"
+              onClose={() => {}}
+              closeLabel="Close"
+            />
             <DialogBody>Body</DialogBody>
             <DialogFooter>
               <Button>Done</Button>

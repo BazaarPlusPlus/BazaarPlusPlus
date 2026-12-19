@@ -431,6 +431,27 @@ describe('RunReplay navigation, empty days, keyboard, and jumpTarget boundaries'
 });
 
 describe('HoverPreview pointer, timer cancellation, warm window, and popover fallback', () => {
+  it('associates a keyboard preview with its trigger for assistive technology', async () => {
+    const factory = vi.fn(() => <div>Keyboard preview</div>);
+
+    await render(<CardTile card={cardWithPreview('Cutlass', factory)} />);
+    const btn = container.querySelector<HTMLButtonElement>('button.bpp-card')!;
+    const nativeMatches = btn.matches.bind(btn);
+    vi.spyOn(btn, 'matches').mockImplementation((selector) =>
+      selector === ':focus-visible' ? true : nativeMatches(selector)
+    );
+
+    await act(async () => btn.focus());
+
+    const preview = document.querySelector('.bpp-card-preview');
+    expect(preview?.getAttribute('role')).toBe('tooltip');
+    expect(preview?.hasAttribute('aria-hidden')).toBe(false);
+    expect(btn.getAttribute('aria-describedby')).toBe(preview?.id);
+
+    await act(async () => btn.blur());
+    expect(document.querySelector('.bpp-card-preview')).toBeNull();
+  });
+
   it('ignores touch/pen pointers and cancels pending hover when mouse leaves before 160ms', async () => {
     vi.useFakeTimers();
     const factory = vi.fn(() => <div>Preview</div>);

@@ -14,6 +14,7 @@ export {
   DialogCard,
   DialogFooter,
   DialogHeader,
+  type DialogHeaderProps,
   type DialogProps
 } from './Dialog';
 export { Field, type FieldProps } from './Field';

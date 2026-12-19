@@ -1,6 +1,8 @@
 import {
   catalogDigest,
   catalogVersions,
+  catalogUrl,
+  isCatalogRecord,
   readCatalogIndex,
   type CardSource
 } from '../catalog';
@@ -29,7 +31,7 @@ export interface CardCatalogClientOptions {
 }
 
 export interface CardCatalogClient {
-  /** Drops cached index, Card Text, and Enchantment FX material entries. */
+  /** Drops cached resources and refreshes any currently mounted catalog readers. */
   clear: () => void;
 }
 
@@ -40,6 +42,7 @@ export type CatalogEntry = {
   listeners: Set<() => void>;
   load: () => Promise<unknown>;
   promise?: Promise<unknown>;
+  activeToken?: object;
 };
 
 export type ClientInternals = {
@@ -82,7 +85,21 @@ export function createCardCatalogClient(
   const maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_ENTRIES);
   const client: CardCatalogClient = {
     clear() {
-      entries.clear();
+      for (const [key, entry] of entries) {
+        if (entry.listeners.size === 0) {
+          entries.delete(key);
+          continue;
+        }
+        // Keep the entry object so existing useSyncExternalStore subscriptions
+        // remain attached, but invalidate and restart its request in place.
+        entry.snapshot = PENDING_SNAPSHOT;
+        entry.promise = undefined;
+        entry.activeToken = undefined;
+        startEntry(entry).catch(() => {
+          // The snapshot carries the error.
+        });
+        for (const notify of entry.listeners) notify();
+      }
       materials.clear();
     }
   };
@@ -144,21 +161,25 @@ function ensureEntry(
 }
 
 function startEntry(found: CatalogEntry): Promise<unknown> {
+  if (found.promise) return found.promise;
   const settle = (snapshot: Snapshot<unknown>) => {
     found.snapshot = snapshot;
     for (const notify of found.listeners) notify();
   };
-  found.promise ??= found.load().then(
+  const token = {};
+  found.activeToken = token;
+  const promise = found.load().then(
     (data) => {
-      settle({ data, pending: false });
+      if (found.activeToken === token) settle({ data, pending: false });
       return data;
     },
     (error: unknown) => {
-      settle({ error, pending: false });
+      if (found.activeToken === token) settle({ error, pending: false });
       throw error;
     }
   );
-  return found.promise;
+  found.promise = promise;
+  return promise;
 }
 
 /** Pure snapshot read safe to call during React render (never mutates the cache Map). */
@@ -204,8 +225,11 @@ export function requestResource<T>(
   load: () => Promise<T>
 ): Promise<T> {
   const found = ensureEntry(internals, key, load);
-  return (startEntry(found) as Promise<T>).catch((error: unknown) => {
-    if (internals.entries.get(key) === found) internals.entries.delete(key);
+  const promise = startEntry(found) as Promise<T>;
+  return promise.catch((error: unknown) => {
+    if (internals.entries.get(key) === found && found.promise === promise) {
+      internals.entries.delete(key);
+    }
     throw error;
   });
 }
@@ -237,7 +261,7 @@ export function indexKey(source: CardSource): string {
 
 export async function loadIndex(fetcher: CardCatalogFetch, source: CardSource) {
   const index = readCatalogIndex(
-    await fetchJson(fetcher, source.base + 'index.json')
+    await fetchJson(fetcher, catalogUrl(source.base, 'index.json'))
   );
   for (const layers of Object.values(index.encounterArt)) {
     if (
@@ -279,42 +303,39 @@ export async function loadText(
   fetcher: CardCatalogFetch,
   url: string
 ): Promise<CardTextData> {
-  const body = (await fetchJson(fetcher, url)) as {
-    version: number;
-    tagLabels?: Record<string, string>;
-    keywords?: Record<
-      string,
-      { label?: string | null; description?: string | null }
-    >;
-    names?: Record<string, string>;
-    // Each distinct enchantment definition is stored once; a card names it by position.
-    enchantments: CardDefinition['enchantments'][string][];
-    cards: Record<
-      string,
-      Omit<CardDefinition, 'enchantments'> & {
-        enchantments: Record<string, number>;
-      }
-    >;
-  };
+  const body = await fetchJson(fetcher, url);
+  if (!isCatalogRecord(body)) throw new Error('Invalid Card Text');
   if (
     body.version !== catalogVersions.text ||
-    !body.cards ||
-    !body.enchantments
+    !isCatalogRecord(body.cards) ||
+    !Array.isArray(body.enchantments)
   ) {
     throw new Error('Invalid Card Text');
   }
   const cards: Record<string, CardDefinition> = {};
   for (const [id, card] of Object.entries(body.cards)) {
+    if (!isCatalogRecord(card) || !isCatalogRecord(card.enchantments)) {
+      throw new Error('Invalid Card Text');
+    }
     const named: CardDefinition['enchantments'] = {};
     for (const [name, position] of Object.entries(card.enchantments)) {
+      if (
+        typeof position !== 'number' ||
+        !Number.isInteger(position) ||
+        position < 0
+      )
+        throw new Error('Invalid Card Text');
       const effect = body.enchantments[position];
-      if (!effect) throw new Error('Invalid Card Text');
-      named[name] = effect;
+      if (!isCatalogRecord(effect)) throw new Error('Invalid Card Text');
+      named[name] = effect as CardDefinition['enchantments'][string];
     }
-    cards[id.toLowerCase()] = { ...card, enchantments: named };
+    cards[id.toLowerCase()] = {
+      ...card,
+      enchantments: named
+    } as CardDefinition;
   }
   const names: Record<string, string> = {};
-  if (body.names && typeof body.names === 'object') {
+  if (isCatalogRecord(body.names)) {
     for (const [id, title] of Object.entries(body.names)) {
       if (typeof title === 'string' && title.trim()) {
         names[id.toLowerCase()] = title.trim();
@@ -322,9 +343,9 @@ export async function loadText(
     }
   }
   const keywords: Record<string, CardKeywordInfo> = {};
-  if (body.keywords && typeof body.keywords === 'object') {
+  if (isCatalogRecord(body.keywords)) {
     for (const [key, entry] of Object.entries(body.keywords)) {
-      if (!entry || typeof entry !== 'object') continue;
+      if (!isCatalogRecord(entry)) continue;
       const label =
         typeof entry.label === 'string' && entry.label.trim()
           ? entry.label.trim()
@@ -339,32 +360,39 @@ export async function loadText(
       };
     }
   }
-  return { cards, names, tagLabels: body.tagLabels ?? {}, keywords };
+  const tagLabels: Record<string, string> = {};
+  if (isCatalogRecord(body.tagLabels)) {
+    for (const [key, value] of Object.entries(body.tagLabels)) {
+      if (typeof value === 'string') tagLabels[key] = value;
+    }
+  }
+  return { cards, names, tagLabels, keywords };
 }
 
 export async function loadEncounters(
   fetcher: CardCatalogFetch,
   url: string
 ): Promise<EncounterCatalogData> {
-  const body = (await fetchJson(fetcher, url)) as {
-    version: number;
-    encounters?: Record<string, EncounterDefinition>;
-    cardMeta?: Record<string, CardFilterMeta>;
-  };
+  const body = await fetchJson(fetcher, url);
+  if (!isCatalogRecord(body)) throw new Error('Invalid Encounter Catalog');
   if (
     body.version !== catalogVersions.encounters ||
-    !body.encounters ||
-    typeof body.encounters !== 'object'
+    !isCatalogRecord(body.encounters)
   ) {
     throw new Error('Invalid Encounter Catalog');
   }
   const encounters: Record<string, EncounterDefinition> = {};
   for (const [id, item] of Object.entries(body.encounters)) {
-    encounters[id.toLowerCase()] = item;
+    if (!isCatalogRecord(item)) throw new Error('Invalid Encounter Catalog');
+    encounters[id.toLowerCase()] = item as EncounterDefinition;
   }
   const cardMeta: Record<string, CardFilterMeta> = {};
-  if (body.cardMeta && typeof body.cardMeta === 'object') {
+  if (body.cardMeta !== undefined && !isCatalogRecord(body.cardMeta)) {
+    throw new Error('Invalid Encounter Catalog');
+  }
+  if (isCatalogRecord(body.cardMeta)) {
     for (const [id, meta] of Object.entries(body.cardMeta)) {
+      if (!isCatalogRecord(meta)) throw new Error('Invalid Encounter Catalog');
       cardMeta[id.toLowerCase()] = meta;
     }
   }
@@ -387,8 +415,8 @@ export function getCardFx(
       tiny,
       slots,
       material: () =>
-        requestResource(internals, base + file, () =>
-          fetchJson(internals.fetch, base + file)
+        requestResource(internals, catalogUrl(base, file), () =>
+          fetchJson(internals.fetch, catalogUrl(base, file))
         ) as Promise<FxMaterial>,
       texture: async (filename) => {
         if (
@@ -397,7 +425,7 @@ export function getCardFx(
         ) {
           throw new Error('Invalid texture filename');
         }
-        const response = await internals.fetch(base + filename);
+        const response = await internals.fetch(catalogUrl(base, filename));
         if (!response.ok) throw new Error('Unavailable card texture');
         return response.blob();
       }
