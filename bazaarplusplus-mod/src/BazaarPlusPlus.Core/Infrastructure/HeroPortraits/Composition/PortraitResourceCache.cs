@@ -4,11 +4,11 @@ using Newtonsoft.Json;
 
 namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
-internal sealed record PortraitResourceEntry(string Source, PortraitComposition Fit);
+public sealed record PortraitResourceEntry(string Source, PortraitComposition Fit);
 
 // This index contains references to the existing numeric cache, never game artwork.
 // Load once off-thread; setup hooks only consult the resulting in-memory dictionary.
-internal sealed class PortraitResourceCache
+public sealed class PortraitResourceCache
 {
     private sealed record Link(int Version, int Algorithm, string Source, string NumericKey);
 
@@ -18,18 +18,18 @@ internal sealed class PortraitResourceCache
         StringComparer.Ordinal
     );
 
-    internal PortraitResourceCache(string directory)
+    public PortraitResourceCache(string directory)
     {
         _directory = directory;
         _ = Task.Run(Load);
     }
 
-    internal bool TryGet(string key, out PortraitResourceEntry entry) =>
+    public bool TryGet(string key, out PortraitResourceEntry entry) =>
         _ready.TryGetValue(key, out entry!);
 
-    internal void MarkMiss(string key) => _ready.TryRemove(key, out _);
+    public void MarkMiss(string key) => _ready.TryRemove(key, out _);
 
-    internal void Record(string key, string source, string numericKey, PortraitComposition fit)
+    public void Record(string key, string source, string numericKey, PortraitComposition fit)
     {
         if (!ValidKey(key) || !ValidKey(numericKey) || !PortraitCompositionMatcher.IsReliable(fit))
             return;

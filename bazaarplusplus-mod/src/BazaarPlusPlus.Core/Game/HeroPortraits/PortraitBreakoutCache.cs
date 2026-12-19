@@ -7,15 +7,15 @@ using Newtonsoft.Json;
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal sealed class PortraitBreakoutCache
+public sealed class PortraitBreakoutCache
 {
     private const int Version = 20;
     private readonly string _directory;
 
-    internal PortraitBreakoutCache(string directory) =>
+    public PortraitBreakoutCache(string directory) =>
         _directory = Path.Combine(directory, "Breakout");
 
-    internal (PortraitBreakoutPlan Plan, bool Cached) FindOrCompute(
+    public (PortraitBreakoutPlan Plan, bool Cached) FindOrCompute(
         PortraitCompositionInput input,
         PortraitComposition fit,
         PortraitFrameGeometry frame,

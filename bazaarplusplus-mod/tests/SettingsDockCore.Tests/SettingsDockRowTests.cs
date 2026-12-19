@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.Settings;
@@ -110,6 +111,19 @@ public sealed class SettingsDockRowTests
     }
 
     private static BppSettings Settings() => new(new MemoryStore());
+
+    [Fact]
+    public void Animated_portraits_toggle_updates_the_saved_preference()
+    {
+        var settings = Settings();
+        var row = AnimatedHeroPortraitsSettingsDockEntry.Create().Build(settings);
+
+        Assert.Equal("AnimatedHeroPortraits", row.Key);
+        Assert.False(row.ReadToggle!());
+        row.WriteToggle!(true);
+        Assert.True(settings.EnableAnimatedHeroPortraitsConfig.Value);
+        Assert.True(row.ReadToggle());
+    }
 
     [Fact]
     public void Animated_portraits_start_disabled_in_a_new_configuration() =>

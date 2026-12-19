@@ -3,7 +3,7 @@ using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal sealed record PortraitBreakoutPlan(
+public sealed record PortraitBreakoutPlan(
     PortraitFrameGeometry Frame,
     PortraitFrameGeometry Bounds,
     int Width,
@@ -16,8 +16,8 @@ internal sealed record PortraitBreakoutPlan(
 )
 {
     internal const int Resolution = 192;
-    internal const float SideLimit = 0.4f;
-    internal const float TopLimit = 0.65f;
+    public const float SideLimit = 0.4f;
+    public const float TopLimit = 0.65f;
     public PortraitBreakoutRegion[] Regions { get; init; } = [];
 
     internal static bool WithinEnvelope(PortraitFrameGeometry frame, float x, float y) =>
@@ -25,10 +25,10 @@ internal sealed record PortraitBreakoutPlan(
         && x <= frame.Right + frame.Width * SideLimit
         && y <= frame.Top + frame.Height * TopLimit;
 
-    internal static PortraitBreakoutPlan Empty(PortraitFrameGeometry frame) =>
+    public static PortraitBreakoutPlan Empty(PortraitFrameGeometry frame) =>
         new(frame, frame, 0, 0, [], []);
 
-    internal PortraitComposition Apply(PortraitComposition fit) =>
+    public PortraitComposition Apply(PortraitComposition fit) =>
         fit with
         {
             Scale = fit.Scale * ContentScale,
@@ -48,7 +48,7 @@ internal sealed record PortraitBreakoutPlan(
         return pixels;
     }
 
-    internal bool IsValid(PortraitFrameGeometry frame)
+    public bool IsValid(PortraitFrameGeometry frame)
     {
         var centerX = (frame.Left + frame.Right) * 0.5f;
         var centerY = (frame.Bottom + frame.Top) * 0.5f;
@@ -116,7 +116,7 @@ internal sealed record PortraitBreakoutPlan(
 }
 
 // UV clipping follows Spine deformation without opening a shared screen-space hole for other attachments.
-internal sealed record PortraitBreakoutRegion(
+public sealed record PortraitBreakoutRegion(
     string Part,
     int Page,
     PortraitFrameGeometry Uv,
@@ -127,7 +127,7 @@ internal sealed record PortraitBreakoutRegion(
 {
     public bool BottomCrop { get; init; }
 
-    internal bool Contains(PortraitPoint uv)
+    public bool Contains(PortraitPoint uv)
     {
         var x = (int)MathF.Floor((uv.X - Uv.Left) * Width / Uv.Width);
         var y = (int)MathF.Floor((uv.Y - Uv.Bottom) * Height / Uv.Height);
@@ -181,7 +181,7 @@ internal sealed record PortraitBreakoutRegion(
         return true;
     }
 
-    internal PortraitFrameGeometry[] Rectangles()
+    public PortraitFrameGeometry[] Rectangles()
     {
         var rectangles = new List<(int Left, int Bottom, int Right, int Top)>();
         var previous = new Dictionary<(int, int), int>();

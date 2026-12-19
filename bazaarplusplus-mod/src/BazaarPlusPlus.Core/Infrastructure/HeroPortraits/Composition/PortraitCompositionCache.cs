@@ -5,15 +5,15 @@ using Newtonsoft.Json;
 
 namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
-internal sealed class PortraitCompositionCache
+public sealed class PortraitCompositionCache
 {
     // Bump when capture conventions, feature descriptors, or fitting rules change.
     internal const int AlgorithmVersion = 3;
     private readonly string _directory;
 
-    internal PortraitCompositionCache(string directory) => _directory = directory;
+    public PortraitCompositionCache(string directory) => _directory = directory;
 
-    internal PortraitComposition? FindCached(
+    public PortraitComposition? FindCached(
         PortraitCompositionInput input,
         CancellationToken cancellation,
         out string key
@@ -41,7 +41,7 @@ internal sealed class PortraitCompositionCache
         return null;
     }
 
-    internal PortraitComposition? Compute(
+    public PortraitComposition? Compute(
         PortraitCompositionInput input,
         string key,
         CancellationToken cancellation

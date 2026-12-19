@@ -2,13 +2,13 @@
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal sealed class PortraitCachedSetupState(long generation)
+public sealed class PortraitCachedSetupState(long generation)
 {
-    internal long Generation { get; } = generation;
-    internal bool AwaitingNative { get; private set; } = true;
-    internal bool HoldsStatic { get; private set; } = true;
+    public long Generation { get; } = generation;
+    public bool AwaitingNative { get; private set; } = true;
+    public bool HoldsStatic { get; private set; } = true;
 
-    internal bool Commit(long generation)
+    public bool Commit(long generation)
     {
         if (Generation != generation)
             return false;
@@ -18,7 +18,7 @@ internal sealed class PortraitCachedSetupState(long generation)
 
     // Transfer and cancellation both revoke ownership. An old async request can never
     // release the same hold twice after a newer setup has acquired the renderer.
-    internal bool ReleaseStatic()
+    public bool ReleaseStatic()
     {
         if (!HoldsStatic)
             return false;

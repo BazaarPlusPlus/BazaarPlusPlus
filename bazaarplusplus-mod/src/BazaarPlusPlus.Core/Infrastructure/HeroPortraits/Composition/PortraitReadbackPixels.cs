@@ -2,11 +2,11 @@
 
 namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
-internal static class PortraitReadbackPixels
+public static class PortraitReadbackPixels
 {
     // The calibration texture has an opaque red lower row and blue upper row. Probe the
     // same texture-to-RT-to-readback path rather than inferring it from framebuffer flags.
-    internal static bool NeedsRowFlip(PortraitImage calibration)
+    public static bool NeedsRowFlip(PortraitImage calibration)
     {
         if (calibration.Width != 2 || calibration.Height != 2 || calibration.Rgba.Length != 16)
             throw new InvalidOperationException("Invalid portrait readback calibration size.");
@@ -24,7 +24,7 @@ internal static class PortraitReadbackPixels
         );
     }
 
-    internal static void FlipRows(PortraitImage image)
+    public static void FlipRows(PortraitImage image)
     {
         var stride = image.Width * 4;
         var row = new byte[stride];

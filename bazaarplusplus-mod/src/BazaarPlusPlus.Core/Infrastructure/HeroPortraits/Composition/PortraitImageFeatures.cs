@@ -5,16 +5,13 @@ namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 // Numeric image data only: feature extraction runs off the Unity thread. Coordinates refer
 // to pixel centers, with the origin at the bottom left, matching the captured texture UVs.
-internal sealed record PortraitImage(int Width, int Height, byte[] Rgba);
+public sealed record PortraitImage(int Width, int Height, byte[] Rgba);
 
-internal sealed record PortraitFeature(float X, float Y, float[] Descriptor);
+public sealed record PortraitFeature(float X, float Y, float[] Descriptor);
 
-internal static class PortraitImageFeatures
+public static class PortraitImageFeatures
 {
-    internal static List<PortraitFeature> Extract(
-        PortraitImage image,
-        CancellationToken cancellation
-    )
+    public static List<PortraitFeature> Extract(PortraitImage image, CancellationToken cancellation)
     {
         using var buffers = new ScratchBuffers(image.Width * image.Height);
         var gray = buffers.Rent();

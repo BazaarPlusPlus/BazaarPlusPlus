@@ -4,19 +4,19 @@ namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 // Coordinates are reference-image pixels divided by image height, with a bottom-left origin.
 // This is the same 24-segment arch used by the native portrait mask.
-internal readonly record struct PortraitFrameGeometry(
+public readonly record struct PortraitFrameGeometry(
     float Left,
     float Bottom,
     float Right,
     float Top
 )
 {
-    internal const int ArchSegments = 24;
-    internal float Width => Right - Left;
-    internal float Height => Top - Bottom;
-    internal float Bevel => Math.Min(Width, Height) * 0.007f;
+    public const int ArchSegments = 24;
+    public float Width => Right - Left;
+    public float Height => Top - Bottom;
+    public float Bevel => Math.Min(Width, Height) * 0.007f;
 
-    internal float Roof(float x)
+    public float Roof(float x)
     {
         var segment = Math.Max(0f, Math.Min(ArchSegments, (x - Left) / Width * ArchSegments));
         var index = Math.Min(ArchSegments - 1, (int)segment);
@@ -26,7 +26,7 @@ internal readonly record struct PortraitFrameGeometry(
         return Top - Height * 0.15f * (a * a * (1 - t) + b * b * t);
     }
 
-    internal bool Contains(float x, float y) =>
+    public bool Contains(float x, float y) =>
         x >= Left
         && x <= Right
         && y >= Bottom

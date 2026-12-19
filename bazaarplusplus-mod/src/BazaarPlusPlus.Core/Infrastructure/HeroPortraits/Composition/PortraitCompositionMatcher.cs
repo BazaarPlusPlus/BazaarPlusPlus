@@ -2,13 +2,13 @@
 
 namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
-internal readonly record struct PortraitPoint(float X, float Y);
+public readonly record struct PortraitPoint(float X, float Y);
 
-internal sealed record PortraitBoneInfluence(float Weight, int[] Ancestors);
+public sealed record PortraitBoneInfluence(float Weight, int[] Ancestors);
 
-internal sealed record PortraitRigBinding(PortraitBoneInfluence[] Influences);
+public sealed record PortraitRigBinding(PortraitBoneInfluence[] Influences);
 
-internal sealed record PortraitTriangle(
+public sealed record PortraitTriangle(
     int Page,
     PortraitPoint A,
     PortraitPoint B,
@@ -22,23 +22,23 @@ internal sealed record PortraitTriangle(
     PortraitRigBinding? Rig = null
 );
 
-internal sealed record PortraitPose(
+public sealed record PortraitPose(
     float Time,
     PortraitTriangle[] Triangles,
     bool BreakoutSupported = true,
     string[]? DrawOrder = null
 );
 
-internal sealed record PortraitCapturedImages(PortraitImage Reference, PortraitImage[] Pages);
+public sealed record PortraitCapturedImages(PortraitImage Reference, PortraitImage[] Pages);
 
-internal sealed record PortraitCompositionInput(
+public sealed record PortraitCompositionInput(
     PortraitImage Reference,
     PortraitImage[] Pages,
     PortraitPose[] Poses
 );
 
 // Scale and translation map character-local coordinates into reference pixels / image height.
-internal sealed record PortraitComposition(
+public sealed record PortraitComposition(
     float Scale,
     float X,
     float Y,
@@ -49,7 +49,7 @@ internal sealed record PortraitComposition(
     float SpreadY
 );
 
-internal static class PortraitCompositionMatcher
+public static class PortraitCompositionMatcher
 {
     private sealed record ImageMatch(
         int Id,
@@ -96,7 +96,7 @@ internal static class PortraitCompositionMatcher
 
     private const float InlierRadius = 0.018f;
 
-    internal static PortraitComposition? Match(
+    public static PortraitComposition? Match(
         PortraitCompositionInput input,
         CancellationToken cancellation
     )
@@ -200,7 +200,7 @@ internal static class PortraitCompositionMatcher
         && fit.SpreadX >= 0.12f
         && fit.SpreadY >= 0.12f;
 
-    internal static bool IsApplicable(PortraitCompositionInput input, PortraitComposition fit)
+    public static bool IsApplicable(PortraitCompositionInput input, PortraitComposition fit)
     {
         if (
             !IsReliable(fit)

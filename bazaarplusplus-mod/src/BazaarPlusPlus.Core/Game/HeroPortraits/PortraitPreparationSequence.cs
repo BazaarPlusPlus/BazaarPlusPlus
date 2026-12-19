@@ -2,9 +2,9 @@
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal static class PortraitPreparationSequence
+public static class PortraitPreparationSequence
 {
-    internal static async Task<(TComposition Composition, TFrame Frame, TPlan Plan)?> RunAsync<
+    public static async Task<(TComposition Composition, TFrame Frame, TPlan Plan)?> RunAsync<
         TComposition,
         TFrame,
         TPlan

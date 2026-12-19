@@ -4,7 +4,7 @@ using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal static class AnimatedHeroPortraitsSettingsDockEntry
+public static class AnimatedHeroPortraitsSettingsDockEntry
 {
     private static readonly LocalizedTextSet Labels = new(
         "Animated Portraits",
@@ -12,7 +12,7 @@ internal static class AnimatedHeroPortraitsSettingsDockEntry
         "動態英雄頭像"
     );
 
-    internal static CyclingSettingsDockEntry<bool> Create() =>
+    public static CyclingSettingsDockEntry<bool> Create() =>
         CyclingSettingsDockEntry<bool>.Toggle(
             BppSettingsDockOrder.AnimatedHeroPortraits,
             "AnimatedHeroPortraits",

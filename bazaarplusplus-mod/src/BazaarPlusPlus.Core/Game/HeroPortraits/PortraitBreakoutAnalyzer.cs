@@ -3,7 +3,7 @@ using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal static class PortraitBreakoutAnalyzer
+public static class PortraitBreakoutAnalyzer
 {
     private sealed class Evidence
     {
@@ -60,7 +60,7 @@ internal static class PortraitBreakoutAnalyzer
 
     private sealed record Cut(bool Vertical, float Edge, int Outward, float Low, float High);
 
-    internal static PortraitBreakoutPlan Analyze(
+    public static PortraitBreakoutPlan Analyze(
         PortraitCompositionInput input,
         PortraitComposition fit,
         PortraitFrameGeometry frame,

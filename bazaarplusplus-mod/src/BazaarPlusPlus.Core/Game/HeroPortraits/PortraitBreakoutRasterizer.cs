@@ -3,11 +3,11 @@ using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
 namespace BazaarPlusPlus.Game.HeroPortraits;
 
-internal sealed record PortraitBreakoutRaster(byte[] Pixels, int[] Owners, PortraitPoint[] Uvs);
+public sealed record PortraitBreakoutRaster(byte[] Pixels, int[] Owners, PortraitPoint[] Uvs);
 
-internal static class PortraitBreakoutRasterizer
+public static class PortraitBreakoutRasterizer
 {
-    internal static PortraitBreakoutRaster? Render(
+    public static PortraitBreakoutRaster? Render(
         PortraitImage[] pages,
         PortraitPose pose,
         PortraitComposition fit,
