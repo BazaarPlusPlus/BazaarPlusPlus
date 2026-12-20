@@ -190,15 +190,6 @@ vec3 shiftHue(vec3 rgb, float shift, float boost) {
   return (q.x + boost) * mix(vec3(1), ramp, range / (q.x + 1e-10));
 }
 ${math}
-vec3 acesToneMap(vec3 color) {
-  color = max(color, vec3(0.0));
-  const float exposure = 1.0;
-  color *= exposure;
-  // Narkowicz's ACES approximation keeps bright FX detail while retaining deep art shadows.
-  return clamp((color * (2.51 * color + 0.03)) /
-                   (color * (2.43 * color + 0.59) + 0.14),
-               0.0, 1.0);
-}
 vec3 linearToSrgb(vec3 color) {
   color = max(color, vec3(0.0));
   vec3 low = 12.92 * color;
@@ -206,7 +197,7 @@ vec3 linearToSrgb(vec3 color) {
   return mix(low, high, step(vec3(0.0031308), color));
 }
 void main() {
-  result = vec4(linearToSrgb(acesToneMap(effect())), 1);
+  result = vec4(linearToSrgb(clamp(effect(), 0.0, 1.0)), 1);
 }`;
 }
 

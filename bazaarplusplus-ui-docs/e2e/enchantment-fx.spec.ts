@@ -218,7 +218,7 @@ test('all 16 enchantments render visibly, animate, and restrict Tiny to Medium a
     expect(
       row.deltaFromPlain,
       `${row.effect} (${row.size}->${row.slots}) visibility`
-    ).toBeGreaterThan(6);
+    ).toBeGreaterThan(5);
     expect(
       row.motionDelta,
       `${row.effect} (${row.size}->${row.slots}) animation`

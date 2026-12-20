@@ -11,7 +11,7 @@ export default flow +
   ramp = mix(ramp, vec3(1.0, 0.21, 0.014), levels.y);
   ramp = mix(ramp, vec3(1.0, 0.40, 0.028), levels.z);
   ramp = mix(ramp, vec3(1.0, 0.67, 0.18), levels.w);
-  vec3 base = tintFlame(f, ramp, vec3(1.0, 2.35, 14.0), vec3(0.58, 0.13, 0.012), 0.72);
+  vec3 base = tintFlame(f, ramp, vec3(1.0, 4.252336, 100000.0), vec3(0.84, 0.22, 0.025), 0.84);
   vec2 pos = center() * vec2(aspect, 1.0);
   float sparks = spark(uv * vec2(1, 2) + pos + vec2(-0.75, 2), vec2(0.3, 12), -0.14) +
                  spark(uv * vec2(4, 8) + pos + vec2(-3.75, 3), vec2(0.1, 12), -0.28);

@@ -83,10 +83,10 @@ describe('PremiumCard program selection', () => {
     expect(await fragment({ ...atlas, version: 2 }, 'Shiny', false)).toBeNull();
   });
 
-  it('uses linear exposure, ACES rolloff, and sRGB output for every shader', async () => {
+  it('clamps linear output before sRGB conversion for every shader', async () => {
     const source = await fragment(material('Fiery', 'FIERY'), 'Fiery', false);
-    expect(source).toContain('vec3 acesToneMap');
-    expect(source).toContain('linearToSrgb(acesToneMap(effect()))');
+    expect(source).not.toContain('vec3 acesToneMap');
+    expect(source).toContain('linearToSrgb(clamp(effect(), 0.0, 1.0))');
     expect(source).toContain('uniform float _MainTex_MipBias');
     expect(source).toContain('texture(_MainTex, uv, _MainTex_MipBias)');
     expect(source).not.toContain('vec3 rgb = clamp(effect()');

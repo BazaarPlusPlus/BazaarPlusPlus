@@ -7,8 +7,8 @@ import {
 } from './program';
 import type { Enchantment } from '../types';
 
-const MAX_FACE_EDGE = 640;
-const MAX_FACE_PIXELS = 256 * 1024;
+const MAX_FACE_EDGE = 1024;
+const MAX_FACE_PIXELS = 768 * 1024;
 const MAX_CACHED_TEXTURES = 32;
 const TEXTURE_GRACE_MS = 15_000;
 
