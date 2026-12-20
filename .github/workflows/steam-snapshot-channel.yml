@@ -235,7 +235,7 @@ jobs:
         run: |
           case "$KIND:$VERIFY" in
             content:*) check='The assemblies are the locked ones, so this run did not build the Mod again.' ;;
-            code:success) check="The Mod checks passed on: $(jq -r 'join(\", \")' <<< \"$VERIFIED_PLATFORMS\")." ;;
+            code:success) check="The Mod checks passed on: $(jq -r 'join(", ")' <<< "$VERIFIED_PLATFORMS")." ;;
             code:skipped)
               if [[ "$VERIFIED_PLATFORMS" == '[]' ]]; then
                 check='The ptr macOS verification lane was intentionally skipped, so no Mod check ran for this capture.'
