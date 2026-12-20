@@ -36,24 +36,18 @@ internal sealed partial class CollectionPanelView
                 i % Sizes.SourceChipsPerRow == Sizes.SourceChipsPerRow - 1 ? 0f : UiSpacing.Sm;
             _sourceChips[source.SourceKey] = chip;
             _sourceChipIcons[source.SourceKey] = icon;
-            _sourceOptions.Add(source);
+            _sourceChipOrder.Add(source.SourceKey);
             sourceLine!.Add(chip);
         }
     }
 
     private bool SourceChipsMatch(IReadOnlyList<CollectionSourceOptionViewModel> sources)
     {
-        if (_sourceOptions.Count != sources.Count)
+        if (_sourceChipOrder.Count != sources.Count)
             return false;
         for (var i = 0; i < sources.Count; i++)
         {
-            if (
-                !string.Equals(
-                    _sourceOptions[i].SourceKey,
-                    sources[i].SourceKey,
-                    StringComparison.Ordinal
-                )
-            )
+            if (!string.Equals(_sourceChipOrder[i], sources[i].SourceKey, StringComparison.Ordinal))
                 return false;
         }
         return true;
@@ -69,32 +63,32 @@ internal sealed partial class CollectionPanelView
 
         _sourceChips.Clear();
         _sourceChipIcons.Clear();
-        _sourceOptions.Clear();
+        _sourceChipOrder.Clear();
         _sourceChipRow?.Clear();
     }
 
-    private void RefreshSourceCells()
+    private void RefreshSourceCells(
+        string? selectedSourceKey,
+        IReadOnlyCollection<string> encounteredSourceKeys,
+        bool sourceSelectorEnabled
+    )
     {
-        foreach (var source in _sourceOptions)
+        foreach (var sourceKey in _sourceChipOrder)
         {
-            if (!_sourceChips.TryGetValue(source.SourceKey, out var chip))
+            if (!_sourceChips.TryGetValue(sourceKey, out var chip))
                 continue;
 
-            var selected = string.Equals(
-                source.SourceKey,
-                _selectedSourceKey,
-                StringComparison.Ordinal
-            );
-            _sourceChipIcons.TryGetValue(source.SourceKey, out var icon);
+            var selected = string.Equals(sourceKey, selectedSourceKey, StringComparison.Ordinal);
+            _sourceChipIcons.TryGetValue(sourceKey, out var icon);
             RefreshSourceChip(chip, selected);
             RefreshSourceSelectionRing(chip, selected);
             if (icon != null)
                 RefreshSourceEncounterHighlight(
                     icon,
-                    _encounteredSourceKeys.Contains(source.SourceKey) && !selected
+                    encounteredSourceKeys.Contains(sourceKey) && !selected
                 );
-            chip.SetEnabled(_sourceSelectorEnabled);
-            chip.style.opacity = _sourceSelectorEnabled ? 1f : 0.58f;
+            chip.SetEnabled(sourceSelectorEnabled);
+            chip.style.opacity = sourceSelectorEnabled ? 1f : 0.58f;
         }
     }
 
@@ -104,17 +98,11 @@ internal sealed partial class CollectionPanelView
         out VisualElement icon
     )
     {
-        var chip = CreateButton(
-            string.Empty,
-            onClick,
-            CurrentSourceChipBox(),
-            CurrentSourceChipBox(),
-            fixedWidth: false
-        );
+        var box = CurrentSourceChipBox();
+        var chip = CreateButton(string.Empty, onClick, box, box, fixedWidth: false);
         chip.style.flexDirection = FlexDirection.Row;
         chip.style.justifyContent = Justify.Center;
         chip.style.alignItems = Align.Center;
-        chip.style.marginRight = UiSpacing.Sm;
         chip.style.marginBottom = UiSpacing.Xs;
         StyleCollectionChip(chip, InGameTheme.NeutralChip, InGameTheme.NeutralInk);
         UiStyle.Radius(chip.style, Radii.CollectionPortraitChip);
@@ -122,7 +110,7 @@ internal sealed partial class CollectionPanelView
         icon = CreateSourceChipIcon(source.DisplayName);
         chip.Add(icon);
         chip.Add(CreateSourceSelectionRing());
-        ResizeSourceChip(chip, icon, CurrentSourceChipBox());
+        ResizeSourceChip(chip, icon, box);
         LoadSourceChipIcon(source.SourceKey, source.RepresentativeTemplateId, icon);
         return chip;
     }

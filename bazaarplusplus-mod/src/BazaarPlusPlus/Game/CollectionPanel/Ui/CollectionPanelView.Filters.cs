@@ -728,17 +728,14 @@ internal sealed partial class CollectionPanelView
         return ring;
     }
 
-    private static void RefreshSourceSelectionRing(Button chip, bool selected, bool open = false)
+    private static void RefreshSourceSelectionRing(Button chip, bool selected)
     {
         var ring = chip.Q<VisualElement>(SourceChipSelectionRingName);
         if (ring == null)
             return;
 
-        ring.style.display = selected || open ? DisplayStyle.Flex : DisplayStyle.None;
-        UiStyle.BorderColor(
-            ring.style,
-            selected ? InGameTheme.SelectRule : InGameTheme.NeutralInkMuted
-        );
+        ring.style.display = selected ? DisplayStyle.Flex : DisplayStyle.None;
+        UiStyle.BorderColor(ring.style, InGameTheme.SelectRule);
     }
 
     private float CurrentSourceChipBox() =>

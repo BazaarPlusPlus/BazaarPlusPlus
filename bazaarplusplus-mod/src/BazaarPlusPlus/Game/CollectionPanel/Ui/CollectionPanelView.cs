@@ -146,11 +146,7 @@ internal sealed partial class CollectionPanelView : IDisposable
     private readonly Dictionary<string, VisualElement> _sourceChipIcons = new(
         StringComparer.Ordinal
     );
-    private readonly List<CollectionSourceOptionViewModel> _sourceOptions = new();
-
-    private string? _selectedSourceKey;
-    private IReadOnlyCollection<string> _encounteredSourceKeys = Array.Empty<string>();
-    private bool _sourceSelectorEnabled = true;
+    private readonly List<string> _sourceChipOrder = new();
     private Rect _lastGridBounds;
     private float _appliedHeroChipBox = -1f;
     private float _appliedSourceChipBox = -1f;
@@ -396,9 +392,6 @@ internal sealed partial class CollectionPanelView : IDisposable
         EnsureTierChips(model.AvailableTiers);
         EnsureSizeChips(model.AvailableSizes);
         RefreshFacetChips(model);
-        _selectedSourceKey = model.SelectedSourceKey;
-        _encounteredSourceKeys = model.EncounteredMerchantSourceKeys;
-        _sourceSelectorEnabled = model.SourceSelectorEnabled;
         EnsureSourceChips(model.AvailableSources);
         RefreshTextMatchModeControl(_keywordMatchModeButton, model.KeywordMatchMode);
         RefreshTextMatchModeControl(_tagMatchModeButton, model.TagMatchMode);
@@ -450,7 +443,11 @@ internal sealed partial class CollectionPanelView : IDisposable
                 display.AccentColor
             );
         }
-        RefreshSourceCells();
+        RefreshSourceCells(
+            model.SelectedSourceKey,
+            model.EncounteredMerchantSourceKeys,
+            model.SourceSelectorEnabled
+        );
         if (_dayToggleButton != null)
         {
             RefreshDayToggle(model.DayFilterValue, model.DayFilterActive);

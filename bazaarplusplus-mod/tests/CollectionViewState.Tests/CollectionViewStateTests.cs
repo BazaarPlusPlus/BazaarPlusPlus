@@ -994,6 +994,25 @@ public sealed class CollectionViewStateTests
             "Selecting a source resolves its offer pool against the catalog."
         );
 
+        var weaponsOnly = state.ToggleSource(weapons.SourceKey)!.Model;
+        AssertEqual(
+            weapons.SourceKey,
+            weaponsOnly.SelectedSourceKey,
+            "Switching sources keeps the newly selected source's own key."
+        );
+        AssertEqual(
+            1,
+            grid.LastPublishedCards.Count,
+            "Switching to the weapon source narrows the result to weapon cards."
+        );
+
+        var cleared = state.ToggleSource(weapons.SourceKey)!.Model;
+        AssertEqual(
+            null,
+            cleared.SelectedSourceKey,
+            "Toggling the selected source again clears source selection."
+        );
+
         var inRunState = new CollectionViewState(grid, sourceCatalog, dayTiers, prefs);
         inRunState.Open(
             CollectionOpenFacts.InRun(
