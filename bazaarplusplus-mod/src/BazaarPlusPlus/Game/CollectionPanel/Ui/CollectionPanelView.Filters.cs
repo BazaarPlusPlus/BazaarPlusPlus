@@ -412,8 +412,6 @@ internal sealed partial class CollectionPanelView
             if (_sourceChipIcons.TryGetValue(pair.Key, out var iconElement))
                 ResizeSourceChip(pair.Value, iconElement, box);
         }
-        foreach (var (chip, icon) in _foldMemberChips.Values)
-            ResizeSourceChip(chip, icon, box);
     }
 
     private static float CalculatePortraitChipBox(float rowWidth, int chipsPerRow)

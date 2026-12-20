@@ -110,8 +110,7 @@ internal sealed class CollectionPanel : MonoBehaviour
             _gridPort,
             StaticCollectionSourceCatalog.Instance,
             new CollectionDayTierSource(dayTierResolver),
-            _heroPreferenceStore,
-            foldSources: true
+            _heroPreferenceStore
         );
     }
 
@@ -133,14 +132,11 @@ internal sealed class CollectionPanel : MonoBehaviour
             )
             {
                 OnSceneChanged = DisposeUnityRuntime,
-                IsModalInputActive = () =>
-                    _inspection.BlocksInput || _view?.IsSourceFoldOpen == true,
+                IsModalInputActive = () => _inspection.BlocksInput,
                 DismissModal = () =>
                 {
                     if (_inspection.BlocksInput)
                         _inspection.Close();
-                    else
-                        _view?.CollapseSourceFold();
                 },
             },
             BppHotkeyActionId.ToggleCollectionPanel,

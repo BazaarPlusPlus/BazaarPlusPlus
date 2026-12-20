@@ -17,8 +17,7 @@ public sealed class CollectionSourceEntry
         IReadOnlyList<CollectionSourceOfferSegment> offerSegments,
         string group,
         int order,
-        int groupDisplayIndex,
-        string? fold = null
+        int groupDisplayIndex
     )
     {
         SourceKey = sourceKey;
@@ -32,7 +31,6 @@ public sealed class CollectionSourceEntry
         Group = group;
         Order = order;
         GroupDisplayIndex = groupDisplayIndex;
-        Fold = fold;
         OfferRuleFingerprint = BuildOfferRuleFingerprint(offerSegments);
         SuppressDayGate = offerSegments.Count > 0 && offerSegments[0].Rule.StartingTier != null;
     }
@@ -62,8 +60,6 @@ public sealed class CollectionSourceEntry
     public int Order { get; }
 
     public int GroupDisplayIndex { get; }
-
-    public string? Fold { get; }
 
     public bool AppliesToHero(CardHero hero) =>
         AvailableHeroes.Count == 0 || AvailableHeroes.Contains(hero);

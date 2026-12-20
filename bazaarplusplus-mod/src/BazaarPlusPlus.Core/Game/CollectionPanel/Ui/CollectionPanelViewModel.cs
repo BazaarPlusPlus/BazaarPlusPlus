@@ -46,7 +46,5 @@ public sealed class CollectionPanelViewModel
     public IReadOnlyList<CollectionSourceOptionViewModel> AvailableSources { get; set; } =
         Array.Empty<CollectionSourceOptionViewModel>();
 
-    public IReadOnlyList<CollectionSourceGroup> SourceGroups { get; set; } =
-        Array.Empty<CollectionSourceGroup>();
     public float ContentHeight { get; set; }
 }
