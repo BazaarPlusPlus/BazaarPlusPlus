@@ -32,14 +32,27 @@ function publicPrefix(
   return prefix ? { path: `/${prefix}${exact ? '' : '/'}`, exact } : null;
 }
 
-function expression(
-  domain: string,
-  target: { path: string; exact: boolean }
-): string {
-  const predicate = target.exact
+function entryPredicate(entry: CdnEntry): string {
+  if (entry.id === 'public-versioned-installer')
+    return [
+      'starts_with(http.request.uri.path, "/installer/")',
+      'not starts_with(http.request.uri.path, "/installer/latest")',
+      'not starts_with(http.request.uri.path, "/installer/candidates/")'
+    ].join(' and ');
+  const target = publicPrefix(entry.pattern);
+  if (!target) throw new Error(`CDN entry ${entry.id} has no public prefix`);
+  return target.exact
     ? `http.request.uri.path eq "${target.path}"`
     : `starts_with(http.request.uri.path, "${target.path}")`;
-  return `(http.host eq "${domain}" and ${predicate})`;
+}
+
+function expression(domain: string, entries: CdnEntry[]): string {
+  if (entries.length === 0)
+    throw new Error('Cloudflare rule has no CDN entries');
+  const predicates = [...new Set(entries.map(entryPredicate))];
+  const paths =
+    predicates.length === 1 ? predicates[0] : `(${predicates.join(' or ')})`;
+  return `(http.host eq "${domain}" and ${paths})`;
 }
 
 function publicEntries(registry: CdnRegistry): CdnEntry[] {
@@ -53,30 +66,65 @@ function publicEntries(registry: CdnRegistry): CdnEntry[] {
 
 export function renderDesiredRules(registry = readCdnRegistry()) {
   const entries = publicEntries(registry);
-  const cacheRules = entries.map((entry) => {
-    const target = publicPrefix(entry.pattern);
-    if (!target) throw new Error(`CDN entry ${entry.id} has no public prefix`);
-    const noStore = entry.edgeRule === 'bypass-cache';
-    return {
-      ref: entry.id,
-      description: `Governance ${entry.id}`,
-      expression: expression(registry.domain, target),
-      action: 'set_cache_settings',
-      action_parameters: noStore
-        ? { cache: false }
-        : {
+  const candidates = entries.filter(
+    (entry) => entry.edgeRule === 'bypass-cache'
+  );
+  const immutable = entries.filter((entry) =>
+    [
+      'public-card-art-webp',
+      'public-card-art-json',
+      'public-managed-chunks',
+      'public-android-interop',
+      'public-versioned-installer'
+    ].includes(entry.id)
+  );
+  const mutable = entries.filter(
+    (entry) => !candidates.includes(entry) && !immutable.includes(entry)
+  );
+  const cacheRules = [
+    candidates.length
+      ? {
+          ref: 'public-candidates',
+          description: 'Governance public-candidates',
+          enabled: true,
+          expression: expression(registry.domain, candidates),
+          action: 'set_cache_settings',
+          action_parameters: { cache: false }
+        }
+      : null,
+    immutable.length
+      ? {
+          ref: 'public-immutable',
+          description: 'Governance immutable public CDN objects',
+          enabled: true,
+          expression: expression(registry.domain, immutable),
+          action: 'set_cache_settings',
+          action_parameters: {
             cache: true,
             edge_ttl: { mode: 'respect_origin' }
           }
-    };
-  });
-  const headerRules = entries.map((entry) => {
-    const target = publicPrefix(entry.pattern);
-    if (!target) throw new Error(`CDN entry ${entry.id} has no public prefix`);
-    return {
-      ref: entry.id,
-      description: `Public CORS ${entry.id}`,
-      expression: expression(registry.domain, target),
+        }
+      : null,
+    mutable.length
+      ? {
+          ref: 'public-mutable',
+          description: 'Governance mutable public CDN objects',
+          enabled: true,
+          expression: expression(registry.domain, mutable),
+          action: 'set_cache_settings',
+          action_parameters: {
+            cache: true,
+            edge_ttl: { mode: 'respect_origin' }
+          }
+        }
+      : null
+  ].filter((rule): rule is NonNullable<typeof rule> => rule !== null);
+  const headerRules = [
+    {
+      ref: 'public-cors',
+      description: 'Public CDN CORS headers',
+      enabled: true,
+      expression: expression(registry.domain, entries),
       action: 'rewrite',
       action_parameters: {
         headers: {
@@ -84,8 +132,8 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
           Vary: { operation: 'remove' }
         }
       }
-    };
-  });
+    }
+  ];
   const lifecycle = registry.entries
     .filter((entry) => /^(?:14d|8d)/.test(entry.retention))
     .map((entry) => ({
@@ -135,19 +183,41 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
   };
 }
 
-function comparable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(comparable);
+function comparable(value: unknown, stripRuleMetadata = false): unknown {
+  if (Array.isArray(value))
+    return value.map((item) => comparable(item, stripRuleMetadata));
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .filter(([key]) => !['id', 'last_updated', 'version'].includes(key))
+        .filter(
+          ([key]) =>
+            !['last_updated', 'version'].includes(key) &&
+            (!stripRuleMetadata || key !== 'id')
+        )
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, item]) => [key, comparable(item)])
+        .map(([key, item]) => [key, comparable(item, stripRuleMetadata)])
     );
   return value;
 }
 
-function comparableRules(value: unknown): unknown {
+function comparableRuleset(value: unknown): unknown {
+  if (
+    value &&
+    typeof value === 'object' &&
+    Array.isArray((value as { rules?: unknown }).rules)
+  )
+    return {
+      rules: (value as { rules: Record<string, unknown>[] }).rules.map(
+        (rule) => ({
+          enabled: true,
+          ...rule
+        })
+      )
+    };
+  return { rules: [] };
+}
+
+function comparableLifecycle(value: unknown): unknown {
   if (
     value &&
     typeof value === 'object' &&
@@ -220,8 +290,8 @@ export async function checkCloudflareDrift({
         const actual = await getJson(url, token, fetchImpl);
         result.checked.push(name);
         if (
-          JSON.stringify(comparable(comparableRules(actual))) !==
-          JSON.stringify(comparable(comparableRules(wanted)))
+          JSON.stringify(comparable(comparableRuleset(actual), true)) !==
+          JSON.stringify(comparable(comparableRuleset(wanted), true))
         )
           result.drift.push(`${name} rules differ from governance/cdn.json`);
       } catch (error) {
@@ -251,8 +321,8 @@ export async function checkCloudflareDrift({
         const actual = await getJson(url, token, fetchImpl);
         result.checked.push(`lifecycle ${bucket}`);
         if (
-          JSON.stringify(comparable(comparableRules(actual))) !==
-          JSON.stringify(comparable(comparableRules(wanted)))
+          JSON.stringify(comparable(comparableLifecycle(actual))) !==
+          JSON.stringify(comparable(comparableLifecycle(wanted)))
         )
           result.drift.push(
             `lifecycle ${bucket} differs from governance/cdn.json`

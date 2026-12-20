@@ -180,7 +180,7 @@ if (import.meta.main) {
     `Scheduled workflow failed: ${env('GITHUB_WORKFLOW') ?? 'unknown workflow'}`;
   const details =
     env('OPS_ALERT_DETAILS') ??
-    `Job ${env('GITHUB_JOB') ?? 'unknown'} failed on attempt ${env('GITHUB_RUN_ATTEMPT') ?? 'unknown'}.`;
+    `Workflow ${env('GITHUB_WORKFLOW') ?? 'unknown'} failed on attempt ${env('GITHUB_RUN_ATTEMPT') ?? 'unknown'}.`;
   const result = await upsertOpsAlert({ key, summary, details });
   await sendOptionalQq(summary);
   if (result === 'skipped' && env('GITHUB_TOKEN') && env('GITHUB_REPOSITORY'))

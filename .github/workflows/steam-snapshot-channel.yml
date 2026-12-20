@@ -279,8 +279,8 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      OPS_ALERT_KEY: steam-snapshot-channel
-      OPS_ALERT_SUMMARY: Scheduled Steam snapshot workflow failed
+      OPS_ALERT_KEY: steam-snapshot-channel-${{ inputs.channel }}
+      OPS_ALERT_SUMMARY: Scheduled Steam snapshot workflow failed for ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

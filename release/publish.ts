@@ -71,6 +71,17 @@ import { assertAndroidSigner } from './android-publish.ts';
 import { purgeCdnUrls } from './cf-purge.ts';
 import type { PurgeCallback } from './cf-purge.ts';
 
+async function purgeAfterPublish(
+  urls: readonly string[],
+  purge: PurgeCallback | undefined,
+  log: (line: string) => void
+): Promise<void> {
+  // Callers that own an R2 store must opt into the network side effect. The CLI
+  // supplies this callback for environment-backed releases, while unit tests
+  // can omit it safely.
+  if (purge) await purgeCdnUrls(urls, { purge, log });
+}
+
 export { uploadPlatform } from './desktop-publish.ts';
 export type { UploadPlatformOptions } from './desktop-publish.ts';
 export { uploadAndroidPlatform } from './android-publish.ts';
@@ -575,11 +586,11 @@ export async function promotePlatform({
   const platformUrl = `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(key)}`;
   const modUrl = `https://cdn.bazaarplusplus.com/installer/${modManifestPath(key)}`;
   if (!lockstep) {
-    await purgeCdnUrls([platformUrl, modUrl], { purge, log });
+    await purgeAfterPublish([platformUrl, modUrl], purge, log);
     return { platform: manifest, latest: null, advanced: false };
   }
   const latest = await advanceLockstepIfReady(store, log);
-  await purgeCdnUrls(
+  await purgeAfterPublish(
     [
       platformUrl,
       modUrl,
@@ -587,7 +598,8 @@ export async function promotePlatform({
         ? ['https://cdn.bazaarplusplus.com/installer/latest.json']
         : [])
     ],
-    { purge, log }
+    purge,
+    log
   );
   return {
     platform: manifest,
@@ -650,18 +662,20 @@ export async function promoteRelease({
     });
     await writeModManifest(store, plan.key, manifest);
     stored.push(manifest);
-    await purgeCdnUrls(
+    await purgeAfterPublish(
       [
         `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(plan.key)}`,
         `https://cdn.bazaarplusplus.com/installer/${modManifestPath(plan.key)}`
       ],
-      { purge, log }
+      purge,
+      log
     );
   }
   const latest = (await writeLockstepManifest(store, stored)).latest;
-  await purgeCdnUrls(['https://cdn.bazaarplusplus.com/installer/latest.json'], {
+  await purgeAfterPublish(
+    ['https://cdn.bazaarplusplus.com/installer/latest.json'],
     purge,
     log
-  });
+  );
   return latest;
 }

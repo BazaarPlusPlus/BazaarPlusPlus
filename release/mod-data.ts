@@ -190,6 +190,7 @@ export async function uploadModData(
   file: string,
   { store, purge, log }: UploadModDataOptions = {}
 ): Promise<string> {
+  const storeProvided = store !== undefined;
   const bytes = fs.readFileSync(file);
   const key = modDataObject(name, bytes);
   store ??= r2StoreFromEnvironment(process.env, {
@@ -197,10 +198,11 @@ export async function uploadModData(
     prefix: MOD_DATA_PREFIX
   });
   await putReplaceable(store, key, bytes, 'application/json');
-  await purgeCdnUrls(
-    [`https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`],
-    { purge, log }
-  );
+  if (purge || !storeProvided)
+    await purgeCdnUrls(
+      [`https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`],
+      { purge, log }
+    );
   return `https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`;
 }
 
