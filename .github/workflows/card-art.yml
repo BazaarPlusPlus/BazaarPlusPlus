@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Force re-extract and publish even when Steam/GameData ETags match
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -43,7 +49,11 @@ jobs:
             404) rm "$RUNNER_TEMP/previous.json" ;;
             *) echo "Previous Card Art index returned HTTP $status" >&2; exit 1 ;;
           esac
-          state="$(just release::card-art stale "$RUNNER_TEMP/previous.json" | tail -n 1)"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            state='{"stale":true,"reason":"forced"}'
+          else
+            state="$(just release::card-art stale "$RUNNER_TEMP/previous.json" | tail -n 1)"
+          fi
           echo "stale=$(jq -r .stale <<< "$state")" >> "$GITHUB_OUTPUT"
           echo "Card Art source: $state" >> "$GITHUB_STEP_SUMMARY"
       - name: Download the art bundles and GameData
