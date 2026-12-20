@@ -130,6 +130,7 @@ interface RequestOptions {
   payloadHash?: string;
   timeoutMs?: number;
   query?: Record<string, string>;
+  bucketRoot?: boolean;
 }
 
 export interface R2ObjectSummary {
@@ -325,8 +326,7 @@ export function createR2Store({
   function assertObjectKey(key: string): void {
     if (
       typeof key !== 'string' ||
-      (key !== '' &&
-        key.split('/').some((part) => !part || part === '.' || part === '..'))
+      key.split('/').some((part) => !part || part === '.' || part === '..')
     )
       throw new Error('Invalid R2 object key');
   }
@@ -335,6 +335,10 @@ export function createR2Store({
     assertObjectKey(key);
     const stored = prefix ? `${prefix}/${key}` : key;
     return `/${encode(bucket)}/${stored.split('/').map(encode).join('/')}`;
+  }
+
+  function encodedBucketRootPath(): string {
+    return `/${encode(bucket)}/`;
   }
 
   function defaultCacheControl(key: string): string | undefined {
@@ -362,14 +366,14 @@ export function createR2Store({
     key: string,
     body?: Buffer | ReadableStream<Uint8Array>,
     extraHeaders: Record<string, string> = {},
-    { payloadHash, timeoutMs, query }: RequestOptions = {}
+    { payloadHash, timeoutMs, query, bucketRoot = false }: RequestOptions = {}
   ): Promise<Response> {
     if (payloadHash === undefined) {
       if (body instanceof ReadableStream)
         throw new Error('A streamed R2 request needs its payload hash');
       payloadHash = digest(body ?? Buffer.alloc(0));
     }
-    const path = encodedStoredPath(key);
+    const path = bucketRoot ? encodedBucketRootPath() : encodedStoredPath(key);
     const queryEntries = Object.entries(query ?? {}).sort(([left], [right]) =>
       left < right ? -1 : left > right ? 1 : 0
     );
@@ -398,8 +402,8 @@ export function createR2Store({
     const signedHeaders = names.join(';');
     const canonical = [
       method,
-      uri,
-      '',
+      path,
+      queryString,
       canonicalHeaders,
       signedHeaders,
       payloadHash
@@ -635,15 +639,18 @@ function decodeXmlEntities(value: string): string {
   return value.replace(
     /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,
     (entity) => {
-      if (entity === '&amp;') return '&';
-      if (entity === '&lt;') return '<';
-      if (entity === '&gt;') return '>';
-      if (entity === '&quot;') return '"';
-      if (entity === '&apos;') return "'";
-      const code = entity.toLowerCase().startsWith('&#x')
+      const normalized = entity.toLowerCase();
+      if (normalized === '&amp;') return '&';
+      if (normalized === '&lt;') return '<';
+      if (normalized === '&gt;') return '>';
+      if (normalized === '&quot;') return '"';
+      if (normalized === '&apos;') return "'";
+      const code = normalized.startsWith('&#x')
         ? Number.parseInt(entity.slice(3, -1), 16)
         : Number.parseInt(entity.slice(2, -1), 10);
-      return Number.isSafeInteger(code) ? String.fromCodePoint(code) : entity;
+      return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : entity;
     }
   );
 }
@@ -654,12 +661,21 @@ function xmlTag(xml: string, tag: string): string | null {
 }
 
 export function parseR2ListXml(xml: string): R2ListResult {
+  if (!/<ListBucketResult(?:\s|>)/.test(xml) || /<Error(?:\s|>)/.test(xml))
+    throw new Error('R2 ListObjectsV2 returned an invalid XML document');
   const objects: R2ObjectSummary[] = [];
   for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
     const content = match[1];
     const key = xmlTag(content, 'Key');
-    const size = Number(xmlTag(content, 'Size'));
-    if (key === null || !Number.isSafeInteger(size) || size < 0)
+    const sizeText = xmlTag(content, 'Size');
+    const size = Number(sizeText);
+    if (
+      key === null ||
+      sizeText === null ||
+      !/^\d+$/.test(sizeText) ||
+      !Number.isSafeInteger(size) ||
+      size < 0
+    )
       throw new Error('R2 ListObjectsV2 returned an invalid object');
     const lastModifiedText = xmlTag(content, 'LastModified');
     const lastModified = lastModifiedText ? new Date(lastModifiedText) : null;
@@ -712,6 +728,7 @@ export function createR2BucketAdmin({
     get: (key: string, options?: GetOptions) => store.get(key, options),
     async list({ prefix = '', continuationToken } = {}) {
       const response = await storeWithAdmin.requestAdmin('GET', '', {
+        bucketRoot: true,
         query: {
           'list-type': '2',
           ...(prefix ? { prefix } : {}),

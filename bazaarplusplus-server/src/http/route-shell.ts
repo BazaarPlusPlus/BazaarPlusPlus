@@ -103,15 +103,20 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
   if (route.auth !== undefined) {
     const outcome = authenticateServiceToken(request, env, route.auth);
     if (outcome !== 'authorized') {
-      if (outcome === 'invalid_configuration') {
-        logError('worker.http_error', {
-          request_id: requestId,
-          route: path,
-          status: 500,
-          code: 'invalid_configuration'
-        });
-      }
-      return errorResponse(authDenial(outcome), requestId);
+      const denial = authDenial(outcome);
+      const telemetry =
+        outcome === 'invalid_configuration'
+          ? { status: 500, code: 'invalid_configuration' }
+          : { status: denial.status, code: denial.code };
+      logError('worker.http_error', {
+        request_id: requestId,
+        route: path,
+        ...telemetry,
+        ...(outcome === 'invalid_configuration'
+          ? {}
+          : { reason: 'auth_denied' })
+      });
+      return errorResponse(denial, requestId);
     }
   }
 

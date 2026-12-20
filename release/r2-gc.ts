@@ -9,7 +9,8 @@ import {
   interopManifestKey,
   snapshotBlobKey,
   snapshotManifestKey,
-  readGameLibsLock
+  readGameLibsLock,
+  validateGameLibsLock
 } from './snapshot-lock.ts';
 import type {
   GameLibsLock,
@@ -19,6 +20,7 @@ import type {
 import {
   credentialsFromApiToken,
   RELEASE_BUCKET,
+  RELEASE_PREFIX,
   createR2BucketAdmin
 } from './r2-store.ts';
 import type { R2BucketAdmin, R2ObjectSummary } from './r2-store.ts';
@@ -159,7 +161,8 @@ async function planGameLibs(options: GcOptions): Promise<GcManifest> {
   const manifestBodies: { key: string; bytes: Buffer }[] = [];
   for (const key of keptManifestKeys) {
     const object = await options.store.get(key, { maxBytes: 1024 * 1024 });
-    if (object) manifestBodies.push({ key, bytes: object.bytes });
+    if (!object) throw new Error(`R2 GC cannot read game-libs manifest ${key}`);
+    manifestBodies.push({ key, bytes: object.bytes });
   }
   const keep = new Set<string>(keptManifestKeys);
   const allKeys = objects.map(({ key }) => key);
@@ -207,6 +210,17 @@ function addCardReference(value: unknown, keep: Set<string>): void {
     for (const item of Object.values(value)) addCardReference(item, keep);
 }
 
+function releaseVersionsIn(value: unknown, versions: Set<string>): void {
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'version' && typeof child === 'string') versions.add(child);
+      releaseVersionsIn(child, versions);
+    }
+  } else if (Array.isArray(value)) {
+    for (const child of value) releaseVersionsIn(child, versions);
+  }
+}
+
 function semverParts(version: string): number[] {
   return version.split('-')[0].split('.').map(Number);
 }
@@ -216,7 +230,23 @@ function compareVersions(left: string, right: string): number {
     b = semverParts(right);
   for (let i = 0; i < 3; i++)
     if (a[i] !== b[i]) return (b[i] ?? 0) - (a[i] ?? 0);
+  const leftPrerelease = left.includes('-');
+  const rightPrerelease = right.includes('-');
+  if (leftPrerelease !== rightPrerelease) return leftPrerelease ? 1 : -1;
   return right.localeCompare(left);
+}
+
+function nonNegativeInteger(
+  value: string | undefined,
+  name: string,
+  fallback: number
+): number {
+  const text = value ?? String(fallback);
+  if (!/^(0|[1-9]\d*)$/.test(text))
+    throw new Error(`--${name} must be a non-negative integer`);
+  const number = Number(text);
+  if (!Number.isSafeInteger(number)) throw new Error(`--${name} is too large`);
+  return number;
 }
 
 async function planPublic(options: GcOptions): Promise<GcManifest> {
@@ -228,38 +258,72 @@ async function planPublic(options: GcOptions): Promise<GcManifest> {
   const index = await options.store.get('card-art/index.json', {
     maxBytes: 16 * 1024 * 1024
   });
-  if (index) addCardReference(JSON.parse(index.bytes.toString('utf8')), keep);
+  if (!index && objects.some(({ key }) => key.startsWith('card-art/')))
+    throw new Error(
+      'R2 GC cannot read card-art/index.json while card-art objects exist'
+    );
+  if (index) {
+    const parsed = JSON.parse(index.bytes.toString('utf8'));
+    addCardReference(parsed, keep);
+    const pendingFx = [...keep].filter((key) => key.startsWith('card-art/fx-'));
+    for (const key of pendingFx) {
+      const fx = await options.store.get(key, { maxBytes: 1024 * 1024 });
+      if (!fx)
+        throw new Error(
+          `R2 GC cannot read referenced card-art material ${key}`
+        );
+      addCardReference(JSON.parse(fx.bytes.toString('utf8')), keep);
+    }
+  }
   const latest = await options.store.get('installer/latest.json', {
     maxBytes: 4 * 1024 * 1024
   });
-  if (latest) addCardReference(JSON.parse(latest.bytes.toString('utf8')), keep);
+  const releasePointers = objects.filter(
+    ({ key }) =>
+      key === 'installer/latest.json' || key.startsWith('installer/latest/')
+  );
+  const activeVersions = new Set<string>();
+  for (const pointer of releasePointers) {
+    const pointerObject =
+      pointer.key === 'installer/latest.json'
+        ? latest
+        : await options.store.get(pointer.key, { maxBytes: 4 * 1024 * 1024 });
+    if (!pointerObject)
+      throw new Error(`R2 GC cannot read release pointer ${pointer.key}`);
+    const parsed = JSON.parse(pointerObject.bytes.toString('utf8'));
+    releaseVersionsIn(parsed, activeVersions);
+  }
 
-  const versions = [
-    ...new Set(
-      objects
-        .map(
-          ({ key }) =>
-            /^installer\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)\//.exec(key)?.[1]
-        )
-        .filter((value): value is string => value !== undefined)
-    )
-  ]
-    .sort(compareVersions)
-    .slice(0, options.keepReleases ?? 3);
+  const versions = new Set(
+    [
+      ...new Set(
+        objects
+          .map(
+            ({ key }) =>
+              /^installer\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)\//.exec(key)?.[1]
+          )
+          .filter((value): value is string => value !== undefined)
+      )
+    ]
+      .sort(compareVersions)
+      .slice(0, options.keepReleases ?? 3)
+  );
+  for (const version of activeVersions) versions.add(version);
   for (const object of objects) {
     const match = /^installer\/([^/]+)\/[^/]+\/.+\.chunks\.txt$/.exec(
       object.key
     );
-    if (!match || !versions.includes(match[1])) continue;
+    if (!match || !versions.has(match[1])) continue;
     keep.add(object.key);
     const chunkIndex = await options.store.get(object.key, {
       maxBytes: 4 * 1024 * 1024
     });
-    if (!chunkIndex) continue;
+    if (!chunkIndex)
+      throw new Error(`R2 GC cannot read chunk manifest ${object.key}`);
     for (const sha of chunkIndex.bytes
       .toString('utf8')
       .matchAll(/^chunk [a-f0-9]{64} \d+ ([a-f0-9]{64}) \d+$/gm))
-      keep.add(managedChunkKey(sha[1]));
+      keep.add(`${RELEASE_PREFIX}/${managedChunkKey(sha[1])}`);
   }
   const now = (options.now ?? new Date()).getTime();
   const ageMs = (options.minAgeDays ?? 90) * 24 * 60 * 60 * 1000;
@@ -368,6 +432,8 @@ export async function cliMain(
       'keep-releases': { type: 'string' }
     }
   });
+  if (values.apply && values['dry-run'])
+    throw new Error('--apply and --dry-run cannot be used together');
   const bucket = values.bucket;
   if (bucket !== 'game-libs' && bucket !== 'public')
     throw new Error('--bucket must be game-libs or public');
@@ -379,7 +445,7 @@ export async function cliMain(
     : path.join(workspaceRoot, GAME_LIBS_LOCK_PATH);
   const lock =
     bucket === 'game-libs'
-      ? (JSON.parse(fs.readFileSync(lockFile, 'utf8')) as GameLibsLock)
+      ? validateGameLibsLock(JSON.parse(fs.readFileSync(lockFile, 'utf8')))
       : undefined;
   const store =
     dependencies.store ??
@@ -405,9 +471,17 @@ export async function cliMain(
     store,
     now: dependencies.now,
     lock,
-    keepPrevious: Number(values['keep-previous'] ?? 1),
-    minAgeDays: Number(values['min-age-days'] ?? 90),
-    keepReleases: Number(values['keep-releases'] ?? 3)
+    keepPrevious: nonNegativeInteger(
+      values['keep-previous'],
+      'keep-previous',
+      1
+    ),
+    minAgeDays: nonNegativeInteger(values['min-age-days'], 'min-age-days', 90),
+    keepReleases: nonNegativeInteger(
+      values['keep-releases'],
+      'keep-releases',
+      3
+    )
   });
   const result = values.apply ? await executeGc(manifest, store) : manifest;
   write(JSON.stringify(result, null, 2));

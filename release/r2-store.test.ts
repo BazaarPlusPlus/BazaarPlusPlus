@@ -10,6 +10,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import {
   CLOUDFLARE_API,
   copyImmutable,
+  createR2BucketAdmin,
   createR2Store,
   R2_SINGLE_PUT_LIMIT,
   credentialsFromApiToken,
@@ -95,6 +96,36 @@ test('ListObjectsV2 XML decodes escaped keys and continuation tokens', () => {
     isTruncated: true,
     nextContinuationToken: 'next&<token'
   });
+});
+
+test('ListObjectsV2 signs the bucket root and canonical query separately', async () => {
+  const fetchImpl = vi.fn<FetchImpl>(
+    async () =>
+      new Response(
+        '<ListBucketResult><IsTruncated>false</IsTruncated>' +
+          '<Contents><Key>a&amp;b</Key><Size>3</Size></Contents></ListBucketResult>',
+        { status: 200 }
+      )
+  );
+  const admin = createR2BucketAdmin({
+    ...credentials,
+    bucket: 'test-bucket',
+    fetchImpl
+  });
+  await expect(
+    admin.list({ prefix: 'card-art/', continuationToken: 'a&b' })
+  ).resolves.toMatchObject({
+    objects: [{ key: 'a&b', size: 3 }],
+    isTruncated: false
+  });
+  const [url, request] = fetchImpl.mock.calls[0]!;
+  expect(url).toContain(
+    `https://${credentials.accountId}.r2.cloudflarestorage.com/test-bucket/?continuation-token=${['a', '%26', 'b'].join('')}&list-type=2&prefix=card-art%2F`
+  );
+  expect(request.headers.authorization).toMatch(
+    /SignedHeaders=host;x-amz-content-sha256;x-amz-date/
+  );
+  expect(request.headers.authorization).not.toContain('a%26b');
 });
 
 test('a token-backed store signs requests with the derived pair after one verify call', async () => {

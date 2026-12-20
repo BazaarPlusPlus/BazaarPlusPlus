@@ -235,6 +235,16 @@ export async function ingestBundle(
   if (existing?.kind === 'conflict') {
     const error = conflictError(existing.reason);
     await opened.body.cancel(error).catch(() => undefined);
+    logEvent('bundle.ingest', {
+      request_id: requestId,
+      bundle_id: descriptor.bundleId,
+      run_id: descriptor.runId,
+      bundler_version: contractVersion(
+        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+      ),
+      outcome: 'conflict',
+      conflict_reason: existing.reason
+    });
     throw error;
   }
 

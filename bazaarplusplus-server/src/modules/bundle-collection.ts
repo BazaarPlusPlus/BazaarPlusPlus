@@ -33,7 +33,6 @@ interface BazaarDbRow extends CollectionRow {
 
 // D1 can use the partial index only when the query repeats its WHERE clause.
 interface CollectionFeed<Row extends CollectionRow, Item> {
-  event: string;
   columns: string;
   index: string;
   filter: string;
@@ -53,7 +52,6 @@ function baseItem(
 }
 
 const ALL_BUNDLES: CollectionFeed<CollectionRow, BundleCollectionItem> = {
-  event: 'bundle.collection',
   columns: 'bundle_id, available_at_ms, object_key',
   index: 'idx_bundles_available',
   filter: '',
@@ -61,7 +59,6 @@ const ALL_BUNDLES: CollectionFeed<CollectionRow, BundleCollectionItem> = {
 };
 
 const SCREENSHOT_BUNDLES: CollectionFeed<BazaarDbRow, BazaarDbBundleItem> = {
-  event: 'bazaardb.collection',
   columns: 'bundle_id, available_at_ms, object_key, run_id, bundle_sha256',
   index: 'idx_bundles_screenshot_available',
   filter: ' AND has_screenshot = 1',

@@ -77,14 +77,26 @@ test('GC defaults to a dry-run and never calls delete', async () => {
 
 test('public GC preserves references and the ninety-day age guard', async () => {
   const referenced = 'text-en-12345678901234567890.json';
+  const fx = 'fx-12345678901234567890.json';
+  const texture = 'tex-12345678901234567890.webp';
   const chunk = 'a'.repeat(64);
   const store = new MemoryAdmin([
-    { key: 'card-art/index.json', bytes: JSON.stringify({ text: referenced }) },
+    {
+      key: 'card-art/index.json',
+      bytes: JSON.stringify({ text: referenced, fx })
+    },
     { key: `card-art/${referenced}`, size: 11, lastModified: old },
-    { key: 'card-art/bbbbbbbbbbbbbbbbbbbb.webp', size: 12, lastModified: old },
+    {
+      key: `card-art/${fx}`,
+      bytes: JSON.stringify({ textures: { _MainTex: { file: texture } } }),
+      size: 12,
+      lastModified: old
+    },
+    { key: `card-art/${texture}`, size: 13, lastModified: old },
+    { key: 'card-art/bbbbbbbbbbbbbbbbbbbb.webp', size: 14, lastModified: old },
     {
       key: 'card-art/cccccccccccccccccccc.webp',
-      size: 13,
+      size: 15,
       lastModified: fresh
     },
     {
@@ -102,13 +114,13 @@ test('public GC preserves references and the ninety-day age guard', async () => 
       bytes: `chunk ${chunk} 1 ${chunk} 2\n`,
       lastModified: old
     },
-    { key: managedChunkKey(chunk), size: 14, lastModified: old },
+    { key: 'installer/' + managedChunkKey(chunk), size: 16, lastModified: old },
     {
       key: 'installer/managed/chunks/bb/' + 'b'.repeat(64) + '.deflate',
-      size: 15,
+      size: 17,
       lastModified: old
     },
-    { key: 'game-status/latest.json', size: 16, lastModified: old }
+    { key: 'game-status/latest.json', size: 18, lastModified: old }
   ]);
   const manifest = await planGc('public', {
     store,
@@ -123,12 +135,14 @@ test('public GC preserves references and the ninety-day age guard', async () => 
     expect.arrayContaining([
       'card-art/index.json',
       `card-art/${referenced}`,
+      `card-art/${fx}`,
+      `card-art/${texture}`,
       'card-art/cccccccccccccccccccc.webp',
-      managedChunkKey(chunk),
+      'installer/' + managedChunkKey(chunk),
       'game-status/latest.json'
     ])
   );
-  expect(manifest.candidateBytes).toBe(27);
+  expect(manifest.candidateBytes).toBe(31);
 });
 
 test('game-libs keeps the locked manifest and one previous family version', async () => {
