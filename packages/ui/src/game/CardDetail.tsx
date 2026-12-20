@@ -129,6 +129,17 @@ function formatUnitSuffix(unit: string): string {
   return /^[a-zA-Z]/.test(unit) ? unit : ` ${unit}`;
 }
 
+function occurrenceKey(
+  prefix: string,
+  value: unknown,
+  occurrences: Map<string, number>
+): string {
+  const identity = JSON.stringify(value);
+  const occurrence = occurrences.get(identity) ?? 0;
+  occurrences.set(identity, occurrence + 1);
+  return `${prefix}-${identity}-${occurrence}`;
+}
+
 export type CardDefinition = {
   title: string | null;
   codexVisible?: boolean;
@@ -235,6 +246,7 @@ export function CardDetail({
   const orderedTiers = cardTiers.filter(
     (t) => definition?.attributes[t] != null
   );
+  const questKeyOccurrences = new Map<string, number>();
   const cooldownEntries: TierAttributeEntry[] = [];
   const critEntries: TierAttributeEntry[] = [];
   const ammoEntries: TierAttributeEntry[] = [];
@@ -464,30 +476,35 @@ export function CardDetail({
       {definition?.quests && definition.quests.length > 0 && (
         <section className="bpp-detail-quests">
           <h3>{labels.quests ?? 'Quests'}</h3>
-          {definition.quests.map((quest) => (
-            <div
-              className="bpp-detail-quest"
-              key={`quest-${JSON.stringify(quest)}`}
-            >
-              {quest.entries.map((entry) => (
-                <Fragment key={`entry-${JSON.stringify(entry)}`}>
-                  {entry !== quest.entries[0] && (
-                    <div className="bpp-detail-quest-or">
-                      <span>{labels.questOr ?? 'or'}</span>
+          {definition.quests.map((quest) => {
+            const entryKeyOccurrences = new Map<string, number>();
+            return (
+              <div
+                className="bpp-detail-quest"
+                key={occurrenceKey('quest', quest, questKeyOccurrences)}
+              >
+                {quest.entries.map((entry, entryIndex) => (
+                  <Fragment
+                    key={occurrenceKey('entry', entry, entryKeyOccurrences)}
+                  >
+                    {entryIndex > 0 && (
+                      <div className="bpp-detail-quest-or">
+                        <span>{labels.questOr ?? 'or'}</span>
+                      </div>
+                    )}
+                    <div className="bpp-detail-quest-entry">
+                      <div className="bpp-detail-quest-condition">
+                        {lines(entry.condition)}
+                      </div>
+                      <div className="bpp-detail-quest-reward">
+                        {lines(entry.reward)}
+                      </div>
                     </div>
-                  )}
-                  <div className="bpp-detail-quest-entry">
-                    <div className="bpp-detail-quest-condition">
-                      {lines(entry.condition)}
-                    </div>
-                    <div className="bpp-detail-quest-reward">
-                      {lines(entry.reward)}
-                    </div>
-                  </div>
-                </Fragment>
-              ))}
-            </div>
-          ))}
+                  </Fragment>
+                ))}
+              </div>
+            );
+          })}
         </section>
       )}
       {effects.length > 0 && (entries.length > 0 || !preview) && (

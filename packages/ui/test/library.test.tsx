@@ -460,6 +460,7 @@ describe('Card Detail quests and intrinsic stats', () => {
       />
     );
     expect(container.querySelectorAll('.bpp-detail-quests')).toHaveLength(1);
+    expect(container.querySelectorAll('.bpp-detail-quest-or')).toHaveLength(1);
     expect(container.textContent).toContain('Sell Food');
     expect(container.textContent).toContain('or');
 
@@ -487,6 +488,7 @@ describe('Card Detail quests and intrinsic stats', () => {
     );
     expect(container.textContent).toContain('Use Food');
     expect(container.textContent).toContain('Gain Gold');
+    expect(container.querySelectorAll('.bpp-detail-quest-or')).toHaveLength(0);
   });
 
   it('shows the intrinsic Lifesteal badge without printing its boolean value', async () => {

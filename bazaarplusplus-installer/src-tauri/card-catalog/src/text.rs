@@ -872,7 +872,11 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                     .and_then(Value::as_object)
                     .map(|auras| auras.values().collect())
                     .unwrap_or_default();
-                let mut cumulative_reward_attributes = Map::new();
+                let mut cumulative_reward_attributes = reward
+                    .get("Attributes")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
                 let reward_contexts: Vec<TierContext> = tiers
                     .iter()
                     .filter_map(|(tier, attrs)| {
@@ -880,17 +884,14 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                         if reward_tiers.is_some() && reward_tier.is_none() {
                             return None;
                         }
-                        let mut merged = attrs.clone();
-                        if let Some(extra) = reward.get("Attributes").and_then(Value::as_object) {
-                            cumulative_reward_attributes.extend(extra.clone());
-                        }
-                        merged.extend(cumulative_reward_attributes.clone());
                         if let Some(extra) = reward_tier
                             .and_then(|tier| tier.get("Attributes"))
                             .and_then(Value::as_object)
                         {
-                            merged.extend(extra.clone());
+                            cumulative_reward_attributes.extend(extra.clone());
                         }
+                        let mut merged = attrs.clone();
+                        merged.extend(cumulative_reward_attributes.clone());
                         let mut all_auras: Vec<&Value> = auras_of_card
                             .iter()
                             .filter(|(id, _)| {
@@ -2158,6 +2159,38 @@ mod tests {
             values(&quest["reward"][0]),
             &json!({ "Bronze": 7, "Silver": 11 })
         );
+    }
+
+    #[test]
+    fn inherits_sparse_reward_tier_attributes() {
+        let card = quest_fixture(json!([{
+            "Localization": { "Tooltips": [] },
+            "Reward": {
+                "Tiers": {
+                    "Bronze": { "Attributes": { "DamageAmount": 7, "ChargeAmount": 2000 } },
+                    "Silver": { "Attributes": { "DamageAmount": 11 } }
+                },
+                "Abilities": {
+                    "damage": { "Action": { "$type": "TActionPlayerDamage", "AttributeType": "DamageAmount" } },
+                    "charge": { "Action": { "$type": "TActionCardCharge", "AttributeType": "ChargeAmount" } }
+                },
+                "Localization": {
+                    "Tooltips": [{
+                        "Content": { "Text": "Deal {ability.damage} damage and charge {ability.charge}" }
+                    }]
+                }
+            }
+        }]));
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        let reward = &definition["quests"][0]["entries"][0]["reward"][0];
+        let tokens: Vec<&Value> = reward["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|segment| segment.get("tiers").is_some())
+            .collect();
+        assert_eq!(tokens[0]["tiers"], json!({ "Bronze": 7, "Silver": 11 }));
+        assert_eq!(tokens[1]["tiers"], json!({ "Bronze": 2, "Silver": 2 }));
     }
 
     #[test]
