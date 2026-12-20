@@ -11,8 +11,6 @@ const MAX_FACE_EDGE = 640;
 const MAX_FACE_PIXELS = 256 * 1024;
 const MAX_CACHED_TEXTURES = 32;
 const TEXTURE_GRACE_MS = 15_000;
-// WebGL2 exposes GL_TEXTURE_LOD_BIAS, but some TypeScript DOM lib versions omit it.
-const TEXTURE_LOD_BIAS = 0x8501;
 
 function compile(gl: WebGL2RenderingContext, source: string, type: number) {
   const shader = gl.createShader(type);
@@ -126,9 +124,6 @@ async function upload(
       ][binding.filter];
     }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
-    if (binding.mipBias !== undefined && Number.isFinite(binding.mipBias)) {
-      gl.texParameterf(gl.TEXTURE_2D, TEXTURE_LOD_BIAS, binding.mipBias);
-    }
     const requestedAnisotropy = binding.anisotropy ?? binding.aniso ?? 1;
     if (requestedAnisotropy > 1) {
       const extension = gl.getExtension('EXT_texture_filter_anisotropic') as {
@@ -435,8 +430,15 @@ class Renderer {
             };
           }
           if (name === 'seconds') return { location };
-          const rawValue =
-            name === 'aspect'
+          const rawValue = name.startsWith('_MipBias_')
+            ? (() => {
+                const texture =
+                  material.textures[name.slice('_MipBias_'.length)];
+                return texture && 'mipBias' in texture
+                  ? (texture.mipBias ?? 0)
+                  : 0;
+              })()
+            : name === 'aspect'
               ? { small: 0.5, medium: 1, large: 1.5 }[material.size]
               : name.endsWith('_ST')
                 ? material.textures[name.slice(0, -3)]?.st

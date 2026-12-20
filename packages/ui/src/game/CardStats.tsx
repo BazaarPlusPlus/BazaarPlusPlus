@@ -64,7 +64,7 @@ export function CardStatsOverlay({
               const icon = usable(catalog?.icon(gem.kind));
               return (
                 <span
-                  key={`${gem.kind}-${gem.value}`}
+                  key={gem.kind}
                   className="bpp-card-stat-pill"
                   data-stat={gem.kind}
                 >
@@ -184,6 +184,7 @@ export function CardStatsOverlay({
                       />
                     )}
                     <span
+                      key={gem.value}
                       className="bpp-card-gem-value"
                       data-digits={digitBucket}
                     >

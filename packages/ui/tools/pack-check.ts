@@ -145,7 +145,7 @@ function main() {
       assert.ok(stat.size <= 4096, `${font} should stay a numeric subset`);
     }
     assert.equal(
-      /(?:src\s*:|@import\s+url\s*\()\s*['"]?https?:\/\//i.test(gameStyles),
+      /(?:url\s*\(\s*|@import\s+)\s*['"]?(?:https?:)?\/\//i.test(gameStyles),
       false,
       'Badge fonts must be self-hosted'
     );

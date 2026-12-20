@@ -84,6 +84,8 @@ describe('PremiumCard program selection', () => {
     const source = await fragment(material('Fiery', 'FIERY'), 'Fiery', false);
     expect(source).toContain('vec3 acesToneMap');
     expect(source).toContain('linearToSrgb(acesToneMap(effect()))');
+    expect(source).toContain('uniform float _MipBias__MainTex');
+    expect(source).toContain('texture(_MainTex, uv, _MipBias__MainTex)');
     expect(source).not.toContain('vec3 rgb = clamp(effect()');
   });
 

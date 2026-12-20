@@ -44,6 +44,60 @@ export function hasProgram(enchant: Enchantment) {
   return programs[enchant] !== undefined;
 }
 
+function addTextureBiasUniforms(source: string) {
+  const samplers = new Set<string>();
+  let output = '';
+  let cursor = 0;
+  while (cursor < source.length) {
+    const start = source.indexOf('texture(', cursor);
+    if (start < 0) {
+      output += source.slice(cursor);
+      break;
+    }
+    output += source.slice(cursor, start);
+    const samplerStart = start + 'texture('.length;
+    const samplerMatch = /^[\s]*([A-Za-z_]\w*)[\s]*,/.exec(
+      source.slice(samplerStart)
+    );
+    if (!samplerMatch) {
+      output += source.slice(start, samplerStart);
+      cursor = samplerStart;
+      continue;
+    }
+    const sampler = samplerMatch[1];
+    const coordinateStart = samplerStart + samplerMatch[0].length;
+    let depth = 0;
+    let close = -1;
+    let hasThirdArgument = false;
+    for (let index = coordinateStart; index < source.length; index++) {
+      const character = source[index];
+      if (character === '(') depth++;
+      else if (character === ')') {
+        if (depth === 0) {
+          close = index;
+          break;
+        }
+        depth--;
+      } else if (character === ',' && depth === 0) {
+        hasThirdArgument = true;
+      }
+    }
+    if (close < 0 || hasThirdArgument) {
+      output += source.slice(start, coordinateStart);
+      cursor = coordinateStart;
+      continue;
+    }
+    samplers.add(sampler);
+    output += `texture(${sampler},${source.slice(coordinateStart, close)}, _MipBias_${sampler})`;
+    cursor = close + 1;
+  }
+  if (samplers.size === 0) return source;
+  const declarations = [...samplers]
+    .map((sampler) => `uniform float _MipBias_${sampler};`)
+    .join('\n');
+  return `${declarations}\n${output}`;
+}
+
 export async function fragment(
   material: FxMaterial,
   enchant: Enchantment,
@@ -81,7 +135,7 @@ export async function fragment(
   ]);
   if (enchant === 'Shiny') supported.add('_SHIMMERDEBUG_ON');
   if (keywords.some((keyword) => !supported.has(keyword))) return null;
-  const math = (await program()).default;
+  const math = addTextureBiasUniforms((await program()).default);
   return `#version 300 es
 ${keywords.includes('_SHIMMERDEBUG_ON') ? '#define SHIMMER_DEBUG' : ''}
 precision highp float;
@@ -113,12 +167,17 @@ float background(float mask) {
   return smoothstep(0.0, feather, _ItemCutoutBias + 0.01 - mask);
 }
 float absorption(float mask) {
-  float denominator = max(_AbsorptionMaskMax - _AbsorptionMaskMin, 1e-4);
-  float normalized = (mask - _AbsorptionMaskMin) / denominator;
-  return smoothstep(0.15, 0.90, normalized) * (1.0 - background(mask));
+  float denominator = mask - _AbsorptionMaskMin;
+  float safeDenominator = abs(denominator) < 1e-4
+                              ? (denominator < 0.0 ? -1e-4 : 1e-4)
+                              : denominator;
+  float normalized = (1.0 - background(mask)) *
+                     (_AbsorptionMaskMax - _AbsorptionMaskMin) / safeDenominator;
+  return smoothstep(0.15, 0.90, normalized);
 }
 float glow(float mask) {
-  float denominator = max(_GlowMaskMax - _GlowMaskMin, 1e-4);
+  float range = _GlowMaskMax - _GlowMaskMin;
+  float denominator = abs(range) < 1e-4 ? (range < 0.0 ? -1e-4 : 1e-4) : range;
   return clamp(background(mask) * (1.0 - (mask - _GlowMaskMin) / denominator), 0.0, 1.0);
 }
 vec3 shiftHue(vec3 rgb, float shift, float boost) {
