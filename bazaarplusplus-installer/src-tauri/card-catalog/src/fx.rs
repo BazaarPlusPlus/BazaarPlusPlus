@@ -252,6 +252,7 @@ impl Describer {
             // This profile samples RGB or RG from the illustration. Packed effect maps need
             // all four source channels, including RGB under transparent pixels.
             let (file, size) = if name == "_MainTex" {
+                let height = height.min(info.height);
                 let w = usize::try_from(
                     py_round(info.width as f64 * height as f64 / info.height as f64).max(1),
                 )?;
@@ -654,7 +655,7 @@ mod tests {
                 &main["wrap"]
             ),
             (
-                &json!([800, 400]),
+                &json!([512, 256]),
                 &json!([512, 256]),
                 &json!([2, 1, 0.0, 0.25]),
                 &json!([0, 1])
