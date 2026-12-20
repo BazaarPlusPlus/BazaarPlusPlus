@@ -112,4 +112,4 @@ commands-check:
     bun run typecheck
     bun run lint
     bun run test --project tooling
-    just governance::check
+    {{ quote(just_executable()) }} governance::check

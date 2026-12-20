@@ -52,7 +52,9 @@
       "producer": "release/card-art.ts",
       "consumers": ["site", "ui-docs"],
       "schemaPaths": ["packages/ui/src/catalog/contract.json"],
-      "fixturePaths": ["docs/adr/0020-card-catalog.md"],
+      "fixturePaths": [
+        "bazaarplusplus-site/e2e/fixtures/enchantment-fx/fx-edf136207698e6e0fd7a.json"
+      ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },
@@ -79,7 +81,7 @@
         "bazaarplusplus-analyzer/contracts/v6/builds.schema.json"
       ],
       "fixturePaths": [
-        "bazaarplusplus-analyzer/tests/fixtures/pipeline-golden.run-report.json"
+        "bazaarplusplus-analyzer/contracts/v6/fixtures/builds.latest.json"
       ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
@@ -105,8 +107,11 @@
       "tier": "C0",
       "producer": "release/product.ts",
       "consumers": ["installer", "site"],
-      "schemaPaths": ["release/payload.json"],
-      "fixturePaths": ["release/fixtures/latest/android-aarch64.json"],
+      "schemaPaths": [],
+      "fixturePaths": [
+        "release/fixtures/latest.json",
+        "release/fixtures/latest/android-aarch64.json"
+      ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },
@@ -244,11 +249,9 @@
       "tier": "C2",
       "producer": "bazaarplusplus-server/src/modules/run-reviews.ts",
       "consumers": ["site", "server"],
-      "schemaPaths": [
-        "bazaarplusplus-server/contracts/v6/ghost-summary.response.json"
-      ],
+      "schemaPaths": ["bazaarplusplus-server/src/http/schemas.ts"],
       "fixturePaths": [
-        "bazaarplusplus-server/test/contracts/ghost-summary-contract.test.ts"
+        "bazaarplusplus-server/test/modules/run-reviews.test.ts"
       ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
@@ -257,12 +260,12 @@
       "id": "C2-analyzer-report",
       "name": "Analyzer highlights to daily report",
       "tier": "C2",
-      "producer": "bazaarplusplus-analyzer/src/bazaarlens/snapshots.py",
+      "producer": "bazaarplusplus-analyzer/src/bazaarlens/highlights.py",
       "consumers": ["server", "site", "bot"],
-      "schemaPaths": [
-        "bazaarplusplus-analyzer/contracts/v6/heroes.schema.json"
+      "schemaPaths": [],
+      "fixturePaths": [
+        "bazaarplusplus-analyzer/tests/fixtures/pipeline-golden.highlights.json"
       ],
-      "fixturePaths": ["bazaarplusplus-site/e2e/fixtures/heroes-3day.json"],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },

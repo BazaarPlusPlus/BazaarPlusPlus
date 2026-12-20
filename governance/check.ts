@@ -142,14 +142,17 @@ function workflowText(file: string): string {
   return fs.readFileSync(path.join(root, file), 'utf8');
 }
 
-function hasReusableConcurrency(text: string): boolean {
+export function hasReusableConcurrency(text: string): boolean {
   const targets = [
     ...text.matchAll(/uses:\s*(\.\/\.github\/workflows\/[^\s]+)/g)
   ].map((match) => match[1]);
-  return targets.every((target) => {
-    const targetFile = path.posix.normalize(target);
-    return /^\s*concurrency:\s*$/m.test(workflowText(targetFile));
-  });
+  return (
+    targets.length > 0 &&
+    targets.every((target) => {
+      const targetFile = path.posix.normalize(target);
+      return /^\s*concurrency:\s*$/m.test(workflowText(targetFile));
+    })
+  );
 }
 
 function checkWorkflows(ops: OpsRegistry, files: string[]): void {
@@ -204,7 +207,9 @@ function checkWorkflows(ops: OpsRegistry, files: string[]): void {
       const tail = remainder.slice(0, boundary === -1 ? undefined : boundary);
       const retention = /retention-days:\s*(\d+)/.exec(tail)?.[1];
       assert(
-        retention !== undefined && Number(retention) <= 14,
+        retention !== undefined &&
+          Number(retention) >= 1 &&
+          Number(retention) <= 14,
         `${file} upload-artifact step lacks retention-days`
       );
     }
@@ -236,7 +241,10 @@ function checkWorkers(ops: OpsRegistry, files: string[]): void {
     if (worker.envPath)
       assertRepositoryPath(worker.envPath, `worker ${worker.configPath} env`);
     const config = fs.readFileSync(path.join(root, worker.configPath), 'utf8');
-    const cronText = config.match(/crons\s*=\s*\[([^\]]*)\]/)?.[1] ?? '';
+    const cronText =
+      config.match(/crons\s*=\s*\[([^\]]*)\]/)?.[1] ??
+      config.match(/["']crons["']\s*:\s*\[([^\]]*)\]/)?.[1] ??
+      '';
     const declaredCrons = [...cronText.matchAll(/["']([^"']+)["']/g)].map(
       (match) => match[1]
     );

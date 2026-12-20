@@ -2,13 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type * as GovernanceCdnPolicy from '../governance/cdn-policy.ts';
 
-// Keep the release input graph rooted in release/. The policy module is loaded
-// through a computed specifier so release input hashing does not silently omit
-// the governance registry from its existing source-only inventory.
-const { resolveCdnPolicy } = await import(
+// Keep the release input graph rooted in release/. The computed import preserves
+// the existing release inventory while the type-only import keeps this boundary typed.
+const { resolveCdnPolicy } = (await import(
   ['..', 'governance', 'cdn-policy.ts'].join('/')
-);
+)) as Pick<typeof GovernanceCdnPolicy, 'resolveCdnPolicy'>;
 
 export interface StoredObject {
   bytes: Buffer;

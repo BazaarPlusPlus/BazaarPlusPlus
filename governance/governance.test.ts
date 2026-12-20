@@ -2,6 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import {
   assertRegisteredCdnUrl,
   findUnregisteredCdnUrls,
+  hasReusableConcurrency,
   validateGovernance
 } from './check.ts';
 import { resolveCdnPolicy } from './cdn-policy.ts';
@@ -52,4 +53,8 @@ test('CDN URL scan accepts existing registry paths and fails unknown prefixes', 
   expect(() =>
     assertRegisteredCdnUrl('fixture.ts', 'unregistered/file.bin')
   ).toThrow(/unregistered CDN URL prefix/);
+});
+
+test('reusable concurrency requires at least one reusable workflow target', () => {
+  expect(hasReusableConcurrency('name: standalone workflow')).toBe(false);
 });
