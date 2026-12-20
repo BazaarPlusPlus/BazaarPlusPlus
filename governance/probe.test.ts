@@ -72,8 +72,18 @@ test('npm compatibility loads the published reader against a local catalog', asy
       fx: { card: 'fx.json' }
     })
   );
-  for (const file of ['text.json', 'encounters.json', 'fx.json'])
-    fs.writeFileSync(path.join(directory, file), '{}');
+  fs.writeFileSync(
+    path.join(directory, 'text.json'),
+    JSON.stringify({ version: 2, cards: {}, enchantments: [] })
+  );
+  fs.writeFileSync(
+    path.join(directory, 'encounters.json'),
+    JSON.stringify({ version: 1, encounters: {} })
+  );
+  fs.writeFileSync(
+    path.join(directory, 'fx.json'),
+    JSON.stringify({ version: 1, textures: {} })
+  );
   const runner = async (_command: string, args: string[], cwd?: string) => {
     if (args[0] === 'pack')
       return { status: 0, stdout: 'ui.tgz\n', stderr: '' };
@@ -84,7 +94,7 @@ test('npm compatibility loads the published reader against a local catalog', asy
     fs.mkdirSync(module, { recursive: true });
     fs.writeFileSync(
       path.join(module, 'index.js'),
-      `export const readCatalogIndex = (value) => value; export const loadText = async () => {}; export const loadEncounters = async () => {};`
+      `export const readPublishedCatalog = (value) => value; export const catalogVersions = { text: 2, encounters: 1, material: 1 };`
     );
     return { status: 0, stdout: '', stderr: '' };
   };

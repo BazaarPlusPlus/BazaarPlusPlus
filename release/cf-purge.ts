@@ -1,7 +1,7 @@
 export const CDN_ORIGIN = 'https://cdn.bazaarplusplus.com/';
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 const T3_PATH =
-  /^(?:installer\/latest\.json|installer\/latest\/[^/]+\.json|mod-data\/[^/]+(?:\/[^/]+)*\.json)$/;
+  /^(?:installer\/latest\.json|installer\/latest\/(?:mod\/)?[^/]+\.json|mod-data\/[^/]+(?:\/[^/]+)*\.json)$/;
 
 export type PurgeCallback = (urls: string[]) => Promise<void>;
 export interface PurgeOptions {
@@ -33,9 +33,10 @@ export async function purgeCdnUrls(
   const log = options.log ?? console.warn;
   const files = normalizedUrls(urls);
   if (!files.length) return false;
+  const normalized = files.map((url) => new URL(url, CDN_ORIGIN).toString());
   if (options.purge) {
     try {
-      await options.purge(files);
+      await options.purge(normalized);
       return true;
     } catch (error) {
       log(
@@ -61,7 +62,7 @@ export async function purgeCdnUrls(
           authorization: `Bearer ${token}`,
           'content-type': 'application/json'
         },
-        body: JSON.stringify({ files })
+        body: JSON.stringify({ files: normalized })
       }
     );
     if (!response.ok) {
@@ -71,7 +72,7 @@ export async function purgeCdnUrls(
       return false;
     }
     log(
-      `Purged ${files.length} mutable CDN URL${files.length === 1 ? '' : 's'}`
+      `Purged ${normalized.length} mutable CDN URL${normalized.length === 1 ? '' : 's'}`
     );
     return true;
   } catch (error) {

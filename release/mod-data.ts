@@ -7,6 +7,7 @@ import {
 } from './r2-store.ts';
 import type { ObjectStore } from './r2-store.ts';
 import { purgeCdnUrls } from './cf-purge.ts';
+import type { PurgeCallback } from './cf-purge.ts';
 
 export type ModDataName = 'supporters' | 'voice-lines' | 'zh-names';
 
@@ -17,6 +18,8 @@ export interface ModDataEntry {
 
 export interface UploadModDataOptions {
   store?: Pick<ObjectStore, 'get' | 'put'>;
+  purge?: PurgeCallback;
+  log?: (line: string) => void;
 }
 
 // Minimum sizes must match the mod's RemoteEmbeddedData.targets so builds can embed these files.
@@ -185,7 +188,7 @@ export function modDataObject(name: string, bytes: Buffer): string {
 export async function uploadModData(
   name: string,
   file: string,
-  { store }: UploadModDataOptions = {}
+  { store, purge, log }: UploadModDataOptions = {}
 ): Promise<string> {
   const bytes = fs.readFileSync(file);
   const key = modDataObject(name, bytes);
@@ -194,9 +197,10 @@ export async function uploadModData(
     prefix: MOD_DATA_PREFIX
   });
   await putReplaceable(store, key, bytes, 'application/json');
-  await purgeCdnUrls([
-    `https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`
-  ]);
+  await purgeCdnUrls(
+    [`https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`],
+    { purge, log }
+  );
   return `https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`;
 }
 

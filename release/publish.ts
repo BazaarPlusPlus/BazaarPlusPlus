@@ -19,6 +19,7 @@ import {
   mirrorArtifact,
   mirrorFileName,
   mirrorRecordKey,
+  modManifestPath,
   parseBuildId,
   platformManifestPath,
   validateMirrorRecord
@@ -68,6 +69,7 @@ import {
 } from './desktop-publish.ts';
 import { assertAndroidSigner } from './android-publish.ts';
 import { purgeCdnUrls } from './cf-purge.ts';
+import type { PurgeCallback } from './cf-purge.ts';
 
 export { uploadPlatform } from './desktop-publish.ts';
 export type { UploadPlatformOptions } from './desktop-publish.ts';
@@ -96,6 +98,7 @@ export interface PromotePlatformOptions {
   log?: (line: string) => void;
   releaseSignerSha256?: string;
   now?: Date;
+  purge?: PurgeCallback;
 }
 
 export interface PromotePlatformResult {
@@ -112,6 +115,7 @@ export interface PromoteReleaseOptions {
   withoutMainlandMirror?: boolean;
   log?: (line: string) => void;
   now?: Date;
+  purge?: PurgeCallback;
 }
 
 function selfUpdatableAgainstPromoted(
@@ -539,7 +543,8 @@ export async function promotePlatform({
   withoutMainlandMirror = false,
   log = () => {},
   releaseSignerSha256,
-  now = new Date()
+  now = new Date(),
+  purge
 }: PromotePlatformOptions): Promise<PromotePlatformResult> {
   const definition = releasePlatform(platform);
   const key = definition.key;
@@ -568,15 +573,22 @@ export async function promotePlatform({
   });
   await writeModManifest(store, key, manifest);
   const platformUrl = `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(key)}`;
+  const modUrl = `https://cdn.bazaarplusplus.com/installer/${modManifestPath(key)}`;
   if (!lockstep) {
-    await purgeCdnUrls([platformUrl]);
+    await purgeCdnUrls([platformUrl, modUrl], { purge, log });
     return { platform: manifest, latest: null, advanced: false };
   }
   const latest = await advanceLockstepIfReady(store, log);
-  await purgeCdnUrls([
-    platformUrl,
-    'https://cdn.bazaarplusplus.com/installer/latest.json'
-  ]);
+  await purgeCdnUrls(
+    [
+      platformUrl,
+      modUrl,
+      ...(latest.advanced
+        ? ['https://cdn.bazaarplusplus.com/installer/latest.json']
+        : [])
+    ],
+    { purge, log }
+  );
   return {
     platform: manifest,
     latest: latest.latest,
@@ -591,7 +603,8 @@ export async function promoteRelease({
   store,
   withoutMainlandMirror = false,
   log = () => {},
-  now = new Date()
+  now = new Date(),
+  purge
 }: PromoteReleaseOptions): Promise<ReleaseManifest> {
   const buildSpec = build === undefined ? undefined : parseBuildId(build);
   const existingLatest = await readLatest(store);
@@ -637,11 +650,18 @@ export async function promoteRelease({
     });
     await writeModManifest(store, plan.key, manifest);
     stored.push(manifest);
-    await purgeCdnUrls([
-      `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(plan.key)}`
-    ]);
+    await purgeCdnUrls(
+      [
+        `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(plan.key)}`,
+        `https://cdn.bazaarplusplus.com/installer/${modManifestPath(plan.key)}`
+      ],
+      { purge, log }
+    );
   }
   const latest = (await writeLockstepManifest(store, stored)).latest;
-  await purgeCdnUrls(['https://cdn.bazaarplusplus.com/installer/latest.json']);
+  await purgeCdnUrls(['https://cdn.bazaarplusplus.com/installer/latest.json'], {
+    purge,
+    log
+  });
   return latest;
 }

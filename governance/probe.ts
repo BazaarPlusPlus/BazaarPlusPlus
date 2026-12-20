@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { readCatalogIndex } from '../packages/ui/src/catalog/index.ts';
+import { readPublishedCatalog } from '../packages/ui/src/catalog/index.ts';
 import { modDataObject } from '../release/mod-data.ts';
 import { checkCloudflareDrift } from './cloudflare-rules.ts';
 
@@ -121,7 +121,7 @@ export async function probeContracts(
   for (const relative of PUBLIC_JSON)
     values.set(relative, await getJson(fetchImpl, CDN + relative));
   const index = values.get('card-art/index.json');
-  const parsed = readCatalogIndex(index);
+  const parsed = readPublishedCatalog(index);
   const files = [
     parsed.text.en,
     parsed.text.zh,
@@ -168,12 +168,48 @@ const HEADER_TARGETS = [
   ['T3b', 'metrics/v6/heroes/latest.json']
 ] as const;
 
-export async function probeHeaders(
+export async function resolveHeaderTargets(
   fetchImpl: FetchImpl = fetch
+): Promise<readonly (readonly [string, string])[]> {
+  try {
+    const index = (await getJson(fetchImpl, CDN + 'card-art/index.json')) as {
+      cards?: Record<string, unknown>;
+    };
+    const art = Object.values(index.cards ?? {}).find(
+      (file): file is string =>
+        typeof file === 'string' && file.endsWith('.webp')
+    );
+    const latest = (await getJson(
+      fetchImpl,
+      CDN + 'installer/latest.json'
+    )) as {
+      downloads?: Record<string, { url?: unknown }>;
+    };
+    const download = Object.values(latest.downloads ?? {})[0]?.url;
+    const t2 =
+      typeof download === 'string' && download.startsWith(CDN)
+        ? new URL(download).pathname.slice(1)
+        : null;
+    if (art && t2)
+      return [
+        ['T1', `card-art/${art}`],
+        ['T2', t2],
+        HEADER_TARGETS[2],
+        HEADER_TARGETS[3]
+      ];
+  } catch {
+    // The fixed fallback still exercises the CDN headers when discovery is unavailable.
+  }
+  return HEADER_TARGETS;
+}
+
+export async function probeHeaders(
+  fetchImpl: FetchImpl = fetch,
+  targets: readonly (readonly [string, string])[] = HEADER_TARGETS
 ): Promise<{ results: HeaderProbeResult[]; violations: string[] }> {
   const results: HeaderProbeResult[] = [];
   const violations: string[] = [];
-  for (const [tier, relative] of HEADER_TARGETS) {
+  for (const [tier, relative] of targets) {
     let last: HeaderProbeResult | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await fetchImpl(CDN + relative, {
@@ -189,6 +225,9 @@ export async function probeHeaders(
         cors: response.headers.get('access-control-allow-origin'),
         vary: response.headers.get('vary')
       };
+      if (!response.ok)
+        violations.push(`${tier} ${relative} returned HTTP ${response.status}`);
+      await response.arrayBuffer();
     }
     if (!last)
       throw new Error(
@@ -258,22 +297,39 @@ export async function verifyNpmCompatibility(
     const indexValue = JSON.parse(
       fs.readFileSync(path.join(directory, 'index.json'), 'utf8')
     ) as unknown;
-    const index = catalog.readCatalogIndex(indexValue) as {
+    const index = catalog.readPublishedCatalog(indexValue) as {
       text: { en: string; zh: string };
       encounters: { en: string; zh: string };
       fx: Record<string, string>;
     };
-    const localFetch = async (url: string) => {
-      const file = new URL(url).pathname.split('/').at(-1);
-      if (!file) throw new Error(`invalid catalog URL ${url}`);
-      return new Response(fs.readFileSync(path.join(directory, file)));
+    const readCatalogFile = (file: string): Record<string, unknown> => {
+      const value = JSON.parse(
+        fs.readFileSync(path.join(directory, file), 'utf8')
+      ) as unknown;
+      return requireRecord(value, `catalog/${file}`);
     };
-    await catalog.loadText(localFetch, CDN + index.text.en);
-    await catalog.loadText(localFetch, CDN + index.text.zh);
-    await catalog.loadEncounters(localFetch, CDN + index.encounters.en);
-    await catalog.loadEncounters(localFetch, CDN + index.encounters.zh);
-    for (const file of Object.values(index.fx))
-      JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8'));
+    for (const file of Object.values(index.text)) {
+      const body = readCatalogFile(file);
+      if (
+        body.version !== catalog.catalogVersions.text ||
+        !record(body.cards) ||
+        !Array.isArray(body.enchantments)
+      )
+        throw new Error(`invalid Card Text payload: ${file}`);
+    }
+    for (const file of Object.values(index.encounters)) {
+      const body = readCatalogFile(file);
+      if (
+        body.version !== catalog.catalogVersions.encounters ||
+        !record(body.encounters)
+      )
+        throw new Error(`invalid Encounter Catalog payload: ${file}`);
+    }
+    for (const file of Object.values(index.fx)) {
+      const body = readCatalogFile(file);
+      if (body.version !== catalog.catalogVersions.material)
+        throw new Error(`invalid Enchantment FX payload: ${file}`);
+    }
     void fetchImpl;
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
@@ -303,12 +359,18 @@ export async function probeFreshness(
   )
     .toISOString()
     .slice(0, 10);
-  if (typeof end !== 'string' || end < yesterday)
+  if (
+    typeof end !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
+    end < yesterday
+  )
     throw new Error(
       `heroes metrics window.end ${String(end)} is older than ${yesterday}`
     );
-  await getJson(fetchImpl, CDN + 'game-status/latest.json');
-  await getJson(fetchImpl, CDN + 'game-status/android.json');
+  const latest = await getJson(fetchImpl, CDN + 'game-status/latest.json');
+  const android = await getJson(fetchImpl, CDN + 'game-status/android.json');
+  validateGameStatus(latest, 'game-status/latest.json');
+  validateGameStatus(android, 'game-status/android.json');
   const ops = JSON.parse(
     fs.readFileSync(path.join(import.meta.dirname, 'ops.json'), 'utf8')
   ) as {
@@ -332,23 +394,59 @@ async function billing(fetchImpl: FetchImpl = fetch): Promise<string> {
   const token = process.env.CLOUDFLARE_API_TOKEN;
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (token && account) {
-    const query = `query($account: String!) { viewer { accounts(filter: {accountTag: $account}) { r2OperationsAdaptiveGroups(limit: 100, filter: {}) { dimensions { actionType bucketName } sum { requests } } r2StorageAdaptiveGroups(limit: 100, filter: {}) { dimensions { bucketName } max { payloadSize } } httpRequestsAdaptiveGroups(limit: 100, filter: {}) { count } } } }`;
-    const response = await fetchImpl(
-      'https://api.cloudflare.com/client/v4/graphql',
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${token}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({ query, variables: { account } })
+    try {
+      const now = new Date();
+      const start = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+      );
+      const end = new Date(start);
+      end.setUTCMonth(end.getUTCMonth() + 1);
+      const query = `query($account: String!, $start: Time!, $end: Time!) {
+        viewer { accounts(filter: {accountTag: $account}) {
+          r2OperationsAdaptiveGroups(limit: 100, filter: {datetime_geq: $start, datetime_lt: $end}) { dimensions { actionType bucketName } sum { requests } }
+          r2StorageAdaptiveGroups(limit: 100, filter: {datetime_geq: $start, datetime_lt: $end}) { dimensions { bucketName } max { payloadSize } }
+          httpRequestsAdaptiveGroups(limit: 100, filter: {datetime_geq: $start, datetime_lt: $end}) { count sum { cachedBytesBytes uncachedBytesBytes } }
+          browserRenderingAdaptiveGroups(limit: 100, filter: {datetime_geq: $start, datetime_lt: $end}) { count }
+        } } }`;
+      const response = await fetchImpl(
+        'https://api.cloudflare.com/client/v4/graphql',
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            query,
+            variables: {
+              account,
+              start: start.toISOString(),
+              end: end.toISOString()
+            }
+          })
+        }
+      );
+      const body = (await response.json().catch(() => null)) as {
+        data?: unknown;
+        errors?: unknown;
+      } | null;
+      if (!response.ok || body?.errors) {
+        lines.push(
+          `- Cloudflare GraphQL billing unavailable${body?.errors ? `: ${JSON.stringify(body.errors)}` : ` after HTTP ${response.status}`}.`
+        );
+      } else {
+        const accounts = (
+          body?.data as { viewer?: { accounts?: unknown } } | undefined
+        )?.viewer?.accounts;
+        lines.push(
+          `- Cloudflare GraphQL analytics returned R2 operations, per-bucket storage, edge byte totals, and Browser Rendering data: ${JSON.stringify(accounts ?? [])}`
+        );
       }
-    );
-    lines.push(
-      response.ok
-        ? '- Cloudflare GraphQL Analytics queried for R2 operations, storage, edge traffic, and Browser Rendering.'
-        : `- Cloudflare GraphQL skipped after HTTP ${response.status}.`
-    );
+    } catch (error) {
+      lines.push(
+        `- Cloudflare GraphQL billing skipped after transport failure: ${error instanceof Error ? error.message : String(error)}.`
+      );
+    }
   } else
     lines.push(
       '- Cloudflare billing skipped because CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing.'
@@ -357,41 +455,64 @@ async function billing(fetchImpl: FetchImpl = fetch): Promise<string> {
   const repo = process.env.GITHUB_REPOSITORY;
   if (gh && repo) {
     const month = new Date().toISOString().slice(0, 8) + '01';
-    const response = await fetchImpl(
-      `https://api.github.com/repos/${repo}/actions/runs?created=>=${month}&per_page=100`,
-      {
-        headers: {
-          authorization: `Bearer ${gh}`,
-          accept: 'application/vnd.github+json'
+    try {
+      const response = await fetchImpl(
+        `https://api.github.com/repos/${repo}/actions/runs?created=>=${month}&per_page=100`,
+        {
+          headers: {
+            authorization: `Bearer ${gh}`,
+            accept: 'application/vnd.github+json'
+          }
         }
+      );
+      if (!response.ok) {
+        lines.push(
+          `- GitHub Actions billing skipped after HTTP ${response.status}.`
+        );
+      } else {
+        const body = (await response.json()) as {
+          workflow_runs?: { id: number }[];
+        };
+        let minutes = 0;
+        for (const run of body.workflow_runs ?? []) {
+          const timing = await fetchImpl(
+            `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
+            {
+              headers: {
+                authorization: `Bearer ${gh}`,
+                accept: 'application/vnd.github+json'
+              }
+            }
+          );
+          if (!timing.ok) continue;
+          const jobs = (await timing.json()) as {
+            jobs?: {
+              started_at?: string;
+              completed_at?: string;
+              runner_name?: string;
+            }[];
+          };
+          for (const job of jobs.jobs ?? []) {
+            if (!job.started_at || !job.completed_at) continue;
+            const duration =
+              (new Date(job.completed_at).valueOf() -
+                new Date(job.started_at).valueOf()) /
+              60000;
+            const runner = job.runner_name ?? '';
+            minutes +=
+              duration *
+              (/macos/i.test(runner) ? 10 : /windows/i.test(runner) ? 2 : 1);
+          }
+        }
+        lines.push(
+          `- GitHub Actions weighted minutes this month: ${minutes.toFixed(1)} (ubuntu 1x, windows 2x, macos 10x).`
+        );
       }
-    );
-    if (response.ok) {
-      const body = (await response.json()) as {
-        workflow_runs?: {
-          run_duration_ms?: number;
-          runner_name?: string;
-          runs_on?: string;
-        }[];
-      };
-      const minutes = (body.workflow_runs ?? []).reduce(
-        (sum, run) =>
-          sum +
-          ((run.run_duration_ms ?? 0) / 60000) *
-            (/macos/i.test(run.runs_on ?? run.runner_name ?? '')
-              ? 10
-              : /windows/i.test(run.runs_on ?? run.runner_name ?? '')
-                ? 2
-                : 1),
-        0
-      );
+    } catch (error) {
       lines.push(
-        `- GitHub Actions weighted minutes this month: ${minutes.toFixed(1)} (ubuntu 1x, windows 2x, macos 10x).`
+        `- GitHub Actions billing skipped after transport failure: ${error instanceof Error ? error.message : String(error)}.`
       );
-    } else
-      lines.push(
-        `- GitHub Actions billing skipped after HTTP ${response.status}.`
-      );
+    }
   } else
     lines.push(
       '- GitHub Actions billing skipped because GITHUB_TOKEN or GITHUB_REPOSITORY is missing.'
@@ -413,7 +534,10 @@ export async function runProbe(
   const outputs: string[] = [];
   let failed = false;
   if (args.includes('--headers')) {
-    const result = await probeHeaders(fetchImpl);
+    const result = await probeHeaders(
+      fetchImpl,
+      await resolveHeaderTargets(fetchImpl)
+    );
     for (const row of result.results)
       outputs.push(
         `- ${row.tier} ${row.url} GETx2 status=${row.status} CF-Cache-Status=${row.cacheStatus ?? 'missing'} Cache-Control=${row.cacheControl ?? 'missing'} Access-Control-Allow-Origin=${row.cors ?? 'missing'} Vary=${row.vary ?? 'missing'}`

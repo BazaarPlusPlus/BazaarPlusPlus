@@ -24,31 +24,43 @@ export function readCdnRegistry(): CdnRegistry {
   ) as CdnRegistry;
 }
 
-function publicPrefix(pattern: string): string | null {
+function publicPrefix(
+  pattern: string
+): { path: string; exact: boolean } | null {
+  const exact = !/[<{*]/.test(pattern);
   const prefix = pattern.split(/[<{*]/, 1)[0].replace(/\/+$/, '');
-  return prefix ? `/${prefix}/` : '/';
+  return prefix ? { path: `/${prefix}${exact ? '' : '/'}`, exact } : null;
 }
 
-function expression(domain: string, prefix: string): string {
-  return `(http.host eq "${domain}" and starts_with(http.request.uri.path, "${prefix}"))`;
+function expression(
+  domain: string,
+  target: { path: string; exact: boolean }
+): string {
+  const predicate = target.exact
+    ? `http.request.uri.path eq "${target.path}"`
+    : `starts_with(http.request.uri.path, "${target.path}")`;
+  return `(http.host eq "${domain}" and ${predicate})`;
 }
 
 function publicEntries(registry: CdnRegistry): CdnEntry[] {
   return registry.entries.filter(
-    (entry) => entry.accessModel === 'public' && publicPrefix(entry.pattern)
+    (entry) =>
+      entry.bucket === 'bazaarplusplus-public' &&
+      entry.accessModel === 'public' &&
+      publicPrefix(entry.pattern) !== null
   );
 }
 
 export function renderDesiredRules(registry = readCdnRegistry()) {
   const entries = publicEntries(registry);
   const cacheRules = entries.map((entry) => {
-    const prefix = publicPrefix(entry.pattern);
-    if (!prefix) throw new Error(`CDN entry ${entry.id} has no public prefix`);
+    const target = publicPrefix(entry.pattern);
+    if (!target) throw new Error(`CDN entry ${entry.id} has no public prefix`);
     const noStore = entry.edgeRule === 'bypass-cache';
     return {
       ref: entry.id,
       description: `Governance ${entry.id}`,
-      expression: expression(registry.domain, prefix),
+      expression: expression(registry.domain, target),
       action: 'set_cache_settings',
       action_parameters: noStore
         ? { cache: false }
@@ -59,12 +71,12 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
     };
   });
   const headerRules = entries.map((entry) => {
-    const prefix = publicPrefix(entry.pattern);
-    if (!prefix) throw new Error(`CDN entry ${entry.id} has no public prefix`);
+    const target = publicPrefix(entry.pattern);
+    if (!target) throw new Error(`CDN entry ${entry.id} has no public prefix`);
     return {
       ref: entry.id,
       description: `Public CORS ${entry.id}`,
-      expression: expression(registry.domain, prefix),
+      expression: expression(registry.domain, target),
       action: 'rewrite',
       action_parameters: {
         headers: {
@@ -80,11 +92,13 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
       id: entry.id,
       enabled: true,
       conditions: {
-        prefix: entry.pattern.replace('/**', '/').replace('*', '')
+        prefix: `${entry.pattern.split(/[<{*]/, 1)[0].replace(/\/+$/, '')}/`
       },
       deleteObjectsTransition: {
-        condition: { maxAge: Number.parseInt(entry.retention, 10) },
-        action: 'Delete'
+        condition: {
+          type: 'Age',
+          maxAge: Number.parseInt(entry.retention, 10) * 86400
+        }
       }
     }));
   return {
@@ -122,10 +136,7 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
 }
 
 function comparable(value: unknown): unknown {
-  if (Array.isArray(value))
-    return value
-      .map(comparable)
-      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  if (Array.isArray(value)) return value.map(comparable);
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
@@ -134,6 +145,24 @@ function comparable(value: unknown): unknown {
         .map(([key, item]) => [key, comparable(item)])
     );
   return value;
+}
+
+function comparableRules(value: unknown): unknown {
+  if (
+    value &&
+    typeof value === 'object' &&
+    Array.isArray((value as { rules?: unknown }).rules)
+  )
+    return { rules: (value as { rules: unknown[] }).rules };
+  return value;
+}
+
+class CloudflareHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, url: string) {
+    super(`Cloudflare drift GET ${status} for ${url}`);
+    this.status = status;
+  }
 }
 
 async function getJson(
@@ -145,9 +174,8 @@ async function getJson(
     headers: { authorization: `Bearer ${token}`, accept: 'application/json' }
   });
   const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(`Cloudflare drift GET ${response.status} for ${url}`);
-  return body;
+  if (!response.ok) throw new CloudflareHttpError(response.status, url);
+  return (body as { result?: unknown } | null)?.result ?? body;
 }
 
 export interface DriftOptions {
@@ -192,11 +220,21 @@ export async function checkCloudflareDrift({
         const actual = await getJson(url, token, fetchImpl);
         result.checked.push(name);
         if (
-          JSON.stringify(comparable(actual)) !==
-          JSON.stringify(comparable(wanted))
+          JSON.stringify(comparable(comparableRules(actual))) !==
+          JSON.stringify(comparable(comparableRules(wanted)))
         )
           result.drift.push(`${name} rules differ from governance/cdn.json`);
       } catch (error) {
+        if (
+          error instanceof CloudflareHttpError &&
+          [401, 403].includes(error.status)
+        ) {
+          result.skipped.push(`${name} read returned HTTP ${error.status}`);
+          log(
+            `Cloudflare ${name} drift skipped: optional token lacks read permission (HTTP ${error.status})`
+          );
+          continue;
+        }
         result.drift.push(
           `${name} could not be read: ${error instanceof Error ? error.message : String(error)}`
         );
@@ -213,13 +251,25 @@ export async function checkCloudflareDrift({
         const actual = await getJson(url, token, fetchImpl);
         result.checked.push(`lifecycle ${bucket}`);
         if (
-          JSON.stringify(comparable(actual)) !==
-          JSON.stringify(comparable(wanted))
+          JSON.stringify(comparable(comparableRules(actual))) !==
+          JSON.stringify(comparable(comparableRules(wanted)))
         )
           result.drift.push(
             `lifecycle ${bucket} differs from governance/cdn.json`
           );
       } catch (error) {
+        if (
+          error instanceof CloudflareHttpError &&
+          [401, 403].includes(error.status)
+        ) {
+          result.skipped.push(
+            `lifecycle ${bucket} read returned HTTP ${error.status}`
+          );
+          log(
+            `Cloudflare lifecycle ${bucket} drift skipped: optional token lacks read permission (HTTP ${error.status})`
+          );
+          continue;
+        }
         result.drift.push(
           `lifecycle ${bucket} could not be read: ${error instanceof Error ? error.message : String(error)}`
         );

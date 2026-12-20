@@ -21,6 +21,9 @@ concurrency:
 
 jobs:
   analyze:
+    permissions:
+      contents: read
+      issues: write
     uses: ./.github/workflows/analyzer.yml
     secrets: inherit
 
@@ -92,9 +95,11 @@ jobs:
 
   alert:
     needs: [analyze, report, analyzer-failure]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: ${{ failure() && (github.event_name == 'schedule' || inputs.send == 'report') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     env:
       GITHUB_TOKEN: ${{ github.token }}

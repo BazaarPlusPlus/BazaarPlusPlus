@@ -39,6 +39,7 @@ async function githubRequest(
       accept: 'application/vnd.github+json',
       authorization: `Bearer ${token}`,
       'x-github-api-version': '2022-11-28',
+      'content-type': 'application/json',
       ...(init.headers ?? {})
     }
   });
@@ -77,8 +78,14 @@ export async function upsertOpsAlert({
     );
     if (!list.ok)
       throw new Error(`GitHub issue search returned HTTP ${list.status}`);
-    const issues = (await list.json()) as { number: number; body?: string }[];
-    const existing = issues.find((issue) => issue.body?.includes(marker));
+    const issues = (await list.json()) as {
+      number: number;
+      body?: string;
+      pull_request?: unknown;
+    }[];
+    const existing = issues.find(
+      (issue) => !issue.pull_request && issue.body?.includes(marker)
+    );
     if (existing) {
       const response = await githubRequest(
         fetchImpl,
@@ -127,24 +134,34 @@ export async function sendOptionalQq(
   const appId = env('QQ_BOT_APP_ID');
   const appSecret = env('QQ_BOT_APP_SECRET');
   const openid = env('QQ_TEST_OPENID') ?? env('QQ_BOT_TARGET_OPENID');
-  const endpoint = env('QQ_BOT_ALERT_URL');
-  if (!appId || !appSecret || !openid || !endpoint) {
+  if (!appId || !appSecret || !openid) {
     log(
-      'QQ ops alert skipped: QQ credentials, target openid, or endpoint is not configured'
+      'QQ ops alert skipped: QQ credentials or target openid is not configured'
     );
     return false;
   }
   try {
-    const response = await fetchImpl(endpoint, {
+    const auth = await fetchImpl('https://bots.qq.com/app/getAppAccessToken', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        app_id: appId,
-        app_secret: appSecret,
-        openid,
-        content: summary.slice(0, 1000)
-      })
+      body: JSON.stringify({ appId, clientSecret: appSecret })
     });
+    const authBody = (await auth.json().catch(() => null)) as {
+      access_token?: string;
+    } | null;
+    if (!auth.ok || !authBody?.access_token)
+      throw new Error(`QQ access token returned HTTP ${auth.status}`);
+    const response = await fetchImpl(
+      `https://api.sgroup.qq.com/v2/groups/${openid}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `QQBot ${authBody.access_token}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ content: summary.slice(0, 1000), msg_type: 0 })
+      }
+    );
     if (!response.ok) throw new Error(`QQ returned HTTP ${response.status}`);
     return true;
   } catch (error) {
@@ -163,7 +180,7 @@ if (import.meta.main) {
     `Scheduled workflow failed: ${env('GITHUB_WORKFLOW') ?? 'unknown workflow'}`;
   const details =
     env('OPS_ALERT_DETAILS') ??
-    `Job ${env('GITHUB_JOB') ?? 'unknown'} finished with status ${env('GITHUB_RUN_ATTEMPT') ?? 'unknown'}.`;
+    `Job ${env('GITHUB_JOB') ?? 'unknown'} failed on attempt ${env('GITHUB_RUN_ATTEMPT') ?? 'unknown'}.`;
   const result = await upsertOpsAlert({ key, summary, details });
   await sendOptionalQq(summary);
   if (result === 'skipped' && env('GITHUB_TOKEN') && env('GITHUB_REPOSITORY'))
