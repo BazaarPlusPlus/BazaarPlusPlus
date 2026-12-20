@@ -81,6 +81,30 @@ def test_heroes_schema_requires_days_length_to_equal_window_days(
     assert list(Draft202012Validator(schema).iter_errors(payload))
 
 
+def test_heroes_schema_accepts_a_partial_roster(
+    canonical_fact_store,
+) -> None:
+    _root, store = canonical_fact_store
+    window = select_analysis_window(store.seals())
+    assert window is not None
+    payload = json.loads(_runner(store).build(HEROES, window).content)
+    payload["days"][0]["rows"] = [
+        {
+            **payload["days"][0]["rows"][0],
+            "hero": "Vanessa",
+            "matchups": [
+                {
+                    **payload["days"][0]["rows"][0]["matchups"][0],
+                    "opponent_hero": "Vanessa",
+                }
+            ],
+        }
+    ]
+    schema = json.loads(Path("contracts/v6/heroes.schema.json").read_bytes())
+
+    assert list(Draft202012Validator(schema).iter_errors(payload)) == []
+
+
 def test_product_validation_failure_preserves_old_object_and_does_not_block_other_product(
     nine_sealed_days: Path,
 ) -> None:

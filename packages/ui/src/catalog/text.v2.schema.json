@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card Text v2",
+  "type": "object",
+  "required": ["version", "cards", "enchantments"],
+  "properties": {
+    "version": { "const": 2 },
+    "locale": { "type": "string" },
+    "cards": { "$ref": "#/$defs/cardMap" },
+    "socketEffects": { "$ref": "#/$defs/cardMap" },
+    "enchantments": { "type": "array", "items": { "type": "object" } },
+    "names": { "$ref": "#/$defs/stringMap" },
+    "tagLabels": { "$ref": "#/$defs/stringMap" },
+    "keywords": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/keyword" }
+    }
+  },
+  "$defs": {
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "cardMap": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/card" }
+    },
+    "card": {
+      "type": "object",
+      "required": ["enchantments"],
+      "properties": {
+        "title": { "type": ["string", "null"] },
+        "codexVisible": { "type": "boolean" },
+        "type": { "type": ["string", "null"] },
+        "size": { "type": ["string", "null"] },
+        "heroes": { "type": ["array", "null"], "items": { "type": "string" } },
+        "tags": { "type": ["array", "null"], "items": { "type": "string" } },
+        "startingTier": { "type": ["string", "null"] },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": { "type": "number" }
+          }
+        },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+        "quests": { "type": "array" },
+        "enchantments": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "socketEffect": { "type": "object" }
+      }
+    },
+    "line": {
+      "type": "object",
+      "required": ["id", "tiers", "available", "resolved", "segments"],
+      "properties": {
+        "id": { "type": "integer" },
+        "tiers": { "type": "array", "items": { "type": "string" } },
+        "available": { "type": "boolean" },
+        "resolved": { "enum": ["full", "partial", "none"] },
+        "segments": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "keyword": {
+      "type": "object",
+      "properties": {
+        "label": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "icon": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

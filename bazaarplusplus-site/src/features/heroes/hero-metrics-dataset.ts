@@ -1,5 +1,3 @@
-import { HEROES } from '@bazaarplusplus/ui/game';
-
 export type HeroMetricsStoredSegment = 'legend' | 'non_legend';
 
 export type HeroMetricsSegment = 'all' | HeroMetricsStoredSegment;
@@ -234,13 +232,10 @@ function decodeDay(value: unknown, expectedDay: string): HeroMetricsDay | null {
     rows.push(row);
   }
 
-  for (const hero of HEROES) {
-    for (const segment of STORED_SEGMENTS) {
-      if (!rowKeys.has(`${hero}\0${segment}`)) {
-        return null;
-      }
-    }
-  }
+  // A historical day can legitimately predate a hero or have no activity for
+  // one of the stored segments. Keep the valid rows so a roster rollout does
+  // not make the whole day unusable.
+  if (rows.length === 0) return null;
 
   return { day: expectedDay, rows };
 }
