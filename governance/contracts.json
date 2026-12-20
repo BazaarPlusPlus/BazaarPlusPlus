@@ -78,7 +78,9 @@
       "schemaPaths": [
         "bazaarplusplus-analyzer/contracts/v6/builds.schema.json"
       ],
-      "fixturePaths": ["bazaarplusplus-site/e2e/fixtures/heroes-empty.json"],
+      "fixturePaths": [
+        "bazaarplusplus-analyzer/tests/fixtures/pipeline-golden.run-report.json"
+      ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },
@@ -89,7 +91,11 @@
       "producer": "release/mod-data.ts",
       "consumers": ["site", "bot", "mods"],
       "schemaPaths": [],
-      "fixturePaths": ["release/fixtures/game-status.json"],
+      "fixturePaths": [
+        "release/fixtures/mod-data/supporters.json",
+        "release/fixtures/mod-data/voice-lines.json",
+        "release/fixtures/mod-data/zh-names.json"
+      ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },
@@ -122,7 +128,7 @@
       "id": "C0-bundle-v6",
       "name": "Bundle V6 wire payload",
       "tier": "C0",
-      "producer": "bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64",
+      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.ModApi/Bundle/BundleV6Codec.cs",
       "consumers": ["server", "analyzer", "bot"],
       "schemaPaths": [
         "bazaarplusplus-server/contracts/v6/manifest.schema.json"
@@ -236,13 +242,13 @@
       "id": "C2-review-catalog",
       "name": "Encounter Review catalog payload",
       "tier": "C2",
-      "producer": "bazaarplusplus-site/src/features/runs/ReviewCatalog.tsx",
+      "producer": "bazaarplusplus-server/src/modules/run-reviews.ts",
       "consumers": ["site", "server"],
       "schemaPaths": [
         "bazaarplusplus-server/contracts/v6/ghost-summary.response.json"
       ],
       "fixturePaths": [
-        "bazaarplusplus-site/src/features/runs/ReviewCatalog.tsx"
+        "bazaarplusplus-server/test/contracts/ghost-summary-contract.test.ts"
       ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"

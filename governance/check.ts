@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { registeredCdnPolicies, resolveCdnPolicy } from './cdn-policy.ts';
+import { runGit } from '../scripts/git-command.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const readJson = <T>(file: string): T =>
@@ -28,6 +28,7 @@ interface Workflow {
   tier: string;
 }
 interface Worker {
+  id: string;
   configPath: string;
   envPath: string | null;
   tier: string;
@@ -43,12 +44,7 @@ const contractTiers = new Set(['C0', 'C1', 'C2', 'C3']);
 const opsTiers = new Set(['O0', 'O1', 'O2', 'O3']);
 
 function trackedFiles(): string[] {
-  return execFileSync('git', ['ls-files', '-z'], {
-    cwd: root,
-    encoding: 'utf8'
-  })
-    .split('\0')
-    .filter(Boolean);
+  return runGit(['ls-files', '-z'], { cwd: root }).split('\0').filter(Boolean);
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -147,12 +143,13 @@ function workflowText(file: string): string {
 }
 
 function hasReusableConcurrency(text: string): boolean {
-  return (
-    /uses:\s*\.\/\.github\/workflows\/[^\s]+/.test(text) &&
-    /concurrency:/m.test(
-      workflowText('.github/workflows/steam-snapshot-channel.yml')
-    )
-  );
+  const targets = [
+    ...text.matchAll(/uses:\s*(\.\/\.github\/workflows\/[^\s]+)/g)
+  ].map((match) => match[1]);
+  return targets.every((target) => {
+    const targetFile = path.posix.normalize(target);
+    return /^\s*concurrency:\s*$/m.test(workflowText(targetFile));
+  });
 }
 
 function checkWorkflows(ops: OpsRegistry, files: string[]): void {
@@ -201,32 +198,36 @@ function checkWorkflows(ops: OpsRegistry, files: string[]): void {
     for (const upload of uploadSteps) {
       if (upload.index === undefined)
         throw new Error(`${file} upload-artifact match has no position`);
-      const nextStep = text.indexOf(
-        '\n      -',
-        upload.index + upload[0].length
-      );
-      const tail = text.slice(
-        upload.index + upload[0].length,
-        nextStep === -1 ? undefined : nextStep
-      );
+      const start = upload.index + upload[0].length;
+      const remainder = text.slice(start);
+      const boundary = remainder.search(/\n(?= {6}-| {2}[A-Za-z0-9_-]+:)/);
+      const tail = remainder.slice(0, boundary === -1 ? undefined : boundary);
+      const retention = /retention-days:\s*(\d+)/.exec(tail)?.[1];
       assert(
-        /retention-days:\s*\d+/.test(tail),
+        retention !== undefined && Number(retention) <= 14,
         `${file} upload-artifact step lacks retention-days`
       );
     }
   }
 }
 
-function checkWorkers(ops: OpsRegistry): void {
-  const configs = trackedFiles().filter((file) =>
-    /(?:^|\/)wrangler\.(?:toml|jsonc)$/.test(file)
+function checkWorkers(ops: OpsRegistry, files: string[]): void {
+  const configs = files.filter((file) =>
+    /(?:^|\/)wrangler(?:\.[^/]+)?\.(?:toml|jsonc)$/.test(file)
+  );
+  assertUnique(
+    ops.workers.map((worker) => worker.id),
+    'worker ids'
+  );
+  assertUnique(
+    ops.workers.map((worker) => worker.configPath),
+    'worker config paths'
   );
   const registered = new Set(ops.workers.map((worker) => worker.configPath));
   assert(
     configs.every((file) => registered.has(file)),
     'every Wrangler config must be registered in ops.json'
   );
-  const cronValues = new Set(ops.workers.flatMap((worker) => worker.cron));
   for (const worker of ops.workers) {
     assertRepositoryPath(
       worker.configPath,
@@ -235,11 +236,14 @@ function checkWorkers(ops: OpsRegistry): void {
     if (worker.envPath)
       assertRepositoryPath(worker.envPath, `worker ${worker.configPath} env`);
     const config = fs.readFileSync(path.join(root, worker.configPath), 'utf8');
-    for (const cron of config.matchAll(/['"]([^'"]+\s+\*\s+[^'"]*)['"]/g))
-      assert(
-        cronValues.has(cron[1]),
-        `${worker.configPath} has unregistered cron ${cron[1]}`
-      );
+    const cronText = config.match(/crons\s*=\s*\[([^\]]*)\]/)?.[1] ?? '';
+    const declaredCrons = [...cronText.matchAll(/["']([^"']+)["']/g)].map(
+      (match) => match[1]
+    );
+    assert(
+      JSON.stringify(declaredCrons) === JSON.stringify(worker.cron),
+      `${worker.configPath} cron registry does not match ops.json`
+    );
   }
   const bindings = new Set(
     ops.credentials
@@ -250,7 +254,7 @@ function checkWorkers(ops: OpsRegistry): void {
     .map((worker) => worker.envPath)
     .filter((file): file is string => file !== null)) {
     const text = fs.readFileSync(path.join(root, file), 'utf8');
-    for (const match of text.matchAll(/^\s+([A-Z][A-Z0-9_]*)(?:\?)?:/gm))
+    for (const match of text.matchAll(/\b([A-Z][A-Z0-9_]*)\s*\??\s*:/g))
       assert(
         bindings.has(match[1]),
         `${file} has unregistered Worker binding ${match[1]}`
@@ -258,8 +262,17 @@ function checkWorkers(ops: OpsRegistry): void {
   }
 }
 
-export function findUnregisteredCdnUrls(files = trackedFiles()): string[] {
-  const failures: string[] = [];
+export function assertRegisteredCdnUrl(file: string, key: string): void {
+  assert(
+    resolveCdnPolicy('bazaarplusplus-public', key),
+    `${file} contains an unregistered CDN URL prefix: ${key}`
+  );
+}
+
+export function findUnregisteredCdnUrls(files = trackedFiles()): void {
+  const isKnownNegativeTest = (file: string, key: string): boolean =>
+    file === 'bazaarplusplus-site/test/installer.test.ts' &&
+    /^\d+\.\d+\.\d+\//.test(key);
   const url = /https?:\/\/cdn\.bazaarplusplus\.com\/([^\s\]')}"`<>]+)/g;
   for (const file of files) {
     const absolute = path.join(root, file);
@@ -271,25 +284,24 @@ export function findUnregisteredCdnUrls(files = trackedFiles()): string[] {
       const rootKey = key.replace(/\/+$/, '');
       if (
         key &&
+        !isKnownNegativeTest(file, key) &&
         !/[${}<>*]/.test(key) &&
         ![
           'installer',
           'installer/latest',
           'installer/latest/mod',
+          'installer/android/interop',
+          'installer/managed/chunks',
           'card-art',
           'metrics',
           'metrics/v6',
           'mod-data'
         ].some((prefix) => rootKey === prefix)
       ) {
-        assert(
-          resolveCdnPolicy('bazaarplusplus-public', key),
-          `${file} contains an unregistered CDN URL prefix: ${key}`
-        );
+        assertRegisteredCdnUrl(file, key);
       }
     }
   }
-  return failures;
 }
 
 export function validateGovernance(): void {
@@ -320,7 +332,7 @@ export function validateGovernance(): void {
       `invalid workflow tier ${workflow.tier}`
     );
   checkWorkflows(ops, files);
-  checkWorkers(ops);
+  checkWorkers(ops, files);
   findUnregisteredCdnUrls(files);
 }
 

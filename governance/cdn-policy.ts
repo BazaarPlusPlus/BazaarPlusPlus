@@ -71,19 +71,28 @@ function patternToRegExp(pattern: string): RegExp {
     }
     expression += char.replace(/[\\^$.[\]|()+?]/g, '\\$&');
   }
-  return new RegExp(`^${expression}$`, 'i');
+  return new RegExp(`^${expression}$`);
 }
+
+const compiledPolicies = registry.entries.map((entry) => ({
+  entry,
+  matcher: patternToRegExp(entry.pattern)
+}));
 
 export function resolveCdnPolicy(
   bucket: string,
   key: string
 ): CdnPolicy | undefined {
-  if (!bucket || !key || key.startsWith('/') || key.includes('..'))
+  if (
+    !bucket ||
+    !key ||
+    key.startsWith('/') ||
+    key.split('/').some((part) => !part || part === '.' || part === '..')
+  )
     return undefined;
-  return registry.entries.find(
-    (entry) =>
-      entry.bucket === bucket && patternToRegExp(entry.pattern).test(key)
-  );
+  return compiledPolicies.find(
+    ({ entry, matcher }) => entry.bucket === bucket && matcher.test(key)
+  )?.entry;
 }
 
 export function registeredCdnPolicies(): readonly CdnPolicy[] {

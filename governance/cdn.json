@@ -136,25 +136,6 @@
       }
     },
     {
-      "id": "public-legacy-versioned",
-      "bucket": "bazaarplusplus-public",
-      "pattern": "<semver>/**",
-      "tier": "T2",
-      "accessModel": "public",
-      "producers": ["release/legacy-fixtures"],
-      "consumers": ["installer", "site"],
-      "cacheControl": "public, max-age=31536000, immutable",
-      "edgeRule": "respect-origin",
-      "purgePolicy": "policy-defined",
-      "retention": "managed",
-      "owner": "release",
-      "budgetGuardrails": {
-        "classA": "monitor",
-        "classB": "monitor",
-        "storage": "monitor"
-      }
-    },
-    {
       "id": "public-latest-pointer",
       "bucket": "bazaarplusplus-public",
       "pattern": "installer/latest.json",

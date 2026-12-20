@@ -213,7 +213,7 @@
     },
     {
       "id": "bot-consumer",
-      "configPath": "bazaarplusplus-bot/wrangler.toml",
+      "configPath": "bazaarplusplus-bot/wrangler.consumer.toml",
       "envPath": "bazaarplusplus-bot/src/env.ts",
       "tier": "O0",
       "owner": "platform",
@@ -809,6 +809,30 @@
     },
     {
       "name": "BROWSER",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "ACCOUNT_API",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "ASSETS",
       "kind": "worker-runtime-binding",
       "tier": "O1",
       "owner": "platform",

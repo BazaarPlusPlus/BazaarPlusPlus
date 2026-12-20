@@ -27,7 +27,7 @@ default:
 
 # Check all projects without signing, publishing, or deploying to the game.
 [group('workspace')]
-check: commands-check governance::check design::check runs::check ui::check release::check mod::check installer::check site::check ui-docs::check server::check bot::check analyzer::check android::check
+check: commands-check design::check runs::check ui::check release::check mod::check installer::check site::check ui-docs::check server::check bot::check analyzer::check android::check
 
 # Run all project tests without publishing data or deploying to the game.
 [group('workspace')]

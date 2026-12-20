@@ -1,5 +1,9 @@
 import { expect, test } from 'vite-plus/test';
-import { findUnregisteredCdnUrls, validateGovernance } from './check.ts';
+import {
+  assertRegisteredCdnUrl,
+  findUnregisteredCdnUrls,
+  validateGovernance
+} from './check.ts';
 import { resolveCdnPolicy } from './cdn-policy.ts';
 
 test('the complete governance registry passes its offline static gate', () => {
@@ -45,4 +49,7 @@ test('CDN URL scan accepts existing registry paths and fails unknown prefixes', 
   expect(() =>
     findUnregisteredCdnUrls(['governance/governance.test.ts'])
   ).not.toThrow();
+  expect(() =>
+    assertRegisteredCdnUrl('fixture.ts', 'unregistered/file.bin')
+  ).toThrow(/unregistered CDN URL prefix/);
 });
