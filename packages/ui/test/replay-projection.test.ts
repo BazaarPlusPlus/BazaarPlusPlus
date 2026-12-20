@@ -28,6 +28,12 @@ const card = (
   price: null
 });
 
+const socket = (instanceId: string): ReplayCardRef => ({
+  ...card(instanceId),
+  type: 'SocketEffect',
+  templateId: '38686c0c-ef93-4fb3-81ce-4f5f6d918f11'
+});
+
 const step = (overrides: Partial<ReplayStep> = {}): ReplayStep => ({
   seq: 0,
   verb: 'bought',
@@ -138,7 +144,10 @@ describe('replay-projection', () => {
           moment: {
             responseSeq: 1,
             snapshot: {
-              board: [{ ...card('a', 'Bronze'), slot: 0, size: 1 }],
+              board: [
+                { ...card('a', 'Bronze'), slot: 0, size: 1 },
+                { ...socket('se-day-1'), slot: 0, size: 1 }
+              ],
               stash: [],
               skills: [card('sk1', 'Bronze')],
               gold: 5,
@@ -165,7 +174,8 @@ describe('replay-projection', () => {
             snapshot: {
               board: [
                 { ...card('a', 'Silver', 'Shiny'), slot: 0, size: 1 },
-                { ...card('b', 'Bronze'), slot: 1, size: 1 }
+                { ...card('b', 'Bronze'), slot: 1, size: 1 },
+                { ...socket('se-day-2'), slot: 0, size: 1 }
               ],
               stash: [],
               skills: [card('sk1', 'Bronze'), card('sk2', 'Silver')],

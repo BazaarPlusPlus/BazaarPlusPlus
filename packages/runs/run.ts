@@ -16,7 +16,7 @@ function cardRef(card: RunCard) {
     size: card.size,
     tier: card.tier,
     enchant: card.enchant,
-    type: null,
+    type: card.type === 7 ? 'SocketEffect' : null,
     tag: null,
     price: null
   };

@@ -37,8 +37,11 @@ export function Board({
   const itemCards = cards.filter((card) => !card.socketEffect);
   const effectCards = [
     ...cards.filter((card) => card.socketEffect),
-    ...(socketEffects ?? [])
-  ];
+    ...(socketEffects ?? []).filter((card) => card.socketEffect)
+  ].filter(
+    (card, index, all) =>
+      all.findIndex((entry) => entry.id === card.id) === index
+  );
   const placements = itemCards.map((card) => {
     const span = Math.min(3, Math.max(1, card.size));
     const start = Math.min(slotCount - span, Math.max(0, card.slot ?? 0));

@@ -3,6 +3,7 @@ import { cx } from '../cx';
 import {
   CardArt,
   EnchantLabel,
+  SocketEffectIcon,
   TierLabel,
   tierClass,
   type GameCard
@@ -11,7 +12,10 @@ import { CardText, type CardTextLine } from './CardText';
 import { EncounterArt } from './EncounterTile';
 import { useOptionalCardCatalog } from './catalog';
 import type { CardKeywordInfo } from './catalog-store';
-import type { SocketEffectMeta } from './socket-effects';
+import {
+  hasResolvedSocketLines,
+  type SocketEffectMeta
+} from './socket-effects';
 import { FxFace } from './enchantment-fx/Face';
 import { tagLabelOverrides } from './terms';
 import {
@@ -175,12 +179,13 @@ export type CardDefinition = {
 export function SocketEffectDetail({
   card,
   definition,
+  keywords,
   labels,
-  titleId,
-  preview = false
+  titleId
 }: {
   card: GameCard;
   definition?: CardDefinition;
+  keywords?: Record<string, CardKeywordInfo>;
   labels: CardDetailLabels;
   titleId?: string;
   preview?: boolean;
@@ -196,18 +201,18 @@ export function SocketEffectDetail({
           data-tag={effect.tag?.toLowerCase()}
           aria-hidden="true"
         >
-          {effect.kind === 'musicNote'
-            ? `♪ ${effect.musicNote}`
-            : effect.attribute === 'heated'
-              ? '♨'
-              : '❄'}
+          <SocketEffectIcon effect={effect} />
+          {effect.kind === 'musicNote' && (
+            <span aria-hidden="true">♪ {effect.musicNote}</span>
+          )}
         </div>
         <div>
           <h2 id={titleId}>{effect.title}</h2>
           <Tags tags={[effect.badge]} />
         </div>
       </header>
-      {definition?.lines?.length ? (
+      {definition?.lines?.length &&
+      hasResolvedSocketLines(definition.lines, card.tier) ? (
         <div className="bpp-socket-effect-detail-lines">
           {definition.lines.map((line) => (
             <CardText
@@ -215,7 +220,7 @@ export function SocketEffectDetail({
               line={line}
               tier={card.tier}
               unavailable={labels.missingLine ?? labels.unavailable}
-              keywords={{}}
+              keywords={keywords}
               unknownValueHint={labels.unknownValueHint}
             />
           ))}
@@ -223,7 +228,6 @@ export function SocketEffectDetail({
       ) : (
         <p className="bpp-card-detail-text">{effect.tooltip}</p>
       )}
-      {!preview && <span className="bpp-tier-label">{effect.badge}</span>}
     </article>
   );
 }

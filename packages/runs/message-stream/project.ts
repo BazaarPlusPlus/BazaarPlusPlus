@@ -314,10 +314,18 @@ function placement(
   record: Translated,
   owner = 'Owner',
   section = 'Section',
-  socket = 'Socket'
+  socket = 'Socket',
+  tolerateMissingSection = false
 ) {
   const fields = [owner, section, socket].map((key) => field(record, key));
-  if (fields.some((v) => v !== null && enumName(v) === null))
+  if (
+    fields.some(
+      (v, index) =>
+        v !== null &&
+        enumName(v) === null &&
+        !(tolerateMissingSection && index === 1)
+    )
+  )
     state.inventoryKnown = false;
   assignOwner(state, c, enumName(fields[0]));
   c.section = enumName(fields[1]);
@@ -374,7 +382,7 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
       }
       if (c.type !== 'Item' && c.type !== 'Skill' && c.type !== 'SocketEffect')
         continue;
-      if (c.type === 'Item' || c.type === 'SocketEffect') {
+      if (c.type === 'Item') {
         if (!c.section) {
           invalid.add('Hand');
           invalid.add('Stash');
@@ -389,6 +397,13 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
           invalid.add(c.section);
           continue;
         }
+      } else if (c.type === 'SocketEffect') {
+        // A socket effect is a one-slot overlay. Some stream versions omit its
+        // size or section, which must not make an otherwise valid item board
+        // disappear from the replay.
+        if (c.section !== 'Hand' && c.section !== 'Stash') continue;
+        if (c.slot === null || c.slot < 0 || c.slot >= 10) continue;
+        c.size ??= 1;
       }
       const old = c.sampled;
       const same =
@@ -411,7 +426,7 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
             : { ...cardRef(state, id), slot: c.slot, size: c.size };
         c.sampled = item;
         if (c.section === 'Hand') board.push(item);
-        if (c.section === 'Stash') stash.push(item);
+        if (c.type === 'Item' && c.section === 'Stash') stash.push(item);
       }
     }
   function section(
@@ -515,16 +530,22 @@ function applySync(state: RunState, data: Translated | undefined) {
       continue;
     }
     const c = card(state, id);
-    placement(state, c, snapshot);
+    const type = enumName(field(snapshot, 'Type'));
+    c.type = type;
+    placement(
+      state,
+      c,
+      snapshot,
+      'Owner',
+      'Section',
+      'Socket',
+      type === 'SocketEffect'
+    );
     c.size = sizeOf(field(snapshot, 'Size'));
-    if (
-      !enumName(field(snapshot, 'Type')) ||
-      !text(field(snapshot, 'TemplateId'))
-    )
+    if (!type || !text(field(snapshot, 'TemplateId')))
       state.inventoryKnown = false;
     c.templateId = text(field(snapshot, 'TemplateId'))?.toLowerCase() ?? null;
     updateTags(c, snapshot);
-    c.type = enumName(field(snapshot, 'Type'));
     c.tier = enumName(field(snapshot, 'Tier'));
     c.enchant = enumName(field(snapshot, 'Enchantment'));
     for (const [name, value] of enumKeyed(field(snapshot, 'Attributes'))) {
@@ -578,7 +599,15 @@ function applyGameSim(
           const c = card(state, id);
           updateTemplate(c, event);
           if (shortName(event.type) === 'GameSimEventCardSpawned')
-            placement(state, c, event, 'CombatantId');
+            placement(
+              state,
+              c,
+              event,
+              'CombatantId',
+              'Section',
+              'Socket',
+              c.type === 'SocketEffect'
+            );
         }
         break;
       case 'GameSimEventCardTransformReverted': {
@@ -595,7 +624,15 @@ function applyGameSim(
           state.originals.delete(originalId);
           const c = card(state, originalId);
           updateTemplate(c, original);
-          placement(state, c, original, 'CombatantId');
+          placement(
+            state,
+            c,
+            original,
+            'CombatantId',
+            'Section',
+            'Socket',
+            c.type === 'SocketEffect'
+          );
         } else state.inventoryKnown = false;
         break;
       }
@@ -612,7 +649,15 @@ function applyGameSim(
           if (tid === null) continue;
           const c = card(state, tid);
           updateTemplate(c, t);
-          placement(state, c, t, 'CombatantId');
+          placement(
+            state,
+            c,
+            t,
+            'CombatantId',
+            'Section',
+            'Socket',
+            c.type === 'SocketEffect'
+          );
         }
         break;
       }
@@ -878,6 +923,28 @@ function parseArgs(frame: StreamFrame): Record<string, unknown> {
 
 const STATE_PARTS = ['Run', 'Player', 'Cards', 'CurrentState', 'Events'];
 
+function invalidCardFlags(
+  flags: readonly { path: string }[],
+  data: Translated | undefined
+): boolean {
+  const cards = field(data, 'Cards');
+  const socketIndexes = new Set<number>();
+  if (Array.isArray(cards)) {
+    cards.forEach((snapshot, index) => {
+      if (
+        snapshot instanceof TObject &&
+        enumName(field(snapshot, 'Type')) === 'SocketEffect'
+      )
+        socketIndexes.add(index);
+    });
+  }
+  return flags.some((flag) => {
+    if (!flag.path.includes('.Cards')) return false;
+    const index = /\.Cards\[(\d+)\]/.exec(flag.path)?.[1];
+    return index === undefined || !socketIndexes.has(Number(index));
+  });
+}
+
 const CHUNK = 64;
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -1019,8 +1086,7 @@ export async function projectDecisions(
       if (sync) {
         applySync(state, data);
         selected = null;
-        if (decoded.flags.some((f) => f.path.includes('.Cards')))
-          state.inventoryKnown = false;
+        if (invalidCardFlags(decoded.flags, data)) state.inventoryKnown = false;
       } else {
         state.inventoryKnown = false;
         state.playerKnown = false;
@@ -1081,7 +1147,10 @@ export async function projectDecisions(
       default:
         break;
     }
-    if (decoded.flags.some((f) => /\.(Cards|Events)(?:\.|\[)/.test(f.path)))
+    if (
+      decoded.flags.some((f) => /\.Events(?:\.|\[)/.test(f.path)) ||
+      invalidCardFlags(decoded.flags, data)
+    )
       state.inventoryKnown = false;
     const baseline = decoded.type === 'NetMessageGameStateSync';
     if (baseline || before.encounterId !== state.encounterId) selected = null;

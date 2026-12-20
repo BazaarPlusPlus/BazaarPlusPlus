@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { Board } from '../src/game/Board';
 import {
   knownSocketEffectIds,
+  resolvedSocketTooltip,
   socketEffectMeta
 } from '../src/game/socket-effects';
 import type { GameCard } from '../src/game/Card';
@@ -29,6 +30,38 @@ describe('socket effects', () => {
         expect(effect?.tooltip).not.toMatch(/\{[^}]+\}/);
       }
     }
+    expect(
+      socketEffectMeta('c017c0dd-af3c-47e0-b510-3661d9dcd7f2', 'zh')?.title
+    ).toBe('火位');
+    expect(
+      socketEffectMeta('d5515ae3-b98d-4272-8add-82f441969ffe', 'zh')?.title
+    ).toBe('冰位');
+  });
+
+  it('keeps catalog keywords and resolved percentage values in compact tooltips', () => {
+    expect(
+      resolvedSocketTooltip(
+        [
+          {
+            available: true,
+            resolved: 'full',
+            tiers: ['Gold'],
+            segments: [
+              { text: '此处的' },
+              { keyword: 'Shield', label: '护盾' },
+              { text: '物品冷却时间缩短 ' },
+              {
+                token: '{aura.0}',
+                unit: 'percent',
+                tiers: { Gold: 10 }
+              },
+              { text: '%' }
+            ]
+          }
+        ],
+        'Gold'
+      )
+    ).toBe('此处的护盾物品冷却时间缩短 10%');
   });
 
   it('renders effects below the board grid and excludes them from occupancy', () => {
@@ -48,5 +81,22 @@ describe('socket effects', () => {
     expect(html).toContain('A Note');
     expect((html.match(/bpp-board-card/g) ?? []).length).toBe(1);
     expect(html).toContain('data-occupied="false"');
+  });
+
+  it('accepts explicit socketEffects while ignoring entries without metadata', () => {
+    const effect = socketEffectMeta(knownSocketEffectIds[1], 'zh')!;
+    const html = renderToString(
+      <Board
+        cards={[{ ...base, id: 'item', slot: 0, size: 2 }]}
+        socketEffects={[
+          { ...base, id: 'effect', slot: 0, size: 1, socketEffect: effect },
+          { ...base, id: 'ignored', slot: 1, size: 1 }
+        ]}
+        emptyLabel="Empty"
+        missingLabel="Missing"
+      />
+    );
+    expect((html.match(/class="bpp-socket-effect"/g) ?? []).length).toBe(1);
+    expect(html).toContain('音符 B（灼烧）');
   });
 });

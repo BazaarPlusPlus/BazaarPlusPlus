@@ -240,7 +240,7 @@
     container: bpp-board / inline-size;
   }
   .bpp-board[data-has-socket-effects='true'] {
-    grid-template-rows: auto auto;
+    grid-template-rows: auto var(--bpp-space-4) auto;
   }
   .bpp-board:has(.bpp-card[data-frame='native']) {
     row-gap: var(--bpp-space-8);
@@ -291,18 +291,17 @@
   .bpp-board-socket-slot {
     position: relative;
     z-index: 2;
-    grid-row: 2;
+    grid-row: 3;
     display: flex;
     min-width: 0;
     align-items: stretch;
     justify-content: center;
+    flex-wrap: wrap;
     gap: var(--bpp-space-2);
   }
   .bpp-socket-effect {
     --bpp-socket-tone: var(--bpp-accent);
     display: inline-flex;
-    inline-size: 0;
-    flex: 1 1 0;
     min-width: 0;
     align-items: center;
     justify-content: center;
@@ -325,6 +324,10 @@
     line-height: 1.4;
     cursor: var(--bpp-cursor-interactive);
   }
+  .bpp-board-socket-slot > .bpp-socket-effect {
+    inline-size: 0;
+    flex: 1 1 0;
+  }
   .bpp-socket-effect:hover,
   .bpp-socket-effect:focus-visible {
     filter: brightness(1.18);
@@ -339,6 +342,9 @@
   .bpp-socket-effect[data-tag='slow'],
   .bpp-socket-effect[data-attribute='chilled'] {
     --bpp-socket-tone: var(--bpp-enchant-icy);
+  }
+  .bpp-socket-effect[data-tag='weapon'] {
+    --bpp-socket-tone: var(--bpp-card-gem-damage);
   }
   .bpp-socket-effect[data-tag='shield'] {
     --bpp-socket-tone: var(--bpp-card-gem-shield);
@@ -358,39 +364,24 @@
     white-space: nowrap;
   }
   .bpp-socket-effect-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
     font-size: 0.9rem;
   }
-  .bpp-socket-effect-inline-tooltip {
-    position: absolute;
-    z-index: 10;
-    left: 50%;
-    bottom: calc(100% + var(--bpp-space-8));
-    display: none;
-    width: max-content;
-    max-width: 15rem;
-    transform: translateX(-50%);
-    padding: var(--bpp-space-8);
-    border: 1px solid var(--bpp-line-strong);
-    border-radius: var(--bpp-r-control);
-    background: var(--bpp-bg-panel);
-    box-shadow: var(--bpp-shadow-float);
-    color: var(--bpp-text-1);
-    font-size: var(--bpp-type-small);
-    line-height: 1.35;
-    pointer-events: none;
-  }
-  .bpp-socket-effect-inline-tooltip > * {
+  .bpp-socket-effect-icon-image {
     display: block;
+    width: 1.1em;
+    height: 1.1em;
+    object-fit: contain;
   }
-  .bpp-socket-effect-inline-tooltip > span:nth-child(2) {
-    color: var(--bpp-text-3);
-    font-size: var(--bpp-type-micro);
+  .bpp-socket-effect-icon-fallback {
+    display: inline-block;
+    line-height: 1;
   }
-  .bpp-socket-effect:hover + .bpp-socket-effect-inline-tooltip,
-  .bpp-socket-effect:focus-visible + .bpp-socket-effect-inline-tooltip {
-    display: grid;
-    gap: var(--bpp-space-2);
+  .bpp-socket-effect-note {
+    white-space: nowrap;
   }
   .bpp-board-state,
   .bpp-board-empty {
@@ -1192,21 +1183,50 @@
     min-width: 14rem;
   }
   .bpp-socket-effect-detail-mark {
+    --bpp-socket-tone: var(--bpp-accent);
     display: grid;
     width: 4rem;
     height: 4rem;
     flex: none;
     place-items: center;
-    border: 2px solid var(--bpp-accent-line);
+    border: 2px solid
+      color-mix(in srgb, var(--bpp-socket-tone) 70%, var(--bpp-line-strong));
     border-radius: var(--bpp-r-control);
     background: color-mix(
       in srgb,
-      var(--bpp-accent) 18%,
+      var(--bpp-socket-tone) 18%,
       var(--bpp-bg-sidebar)
     );
-    color: var(--bpp-accent);
+    color: var(--bpp-socket-tone);
     font-size: var(--bpp-type-title);
     font-weight: 700;
+  }
+  .bpp-socket-effect-detail-mark .bpp-socket-effect-icon-image {
+    width: 1.25em;
+    height: 1.25em;
+  }
+  .bpp-socket-effect-detail-mark[data-tag='weapon'] {
+    --bpp-socket-tone: var(--bpp-card-gem-damage);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='burn'],
+  .bpp-socket-effect-detail-mark[data-attribute='heated'] {
+    --bpp-socket-tone: var(--bpp-enchant-fiery);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='slow'],
+  .bpp-socket-effect-detail-mark[data-attribute='chilled'] {
+    --bpp-socket-tone: var(--bpp-enchant-icy);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='shield'] {
+    --bpp-socket-tone: var(--bpp-card-gem-shield);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='heal'] {
+    --bpp-socket-tone: var(--bpp-card-gem-heal);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='haste'] {
+    --bpp-socket-tone: var(--bpp-enchant-golden);
+  }
+  .bpp-socket-effect-detail-mark[data-tag='tempo'] {
+    --bpp-socket-tone: var(--bpp-enchant-mystical);
   }
   .bpp-socket-effect-detail-lines {
     display: grid;

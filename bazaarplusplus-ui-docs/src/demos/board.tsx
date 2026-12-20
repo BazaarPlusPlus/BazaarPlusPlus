@@ -175,18 +175,12 @@ export default function BoardDemo({ lang }: DemoProps) {
         <p className="text-sm text-bpp-text-2">
           {translate(
             lang,
-            '混合传入 D/F 音符，另以 socketEffects 传入炉灶、冷却器和空槽位的 A 音符。',
+            'D/F 音符混在 cards 中，火位、冰位和空槽位上的 A 音符通过 socketEffects 传入。',
             'D/F Notes are mixed into cards. Stove, Cooler, and an A Note on an empty slot use socketEffects.'
           )}
         </p>
         <Board
           cards={mixedSocketCards}
-          socketEffects={separatedSocketEffects}
-          frame={frameMode}
-          {...boardLabels}
-        />
-        <Board
-          cards={cards}
           socketEffects={separatedSocketEffects}
           frame={frameMode}
           {...boardLabels}

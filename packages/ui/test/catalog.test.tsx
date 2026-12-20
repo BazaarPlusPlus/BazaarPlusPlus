@@ -75,6 +75,37 @@ beforeEach(() => {
           enchantments: { Shiny: 0, Heavy: 1 }
         }
       },
+      socketEffects: {
+        '38686c0c-ef93-4fb3-81ce-4f5f6d918f11': {
+          title: '音符 D（护盾）',
+          socketEffect: {
+            kind: 'musicNote',
+            musicNote: 'D',
+            tag: 'Shield',
+            icon: 'shield'
+          },
+          lines: [
+            {
+              id: 0,
+              available: true,
+              resolved: 'full',
+              tiers: ['Gold'],
+              segments: [
+                { text: '此处的' },
+                { keyword: 'Shield', label: '护盾' },
+                { text: '物品冷却时间缩短 ' },
+                {
+                  token: '{aura.0}',
+                  unit: 'percent',
+                  tiers: { Gold: 10 }
+                },
+                { text: '%' }
+              ]
+            }
+          ],
+          enchantments: {}
+        }
+      },
       names: { AILA: '爱伊拉' },
       tagLabels: {}
     }
@@ -123,6 +154,20 @@ function Cards({ cards }: { cards: CardInput[] }) {
       card={card(item)}
     />
   ));
+}
+
+function SocketCardProbe() {
+  const { card } = useCardCatalog();
+  return (
+    <CardTile
+      card={card({
+        templateId: '38686c0c-ef93-4fb3-81ce-4f5f6d918f11',
+        type: 'Item',
+        tier: 'Gold',
+        enchant: null
+      })}
+    />
+  );
 }
 
 const input = (templateId: string | null, extra: Partial<CardInput> = {}) => ({
@@ -202,7 +247,10 @@ describe('CardCatalog', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe(
       '/catalog/' + art
     );
-    expect(fetched).toEqual(['/catalog/index.json']);
+    expect(fetched).toEqual([
+      '/catalog/index.json',
+      '/catalog/text-en-00000000000000000000.json'
+    ]);
   });
 
   it('names cards and encounters from Chinese Card Text and opens detail with enchantments', async () => {
@@ -220,6 +268,32 @@ describe('CardCatalog', () => {
     const dialog = document.querySelector('dialog')!;
     expect(dialog.querySelector('h2')?.textContent).toBe('雷达模块');
     expect(dialog.textContent).toContain('闪亮');
+  });
+
+  it('uses localized socket-effect Card Text for a known template before falling back', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket' }}
+          locale="zh"
+        >
+          <SocketCardProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('.bpp-card')?.getAttribute('aria-label')
+      ).toContain('音符 D（护盾）')
+    );
+    await act(async () =>
+      container.querySelector<HTMLElement>('.bpp-card')?.click()
+    );
+    await vi.waitFor(() => {
+      const dialog = document.querySelector('dialog');
+      expect(dialog?.textContent).toContain('10%');
+      expect(dialog?.textContent).toContain('护盾');
+    });
   });
 
   it('resolves portrait and emblem hero icons with alias normalization and rejects unsafe paths', async () => {
@@ -283,7 +357,11 @@ describe('CardCatalog', () => {
     files['index.json'] = saved;
     await render('en', 'retry-case', [input('SWORD')]);
     await vi.waitFor(() => expect(names()).toEqual(['Sword']));
-    expect(fetched).toEqual(['/catalog/index.json', '/catalog/index.json']);
+    expect(fetched).toEqual([
+      '/catalog/index.json',
+      '/catalog/index.json',
+      '/catalog/text-en-00000000000000000000.json'
+    ]);
   });
 
   it('isolates custom clients, uses custom fetch, and clears cached entries', async () => {

@@ -48,7 +48,11 @@ import {
   type GameTerms
 } from './terms';
 import { cardTiers, enchantments, type CardSize } from './types';
-import { socketEffectMeta } from './socket-effects';
+import {
+  resolvedSocketTooltip,
+  socketEffectMeta,
+  type SocketEffectMeta
+} from './socket-effects';
 
 export {
   createCardCatalogClient,
@@ -312,6 +316,7 @@ function Definition({
       <SocketEffectDetail
         card={card}
         definition={socketEffectDef}
+        keywords={keywords}
         labels={terms.card}
         titleId={titleId}
         preview={preview}
@@ -383,14 +388,14 @@ export function CardCatalog({
 }) {
   const internals = internalsOf(client);
   const index = useIndex(internals, source).data;
-  const zhText = useCardText(
+  const localeText = useCardText(
     internals,
-    preloadLocaleText && locale === 'zh' ? source : null,
-    'zh'
+    preloadLocaleText ? source : null,
+    locale
   );
-  const titles = zhText.cards;
-  const socketEffects = zhText.socketEffects;
-  const extraTitles = zhText.names;
+  const titles = localeText.cards;
+  const socketEffects = localeText.socketEffects;
+  const extraTitles = localeText.names;
   const [selectionStack, setSelectionStack] = useState<Selection[]>([]);
   const selection = selectionStack.at(-1) ?? null;
   const terms = gameTerms[locale];
@@ -469,31 +474,41 @@ export function CardCatalog({
     };
     const card = (input: CardInput): GameCard => {
       const id = input.templateId;
+      const tier = cardTiers.find((value) => value === input.tier) ?? null;
       const fallbackSocket = socketEffectMeta(id, locale);
       const catalogSocket = id ? socketEffects?.[id.toLowerCase()] : undefined;
-      const socketEffect = fallbackSocket
-        ? {
-            ...fallbackSocket,
-            ...catalogSocket?.socketEffect,
-            title: catalogSocket?.title ?? fallbackSocket.title,
-            tooltip:
-              catalogSocket?.lines?.[0]?.segments
-                .map((segment) => ('text' in segment ? segment.text : ''))
-                .join('') || fallbackSocket.tooltip,
-            badge: fallbackSocket.badge
-          }
-        : input.type === 'SocketEffect'
-          ? {
-              kind: 'attribute' as const,
-              icon: 'gem',
-              title: input.name ?? 'Socket effect',
-              badge:
-                locale === 'zh' ? '\u69fd\u4f4d\u6548\u679c' : 'Socket effect',
+      const catalogMetadata = catalogSocket?.socketEffect;
+      const isSocketEffect = Boolean(
+        fallbackSocket || catalogMetadata || input.type === 'SocketEffect'
+      );
+      const socketEffect = isSocketEffect
+        ? (() => {
+            const unknown = terms.socketEffects.unknown;
+            const base =
+              fallbackSocket ??
+              ({
+                kind: catalogMetadata?.kind ?? 'attribute',
+                icon: catalogMetadata?.icon ?? 'gem',
+                title: input.name?.trim() || unknown.title,
+                badge: unknown.badge,
+                tooltip: unknown.tooltip
+              } satisfies SocketEffectMeta);
+            const title = catalogSocket?.title?.trim();
+            const localizedAttributeTitle =
+              locale === 'zh' &&
+              (base.attribute === 'heated' || base.attribute === 'chilled')
+                ? base.title
+                : title;
+            return {
+              ...base,
+              ...catalogMetadata,
+              title: localizedAttributeTitle || base.title,
               tooltip:
-                locale === 'zh' ? '\u69fd\u4f4d\u6548\u679c' : 'Socket effect'
-            }
-          : undefined;
-      const tier = cardTiers.find((value) => value === input.tier) ?? null;
+                resolvedSocketTooltip(catalogSocket?.lines, tier) ??
+                base.tooltip
+            } satisfies SocketEffectMeta;
+          })()
+        : undefined;
       const enchant =
         enchantments.find((value) => value === input.enchant) ?? null;
       const layers = id ? assets.encounterLayers(id) : undefined;

@@ -309,7 +309,8 @@ export async function loadText(
   if (
     body.version !== catalogVersions.text ||
     !isCatalogRecord(body.cards) ||
-    !Array.isArray(body.enchantments)
+    !Array.isArray(body.enchantments) ||
+    (body.socketEffects !== undefined && !isCatalogRecord(body.socketEffects))
   ) {
     throw new Error('Invalid Card Text');
   }

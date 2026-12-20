@@ -59,51 +59,101 @@ export type GameCard = {
   socketEffect?: SocketEffectMeta;
 };
 
+function socketEffectFallbackGlyph(effect: SocketEffectMeta): string {
+  if (effect.kind === 'musicNote') return '♪';
+  if (effect.attribute === 'heated') return '♨';
+  if (effect.attribute === 'chilled') return '❄';
+  return '✦';
+}
+
+/** Uses the catalog's official attribute icon and keeps a readable text fallback. */
+export function SocketEffectIcon({
+  effect,
+  className
+}: {
+  effect: SocketEffectMeta;
+  className?: string;
+}) {
+  const catalog = useOptionalCardCatalog();
+  const src = catalog?.icon(effect.icon) ?? null;
+  return src ? (
+    <img
+      className={cx('bpp-socket-effect-icon-image', className)}
+      src={src}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+    />
+  ) : (
+    <span
+      className={cx('bpp-socket-effect-icon-fallback', className)}
+      aria-hidden="true"
+    >
+      {socketEffectFallbackGlyph(effect)}
+    </span>
+  );
+}
+
 export function SocketEffectBadge({ card }: { card: GameCard }) {
   const effect = card.socketEffect;
+  const fallbackPreview = effect
+    ? () => (
+        <div className="bpp-card-detail bpp-socket-effect-detail">
+          <strong>{effect.title}</strong>
+          <span className="bpp-tier-label">{effect.badge}</span>
+          <p className="bpp-card-detail-text">{effect.tooltip}</p>
+        </div>
+      )
+    : undefined;
   const { hover, panel } = usePreview(
-    effect
-      ? () => (
-          <div className="bpp-card-detail bpp-socket-effect-detail">
-            <strong>{effect.title}</strong>
-            <span className="bpp-tier-label">{effect.badge}</span>
-            <p className="bpp-card-detail-text">{effect.tooltip}</p>
-          </div>
-        )
-      : undefined
+    effect ? (card.preview ?? fallbackPreview) : undefined,
+    'vertical'
   );
   if (!effect) return null;
-  const icon =
-    effect.kind === 'musicNote'
-      ? `♪ ${effect.musicNote}`
-      : effect.attribute === 'heated'
-        ? '♨'
-        : '❄';
+  const content = (
+    <>
+      <span className="bpp-socket-effect-icon">
+        <SocketEffectIcon effect={effect} />
+      </span>
+      {effect.kind === 'musicNote' && (
+        <span className="bpp-socket-effect-note" aria-hidden="true">
+          ♪ {effect.musicNote}
+        </span>
+      )}
+      {effect.kind === 'attribute' && (
+        <span className="bpp-socket-effect-name">{effect.title}</span>
+      )}
+    </>
+  );
   return (
     <>
-      <button
-        {...hover}
-        type="button"
-        className="bpp-socket-effect"
-        data-kind={effect.kind}
-        data-tag={effect.tag?.toLowerCase()}
-        data-attribute={effect.attribute}
-        aria-label={effect.title}
-        title={effect.title}
-        onClick={card.onOpen}
-      >
-        <span className="bpp-socket-effect-icon" aria-hidden="true">
-          {icon}
+      {card.onOpen ? (
+        <button
+          {...hover}
+          type="button"
+          className="bpp-socket-effect"
+          data-kind={effect.kind}
+          data-tag={effect.tag?.toLowerCase()}
+          data-attribute={effect.attribute}
+          aria-label={effect.title}
+          onClick={card.onOpen}
+        >
+          {content}
+        </button>
+      ) : (
+        <span
+          {...hover}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Static badges still expose their hover preview to keyboard users.
+          tabIndex={0}
+          className="bpp-socket-effect"
+          data-kind={effect.kind}
+          data-tag={effect.tag?.toLowerCase()}
+          data-attribute={effect.attribute}
+          aria-label={effect.title}
+        >
+          {content}
         </span>
-        {effect.kind === 'attribute' && (
-          <span className="bpp-socket-effect-name">{effect.title}</span>
-        )}
-      </button>
-      <span className="bpp-socket-effect-inline-tooltip" role="tooltip">
-        <strong>{effect.title}</strong>
-        <span>{effect.badge}</span>
-        <span>{effect.tooltip}</span>
-      </span>
+      )}
       {panel}
     </>
   );

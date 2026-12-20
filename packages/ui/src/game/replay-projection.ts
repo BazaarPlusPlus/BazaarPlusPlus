@@ -1,5 +1,6 @@
 import type { ReplayBattle } from './Decisions';
 import type { ReplayCardRef, ReplayStep, ReplayVisit } from './replay-types';
+import { isSocketEffectTemplate } from './socket-effects';
 import { cardTiers, enchantments } from './types';
 
 export function tierRank(tier: string | null): number {
@@ -145,8 +146,12 @@ export function projectDayViews(
     const removed: ReplayCardRef[] = [];
 
     if (endBoard) {
+      const itemBoard = endBoard.filter(
+        (c) =>
+          c.type !== 'SocketEffect' && !isSocketEffectTemplate(c.templateId)
+      );
       const currMap = new Map<string, ReplayCardRef>();
-      for (const c of endBoard) {
+      for (const c of itemBoard) {
         currMap.set(c.instanceId, c);
         if (prevBoard !== null) {
           const prior = prevBoard.get(c.instanceId);

@@ -168,7 +168,7 @@
         "size": 1,
         "tier": "Diamond",
         "enchant": null,
-        "type": null,
+        "type": "SocketEffect",
         "tag": null,
         "price": null,
         "slot": 3
@@ -201,7 +201,7 @@
         "size": 1,
         "tier": "Diamond",
         "enchant": null,
-        "type": null,
+        "type": "SocketEffect",
         "tag": null,
         "price": null,
         "slot": 6

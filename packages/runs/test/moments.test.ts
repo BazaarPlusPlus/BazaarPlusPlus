@@ -87,6 +87,18 @@ test('a truncated placement cannot establish inventory, while observed totals an
   expect(complete?.board).toHaveLength(1);
 });
 
+test('an incomplete socket effect is ignored without invalidating a valid item board', async () => {
+  const socket: unknown[] = [...original];
+  socket[0] = 'socket';
+  socket[1] = 'c017c0dd-af3c-47e0-b510-3661d9dcd7f2';
+  socket[8] = enumValue('ECardType', 'SocketEffect');
+  socket[9] = null;
+  socket[12] = null;
+  const [snapshot] = await replay([baseline([original, socket])]);
+  expect(snapshot?.board).toHaveLength(1);
+  expect(snapshot?.board?.[0].instanceId).toBe('a');
+});
+
 test('move to stash socket zero, same-instance transform, reversion and disposal retain only observed facts', async () => {
   const record = ['a', template, item, player, stash, 0];
   const [start, moved, transformed, reverted, normal, disposed, sparse] =
