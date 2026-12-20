@@ -114,6 +114,7 @@ describe('PremiumCard program selection', () => {
     expect(fiery).not.toContain('uniform float _FlowSpeed');
     expect(tiny).toContain('_TinyIcyShardScale');
     expect(tiny).toContain('_TinyParticleScale');
+    expect(tiny).toContain(' / shardScale;');
   });
 
   it('keeps Icy overlay and shard coordinates aligned with Unity PremiumCard', async () => {

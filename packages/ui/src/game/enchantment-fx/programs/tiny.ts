@@ -156,8 +156,8 @@ vec3 effect() {
 
   // Dual holographic shrink echoes radiating around the shrunken silhouette.
   float shardScale = _TinyIcyShardScale > 0.05 ? _TinyIcyShardScale : 1.0;
-  float echoScaleA = (_TinyEchoScale > 0.05 ? _TinyEchoScale : 0.78) * shardScale;
-  float echoScaleB = (_TinyEchoScaleOverlay > 0.05 ? _TinyEchoScaleOverlay : 0.86) * shardScale;
+  float echoScaleA = (_TinyEchoScale > 0.05 ? _TinyEchoScale : 0.78) / shardScale;
+  float echoScaleB = (_TinyEchoScaleOverlay > 0.05 ? _TinyEchoScaleOverlay : 0.86) / shardScale;
   vec2 echoA = (p - 0.5) * echoScaleA + 0.5;
   vec2 echoB = (p - 0.5) * echoScaleB + 0.5;
   float maskA = pow(tinyEdge(echoA, _TinyBlurFeather), 2.0) * texture(_EnchantmentMask, clamp(echoA, 0.0, 1.0)).g;
