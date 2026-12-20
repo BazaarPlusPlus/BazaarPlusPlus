@@ -758,12 +758,7 @@ describe('CardCatalog stale async race, dialog stack back/close, and failed text
     });
 
     await render(
-      <CardCatalog
-        source={{ base: '/stack/' }}
-        locale="en"
-        client={client}
-        preloadLocaleText={false}
-      >
+      <CardCatalog source={{ base: '/stack/' }} locale="en" client={client}>
         <StackProbe />
       </CardCatalog>
     );

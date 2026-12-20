@@ -195,7 +195,7 @@ export function resolvedSocketTooltip(
         .join('');
     })
     .join('\n')
-    .replaceAll(/\s+/g, ' ')
+    .replaceAll(/[ \t]+/g, ' ')
     .replaceAll(/ *\n */g, '\n')
     .trim();
   return text && !/\{[^}]+\}/.test(text) ? text : undefined;

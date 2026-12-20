@@ -1,6 +1,8 @@
 import {
   CardDetail,
   gameTerms,
+  SocketEffectDetail,
+  socketEffectMeta,
   type CardDefinition
 } from '@bazaarplusplus/ui/game';
 import { card, detail, pinned } from '../cards';
@@ -389,6 +391,10 @@ export default function Detail({ lang }: DemoProps) {
   const first = pinned.find((p) => p.id === data.id) ?? pinned[0];
   const terms = gameTerms[lang];
   const tagLabels = data.tags[lang];
+  const socketEffect = socketEffectMeta(
+    '04eca54a-69bf-4874-8b6d-56d284bb58be',
+    lang
+  )!;
 
   return (
     <div className="grid gap-8">
@@ -401,6 +407,24 @@ export default function Detail({ lang }: DemoProps) {
           )}
         </h2>
         {detail(lang, card(lang, first), first.id, false)}
+      </section>
+      <section className="grid gap-3 border-t border-bpp-line pt-6">
+        <h2 className="text-bpp-title">
+          {translate(lang, '槽位效果详情', 'Socket effect detail')}
+        </h2>
+        <SocketEffectDetail
+          card={{
+            name: socketEffect.title,
+            art: null,
+            tier: 'Gold',
+            tierLabel: terms.tiers.Gold,
+            enchant: null,
+            enchantLabel: '',
+            socketEffect
+          }}
+          labels={terms.card}
+          titleId="socket-effect-detail-demo"
+        />
       </section>
       <section className="grid gap-4 border-t border-bpp-line pt-6">
         <h2 className="text-bpp-title">

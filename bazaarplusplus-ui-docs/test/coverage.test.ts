@@ -75,7 +75,8 @@ test('each public visual export belongs to a live demo', () => {
             'runOutcomeTier',
             'heroName',
             'GAME_ICON_KEYS',
-            'CARD_CHROME_KEYS'
+            'CARD_CHROME_KEYS',
+            'socketEffectMeta'
           ].includes(k)
       )
       .sort()

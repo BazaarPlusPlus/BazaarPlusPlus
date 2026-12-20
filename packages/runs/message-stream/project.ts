@@ -405,7 +405,7 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         if (c.slot === null || c.slot < 0 || c.slot >= 10) continue;
       }
       const old = c.sampled;
-      const sampledSize: 1 | 2 | 3 = c.size ?? 1;
+      const sampledSize = c.type === 'SocketEffect' ? (c.size ?? 1) : c.size;
       const same =
         old &&
         old.size === sampledSize &&
@@ -419,7 +419,7 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         const skill = same ? old : cardRef(state, id);
         c.sampled = skill;
         skills.push(skill);
-      } else if (c.slot !== null && c.size !== null) {
+      } else if (c.slot !== null && sampledSize !== null) {
         const item =
           same && 'slot' in old && old.slot === c.slot
             ? old

@@ -465,9 +465,17 @@ export function CardCatalog({
   const catalog = useMemo<Catalog>(() => {
     const name = (id: string) => {
       const key = id.toLowerCase();
+      const fallbackSocket = socketEffectMeta(id, locale);
+      const fallbackSocketTitle =
+        locale === 'zh' &&
+        (fallbackSocket?.attribute === 'heated' ||
+          fallbackSocket?.attribute === 'chilled')
+          ? fallbackSocket.title
+          : undefined;
       return (
-        socketEffectMeta(id, locale)?.title ||
+        fallbackSocketTitle ||
         socketEffects?.[key]?.title ||
+        fallbackSocket?.title ||
         titles?.[key]?.title ||
         extraTitles?.[key] ||
         assets.englishName(id) ||
@@ -491,7 +499,10 @@ export function CardCatalog({
               ({
                 kind: catalogMetadata?.kind ?? 'attribute',
                 icon: catalogMetadata?.icon ?? 'gem',
-                title: input.name?.trim() || unknown.title,
+                title:
+                  input.name?.trim() ||
+                  (id && assets.englishName(id)) ||
+                  unknown.title,
                 badge: unknown.badge,
                 tooltip: unknown.tooltip
               } satisfies SocketEffectMeta);

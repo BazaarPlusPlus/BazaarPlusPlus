@@ -121,6 +121,24 @@ describe('socket effects', () => {
     expect(html).toMatch(/♪\s*(?:<!-- -->)?D/);
   });
 
+  it('does not duplicate the music glyph for a Tempo note fallback', () => {
+    const tempo = socketEffectMeta(
+      '681de13d-5388-4638-b2e7-20bc566fdda1',
+      'en'
+    )!;
+    const html = renderToString(
+      <Board
+        cards={[
+          { ...base, id: 'effect', slot: 1, size: 1, socketEffect: tempo }
+        ]}
+        emptyLabel="Empty"
+        missingLabel="Missing"
+      />
+    );
+    expect(html).toContain('↯');
+    expect(html).not.toMatch(/♫\s*(?:<!-- -->)?♪/);
+  });
+
   it('accepts explicit socketEffects while ignoring entries without metadata', () => {
     const effect = socketEffectMeta(knownSocketEffectIds[1], 'zh')!;
     const html = renderToString(

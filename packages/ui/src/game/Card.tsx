@@ -70,9 +70,9 @@ function socketEffectFallbackGlyph(effect: SocketEffectMeta): string | null {
       Shield: '🛡',
       Heal: '✚',
       Haste: '⚡',
-      Tempo: '♫'
+      Tempo: '↯'
     };
-    return (effect.tag && glyphs[effect.tag]) ?? null;
+    return (effect.tag && glyphs[effect.tag]) ?? '✦';
   }
   if (effect.attribute === 'heated') return '♨';
   if (effect.attribute === 'chilled') return '❄';
@@ -89,13 +89,16 @@ export function SocketEffectIcon({
 }) {
   const catalog = useOptionalCardCatalog();
   const src = catalog?.icon(effect.icon) ?? null;
-  return src ? (
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const usableSrc = src && src !== failedSrc ? src : null;
+  return usableSrc ? (
     <img
       className={cx('bpp-socket-effect-icon-image', className)}
-      src={src}
+      src={usableSrc}
       alt=""
       aria-hidden="true"
       decoding="async"
+      onError={() => setFailedSrc(usableSrc)}
     />
   ) : socketEffectFallbackGlyph(effect) ? (
     <span

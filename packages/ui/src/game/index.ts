@@ -33,7 +33,11 @@ export {
   SocketEffectBadge,
   type GameCard
 } from './Card';
-export type { SocketEffectKind, SocketEffectMeta } from './socket-effects';
+export {
+  socketEffectMeta,
+  type SocketEffectKind,
+  type SocketEffectMeta
+} from './socket-effects';
 export { EncounterArt, EncounterTile } from './EncounterTile';
 export { MonsterDetail } from './MonsterDetail';
 export { EncounterDetail, formatEncounterText } from './EncounterDetail';

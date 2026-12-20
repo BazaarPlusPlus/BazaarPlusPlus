@@ -366,6 +366,33 @@ for (const [key, title, en] of pages) {
       await expect(extraSkill).toBeInViewport({ ratio: 0.95 });
       if (skillOverflow) await extraSkill.blur();
 
+      const socketBoard = page.locator(
+        '.bpp-board[data-has-socket-effects="true"]'
+      );
+      await expect(socketBoard).toHaveCount(1);
+      await expect(
+        socketBoard.locator('.bpp-board-socket-slot[data-slot="3"]')
+      ).toHaveAttribute('style', /grid-column: 4/);
+      const shieldNote = socketBoard.getByRole('button', {
+        name: '音符 D（护盾）'
+      });
+      await expect(shieldNote).toBeVisible();
+      await expect(
+        shieldNote.locator(
+          '.bpp-socket-effect-icon img, .bpp-socket-effect-icon-fallback'
+        )
+      ).toHaveCount(1);
+      await expect(
+        socketBoard.getByRole('button', { name: '火位' })
+      ).toBeVisible();
+      await expect(
+        socketBoard.getByRole('button', { name: '冰位' })
+      ).toBeVisible();
+      await shieldNote.hover();
+      const socketTooltip = page.getByRole('tooltip');
+      await expect(socketTooltip).toContainText('音符 D（护盾）');
+      await expect(socketTooltip).toContainText('10%');
+
       const skill = skills.getByRole('button', { name: /缩短暴怒/ });
       const frame = skill.locator('.bpp-skill-tile');
       await expect(frame).toHaveAttribute('data-frame', 'native');
@@ -428,6 +455,12 @@ for (const [key, title, en] of pages) {
       ).toBe(true);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
+    }
+    if (key === 'card-detail') {
+      const socketDetail = page.locator('.bpp-socket-effect-detail');
+      await expect(socketDetail).toBeVisible();
+      await expect(socketDetail).toContainText('音符 F（加速）');
+      await expect(socketDetail).toContainText('10%');
     }
     if (key === 'run-replay') {
       const days = page.getByRole('navigation', { name: '按天切换' });
