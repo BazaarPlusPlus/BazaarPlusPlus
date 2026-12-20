@@ -16,6 +16,16 @@ function memoryStore() {
     async get(key: string) {
       return objects.get(key) ?? null;
     },
+    async head(key: string) {
+      const object = objects.get(key);
+      return object
+        ? {
+            size: object.bytes.length,
+            sha256: createHash('sha256').update(object.bytes).digest('hex'),
+            etag: object.etag
+          }
+        : null;
+    },
     async put(key: string, bytes: Buffer) {
       order.push(key);
       objects.set(key, { bytes, etag: `"${objects.size}"` });
@@ -24,9 +34,17 @@ function memoryStore() {
   };
 }
 
+const textBody = JSON.stringify({
+  cards: {
+    example: { type: 'Item' },
+    partner: { type: 'Skill' },
+    old: { codexVisible: false }
+  }
+});
+const textDigest = createHash('sha256').update(textBody).digest('hex');
 const text = {
-  en: 'text-en-' + 'a'.repeat(20) + '.json',
-  zh: 'text-zh-' + 'b'.repeat(20) + '.json'
+  en: `text-en-${textDigest.slice(0, 20)}.json`,
+  zh: `text-zh-${textDigest.slice(0, 20)}.json`
 };
 
 function artDirectory(files: string[]) {
@@ -85,16 +103,7 @@ function artDirectory(files: string[]) {
     fs.writeFileSync(path.join(dir, name), bytes);
   for (const file of files) fs.writeFileSync(path.join(dir, file), file);
   for (const file of Object.values(text))
-    fs.writeFileSync(
-      path.join(dir, file),
-      JSON.stringify({
-        cards: {
-          example: { type: 'Item' },
-          partner: { type: 'Skill' },
-          old: { codexVisible: false }
-        }
-      })
-    );
+    fs.writeFileSync(path.join(dir, file), textBody);
   fs.writeFileSync(
     path.join(dir, 'index.json'),
     JSON.stringify({
@@ -155,6 +164,29 @@ test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
   await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(16);
   expect(store.order.at(-1)).toBe('index.json');
+});
+
+test('a second publish skips unchanged content-addressed objects without PUTs', async () => {
+  const store = memoryStore();
+  const dir = artDirectory([]);
+  await publishCardArt(dir, store);
+  store.order.length = 0;
+  await expect(publishCardArt(dir, store)).resolves.toBe(16);
+  expect(store.order).toEqual([]);
+});
+
+test('a corrupt local text catalog blocks publication', async () => {
+  const dir = artDirectory([]);
+  const index = JSON.parse(
+    fs.readFileSync(path.join(dir, 'index.json'), 'utf8')
+  );
+  fs.writeFileSync(
+    path.join(dir, index.text.en),
+    JSON.stringify({ cards: {} })
+  );
+  await expect(publishCardArt(dir, memoryStore())).rejects.toThrow(
+    'corrupt Text Catalog file'
+  );
 });
 
 test.each(['example', 'partner', 'pool', 'brew'])(

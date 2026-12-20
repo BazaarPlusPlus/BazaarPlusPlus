@@ -261,6 +261,85 @@ test('R2 writes are signed and always carry the conditional precondition', async
   ).rejects.toThrow(/conditional/);
 });
 
+test('public R2 writes receive the five-tier cache policy and private writes do not', async () => {
+  const fetchImpl = vi
+    .fn<FetchImpl>()
+    .mockResolvedValue(new Response(null, { status: 200 }));
+  const store = createR2Store({ ...credentials, prefix: '', fetchImpl });
+  const expected = new Map([
+    [
+      'card-art/a'.padEnd(20, 'a') + '.webp',
+      'public, max-age=31536000, immutable'
+    ],
+    ['card-art/fx-a.json', 'public, max-age=31536000, immutable'],
+    ['card-art/text-a.json', 'public, max-age=31536000, immutable'],
+    ['card-art/encounters-a.json', 'public, max-age=31536000, immutable'],
+    [
+      'installer/managed/chunks/aa/chunk.deflate',
+      'public, max-age=31536000, immutable'
+    ],
+    ['installer/android/interop/a.zip', 'public, max-age=31536000, immutable'],
+    ['installer/6.1.2/windows/app.exe', 'public, max-age=31536000, immutable'],
+    [
+      'installer/latest.json',
+      'public, max-age=60, s-maxage=60, stale-while-revalidate=300'
+    ],
+    [
+      'installer/latest/platform.json',
+      'public, max-age=60, s-maxage=60, stale-while-revalidate=300'
+    ],
+    [
+      'game-status/latest.json',
+      'public, max-age=60, s-maxage=60, stale-while-revalidate=300'
+    ],
+    [
+      'card-art/index.json',
+      'public, max-age=600, s-maxage=3600, stale-while-revalidate=3600'
+    ],
+    [
+      'mod-data/voice-lines.json',
+      'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600'
+    ],
+    ['installer/candidates/6.1.2/build/file.exe', 'no-store']
+  ]);
+  for (const key of expected.keys())
+    await store.put(key, Buffer.from('{}'), { ifNoneMatch: true });
+  expect(
+    fetchImpl.mock.calls.map(([, request]) => request.headers['cache-control'])
+  ).toEqual([...expected.values()]);
+  expect(fetchImpl.mock.calls[0]![1].headers.authorization).toContain(
+    'cache-control'
+  );
+
+  const privateFetch = vi
+    .fn<FetchImpl>()
+    .mockResolvedValue(new Response(null, { status: 200 }));
+  const privateStore = createR2Store({
+    ...credentials,
+    bucket: 'bazaarplusplus-game-libs',
+    fetchImpl: privateFetch
+  });
+  await privateStore.put('game-libs/latest.json', Buffer.from('{}'), {
+    ifNoneMatch: true
+  });
+  expect(
+    privateFetch.mock.calls[0]![1].headers['cache-control']
+  ).toBeUndefined();
+});
+
+test('public promotion copies merge the final cache policy over candidate metadata', async () => {
+  const fetchImpl = vi.fn<FetchImpl>().mockResolvedValue(
+    new Response('<CopyObjectResult><ETag>"1"</ETag></CopyObjectResult>', {
+      status: 200
+    })
+  );
+  const store = createR2Store({ ...credentials, fetchImpl });
+  await store.copy('candidates/6.1.2/build/app.exe', '6.1.2/windows/app.exe');
+  const headers = fetchImpl.mock.calls[0]![1].headers;
+  expect(headers['x-amz-metadata-directive']).toBe('MERGE');
+  expect(headers['cache-control']).toBe('public, max-age=31536000, immutable');
+});
+
 test('R2 GET preserves ETag and only 404 means absent', async () => {
   const fetchImpl = vi
     .fn()
@@ -566,7 +645,10 @@ test('R2 CopyObject signs the encoded copy-source, enforces destination if-none-
   expect(req.headers['x-amz-copy-source']).toBe(
     '/bazaarplusplus-public/installer/candidates/6.5.0/aaaaaaaaaaaa/macos/app%20%281%29.dmg'
   );
-  expect(req.headers['x-amz-metadata-directive']).toBe('COPY');
+  expect(req.headers['x-amz-metadata-directive']).toBe('MERGE');
+  expect(req.headers['cache-control']).toBe(
+    'public, max-age=31536000, immutable'
+  );
   expect(req.headers['cf-copy-destination-if-none-match']).toBe('*');
   expect(req.headers.authorization).toContain(
     'cf-copy-destination-if-none-match'

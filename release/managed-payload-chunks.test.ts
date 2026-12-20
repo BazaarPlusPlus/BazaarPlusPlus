@@ -439,6 +439,12 @@ test('desktop upload + promote uploads deduplicated chunks and promote rejects m
   expect(res.uploaded).toBe(1);
   expect(res.reused).toBe(extracted.size - 1);
   await verifyManagedChunksStored(store, [writtenIndex.index]);
+  store.writes.length = 0;
+  await expect(uploadManagedChunks(store, extracted)).resolves.toEqual({
+    uploaded: 0,
+    reused: extracted.size
+  });
+  expect(store.writes).toEqual([]);
 
   expect(() =>
     buildPlatformFragment({

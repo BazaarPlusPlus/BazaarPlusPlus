@@ -175,9 +175,12 @@ function checkArtCoverage(directory: string, index: CardArtIndex) {
 /** Publish the index last so readers can resolve every referenced image and locale file. */
 export async function publishCardArt(
   directory: string,
-  store: Pick<ObjectStore, 'get' | 'put'> = r2StoreFromEnvironment(
+  store: Pick<ObjectStore, 'get' | 'head' | 'put'> = r2StoreFromEnvironment(
     process.env,
-    { bucket: RELEASE_BUCKET, prefix: CARD_ART_PREFIX }
+    {
+      bucket: RELEASE_BUCKET,
+      prefix: CARD_ART_PREFIX
+    }
   )
 ): Promise<number> {
   const indexBytes = fs.readFileSync(path.join(directory, CARD_ART_INDEX));
@@ -189,6 +192,21 @@ export async function publishCardArt(
   if (!files.length) throw new Error(`${directory} holds no Card Art`);
   checkArtCoverage(directory, index);
   const uploaded = new Set<string>();
+  async function publishIfNeeded(
+    name: string,
+    bytes: Buffer,
+    mime: string,
+    count = true
+  ): Promise<void> {
+    const fullDigest = createHash('sha256').update(bytes).digest('hex');
+    const existing = await store
+      .head(name)
+      .then(
+        (head) => head?.size === bytes.length && head.sha256 === fullDigest
+      );
+    if (!existing) await putImmutable(store, name, bytes, mime);
+    if (count) uploaded.add(name);
+  }
   async function verifyAndPublish(
     name: string,
     asset: CatalogAsset,
@@ -207,10 +225,7 @@ export async function publishCardArt(
       !createHash('sha256').update(bytes).digest('hex').startsWith(digest)
     )
       throw new Error(`missing or corrupt ${kind} file: ${name}`);
-    if (fs.existsSync(local)) {
-      await putImmutable(store, name, bytes, mime);
-      uploaded.add(name);
-    }
+    if (fs.existsSync(local)) await publishIfNeeded(name, bytes, mime);
     return bytes;
   }
   for (const file of files)
@@ -266,18 +281,17 @@ export async function publishCardArt(
   });
   for (const locale of locales) {
     const name = index.text[locale];
-    await putImmutable(
-      store,
-      name,
-      fs.readFileSync(path.join(directory, name)),
-      'application/json'
-    );
+    const textBytes = fs.readFileSync(path.join(directory, name));
+    const textDigest = createHash('sha256').update(textBytes).digest('hex');
+    if (localeFileName('text', locale, textDigest) !== name)
+      throw new Error(`corrupt Text Catalog file: ${name}`);
+    await publishIfNeeded(name, textBytes, 'application/json', false);
     const encName = index.encounters[locale];
     const encBytes = fs.readFileSync(path.join(directory, encName));
     const encDigest = createHash('sha256').update(encBytes).digest('hex');
     if (localeFileName('encounters', locale, encDigest) !== encName)
       throw new Error(`corrupt Encounter Catalog file: ${encName}`);
-    await putImmutable(store, encName, encBytes, 'application/json');
+    await publishIfNeeded(encName, encBytes, 'application/json', false);
   }
   await putReplaceable(store, CARD_ART_INDEX, indexBytes, 'application/json');
   return uploaded.size + locales.length * 2;

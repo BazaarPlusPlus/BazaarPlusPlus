@@ -24,6 +24,7 @@ export interface PutOptions {
   ifMatch?: string | null;
   ifNoneMatch?: boolean;
   contentType?: string;
+  cacheControl?: string;
 }
 
 export interface CopyOptions {
@@ -102,6 +103,7 @@ export interface PutImmutableFileOptions {
   sha256: string;
   size?: number;
   contentType?: string;
+  cacheControl?: string;
   attempts?: number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -143,6 +145,38 @@ const ACCOUNT_ID = /^[a-f0-9]{32}$/i;
 const REQUEST_TIMEOUT_MS = 120000;
 const FILE_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const TOKEN_ID = /^[a-f0-9]{32}$/;
+
+const CACHE_CONTROL_IMMUTABLE = 'public, max-age=31536000, immutable';
+const CACHE_CONTROL_LATEST =
+  'public, max-age=60, s-maxage=60, stale-while-revalidate=300';
+const CACHE_CONTROL_CARD_ART_INDEX =
+  'public, max-age=600, s-maxage=3600, stale-while-revalidate=3600';
+const CACHE_CONTROL_MOD_DATA =
+  'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600';
+
+/** Returns the CDN policy for a path relative to the bucket root. */
+export function cacheControlForPublicObject(key: string): string | undefined {
+  if (key.startsWith('installer/candidates/')) return 'no-store';
+  if (
+    /^card-art\/(?:[^/]+\.webp|(?:fx|text|encounters)-[^/]+\.json)$/.test(
+      key
+    ) ||
+    key.startsWith('installer/managed/chunks/') ||
+    key.startsWith('installer/android/interop/')
+  )
+    return CACHE_CONTROL_IMMUTABLE;
+  if (/^installer\/(?:\d+\.){2}\d+\/.+/.test(key))
+    return CACHE_CONTROL_IMMUTABLE;
+  if (
+    key === 'installer/latest.json' ||
+    /^installer\/latest\/.+\.json$/.test(key) ||
+    /^game-status\/[^/]+\.json$/.test(key)
+  )
+    return CACHE_CONTROL_LATEST;
+  if (key === 'card-art/index.json') return CACHE_CONTROL_CARD_ART_INDEX;
+  if (/^mod-data\/.+\.json$/.test(key)) return CACHE_CONTROL_MOD_DATA;
+  return undefined;
+}
 
 // Node fetch puts transport diagnostics in nested causes. Callers redact any credentials in them.
 const TRANSPORT_FIELDS = [
@@ -300,6 +334,20 @@ export function createR2Store({
     return `/${encode(bucket)}/${stored.split('/').map(encode).join('/')}`;
   }
 
+  function defaultCacheControl(key: string): string | undefined {
+    if (bucket !== RELEASE_BUCKET) return undefined;
+    return cacheControlForPublicObject(prefix ? `${prefix}/${key}` : key);
+  }
+
+  function cacheControlForWrite(
+    key: string,
+    requested: string | undefined
+  ): string | undefined {
+    return bucket === RELEASE_BUCKET
+      ? (requested ?? defaultCacheControl(key))
+      : undefined;
+  }
+
   async function request(
     method: R2Method,
     key: string,
@@ -425,16 +473,21 @@ export function createR2Store({
       {
         ifMatch,
         ifNoneMatch = false,
-        contentType = 'application/octet-stream'
+        contentType = 'application/octet-stream',
+        cacheControl
       }: PutOptions = {}
     ) {
       if (Boolean(ifMatch) === Boolean(ifNoneMatch))
         throw new Error(
           'Every R2 write requires exactly one conditional precondition'
         );
+      const effectiveCacheControl = cacheControlForWrite(key, cacheControl);
       const response = await request('PUT', key, bytes, {
         'content-type': contentType,
         'x-amz-meta-sha256': digest(bytes),
+        ...(effectiveCacheControl
+          ? { 'cache-control': effectiveCacheControl }
+          : {}),
         ...(ifMatch ? { 'if-match': ifMatch } : { 'if-none-match': '*' })
       });
       await response.body?.cancel();
@@ -450,7 +503,8 @@ export function createR2Store({
         sha256,
         ifMatch,
         ifNoneMatch = !ifMatch,
-        contentType = 'application/octet-stream'
+        contentType = 'application/octet-stream',
+        cacheControl
       }
     ) {
       if (Boolean(ifMatch) === Boolean(ifNoneMatch))
@@ -460,6 +514,7 @@ export function createR2Store({
       if (!/^[0-9a-f]{64}$/.test(sha256 ?? ''))
         throw new Error('A streamed R2 write needs the file sha256');
       const { size } = fs.statSync(file);
+      const effectiveCacheControl = cacheControlForWrite(key, cacheControl);
       const response = await request(
         'PUT',
         key,
@@ -468,6 +523,9 @@ export function createR2Store({
           'content-length': String(size),
           'content-type': contentType,
           'x-amz-meta-sha256': sha256,
+          ...(effectiveCacheControl
+            ? { 'cache-control': effectiveCacheControl }
+            : {}),
           ...(ifMatch ? { 'if-match': ifMatch } : { 'if-none-match': '*' })
         },
         { payloadHash: sha256, timeoutMs: FILE_TIMEOUT_MS }
@@ -482,9 +540,11 @@ export function createR2Store({
       if (!ifNoneMatch)
         throw new Error('Every R2 copy requires ifNoneMatch: true');
       const copySource = encodedStoredPath(sourceKey);
+      const cacheControl = cacheControlForWrite(destKey, undefined);
       const response = await request('PUT', destKey, undefined, {
         'x-amz-copy-source': copySource,
-        'x-amz-metadata-directive': 'COPY',
+        'x-amz-metadata-directive': cacheControl ? 'MERGE' : 'COPY',
+        ...(cacheControl ? { 'cache-control': cacheControl } : {}),
         'cf-copy-destination-if-none-match': '*'
       });
       if (response.status === 412) {
@@ -593,11 +653,19 @@ export async function putImmutable(
   store: Pick<ObjectStore, 'get' | 'put'>,
   key: string,
   bytes: Buffer,
-  contentType?: string
+  contentType?: string,
+  cacheControl?: string
 ): Promise<void> {
   let uncertain: unknown;
   try {
-    if (await store.put(key, bytes, { ifNoneMatch: true, contentType })) return;
+    if (
+      await store.put(key, bytes, {
+        ifNoneMatch: true,
+        contentType,
+        cacheControl
+      })
+    )
+      return;
   } catch (error) {
     uncertain = error;
   }
@@ -620,6 +688,7 @@ export async function putImmutableFile(
     sha256,
     size = fs.statSync(file).size,
     contentType,
+    cacheControl,
     attempts = 3,
     wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
   }: PutImmutableFileOptions
@@ -632,7 +701,11 @@ export async function putImmutableFile(
   for (let attempt = 1; attempt <= attempts; attempt++) {
     let created = false;
     try {
-      created = await store.putFile(key, file, { sha256, contentType });
+      created = await store.putFile(key, file, {
+        sha256,
+        contentType,
+        cacheControl
+      });
     } catch (error) {
       failure = error;
     }
