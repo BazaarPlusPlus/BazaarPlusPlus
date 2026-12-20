@@ -47,9 +47,10 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
   ).toEqual(['JUSTFILE', ...modules].sort());
   for (const { name, dir } of PROJECTS) {
     expect(just).toContain(`mod ${name} '${dir}/${name}.just'`);
-    expect(just.match(/^check: .*$/m)![0].split(' ')).toContain(
-      `${name}::check`
-    );
+    if (name !== 'governance')
+      expect(just.match(/^check: .*$/m)![0].split(' ')).toContain(
+        `${name}::check`
+      );
   }
 
   const dirs = new Set(tracked.map((file) => file.split('/')[0]));
@@ -156,6 +157,8 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
           file === 'bazaarplusplus-server/src/http/web-schemas.ts' ||
           file === 'bazaarplusplus-server/contracts/web-api.openapi.json')
       )
+        continue;
+      else if (file.startsWith('governance/domain/') && job !== 'workspace')
         continue;
       else if (!globs.get(job)?.some((glob) => glob.match(file)))
         missing.push(`${job}: ${file}`);

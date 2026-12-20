@@ -16,6 +16,7 @@ const UI = { name: 'ui', dir: 'packages/ui', bun: 'root' } as const;
 export const SHARED = [
   { name: 'release', dir: 'release', bun: 'none' },
   { name: 'design', dir: 'design', bun: 'none' },
+  { name: 'governance', dir: 'governance', bun: 'none' },
   { name: 'runs', dir: 'packages/runs', bun: 'root' },
   UI
 ] as const;
