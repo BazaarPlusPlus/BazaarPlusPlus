@@ -67,6 +67,7 @@ import {
   writeLockstepManifest
 } from './desktop-publish.ts';
 import { assertAndroidSigner } from './android-publish.ts';
+import { purgeCdnUrls } from './cf-purge.ts';
 
 export { uploadPlatform } from './desktop-publish.ts';
 export type { UploadPlatformOptions } from './desktop-publish.ts';
@@ -419,7 +420,10 @@ async function preparePlatformPromotion({
     version,
     buildId,
     candidateFragment,
-    { withoutMainlandMirror, log }
+    {
+      withoutMainlandMirror,
+      log
+    }
   );
   const selfUpdatable =
     committed?.selfUpdatable ??
@@ -563,8 +567,16 @@ export async function promotePlatform({
     now
   });
   await writeModManifest(store, key, manifest);
-  if (!lockstep) return { platform: manifest, latest: null, advanced: false };
+  const platformUrl = `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(key)}`;
+  if (!lockstep) {
+    await purgeCdnUrls([platformUrl]);
+    return { platform: manifest, latest: null, advanced: false };
+  }
   const latest = await advanceLockstepIfReady(store, log);
+  await purgeCdnUrls([
+    platformUrl,
+    'https://cdn.bazaarplusplus.com/installer/latest.json'
+  ]);
   return {
     platform: manifest,
     latest: latest.latest,
@@ -625,6 +637,11 @@ export async function promoteRelease({
     });
     await writeModManifest(store, plan.key, manifest);
     stored.push(manifest);
+    await purgeCdnUrls([
+      `https://cdn.bazaarplusplus.com/installer/${platformManifestPath(plan.key)}`
+    ]);
   }
-  return (await writeLockstepManifest(store, stored)).latest;
+  const latest = (await writeLockstepManifest(store, stored)).latest;
+  await purgeCdnUrls(['https://cdn.bazaarplusplus.com/installer/latest.json']);
+  return latest;
 }

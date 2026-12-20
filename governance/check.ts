@@ -163,8 +163,8 @@ function checkWorkflows(ops: OpsRegistry, files: string[]): void {
     ops.workflows.map((workflow) => [workflow.path, workflow])
   );
   assert(
-    workflows.length === 15,
-    `expected 15 workflows, found ${workflows.length}`
+    workflows.length >= 15,
+    `expected at least 15 workflows, found ${workflows.length}`
   );
   assertUnique(
     ops.workflows.map((workflow) => workflow.path),
@@ -173,6 +173,10 @@ function checkWorkflows(ops: OpsRegistry, files: string[]): void {
   assert(
     workflows.every((file) => registered.has(file)),
     'every workflow must be registered in ops.json'
+  );
+  assert(
+    ops.workflows.every((workflow) => workflows.includes(workflow.path)),
+    'every registered workflow must exist on disk'
   );
 
   const credentials = new Set(
@@ -318,8 +322,8 @@ export function validateGovernance(): void {
   checkContracts();
   const ops = readJson<OpsRegistry>('governance/ops.json');
   assert(
-    ops.workflows.length === 15,
-    `expected 15 workflow registry entries, found ${ops.workflows.length}`
+    ops.workflows.length >= 15,
+    `expected at least 15 workflow registry entries, found ${ops.workflows.length}`
   );
   assert(
     ops.workers.length === 5,

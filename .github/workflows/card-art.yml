@@ -95,9 +95,32 @@ jobs:
             done <<< "$files"
           fi
           just installer::card-art "$RUNNER_TEMP/game" "$RUNNER_TEMP/card-art" --require-fx --buildid "$BUILDID" --gamedata-etag "$GAMEDATA" --zh-etag "$ZH" "${previous[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify published UI compatibility before replacing Card Art
+        if: steps.stale.outputs.stale == 'true'
+        run: bun governance/probe.ts --npm-compat "$RUNNER_TEMP/card-art"
       - name: Publish
         if: steps.stale.outputs.stale == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: just release::card-art publish "$RUNNER_TEMP/card-art" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  alert:
+    needs: card-art
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      OPS_ALERT_KEY: card-art
+      OPS_ALERT_SUMMARY: Scheduled Card Art workflow failed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun .github/scripts/ops-alert.ts

@@ -6,6 +6,7 @@ import {
   r2StoreFromEnvironment
 } from './r2-store.ts';
 import type { ObjectStore } from './r2-store.ts';
+import { purgeCdnUrls } from './cf-purge.ts';
 
 export type ModDataName = 'supporters' | 'voice-lines' | 'zh-names';
 
@@ -193,6 +194,9 @@ export async function uploadModData(
     prefix: MOD_DATA_PREFIX
   });
   await putReplaceable(store, key, bytes, 'application/json');
+  await purgeCdnUrls([
+    `https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`
+  ]);
   return `https://cdn.bazaarplusplus.com/${MOD_DATA_PREFIX}/${key}`;
 }
 
