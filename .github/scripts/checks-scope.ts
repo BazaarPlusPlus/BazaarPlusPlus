@@ -135,8 +135,7 @@ const PORTABLE_CATALOG_SOURCES = new Set(
     'resample.rs',
     'text.rs',
     'texture.rs',
-    'unity.rs',
-    'premium-card-v1.json'
+    'unity.rs'
   ].map((name) => `${CATALOG_CRATE}src/${name}`)
 );
 
@@ -302,7 +301,6 @@ const CONTRACT_BOUNDARY_PREFIXES = [
   'bazaarplusplus-server/contracts/',
   'bazaarplusplus-server/src/modules/web-account-api.ts',
   'bazaarplusplus-server/src/http/web-schemas.ts',
-  'bazaarplusplus-server/contracts/web-api.openapi.json',
   'bazaarplusplus-analyzer/contracts/',
   'bazaarplusplus-mod/docs/contracts/',
   'packages/ui/src/catalog/',
@@ -523,11 +521,17 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
       for (const consumer of sharedConsumers)
         select(consumer, `Governance input: ${file}`);
     } else if (file.startsWith('packages/ui/')) {
+      const apiSurfaceSnapshot =
+        file === 'packages/ui/src/catalog/api-surface.snapshot.json';
       const catalog =
         file === 'packages/ui/catalog.ts' ||
         file.startsWith('packages/ui/src/catalog/');
-      for (const consumer of catalog ? CATALOG_CONSUMERS : UI_CONSUMERS)
-        select(consumer, `UI kit: ${file}`);
+      const consumers = apiSurfaceSnapshot
+        ? UI_CONSUMERS
+        : catalog
+          ? CATALOG_CONSUMERS
+          : UI_CONSUMERS;
+      for (const consumer of consumers) select(consumer, `UI kit: ${file}`);
       if (file === 'packages/ui/src/catalog/contract.json')
         select('card-catalog', `Exporter contract: ${file}`);
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))

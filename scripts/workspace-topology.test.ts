@@ -14,6 +14,7 @@ import {
   isDesignOutput
 } from './workspace-topology.ts';
 import {
+  REVIEW_BADGE_RARITY,
   REVIEW_BADGES,
   REVIEW_TAGS,
   REVIEW_TITLES
@@ -235,10 +236,13 @@ test('domain dictionaries are the shared hero and review contract sources', () =
 
   const catalog = JSON.parse(read('governance/domain/review-catalog.json')) as {
     titles: string[];
-    badges: { id: string }[];
+    badges: { id: string; rarity: string }[];
     tags: string[];
   };
   expect(REVIEW_TITLES).toEqual(catalog.titles);
   expect(REVIEW_BADGES).toEqual(catalog.badges.map(({ id }) => id));
   expect(REVIEW_TAGS).toEqual(catalog.tags);
+  expect(REVIEW_BADGE_RARITY).toEqual(
+    Object.fromEntries(catalog.badges.map(({ id, rarity }) => [id, rarity]))
+  );
 });

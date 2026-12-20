@@ -273,6 +273,10 @@ test('Card Catalog gates follow the contract, standalone CLI and embedded export
       'card-catalog'
     ]
   );
+  expectScopes(
+    ['packages/ui/src/catalog/api-surface.snapshot.json'],
+    ['ui', 'installer-frontend', 'site', 'ui-docs']
+  );
 });
 
 test('web contracts fan out to Site and governance contracts retain release coverage', () => {
@@ -593,7 +597,7 @@ test('every executable or data reference from projects into shared tooling and t
   const TS_IMPORT =
     /^\s*(?:import|export)\s+(?!type\s)[^;'"]*?\bfrom\s+['"](\.[^'"]+)['"]|^\s*import\s+['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]\s*\)/gm;
   const RELATIVE_ROOT_REF =
-    /(?:\.\.\/)+(?:release|scripts|design|packages\/ui\/src\/catalog)\/[\w./-]+/g;
+    /(?:\.\.\/)+(?:governance|release|scripts|design|packages\/ui\/src\/catalog)\/[\w./-]+/g;
   const resolveRelative = (
     fromFile: string,
     specifier: string
@@ -613,6 +617,7 @@ test('every executable or data reference from projects into shared tooling and t
     target.startsWith('release/') ||
     target.startsWith('scripts/') ||
     target.startsWith('design/') ||
+    target.startsWith('governance/') ||
     target === 'packages/ui/catalog.ts' ||
     target.startsWith('packages/ui/src/catalog/');
 

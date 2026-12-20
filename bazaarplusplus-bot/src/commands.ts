@@ -2,11 +2,17 @@ import aliases from '../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.jso
 import domain from '../../governance/domain/heroes.json';
 
 export const HEROES = domain.heroes.map(({ id }) => id) as readonly string[];
+const normalizeHeroName = (value: string) => value.trim().toLocaleLowerCase();
+const aliasMap = new Map<string, string>([
+  ...Object.entries(aliases.aliases as Record<string, string>).map(
+    ([alias, id]) => [normalizeHeroName(alias), id] as const
+  ),
+  ...domain.heroes.flatMap(({ id, aliases: names, en, zh }) =>
+    [id, ...names, en, zh].map((name) => [normalizeHeroName(name), id] as const)
+  )
+]);
 export const canonicalHero = (value: string): string =>
-  (aliases.aliases as Record<string, string>)[value.trim()] ??
-  domain.heroes.find(({ aliases: names }) => names.includes(value.trim()))
-    ?.id ??
-  value.trim();
+  aliasMap.get(normalizeHeroName(value)) ?? value.trim();
 export interface Names {
   cards?: Record<string, string>;
   heroes: Record<string, string>;
@@ -24,12 +30,17 @@ export const HELP = `@我：查自己最近 3 天战绩
 @我 英雄 瓦内莎：英雄数据
 @我 下载 / 状态 / 解绑`;
 function heroFor(value: string, names: Names): string | undefined {
+  const normalized = normalizeHeroName(value);
   return HEROES.find(
     (hero) =>
       hero.toLowerCase() === canonicalHero(value).toLowerCase() ||
-      names.heroes[hero] === value ||
-      domain.heroes.find(({ id }) => id === hero)?.zh === value ||
-      domain.heroes.find(({ id }) => id === hero)?.en === value
+      normalizeHeroName(names.heroes[hero] ?? '') === normalized ||
+      normalizeHeroName(
+        domain.heroes.find(({ id }) => id === hero)?.zh ?? ''
+      ) === normalized ||
+      normalizeHeroName(
+        domain.heroes.find(({ id }) => id === hero)?.en ?? ''
+      ) === normalized
   );
 }
 const unquote = (value: string) => value.replace(/^["“](.*)["”]$/, '$1');

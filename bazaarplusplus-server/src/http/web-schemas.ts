@@ -2,7 +2,7 @@ import { createDocument } from 'zod-openapi';
 import { z } from 'zod';
 
 import catalog from '../../../governance/domain/review-catalog.json';
-import { ApiErrorResponse } from './schemas';
+import { ApiErrorResponse, PublicReviewPayload } from './schemas';
 
 const idEnum = (values: readonly string[]) =>
   z.enum(values as [string, ...string[]]);
@@ -60,8 +60,8 @@ export const ReviewShareResponse = z
   .strictObject({ shareId: z.string(), expiresAtMs: z.int().nonnegative() })
   .meta({ id: 'ReviewShareResponse' });
 
-const titleCounts = z.record(titleId, z.int().positive());
-const badgeCounts = z.record(badgeId, z.int().positive());
+const titleCounts = z.partialRecord(titleId, z.int().positive());
+const badgeCounts = z.partialRecord(badgeId, z.int().positive());
 export const ReviewAchievementsResponse = z
   .strictObject({
     totalReviewed: z.int().nonnegative(),
@@ -73,7 +73,11 @@ export const ReviewAchievementsResponse = z
     description: `Known title IDs include ${catalog.titles.join(', ')}. Known badge IDs include ${catalog.badges.map(({ id }) => id).join(', ')}. Review tags are ${catalog.tags.join(', ')}.`
   });
 
-const emailBody = z.strictObject({ email: z.email() });
+const turnstileToken = z.string().min(1).max(2048);
+const emailBody = z.strictObject({
+  email: z.email(),
+  turnstile_token: turnstileToken
+});
 const verificationBody = z.strictObject({
   email: z.email(),
   password: z.string().min(8).max(128),
@@ -87,7 +91,11 @@ const sessionGuard = z.object({
 export const WebApiRequestBodies = {
   registerStart: emailBody,
   registerConfirm: verificationBody,
-  login: z.object({ email: z.email(), password: z.string().min(1) }),
+  login: z.strictObject({
+    email: z.email(),
+    password: z.string().min(1),
+    turnstile_token: turnstileToken
+  }),
   resetStart: emailBody,
   resetConfirm: verificationBody,
   logout: sessionGuard,
@@ -105,16 +113,22 @@ const errors = {
   '401': response(ApiErrorResponse, 'The session is missing or invalid'),
   '403': response(ApiErrorResponse, 'The request origin is not allowed'),
   '404': response(ApiErrorResponse, 'The resource was not found'),
+  '405': response(ApiErrorResponse, 'The HTTP method is not allowed'),
   '409': response(ApiErrorResponse, 'The account state changed'),
   '429': response(ApiErrorResponse, 'The request was rate limited'),
-  '500': response(ApiErrorResponse, 'The server could not complete the request')
+  '500': response(
+    ApiErrorResponse,
+    'The server could not complete the request'
+  ),
+  '503': response(ApiErrorResponse, 'A required dependency is unavailable')
 } as const;
 const jsonOperation = (
   method: 'get' | 'post',
   schema: z.ZodType,
   description: string,
   requestBody?: z.ZodType,
-  pathParams?: z.ZodType
+  pathParams?: z.ZodType,
+  requestBodyRequired = true
 ) => ({
   [method]: {
     tags: ['Web Account'],
@@ -122,7 +136,7 @@ const jsonOperation = (
     requestParams: pathParams ? { path: pathParams } : undefined,
     requestBody: requestBody
       ? {
-          required: true,
+          required: requestBodyRequired,
           content: { 'application/json': { schema: requestBody } }
         }
       : undefined,
@@ -131,6 +145,17 @@ const jsonOperation = (
 });
 
 export function buildWebApiOpenApiDocument() {
+  const runReviewResponse = PublicReviewPayload.extend({
+    runId: z.string(),
+    hero: z.string(),
+    storedAtMs: z.int().nonnegative()
+  }).meta({ id: 'RunReviewResponse' });
+  const sharedReviewResponse = PublicReviewPayload.extend({
+    shareId: z.string(),
+    hero: z.string(),
+    storedAtMs: z.int().nonnegative(),
+    expiresAtMs: z.int().nonnegative()
+  }).meta({ id: 'SharedReviewResponse' });
   return createDocument({
     openapi: '3.1.0',
     info: {
@@ -181,7 +206,9 @@ export function buildWebApiOpenApiDocument() {
         'post',
         OkResponse,
         'Sign out',
-        WebApiRequestBodies.logout
+        WebApiRequestBodies.logout,
+        undefined,
+        false
       ),
       '/api/me': jsonOperation(
         'get',
@@ -220,7 +247,7 @@ export function buildWebApiOpenApiDocument() {
       },
       '/api/runs/{runId}/review': jsonOperation(
         'get',
-        z.unknown(),
+        runReviewResponse,
         'Read one Run review',
         undefined,
         z.object({ runId: z.string() })
@@ -234,7 +261,7 @@ export function buildWebApiOpenApiDocument() {
       ),
       '/api/reviews/shared/{shareId}': jsonOperation(
         'get',
-        z.unknown(),
+        sharedReviewResponse,
         'Read a public review share',
         undefined,
         z.object({ shareId: z.string() })
@@ -248,13 +275,17 @@ export function buildWebApiOpenApiDocument() {
         'post',
         BindCodeResponse,
         'Create a game account bind code',
-        WebApiRequestBodies.bindCode
+        WebApiRequestBodies.bindCode,
+        undefined,
+        false
       ),
       '/api/unlink': jsonOperation(
         'post',
         OkResponse,
         'Unlink the game account',
-        WebApiRequestBodies.unlink
+        WebApiRequestBodies.unlink,
+        undefined,
+        false
       ),
       '/api/account/delete': jsonOperation(
         'post',

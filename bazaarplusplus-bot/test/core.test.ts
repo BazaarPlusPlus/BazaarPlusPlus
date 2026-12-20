@@ -84,6 +84,8 @@ test('a bare @ asks for the own stats; the rest of 战绩 is the name', () => {
   });
   expect(parseCommand('战绩 "今天"', names).name).toBe('今天');
   expect(parseCommand('英雄 双龙', names).hero).toBe('TheDragons');
+  expect(parseCommand('英雄 the dragons', names).hero).toBe('TheDragons');
+  expect(parseCommand('英雄 HERO8', names).hero).toBe('TheDragons');
   expect(parseCommand('绑定 瓦内莎', names).name).toBe('瓦内莎');
   expect(() => parseCommand('最近', names)).toThrow('@我');
 });
