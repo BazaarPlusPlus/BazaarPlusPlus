@@ -738,6 +738,47 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
     ] {
         definition.insert(out.into(), card.get(key).cloned().unwrap_or(Value::Null));
     }
+    match card["$type"].as_str() {
+        Some("TCardMusicNoteSocketEffect") => {
+            let note = card["MusicNote"].as_str().unwrap_or_default();
+            let (tag, icon) = match note {
+                "A" => ("Weapon", "damage"),
+                "B" => ("Burn", "burn"),
+                "C" => ("Slow", "slow"),
+                "D" => ("Shield", "shield"),
+                "E" => ("Heal", "heal"),
+                "F" => ("Haste", "haste"),
+                "G" => ("Tempo", "tempo"),
+                _ => ("", "gem"),
+            };
+            definition.insert(
+                "socketEffect".into(),
+                json!({
+                    "kind": "musicNote", "musicNote": note, "tag": tag, "icon": icon
+                }),
+            );
+        }
+        Some("TCardSocketEffect") => {
+            let attribute = card["Auras"]
+                .as_object()
+                .into_iter()
+                .flat_map(|a| a.values())
+                .find_map(|a| a["Action"]["AttributeType"].as_str())
+                .unwrap_or_default();
+            let (attribute, icon) = match attribute {
+                "Heated" => ("heated", "burn"),
+                "Chilled" => ("chilled", "freeze"),
+                _ => ("", "gem"),
+            };
+            definition.insert(
+                "socketEffect".into(),
+                json!({
+                    "kind": "attribute", "attribute": attribute, "icon": icon
+                }),
+            );
+        }
+        _ => {}
+    }
     definition.insert(
         "attributes".into(),
         Value::Object(
@@ -969,6 +1010,8 @@ pub(crate) fn strip(s: &str) -> &str {
 pub(crate) struct GameCards {
     /// Item and skill JSON rows in SQLite scan order.
     pub definitions: Vec<(String, Value)>,
+    /// Socket effects are kept in their own Card Text map so Item and Skill consumers remain stable.
+    pub socket_effects: Vec<(String, Value)>,
     /// Combat, event and pedestal encounter JSON rows in SQLite scan order.
     pub encounters: Vec<(String, Value)>,
     /// Encounter step JSON rows keyed by template id.
@@ -985,6 +1028,7 @@ pub(crate) struct GameCards {
 
 pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     let mut definitions = Vec::new();
+    let mut socket_effects = Vec::new();
     let mut encounters = Vec::new();
     let mut steps = HashMap::new();
     let mut cards = Vec::new();
@@ -1008,6 +1052,10 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
         }
         let kind = data["$type"].as_str();
         let is_definition = matches!(kind, Some("TCardItem" | "TCardSkill"));
+        let is_socket_effect = matches!(
+            kind,
+            Some("TCardMusicNoteSocketEffect" | "TCardSocketEffect")
+        );
         if !is_definition {
             if let Some(key) = title_obj
                 .and_then(|t| t.get("Key"))
@@ -1023,6 +1071,8 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
                 *k,
                 "TCardItem"
                     | "TCardSkill"
+                    | "TCardMusicNoteSocketEffect"
+                    | "TCardSocketEffect"
                     | "TCardEncounterCombat"
                     | "TCardEncounterEvent"
                     | "TCardEncounterPedestal"
@@ -1033,6 +1083,8 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
             cards.push((id.clone(), kind.to_owned(), art));
             if is_definition {
                 definitions.push((id.clone(), data));
+            } else if is_socket_effect {
+                socket_effects.push((id.clone(), data));
             } else if kind == "TCardEncounterStep" {
                 steps.insert(id.clone(), data);
             } else {
@@ -1043,6 +1095,7 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     }
     Ok(GameCards {
         definitions,
+        socket_effects,
         encounters,
         steps,
         cards,
@@ -1241,6 +1294,7 @@ pub(crate) fn write_card_text(
     let tooltips: String = db.query_row("SELECT data FROM tooltips", [], |r| text_column(r, 0))?;
     let keywords = ordered_object(&tooltips)?;
     let definitions = &game_cards.definitions;
+    let socket_definitions = &game_cards.socket_effects;
     let current = &game_cards.current;
     let mut files = BTreeMap::new();
     for locale in LOCALES {
@@ -1256,6 +1310,13 @@ pub(crate) fn write_card_text(
         let mut cards = BTreeMap::new();
         for (key, card) in definitions {
             cards.insert(
+                key.clone(),
+                card_definition(card, &language).with_context(|| key.clone())?,
+            );
+        }
+        let mut socket_effects = BTreeMap::new();
+        for (key, card) in socket_definitions {
+            socket_effects.insert(
                 key.clone(),
                 card_definition(card, &language).with_context(|| key.clone())?,
             );
@@ -1322,10 +1383,12 @@ pub(crate) fn write_card_text(
             }
         }
         let (cards, enchantments) = shared_enchantments(&cards);
+        let (socket_effects, _) = shared_enchantments(&socket_effects);
         let mut payload = json!({
             "version": TEXT_VERSION,
             "locale": locale,
             "cards": cards,
+            "socketEffects": socket_effects,
             "enchantments": enchantments,
             "keywords": language.keywords,
             "tagLabels": tag_labels,

@@ -239,6 +239,9 @@
     gap: var(--bpp-space-4) var(--bpp-space-2);
     container: bpp-board / inline-size;
   }
+  .bpp-board[data-has-socket-effects='true'] {
+    grid-template-rows: auto auto;
+  }
   .bpp-board:has(.bpp-card[data-frame='native']) {
     row-gap: var(--bpp-space-8);
   }
@@ -284,6 +287,110 @@
   }
   .bpp-board-card .bpp-card-face {
     container: bpp-board-card / inline-size;
+  }
+  .bpp-board-socket-slot {
+    position: relative;
+    z-index: 2;
+    grid-row: 2;
+    display: flex;
+    min-width: 0;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--bpp-space-2);
+  }
+  .bpp-socket-effect {
+    --bpp-socket-tone: var(--bpp-accent);
+    display: inline-flex;
+    inline-size: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    gap: var(--bpp-space-2);
+    overflow: hidden;
+    padding: 0 var(--bpp-space-4);
+    border: 1px solid
+      color-mix(in srgb, var(--bpp-socket-tone) 65%, var(--bpp-line));
+    border-radius: var(--bpp-r-inner);
+    background: color-mix(
+      in srgb,
+      var(--bpp-socket-tone) 18%,
+      var(--bpp-bg-panel)
+    );
+    color: var(--bpp-text-1);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--bpp-accent) 28%, transparent);
+    font-size: var(--bpp-type-micro);
+    font-weight: 700;
+    line-height: 1.4;
+    cursor: var(--bpp-cursor-interactive);
+  }
+  .bpp-socket-effect:hover,
+  .bpp-socket-effect:focus-visible {
+    filter: brightness(1.18);
+    outline: 2px solid
+      color-mix(in srgb, var(--bpp-socket-tone) 55%, transparent);
+    outline-offset: 1px;
+  }
+  .bpp-socket-effect[data-tag='burn'],
+  .bpp-socket-effect[data-attribute='heated'] {
+    --bpp-socket-tone: var(--bpp-enchant-fiery);
+  }
+  .bpp-socket-effect[data-tag='slow'],
+  .bpp-socket-effect[data-attribute='chilled'] {
+    --bpp-socket-tone: var(--bpp-enchant-icy);
+  }
+  .bpp-socket-effect[data-tag='shield'] {
+    --bpp-socket-tone: var(--bpp-card-gem-shield);
+  }
+  .bpp-socket-effect[data-tag='heal'] {
+    --bpp-socket-tone: var(--bpp-card-gem-heal);
+  }
+  .bpp-socket-effect[data-tag='haste'] {
+    --bpp-socket-tone: var(--bpp-enchant-golden);
+  }
+  .bpp-socket-effect[data-tag='tempo'] {
+    --bpp-socket-tone: var(--bpp-enchant-mystical);
+  }
+  .bpp-socket-effect-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bpp-socket-effect-icon {
+    flex: none;
+    font-size: 0.9rem;
+  }
+  .bpp-socket-effect-inline-tooltip {
+    position: absolute;
+    z-index: 10;
+    left: 50%;
+    bottom: calc(100% + var(--bpp-space-8));
+    display: none;
+    width: max-content;
+    max-width: 15rem;
+    transform: translateX(-50%);
+    padding: var(--bpp-space-8);
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-control);
+    background: var(--bpp-bg-panel);
+    box-shadow: var(--bpp-shadow-float);
+    color: var(--bpp-text-1);
+    font-size: var(--bpp-type-small);
+    line-height: 1.35;
+    pointer-events: none;
+  }
+  .bpp-socket-effect-inline-tooltip > * {
+    display: block;
+  }
+  .bpp-socket-effect-inline-tooltip > span:nth-child(2) {
+    color: var(--bpp-text-3);
+    font-size: var(--bpp-type-micro);
+  }
+  .bpp-socket-effect:hover + .bpp-socket-effect-inline-tooltip,
+  .bpp-socket-effect:focus-visible + .bpp-socket-effect-inline-tooltip {
+    display: grid;
+    gap: var(--bpp-space-2);
   }
   .bpp-board-state,
   .bpp-board-empty {
@@ -1079,6 +1186,34 @@
   .bpp-card-detail {
     display: grid;
     gap: var(--bpp-space-12);
+    color: var(--bpp-text-1);
+  }
+  .bpp-socket-effect-detail {
+    min-width: 14rem;
+  }
+  .bpp-socket-effect-detail-mark {
+    display: grid;
+    width: 4rem;
+    height: 4rem;
+    flex: none;
+    place-items: center;
+    border: 2px solid var(--bpp-accent-line);
+    border-radius: var(--bpp-r-control);
+    background: color-mix(
+      in srgb,
+      var(--bpp-accent) 18%,
+      var(--bpp-bg-sidebar)
+    );
+    color: var(--bpp-accent);
+    font-size: var(--bpp-type-title);
+    font-weight: 700;
+  }
+  .bpp-socket-effect-detail-lines {
+    display: grid;
+    gap: var(--bpp-space-8);
+  }
+  .bpp-card-detail-text {
+    margin: 0;
     color: var(--bpp-text-1);
   }
   .bpp-detail-head {

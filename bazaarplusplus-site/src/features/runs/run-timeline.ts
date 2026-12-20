@@ -12,6 +12,8 @@ type TimelineCard = RunCard & {
 
 export type CardDiff = {
   cards: TimelineCard[];
+  /** Socket effects currently attached to board slots. They do not participate in item diffs. */
+  socketEffects: RunCard[];
   /** On the previous observed board, gone from this one: sold, moved to the stash or consumed. */
   left: RunCard[];
 };
@@ -53,14 +55,24 @@ function diffCards(
         previousTier: change === 'tier-up' ? (prior?.tier ?? null) : null
       };
     }),
+    socketEffects: [],
     left: (previous ?? []).filter((c) => !ids.has(c.instanceId))
   };
 }
 
-function boardItems(set: CardSet): RunCard[] {
-  return set.cards
-    .filter((c) => c.type === ITEM_TYPE)
-    .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+function boardItems(set: CardSet): {
+  items: RunCard[];
+  socketEffects: RunCard[];
+} {
+  const cards = set.cards.filter((c) => c.type === ITEM_TYPE || c.type === 7);
+  return {
+    items: cards
+      .filter((c) => c.type === ITEM_TYPE)
+      .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)),
+    socketEffects: cards
+      .filter((c) => c.type === 7)
+      .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0))
+  };
 }
 
 /**
@@ -73,9 +85,12 @@ export function buildTimeline(battles: readonly RunBattle[]): TimelineStep[] {
   return battles.map((battle) => {
     const step: TimelineStep = { battle, board: null, skills: null };
     if (battle.hand.status !== 'missing') {
-      const items = boardItems(battle.hand);
-      step.board = diffCards(board, items);
-      board = items;
+      const observed = boardItems(battle.hand);
+      step.board = {
+        ...diffCards(board, observed.items),
+        socketEffects: observed.socketEffects
+      };
+      board = observed.items;
     }
     if (battle.skills.status !== 'missing') {
       step.skills = diffCards(skills, battle.skills.cards);

@@ -15,6 +15,7 @@ import type {
   Enchantment,
   EncounterArtLayers
 } from './types';
+import type { SocketEffectMeta } from './socket-effects';
 
 export { usePreview };
 
@@ -55,7 +56,58 @@ export type GameCard = {
   stats?: CardStats;
   /** Optional deterministic FX clock used by visual comparison harnesses. */
   fxTime?: number;
+  socketEffect?: SocketEffectMeta;
 };
+
+export function SocketEffectBadge({ card }: { card: GameCard }) {
+  const effect = card.socketEffect;
+  const { hover, panel } = usePreview(
+    effect
+      ? () => (
+          <div className="bpp-card-detail bpp-socket-effect-detail">
+            <strong>{effect.title}</strong>
+            <span className="bpp-tier-label">{effect.badge}</span>
+            <p className="bpp-card-detail-text">{effect.tooltip}</p>
+          </div>
+        )
+      : undefined
+  );
+  if (!effect) return null;
+  const icon =
+    effect.kind === 'musicNote'
+      ? `♪ ${effect.musicNote}`
+      : effect.attribute === 'heated'
+        ? '♨'
+        : '❄';
+  return (
+    <>
+      <button
+        {...hover}
+        type="button"
+        className="bpp-socket-effect"
+        data-kind={effect.kind}
+        data-tag={effect.tag?.toLowerCase()}
+        data-attribute={effect.attribute}
+        aria-label={effect.title}
+        title={effect.title}
+        onClick={card.onOpen}
+      >
+        <span className="bpp-socket-effect-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="bpp-socket-effect-name">
+          {effect.musicNote ?? effect.title}
+        </span>
+      </button>
+      <span className="bpp-socket-effect-inline-tooltip" role="tooltip">
+        <strong>{effect.title}</strong>
+        <span>{effect.badge}</span>
+        <span>{effect.tooltip}</span>
+      </span>
+      {panel}
+    </>
+  );
+}
 
 export function CardArt({
   src,

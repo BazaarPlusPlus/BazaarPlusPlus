@@ -59,6 +59,7 @@ export type CardKeywordInfo = {
 
 export type CardTextData = {
   cards: Record<string, CardDefinition>;
+  socketEffects: Record<string, CardDefinition>;
   names: Record<string, string>;
   tagLabels: Record<string, string>;
   keywords: Record<string, CardKeywordInfo>;
@@ -334,6 +335,30 @@ export async function loadText(
       enchantments: named
     } as CardDefinition;
   }
+  const socketEffects: Record<string, CardDefinition> = {};
+  if (isCatalogRecord(body.socketEffects)) {
+    for (const [id, card] of Object.entries(body.socketEffects)) {
+      if (!isCatalogRecord(card) || !isCatalogRecord(card.enchantments)) {
+        throw new Error('Invalid Card Text');
+      }
+      const named: CardDefinition['enchantments'] = {};
+      for (const [name, position] of Object.entries(card.enchantments)) {
+        if (
+          typeof position !== 'number' ||
+          !Number.isInteger(position) ||
+          position < 0
+        )
+          throw new Error('Invalid Card Text');
+        const effect = body.enchantments[position];
+        if (!isCatalogRecord(effect)) throw new Error('Invalid Card Text');
+        named[name] = effect as CardDefinition['enchantments'][string];
+      }
+      socketEffects[id.toLowerCase()] = {
+        ...card,
+        enchantments: named
+      } as CardDefinition;
+    }
+  }
   const names: Record<string, string> = {};
   if (isCatalogRecord(body.names)) {
     for (const [id, title] of Object.entries(body.names)) {
@@ -366,7 +391,7 @@ export async function loadText(
       if (typeof value === 'string') tagLabels[key] = value;
     }
   }
-  return { cards, names, tagLabels, keywords };
+  return { cards, socketEffects, names, tagLabels, keywords };
 }
 
 export async function loadEncounters(

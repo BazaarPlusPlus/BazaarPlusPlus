@@ -131,4 +131,15 @@ describe('board diff', () => {
       'new'
     ]);
   });
+
+  test('keeps socket effects separate from item diffs', () => {
+    const step = buildTimeline([
+      battle(captured(item('item'), item('socket', 'Diamond', 3, 7)))
+    ])[0];
+    expect(step.board?.cards.map((c) => c.instanceId)).toEqual(['item']);
+    expect(step.board?.left).toEqual([]);
+    expect(step.board?.socketEffects.map((c) => c.instanceId)).toEqual([
+      'socket'
+    ]);
+  });
 });

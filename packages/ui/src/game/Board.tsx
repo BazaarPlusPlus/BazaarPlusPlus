@@ -1,5 +1,11 @@
 import { cx } from '../cx';
-import { CardTile, SkillTile, tierClass, type GameCard } from './Card';
+import {
+  CardTile,
+  SkillTile,
+  SocketEffectBadge,
+  tierClass,
+  type GameCard
+} from './Card';
 import { cardTiers, type CardFrameMode, type CardSize } from './types';
 
 const slotCount = 10;
@@ -14,22 +20,35 @@ type Observation<T> = {
 
 export function Board({
   cards,
+  socketEffects,
   emptyLabel,
   missingLabel,
   frame = 'auto',
   className
-}: Observation<BoardCard> & { frame?: CardFrameMode; className?: string }) {
+}: Observation<BoardCard> & {
+  socketEffects?: readonly BoardCard[] | null;
+  frame?: CardFrameMode;
+  className?: string;
+}) {
   if (!cards)
     return (
       <div className={cx('bpp-board-state', className)}>{missingLabel}</div>
     );
-  const placements = cards.map((card) => {
+  const itemCards = cards.filter((card) => !card.socketEffect);
+  const effectCards = [
+    ...cards.filter((card) => card.socketEffect),
+    ...(socketEffects ?? [])
+  ];
+  const placements = itemCards.map((card) => {
     const span = Math.min(3, Math.max(1, card.size));
     const start = Math.min(slotCount - span, Math.max(0, card.slot ?? 0));
     return { card, start, span };
   });
   return (
-    <div className={cx('bpp-board', className)}>
+    <div
+      className={cx('bpp-board', className)}
+      data-has-socket-effects={effectCards.length ? 'true' : undefined}
+    >
       {Array.from({ length: slotCount }, (_, slot) => {
         const occupied = placements.some(
           ({ start, span }) => slot >= start && slot < start + span
@@ -54,7 +73,29 @@ export function Board({
           <span aria-hidden="true" className="bpp-board-span" />
         </div>
       ))}
-      {!cards.length && <span className="bpp-board-empty">{emptyLabel}</span>}
+      {effectCards.length > 0 &&
+        Array.from({ length: slotCount }, (_, slot) => {
+          const effects = effectCards.filter(
+            (card) =>
+              Math.min(slotCount - 1, Math.max(0, card.slot ?? 0)) === slot
+          );
+          if (!effects.length) return null;
+          return (
+            <div
+              key={`socket-${slot}`}
+              className="bpp-board-socket-slot"
+              style={{ gridColumn: slot + 1 }}
+              data-slot={slot}
+            >
+              {effects.map((card) => (
+                <SocketEffectBadge key={card.id} card={card} />
+              ))}
+            </div>
+          );
+        })}
+      {!cards.length && !effectCards.length && (
+        <span className="bpp-board-empty">{emptyLabel}</span>
+      )}
     </div>
   );
 }

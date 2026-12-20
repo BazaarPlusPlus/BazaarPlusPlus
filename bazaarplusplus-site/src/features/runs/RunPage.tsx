@@ -88,15 +88,29 @@ function tiles(
   card: (input: CardInput) => GameCard,
   type?: 'Skill'
 ) {
-  return (
-    diff?.cards.map((c) => ({
-      ...card({ ...c, type }),
-      id: c.instanceId,
-      slot: c.slot,
-      size: c.size,
-      change: c.change
-    })) ?? null
-  );
+  const cards = diff
+    ? [
+        ...diff.cards,
+        ...diff.socketEffects.map((c) => Object.assign({}, c, { change: null }))
+      ]
+    : [];
+  return diff
+    ? cards.map((c) =>
+        Object.assign(
+          card(
+            Object.assign({}, c, {
+              type: c.type === 7 ? 'SocketEffect' : type
+            })
+          ),
+          {
+            id: c.instanceId,
+            slot: c.slot,
+            size: c.size,
+            change: c.change
+          }
+        )
+      )
+    : null;
 }
 
 function Changes({ step, locale }: { step: TimelineStep; locale: Locale }) {

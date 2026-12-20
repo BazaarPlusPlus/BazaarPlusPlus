@@ -372,8 +372,9 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         invalid.add('Skill');
         continue;
       }
-      if (c.type !== 'Item' && c.type !== 'Skill') continue;
-      if (c.type === 'Item') {
+      if (c.type !== 'Item' && c.type !== 'Skill' && c.type !== 'SocketEffect')
+        continue;
+      if (c.type === 'Item' || c.type === 'SocketEffect') {
         if (!c.section) {
           invalid.add('Hand');
           invalid.add('Stash');
@@ -419,10 +420,12 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
     prior: PlacedCard[] | null | undefined
   ) {
     cards.sort((a, b) => a.slot - b.slot);
+    const realItems = cards.filter((v) => v.type === 'Item');
     return state.inventoryKnown &&
       !invalid.has(name) &&
-      cards.every(
-        (v, i) => i === 0 || cards[i - 1].slot + cards[i - 1].size <= v.slot
+      realItems.every(
+        (v, i) =>
+          i === 0 || realItems[i - 1].slot + realItems[i - 1].size <= v.slot
       )
       ? share(prior, cards)
       : null;

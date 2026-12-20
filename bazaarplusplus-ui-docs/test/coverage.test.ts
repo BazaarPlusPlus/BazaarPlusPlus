@@ -35,8 +35,8 @@ const families: Record<string, string[]> = {
     'MonsterDetail',
     'EncounterDetail'
   ],
-  board: ['Board', 'SkillStrip', 'SkillTile'],
-  'card-detail': ['CardDetail', 'CardText'],
+  board: ['Board', 'SkillStrip', 'SkillTile', 'SocketEffectBadge'],
+  'card-detail': ['CardDetail', 'CardText', 'SocketEffectDetail'],
   'day-card': ['DayCard'],
   'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel', 'CardChip'],
   'run-decisions': ['DayChanges', 'DecisionAction', 'DecisionHour', 'RunStat'],
