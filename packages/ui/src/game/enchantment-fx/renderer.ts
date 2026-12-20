@@ -11,6 +11,8 @@ const MAX_FACE_EDGE = 640;
 const MAX_FACE_PIXELS = 256 * 1024;
 const MAX_CACHED_TEXTURES = 32;
 const TEXTURE_GRACE_MS = 15_000;
+// WebGL2 exposes GL_TEXTURE_LOD_BIAS, but some TypeScript DOM lib versions omit it.
+const TEXTURE_LOD_BIAS = 0x8501;
 
 function compile(gl: WebGL2RenderingContext, source: string, type: number) {
   const shader = gl.createShader(type);
@@ -124,6 +126,28 @@ async function upload(
       ][binding.filter];
     }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
+    if (binding.mipBias !== undefined && Number.isFinite(binding.mipBias)) {
+      gl.texParameterf(gl.TEXTURE_2D, TEXTURE_LOD_BIAS, binding.mipBias);
+    }
+    const requestedAnisotropy = binding.anisotropy ?? binding.aniso ?? 1;
+    if (requestedAnisotropy > 1) {
+      const extension = gl.getExtension('EXT_texture_filter_anisotropic') as {
+        MAX_TEXTURE_MAX_ANISOTROPY_EXT: number;
+        TEXTURE_MAX_ANISOTROPY_EXT: number;
+      } | null;
+      if (extension) {
+        const maximum = Number(
+          gl.getParameter(extension.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+        );
+        if (Number.isFinite(maximum) && maximum > 1) {
+          gl.texParameterf(
+            gl.TEXTURE_2D,
+            extension.TEXTURE_MAX_ANISOTROPY_EXT,
+            Math.min(requestedAnisotropy, maximum)
+          );
+        }
+      }
+    }
     return texture;
   } catch (error) {
     gl.deleteTexture(texture);
@@ -146,6 +170,7 @@ type Face = {
   source: CardFx;
   enchant: Enchantment;
   still: boolean;
+  fixedTime?: number;
   visible: boolean;
   loading: boolean;
   dirty: boolean;
@@ -260,7 +285,9 @@ class Renderer {
             binding.colorSpace,
             binding.wrap,
             binding.filter,
-            binding.mipCount
+            binding.mipCount,
+            binding.mipBias,
+            binding.anisotropy ?? binding.aniso
           ]);
     const generation = this.generation;
     let entry = this.textures.get(key);
@@ -335,7 +362,8 @@ class Renderer {
       if (
         face.visible &&
         face.draw &&
-        (face.dirty || !(face.still || this.motion.matches))
+        (face.dirty ||
+          !(face.still || face.fixedTime !== undefined || this.motion.matches))
       ) {
         return true;
       }
@@ -356,11 +384,12 @@ class Renderer {
           this.nextFace = (index + 1) % count;
           const face = faces[index];
           if (!face || !face.visible || !face.draw) continue;
-          const still = face.still || this.motion.matches;
+          const still =
+            face.still || face.fixedTime !== undefined || this.motion.matches;
           if (!face.dirty && (still || timestamp - face.lastDraw < 32))
             continue;
           face.lastDraw = timestamp;
-          face.draw(still ? 1 : timestamp / 1000);
+          face.draw(face.fixedTime ?? (still ? 1 : timestamp / 1000));
           face.dirty = false;
           if (++draws === 12 || performance.now() >= deadline) break;
         }
@@ -527,7 +556,8 @@ export function observeFx(
   canvas: HTMLCanvasElement,
   source: CardFx,
   enchant: Enchantment,
-  still: boolean
+  still: boolean,
+  fixedTime?: number
 ) {
   if (
     typeof IntersectionObserver === 'undefined' ||
@@ -540,6 +570,7 @@ export function observeFx(
     source,
     enchant,
     still,
+    fixedTime,
     visible: false,
     dirty: true,
     width: canvas.clientWidth,

@@ -1,6 +1,21 @@
 /* @bazaarplusplus/ui The Bazaar game component styles. */
 @import './primitives.css';
 
+@font-face {
+  font-family: 'BppBadgeNumbers';
+  src: url('./fonts/barlow-condensed-600-numeric.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'BppBadgeNumbers';
+  src: url('./fonts/barlow-condensed-700-numeric.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+}
+
 @layer components {
   .bpp-hero-badge {
     --bpp-hero-badge-color: var(--bpp-hero-unknown);
@@ -2900,6 +2915,25 @@
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 70%, transparent)
     );
+    overflow: hidden;
+  }
+  .bpp-card-gem[data-textured]::after,
+  .bpp-card-multicast[data-textured]::after {
+    position: absolute;
+    inset-block: -15%;
+    inset-inline-start: -55%;
+    z-index: 1;
+    inline-size: 38%;
+    content: '';
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent,
+      color-mix(in srgb, var(--bpp-text-1) 24%, transparent),
+      transparent
+    );
+    transform: skewX(-18deg);
+    animation: bpp-badge-sheen 4.8s var(--bpp-ease) infinite;
   }
   .bpp-card-gem-bg {
     position: absolute;
@@ -2911,7 +2945,12 @@
   }
   .bpp-card-gem-value {
     position: relative;
-    z-index: 1;
+    z-index: 2;
+    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+    animation: bpp-badge-value-pop 180ms var(--bpp-ease);
   }
   .bpp-card-gem-value[data-digits='3'] {
     font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.54), 0.875rem);
@@ -2957,6 +2996,7 @@
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 78%, transparent)
     );
+    overflow: hidden;
   }
   .bpp-card-gems + .bpp-card-multicast {
     margin-block-start: calc(var(--bpp-gem-h) * -0.18);
@@ -2978,13 +3018,17 @@
   }
   .bpp-card-multicast-label {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.52), 0.875rem);
     paint-order: stroke fill;
     -webkit-text-stroke: max(0.8px, calc(var(--bpp-gem-h) * 0.07))
       color-mix(in srgb, var(--bpp-bg-canvas) 90%, transparent);
     text-shadow: 0 1px 1px
       color-mix(in srgb, var(--bpp-bg-canvas) 82%, transparent);
+    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
+    font-weight: 700;
+    letter-spacing: -0.055em;
+    font-variant-numeric: tabular-nums;
   }
   .bpp-card-ammo {
     position: absolute;
@@ -3062,6 +3106,10 @@
       color-mix(in srgb, var(--bpp-bg-canvas) 90%, transparent);
     text-shadow: 0 1px 1px
       color-mix(in srgb, var(--bpp-bg-canvas) 82%, transparent);
+    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
   }
   .bpp-card-ammo-pip {
     flex: 0 1 var(--bpp-ammo-pip);
@@ -3518,5 +3566,37 @@
       animation-duration: 0.01ms;
       animation-iteration-count: 1;
     }
+    .bpp-card-gem[data-textured]::after,
+    .bpp-card-multicast[data-textured]::after,
+    .bpp-card-gem-value {
+      animation: none;
+    }
+  }
+}
+
+@keyframes bpp-badge-sheen {
+  0%,
+  58% {
+    opacity: 0;
+    transform: translateX(0) skewX(-18deg);
+  }
+  66% {
+    opacity: 0.72;
+  }
+  78%,
+  100% {
+    opacity: 0;
+    transform: translateX(430%) skewX(-18deg);
+  }
+}
+
+@keyframes bpp-badge-value-pop {
+  from {
+    opacity: 0.55;
+    transform: scale(1.14);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }

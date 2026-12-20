@@ -79,6 +79,23 @@ describe('PremiumCard program selection', () => {
     expect(await fragment(atlas, 'Shiny', true)).toBeNull();
     expect(await fragment({ ...atlas, version: 2 }, 'Shiny', false)).toBeNull();
   });
+
+  it('uses linear exposure, ACES rolloff, and sRGB output for every shader', async () => {
+    const source = await fragment(material('Fiery', 'FIERY'), 'Fiery', false);
+    expect(source).toContain('vec3 acesToneMap');
+    expect(source).toContain('linearToSrgb(acesToneMap(effect()))');
+    expect(source).not.toContain('vec3 rgb = clamp(effect()');
+  });
+
+  it('binds Radiant UV speed as the exported vector and uses its xy motion', async () => {
+    const source = await fragment(
+      material('Radiant', 'PRISMATIC'),
+      'Radiant',
+      false
+    );
+    expect(source).toContain('uniform vec4 _PrismaticUVSpeed');
+    expect(source).toContain('_PrismaticUVSpeed.xy');
+  });
 });
 
 function createMockWebGL2() {

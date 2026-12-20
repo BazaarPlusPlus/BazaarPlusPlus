@@ -64,7 +64,7 @@ export function CardStatsOverlay({
               const icon = usable(catalog?.icon(gem.kind));
               return (
                 <span
-                  key={gem.kind}
+                  key={`${gem.kind}-${gem.value}`}
                   className="bpp-card-stat-pill"
                   data-stat={gem.kind}
                 >

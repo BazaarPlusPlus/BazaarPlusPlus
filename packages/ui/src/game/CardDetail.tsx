@@ -355,7 +355,11 @@ export function CardDetail({
             >
               <CardArt src={card.art} alt="" fallback="" />
               {card.fx && card.enchant && (
-                <FxFace source={card.fx} enchant={card.enchant} />
+                <FxFace
+                  source={card.fx}
+                  enchant={card.enchant}
+                  fixedTime={card.fxTime}
+                />
               )}
             </div>
           )

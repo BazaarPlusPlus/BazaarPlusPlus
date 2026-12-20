@@ -9,6 +9,10 @@ export type FxTexture =
       wrap: number[];
       filter: number;
       mipCount: number;
+      mipBias?: number;
+      /** Unity calls this field `aniso` in material metadata. */
+      aniso?: number;
+      anisotropy?: number;
       colorSpace: number;
       st: number[];
     }
@@ -105,16 +109,17 @@ vec2 rotateUV(vec2 p, float angle) {
   return mat2(c, -s, s, c) * p;
 }
 float background(float mask) {
-  return smoothstep(0.0, 0.02, _ItemCutoutBias + 0.01 - mask);
+  float feather = max(0.018, 2.0 * fwidth(mask));
+  return smoothstep(0.0, feather, _ItemCutoutBias + 0.01 - mask);
 }
 float absorption(float mask) {
-  return smoothstep(0.15, 0.90,
-                    (1.0 - background(mask)) * (_AbsorptionMaskMax - _AbsorptionMaskMin) /
-                        (mask - _AbsorptionMaskMin));
+  float denominator = max(_AbsorptionMaskMax - _AbsorptionMaskMin, 1e-4);
+  float normalized = (mask - _AbsorptionMaskMin) / denominator;
+  return smoothstep(0.15, 0.90, normalized) * (1.0 - background(mask));
 }
 float glow(float mask) {
-  return clamp(background(mask) * (1.0 - (mask - _GlowMaskMin) / (_GlowMaskMax - _GlowMaskMin)),
-               0.0, 1.0);
+  float denominator = max(_GlowMaskMax - _GlowMaskMin, 1e-4);
+  return clamp(background(mask) * (1.0 - (mask - _GlowMaskMin) / denominator), 0.0, 1.0);
 }
 vec3 shiftHue(vec3 rgb, float shift, float boost) {
   vec4 p = rgb.g >= rgb.b ? vec4(rgb.gb, 0, -1.0 / 3.0) : vec4(rgb.bg, -1, 2.0 / 3.0);
@@ -126,11 +131,23 @@ vec3 shiftHue(vec3 rgb, float shift, float boost) {
   return (q.x + boost) * mix(vec3(1), ramp, range / (q.x + 1e-10));
 }
 ${math}
+vec3 acesToneMap(vec3 color) {
+  color = max(color, vec3(0.0));
+  const float exposure = 1.0;
+  color *= exposure;
+  // Narkowicz's ACES approximation keeps bright FX detail while retaining deep art shadows.
+  return clamp((color * (2.51 * color + 0.03)) /
+                   (color * (2.43 * color + 0.59) + 0.14),
+               0.0, 1.0);
+}
+vec3 linearToSrgb(vec3 color) {
+  color = max(color, vec3(0.0));
+  vec3 low = 12.92 * color;
+  vec3 high = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+  return mix(low, high, step(vec3(0.0031308), color));
+}
 void main() {
-  vec3 rgb = clamp(effect(), 0.0, 1.0);
-  result = vec4(mix(12.92 * rgb, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055,
-                    greaterThan(rgb, vec3(0.0031308))),
-                1);
+  result = vec4(linearToSrgb(acesToneMap(effect())), 1);
 }`;
 }
 

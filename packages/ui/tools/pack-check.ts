@@ -126,6 +126,9 @@ function main() {
       'styles/primitives.css',
       'styles/game.css',
       'styles/all.css',
+      'styles/fonts/barlow-condensed-600-numeric.woff2',
+      'styles/fonts/barlow-condensed-700-numeric.woff2',
+      'styles/fonts/OFL.txt',
       ...replayIcons
     ]) {
       assert.ok(
@@ -133,6 +136,19 @@ function main() {
         `Tarball missing required entry: ${required}`
       );
     }
+
+    for (const font of [
+      'styles/fonts/barlow-condensed-600-numeric.woff2',
+      'styles/fonts/barlow-condensed-700-numeric.woff2'
+    ]) {
+      const stat = fs.statSync(path.join(stageDir, font));
+      assert.ok(stat.size <= 4096, `${font} should stay a numeric subset`);
+    }
+    assert.equal(
+      /(?:src\s*:|@import\s+url\s*\()\s*['"]?https?:\/\//i.test(gameStyles),
+      false,
+      'Badge fonts must be self-hosted'
+    );
 
     const shaderChunks = tarEntries.filter(
       (entry) =>
