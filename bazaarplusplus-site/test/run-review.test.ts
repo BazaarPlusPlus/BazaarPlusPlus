@@ -1263,8 +1263,12 @@ describe('review achievements', () => {
     const fetch = vi.fn(async (_url: string) =>
       Response.json({
         totalReviewed: 12,
-        titles: { iron_merchant: 4, bold_merchant: -1 },
-        badges: { lucky_emperor: 4, giant_slayer: 'x' }
+        titles: {
+          iron_merchant: 4,
+          bold_merchant: -1,
+          unknown_title: 99
+        },
+        badges: { lucky_emperor: 4, giant_slayer: 'x', unknown_badge: 99 }
       })
     );
     vi.stubGlobal('fetch', fetch);

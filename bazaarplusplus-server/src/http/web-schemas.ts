@@ -144,18 +144,23 @@ const jsonOperation = (
   }
 });
 
+const runReviewResponse = PublicReviewPayload.extend({
+  runId: z.string(),
+  hero: z.string(),
+  storedAtMs: z.int().nonnegative()
+}).meta({ id: 'RunReviewResponse' });
+export const SharedReviewResponseSchema = PublicReviewPayload.extend({
+  shareId: z.string(),
+  hero: z.string().nullable(),
+  wins: z.int().nullable(),
+  losses: z.int().nullable(),
+  prestige: z.int().nullable(),
+  days: z.int().nullable(),
+  storedAtMs: z.int().nonnegative(),
+  expiresAtMs: z.int().nonnegative()
+}).meta({ id: 'SharedReviewResponse' });
+
 export function buildWebApiOpenApiDocument() {
-  const runReviewResponse = PublicReviewPayload.extend({
-    runId: z.string(),
-    hero: z.string(),
-    storedAtMs: z.int().nonnegative()
-  }).meta({ id: 'RunReviewResponse' });
-  const sharedReviewResponse = PublicReviewPayload.extend({
-    shareId: z.string(),
-    hero: z.string(),
-    storedAtMs: z.int().nonnegative(),
-    expiresAtMs: z.int().nonnegative()
-  }).meta({ id: 'SharedReviewResponse' });
   return createDocument({
     openapi: '3.1.0',
     info: {
@@ -261,7 +266,7 @@ export function buildWebApiOpenApiDocument() {
       ),
       '/api/reviews/shared/{shareId}': jsonOperation(
         'get',
-        sharedReviewResponse,
+        SharedReviewResponseSchema,
         'Read a public review share',
         undefined,
         z.object({ shareId: z.string() })

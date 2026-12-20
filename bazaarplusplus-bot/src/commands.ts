@@ -31,6 +31,7 @@ export const HELP = `@我：查自己最近 3 天战绩
 @我 下载 / 状态 / 解绑`;
 function heroFor(value: string, names: Names): string | undefined {
   const normalized = normalizeHeroName(value);
+  if (!normalized) return undefined;
   return HEROES.find(
     (hero) =>
       hero.toLowerCase() === canonicalHero(value).toLowerCase() ||

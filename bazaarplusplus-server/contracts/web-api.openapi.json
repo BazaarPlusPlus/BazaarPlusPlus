@@ -2947,7 +2947,58 @@
             "type": "string"
           },
           "hero": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wins": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "losses": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prestige": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "storedAtMs": {
             "type": "integer",
@@ -2973,6 +3024,10 @@
           "c",
           "shareId",
           "hero",
+          "wins",
+          "losses",
+          "prestige",
+          "days",
           "storedAtMs",
           "expiresAtMs"
         ],

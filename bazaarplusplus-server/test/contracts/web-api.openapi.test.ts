@@ -4,6 +4,7 @@ import contract from '../../contracts/web-api.openapi.json';
 import {
   buildWebApiOpenApiDocument,
   ReviewAchievementsResponse,
+  SharedReviewResponseSchema,
   WebApiRequestBodies
 } from '../../src/http/web-schemas';
 
@@ -81,5 +82,30 @@ describe('the website account OpenAPI document', () => {
         'application/json'
       ].schema.$ref
     ).toBe('#/components/schemas/SharedReviewResponse');
+  });
+
+  test('validates the complete shared review wire payload', () => {
+    expect(
+      SharedReviewResponseSchema.safeParse({
+        v: 1,
+        rev: 'review-v1',
+        s: null,
+        title: null,
+        badges: [],
+        n: 0,
+        t1: 0,
+        t2: 0,
+        hl: [],
+        c: [],
+        shareId: 'abc1234567',
+        hero: null,
+        wins: 10,
+        losses: 2,
+        prestige: 20,
+        days: 8,
+        storedAtMs: 1,
+        expiresAtMs: 2
+      }).success
+    ).toBe(true);
   });
 });
