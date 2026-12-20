@@ -205,7 +205,6 @@ public sealed class ProtocolEdgeCaseTests : Fixture
             )
         );
         Assert.Equal(8, Record("ht").Total(RunSkillImpactKind.PermanentAttribute, "HealthMax"));
-        Assert.Empty(Tracker.GetDiagnostics());
     }
 
     [Fact]

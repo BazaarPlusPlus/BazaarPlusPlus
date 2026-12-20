@@ -15,8 +15,6 @@ public sealed partial class RunSkillImpactTracker(
     public RunSkillImpactRecord? TryGetRecord(string id) =>
         State.Ledger.TryGetValue(id, out var entries) ? new(entries.ToArray()) : null;
 
-    public IReadOnlyList<RunSkillImpactDiagnostic> GetDiagnostics() => State.Diagnostics.ToArray();
-
     private void Credit(RunSkillImpactEntry entry)
     {
         if (entry.Amount <= 0)
@@ -25,16 +23,6 @@ public sealed partial class RunSkillImpactTracker(
             State.Ledger[entry.SourceId] = list = [];
         list.Add(entry);
     }
-
-    private void Reject(
-        RunSkillImpactIssue issue,
-        IEnumerable<string> sources,
-        int? residual,
-        string? attribute = null
-    ) =>
-        State.Diagnostics.Add(
-            new(issue, _message, attribute, residual, sources.Distinct().ToArray())
-        );
 
     private static bool OwnedSkill(RunSkillCardSnapshot card) =>
         card.Type == CardType.Skill

@@ -121,6 +121,5 @@ public sealed class ProjectionTests : Fixture
         Sync(Skill("s", Gain("Experience", new Value.AttributeChange())));
         Tracker.ObserveGameSim(new([Execute("s")], PlayerAttributes: Attr("Experience", 30)));
         Assert.Null(Tracker.TryGetRecord("s"));
-        Assert.Null(Assert.Single(Tracker.GetDiagnostics()).Residual);
     }
 }

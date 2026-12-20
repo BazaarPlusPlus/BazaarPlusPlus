@@ -417,12 +417,6 @@ public sealed partial class RunSkillImpactTracker
                 foreach (var candidate in component)
                     Claim(candidate, candidate.Remaining);
             }
-            else
-                Reject(
-                    RunSkillImpactIssue.SpawnCollisionAmbiguous,
-                    component.Select(c => c.Source.InstanceId),
-                    indices.Length
-                );
             foreach (var i in indices.Reverse())
                 spawns.RemoveAt(i);
         }
