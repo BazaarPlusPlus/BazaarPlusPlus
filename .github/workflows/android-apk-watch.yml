@@ -100,6 +100,8 @@ jobs:
         id: compare
         env:
           FORCE: ${{ inputs.force == true }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           state="$(bun release/game-libs.ts official-apk)"
           if [[ "$FORCE" == true ]]; then state=changed; fi
@@ -132,6 +134,9 @@ jobs:
       - if: env.PLAY_APKS != ''
         name: Fetch the Google Play APKs
         id: play
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
           bun release/game-libs.ts fetch-apks --sha256s "$PLAY_APKS" > "$RUNNER_TEMP/play-apks.txt"
@@ -235,6 +240,7 @@ jobs:
           steps.download.outputs.kind == 'etag' ||
           steps.capture.conclusion == 'success')
         name: Write the Android Game Status
+        continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

@@ -171,7 +171,7 @@ jobs:
       run:
         shell: bash
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       # Not PLATFORM: MSBuild reads environment variables as properties, and
       # Platform=macos is not a solution configuration.
@@ -235,7 +235,7 @@ jobs:
         run: |
           case "$KIND:$VERIFY" in
             content:*) check='The assemblies are the locked ones, so this run did not build the Mod again.' ;;
-            code:success) check="The Mod checks passed on: $(jq -r 'join(\", \" )' <<< \"$VERIFIED_PLATFORMS\")." ;;
+            code:success) check="The Mod checks passed on: $(jq -r 'join(\", \")' <<< \"$VERIFIED_PLATFORMS\")." ;;
             code:skipped)
               if [[ "$VERIFIED_PLATFORMS" == '[]' ]]; then
                 check='The ptr macOS verification lane was intentionally skipped, so no Mod check ran for this capture.'
