@@ -2,7 +2,8 @@ export const flow = `uniform sampler2D _ChaoticFlowmap;
 uniform vec4 _ChaoticFlowmap_ST;
 uniform sampler2D _Shared_Smoke;
 uniform sampler2D _FierySparks;
-uniform float _FlowSpeed, _FlowStrenght, _Size, _FieryDistortion;
+uniform float _FireDistortionScaling, _FireFlowDirectionRotation;
+uniform float _FireFlowSpeed, _FireFlowStrenght, _Size, _FieryDistortion;
 uniform float _ShinyGlintHeight;
 struct Flame {
   float weight;
@@ -10,9 +11,12 @@ struct Flame {
   float mask;
 };
 Flame flame() {
-  vec2 flow = texture(_ChaoticFlowmap, uv * _ChaoticFlowmap_ST.xy + _ChaoticFlowmap_ST.zw).gr + uv;
-  vec2 velocity = flow * _FlowStrenght * (1.0 - 2.0 * flow);
-  float phase = fract(seconds * _FlowSpeed);
+  vec2 flowUV = rotateUV((uv - 0.5) * _FireDistortionScaling,
+                         _FireFlowDirectionRotation) + 0.5;
+  vec2 flow = texture(_ChaoticFlowmap,
+                      flowUV * _ChaoticFlowmap_ST.xy + _ChaoticFlowmap_ST.zw).gr + uv;
+  vec2 velocity = flow * _FireFlowStrenght * (1.0 - 2.0 * flow);
+  float phase = fract(seconds * _FireFlowSpeed + 0.5);
   vec2 noiseUV =
       textureLod(_ChaoticFlowmap, uv * _ChaoticFlowmap_ST.xy + _ChaoticFlowmap_ST.zw, 0.0).rg;
   vec2 noise = texture(_Shared_Smoke,

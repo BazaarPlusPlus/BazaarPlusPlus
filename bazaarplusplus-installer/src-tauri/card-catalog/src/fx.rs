@@ -39,17 +39,13 @@ const POLAR_TEXTURES: [&str; 2] = ["_MysticalRunes", "_MysticalBorealLines"];
 /// Detail maps are sampled at high frequency by the WebGL2 programs. Preserve the native
 /// dimensions for shared maps whose Unity material uses them as a visible atlas or shard map.
 /// The other effect maps retain the smaller CDN profile used by the catalog.
-const HIGH_DETAIL_TEXTURES: [&str; 17] = [
+const HIGH_DETAIL_TEXTURES: [&str; 13] = [
     "_AngularAura",
     "_CardHighlight",
     "_ChaoticFlowmap",
-    "_DazzlingGlintMap",
     "_DazzlingStar2",
     "_EnchantmentMask",
-    "_FierySparks",
     "_Mossy_Noise",
-    "_MysticalBorealLines",
-    "_MysticalRunes",
     "_OffsetMask",
     "_PrismaticNoise",
     "_PrismaticRainbow",
@@ -599,6 +595,8 @@ mod tests {
             ("_Turbo_Lightning", (512, 512), (512, 512)),
             ("_NewSmoke", (512, 512), (512, 512)),
             ("_Mossy_OuterFlare", (512, 512), (512, 512)),
+            ("_MysticalRunes", (4096, 256), (2048, 256)),
+            ("_Golden_FXFlare", (1024, 768), (256, 192)),
         ] {
             assert_eq!(texture_size(source.0, source.1, slot), expected, "{slot}");
         }

@@ -51,7 +51,10 @@ export default function EnchantmentFx({ lang }: DemoProps) {
           {effects.map(([enchant, index]) => {
             const shown = card(lang, pinned[index], enchant);
             return (
-              <figure className="grid gap-2" key={enchant ?? 'plain'}>
+              <figure
+                className={`grid gap-2 fx-figure fx-size-${shown.size}`}
+                key={enchant ?? 'plain'}
+              >
                 <CardTile card={{ ...shown, fxTime: FIXED_FX_TIME }} />
                 <figcaption className="text-bpp-caption text-bpp-text-2">
                   {enchant ? shown.enchantLabel : t('未附魔', 'Unenchanted')}
