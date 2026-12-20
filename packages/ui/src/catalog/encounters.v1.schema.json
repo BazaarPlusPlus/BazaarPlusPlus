@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Encounter Catalog v1",
+  "type": "object",
+  "required": ["version", "encounters"],
+  "properties": {
+    "version": { "const": 1 },
+    "locale": { "type": "string" },
+    "encounters": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/encounter" }
+    },
+    "cardMeta": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/cardMeta" }
+    }
+  },
+  "$defs": {
+    "encounter": {
+      "type": "object",
+      "required": ["kind", "title"],
+      "properties": {
+        "kind": {
+          "enum": ["monster", "trainer", "merchant", "event", "pedestal"]
+        },
+        "title": { "type": "string" },
+        "internalName": { "type": "string" },
+        "description": { "type": "string" },
+        "tier": { "type": "string" },
+        "heroes": { "type": "array", "items": { "type": "string" } },
+        "eligibility": { "type": "string" },
+        "codexVisible": { "type": "boolean" },
+        "minDay": { "type": "integer" },
+        "maxDay": { "type": "integer" },
+        "monster": { "$ref": "#/$defs/monster" },
+        "shop": { "type": "object" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "spawns": { "type": "array", "items": { "type": "string" } },
+        "pedestal": { "type": "object" }
+      }
+    },
+    "monster": {
+      "type": "object",
+      "required": ["monsterId", "level", "health", "gold", "xp", "board"],
+      "properties": {
+        "monsterId": { "type": "string" },
+        "level": { "type": "integer" },
+        "health": { "type": "number" },
+        "gold": { "type": "number" },
+        "xp": { "type": "number" },
+        "board": { "type": "array", "items": { "type": "object" } },
+        "skills": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "cost": { "type": "number" },
+        "nextEncounterId": { "type": "string" }
+      }
+    },
+    "cardMeta": {
+      "type": "object",
+      "properties": {
+        "hiddenTags": { "type": "array", "items": { "type": "string" } },
+        "eligible": { "type": "string" },
+        "enchantable": { "type": "boolean" }
+      }
+    }
+  }
+}

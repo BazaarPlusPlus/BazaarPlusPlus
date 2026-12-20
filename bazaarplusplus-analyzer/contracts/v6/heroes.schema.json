@@ -21,8 +21,7 @@
           "day": {"$ref": "#/$defs/day"},
           "rows": {
             "type": "array",
-            "minItems": 16,
-            "maxItems": 16,
+            "minItems": 1,
             "items": {"$ref": "#/$defs/row"}
           }
         }

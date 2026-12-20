@@ -170,6 +170,29 @@ describe('loadHeroMetricsDataset', () => {
     expect(row).not.toHaveProperty('additive_row_field');
   });
 
+  test('keeps a historical day with a partial roster and a newly added hero', async () => {
+    const partialRows = [
+      makeRow({ hero: 'Vanessa', segment: 'legend' }),
+      makeRow({ hero: 'Hero9', segment: 'non_legend' })
+    ];
+    stubSnapshot(async () =>
+      makeSnapshot([
+        { day: '2026-06-07', rows: partialRows },
+        ...DATES.slice(0, -1)
+          .reverse()
+          .map((day) => makeDay(day))
+      ])
+    );
+
+    const dataset = await loadHeroMetricsDataset(new AbortController().signal);
+
+    expect(dataset.days.at(-1)).toMatchObject({
+      day: '2026-06-07',
+      rows: partialRows
+    });
+    expect(dataset.coverage.failedDates).toEqual([]);
+  });
+
   test.each([
     ['schema version', { schema_version: '1' }],
     ['kind', { kind: 'hero_web_daily' }],
@@ -285,7 +308,7 @@ describe('loadHeroMetricsDataset', () => {
     }
   );
 
-  test('marks a date failed when its canonical hero-by-segment matrix is incomplete', async () => {
+  test('keeps a date when its canonical hero-by-segment matrix is incomplete', async () => {
     const incompleteDay = makeDay('2026-06-07');
     incompleteDay.rows = incompleteDay.rows.filter(
       (row) => !(row.hero === 'Vanessa' && row.segment === 'non_legend')
@@ -301,13 +324,29 @@ describe('loadHeroMetricsDataset', () => {
 
     const dataset = await loadHeroMetricsDataset(new AbortController().signal);
 
-    expect(dataset.coverage.failedDates).toEqual(['2026-06-07']);
+    expect(dataset.coverage.failedDates).toEqual([]);
+    expect(dataset.days.map((day) => day.day)).toContain('2026-06-07');
   });
 
   test('rejects an empty days array instead of inventing missing coverage', async () => {
     await expect(loadFrom(async () => makeSnapshot([]))).rejects.toThrow(
       'Unexpected hero metrics snapshot format'
     );
+  });
+
+  test('marks an empty rows day as failed coverage', async () => {
+    stubSnapshot(async () =>
+      makeSnapshot([
+        { day: '2026-06-07', rows: [] },
+        ...DATES.slice(0, -1)
+          .reverse()
+          .map((day) => makeDay(day))
+      ])
+    );
+
+    const dataset = await loadHeroMetricsDataset(new AbortController().signal);
+
+    expect(dataset.coverage.failedDates).toEqual(['2026-06-07']);
   });
 
   test('passes caller abort to the one snapshot request', async () => {

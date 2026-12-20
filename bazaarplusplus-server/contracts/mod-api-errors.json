@@ -79,6 +79,12 @@
       "meaning": "Turnstile token is missing, invalid, spent, or from another host"
     },
     {
+      "code": "forbidden_origin",
+      "status": 403,
+      "retryable": false,
+      "meaning": "POST Origin is missing or not allowed for the request host"
+    },
+    {
       "code": "not_found",
       "status": 404,
       "retryable": false,

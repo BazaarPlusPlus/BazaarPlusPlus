@@ -29,6 +29,7 @@ export const API_ERROR_CODES = [
   'invalid_verification_code',
   'insufficient_scope',
   'captcha_failed',
+  'forbidden_origin',
   'not_found',
   'method_not_allowed',
   'bundle_id_conflict',

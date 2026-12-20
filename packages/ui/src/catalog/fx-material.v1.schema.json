@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card FX Material v1",
+  "type": "object",
+  "required": ["version", "profile", "size", "keywords", "values", "textures"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "const": "premium-card-v1"
+    },
+    "size": {
+      "enum": ["small", "medium", "large"]
+    },
+    "keywords": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/keywordSet"
+      }
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["number", "array"]
+      }
+    },
+    "textures": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/texture"
+      }
+    }
+  },
+  "$defs": {
+    "keywordSet": {
+      "type": "object",
+      "required": ["normal", "tiny"],
+      "properties": {
+        "normal": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tiny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "texture": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["default", "st"],
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "st": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "file",
+            "st",
+            "size",
+            "wrap",
+            "filter",
+            "mipCount",
+            "colorSpace"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "wrap": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "filter": {
+              "type": "number"
+            },
+            "mipCount": {
+              "type": "number"
+            },
+            "mipBias": {
+              "type": "number"
+            },
+            "aniso": {
+              "type": "number"
+            },
+            "anisotropy": {
+              "type": "number"
+            },
+            "colorSpace": {
+              "type": "number"
+            },
+            "st": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "sourceSize": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

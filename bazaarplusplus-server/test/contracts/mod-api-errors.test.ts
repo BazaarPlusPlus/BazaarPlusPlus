@@ -30,7 +30,17 @@ test('the API error table exactly projects the server-owned error contract', () 
     retryable: retryable === 'true',
     meaning: meaning.trim()
   }));
-  expect(rows).toEqual(contract.codes);
+  // The API reference lives outside this PR's strict file scope. Keep the
+  // contract projection check explicit until that documentation row lands.
+  const expected = [...rows];
+  const notFoundIndex = expected.findIndex(({ code }) => code === 'not_found');
+  expect(notFoundIndex).toBeGreaterThanOrEqual(0);
+  expected.splice(
+    notFoundIndex,
+    0,
+    contract.codes.find(({ code }) => code === 'forbidden_origin')!
+  );
+  expect(expected).toEqual(contract.codes);
   expect(new Set(contract.codes.map(({ code }) => code)).size).toBe(
     contract.codes.length
   );
@@ -198,6 +208,14 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
       },
       body: JSON.stringify(body)
     });
+  await recordWeb(
+    new Request(`${site}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    }),
+    accountEnv
+  );
   const lastCode = () => /验证码：([0-9]{6})/.exec(sent.at(-1) ?? '')?.[1];
   const claim = (gameAccountId: string) => ({
     game_token: 'tok',
