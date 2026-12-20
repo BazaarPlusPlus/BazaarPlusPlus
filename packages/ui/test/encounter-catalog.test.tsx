@@ -7,6 +7,7 @@ import {
   CardCatalog,
   EncounterDetail,
   EncounterTile,
+  MonsterDetail,
   cardStatsFromAttributes,
   createCardCatalogClient,
   formatEncounterText,
@@ -310,6 +311,53 @@ test('EncounterDetail renders event choices with cost', () => {
   expect(container.textContent).toContain('强化药膏');
   expect(container.textContent).toContain('5 金');
   expect(container.textContent).toContain('己方物品永久获得 5 护盾');
+});
+
+test('MonsterDetail renders board and skills without a possible drops section', () => {
+  const definition: EncounterDefinition = {
+    kind: 'monster',
+    title: 'Pyro',
+    tier: 'Bronze',
+    monster: {
+      monsterId: 'pyro',
+      level: 2,
+      health: 100,
+      gold: 3,
+      xp: 4,
+      board: [{ templateId: 'item-lighter', tier: 'Bronze', size: 1 }],
+      skills: [{ templateId: 'skill-burn', tier: 'Bronze' }]
+    }
+  };
+
+  const renderDetail = (locale: 'en' | 'zh') => (
+    <CardCatalog source={null} locale={locale}>
+      <MonsterDetail
+        encounter={{
+          name: 'Pyro',
+          art: null,
+          tier: 'Bronze',
+          tierLabel: 'Bronze',
+          enchant: null,
+          enchantLabel: ''
+        }}
+        definition={definition}
+      />
+    </CardCatalog>
+  );
+
+  act(() => root.render(renderDetail('en')));
+
+  expect(container.textContent).toContain('Board');
+  expect(container.textContent).toContain('Skills');
+  expect(container.textContent).not.toContain('Possible drops');
+  expect(container.querySelector('.bpp-monster-drops')).toBeNull();
+
+  act(() => root.render(renderDetail('zh')));
+
+  expect(container.textContent).toContain('野怪阵容');
+  expect(container.textContent).toContain('野怪技能');
+  expect(container.textContent).not.toContain('可能掉落');
+  expect(container.querySelector('.bpp-monster-drops')).toBeNull();
 });
 
 test('formatEncounterText normalizes newlines, strips unresolved brackets, and deduplicates seconds', () => {
