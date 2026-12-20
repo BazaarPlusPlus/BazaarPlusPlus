@@ -7,6 +7,29 @@ import type { Env } from './env';
 import type { BuildSnapshot, BundleRef, HeroSnapshot } from './model';
 
 const CDN = 'https://cdn.bazaarplusplus.com';
+const JSON_CACHE_TTL_MS = 5 * 60 * 1000;
+const JSON_CACHE_MAX_ENTRIES = 8;
+const jsonCache = new Map<string, { expiresAt: number; value: unknown }>();
+let cacheFetch: typeof fetch | undefined;
+let cacheEpoch = 0;
+
+function resetJsonCacheIfFetchChanged() {
+  if (cacheFetch === globalThis.fetch) return;
+  clearDataCache();
+  cacheFetch = globalThis.fetch;
+}
+
+export function clearDataCache() {
+  jsonCache.clear();
+  cacheEpoch++;
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return (
+    signal.reason ?? new DOMException('The operation was aborted', 'AbortError')
+  );
+}
+
 export async function json<T>(
   url: string,
   signal: AbortSignal,
@@ -19,18 +42,55 @@ export async function json<T>(
   if (!response.ok) throw new Error(`Data request failed (${response.status})`);
   return response.json<T>();
 }
+
+async function cachedJson<T>(
+  url: string,
+  signal: AbortSignal,
+  token?: string,
+  transform: (value: unknown) => T = (value) => value as T
+): Promise<T> {
+  resetJsonCacheIfFetchChanged();
+  if (signal.aborted) throw abortReason(signal);
+  const key = `${token ?? ''}\n${url}`;
+  const now = Date.now();
+  const cached = jsonCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    jsonCache.delete(key);
+    jsonCache.set(key, cached);
+    return cached.value as T;
+  }
+  if (cached) jsonCache.delete(key);
+  const epoch = cacheEpoch;
+  return json<unknown>(url, signal, token)
+    .then(transform)
+    .then((value) => {
+      if (epoch !== cacheEpoch) return value;
+      jsonCache.delete(key);
+      jsonCache.set(key, {
+        value,
+        expiresAt: Date.now() + JSON_CACHE_TTL_MS
+      });
+      while (jsonCache.size > JSON_CACHE_MAX_ENTRIES)
+        jsonCache.delete(jsonCache.keys().next().value as string);
+      return value;
+    });
+}
+
 export const names = (signal: AbortSignal) =>
-  json<Names>(`${CDN}/mod-data/zh-names/zh-names.json`, signal);
+  cachedJson<Names>(`${CDN}/mod-data/zh-names/zh-names.json`, signal);
 export const heroes = (signal: AbortSignal) =>
-  json<HeroSnapshot>(`${CDN}/metrics/v6/heroes/latest.json`, signal);
+  cachedJson<HeroSnapshot>(`${CDN}/metrics/v6/heroes/latest.json`, signal);
 export type CardArt = ReturnType<typeof readCatalogIndex>['cards'];
 export const CARD_ART = publishedCardSource.base.slice(0, -1);
 export const cardArt = (signal: AbortSignal) =>
-  json<unknown>(`${CARD_ART}/index.json`, signal).then(
+  cachedJson(
+    `${CARD_ART}/index.json`,
+    signal,
+    undefined,
     (index) => readCatalogIndex(index).cards
   );
 export const builds = (signal: AbortSignal) =>
-  json<BuildSnapshot>(`${CDN}/metrics/v6/builds/latest.json`, signal);
+  cachedJson<BuildSnapshot>(`${CDN}/metrics/v6/builds/latest.json`, signal);
 interface Player {
   account_id: string;
   display_name: string;
