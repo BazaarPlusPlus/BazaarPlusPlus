@@ -117,6 +117,13 @@ function standaloneCatalogInput(file: string): boolean {
   );
 }
 
+function catalogLinuxOnlyInput(file: string): boolean {
+  return (
+    file === `${CATALOG_CRATE}src/premium-card-v1.json` ||
+    file.startsWith(`${CATALOG_CRATE}tests/`)
+  );
+}
+
 const PORTABLE_CATALOG_SOURCES = new Set(
   [
     'addressables.rs',
@@ -128,8 +135,7 @@ const PORTABLE_CATALOG_SOURCES = new Set(
     'resample.rs',
     'text.rs',
     'texture.rs',
-    'unity.rs',
-    'premium-card-v1.json'
+    'unity.rs'
   ].map((name) => `${CATALOG_CRATE}src/${name}`)
 );
 
@@ -289,6 +295,21 @@ const DESIGN_ALL_CONSUMERS = [
 ];
 
 const DOC_LINK_CHECKERS = ['release', 'installer-frontend', 'mod-macos'];
+
+const CONTRACT_BOUNDARY_PREFIXES = [
+  'governance/',
+  'bazaarplusplus-server/contracts/',
+  'bazaarplusplus-server/src/modules/web-account-api.ts',
+  'bazaarplusplus-server/src/http/web-schemas.ts',
+  'bazaarplusplus-analyzer/contracts/',
+  'bazaarplusplus-mod/docs/contracts/',
+  'packages/ui/src/catalog/',
+  'packages/ui/tools/api-surface-check.ts'
+];
+
+function requiresContractVerification(file: string): boolean {
+  return CONTRACT_BOUNDARY_PREFIXES.some((prefix) => covers(prefix, file));
+}
 
 // Explicit consumer maps for root-owned release/ and scripts/ inputs. Unknown
 // files under either directory fall through to fullScope (fail-open); tests
@@ -464,15 +485,17 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
           continue;
       }
       select(
-        project === 'installer' &&
-          (installerFrontendOnly(file) || standaloneCatalogInput(file))
-          ? 'installer-frontend'
-          : project === 'mod' &&
-              (file.endsWith('.md') ||
-                (file.startsWith('bazaarplusplus-mod/src/BazaarPlusPlus/') &&
-                  file.endsWith('.cs')))
-            ? 'mod-macos'
-            : project,
+        project === 'installer' && catalogLinuxOnlyInput(file)
+          ? 'card-catalog'
+          : project === 'installer' &&
+              (installerFrontendOnly(file) || standaloneCatalogInput(file))
+            ? 'installer-frontend'
+            : project === 'mod' &&
+                (file.endsWith('.md') ||
+                  (file.startsWith('bazaarplusplus-mod/src/BazaarPlusPlus/') &&
+                    file.endsWith('.cs')))
+              ? 'mod-macos'
+              : project,
         `Project input: ${file}`
       );
       // Consumers depend on the wire contract, not on installer source.
@@ -481,7 +504,7 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         for (const scope of ['card-catalog', ...CATALOG_CONSUMERS])
           select(scope, `Catalog exporter: ${file}`);
       }
-      if (windowsBuildInput(project, file))
+      if (!catalogLinuxOnlyInput(file) && windowsBuildInput(project, file))
         select(`${project}-windows`, `Windows build input: ${file}`);
       if (
         file.endsWith('.just') ||
@@ -490,12 +513,25 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         select('release', `Command recipe or tooling: ${file}`);
       for (const consumer of sharedConsumers)
         select(consumer, `Shared input: ${file}`);
+    } else if (file.startsWith('governance/')) {
+      const sharedConsumers = SHARED_INPUTS.filter(([input]) =>
+        covers(input, file)
+      ).flatMap(([, consumers]) => consumers);
+      select('release', `Governance input: ${file}`);
+      for (const consumer of sharedConsumers)
+        select(consumer, `Governance input: ${file}`);
     } else if (file.startsWith('packages/ui/')) {
+      const apiSurfaceSnapshot =
+        file === 'packages/ui/src/catalog/api-surface.snapshot.json';
       const catalog =
         file === 'packages/ui/catalog.ts' ||
         file.startsWith('packages/ui/src/catalog/');
-      for (const consumer of catalog ? CATALOG_CONSUMERS : UI_CONSUMERS)
-        select(consumer, `UI kit: ${file}`);
+      const consumers = apiSurfaceSnapshot
+        ? UI_CONSUMERS
+        : catalog
+          ? CATALOG_CONSUMERS
+          : UI_CONSUMERS;
+      for (const consumer of consumers) select(consumer, `UI kit: ${file}`);
       if (file === 'packages/ui/src/catalog/contract.json')
         select('card-catalog', `Exporter contract: ${file}`);
       if (file === 'packages/ui/package.json' || file.endsWith('.just'))
@@ -667,12 +703,29 @@ export function planRun({
       eventName === 'pull_request' &&
       LOCAL_VERIFIERS.has(event.pull_request?.author_association ?? '') &&
       !changes.some(({ file }) => file === 'VERSION')
-    )
+    ) {
+      if (changes.some(({ file }) => requiresContractVerification(file))) {
+        return result(
+          Object.fromEntries(
+            SCOPES.map((scope) => [
+              scope,
+              scope === 'release'
+                ? [
+                    'Contract or governance input requires the Ubuntu tooling gate'
+                  ]
+                : []
+            ])
+          ),
+          false,
+          false
+        );
+      }
       return result(
         Object.fromEntries(SCOPES.map((scope) => [scope, []])),
         false,
         true
       );
+    }
     return result(
       classifyChanges(changes),
       changes.some(

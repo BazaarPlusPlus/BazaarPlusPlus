@@ -13,6 +13,12 @@ import {
   covers,
   isDesignOutput
 } from './workspace-topology.ts';
+import {
+  REVIEW_BADGE_RARITY,
+  REVIEW_BADGES,
+  REVIEW_TAGS,
+  REVIEW_TITLES
+} from '../bazaarplusplus-site/src/features/runs/review-ids.ts';
 
 // bunfig.toml runs the root suite under Bun. Use its YAML and glob support
 // without adding a separate parser to the toolchain.
@@ -41,9 +47,10 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
   ).toEqual(['JUSTFILE', ...modules].sort());
   for (const { name, dir } of PROJECTS) {
     expect(just).toContain(`mod ${name} '${dir}/${name}.just'`);
-    expect(just.match(/^check: .*$/m)![0].split(' ')).toContain(
-      `${name}::check`
-    );
+    if (name !== 'governance')
+      expect(just.match(/^check: .*$/m)![0].split(' ')).toContain(
+        `${name}::check`
+      );
   }
 
   const dirs = new Set(tracked.map((file) => file.split('/')[0]));
@@ -144,7 +151,16 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
       else jobs.add(lane);
     }
     for (const job of jobs)
-      if (!globs.get(job)?.some((glob) => glob.match(file)))
+      if (
+        job === 'site' &&
+        (file === 'bazaarplusplus-server/src/modules/web-account-api.ts' ||
+          file === 'bazaarplusplus-server/src/http/web-schemas.ts' ||
+          file === 'bazaarplusplus-server/contracts/web-api.openapi.json')
+      )
+        continue;
+      else if (file.startsWith('governance/domain/') && job !== 'workspace')
+        continue;
+      else if (!globs.get(job)?.some((glob) => glob.match(file)))
         missing.push(`${job}: ${file}`);
   }
   expect(missing).toEqual([]);
@@ -181,4 +197,55 @@ test('Bun-running projects pin the root Bun and share the worker tool configs', 
   ];
   for (const file of bunfigs)
     expect(read(file), file).toBe(read('bunfig.toml'));
+});
+
+test('domain dictionaries are the shared hero and review contract sources', () => {
+  const heroes = JSON.parse(read('governance/domain/heroes.json')) as {
+    heroes: { id: string; code: string }[];
+  };
+  const ids = heroes.heroes.map(({ id }) => id);
+  const codes = Object.fromEntries(
+    heroes.heroes.map(({ id, code }) => [id, code])
+  );
+  const uiContract = JSON.parse(
+    read('packages/ui/src/catalog/contract.json')
+  ) as {
+    heroCodes: Record<string, string>;
+  };
+  expect(Object.keys(uiContract.heroCodes)).toEqual(ids);
+  expect(uiContract.heroCodes).toEqual(codes);
+
+  const analyzerSchema = JSON.parse(
+    read('bazaarplusplus-analyzer/contracts/v6/heroes.schema.json')
+  ) as {
+    $defs: {
+      row: { properties: { hero: { type?: string; enum?: string[] } } };
+    };
+  };
+  expect(analyzerSchema.$defs.row.properties.hero.type).toBe('string');
+  expect(analyzerSchema.$defs.row.properties.hero.enum).toBeUndefined();
+  expect(read('bazaarplusplus-bot/src/commands.ts')).not.toContain(
+    'heroes.schema.json'
+  );
+  const modHeroes = [
+    ...read(
+      'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Cards/CardHero.cs'
+    ).matchAll(/^\s+([A-Za-z]+),$/gm)
+  ]
+    .map(([, id]) => id)
+    .filter((id) => id !== 'Common');
+  expect(modHeroes).toEqual(expect.arrayContaining(ids));
+  expect(modHeroes).toHaveLength(ids.length);
+
+  const catalog = JSON.parse(read('governance/domain/review-catalog.json')) as {
+    titles: string[];
+    badges: { id: string; rarity: string }[];
+    tags: string[];
+  };
+  expect(REVIEW_TITLES).toEqual(catalog.titles);
+  expect(REVIEW_BADGES).toEqual(catalog.badges.map(({ id }) => id));
+  expect(REVIEW_TAGS).toEqual(catalog.tags);
+  expect(REVIEW_BADGE_RARITY).toEqual(
+    Object.fromEntries(catalog.badges.map(({ id, rarity }) => [id, rarity]))
+  );
 });

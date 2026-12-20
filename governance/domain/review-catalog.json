@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "titles": [
+    "grand_calculator",
+    "god_hand_master",
+    "maverick_master",
+    "iron_merchant",
+    "bold_merchant",
+    "bazaar_traveler"
+  ],
+  "badges": [
+    { "id": "buzzer_beater", "rarity": "legendary" },
+    { "id": "flawless_sovereign", "rarity": "epic" },
+    { "id": "comeback_king", "rarity": "epic" },
+    { "id": "contrarian_ace", "rarity": "epic" },
+    { "id": "hp_magician", "rarity": "rare" },
+    { "id": "marathon_veteran", "rarity": "rare" },
+    { "id": "giant_slayer", "rarity": "rare" },
+    { "id": "lucky_emperor", "rarity": "rare" },
+    { "id": "iron_head", "rarity": "style" },
+    { "id": "expeditioner", "rarity": "style" },
+    { "id": "big_spender_patron", "rarity": "style" },
+    { "id": "curio_hunter", "rarity": "style" },
+    { "id": "xp_maniac", "rarity": "style" },
+    { "id": "gold_hoarder", "rarity": "style" },
+    { "id": "daylight_spender", "rarity": "style" }
+  ],
+  "tags": [
+    "brilliant",
+    "lucky_hit",
+    "giant_slay",
+    "masterstroke",
+    "bold_bet",
+    "missed_chance"
+  ]
+}

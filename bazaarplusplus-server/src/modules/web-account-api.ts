@@ -5,6 +5,7 @@ import { apiError, HttpError } from '../errors';
 import { jsonError, jsonResponse } from '../http/json';
 import { enforceAccountRateLimit, enforceRateLimit } from '../http/request';
 import { ReviewShareId } from '../http/schemas';
+import type { AccountRecord, WebMeResponse } from '../http/web-schemas';
 import { R2_RETENTION_MS } from '../limits';
 import { logError } from '../observability';
 import {
@@ -44,27 +45,6 @@ const SESSION_MAX_AGE_SECONDS = Math.floor(WEB_SESSION_TTL_MS / 1000);
 const RUN_DETAIL_CACHE_CONTROL = 'private, no-store';
 
 type EmailPurpose = 'register' | 'reset';
-
-interface AccountRecord {
-  run_id: string;
-  hero: string | null;
-  victories: number | null;
-  losses: number | null;
-  prestige: number | null;
-  final_player_rank: string | null;
-  final_player_rating: number | null;
-  final_player_rating_delta: number | null;
-  ended_at_ms: number;
-}
-
-interface WebMeResponse {
-  email: string;
-  game: {
-    user_name: string | null;
-    linked_at_ms: number;
-    can_upgrade_sdk: boolean;
-  } | null;
-}
 
 function isAllowedOrigin(origin: string, requestUrl: URL): boolean {
   let parsed: URL;

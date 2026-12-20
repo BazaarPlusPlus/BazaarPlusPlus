@@ -1,5 +1,12 @@
 /** The Website account API: `handleWebApiRequest` in bazaarplusplus-server owns it. */
 
+import {
+  REVIEW_BADGES,
+  REVIEW_TITLES,
+  type ReviewBadgeId,
+  type ReviewTitleId
+} from '../runs/review-ids';
+
 export type AccountRecord = {
   run_id: string;
   hero: string | null;
@@ -163,16 +170,21 @@ export async function fetchSharedRunReview(
 /** The signed-in owner's lifetime title and badge counts; they outlive the 8-day Records. */
 export type ReviewAchievements = {
   totalReviewed: number;
-  titles: Record<string, number>;
-  badges: Record<string, number>;
+  titles: Partial<Record<ReviewTitleId, number>>;
+  badges: Partial<Record<ReviewBadgeId, number>>;
 };
 
-function counts(value: unknown): Record<string, number> {
+function counts(
+  value: unknown,
+  allowedIds: readonly string[]
+): Record<string, number> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return {};
+  const allowed = new Set(allowedIds);
   return Object.fromEntries(
     Object.entries(value).filter(
       (entry): entry is [string, number] =>
+        allowed.has(entry[0]) &&
         typeof entry[1] === 'number' &&
         Number.isInteger(entry[1]) &&
         entry[1] > 0
@@ -196,8 +208,8 @@ export async function loadReviewAchievements(
       typeof body.totalReviewed === 'number' && body.totalReviewed > 0
         ? Math.floor(body.totalReviewed)
         : 0,
-    titles: counts(body.titles),
-    badges: counts(body.badges)
+    titles: counts(body.titles, REVIEW_TITLES),
+    badges: counts(body.badges, REVIEW_BADGES)
   };
 }
 

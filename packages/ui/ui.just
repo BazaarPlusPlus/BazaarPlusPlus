@@ -4,6 +4,7 @@ set positional-arguments
 # Check types, lint, formatting, and the unbundled ESM + dts build.
 check: check-fast
     bun run build
+    bun tools/api-surface-check.ts
 
 # Pre-commit subset; avoids mutating dist/ while parallel hooks lint consumers.
 check-fast:
