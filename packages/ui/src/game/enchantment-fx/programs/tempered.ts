@@ -16,7 +16,7 @@ vec3 effect() {
   vec3 gold = vec3(1.0, 0.76, 0.18);
   art += (1.0 - back) * gold * (0.19 * pow(pulse * crystal, 1.6));
   float outline = glow(mask) * min(0.32 * _OutlineTempered, 1.0);
-  art += gold * (outline * (0.25 + 0.52 * cellularLight()) + 0.25 * absorption(mask));
+  art += gold * (outline * (0.16 + 0.34 * cellularLight()) + 0.12 * absorption(mask));
   vec3 offset = texture(_OffsetMask, uv * _OffsetMask_ST.xy + _OffsetMask_ST.zw).rgb;
   vec2 p = rotateUV(12.5 * (uv - offset.rg) * vec2(aspect, 1.0),
                     3.0 * (offset.b - 0.5) * seconds);
@@ -25,5 +25,5 @@ vec3 effect() {
   vec3 triangle = textureLod(_TriangleTex, vec2(p.x / max(width, 0.02), p.y) + 0.5, 0.0).rgb;
   vec3 facets = triangle.g * vec3(0.75, 0.53, 0.29) * width * width;
   facets += (triangle.r + triangle.b * width) * vec3(0.36, 0.23, 0.09) * width;
-  return art + back * facets * 0.65;
+  return art + back * facets * 0.42;
 }`;

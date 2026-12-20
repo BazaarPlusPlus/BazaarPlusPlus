@@ -53,6 +53,8 @@ export type GameCard = {
   change?: 'new' | 'tier-up' | null;
   /** Optional numeric card-face stats: attribute gems, multicast, and ammo. */
   stats?: CardStats;
+  /** Optional deterministic FX clock used by visual comparison harnesses. */
+  fxTime?: number;
 };
 
 export function CardArt({
@@ -196,6 +198,7 @@ export function CardTile({
             <FxFace
               source={card.fx}
               enchant={card.enchant}
+              fixedTime={card.fxTime}
               still={compactBeside}
             />
           )}
@@ -355,7 +358,12 @@ export function CardChip({
           >
             <CardArt src={card.art} alt="" fallback="" />
             {card.fx && card.enchant && (
-              <FxFace source={card.fx} enchant={card.enchant} still />
+              <FxFace
+                source={card.fx}
+                enchant={card.enchant}
+                fixedTime={card.fxTime}
+                still
+              />
             )}
           </span>
         )}

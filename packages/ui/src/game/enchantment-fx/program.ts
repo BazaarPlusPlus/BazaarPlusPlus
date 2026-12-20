@@ -9,6 +9,10 @@ export type FxTexture =
       wrap: number[];
       filter: number;
       mipCount: number;
+      mipBias?: number;
+      /** Unity calls this field `aniso` in material metadata. */
+      aniso?: number;
+      anisotropy?: number;
       colorSpace: number;
       st: number[];
     }
@@ -38,6 +42,60 @@ void main() {
 
 export function hasProgram(enchant: Enchantment) {
   return programs[enchant] !== undefined;
+}
+
+function addTextureBiasUniforms(source: string) {
+  const samplers = new Set<string>();
+  let output = '';
+  let cursor = 0;
+  while (cursor < source.length) {
+    const start = source.indexOf('texture(', cursor);
+    if (start < 0) {
+      output += source.slice(cursor);
+      break;
+    }
+    output += source.slice(cursor, start);
+    const samplerStart = start + 'texture('.length;
+    const samplerMatch = /^[\s]*([A-Za-z_]\w*)[\s]*,/.exec(
+      source.slice(samplerStart)
+    );
+    if (!samplerMatch) {
+      output += source.slice(start, samplerStart);
+      cursor = samplerStart;
+      continue;
+    }
+    const sampler = samplerMatch[1];
+    const coordinateStart = samplerStart + samplerMatch[0].length;
+    let depth = 0;
+    let close = -1;
+    let hasThirdArgument = false;
+    for (let index = coordinateStart; index < source.length; index++) {
+      const character = source[index];
+      if (character === '(') depth++;
+      else if (character === ')') {
+        if (depth === 0) {
+          close = index;
+          break;
+        }
+        depth--;
+      } else if (character === ',' && depth === 0) {
+        hasThirdArgument = true;
+      }
+    }
+    if (close < 0 || hasThirdArgument) {
+      output += source.slice(start, coordinateStart);
+      cursor = coordinateStart;
+      continue;
+    }
+    samplers.add(sampler);
+    output += `texture(${sampler},${source.slice(coordinateStart, close)}, ${sampler}_MipBias)`;
+    cursor = close + 1;
+  }
+  if (samplers.size === 0) return source;
+  const declarations = [...samplers]
+    .map((sampler) => `uniform float ${sampler}_MipBias;`)
+    .join('\n');
+  return `${declarations}\n${output}`;
 }
 
 export async function fragment(
@@ -77,7 +135,7 @@ export async function fragment(
   ]);
   if (enchant === 'Shiny') supported.add('_SHIMMERDEBUG_ON');
   if (keywords.some((keyword) => !supported.has(keyword))) return null;
-  const math = (await program()).default;
+  const math = addTextureBiasUniforms((await program()).default);
   return `#version 300 es
 ${keywords.includes('_SHIMMERDEBUG_ON') ? '#define SHIMMER_DEBUG' : ''}
 precision highp float;
@@ -105,16 +163,22 @@ vec2 rotateUV(vec2 p, float angle) {
   return mat2(c, -s, s, c) * p;
 }
 float background(float mask) {
-  return smoothstep(0.0, 0.02, _ItemCutoutBias + 0.01 - mask);
+  float feather = max(0.018, 2.0 * fwidth(mask));
+  return smoothstep(0.0, feather, _ItemCutoutBias + 0.01 - mask);
 }
 float absorption(float mask) {
-  return smoothstep(0.15, 0.90,
-                    (1.0 - background(mask)) * (_AbsorptionMaskMax - _AbsorptionMaskMin) /
-                        (mask - _AbsorptionMaskMin));
+  float denominator = mask - _AbsorptionMaskMin;
+  float safeDenominator = abs(denominator) < 1e-4
+                              ? (denominator < 0.0 ? -1e-4 : 1e-4)
+                              : denominator;
+  float normalized = (1.0 - background(mask)) *
+                     (_AbsorptionMaskMax - _AbsorptionMaskMin) / safeDenominator;
+  return smoothstep(0.15, 0.90, normalized);
 }
 float glow(float mask) {
-  return clamp(background(mask) * (1.0 - (mask - _GlowMaskMin) / (_GlowMaskMax - _GlowMaskMin)),
-               0.0, 1.0);
+  float range = _GlowMaskMax - _GlowMaskMin;
+  float denominator = abs(range) < 1e-4 ? (range < 0.0 ? -1e-4 : 1e-4) : range;
+  return clamp(background(mask) * (1.0 - (mask - _GlowMaskMin) / denominator), 0.0, 1.0);
 }
 vec3 shiftHue(vec3 rgb, float shift, float boost) {
   vec4 p = rgb.g >= rgb.b ? vec4(rgb.gb, 0, -1.0 / 3.0) : vec4(rgb.bg, -1, 2.0 / 3.0);
@@ -126,11 +190,23 @@ vec3 shiftHue(vec3 rgb, float shift, float boost) {
   return (q.x + boost) * mix(vec3(1), ramp, range / (q.x + 1e-10));
 }
 ${math}
+vec3 acesToneMap(vec3 color) {
+  color = max(color, vec3(0.0));
+  const float exposure = 1.0;
+  color *= exposure;
+  // Narkowicz's ACES approximation keeps bright FX detail while retaining deep art shadows.
+  return clamp((color * (2.51 * color + 0.03)) /
+                   (color * (2.43 * color + 0.59) + 0.14),
+               0.0, 1.0);
+}
+vec3 linearToSrgb(vec3 color) {
+  color = max(color, vec3(0.0));
+  vec3 low = 12.92 * color;
+  vec3 high = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+  return mix(low, high, step(vec3(0.0031308), color));
+}
 void main() {
-  vec3 rgb = clamp(effect(), 0.0, 1.0);
-  result = vec4(mix(12.92 * rgb, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055,
-                    greaterThan(rgb, vec3(0.0031308))),
-                1);
+  result = vec4(linearToSrgb(acesToneMap(effect())), 1);
 }`;
 }
 

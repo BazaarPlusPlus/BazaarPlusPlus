@@ -11,6 +11,7 @@ export const pages = [
   ['form-controls', '表单控件', 'Form controls'],
   ['icons', '图标', 'Icons'],
   ['cards', '卡牌', 'Cards'],
+  ['enchantment-fx', '附魔效果对比', 'Enchantment FX comparison'],
   ['encounters', '遭遇与野怪', 'Encounters and monsters'],
   ['board', '阵容与技能', 'Board and skills'],
   ['card-detail', '卡牌详情', 'Card detail'],

@@ -184,6 +184,7 @@ export function CardStatsOverlay({
                       />
                     )}
                     <span
+                      key={gem.value}
                       className="bpp-card-gem-value"
                       data-digits={digitBucket}
                     >
