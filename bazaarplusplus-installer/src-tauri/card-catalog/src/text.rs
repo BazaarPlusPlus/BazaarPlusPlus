@@ -132,6 +132,105 @@ fn static_value(value: &Value, attributes: &Attributes, blocked: &HashSet<String
     number
 }
 
+fn add_numbers(left: Num, right: Num) -> Num {
+    match (left, right) {
+        (Num::I(a), Num::I(b)) => a.checked_add(b).map_or(Num::F(a as f64 + b as f64), Num::I),
+        _ => Num::F(left.as_f64() + right.as_f64()),
+    }
+    .normalized()
+}
+
+/// Applies unconditional self-auras that can contribute to a static tooltip context.
+///
+/// Runtime-dependent additive auras leave a nonzero base value readable. A zero or missing
+/// base remains blocked because the runtime contribution may be the entire value.
+fn resolved_self_aura_attributes(auras: &[&Value], attributes: &mut Attributes) -> HashSet<String> {
+    let mut blocked = HashSet::new();
+
+    // Resolve known effects first so a later display-only token can read the updated attribute.
+    for aura in auras {
+        if truthy(aura.get("Prerequisites")) {
+            continue;
+        }
+        let action = &aura["Action"];
+        let target = action.get("Target").filter(|v| truthy(Some(v)));
+        if action["$type"].as_str() != Some("TAuraActionCardModifyAttribute")
+            || target.and_then(|t| t["$type"].as_str()) != Some("TTargetCardSelf")
+            || truthy(target.and_then(|t| t.get("Conditions")))
+        {
+            continue;
+        }
+        let Some(key) = action
+            .get("AttributeType")
+            .filter(|v| truthy(Some(v)))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        let Some(value) = action
+            .get("Value")
+            .and_then(|value| static_value(value, attributes, &HashSet::new()))
+        else {
+            continue;
+        };
+        match action.get("Operation").and_then(Value::as_str) {
+            Some("Add") => {
+                let base = attributes
+                    .get(key)
+                    .and_then(Num::from_value)
+                    .unwrap_or(Num::I(0));
+                attributes.insert(key.to_owned(), add_numbers(base, value).to_value());
+            }
+            Some("Multiply") => {
+                let Some(base) = attributes.get(key).and_then(Num::from_value) else {
+                    continue;
+                };
+                attributes.insert(key.to_owned(), base.times(value).normalized().to_value());
+            }
+            _ => {}
+        }
+    }
+
+    // Keep unresolved additive bonuses from hiding a known base stat. Other unresolved
+    // operations can replace the base entirely, so their value remains unavailable.
+    for aura in auras {
+        if truthy(aura.get("Prerequisites")) {
+            continue;
+        }
+        let action = &aura["Action"];
+        let target = action.get("Target").filter(|v| truthy(Some(v)));
+        if action["$type"].as_str() != Some("TAuraActionCardModifyAttribute")
+            || target.and_then(|t| t["$type"].as_str()) != Some("TTargetCardSelf")
+            || truthy(target.and_then(|t| t.get("Conditions")))
+        {
+            continue;
+        }
+        let Some(key) = action
+            .get("AttributeType")
+            .filter(|v| truthy(Some(v)))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if action
+            .get("Value")
+            .and_then(|value| static_value(value, attributes, &HashSet::new()))
+            .is_some()
+        {
+            continue;
+        }
+        let operation = action.get("Operation").and_then(Value::as_str);
+        let base = attributes.get(key).and_then(Num::from_value);
+        if !matches!(operation, Some("Add" | "Percent"))
+            || base.is_none_or(|number| number.as_f64() == 0.0)
+        {
+            blocked.insert(key.to_owned());
+        }
+    }
+
+    blocked
+}
+
 struct Token {
     number: Option<Num>,
     key: Option<String>,
@@ -603,25 +702,6 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                     auras.extend(extra.values());
                 }
             }
-            let blocked: HashSet<String> = auras
-                .iter()
-                .filter_map(|aura| {
-                    // Conditional self-auras (e.g. "While Flying" or "Legendary only") only apply
-                    // at runtime; keep the card's base attribute readable statically.
-                    if truthy(aura.get("Prerequisites")) {
-                        return None;
-                    }
-                    let action = &aura["Action"];
-                    let key = action
-                        .get("AttributeType")
-                        .filter(|v| truthy(Some(v)))?
-                        .as_str()?;
-                    let target = action.get("Target").filter(|v| truthy(Some(v)));
-                    (target.and_then(|t| t["$type"].as_str()) == Some("TTargetCardSelf")
-                        && !truthy(target.and_then(|t| t.get("Conditions"))))
-                    .then(|| key.to_owned())
-                })
-                .collect();
             let mut merged = attrs.clone();
             if let Some(extra) = source
                 .get("Attributes")
@@ -632,6 +712,7 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                     merged.insert(k.clone(), v.clone());
                 }
             }
+            let blocked = resolved_self_aura_attributes(&auras, &mut merged);
             contexts.push(TierContext {
                 tier,
                 attributes: merged,
@@ -1641,6 +1722,185 @@ mod tests {
             values(&def["lines"][2]),
             &json!({ "Bronze": 2, "Silver": 3 })
         );
+    }
+
+    #[test]
+    fn resolves_static_multiplicative_self_aura_without_changing_raw_attributes() {
+        let card = json!({
+            "Type": "Item",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "ShieldApplyAmount": 5 },
+                    "AuraIds": ["1"],
+                    "TooltipIds": [0]
+                }
+            },
+            "Auras": {
+                "1": {
+                    "Prerequisites": null,
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "ShieldApplyAmount",
+                        "Operation": "Multiply",
+                        "Value": { "$type": "TFixedValue", "Value": 2.0 },
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                }
+            },
+            "Abilities": {
+                "0": { "Action": {
+                    "$type": "TActionCardShieldApply",
+                    "AttributeType": "ShieldApplyAmount"
+                }}
+            },
+            "Localization": {
+                "Title": { "Text": "Static Shield" },
+                "Tooltips": [{ "Content": { "Text": "Shield {ability.0}" } }]
+            }
+        });
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        assert_eq!(definition["attributes"]["Bronze"]["ShieldApplyAmount"], 5);
+        assert_eq!(values(&definition["lines"][0]), &json!({ "Bronze": 10 }));
+    }
+
+    #[test]
+    fn resolves_static_self_aura_used_by_display_only_aura() {
+        let card = json!({
+            "Type": "Item",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "ChargeAmount": 1000, "Custom_0": 0 },
+                    "AuraIds": ["8"],
+                    "TooltipIds": [0]
+                }
+            },
+            "Auras": {
+                "8": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "Custom_0",
+                        "Operation": "Add",
+                        "Value": { "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "ChargeAmount",
+                            "Target": { "$type": "TTargetCardSelf", "Conditions": null },
+                            "Modifier": { "ModifyMode": "Multiply",
+                                "Value": { "$type": "TFixedValue", "Value": 2.0 },
+                                "ShouldRound": false }
+                        },
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                },
+                "9": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "ChargeAmount",
+                        "Operation": "Add",
+                        "Value": { "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "Custom_0",
+                            "Target": { "$type": "TTargetCardSelf", "Conditions": null },
+                            "Modifier": { "ModifyMode": "Multiply",
+                                "Value": { "$type": "TFixedValue", "Value": 1.0 },
+                                "ShouldRound": true }
+                        },
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                }
+            },
+            "Localization": {
+                "Title": { "Text": "Static Charge" },
+                "Tooltips": [{ "Content": { "Text": "Charge {aura.9} seconds" } }]
+            }
+        });
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        assert_eq!(values(&definition["lines"][0]), &json!({ "Bronze": 2 }));
+        assert_eq!(definition["lines"][0]["segments"][1]["unit"], "seconds");
+    }
+
+    #[test]
+    fn keeps_nonzero_base_for_runtime_additive_self_aura() {
+        let card = json!({
+            "Type": "Item",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "BurnApplyAmount": 4 },
+                    "AuraIds": ["1"],
+                    "TooltipIds": [0]
+                }
+            },
+            "Auras": {
+                "1": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "BurnApplyAmount",
+                        "Operation": "Add",
+                        "Value": { "$type": "TReferenceValuePlayerAttribute",
+                            "AttributeType": "Shield",
+                            "Target": { "$type": "TTargetPlayerRelative", "Conditions": null }
+                        },
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                }
+            },
+            "Abilities": {
+                "0": { "Action": {
+                    "$type": "TActionCardBurnApply",
+                    "AttributeType": "BurnApplyAmount"
+                }}
+            },
+            "Localization": {
+                "Title": { "Text": "Runtime Burn" },
+                "Tooltips": [{ "Content": { "Text": "Burn {ability.0}" } }]
+            }
+        });
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        assert_eq!(values(&definition["lines"][0]), &json!({ "Bronze": 4 }));
+    }
+
+    #[test]
+    fn keeps_zero_base_for_runtime_additive_self_aura_unresolved() {
+        let mut card = json!({
+            "Type": "Item",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "BurnApplyAmount": 0 },
+                    "AuraIds": ["1"],
+                    "TooltipIds": [0]
+                }
+            },
+            "Auras": {
+                "1": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "BurnApplyAmount",
+                        "Operation": "Add",
+                        "Value": { "$type": "TReferenceValuePlayerAttribute",
+                            "AttributeType": "Shield",
+                            "Target": { "$type": "TTargetPlayerRelative", "Conditions": null }
+                        },
+                        "Target": { "$type": "TTargetCardSelf", "Conditions": null }
+                    }
+                }
+            },
+            "Abilities": {
+                "0": { "Action": {
+                    "$type": "TActionCardBurnApply",
+                    "AttributeType": "BurnApplyAmount"
+                }}
+            },
+            "Localization": {
+                "Title": { "Text": "Runtime Burn" },
+                "Tooltips": [{ "Content": { "Text": "Burn {ability.0}" } }]
+            }
+        });
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        assert_eq!(definition["lines"][0]["resolved"], "none");
+        assert_eq!(
+            definition["lines"][0]["segments"],
+            json!([{ "text": "Burn " }, { "token": "{ability.0}" }])
+        );
+        card["Tiers"]["Bronze"]["Attributes"]["BurnApplyAmount"] = json!(2);
+        let definition = card_definition(&card, &Language::new("en", &[], HashMap::new())).unwrap();
+        assert_eq!(values(&definition["lines"][0]), &json!({ "Bronze": 2 }));
     }
 
     #[test]
