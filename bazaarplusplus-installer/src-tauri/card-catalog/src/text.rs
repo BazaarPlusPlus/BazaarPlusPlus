@@ -653,7 +653,7 @@ fn ids_contain(list: &Value, id: &Value) -> bool {
     list.as_array().is_some_and(|a| a.contains(id))
 }
 
-fn quest_reward_source(reward: &Value) -> Value {
+fn quest_reward_source(card: &Value, reward: &Value) -> Value {
     let mut source = reward.clone();
     let Some(tooltips) = reward
         .get("Localization")
@@ -681,7 +681,11 @@ fn quest_reward_source(reward: &Value) -> Value {
             let Some(effects) = source.get_mut(pool).and_then(Value::as_object_mut) else {
                 continue;
             };
-            if effects.len() == 1 && !effects.contains_key(effect_id) {
+            let card_has_effect = card
+                .get(pool)
+                .and_then(Value::as_object)
+                .is_some_and(|card_effects| card_effects.contains_key(effect_id));
+            if effects.len() == 1 && !effects.contains_key(effect_id) && !card_has_effect {
                 if let Some(effect) = effects.values().next().cloned() {
                     effects.insert(effect_id.to_owned(), effect);
                 }
@@ -858,13 +862,17 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                 );
 
                 let reward = &entry["Reward"];
-                let reward_source = quest_reward_source(reward);
-                let reward_tiers = reward.get("Tiers").and_then(Value::as_object);
+                let reward_source = quest_reward_source(card, reward);
+                let reward_tiers = reward
+                    .get("Tiers")
+                    .and_then(Value::as_object)
+                    .filter(|tiers| !tiers.is_empty());
                 let reward_auras: Vec<&Value> = reward
                     .get("Auras")
                     .and_then(Value::as_object)
                     .map(|auras| auras.values().collect())
                     .unwrap_or_default();
+                let mut cumulative_reward_attributes = Map::new();
                 let reward_contexts: Vec<TierContext> = tiers
                     .iter()
                     .filter_map(|(tier, attrs)| {
@@ -874,8 +882,9 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
                         }
                         let mut merged = attrs.clone();
                         if let Some(extra) = reward.get("Attributes").and_then(Value::as_object) {
-                            merged.extend(extra.clone());
+                            cumulative_reward_attributes.extend(extra.clone());
                         }
+                        merged.extend(cumulative_reward_attributes.clone());
                         if let Some(extra) = reward_tier
                             .and_then(|tier| tier.get("Attributes"))
                             .and_then(Value::as_object)
@@ -2215,7 +2224,16 @@ mod tests {
                     "Action": {
                         "$type": "TAuraActionCardModifyAttribute",
                         "AttributeType": "TempoCost",
-                        "Value": { "$type": "TFixedValue", "Value": 2 }
+                        "Value": {
+                            "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "TempoCost",
+                            "Target": { "$type": "TTargetCardSelf", "Conditions": null },
+                            "Modifier": {
+                                "ModifyMode": "Multiply",
+                                "Value": { "$type": "TFixedValue", "Value": 2 },
+                                "ShouldRound": true
+                            }
+                        }
                     }
                 }
             },
@@ -2234,6 +2252,8 @@ mod tests {
             .filter(|segment| segment.get("token").is_some())
             .collect();
         assert_eq!(tokens.len(), 2);
+        assert_eq!(tokens[0]["tiers"]["Bronze"], 4);
+        assert_eq!(tokens[1]["tiers"]["Bronze"], 2);
         assert!(tokens.iter().all(|segment| segment["keyword"] == "Tempo"));
     }
 }

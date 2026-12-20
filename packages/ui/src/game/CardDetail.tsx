@@ -467,30 +467,24 @@ export function CardDetail({
           {definition.quests.map((quest) => (
             <div
               className="bpp-detail-quest"
-              key={quest.entries
-                .flatMap((entry) => [
-                  ...entry.condition.map((line) => `c${line.id}`),
-                  ...entry.reward.map((line) => `r${line.id}`)
-                ])
-                .join('-')}
+              key={`quest-${JSON.stringify(quest)}`}
             >
               {quest.entries.map((entry) => (
-                <div
-                  className="bpp-detail-quest-entry"
-                  key={`${entry.condition.map((line) => line.id).join('-')}:${entry.reward.map((line) => line.id).join('-')}`}
-                >
-                  <div className="bpp-detail-quest-condition">
-                    {lines(entry.condition)}
-                  </div>
-                  <div className="bpp-detail-quest-reward">
-                    {lines(entry.reward)}
-                  </div>
-                  {entry !== quest.entries.at(-1) && (
-                    <span className="bpp-detail-quest-or">
-                      {labels.questOr ?? 'or'}
-                    </span>
+                <Fragment key={`entry-${JSON.stringify(entry)}`}>
+                  {entry !== quest.entries[0] && (
+                    <div className="bpp-detail-quest-or">
+                      <span>{labels.questOr ?? 'or'}</span>
+                    </div>
                   )}
-                </div>
+                  <div className="bpp-detail-quest-entry">
+                    <div className="bpp-detail-quest-condition">
+                      {lines(entry.condition)}
+                    </div>
+                    <div className="bpp-detail-quest-reward">
+                      {lines(entry.reward)}
+                    </div>
+                  </div>
+                </Fragment>
               ))}
             </div>
           ))}
