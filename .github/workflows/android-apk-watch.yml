@@ -76,8 +76,6 @@ jobs:
       run:
         shell: bash
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       PLAY_APKS: ${{ inputs.play_apks }}
     outputs:
       download_kind: ${{ steps.download.outputs.kind }}
@@ -151,13 +149,17 @@ jobs:
           tool: just@1.58.0
       - if: steps.download.outputs.kind == 'etag'
         name: Record the ETag of the locked APK
+        env:
+          ETAG: ${{ steps.download.outputs.etag }}
         run: |
-          bun release/game-libs.ts record-apk-etag --apk "$RUNNER_TEMP/TheBazaar.apk" --apk-etag "${{ steps.download.outputs.etag }}"
+          bun release/game-libs.ts record-apk-etag --apk "$RUNNER_TEMP/TheBazaar.apk" --apk-etag "$ETAG"
       - if: steps.download.outputs.kind == 'capture' || steps.play.outcome == 'success'
         name: Capture the new Android entry
         id: capture
         env:
           ETAG: ${{ steps.download.outputs.etag }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           cp bazaarplusplus-mod/build/game-libs.lock.json "$RUNNER_TEMP/previous-lock.json"
           if [[ -n "$PLAY_APKS" ]]; then
@@ -201,6 +203,8 @@ jobs:
         name: Publish the captured inputs
         env:
           SOURCE: ${{ steps.capture.outputs.source }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: just mod::publish android "$SOURCE"
       - if: steps.download.outputs.kind == 'etag' || steps.capture.outputs.fresh == 'true'
         name: Stage the updated Snapshot Lock
@@ -209,7 +213,7 @@ jobs:
         name: Hand off the updated Snapshot Lock
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-apk-watch-lock-${{ github.run_id }}
+          name: android-apk-watch-lock-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-game-libs.lock.json
           if-no-files-found: error
           retention-days: 14
@@ -231,6 +235,9 @@ jobs:
           steps.download.outputs.kind == 'etag' ||
           steps.capture.conclusion == 'success')
         name: Write the Android Game Status
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: bun release/game-libs.ts android-game-status
 
   publish:
@@ -253,9 +260,23 @@ jobs:
           ref: master
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-apk-watch-lock-${{ github.run_id }}
+          name: android-apk-watch-lock-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-apk-watch-lock
       - run: cp "$RUNNER_TEMP/android-apk-watch-lock/android-game-libs.lock.json" bazaarplusplus-mod/build/game-libs.lock.json
+      - name: Validate the branch and Snapshot Lock handoff
+        env:
+          BRANCH: ${{ needs.watch.outputs.branch }}
+          SOURCE: ${{ needs.watch.outputs.source }}
+        run: |
+          case "$SOURCE" in
+            '' | publisher | play) ;;
+            *) echo "::error::Unexpected Android source: $SOURCE"; exit 1 ;;
+          esac
+          if [[ ! "$BRANCH" =~ ^chore/android-(publisher|play)-[0-9]+$ && ! "$BRANCH" =~ ^chore/android-apk-etag-[0-9]+-[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Unexpected Android watcher branch: $BRANCH"
+            exit 1
+          fi
+          jq empty bazaarplusplus-mod/build/game-libs.lock.json
       - if: needs.watch.outputs.download_kind == 'etag'
         name: Open the ETag pull request
         env:
@@ -268,7 +289,7 @@ jobs:
           git switch -c "$BRANCH"
           git add bazaarplusplus-mod/build/game-libs.lock.json
           git commit -m "chore(mod): record the official Android APK's ETag"
-          git push origin "$BRANCH"
+          git push origin -- "refs/heads/$BRANCH"
           printf '%s\n' \
             "The publisher serves the locked APK (same sha256) under ETag \`$ETAG\`. Recording it keeps the scheduled check from downloading it again." \
             '' \
@@ -292,7 +313,7 @@ jobs:
           git switch -c "$BRANCH"
           git add bazaarplusplus-mod/build/game-libs.lock.json
           git commit -m "chore(mod): record Android game $GAME"
-          git push origin "$BRANCH"
+          git push origin -- "refs/heads/$BRANCH"
           cat > "$RUNNER_TEMP/body.md" <<EOF
           The $SOURCE official Android game is now $GAME. Its game code (libil2cpp.so and global-metadata.dat) and its Interop Snapshot are the locked ones, so this records it as the android-$SOURCE entry of the Snapshot Lock (inputs published to the private bucket) without a new adaptation and without a VERSION change. The released Android App keeps running BazaarPlusPlus on it, because it compares the game code only (docs/adr/0012-android-app.md).
 
@@ -319,7 +340,7 @@ jobs:
           git switch -c "$BRANCH"
           git add bazaarplusplus-mod/build/game-libs.lock.json
           git commit -m "chore(mod): capture Android game $GAME"
-          git push origin "$BRANCH"
+          git push origin -- "refs/heads/$BRANCH"
           if [[ "$VERIFY" == success ]]; then
             check='`just verify mod::android-build mod::test-core` passed in the read-only capture job.'
           else

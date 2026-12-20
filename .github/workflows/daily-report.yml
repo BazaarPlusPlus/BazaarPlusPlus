@@ -27,7 +27,7 @@ jobs:
   report:
     name: Daily report
     needs: analyze
-    if: always() && needs.analyze.result == 'success'
+    if: needs.analyze.result == 'success'
     runs-on: ubuntu-latest
     environment: qqbot
     timeout-minutes: 20
@@ -82,7 +82,7 @@ jobs:
   analyzer-failure:
     name: Analyzer failure
     needs: analyze
-    if: always() && needs.analyze.result != 'success'
+    if: always() && !cancelled() && needs.analyze.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

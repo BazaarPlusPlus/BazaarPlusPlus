@@ -39,6 +39,7 @@ jobs:
       branch: ${{ steps.stale.outputs.branch }}
       buildid: ${{ steps.stale.outputs.buildid }}
       platforms: ${{ steps.stale.outputs.platforms }}
+      verify_platforms: ${{ steps.stale.outputs.verify_platforms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +51,7 @@ jobs:
         with:
           global-json-file: bazaarplusplus-mod/global.json
           cache: true
-          cache-dependency-path: bazaarplusplus-mod/**/packages.lock.json
+          cache-dependency-path: bazaarplusplus-mod/tools/SteamSnapshot/packages.lock.json
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.58.0
@@ -61,13 +62,20 @@ jobs:
         env:
           STEAM_SNAPSHOT_LOGIN: ${{ secrets.STEAM_SNAPSHOT_LOGIN }}
           STEAM_BETA_PASSWORDS: ${{ secrets.STEAM_BETA_PASSWORDS }}
+          INCLUDE_MACOS_PTR: ${{ inputs.include_macos_ptr }}
         run: |
           state="$(just mod::steam-stale "$STEAM_CHANNEL" | tail -n 1)"
           echo "$state" > "$RUNNER_TEMP/steam-state.json"
           buildid="$(jq -r .buildid <<< "$state")"
           echo "buildid=$buildid" >> "$GITHUB_OUTPUT"
           echo "branch=chore/steam-$STEAM_CHANNEL-$buildid" >> "$GITHUB_OUTPUT"
-          echo "platforms=$(jq -c .platforms <<< "$state")" >> "$GITHUB_OUTPUT"
+          platforms="$(jq -c .platforms <<< "$state")"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          verify_platforms="$platforms"
+          if [[ "$STEAM_CHANNEL" == ptr && "$INCLUDE_MACOS_PTR" != true ]]; then
+            verify_platforms="$(jq -c 'map(select(. != "macos"))' <<< "$platforms")"
+          fi
+          echo "verify_platforms=$verify_platforms" >> "$GITHUB_OUTPUT"
           # Steam gives 0, or no value, when it does not know the update time.
           updated_at="$(jq -r '.updatedAt // 0' <<< "$state")"
           if [ "$updated_at" -gt 0 ]; then
@@ -152,11 +160,11 @@ jobs:
   # compile against the game's assemblies, and they never hold the Steam login.
   verify:
     needs: capture
-    if: needs.capture.outputs.kind == 'code'
+    if: needs.capture.outputs.kind == 'code' && needs.capture.outputs.verify_platforms != '[]'
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.channel == 'ptr' && inputs.include_macos_ptr != true && '["windows"]' || needs.capture.outputs.platforms) }}
+        platform: ${{ fromJSON(needs.capture.outputs.verify_platforms) }}
     runs-on: ${{ matrix.platform == 'macos' && 'macos-26' || 'windows-latest' }}
     timeout-minutes: 45
     defaults:
@@ -221,12 +229,20 @@ jobs:
           BRANCH: ${{ needs.capture.outputs.branch }}
           BUILDID: ${{ needs.capture.outputs.buildid }}
           PLATFORMS: ${{ needs.capture.outputs.platforms }}
+          VERIFIED_PLATFORMS: ${{ needs.capture.outputs.verify_platforms }}
           KIND: ${{ needs.capture.outputs.kind }}
           VERIFY: ${{ needs.verify.result }}
         run: |
           case "$KIND:$VERIFY" in
             content:*) check='The assemblies are the locked ones, so this run did not build the Mod again.' ;;
-            code:success) check='The Mod checks of this channel passed on each captured platform.' ;;
+            code:success) check="The Mod checks passed on: $(jq -r 'join(\", \" )' <<< \"$VERIFIED_PLATFORMS\")." ;;
+            code:skipped)
+              if [[ "$VERIFIED_PLATFORMS" == '[]' ]]; then
+                check='The ptr macOS verification lane was intentionally skipped, so no Mod check ran for this capture.'
+              else
+                check='The Mod checks of this channel did not finish; see the workflow run. The game may have changed what the Mod depends on, so an adaptation commit may belong on this branch.'
+              fi
+              ;;
             *) check='The Mod checks of this channel **failed or did not finish**; see the workflow run. The game may have changed what the Mod depends on, so an adaptation commit may belong on this branch.' ;;
           esac
           {

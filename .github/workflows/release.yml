@@ -100,13 +100,13 @@ jobs:
           cache: true
           cache-dependency-path: bazaarplusplus-mod/**/packages.lock.json
       - name: Install the repository Rust toolchain and components
-        if: matrix.platform != 'android'
+        if: matrix.platform != 'android' && env.STAGE == 'release'
         working-directory: bazaarplusplus-installer
         run: |
           rustc --version
           rustup show active-toolchain
       - name: Restore the installer Rust cache
-        if: matrix.platform != 'android'
+        if: matrix.platform != 'android' && env.STAGE == 'release'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: bazaarplusplus-installer/src-tauri
