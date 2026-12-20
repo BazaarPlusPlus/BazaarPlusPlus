@@ -92,6 +92,18 @@ const CORE_STAT_KEYWORDS = new Set<StatTermKey>([
   'lifesteal'
 ]);
 
+const STAT_TEXT_PREFIX: Record<StatTermKey, RegExp> = {
+  damage: /^[\s%\uff05]*(?:damage\b|\u4f24\u5bb3)/i,
+  burn: /^[\s%\uff05]*(?:burn(?:s|ing)?\b|\u707c\u70e7)/i,
+  heal: /^[\s%\uff05]*(?:heal(?:s|ing)?\b|\u6cbb\u7597)/i,
+  shield: /^[\s%\uff05]*(?:shield(?:s|ing)?\b|\u62a4\u76fe)/i,
+  poison: /^[\s%\uff05]*(?:poison(?:s|ed)?\b|\u5267\u6bd2)/i,
+  regen:
+    /^[\s%\uff05]*(?:regen(?:eration|s)?\b|\u751f\u547d\u518d\u751f|\u518d\u751f)/i,
+  lifesteal: /^[\s%\uff05]*(?:lifesteal\b|\u5438\u8840)/i,
+  rage: /^[\s%\uff05]*(?:rage\b|\u6012\u706b)/i
+};
+
 const GOLD_TIER_SUFFIX = /^(?:-?tier\b|\u7ea7)/i;
 const SUBJECT_BREAK_PATTERN =
   /(?:item|\u7269\u54c1|\u65f6|\uff0c|,|\u3002|\.|and|\u548c|\u3001)/i;
@@ -229,6 +241,9 @@ function shouldInferStatBadge(
   }
 
   const next = segments[index + 1];
+  if (next && 'text' in next && STAT_TEXT_PREFIX[canonical].test(next.text)) {
+    return false;
+  }
   const nextMeaningful =
     next && 'text' in next && /^[\s%\uff05]*$/.test(next.text)
       ? segments[index + 2]

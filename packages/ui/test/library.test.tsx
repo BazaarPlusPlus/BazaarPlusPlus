@@ -313,6 +313,36 @@ describe('Card Text', () => {
       '当你进入暴怒或摧毁时，获得3»6 剧毒和造成伤害'
     );
   });
+
+  it('does not append an inferred stat label when plain text already names it', async () => {
+    await render(
+      <CardText
+        line={{
+          id: 3,
+          available: true,
+          resolved: 'full',
+          tiers: ['Bronze', 'Silver'],
+          segments: [
+            { text: 'Deal ' },
+            {
+              token: '{ability.0}',
+              keyword: 'Damage',
+              unit: 'number',
+              tiers: { Bronze: 10, Silver: 20 }
+            },
+            { text: ' damage' }
+          ]
+        }}
+        tier="Bronze"
+        unavailable="Unavailable"
+        keywords={{
+          damage: { label: 'Damage', description: null }
+        }}
+      />
+    );
+    expect(container.textContent).toBe('Deal 10»20 damage');
+    expect(container.querySelector('.bpp-keyword-damage')).toBeNull();
+  });
 });
 
 it('renders tier-scaled cooldown and ammo in canonical tier order even when tier is null', async () => {
