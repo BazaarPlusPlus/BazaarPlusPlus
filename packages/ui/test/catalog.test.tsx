@@ -13,6 +13,7 @@ import {
 import {
   CardCatalog,
   CardTile,
+  Board,
   SkillTile,
   createCardCatalogClient,
   useCardCatalog,
@@ -23,6 +24,8 @@ import {
 const en = 'text-en-00000000000000000000.json';
 const zh = 'text-zh-11111111111111111111.json';
 const art = '0123456789abcdef0123.webp';
+const stove = 'c017c0dd-af3c-47e0-b510-3661d9dcd7f2';
+const cooler = 'd5515ae3-b98d-4272-8add-82f441969ffe';
 const shiny = { tags: [], lines: [] };
 const heavy = { tags: ['Weapon'], lines: [] };
 
@@ -56,6 +59,7 @@ beforeEach(() => {
       },
       icons: {
         burn: art,
+        shield: art,
         bad: '../escape.webp'
       },
       names: { RADAR: 'Radar Module', SWORD: 'Sword', AILA: 'Aila' },
@@ -106,7 +110,7 @@ beforeEach(() => {
           enchantments: {}
         }
       },
-      names: { AILA: '爱伊拉' },
+      names: { AILA: '爱伊拉', [stove]: '炉灶', [cooler]: '冷却器' },
       tagLabels: {}
     }
   };
@@ -167,6 +171,29 @@ function SocketCardProbe() {
         enchant: null
       })}
     />
+  );
+}
+
+function SocketBoardProbe() {
+  const { card } = useCardCatalog();
+  const socket = {
+    ...card({
+      templateId: '38686c0c-ef93-4fb3-81ce-4f5f6d918f11',
+      type: 'SocketEffect',
+      tier: 'Gold',
+      enchant: null
+    }),
+    id: 'socket',
+    slot: 1,
+    size: 1 as const
+  };
+  return <Board cards={[socket]} emptyLabel="Empty" missingLabel="Missing" />;
+}
+
+function SocketNameProbe() {
+  const { name } = useCardCatalog();
+  return (
+    <div data-stove={name(stove) ?? ''} data-cooler={name(cooler) ?? ''} />
   );
 }
 
@@ -247,10 +274,7 @@ describe('CardCatalog', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe(
       '/catalog/' + art
     );
-    expect(fetched).toEqual([
-      '/catalog/index.json',
-      '/catalog/text-en-00000000000000000000.json'
-    ]);
+    expect(fetched).toEqual(['/catalog/index.json']);
   });
 
   it('names cards and encounters from Chinese Card Text and opens detail with enchantments', async () => {
@@ -294,6 +318,54 @@ describe('CardCatalog', () => {
       expect(dialog?.textContent).toContain('10%');
       expect(dialog?.textContent).toContain('护盾');
     });
+  });
+
+  it('uses the catalog attribute icon alongside the note label', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket-icon' }}
+          locale="zh"
+        >
+          <SocketBoardProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('.bpp-socket-effect-icon-image')
+      ).not.toBeNull()
+    );
+    expect(
+      container
+        .querySelector<HTMLImageElement>('.bpp-socket-effect-icon-image')
+        ?.getAttribute('src')
+    ).toBe('/catalog/' + art);
+    expect(
+      container.querySelector('.bpp-socket-effect-note')?.textContent
+    ).toBe('♪ D');
+  });
+
+  it('keeps catalog names consistent with localized socket-effect titles', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket-names' }}
+          locale="zh"
+        >
+          <SocketNameProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-stove]')).not.toBeNull()
+    );
+    expect(
+      container.querySelector('[data-stove]')?.getAttribute('data-stove')
+    ).toBe('火位');
+    expect(
+      container.querySelector('[data-cooler]')?.getAttribute('data-cooler')
+    ).toBe('冰位');
   });
 
   it('resolves portrait and emblem hero icons with alias normalization and rejects unsafe paths', async () => {
@@ -357,11 +429,7 @@ describe('CardCatalog', () => {
     files['index.json'] = saved;
     await render('en', 'retry-case', [input('SWORD')]);
     await vi.waitFor(() => expect(names()).toEqual(['Sword']));
-    expect(fetched).toEqual([
-      '/catalog/index.json',
-      '/catalog/index.json',
-      '/catalog/text-en-00000000000000000000.json'
-    ]);
+    expect(fetched).toEqual(['/catalog/index.json', '/catalog/index.json']);
   });
 
   it('isolates custom clients, uses custom fetch, and clears cached entries', async () => {

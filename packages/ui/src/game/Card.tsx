@@ -59,8 +59,21 @@ export type GameCard = {
   socketEffect?: SocketEffectMeta;
 };
 
-function socketEffectFallbackGlyph(effect: SocketEffectMeta): string {
-  if (effect.kind === 'musicNote') return '♪';
+function socketEffectFallbackGlyph(effect: SocketEffectMeta): string | null {
+  if (effect.kind === 'musicNote') {
+    const glyphs: Partial<
+      Record<NonNullable<SocketEffectMeta['tag']>, string>
+    > = {
+      Weapon: '⚔',
+      Burn: '♨',
+      Slow: '◷',
+      Shield: '🛡',
+      Heal: '✚',
+      Haste: '⚡',
+      Tempo: '♫'
+    };
+    return (effect.tag && glyphs[effect.tag]) ?? null;
+  }
   if (effect.attribute === 'heated') return '♨';
   if (effect.attribute === 'chilled') return '❄';
   return '✦';
@@ -84,14 +97,14 @@ export function SocketEffectIcon({
       aria-hidden="true"
       decoding="async"
     />
-  ) : (
+  ) : socketEffectFallbackGlyph(effect) ? (
     <span
       className={cx('bpp-socket-effect-icon-fallback', className)}
       aria-hidden="true"
     >
       {socketEffectFallbackGlyph(effect)}
     </span>
-  );
+  ) : null;
 }
 
 export function SocketEffectBadge({ card }: { card: GameCard }) {
@@ -145,6 +158,7 @@ export function SocketEffectBadge({ card }: { card: GameCard }) {
           {...hover}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Static badges still expose their hover preview to keyboard users.
           tabIndex={0}
+          role="group"
           className="bpp-socket-effect"
           data-kind={effect.kind}
           data-tag={effect.tag?.toLowerCase()}

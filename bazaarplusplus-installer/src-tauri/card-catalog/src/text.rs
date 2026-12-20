@@ -1060,7 +1060,7 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
             kind,
             Some("TCardMusicNoteSocketEffect" | "TCardSocketEffect")
         );
-        if !is_definition {
+        if !is_definition && !is_socket_effect {
             if let Some(key) = title_obj
                 .and_then(|t| t.get("Key"))
                 .and_then(Value::as_str)
@@ -1400,6 +1400,9 @@ pub(crate) fn write_card_text(
                     &mut tag_labels,
                 )?;
             }
+        }
+        for key in socket_effects.keys() {
+            extra_names.remove(key);
         }
         let mut all_definitions = cards;
         all_definitions.extend(socket_effects);

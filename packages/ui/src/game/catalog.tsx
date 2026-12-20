@@ -390,7 +390,7 @@ export function CardCatalog({
   const index = useIndex(internals, source).data;
   const localeText = useCardText(
     internals,
-    preloadLocaleText ? source : null,
+    preloadLocaleText && locale === 'zh' ? source : null,
     locale
   );
   const titles = localeText.cards;
@@ -466,6 +466,8 @@ export function CardCatalog({
     const name = (id: string) => {
       const key = id.toLowerCase();
       return (
+        socketEffectMeta(id, locale)?.title ||
+        socketEffects?.[key]?.title ||
         titles?.[key]?.title ||
         extraTitles?.[key] ||
         assets.englishName(id) ||

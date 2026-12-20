@@ -139,12 +139,21 @@ function lineHasResolvedSocketValues(
   tier: CardTier | null
 ): boolean {
   if (!line.available || line.resolved !== 'full') return false;
+  const selectedTier = socketLineTier(line, tier);
   return line.segments.every((segment) => {
     if (!('token' in segment)) return true;
     const values = segment.tiers;
-    if (!values || Object.keys(values).length === 0) return false;
-    return tier ? values[tier] !== undefined : true;
+    return Boolean(
+      selectedTier && values && values[selectedTier] !== undefined
+    );
   });
+}
+
+function socketLineTier(
+  line: CatalogSocketLine,
+  tier: CardTier | null
+): CardTier | null {
+  return tier && line.tiers.includes(tier) ? tier : (line.tiers[0] ?? null);
 }
 
 export function hasResolvedSocketLines(
@@ -165,8 +174,7 @@ export function resolvedSocketTooltip(
   if (!hasResolvedSocketLines(lines, tier)) return undefined;
   const text = lines
     ?.map((line) => {
-      const selectedTier =
-        tier && line.tiers.includes(tier) ? tier : (line.tiers[0] ?? null);
+      const selectedTier = socketLineTier(line, tier);
       return line.segments
         .map((segment, index) => {
           if ('text' in segment) return segment.text;

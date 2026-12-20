@@ -401,14 +401,14 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         // A socket effect is a one-slot overlay. Some stream versions omit its
         // size or section, which must not make an otherwise valid item board
         // disappear from the replay.
-        if (c.section !== 'Hand' && c.section !== 'Stash') continue;
+        if (c.section !== 'Hand') continue;
         if (c.slot === null || c.slot < 0 || c.slot >= 10) continue;
-        c.size ??= 1;
       }
       const old = c.sampled;
+      const sampledSize: 1 | 2 | 3 = c.size ?? 1;
       const same =
         old &&
-        old.size === c.size &&
+        old.size === sampledSize &&
         old.tag === c.tag &&
         old.type === c.type &&
         old.templateId === c.templateId &&
@@ -423,7 +423,7 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         const item =
           same && 'slot' in old && old.slot === c.slot
             ? old
-            : { ...cardRef(state, id), slot: c.slot, size: c.size };
+            : { ...cardRef(state, id), slot: c.slot, size: sampledSize };
         c.sampled = item;
         if (c.section === 'Hand') board.push(item);
         if (c.type === 'Item' && c.section === 'Stash') stash.push(item);
@@ -704,7 +704,8 @@ function applyGameSim(
             event,
             'Owner',
             'ToInventory',
-            'ToSocket'
+            'ToSocket',
+            card(state, id).type === 'SocketEffect'
           );
         if (id !== null) evidence.moved.add(id);
         break;
@@ -753,7 +754,16 @@ function applyGameSim(
       if (id === null || !(update instanceof TObject)) continue;
       const c = card(state, id);
       const place = field(update, 'Placement');
-      if (place != null) placement(state, c, place);
+      if (place != null)
+        placement(
+          state,
+          c,
+          place,
+          'Owner',
+          'Section',
+          'Socket',
+          c.type === 'SocketEffect'
+        );
       const size = field(update, 'Size');
       if (size != null) c.size = sizeOf(size);
       updateTags(c, update);

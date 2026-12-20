@@ -322,11 +322,13 @@
     font-size: var(--bpp-type-micro);
     font-weight: 700;
     line-height: 1.4;
+  }
+  button.bpp-socket-effect {
     cursor: var(--bpp-cursor-interactive);
   }
   .bpp-board-socket-slot > .bpp-socket-effect {
-    inline-size: 0;
-    flex: 1 1 0;
+    inline-size: 100%;
+    flex: 0 1 100%;
   }
   .bpp-socket-effect:hover,
   .bpp-socket-effect:focus-visible {
