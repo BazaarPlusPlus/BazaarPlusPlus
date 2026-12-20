@@ -5,26 +5,27 @@ uniform sampler2D _IcyOverlayNoise, _IcyShards;
 uniform float _IceCrystalsScale, _CrystalUOffset, _CrystalVOffset;
 vec3 effect() {
   float mask = texture(_EnchantmentMask, uv).g;
-  float back = background(mask);
-  float rim = absorption(mask);
-  float halo = glow(mask);
+  float backdrop = background(mask);
+  float absorptionWeight = absorption(mask);
   float light = cellularLight();
   vec3 art = texture(_MainTex, uv).rgb;
-  // Rotating frost texture clings only to the silhouette rim, keeping interior art crisp.
-  vec2 noiseUV = rotateUV(cardUV(uv) - 0.5, seconds * 0.035) + 0.5;
+  // Unity rotates the overlay in card space at 0.004 radians per second. Its alpha
+  // is multiplied by the absorption rim, so the card art stays sharp away from frost.
+  float angle = seconds * 0.004;
+  vec2 noiseUV = rotateUV(cardUV(uv) - 0.5, angle) + 0.5;
   vec4 frost = texture(_IcyOverlayNoise, noiseUV);
-  vec3 frostTint = frost.rgb * vec3(0.96, 1.38, 1.58);
-  float frostMix = clamp(rim * 0.52 * (0.40 + 0.60 * frost.a), 0.0, 0.52);
-  art = mix(art, mix(art, frostTint, 0.58), frostMix);
-  // Cool aura behind the item and crisp icy rim specular catch.
-  art += back * mask * vec3(0.24, 0.66, 0.92) * 0.55;
-  art += (rim + halo) * vec3(0.50, 0.90, 1.0) * (0.12 + 0.34 * light);
+  vec3 frostTint = frost.rgb * vec3(1.16492605, 1.704059, 1.91445196);
+  float frostMix = clamp(absorptionWeight * frost.a, 0.0, 1.0);
+  art = mix(art, frostTint, frostMix);
+  // Unity adds its cool tint only to the masked backdrop, then composites shards at
+  // their authored alpha.
+  art += mask * vec3(0.286556602, 0.650158703, 0.75) * backdrop;
   // Place the ice shards using the material's crystal scale and seed.
-  float bob = (sin(seconds * 0.65) + 1.0) * 0.04875 - 0.04875;
+  float bob = (sin(seconds * 0.5) + 1.0) * 0.04875 - 0.04875;
   vec2 seed = vec2(_AbsorptionMaskMax * 65.0, _AbsorptionMaskMax * 91.0 + bob);
-  vec2 shardUV = (uv + seed - 0.5) * vec2(aspect, 1.0);
-  shardUV = shardUV * _IceCrystalsScale + vec2(_CrystalUOffset, _CrystalVOffset) + 0.5;
+  vec2 shardUV = (cardUV(uv) + seed - 0.5) * (_IceCrystalsScale + 0.35)
+               + vec2(_CrystalUOffset, _CrystalVOffset) + 0.5;
   vec4 shards = texture(_IcyShards, shardUV);
-  vec3 shardColor = shards.rgb * 1.06 + light * vec3(0.36, 0.62, 0.84);
-  return mix(art, shardColor, shards.a * mix(0.58, 0.92, back));
+  vec3 shardColor = shards.rgb + 0.90 * light * vec3(1.0);
+  return mix(art, shardColor, shards.a);
 }`;

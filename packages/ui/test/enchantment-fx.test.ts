@@ -101,6 +101,35 @@ describe('PremiumCard program selection', () => {
     expect(source).toContain('uniform vec4 _PrismaticUVSpeed');
     expect(source).toContain('_PrismaticUVSpeed.xy');
   });
+
+  it('uses native fire and Tiny material controls', async () => {
+    const fiery = await fragment(material('Fiery', 'FIERY'), 'Fiery', false);
+    const tiny = await fragment(
+      material('Tiny', 'TINY', 'medium'),
+      'Tiny',
+      true
+    );
+    expect(fiery).toContain('_FireFlowSpeed');
+    expect(fiery).toContain('_FireFlowDirectionRotation');
+    expect(fiery).not.toContain('uniform float _FlowSpeed');
+    expect(tiny).toContain('_TinyIcyShardScale');
+    expect(tiny).toContain('_TinyParticleScale');
+    expect(tiny).toContain(' / shardScale;');
+  });
+
+  it('keeps Icy overlay and shard coordinates aligned with Unity PremiumCard', async () => {
+    const source = await fragment(material('Icy', 'ICY'), 'Icy', false);
+    expect(source).toContain('seconds * 0.004');
+    expect(source).toContain('1.16492605, 1.704059, 1.91445196');
+    expect(source).toContain('_IceCrystalsScale + 0.35');
+    expect(source).toContain('absorptionWeight * frost.a');
+    expect(source).toContain(
+      'mask * vec3(0.286556602, 0.650158703, 0.75) * backdrop'
+    );
+    expect(source).toContain('rotateUV(cardUV(uv) - 0.5, angle)');
+    expect(source).toContain('(cardUV(uv) + seed - 0.5)');
+    expect(source).toContain('shards.a);');
+  });
 });
 
 function createMockWebGL2() {

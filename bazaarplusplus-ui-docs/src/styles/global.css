@@ -49,6 +49,16 @@ body {
 .gallery > .bpp-card[data-size='3'] {
   width: calc(var(--bpp-space-24) * 12);
 }
+.fx-gallery > .fx-figure {
+  width: calc(var(--bpp-space-24) * 4);
+  max-width: 100%;
+}
+.fx-gallery > .fx-figure.fx-size-2 {
+  width: calc(var(--bpp-space-24) * 8);
+}
+.fx-gallery > .fx-figure.fx-size-3 {
+  width: calc(var(--bpp-space-24) * 12);
+}
 .named-card-gallery {
   @apply grid max-w-md gap-3;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);

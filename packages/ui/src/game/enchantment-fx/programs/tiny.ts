@@ -6,6 +6,7 @@ uniform float _TinyBlocksOpacity, _TinyBlocksEdge, _TinyBlocksFace;
 uniform float _TinyBlocksSpeed, _TinyBlocksDensity, _TinyBlocksShell;
 uniform float _TinyBlocksGlow, _TinyBlocksSizeVariation, _TinyBlocksFaceVariation;
 uniform float _TinyBlocksDrift, _CrystalUOffset, _CrystalVOffset;
+uniform float _TinyIcyShardScale, _TinyParticleScale;
 uniform vec4 _TinyBlocksSeed;
 
 float tinyEdge(vec2 p, float feather) {
@@ -95,7 +96,9 @@ vec3 compositeBlocks(vec3 color, float tinyAspect, float itemCutout) {
     vec2 dir = (outward / outLen) * vec2(1.0 / tinyAspect, 1.0);
     vec2 pos = origin + dir * (smoothstep(0.0, 1.0, age) * driftMax);
 
-    float scale = (0.12 + 0.048 * tinyHash(gSeed + 10.7)) * (1.0 + (tinyHash(gSeed + 12.9) - 0.5) * sizeVar);
+    float particleScale = _TinyParticleScale > 0.01 ? _TinyParticleScale : 1.0;
+    float scale = (0.12 + 0.048 * tinyHash(gSeed + 10.7)) * particleScale
+                * (1.0 + (tinyHash(gSeed + 12.9) - 0.5) * sizeVar);
     vec2 halfSize = vec2(scale / tinyAspect, scale) * 0.5;
     vec2 local = (screenUV - pos) / (halfSize * 2.0) + 0.5;
     if (local.x <= 0.0 || local.x >= 1.0 || local.y <= 0.0 || local.y >= 1.0) continue;
@@ -152,8 +155,9 @@ vec3 effect() {
   base = mix(base, base * vec3(0.88, 0.88, 0.96) + tinyPink * 0.05, blurWeight * 0.20);
 
   // Dual holographic shrink echoes radiating around the shrunken silhouette.
-  float echoScaleA = _TinyEchoScale > 0.05 ? _TinyEchoScale : 0.78;
-  float echoScaleB = _TinyEchoScaleOverlay > 0.05 ? _TinyEchoScaleOverlay : 0.86;
+  float shardScale = _TinyIcyShardScale > 0.05 ? _TinyIcyShardScale : 1.0;
+  float echoScaleA = (_TinyEchoScale > 0.05 ? _TinyEchoScale : 0.78) / shardScale;
+  float echoScaleB = (_TinyEchoScaleOverlay > 0.05 ? _TinyEchoScaleOverlay : 0.86) / shardScale;
   vec2 echoA = (p - 0.5) * echoScaleA + 0.5;
   vec2 echoB = (p - 0.5) * echoScaleB + 0.5;
   float maskA = pow(tinyEdge(echoA, _TinyBlurFeather), 2.0) * texture(_EnchantmentMask, clamp(echoA, 0.0, 1.0)).g;

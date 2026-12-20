@@ -1,19 +1,16 @@
 import {
   CardTile,
   type CardStats,
+  enchantments,
   type Enchantment
 } from '@bazaarplusplus/ui/game';
 import { card, pinned } from '../cards';
 import { type DemoProps, translate } from '../copy';
 
 const FIXED_FX_TIME = 2.25;
-const effects: readonly [Enchantment | null, number][] = [
-  ['Radiant', 0],
-  ['Fiery', 1],
-  ['Shielded', 3],
-  ['Heavy', 5],
-  ['Shiny', 6],
-  [null, 7]
+const effects: readonly (readonly [Enchantment | null, number])[] = [
+  ...enchantments.map((enchant, index) => [enchant, index] as const),
+  [null, enchantments.length]
 ];
 
 const badges: readonly CardStats[] = [
@@ -50,11 +47,14 @@ export default function EnchantmentFx({ lang }: DemoProps) {
             `Every effect is rendered at ${FIXED_FX_TIME.toFixed(2)}s for repeatable visual comparison.`
           )}
         </p>
-        <div className="gallery">
+        <div className="gallery fx-gallery">
           {effects.map(([enchant, index]) => {
             const shown = card(lang, pinned[index], enchant);
             return (
-              <figure className="grid gap-2" key={enchant ?? 'plain'}>
+              <figure
+                className={`grid gap-2 fx-figure fx-size-${shown.size}`}
+                key={enchant ?? 'plain'}
+              >
                 <CardTile card={{ ...shown, fxTime: FIXED_FX_TIME }} />
                 <figcaption className="text-bpp-caption text-bpp-text-2">
                   {enchant ? shown.enchantLabel : t('未附魔', 'Unenchanted')}

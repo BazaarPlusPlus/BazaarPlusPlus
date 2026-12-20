@@ -36,19 +36,16 @@ const KEYWORDS: [(&str, &str); 16] = [
 
 const POLAR_TEXTURES: [&str; 2] = ["_MysticalRunes", "_MysticalBorealLines"];
 
-/// Detail maps are sampled at high frequency by the WebGL2 programs. Keep them at 512 px
-/// when the source has that detail, while the remaining effect maps use a 256 px ceiling.
-const HIGH_DETAIL_TEXTURES: [&str; 17] = [
+/// Detail maps are sampled at high frequency by the WebGL2 programs. Preserve the native
+/// dimensions for shared maps whose Unity material uses them as a visible atlas or shard map.
+/// The other effect maps retain the smaller CDN profile used by the catalog.
+const HIGH_DETAIL_TEXTURES: [&str; 13] = [
     "_AngularAura",
     "_CardHighlight",
     "_ChaoticFlowmap",
-    "_DazzlingGlintMap",
     "_DazzlingStar2",
     "_EnchantmentMask",
-    "_FierySparks",
     "_Mossy_Noise",
-    "_MysticalBorealLines",
-    "_MysticalRunes",
     "_OffsetMask",
     "_PrismaticNoise",
     "_PrismaticRainbow",
@@ -58,7 +55,28 @@ const HIGH_DETAIL_TEXTURES: [&str; 17] = [
     "_TriangleTex",
 ];
 
+const NATIVE_SHARED_TEXTURES: [(&str, usize); 12] = [
+    ("_IcyShards", 1024),
+    ("_IcyOverlayNoise", 512),
+    ("_ObsidianTexture", 1024),
+    ("_ShinyNoise", 1024),
+    ("_TinyBlocks", 1024),
+    ("_MysticalRunes", 2048),
+    ("_MysticalBorealLines", 1024),
+    ("_DazzlingGlintMap", 1024),
+    ("_FierySparks", 1024),
+    ("_Turbo_Lightning", 512),
+    ("_NewSmoke", 512),
+    ("_Mossy_OuterFlare", 512),
+];
+
 fn texture_limit(slot: &str) -> usize {
+    if let Some((_, limit)) = NATIVE_SHARED_TEXTURES
+        .iter()
+        .find(|(name, _)| *name == slot)
+    {
+        return *limit;
+    }
     if HIGH_DETAIL_TEXTURES.contains(&slot) {
         512
     } else {
@@ -562,10 +580,26 @@ mod tests {
     #[test]
     fn web_dimensions_preserve_packed_mask_aspect_and_polar_strip_height() {
         assert_eq!(texture_size(1024, 512, "_EnchantmentMask"), (512, 256));
-        assert_eq!(texture_size(2048, 256, "_MysticalRunes"), (512, 256));
         assert_eq!(texture_size(128, 64, "_Shared_Smoke"), (128, 64));
-        assert_eq!(texture_size(1024, 768, "_Turbo_Lightning"), (256, 192));
         assert_eq!(texture_size(256, 256, "_PrismaticRainbow"), (256, 256));
+        for (slot, source, expected) in [
+            ("_IcyShards", (1024, 1024), (1024, 1024)),
+            ("_IcyOverlayNoise", (512, 512), (512, 512)),
+            ("_ObsidianTexture", (1024, 1024), (1024, 1024)),
+            ("_ShinyNoise", (1024, 1024), (1024, 1024)),
+            ("_TinyBlocks", (1024, 512), (1024, 512)),
+            ("_MysticalRunes", (2048, 256), (2048, 256)),
+            ("_MysticalBorealLines", (1024, 1024), (1024, 1024)),
+            ("_DazzlingGlintMap", (1024, 1024), (1024, 1024)),
+            ("_FierySparks", (1024, 1024), (1024, 1024)),
+            ("_Turbo_Lightning", (512, 512), (512, 512)),
+            ("_NewSmoke", (512, 512), (512, 512)),
+            ("_Mossy_OuterFlare", (512, 512), (512, 512)),
+            ("_MysticalRunes", (4096, 256), (2048, 256)),
+            ("_Golden_FXFlare", (1024, 768), (256, 192)),
+        ] {
+            assert_eq!(texture_size(source.0, source.1, slot), expected, "{slot}");
+        }
     }
 
     fn decode(data: &[u8]) -> Vec<u8> {
