@@ -69,7 +69,6 @@ public sealed partial class RunSkillImpactTracker
                 else
                 {
                     polluted.Add(m.AttributeType);
-                    Reject(RunSkillImpactIssue.MissingValue, [id], null, m.AttributeType);
                 }
             }
         }
@@ -89,12 +88,6 @@ public sealed partial class RunSkillImpactTracker
                 changes.TryGetValue(attr, out var diff) && !(spentGold && attr == "Gold");
             if (measured && diff < expected && diff >= 0 && fixedWriters.Length > 1)
             {
-                Reject(
-                    RunSkillImpactIssue.AttributeAmbiguous,
-                    group.Select(w => w.Source),
-                    diff,
-                    attr
-                );
                 continue;
             }
             foreach (var w in fixedWriters)
@@ -126,14 +119,6 @@ public sealed partial class RunSkillImpactTracker
                 || remaining <= 0
             )
             {
-                Reject(
-                    polluted.Contains(attr) || polluted.Contains("*")
-                        ? RunSkillImpactIssue.AttributePolluted
-                        : RunSkillImpactIssue.AttributeAmbiguous,
-                    delta.Select(w => w.Source),
-                    measured ? remaining : null,
-                    attr
-                );
                 continue;
             }
             Credit(
@@ -187,11 +172,6 @@ public sealed partial class RunSkillImpactTracker
                 continue;
             if (matches.Select(e => e.SourceInstanceId).Distinct().Count() != 1)
             {
-                Reject(
-                    RunSkillImpactIssue.UpgradeAmbiguous,
-                    matches.Select(e => e.SourceInstanceId!),
-                    1
-                );
                 continue;
             }
             var match = matches[0];

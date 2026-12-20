@@ -223,11 +223,6 @@ public sealed class SpawnTests : Fixture
         Frame([Day, .. Enumerable.Range(0, count).Select(i => Created(item, i.ToString()))]);
         Assert.Equal(count == 3 ? 2 : 0, Tracker.TryGetRecord("s")?.SpawnedCount ?? 0);
         Assert.Null(Tracker.TryGetRecord("source"));
-        if (count is 1 or 2)
-            Assert.Equal(
-                RunSkillImpactIssue.SpawnCollisionAmbiguous,
-                Assert.Single(Tracker.GetDiagnostics()).Issue
-            );
     }
 
     [Fact]
@@ -236,7 +231,6 @@ public sealed class SpawnTests : Fixture
         Sync(Skill("s", Spawn(Potion)), Item("competitor", competitor: Spawn(new Condition.Any())));
         Frame(Day, Created(Item("potion", tags: [CardTag.Potion])), Created(Item("other")));
         Assert.Equal(1, Record().SpawnedCount);
-        Assert.Empty(Tracker.GetDiagnostics());
     }
 
     [Fact]
@@ -253,6 +247,5 @@ public sealed class SpawnTests : Fixture
         Sync(Skill("s", Spawn(Potion, new Trigger.CardPurchased())), step);
         Frame(Buy("step"), Created(Item("potion", tags: [CardTag.Potion])));
         Assert.Null(Tracker.TryGetRecord("s"));
-        Assert.Single(Tracker.GetDiagnostics());
     }
 }

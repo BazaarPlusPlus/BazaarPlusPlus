@@ -13,24 +13,6 @@ public enum RunSkillImpactKind
     Purchase,
 }
 
-public enum RunSkillImpactIssue
-{
-    AttributeAmbiguous,
-    AttributePolluted,
-    MissingValue,
-    SpawnCollisionAmbiguous,
-    UpgradeAmbiguous,
-    GoldAmbiguous,
-}
-
-public sealed record RunSkillImpactDiagnostic(
-    RunSkillImpactIssue Issue,
-    string? MessageId,
-    string? Attribute,
-    int? Residual,
-    IReadOnlyList<string> SourceIds
-);
-
 public sealed record RunSkillImpactEntry(
     RunSkillImpactKind Kind,
     int Amount,
@@ -73,7 +55,6 @@ public sealed record RunSkillDiscount(
 public sealed class RunSkillImpactPersistedState
 {
     public Dictionary<string, List<RunSkillImpactEntry>> Ledger { get; } = new();
-    public List<RunSkillImpactDiagnostic> Diagnostics { get; } = [];
     public Dictionary<string, RunSkillCardSnapshot> Cards { get; } = new();
     public Dictionary<string, int> PlayerAttributes { get; } = new();
     public HashSet<RunSkillAuraTarget> ActiveAuraTargets { get; } = [];

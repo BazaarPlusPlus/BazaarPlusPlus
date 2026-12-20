@@ -56,7 +56,6 @@ public sealed class EconomyTests : Fixture
         Sync(Skill("s", aura: aura), Skill("t", aura: aura));
         Frame(new RunSkillPlayerIncomeGainedEvent(5));
         Assert.Empty(Tracker.State.Ledger);
-        Assert.Single(Tracker.GetDiagnostics());
     }
 
     [Theory]

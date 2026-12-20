@@ -94,7 +94,6 @@ public sealed class PermanentTests : Fixture
         }
         Tracker.ObserveGameSim(new(events, PlayerAttributes: attrs));
         Assert.Null(Tracker.TryGetRecord("s"));
-        Assert.Equal(12, Assert.Single(Tracker.GetDiagnostics()).Residual);
     }
 
     [Theory]
@@ -112,7 +111,6 @@ public sealed class PermanentTests : Fixture
         if (multiple)
         {
             Assert.Null(Tracker.TryGetRecord("s"));
-            Assert.Single(Tracker.GetDiagnostics());
         }
         else
             Assert.Equal(2, Record().Total(Kind.PermanentAttribute));

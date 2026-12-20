@@ -286,12 +286,6 @@ public sealed partial class RunSkillImpactTracker
             return;
         if (modifiers.Count > 1 && modifiers.Sum(d => (int)d.Value) > available)
         {
-            Reject(
-                RunSkillImpactIssue.GoldAmbiguous,
-                modifiers.Select(d => d.SourceId),
-                available,
-                kind.ToString()
-            );
             return;
         }
         foreach (var d in modifiers)
@@ -320,12 +314,6 @@ public sealed partial class RunSkillImpactTracker
         paid = Math.Max(0, paid);
         if (subtract.Length > 1 && subtract.Sum(d => (int)d.Value) > price - paid)
         {
-            Reject(
-                RunSkillImpactIssue.GoldAmbiguous,
-                subtract.Select(d => d.SourceId),
-                price - paid,
-                Kind.Purchase.ToString()
-            );
             return;
         }
         foreach (var d in subtract)
@@ -341,13 +329,6 @@ public sealed partial class RunSkillImpactTracker
         }
         if (free.Length == 1)
             Step(free[0], 0);
-        else if (free.Length > 1 && price > 0)
-            Reject(
-                RunSkillImpactIssue.GoldAmbiguous,
-                free.Select(d => d.SourceId),
-                price,
-                Kind.Purchase.ToString()
-            );
 
         void Step(RunSkillDiscount discount, int next)
         {

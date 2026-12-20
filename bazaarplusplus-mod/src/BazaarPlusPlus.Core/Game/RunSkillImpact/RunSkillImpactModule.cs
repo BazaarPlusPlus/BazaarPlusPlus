@@ -217,12 +217,6 @@ public sealed class RunSkillImpactModule(
             return _tracker?.TryGetRecord(skillInstanceId);
     }
 
-    public IReadOnlyList<RunSkillImpactDiagnostic> GetDiagnostics()
-    {
-        lock (_gate)
-            return _tracker?.GetDiagnostics() ?? [];
-    }
-
     public string? TryFormatSkillTooltip(
         string skillInstanceId,
         string languageCode,
