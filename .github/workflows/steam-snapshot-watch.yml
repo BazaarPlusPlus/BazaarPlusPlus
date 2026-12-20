@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '43 */3 * * *'
   workflow_dispatch:
+    inputs:
+      include_macos_ptr:
+        description: Run the expensive macOS verification lane for ptr
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,4 +25,5 @@ jobs:
     uses: ./.github/workflows/steam-snapshot-channel.yml
     with:
       channel: ${{ matrix.channel }}
+      include_macos_ptr: ${{ inputs.include_macos_ptr == true }}
     secrets: inherit
