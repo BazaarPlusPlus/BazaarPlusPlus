@@ -49,6 +49,12 @@ body {
 .gallery > .bpp-card[data-size='3'] {
   width: calc(var(--bpp-space-24) * 12);
 }
+.fx-gallery > figure {
+  width: clamp(7rem, 12vw, 11rem);
+}
+.fx-gallery > figure > .bpp-card {
+  width: 100%;
+}
 .named-card-gallery {
   @apply grid max-w-md gap-3;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);

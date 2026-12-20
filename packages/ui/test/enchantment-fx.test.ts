@@ -101,6 +101,16 @@ describe('PremiumCard program selection', () => {
     expect(source).toContain('uniform vec4 _PrismaticUVSpeed');
     expect(source).toContain('_PrismaticUVSpeed.xy');
   });
+
+  it('keeps Icy overlay and shard coordinates aligned with Unity PremiumCard', async () => {
+    const source = await fragment(material('Icy', 'ICY'), 'Icy', false);
+    expect(source).toContain('seconds * 0.004');
+    expect(source).toContain('1.16492605, 1.704059, 1.91445196');
+    expect(source).toContain('_IceCrystalsScale + 0.35');
+    expect(source).toContain('absorptionWeight * frost.a');
+    expect(source).toContain('shards.a);');
+    expect(source).not.toContain('* vec2(aspect, 1.0);');
+  });
 });
 
 function createMockWebGL2() {
