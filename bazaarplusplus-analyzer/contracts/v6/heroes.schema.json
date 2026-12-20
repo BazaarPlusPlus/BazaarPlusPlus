@@ -76,7 +76,7 @@
       "additionalProperties": false,
       "required": ["hero", "segment", "runs", "outcomes", "ten_win_days", "matchups"],
       "properties": {
-        "hero": {"enum": ["Dooley", "Jules", "Karnok", "Mak", "Pygmalien", "Stelle", "TheDragons", "Vanessa"]},
+        "hero": {"type": "string", "minLength": 1},
         "segment": {"enum": ["legend", "non_legend"]},
         "runs": {
           "type": "object",
@@ -115,7 +115,7 @@
             "additionalProperties": false,
             "required": ["opponent_hero", "decided", "wins", "losses"],
             "properties": {
-              "opponent_hero": {"enum": ["Dooley", "Jules", "Karnok", "Mak", "Pygmalien", "Stelle", "TheDragons", "Vanessa"]},
+              "opponent_hero": {"type": "string", "minLength": 1},
               "decided": {"type": "integer", "minimum": 1},
               "wins": {"$ref": "#/$defs/count"},
               "losses": {"$ref": "#/$defs/count"}

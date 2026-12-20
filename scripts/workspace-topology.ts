@@ -43,10 +43,25 @@ export function productOf(file: string) {
 // denotes a directory. Platform expansion stays with the CI policy.
 export const SHARED_INPUTS: [string, string[]][] = [
   [
+    'governance/domain/heroes.json',
+    ['ui', 'site', 'analyzer', 'bot', 'mod', 'release']
+  ],
+  [
+    'governance/domain/review-catalog.json',
+    ['server', 'site', 'bot', 'release']
+  ],
+  [
     'bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json',
     ['bot']
   ],
-  ['bazaarplusplus-server/contracts/', ['mod', 'analyzer', 'bot']],
+  [
+    'bazaarplusplus-server/contracts/mod-api-errors.json',
+    ['mod', 'analyzer', 'bot']
+  ],
+  ['bazaarplusplus-server/contracts/v6/', ['mod', 'analyzer', 'bot']],
+  ['bazaarplusplus-server/src/modules/web-account-api.ts', ['site']],
+  ['bazaarplusplus-server/src/http/web-schemas.ts', ['site']],
+  ['bazaarplusplus-server/contracts/web-api.openapi.json', ['site']],
   ['bazaarplusplus-server/docs/api-reference.md', ['mod', 'bot']],
   ['bazaarplusplus-analyzer/contracts/', ['site', 'mod', 'installer', 'bot']],
   [

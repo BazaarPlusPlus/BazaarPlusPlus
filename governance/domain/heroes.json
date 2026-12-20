@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "heroes": [
+    {
+      "id": "Stelle",
+      "code": "STE",
+      "aliases": [],
+      "en": "Stelle",
+      "zh": "斯黛拉",
+      "tokenKey": "hero-stelle"
+    },
+    {
+      "id": "Mak",
+      "code": "MAK",
+      "aliases": [],
+      "en": "Mak",
+      "zh": "马克",
+      "tokenKey": "hero-mak"
+    },
+    {
+      "id": "Jules",
+      "code": "JUL",
+      "aliases": [],
+      "en": "Jules",
+      "zh": "朱尔斯",
+      "tokenKey": "hero-jules"
+    },
+    {
+      "id": "Dooley",
+      "code": "DOO",
+      "aliases": [],
+      "en": "Dooley",
+      "zh": "杜利",
+      "tokenKey": "hero-dooley"
+    },
+    {
+      "id": "Karnok",
+      "code": "KAR",
+      "aliases": [],
+      "en": "Karnok",
+      "zh": "卡诺克",
+      "tokenKey": "hero-karnok"
+    },
+    {
+      "id": "Pygmalien",
+      "code": "PYG",
+      "aliases": [],
+      "en": "Pygmalien",
+      "zh": "皮格马利翁",
+      "tokenKey": "hero-pygmalien"
+    },
+    {
+      "id": "Vanessa",
+      "code": "VAN",
+      "aliases": [],
+      "en": "Vanessa",
+      "zh": "凡妮莎",
+      "tokenKey": "hero-vanessa"
+    },
+    {
+      "id": "TheDragons",
+      "code": "DRA",
+      "aliases": ["Hero8", "The Dragons"],
+      "en": "The Dragons",
+      "zh": "双龙",
+      "tokenKey": "hero-dragons"
+    }
+  ]
+}

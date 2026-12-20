@@ -1,9 +1,12 @@
 import aliases from '../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json';
-import schema from '../../bazaarplusplus-analyzer/contracts/v6/heroes.schema.json';
+import domain from '../../governance/domain/heroes.json';
 
-export const HEROES: readonly string[] = schema.$defs.row.properties.hero.enum;
+export const HEROES = domain.heroes.map(({ id }) => id) as readonly string[];
 export const canonicalHero = (value: string): string =>
-  (aliases.aliases as Record<string, string>)[value.trim()] ?? value.trim();
+  (aliases.aliases as Record<string, string>)[value.trim()] ??
+  domain.heroes.find(({ aliases: names }) => names.includes(value.trim()))
+    ?.id ??
+  value.trim();
 export interface Names {
   cards?: Record<string, string>;
   heroes: Record<string, string>;
@@ -25,7 +28,8 @@ function heroFor(value: string, names: Names): string | undefined {
     (hero) =>
       hero.toLowerCase() === canonicalHero(value).toLowerCase() ||
       names.heroes[hero] === value ||
-      (hero === 'TheDragons' && /^(双龙|the dragons)$/i.test(value))
+      domain.heroes.find(({ id }) => id === hero)?.zh === value ||
+      domain.heroes.find(({ id }) => id === hero)?.en === value
   );
 }
 const unquote = (value: string) => value.replace(/^["“](.*)["”]$/, '$1');

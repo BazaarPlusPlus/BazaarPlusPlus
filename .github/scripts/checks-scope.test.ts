@@ -249,6 +249,63 @@ test('Card Catalog gates follow the contract, standalone CLI and embedded export
     [crate + 'src/main.rs', 'bazaarplusplus-installer/src-tauri/Cargo.lock'],
     [...catalog, 'installer-macos', 'installer-windows']
   );
+  expectScopes(
+    [crate + 'src/premium-card-v1.json'],
+    [
+      'ui',
+      'installer-frontend',
+      'site',
+      'ui-docs',
+      'release',
+      'bot',
+      'card-catalog'
+    ]
+  );
+  expectScopes(
+    [crate + 'tests/card-catalog.test.rs'],
+    [
+      'ui',
+      'installer-frontend',
+      'site',
+      'ui-docs',
+      'release',
+      'bot',
+      'card-catalog'
+    ]
+  );
+});
+
+test('web contracts fan out to Site and governance contracts retain release coverage', () => {
+  expectScopes(
+    ['bazaarplusplus-server/src/modules/web-account-api.ts'],
+    ['server', 'site']
+  );
+  expectScopes(
+    ['bazaarplusplus-server/contracts/web-api.openapi.json'],
+    ['server', 'site']
+  );
+  expectScopes(
+    ['governance/domain/heroes.json'],
+    ['release', 'ui', 'site', 'analyzer', 'bot', 'mod']
+  );
+});
+
+test('local verifier bypass still runs the release gate for contracts', () => {
+  const plan = planRun({
+    eventName: 'pull_request',
+    event: {
+      pull_request: {
+        author_association: 'MEMBER',
+        base: { sha: 'b'.repeat(40) },
+        head: { sha: 'c'.repeat(40) }
+      }
+    },
+    runGit: (args) =>
+      args[0] === 'merge-base'
+        ? 'a'.repeat(40)
+        : 'M\0governance/domain/heroes.json\0'
+  });
+  assert.deepEqual(selected(plan), ['release']);
 });
 
 test('deletions and cross-directory moves include old and new consumers', () => {

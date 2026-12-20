@@ -1,5 +1,7 @@
 /** The Website account API: `handleWebApiRequest` in bazaarplusplus-server owns it. */
 
+import type { ReviewBadgeId, ReviewTitleId } from '../runs/review-ids';
+
 export type AccountRecord = {
   run_id: string;
   hero: string | null;
@@ -163,8 +165,8 @@ export async function fetchSharedRunReview(
 /** The signed-in owner's lifetime title and badge counts; they outlive the 8-day Records. */
 export type ReviewAchievements = {
   totalReviewed: number;
-  titles: Record<string, number>;
-  badges: Record<string, number>;
+  titles: Partial<Record<ReviewTitleId, number>>;
+  badges: Partial<Record<ReviewBadgeId, number>>;
 };
 
 function counts(value: unknown): Record<string, number> {

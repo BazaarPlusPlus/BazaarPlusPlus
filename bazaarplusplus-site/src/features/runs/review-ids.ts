@@ -3,53 +3,41 @@
  * and the share card read them without the review module.
  */
 
-export const REVIEW_TITLES = [
-  'grand_calculator',
-  'god_hand_master',
-  'maverick_master',
-  'iron_merchant',
-  'bold_merchant',
-  'bazaar_traveler'
-] as const;
-export type ReviewTitleId = (typeof REVIEW_TITLES)[number];
+import catalog from '../../../../governance/domain/review-catalog.json' with { type: 'json' };
 
-export const REVIEW_BADGES = [
-  'buzzer_beater',
-  'flawless_sovereign',
-  'comeback_king',
-  'contrarian_ace',
-  'hp_magician',
-  'marathon_veteran',
-  'giant_slayer',
-  'lucky_emperor',
-  'iron_head',
-  'expeditioner',
-  'big_spender_patron',
-  'curio_hunter',
-  'xp_maniac',
-  'gold_hoarder',
-  'daylight_spender'
-] as const;
-export type ReviewBadgeId = (typeof REVIEW_BADGES)[number];
+export type ReviewTitleId =
+  | 'grand_calculator'
+  | 'god_hand_master'
+  | 'maverick_master'
+  | 'iron_merchant'
+  | 'bold_merchant'
+  | 'bazaar_traveler';
+export const REVIEW_TITLES = catalog.titles as readonly ReviewTitleId[];
+
+export type ReviewBadgeId =
+  | 'buzzer_beater'
+  | 'flawless_sovereign'
+  | 'comeback_king'
+  | 'contrarian_ace'
+  | 'hp_magician'
+  | 'marathon_veteran'
+  | 'giant_slayer'
+  | 'lucky_emperor'
+  | 'iron_head'
+  | 'expeditioner'
+  | 'big_spender_patron'
+  | 'curio_hunter'
+  | 'xp_maniac'
+  | 'gold_hoarder'
+  | 'daylight_spender';
+export const REVIEW_BADGES = catalog.badges.map(
+  ({ id }) => id
+) as readonly ReviewBadgeId[];
 
 export type ReviewBadgeRarity = 'legendary' | 'epic' | 'rare' | 'style';
-export const REVIEW_BADGE_RARITY: Record<ReviewBadgeId, ReviewBadgeRarity> = {
-  buzzer_beater: 'legendary',
-  flawless_sovereign: 'epic',
-  comeback_king: 'epic',
-  contrarian_ace: 'epic',
-  hp_magician: 'rare',
-  marathon_veteran: 'rare',
-  giant_slayer: 'rare',
-  lucky_emperor: 'rare',
-  iron_head: 'style',
-  expeditioner: 'style',
-  big_spender_patron: 'style',
-  curio_hunter: 'style',
-  xp_maniac: 'style',
-  gold_hoarder: 'style',
-  daylight_spender: 'style'
-};
+export const REVIEW_BADGE_RARITY = Object.fromEntries(
+  catalog.badges.map(({ id, rarity }) => [id, rarity])
+) as Record<ReviewBadgeId, ReviewBadgeRarity>;
 
 /** The badges one Run shows; the account keeps every badge it earned. */
 export const MAX_BADGES = 4;
@@ -69,15 +57,14 @@ export function displayRunBadges(badges: readonly string[]): ReviewBadgeId[] {
   ).slice(0, MAX_BADGES);
 }
 
-export const REVIEW_TAGS = [
-  'brilliant',
-  'lucky_hit',
-  'giant_slay',
-  'masterstroke',
-  'bold_bet',
-  'missed_chance'
-] as const;
-export type ReviewTagId = (typeof REVIEW_TAGS)[number];
+export type ReviewTagId =
+  | 'brilliant'
+  | 'lucky_hit'
+  | 'giant_slay'
+  | 'masterstroke'
+  | 'bold_bet'
+  | 'missed_chance';
+export const REVIEW_TAGS = catalog.tags as readonly ReviewTagId[];
 
 export type EarnedAchievement = {
   kind: 'titles' | 'badges';
