@@ -1195,6 +1195,43 @@
     justify-content: space-between;
     gap: var(--bpp-space-12);
   }
+  .bpp-detail-quests {
+    margin-block: var(--bpp-space-12);
+    padding-block: var(--bpp-space-8);
+    border-block: 1px solid var(--bpp-line);
+  }
+  .bpp-card-detail .bpp-detail-quests h3 {
+    margin: 0 0 var(--bpp-space-4);
+    font-size: var(--bpp-type-small);
+  }
+  .bpp-detail-quest + .bpp-detail-quest {
+    margin-block-start: var(--bpp-space-8);
+  }
+  .bpp-detail-quest-entry {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--bpp-space-12);
+    align-items: start;
+  }
+  .bpp-detail-quest-condition,
+  .bpp-detail-quest-reward {
+    min-width: 0;
+  }
+  .bpp-detail-quest-or {
+    display: flex;
+    align-items: center;
+    gap: var(--bpp-space-8);
+    margin-block: var(--bpp-space-4);
+    color: var(--bpp-text-3);
+    font-size: var(--bpp-type-micro);
+  }
+  .bpp-detail-quest-or::before,
+  .bpp-detail-quest-or::after {
+    flex: 1;
+    content: '';
+    border-top: 1px dashed var(--bpp-line);
+  }
   .bpp-detail-toggle {
     display: inline-flex;
     align-items: center;

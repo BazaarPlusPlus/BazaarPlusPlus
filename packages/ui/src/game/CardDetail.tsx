@@ -129,6 +129,17 @@ function formatUnitSuffix(unit: string): string {
   return /^[a-zA-Z]/.test(unit) ? unit : ` ${unit}`;
 }
 
+function occurrenceKey(
+  prefix: string,
+  value: unknown,
+  occurrences: Map<string, number>
+): string {
+  const identity = JSON.stringify(value);
+  const occurrence = occurrences.get(identity) ?? 0;
+  occurrences.set(identity, occurrence + 1);
+  return `${prefix}-${identity}-${occurrence}`;
+}
+
 export type CardDefinition = {
   title: string | null;
   codexVisible?: boolean;
@@ -150,6 +161,12 @@ export type CardDefinition = {
     >
   >;
   lines: CardTextLine[];
+  quests?: {
+    entries: {
+      condition: CardTextLine[];
+      reward: CardTextLine[];
+    }[];
+  }[];
   enchantments: Record<string, { tags: string[]; lines: CardTextLine[] }>;
 };
 
@@ -162,6 +179,9 @@ export type CardDetailLabels = {
   ammo: string;
   crit?: string;
   multicast?: string;
+  lifesteal?: string;
+  quests?: string;
+  questOr?: string;
   seconds: string;
   unavailable: string;
   missingLine?: string;
@@ -204,6 +224,7 @@ export function CardDetail({
   const critIcon = catalog?.icon('crit') ?? null;
   const ammoIcon = catalog?.icon('ammo') ?? null;
   const multicastIcon = catalog?.icon('multicast') ?? null;
+  const lifestealIcon = catalog?.icon('lifesteal') ?? null;
   const controlled = showAllEnchantments !== undefined;
   const storedAll = useSyncExternalStore(
     controlled ? noopSubscribe : subscribe,
@@ -225,10 +246,12 @@ export function CardDetail({
   const orderedTiers = cardTiers.filter(
     (t) => definition?.attributes[t] != null
   );
+  const questKeyOccurrences = new Map<string, number>();
   const cooldownEntries: TierAttributeEntry[] = [];
   const critEntries: TierAttributeEntry[] = [];
   const ammoEntries: TierAttributeEntry[] = [];
   const multicastEntries: TierAttributeEntry[] = [];
+  let hasLifesteal = false;
   for (const t of orderedTiers) {
     const tierAttrs = definition?.attributes[t];
     if (!tierAttrs) continue;
@@ -250,13 +273,17 @@ export function CardDetail({
         value: Math.round(tierAttrs.Multicast)
       });
     }
+    if (tierAttrs.Lifesteal != null && tierAttrs.Lifesteal > 0) {
+      hasLifesteal = true;
+    }
   }
   const hasMulticast = multicastEntries.some((entry) => entry.value > 1);
   const showStats =
     cooldownEntries.length > 0 ||
     ammoEntries.length > 0 ||
     critEntries.length > 0 ||
-    hasMulticast;
+    hasMulticast ||
+    hasLifesteal;
 
   const renderTierGate = (tiers: CardTier[]) => {
     const tierNodes = tiers.map((t, idx) => (
@@ -422,6 +449,20 @@ export function CardDetail({
                   />
                 </span>
               )}
+              {hasLifesteal && (
+                <span className="bpp-detail-stat">
+                  {lifestealIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={lifestealIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
+                  {labels.lifesteal ?? 'Lifesteal'}
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -431,6 +472,40 @@ export function CardDetail({
         lines(definition.lines)
       ) : (
         <p className="bpp-card-unavailable">{labels.unavailable}</p>
+      )}
+      {definition?.quests && definition.quests.length > 0 && (
+        <section className="bpp-detail-quests">
+          <h3>{labels.quests ?? 'Quests'}</h3>
+          {definition.quests.map((quest) => {
+            const entryKeyOccurrences = new Map<string, number>();
+            return (
+              <div
+                className="bpp-detail-quest"
+                key={occurrenceKey('quest', quest, questKeyOccurrences)}
+              >
+                {quest.entries.map((entry, entryIndex) => (
+                  <Fragment
+                    key={occurrenceKey('entry', entry, entryKeyOccurrences)}
+                  >
+                    {entryIndex > 0 && (
+                      <div className="bpp-detail-quest-or">
+                        <span>{labels.questOr ?? 'or'}</span>
+                      </div>
+                    )}
+                    <div className="bpp-detail-quest-entry">
+                      <div className="bpp-detail-quest-condition">
+                        {lines(entry.condition)}
+                      </div>
+                      <div className="bpp-detail-quest-reward">
+                        {lines(entry.reward)}
+                      </div>
+                    </div>
+                  </Fragment>
+                ))}
+              </div>
+            );
+          })}
+        </section>
       )}
       {effects.length > 0 && (entries.length > 0 || !preview) && (
         <section className="bpp-detail-enchants">
