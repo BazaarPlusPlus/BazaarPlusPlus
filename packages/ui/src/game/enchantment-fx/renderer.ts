@@ -430,10 +430,10 @@ class Renderer {
             };
           }
           if (name === 'seconds') return { location };
-          const rawValue = name.startsWith('_MipBias_')
+          const rawValue = name.endsWith('_MipBias')
             ? (() => {
                 const texture =
-                  material.textures[name.slice('_MipBias_'.length)];
+                  material.textures[name.slice(0, -'_MipBias'.length)];
                 return texture && 'mipBias' in texture
                   ? (texture.mipBias ?? 0)
                   : 0;

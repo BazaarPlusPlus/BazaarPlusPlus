@@ -47,7 +47,10 @@ describe('PremiumCard program selection', () => {
         fragment(material(enchant, keyword, size), enchant, false)
       )
     );
-    for (const source of sources) expect(source).toContain('vec3 effect()');
+    for (const source of sources) {
+      expect(source).toContain('vec3 effect()');
+      expect(source).not.toContain('__');
+    }
   });
 
   it('allows Tiny only on Medium and Large cards in tiny mode', async () => {
@@ -84,8 +87,8 @@ describe('PremiumCard program selection', () => {
     const source = await fragment(material('Fiery', 'FIERY'), 'Fiery', false);
     expect(source).toContain('vec3 acesToneMap');
     expect(source).toContain('linearToSrgb(acesToneMap(effect()))');
-    expect(source).toContain('uniform float _MipBias__MainTex');
-    expect(source).toContain('texture(_MainTex, uv, _MipBias__MainTex)');
+    expect(source).toContain('uniform float _MainTex_MipBias');
+    expect(source).toContain('texture(_MainTex, uv, _MainTex_MipBias)');
     expect(source).not.toContain('vec3 rgb = clamp(effect()');
   });
 

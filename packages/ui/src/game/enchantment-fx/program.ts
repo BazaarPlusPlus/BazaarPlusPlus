@@ -88,12 +88,12 @@ function addTextureBiasUniforms(source: string) {
       continue;
     }
     samplers.add(sampler);
-    output += `texture(${sampler},${source.slice(coordinateStart, close)}, _MipBias_${sampler})`;
+    output += `texture(${sampler},${source.slice(coordinateStart, close)}, ${sampler}_MipBias)`;
     cursor = close + 1;
   }
   if (samplers.size === 0) return source;
   const declarations = [...samplers]
-    .map((sampler) => `uniform float _MipBias_${sampler};`)
+    .map((sampler) => `uniform float ${sampler}_MipBias;`)
     .join('\n');
   return `${declarations}\n${output}`;
 }
