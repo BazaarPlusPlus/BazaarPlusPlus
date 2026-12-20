@@ -39,8 +39,7 @@ vec3 tintFlame(Flame f, vec3 ramp, vec3 burn, vec3 rim, float smokeOpacity) {
   vec3 art = texture(_MainTex, uv).rgb;
   vec3 base =
       mix(art, clamp(mix(art, 1.0 - (1.0 - art) * burn, 0.18), 0.0, 1.0), absorption(f.mask));
-  float edge = f.mask * background(f.mask) * 0.24;
-  return mix(base, ramp, f.weight * smokeOpacity) + rim * edge;
+  return mix(base, ramp, f.weight * smokeOpacity) + rim * f.mask * background(f.mask);
 }
 float spark(vec2 p, vec2 scale, float speed) {
   return texture(_FierySparks, polar(p) * scale + vec2(seconds * speed, 0)).r;

@@ -13,10 +13,10 @@ vec3 effect() {
   float bottomWeight = pow(1.0 - uv.y, 2.4);
   art = mix(art, vec3(0.39, 0.13, 0.04), glow(mask) * mix(0.40, 0.78, bottomWeight));
   art = mix(art, art * vec3(0.95, 0.78, 0.62) + vec3(0.18, 0.06, 0.015), back * bottomWeight * 0.32);
-  art += back * mask * fade * fade * vec3(0.72, 0.27, 0.045) * 0.78;
+  art += back * mask * fade * fade * vec3(0.95, 0.38, 0.09) * 1.16;
   vec2 flow = texture(_MainTex, uv * _MainTex_ST.xy + _MainTex_ST.zw).rg;
   vec2 highlightUV = polar(flarePosition() + 0.5 * flow * vec2(aspect, 1));
   highlightUV.x = 1.2 * highlightUV.x + seconds * 0.15;
   art += (1.0 - back) * texture(_CardHighlight, highlightUV).rgb * vec3(0.88, 0.63, 0.39);
-  return art + back * zoomStars(-0.22) * vec3(0.72, 0.28, 0.05) * 0.86;
+  return art + back * zoomStars(-0.22) * vec3(1.0, 0.45, 0.07) * 1.28;
 }`;

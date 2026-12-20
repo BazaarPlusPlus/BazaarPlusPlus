@@ -16,11 +16,11 @@ vec3 effect() {
   float mask = texture(_EnchantmentMask, uv).g;
   float back = background(mask);
   float rim = absorption(mask) + glow(mask);
-  vec3 tinted = mix(base, base * rainbow.rgb * 0.92, pulse * rainbow.a * back);
-  vec3 flareColor = shiftHue(flares.rgb, seconds * 0.42, 0.30 + pulse * 0.18);
-  base = mix(tinted + 0.38 * pulse * rainbow.a * rainbow.rgb * back, flareColor * (tinted + 0.08),
+  vec3 tinted = mix(base, base * rainbow.rgb * 1.15, pulse * rainbow.a * back);
+  vec3 flareColor = shiftHue(flares.rgb, seconds * 0.42, 0.59 + pulse * 0.35);
+  base = mix(tinted + 0.61 * pulse * rainbow.a * rainbow.rgb * back, flareColor * (tinted + 0.15),
              flares.a * flarePulse * 0.57 * (0.15 + 0.85 * back));
-  float weight = clamp(noise.a * rim * 0.78, 0.0, 1.0);
-  base += 0.10 * weight * hue;
-  return mix(base, 1.65 * base * hue + base * base * (1.0 - 1.35 * hue), weight * 0.42);
+  float weight = clamp(noise.a * rim * 1.10, 0.0, 1.0);
+  base += 0.19 * weight * hue;
+  return mix(base, clamp(2.8 * base * hue + base * base * (1.0 - 2.6 * hue), 0.0, 1.0), weight * 0.62);
 }`;

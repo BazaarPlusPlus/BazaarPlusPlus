@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::SyncSender;
 
-/// A Large card is 3 board units wide; at 2x it needs about 400 px of the square art.
-pub const ITEM_HEIGHT: usize = 400;
+/// A Large card is 3 board units wide. Keep enough source detail for 2x Retina display sizes.
+pub const ITEM_HEIGHT: usize = 768;
 pub const SKILL_HEIGHT: usize = 128;
 pub const ENCOUNTER_HEIGHT: usize = 256;
 pub const STEP_HEIGHT: usize = 128;
@@ -558,6 +558,7 @@ fn containers(env: &Env, files: &[String], objects: &mut HashMap<String, Object>
 }
 
 fn art_webp(image: &Image, height: usize, alpha: bool) -> Result<Vec<u8>> {
+    let height = height.min(image.height);
     let width =
         usize::try_from(py_round(image.width as f64 * height as f64 / image.height as f64).max(1))?;
     let pixels = if alpha {
@@ -589,7 +590,23 @@ fn art_webp(image: &Image, height: usize, alpha: bool) -> Result<Vec<u8>> {
         .flat_map(|p| [p[0], p[1], p[2], 255])
         .collect()
     };
-    encode_webp(&pixels, width, height, alpha)
+    encode_art_webp(&pixels, width, height, alpha)
+}
+
+fn encode_art_webp(rgba: &[u8], width: usize, height: usize, alpha: bool) -> Result<Vec<u8>> {
+    // Higher quality preserves fine card illustration detail at Retina sizes.
+    webp::encode(
+        rgba,
+        width,
+        height,
+        alpha,
+        &webp::Options {
+            lossless: false,
+            quality: 88.0,
+            method: 4,
+            exact: false,
+        },
+    )
 }
 
 fn encode_webp(rgba: &[u8], width: usize, height: usize, alpha: bool) -> Result<Vec<u8>> {
@@ -2387,6 +2404,35 @@ mod tests {
             height: h,
             rgba,
         }
+    }
+
+    fn webp_dimensions(data: &[u8]) -> (u32, u32) {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: the encoder above returns a complete WebP file.
+        unsafe {
+            let pixels =
+                libwebp_sys::WebPDecodeRGBA(data.as_ptr(), data.len(), &mut width, &mut height);
+            assert!(!pixels.is_null());
+            libwebp_sys::WebPFree(pixels.cast());
+        }
+        (width as u32, height as u32)
+    }
+
+    #[test]
+    fn main_art_never_upscales_a_smaller_native_texture() {
+        let image = Image {
+            width: 320,
+            height: 200,
+            rgba: vec![255; 320 * 200 * 4],
+        };
+        assert_eq!(
+            webp_dimensions(&art_webp(&image, ITEM_HEIGHT, false).unwrap()),
+            (320, 200)
+        );
+        assert_eq!(
+            webp_dimensions(&art_webp(&image, 128, false).unwrap()),
+            (205, 128)
+        );
     }
 
     #[test]
