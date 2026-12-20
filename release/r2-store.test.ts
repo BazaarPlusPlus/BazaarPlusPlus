@@ -267,10 +267,7 @@ test('public R2 writes receive the five-tier cache policy and private writes do 
     .mockResolvedValue(new Response(null, { status: 200 }));
   const store = createR2Store({ ...credentials, prefix: '', fetchImpl });
   const expected = new Map([
-    [
-      'card-art/a'.padEnd(20, 'a') + '.webp',
-      'public, max-age=31536000, immutable'
-    ],
+    [`card-art/${'a'.repeat(20)}.webp`, 'public, max-age=31536000, immutable'],
     ['card-art/fx-a.json', 'public, max-age=31536000, immutable'],
     ['card-art/text-a.json', 'public, max-age=31536000, immutable'],
     ['card-art/encounters-a.json', 'public, max-age=31536000, immutable'],
@@ -325,6 +322,17 @@ test('public R2 writes receive the five-tier cache policy and private writes do 
   expect(
     privateFetch.mock.calls[0]![1].headers['cache-control']
   ).toBeUndefined();
+});
+
+test('public R2 writes reject keys without a governance CDN policy', async () => {
+  const store = createR2Store({
+    ...credentials,
+    prefix: '',
+    fetchImpl: vi.fn<FetchImpl>()
+  });
+  await expect(
+    store.put('unregistered/file.bin', Buffer.from('x'), { ifNoneMatch: true })
+  ).rejects.toThrow(/Unregistered public CDN prefix/);
 });
 
 test('public promotion copies merge the final cache policy over candidate metadata', async () => {
@@ -494,7 +502,11 @@ test('putFile streams a file under its sha256 and getFile streams an object to d
         ? new Response('', { status: 404 })
         : new Response(bytes, { status: 200, headers: { etag: '"e"' } });
     });
-    const store = createR2Store({ ...credentials, fetchImpl });
+    const store = createR2Store({
+      ...credentials,
+      bucket: 'bazaarplusplus-game-libs',
+      fetchImpl
+    });
     const digest = sha256(bytes);
     expect(
       await store.putFile('game-libs/apk/a.apk', file, { sha256: digest })
@@ -655,18 +667,20 @@ test('R2 CopyObject signs the encoded copy-source, enforces destination if-none-
   );
   expect(req.headers.authorization).toContain('x-amz-copy-source');
 
-  expect(await store.copy('a/src', 'a/dst')).toBe(false);
-  await expect(store.copy('a/missing', 'a/dst')).rejects.toThrow(/HTTP 404/);
-  await expect(store.copy('a/src', 'a/dst')).rejects.toThrow(
+  expect(await store.copy('a/src', '6.1.2/windows/dst')).toBe(false);
+  await expect(store.copy('a/missing', '6.1.2/windows/dst')).rejects.toThrow(
+    /HTTP 404/
+  );
+  await expect(store.copy('a/src', '6.1.2/windows/dst')).rejects.toThrow(
     /InternalError: copy failed mid-stream/
   );
-  await expect(store.copy('a/src', 'a/dst')).rejects.toThrow(
+  await expect(store.copy('a/src', '6.1.2/windows/dst')).rejects.toThrow(
     /unexpected response body/
   );
   await expect(
-    store.copy('a/src', 'a/dst', { ifNoneMatch: false })
+    store.copy('a/src', '6.1.2/windows/dst', { ifNoneMatch: false })
   ).rejects.toThrow(/ifNoneMatch: true/);
-  await expect(store.copy('../escape', 'a/dst')).rejects.toThrow(
+  await expect(store.copy('../escape', '6.1.2/windows/dst')).rejects.toThrow(
     /Invalid R2 object key/
   );
 });

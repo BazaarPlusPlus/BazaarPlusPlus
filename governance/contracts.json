@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "contracts": [
+    {
+      "id": "C0-ui-public-api",
+      "name": "UI package exports and CSS custom properties",
+      "tier": "C0",
+      "producer": "packages/ui/package.json",
+      "consumers": ["site", "ui-docs", "installer"],
+      "schemaPaths": ["packages/ui/package.json"],
+      "fixturePaths": ["packages/ui/src/catalog/contract.json"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-card-catalog",
+      "name": "Card Catalog Index v4",
+      "tier": "C0",
+      "producer": "release/card-art.ts",
+      "consumers": ["site", "ui-docs"],
+      "schemaPaths": ["packages/ui/src/catalog/contract.json"],
+      "fixturePaths": ["docs/adr/0020-card-catalog.md"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-card-text",
+      "name": "Card Text v2",
+      "tier": "C0",
+      "producer": "release/card-art.ts",
+      "consumers": ["site", "ui-docs"],
+      "schemaPaths": ["packages/ui/src/catalog/contract.json"],
+      "fixturePaths": ["release/card-art.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-encounter-catalog",
+      "name": "Encounter Catalog v1",
+      "tier": "C0",
+      "producer": "release/card-art.ts",
+      "consumers": ["site", "ui-docs"],
+      "schemaPaths": ["packages/ui/src/catalog/contract.json"],
+      "fixturePaths": ["release/card-art.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-enchantment-fx",
+      "name": "Enchantment FX v1",
+      "tier": "C0",
+      "producer": "release/card-art.ts",
+      "consumers": ["site", "ui-docs"],
+      "schemaPaths": ["packages/ui/src/catalog/contract.json"],
+      "fixturePaths": [
+        "bazaarplusplus-site/e2e/fixtures/enchantment-fx/fx-edf136207698e6e0fd7a.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-metrics-heroes",
+      "name": "metrics/v6 heroes v1",
+      "tier": "C0",
+      "producer": "bazaarplusplus-analyzer/src/bazaarlens/products/heroes.py",
+      "consumers": ["site", "bot", "external"],
+      "schemaPaths": [
+        "bazaarplusplus-analyzer/contracts/v6/heroes.schema.json"
+      ],
+      "fixturePaths": ["bazaarplusplus-site/e2e/fixtures/heroes-3day.json"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-metrics-builds",
+      "name": "metrics/v6 builds v2",
+      "tier": "C0",
+      "producer": "bazaarplusplus-analyzer/src/bazaarlens/products/builds.py",
+      "consumers": ["site", "bot", "external"],
+      "schemaPaths": [
+        "bazaarplusplus-analyzer/contracts/v6/builds.schema.json"
+      ],
+      "fixturePaths": [
+        "bazaarplusplus-analyzer/contracts/v6/fixtures/builds.latest.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-mod-data",
+      "name": "Public mod-data JSON",
+      "tier": "C0",
+      "producer": "release/mod-data.ts",
+      "consumers": ["site", "bot", "mods"],
+      "schemaPaths": [],
+      "fixturePaths": [
+        "release/fixtures/mod-data/supporters.json",
+        "release/fixtures/mod-data/voice-lines.json",
+        "release/fixtures/mod-data/zh-names.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-installer-latest",
+      "name": "Installer latest pointer manifests",
+      "tier": "C0",
+      "producer": "release/product.ts",
+      "consumers": ["installer", "site"],
+      "schemaPaths": [],
+      "fixturePaths": [
+        "release/fixtures/latest.json",
+        "release/fixtures/latest/android-aarch64.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-game-status",
+      "name": "Game status JSON",
+      "tier": "C0",
+      "producer": "release/game-status.ts",
+      "consumers": ["installer", "site", "bot"],
+      "schemaPaths": [],
+      "fixturePaths": [
+        "release/fixtures/game-status.json",
+        "release/fixtures/android-game-status.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-bundle-v6",
+      "name": "Bundle V6 wire payload",
+      "tier": "C0",
+      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.ModApi/Bundle/BundleV6Codec.cs",
+      "consumers": ["server", "analyzer", "bot"],
+      "schemaPaths": [
+        "bazaarplusplus-server/contracts/v6/manifest.schema.json"
+      ],
+      "fixturePaths": [
+        "bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-run-payload-v6",
+      "name": "RunPayloadV6 and RunEventV6",
+      "tier": "C0",
+      "producer": "packages/runs/message-stream/wire.ts",
+      "consumers": ["site", "server", "bot"],
+      "schemaPaths": [
+        "bazaarplusplus-server/contracts/v6/manifest.schema.json"
+      ],
+      "fixturePaths": [
+        "bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C0-mod-api",
+      "name": "Mod API V6 OpenAPI and errors",
+      "tier": "C0",
+      "producer": "bazaarplusplus-server/src/http/openapi.ts",
+      "consumers": ["mod", "site", "bot"],
+      "schemaPaths": [
+        "bazaarplusplus-server/test/goldens/openapi.json",
+        "bazaarplusplus-server/contracts/mod-api-errors.json"
+      ],
+      "fixturePaths": ["bazaarplusplus-server/test/contracts/openapi.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C1-history-database",
+      "name": "History SQLite schema and compatibility",
+      "tier": "C1",
+      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v6.schema.sql",
+      "consumers": ["installer", "android", "mod"],
+      "schemaPaths": [
+        "bazaarplusplus-installer/src-tauri/history-database-compatibility.json"
+      ],
+      "fixturePaths": [
+        "bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C1-game-message",
+      "name": "Game message schema",
+      "tier": "C1",
+      "producer": "packages/runs/tools/message-schema/generate.ts",
+      "consumers": ["mod", "runs"],
+      "schemaPaths": ["packages/runs/message-stream/game-message-schema.json"],
+      "fixturePaths": ["packages/runs/test/message-schema.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C1-managed-payload",
+      "name": "Managed Payload and FastCDC inventory",
+      "tier": "C1",
+      "producer": "release/managed-payload.ts",
+      "consumers": ["installer", "android", "mod"],
+      "schemaPaths": ["release/payload.json"],
+      "fixturePaths": ["release/fixtures/managed-payload/manifest.txt"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C1-android-runtime",
+      "name": "Android launch and runtime manifests",
+      "tier": "C1",
+      "producer": "release/android-manifest.ts",
+      "consumers": ["android", "installer"],
+      "schemaPaths": ["release/manifest.ts"],
+      "fixturePaths": ["release/fixtures/android-carried-release.json"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C1-design-tokens",
+      "name": "Design tokens projection",
+      "tier": "C1",
+      "producer": "design/tokens.json",
+      "consumers": ["ui", "site", "mod", "android"],
+      "schemaPaths": ["design/tokens.json"],
+      "fixturePaths": ["design/build.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C2-web-api",
+      "name": "Server and Site WebApi",
+      "tier": "C2",
+      "producer": "bazaarplusplus-server/src/modules/web-account-api.ts",
+      "consumers": ["site", "server"],
+      "schemaPaths": ["bazaarplusplus-server/test/goldens/openapi.json"],
+      "fixturePaths": ["bazaarplusplus-site/test/worker.test.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C2-review-catalog",
+      "name": "Encounter Review catalog payload",
+      "tier": "C2",
+      "producer": "bazaarplusplus-server/src/modules/run-reviews.ts",
+      "consumers": ["site", "server"],
+      "schemaPaths": ["bazaarplusplus-server/src/http/schemas.ts"],
+      "fixturePaths": [
+        "bazaarplusplus-server/test/modules/run-reviews.test.ts"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C2-analyzer-report",
+      "name": "Analyzer highlights to daily report",
+      "tier": "C2",
+      "producer": "bazaarplusplus-analyzer/src/bazaarlens/highlights.py",
+      "consumers": ["server", "site", "bot"],
+      "schemaPaths": [],
+      "fixturePaths": [
+        "bazaarplusplus-analyzer/tests/fixtures/pipeline-golden.highlights.json"
+      ],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
+      "id": "C3-installer-ipc",
+      "name": "Installer Tauri Specta IPC",
+      "tier": "C3",
+      "producer": "bazaarplusplus-installer/src/types/generated/commands.ts",
+      "consumers": ["installer"],
+      "schemaPaths": [],
+      "fixturePaths": ["bazaarplusplus-installer/src/api/nativeCommands.ts"],
+      "compatibilitySla": "Backward compatible within the published major version",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    }
+  ]
+}

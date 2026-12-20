@@ -14,11 +14,12 @@ mod analyzer 'bazaarplusplus-analyzer/analyzer.just'
 mod android 'bazaarplusplus-android/android.just'
 mod release 'release/release.just'
 mod design 'design/design.just'
+mod governance 'governance/governance.just'
 mod runs 'packages/runs/runs.just'
 mod ui 'packages/ui/ui.just'
 
 # `just --fmt` does not descend into modules, so format each file explicitly.
-just_files := "JUSTFILE bazaarplusplus-mod/mod.just bazaarplusplus-installer/installer.just bazaarplusplus-site/site.just bazaarplusplus-ui-docs/ui-docs.just bazaarplusplus-server/server.just bazaarplusplus-bot/bot.just bazaarplusplus-analyzer/analyzer.just bazaarplusplus-android/android.just release/release.just design/design.just packages/runs/runs.just packages/ui/ui.just"
+just_files := "JUSTFILE bazaarplusplus-mod/mod.just bazaarplusplus-installer/installer.just bazaarplusplus-site/site.just bazaarplusplus-ui-docs/ui-docs.just bazaarplusplus-server/server.just bazaarplusplus-bot/bot.just bazaarplusplus-analyzer/analyzer.just bazaarplusplus-android/android.just release/release.just design/design.just governance/governance.just packages/runs/runs.just packages/ui/ui.just"
 
 # List commands without building or publishing anything.
 default:
@@ -111,3 +112,4 @@ commands-check:
     bun run typecheck
     bun run lint
     bun run test --project tooling
+    {{ quote(just_executable()) }} governance::check

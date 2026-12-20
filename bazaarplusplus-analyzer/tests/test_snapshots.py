@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -13,8 +14,19 @@ from bazaarlens.object_store import ObjectStoreError
 from bazaarlens.products import BUILDS, HEROES
 from bazaarlens.products.base import ContractViolation, ProductData
 from bazaarlens.products.builds import BuildRank, select_build_identities
-from bazaarlens.snapshots import SnapshotRunner
+from bazaarlens.snapshots import LATEST_CACHE_CONTROL, SnapshotRunner
 from tests.fakes import MemoryObjectStore
+
+
+def test_metrics_cache_control_matches_governance_registry() -> None:
+    registry = json.loads(Path(__file__).parents[2].joinpath("governance/cdn.json").read_bytes())
+    policy = next(
+        entry
+        for entry in registry["entries"]
+        if entry["bucket"] == "bazaarplusplus-public"
+        and entry["pattern"] == "metrics/v6/{heroes,builds}/latest.json"
+    )
+    assert re.sub(r"\s+", "", LATEST_CACHE_CONTROL) == re.sub(r"\s+", "", policy["cacheControl"])
 
 
 def _runner(store: FactStore, **kwargs) -> SnapshotRunner:

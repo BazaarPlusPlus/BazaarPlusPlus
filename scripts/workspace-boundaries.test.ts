@@ -85,6 +85,7 @@ const PRODUCT_LITERALS: Record<string, string[]> = {
 
 // An allowed data path is never an allowed import.
 function allowsProductPath(file: string, target: string): boolean {
+  if (file.startsWith('governance/')) return true;
   if (PRODUCT_LITERALS[file]?.includes(target)) return true;
   if (file.startsWith('design/'))
     return (
@@ -145,7 +146,9 @@ function stripComments(source: string): string {
 function findBoundaryViolations(): string[] {
   const violations: string[] = [];
   for (const file of tracked) {
-    const shared = SHARED.some(({ dir }) => file.startsWith(dir + '/'));
+    const shared =
+      file.startsWith('governance/') ||
+      SHARED.some(({ dir }) => file.startsWith(dir + '/'));
     const product = WEB_PRODUCTS.find(({ dir }) => file.startsWith(dir + '/'));
     if (!shared && (!product || !SOURCE_FILE.test(file))) continue;
     if (file.endsWith('.md')) continue;

@@ -24,6 +24,7 @@
     "scripts/**/*.ts",
     ".github/scripts/*.ts",
     "design/*.ts",
+    "governance/**/*.ts",
     ".agents/skills/*/scripts/*.ts",
     "bazaarplusplus-mod/scripts/**/*.ts",
     "vite.config.ts",

@@ -9,9 +9,10 @@ pre-commit:
     - name: workspace
       glob:
         - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
-        - '{release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
+        - '{release/**,scripts/**,.github/scripts/**,.github/workflows/**,.agents/skills/**,design/**,governance/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
         - 'bazaarplusplus-{analyzer,server}/{contracts,docs}/**/*.md'
+        - 'bazaarplusplus-{bot,server,site,ui-docs}/{wrangler*.toml,wrangler*.jsonc,src/env.ts,worker.ts}'
         - &catalog '{packages/ui/catalog.ts,packages/ui/src/catalog/**,bazaarplusplus-installer/src-tauri/card-catalog/**}'
         - &bundle 'bazaarplusplus-mod/{docs/contracts/**,tests/BundleV6Codec.Tests/fixtures/**}'
         - 'bazaarplusplus-mod/{global.json,build/game-libs.lock.json,build/ManagedPath.props,build/InteropPath.props}'

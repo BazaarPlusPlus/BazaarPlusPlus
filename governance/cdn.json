@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "domain": "cdn.bazaarplusplus.com",
+  "entries": [
+    {
+      "id": "public-card-art-webp",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "card-art/{<20hex>,tex-*}.webp",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["release/card-art"],
+      "consumers": ["site", "ui-docs"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-card-art-json",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "card-art/{fx-*,text-*,encounters-*}.json",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["release/card-art"],
+      "consumers": ["site", "ui-docs"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-managed-chunks",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/managed/chunks/**",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["release/managed-payload"],
+      "consumers": ["installer"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-android-interop",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/android/interop/**",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["release/android-interop"],
+      "consumers": ["installer"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "site-static-assets",
+      "bucket": "site",
+      "pattern": "assets/**",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["bazaarplusplus-site"],
+      "consumers": ["browser"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "ui-docs-static-assets",
+      "bucket": "ui-docs",
+      "pattern": "assets/**",
+      "tier": "T1",
+      "accessModel": "public",
+      "producers": ["bazaarplusplus-ui-docs"],
+      "consumers": ["browser"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-versioned-installer",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/<semver>/**",
+      "tier": "T2",
+      "accessModel": "public",
+      "producers": ["release"],
+      "consumers": ["installer", "site"],
+      "cacheControl": "public, max-age=31536000, immutable",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-latest-pointer",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/latest.json",
+      "tier": "T3a",
+      "accessModel": "public",
+      "producers": ["release/promote"],
+      "consumers": ["installer", "site", "bot"],
+      "cacheControl": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-latest-files",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/latest/**/*.json",
+      "tier": "T3a",
+      "accessModel": "public",
+      "producers": ["release/promote"],
+      "consumers": ["installer", "site"],
+      "cacheControl": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-game-status",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "game-status/*.json",
+      "tier": "T3a",
+      "accessModel": "public",
+      "producers": ["release/game-status"],
+      "consumers": ["installer", "site", "bot"],
+      "cacheControl": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-card-art-index",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "card-art/index.json",
+      "tier": "T3b",
+      "accessModel": "public",
+      "producers": ["release/card-art"],
+      "consumers": ["site", "ui-docs"],
+      "cacheControl": "public, max-age=600, s-maxage=3600, stale-while-revalidate=3600",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-metrics-latest",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "metrics/v6/{heroes,builds}/latest.json",
+      "tier": "T3b",
+      "accessModel": "public",
+      "producers": ["bazaarplusplus-analyzer"],
+      "consumers": ["site", "bot", "external"],
+      "cacheControl": "public,max-age=60,must-revalidate",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-mod-data",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "mod-data/**/*.json",
+      "tier": "T3b",
+      "accessModel": "public",
+      "producers": ["release/mod-data"],
+      "consumers": ["site", "bot"],
+      "cacheControl": "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600",
+      "edgeRule": "respect-origin",
+      "purgePolicy": "policy-defined",
+      "retention": "managed",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "public-candidates",
+      "bucket": "bazaarplusplus-public",
+      "pattern": "installer/candidates/**",
+      "tier": "T4",
+      "accessModel": "public",
+      "producers": ["release"],
+      "consumers": ["site", "installer"],
+      "cacheControl": "no-store",
+      "edgeRule": "bypass-cache",
+      "purgePolicy": "none",
+      "retention": "14d lifecycle",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "bundle-v6-private",
+      "bucket": "bazaarplusplus-bundle-v6",
+      "pattern": "bundles/**",
+      "tier": "T5",
+      "accessModel": "worker-binding",
+      "producers": ["bazaarplusplus-server"],
+      "consumers": ["bazaarplusplus-server", "analyzer"],
+      "cacheControl": "private, no-store",
+      "edgeRule": "bypass-cache",
+      "purgePolicy": "none",
+      "retention": "8d lifecycle",
+      "owner": "server",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "bundle-v6-analyzer-state",
+      "bucket": "bazaarplusplus-bundle-v6",
+      "pattern": "analyzer-state/**",
+      "tier": "T5",
+      "accessModel": "analyzer-s3",
+      "producers": ["bazaarplusplus-analyzer"],
+      "consumers": ["bazaarplusplus-analyzer"],
+      "cacheControl": "private, no-store",
+      "edgeRule": "bypass-cache",
+      "purgePolicy": "none",
+      "retention": "8 complete days",
+      "owner": "analyzer",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    },
+    {
+      "id": "game-libs-private",
+      "bucket": "bazaarplusplus-game-libs",
+      "pattern": "**",
+      "tier": "T5",
+      "accessModel": "s3-api",
+      "producers": ["release/game-libs"],
+      "consumers": ["release", "analyzer"],
+      "cacheControl": "private, no-store",
+      "edgeRule": "bypass-cache",
+      "purgePolicy": "none",
+      "retention": "lock-aware APK GC",
+      "owner": "release",
+      "budgetGuardrails": {
+        "classA": "monitor",
+        "classB": "monitor",
+        "storage": "monitor"
+      }
+    }
+  ]
+}

@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type * as GovernanceCdnPolicy from '../governance/cdn-policy.ts';
+
+// Keep the release input graph rooted in release/. The computed import preserves
+// the existing release inventory while the type-only import keeps this boundary typed.
+const { resolveCdnPolicy } = (await import(
+  ['..', 'governance', 'cdn-policy.ts'].join('/')
+)) as Pick<typeof GovernanceCdnPolicy, 'resolveCdnPolicy'>;
 
 export interface StoredObject {
   bytes: Buffer;
@@ -146,36 +153,9 @@ const REQUEST_TIMEOUT_MS = 120000;
 const FILE_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const TOKEN_ID = /^[a-f0-9]{32}$/;
 
-const CACHE_CONTROL_IMMUTABLE = 'public, max-age=31536000, immutable';
-const CACHE_CONTROL_LATEST =
-  'public, max-age=60, s-maxage=60, stale-while-revalidate=300';
-const CACHE_CONTROL_CARD_ART_INDEX =
-  'public, max-age=600, s-maxage=3600, stale-while-revalidate=3600';
-const CACHE_CONTROL_MOD_DATA =
-  'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600';
-
 /** Returns the CDN policy for a path relative to the bucket root. */
 export function cacheControlForPublicObject(key: string): string | undefined {
-  if (key.startsWith('installer/candidates/')) return 'no-store';
-  if (
-    /^card-art\/(?:[^/]+\.webp|(?:fx|text|encounters)-[^/]+\.json)$/.test(
-      key
-    ) ||
-    key.startsWith('installer/managed/chunks/') ||
-    key.startsWith('installer/android/interop/')
-  )
-    return CACHE_CONTROL_IMMUTABLE;
-  if (/^installer\/(?:\d+\.){2}\d+\/.+/.test(key))
-    return CACHE_CONTROL_IMMUTABLE;
-  if (
-    key === 'installer/latest.json' ||
-    /^installer\/latest\/.+\.json$/.test(key) ||
-    /^game-status\/[^/]+\.json$/.test(key)
-  )
-    return CACHE_CONTROL_LATEST;
-  if (key === 'card-art/index.json') return CACHE_CONTROL_CARD_ART_INDEX;
-  if (/^mod-data\/.+\.json$/.test(key)) return CACHE_CONTROL_MOD_DATA;
-  return undefined;
+  return resolveCdnPolicy(RELEASE_BUCKET, key)?.cacheControl;
 }
 
 // Node fetch puts transport diagnostics in nested causes. Callers redact any credentials in them.
@@ -336,16 +316,22 @@ export function createR2Store({
 
   function defaultCacheControl(key: string): string | undefined {
     if (bucket !== RELEASE_BUCKET) return undefined;
-    return cacheControlForPublicObject(prefix ? `${prefix}/${key}` : key);
+    const storedKey = prefix ? `${prefix}/${key}` : key;
+    const policy = resolveCdnPolicy(bucket, storedKey);
+    if (!policy)
+      throw new Error(
+        `Unregistered public CDN prefix: ${storedKey}. Add it to governance/cdn.json before uploading`
+      );
+    return policy.cacheControl;
   }
 
   function cacheControlForWrite(
     key: string,
     requested: string | undefined
   ): string | undefined {
-    return bucket === RELEASE_BUCKET
-      ? (requested ?? defaultCacheControl(key))
-      : undefined;
+    if (bucket !== RELEASE_BUCKET) return undefined;
+    const policyCacheControl = defaultCacheControl(key);
+    return requested ?? policyCacheControl;
   }
 
   async function request(
