@@ -95,9 +95,9 @@ export function SocketEffectBadge({ card }: { card: GameCard }) {
         <span className="bpp-socket-effect-icon" aria-hidden="true">
           {icon}
         </span>
-        <span className="bpp-socket-effect-name">
-          {effect.musicNote ?? effect.title}
-        </span>
+        {effect.kind === 'attribute' && (
+          <span className="bpp-socket-effect-name">{effect.title}</span>
+        )}
       </button>
       <span className="bpp-socket-effect-inline-tooltip" role="tooltip">
         <strong>{effect.title}</strong>
