@@ -2,11 +2,17 @@ import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import worker from '../src/index';
-import { logEvent } from '../src/observability';
+import { contractVersion, logEvent } from '../src/observability';
 import { makeBundleFixture, uploadRequest } from './fixtures/bundle';
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+test('contract versions accept bounded tokens and collapse untrusted values', () => {
+  expect(contractVersion('6.5.0')).toBe('6.5.0');
+  expect(contractVersion('https://example.invalid/version')).toBe('unknown');
+  expect(contractVersion('v'.repeat(65))).toBe('unknown');
 });
 
 test('exact forbidden fields are omitted and reported in encounter order', () => {

@@ -150,7 +150,7 @@ describe('route shell outcomes', () => {
     });
   });
 
-  test('logs classified 5xx errors for alerting but stays silent on 4xx', async () => {
+  test('logs classified 5xx errors and contract 4xx rejections', async () => {
     const errorLog = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
@@ -183,7 +183,15 @@ describe('route shell outcomes', () => {
 
     errorLog.mockClear();
     expect((await collection('?unknown=1')).status).toBe(400);
-    expect(errorLog).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: 'worker.http_error',
+        request_id: 'shell-ray',
+        route: '/bundles',
+        status: 400,
+        code: 'invalid_query'
+      })
+    );
   });
 
   test.each([

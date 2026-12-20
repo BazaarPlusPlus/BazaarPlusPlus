@@ -21,6 +21,7 @@ import {
   REVIEW_SHARE_TTL_MS
 } from '../limits';
 import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
+import { logError } from '../observability';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const MAX_BASE64_CHARS = Math.ceil(REVIEW_PAYLOAD_MAX_BYTES / 3) * 4;
@@ -91,6 +92,7 @@ export async function ingestRunReviews(
   try {
     body = await request.json();
   } catch {
+    logError('review.contract_rejection', { reason: 'invalid_json' });
     throw apiError('invalid_body', 'Request body is not valid JSON');
   }
   const reviews =
@@ -102,6 +104,7 @@ export async function ingestRunReviews(
     reviews.length === 0 ||
     reviews.length > REVIEW_BATCH_MAX_ITEMS
   ) {
+    logError('review.contract_rejection', { reason: 'invalid_batch_shape' });
     throw apiError(
       'invalid_body',
       `reviews must be an array of 1–${REVIEW_BATCH_MAX_ITEMS} items`,
@@ -110,6 +113,7 @@ export async function ingestRunReviews(
   }
   const parsed = RunReviewBatchRequest.safeParse(body);
   if (!parsed.success) {
+    logError('review.contract_rejection', { reason: 'schema_invalid' });
     const issue = parsed.error.issues[0];
     const [, index, field] = issue.path;
     const invalidField =
@@ -118,7 +122,13 @@ export async function ingestRunReviews(
       details: { index, field: invalidField ?? 'reviews' }
     });
   }
-  const rows = parsed.data.reviews.map(reviewRow);
+  let rows: ReturnType<typeof reviewRow>[];
+  try {
+    rows = parsed.data.reviews.map(reviewRow);
+  } catch (error) {
+    logError('review.contract_rejection', { reason: 'row_invalid' });
+    throw error;
+  }
   const db = env.REVIEWS_DB;
   const now = Date.now();
   try {
@@ -264,6 +274,7 @@ function parsePendingQuery(request: Request) {
   }
   const parsed = PendingQuery.safeParse(raw);
   if (!parsed.success) {
+    logError('review.contract_rejection', { reason: 'query_invalid' });
     const issue = parsed.error.issues[0];
     const field =
       issue.code === 'unrecognized_keys' ? issue.keys[0] : issue.path[0];
@@ -591,11 +602,14 @@ async function readReviewPayload(bytes: ArrayBuffer | number[]) {
   try {
     payload = await gunzipJson(new Uint8Array(bytes));
   } catch {
+    logError('review.payload_failure', { reason: 'parse_failed' });
     throw apiError('internal_error', 'Stored review is unreadable');
   }
   const parsed = PublicReviewPayload.safeParse(payload);
-  if (!parsed.success)
+  if (!parsed.success) {
+    logError('review.payload_failure', { reason: 'schema_invalid' });
     throw apiError('internal_error', 'Stored review is unreadable');
+  }
   return parsed.data;
 }
 

@@ -15,6 +15,7 @@ import {
   credentialsFromApiToken,
   putImmutableFile,
   putReplaceable,
+  parseR2ListXml,
   r2StoreFromApiToken,
   r2StoreFromEnvironment
 } from './r2-store.ts';
@@ -72,6 +73,28 @@ test('the S3 pair is the verified token id and the SHA-256 of the token value', 
   expect(fetchImpl.mock.calls[1]![0]).toBe(
     `${CLOUDFLARE_API}/accounts/${'b'.repeat(32)}/tokens/verify`
   );
+});
+
+test('ListObjectsV2 XML decodes escaped keys and continuation tokens', () => {
+  expect(
+    parseR2ListXml(
+      '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+        '<NextContinuationToken>next&amp;&lt;token</NextContinuationToken>' +
+        '<Contents><Key>card-art/a&amp;b&lt;c.webp</Key><Size>42</Size>' +
+        '<LastModified>2026-09-19T00:00:00.000Z</LastModified></Contents>' +
+        '</ListBucketResult>'
+    )
+  ).toEqual({
+    objects: [
+      {
+        key: 'card-art/a&b<c.webp',
+        size: 42,
+        lastModified: new Date('2026-09-19T00:00:00.000Z')
+      }
+    ],
+    isTruncated: true,
+    nextContinuationToken: 'next&<token'
+  });
 });
 
 test('a token-backed store signs requests with the derived pair after one verify call', async () => {

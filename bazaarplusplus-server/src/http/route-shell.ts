@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
-import { logError } from '../observability';
+import { contractVersion, logError } from '../observability';
 import { authenticateServiceToken, type ServiceScope } from './auth';
 import { htmlResponse, jsonError, jsonResponse } from './json';
 import type { RouteDocs } from './openapi';
@@ -126,12 +126,27 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
     });
   } catch (error) {
     if (error instanceof HttpError) {
-      if (error.status >= 500) {
+      if (error.status >= 400) {
+        const rawReason = error.details?.reason;
+        const reason =
+          error.code === 'invalid_bundle' &&
+          typeof rawReason === 'string' &&
+          /^[a-z][a-z0-9_]{0,63}$/.test(rawReason)
+            ? rawReason
+            : undefined;
         logError('worker.http_error', {
           request_id: requestId,
           route: path,
           status: error.status,
-          code: error.code
+          code: error.code,
+          ...(reason === undefined ? {} : { reason }),
+          ...(path === '/bundles' && request.headers.has('X-BPP-Mod-Version')
+            ? {
+                bundler_version: contractVersion(
+                  request.headers.get('X-BPP-Mod-Version')
+                )
+              }
+            : {})
         });
       }
       return errorResponse(error, requestId, error.headers);

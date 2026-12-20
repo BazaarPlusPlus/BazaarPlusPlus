@@ -489,6 +489,8 @@ function validateManifest(
     runId,
     uploaderAccountId: uploader,
     createdAtMs,
+    bundlerVersion:
+      typeof root.bundler_version === 'string' ? root.bundler_version : null,
     manifestBytes: bytes.byteLength,
     objectBytes: declaredObjectBytes,
     objectKey: `bundles/${day}/${root.bundle_id}.bundle`,
