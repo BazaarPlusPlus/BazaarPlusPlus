@@ -1318,7 +1318,7 @@ export async function handleWebApiRequest(
     return await dispatch(resolved.route, request, env, requestId);
   } catch (error) {
     if (error instanceof HttpError) {
-      if (error.status >= 500) {
+      if (error.status >= 400) {
         logError('web_api.http_error', {
           request_id: requestId,
           route: url.pathname,

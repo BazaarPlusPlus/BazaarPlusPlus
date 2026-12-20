@@ -100,3 +100,13 @@ export function logEvent(event: string, fields: Record<string, unknown>): void {
 export function logError(event: string, fields: Record<string, unknown>): void {
   writeLog((line) => console.error(line), event, fields);
 }
+
+const VERSION_TOKEN = /^v?\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+
+export function contractVersion(value: unknown): string {
+  return typeof value === 'string' &&
+    value.length <= 32 &&
+    VERSION_TOKEN.test(value)
+    ? value
+    : 'unknown';
+}

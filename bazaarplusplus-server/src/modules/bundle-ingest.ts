@@ -6,7 +6,7 @@ import { apiError, HttpError } from '../errors';
 import { clientRateLimitKey } from '../http/request';
 import type { BundleReceipt } from '../http/schemas';
 import { MAX_BUNDLE_BYTES, R2_RETENTION_MS } from '../limits';
-import { logError, logEvent } from '../observability';
+import { contractVersion, logError, logEvent } from '../observability';
 import {
   type CommitOutcome,
   commitBundle,
@@ -221,11 +221,30 @@ export async function ingestBundle(
   const inspectedAt = Date.now();
   if (existing?.kind === 'duplicate') {
     await opened.body.cancel('duplicate Bundle').catch(() => undefined);
+    logEvent('bundle.ingest', {
+      request_id: requestId,
+      bundle_id: descriptor.bundleId,
+      run_id: descriptor.runId,
+      bundler_version: contractVersion(
+        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+      ),
+      outcome: 'duplicate'
+    });
     return { status: 200, receipt: existing.receipt };
   }
   if (existing?.kind === 'conflict') {
     const error = conflictError(existing.reason);
     await opened.body.cancel(error).catch(() => undefined);
+    logEvent('bundle.ingest', {
+      request_id: requestId,
+      bundle_id: descriptor.bundleId,
+      run_id: descriptor.runId,
+      bundler_version: contractVersion(
+        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+      ),
+      outcome: 'conflict',
+      conflict_reason: existing.reason
+    });
     throw error;
   }
 
@@ -242,13 +261,25 @@ export async function ingestBundle(
       logError('bundle.ingest.orphan', {
         request_id: requestId,
         bundle_id: descriptor.bundleId,
-        object_key: descriptor.objectKey
+        object_key: descriptor.objectKey,
+        bundler_version: contractVersion(
+          request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+        )
       });
     }
     throw error;
   }
   const committedAt = Date.now();
   if (outcome.kind === 'duplicate') {
+    logEvent('bundle.ingest', {
+      request_id: requestId,
+      bundle_id: descriptor.bundleId,
+      run_id: descriptor.runId,
+      bundler_version: contractVersion(
+        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+      ),
+      outcome: 'duplicate'
+    });
     return { status: 200, receipt: outcome.receipt };
   }
   if (outcome.kind === 'conflict') {
@@ -257,6 +288,16 @@ export async function ingestBundle(
         () => undefined
       );
     }
+    logEvent('bundle.ingest', {
+      request_id: requestId,
+      bundle_id: descriptor.bundleId,
+      run_id: descriptor.runId,
+      bundler_version: contractVersion(
+        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+      ),
+      outcome: 'conflict',
+      conflict_reason: outcome.reason
+    });
     throw conflictError(outcome.reason);
   }
 
@@ -267,6 +308,9 @@ export async function ingestBundle(
     bytes: descriptor.objectBytes,
     has_screenshot: descriptor.screenshot !== null,
     outcome: 'stored',
+    bundler_version: contractVersion(
+      request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+    ),
     // store_ms covers the remaining body transfer and R2 finishing the PUT.
     manifest_ms: manifestReadAt - startedAt,
     inspect_ms: inspectedAt - manifestReadAt,

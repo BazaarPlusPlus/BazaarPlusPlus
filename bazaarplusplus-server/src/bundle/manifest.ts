@@ -44,6 +44,7 @@ export interface ValidatedBundleDescriptor {
   runId: string;
   uploaderAccountId: string;
   createdAtMs: number;
+  bundlerVersion: string | null;
   manifestBytes: number;
   objectBytes: number;
   objectKey: string;

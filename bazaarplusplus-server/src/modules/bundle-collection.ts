@@ -14,7 +14,6 @@ import {
   SYNC_MAX_LOOKBACK_MS,
   SYNC_SETTLE_LAG_MS
 } from '../limits';
-import { logEvent } from '../observability';
 import {
   createBundleDownloadSigner,
   type SignedBundleDownload,
@@ -34,7 +33,6 @@ interface BazaarDbRow extends CollectionRow {
 
 // D1 can use the partial index only when the query repeats its WHERE clause.
 interface CollectionFeed<Row extends CollectionRow, Item> {
-  event: string;
   columns: string;
   index: string;
   filter: string;
@@ -54,7 +52,6 @@ function baseItem(
 }
 
 const ALL_BUNDLES: CollectionFeed<CollectionRow, BundleCollectionItem> = {
-  event: 'bundle.collection',
   columns: 'bundle_id, available_at_ms, object_key',
   index: 'idx_bundles_available',
   filter: '',
@@ -62,7 +59,6 @@ const ALL_BUNDLES: CollectionFeed<CollectionRow, BundleCollectionItem> = {
 };
 
 const SCREENSHOT_BUNDLES: CollectionFeed<BazaarDbRow, BazaarDbBundleItem> = {
-  event: 'bazaardb.collection',
   columns: 'bundle_id, available_at_ms, object_key, run_id, bundle_sha256',
   index: 'idx_bundles_screenshot_available',
   filter: ' AND has_screenshot = 1',
@@ -104,23 +100,22 @@ function integer(value: string | null, field: string): number {
 export function collectBundles(
   request: Request,
   env: Env,
-  requestId: string
+  _requestId: string
 ): Promise<CollectionPage<BundleCollectionItem>> {
-  return collectPage(request, env, requestId, ALL_BUNDLES);
+  return collectPage(request, env, ALL_BUNDLES);
 }
 
 export function collectBazaarDbBundles(
   request: Request,
   env: Env,
-  requestId: string
+  _requestId: string
 ): Promise<CollectionPage<BazaarDbBundleItem>> {
-  return collectPage(request, env, requestId, SCREENSHOT_BUNDLES);
+  return collectPage(request, env, SCREENSHOT_BUNDLES);
 }
 
 async function collectPage<Row extends CollectionRow, Item>(
   request: Request,
   env: Env,
-  requestId: string,
   feed: CollectionFeed<Row, Item>
 ): Promise<CollectionPage<Item>> {
   const url = new URL(request.url);
@@ -238,13 +233,6 @@ async function collectPage<Row extends CollectionRow, Item>(
   );
   const items = returned.map((row, index) => feed.item(row, downloads[index]));
   const last = returned.at(-1);
-  logEvent(feed.event, {
-    request_id: requestId,
-    available_from_ms: from,
-    available_before_ms: before,
-    row_count: returned.length,
-    has_next: hasNext
-  });
   return {
     window: { available_from_ms: from, available_before_ms: before },
     items,

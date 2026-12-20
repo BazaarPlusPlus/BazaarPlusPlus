@@ -124,11 +124,34 @@ export interface CopyImmutableOptions {
 
 export type PutImmutableFileOutcome = 'uploaded' | 'present';
 
-type R2Method = 'GET' | 'HEAD' | 'PUT';
+type R2Method = 'GET' | 'HEAD' | 'PUT' | 'DELETE';
 
 interface RequestOptions {
   payloadHash?: string;
   timeoutMs?: number;
+  query?: Record<string, string>;
+  bucketRoot?: boolean;
+}
+
+export interface R2ObjectSummary {
+  key: string;
+  size: number;
+  lastModified: Date | null;
+}
+
+export interface R2ListResult {
+  objects: R2ObjectSummary[];
+  isTruncated: boolean;
+  nextContinuationToken: string | null;
+}
+
+export interface R2BucketAdmin {
+  get(key: string, options?: GetOptions): Promise<StoredObject | null>;
+  list(options?: {
+    prefix?: string;
+    continuationToken?: string;
+  }): Promise<R2ListResult>;
+  delete(key: string): Promise<void>;
 }
 
 interface TokenVerification {
@@ -314,6 +337,10 @@ export function createR2Store({
     return `/${encode(bucket)}/${stored.split('/').map(encode).join('/')}`;
   }
 
+  function encodedBucketRootPath(): string {
+    return `/${encode(bucket)}/`;
+  }
+
   function defaultCacheControl(key: string): string | undefined {
     if (bucket !== RELEASE_BUCKET) return undefined;
     const storedKey = prefix ? `${prefix}/${key}` : key;
@@ -339,14 +366,21 @@ export function createR2Store({
     key: string,
     body?: Buffer | ReadableStream<Uint8Array>,
     extraHeaders: Record<string, string> = {},
-    { payloadHash, timeoutMs }: RequestOptions = {}
+    { payloadHash, timeoutMs, query, bucketRoot = false }: RequestOptions = {}
   ): Promise<Response> {
     if (payloadHash === undefined) {
       if (body instanceof ReadableStream)
         throw new Error('A streamed R2 request needs its payload hash');
       payloadHash = digest(body ?? Buffer.alloc(0));
     }
-    const uri = encodedStoredPath(key);
+    const path = bucketRoot ? encodedBucketRootPath() : encodedStoredPath(key);
+    const queryEntries = Object.entries(query ?? {}).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0
+    );
+    const queryString = queryEntries
+      .map(([name, value]) => `${encode(name)}=${encode(value)}`)
+      .join('&');
+    const uri = queryString ? `${path}?${queryString}` : path;
     const { accessKeyId, secretAccessKey } = await resolveCredentials();
     const date = now()
       .toISOString()
@@ -368,8 +402,8 @@ export function createR2Store({
     const signedHeaders = names.join(';');
     const canonical = [
       method,
-      uri,
-      '',
+      path,
+      queryString,
       canonicalHeaders,
       signedHeaders,
       payloadHash
@@ -416,6 +450,8 @@ export function createR2Store({
   }
 
   return {
+    requestAdmin: (method: R2Method, key: string, options?: RequestOptions) =>
+      request(method, key, undefined, {}, options),
     async get(key, { maxBytes = 1024 * 1024 } = {}) {
       const response = await request('GET', key);
       if (response.status === 404) {
@@ -589,6 +625,131 @@ export function createR2Store({
         fs.createWriteStream(file)
       );
       return { size: fs.statSync(file).size };
+    }
+  } as ObjectStore & {
+    requestAdmin: (
+      method: R2Method,
+      key: string,
+      options?: RequestOptions
+    ) => Promise<Response>;
+  };
+}
+
+function decodeXmlEntities(value: string): string {
+  return value.replace(
+    /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,
+    (entity) => {
+      const normalized = entity.toLowerCase();
+      if (normalized === '&amp;') return '&';
+      if (normalized === '&lt;') return '<';
+      if (normalized === '&gt;') return '>';
+      if (normalized === '&quot;') return '"';
+      if (normalized === '&apos;') return "'";
+      const code = normalized.startsWith('&#x')
+        ? Number.parseInt(entity.slice(3, -1), 16)
+        : Number.parseInt(entity.slice(2, -1), 10);
+      return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : entity;
+    }
+  );
+}
+
+function xmlTag(xml: string, tag: string): string | null {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml);
+  return match ? decodeXmlEntities(match[1]) : null;
+}
+
+export function parseR2ListXml(xml: string): R2ListResult {
+  if (!/<ListBucketResult(?:\s|>)/.test(xml) || /<Error(?:\s|>)/.test(xml))
+    throw new Error('R2 ListObjectsV2 returned an invalid XML document');
+  const objects: R2ObjectSummary[] = [];
+  for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const content = match[1];
+    const key = xmlTag(content, 'Key');
+    const sizeText = xmlTag(content, 'Size');
+    const size = Number(sizeText);
+    if (
+      key === null ||
+      sizeText === null ||
+      !/^\d+$/.test(sizeText) ||
+      !Number.isSafeInteger(size) ||
+      size < 0
+    )
+      throw new Error('R2 ListObjectsV2 returned an invalid object');
+    const lastModifiedText = xmlTag(content, 'LastModified');
+    const lastModified = lastModifiedText ? new Date(lastModifiedText) : null;
+    objects.push({
+      key,
+      size,
+      lastModified:
+        lastModified && !Number.isNaN(lastModified.getTime())
+          ? lastModified
+          : null
+    });
+  }
+  const truncated = xmlTag(xml, 'IsTruncated') === 'true';
+  return {
+    objects,
+    isTruncated: truncated,
+    nextContinuationToken: xmlTag(xml, 'NextContinuationToken')
+  };
+}
+
+export function createR2BucketAdmin({
+  accountId,
+  accessKeyId,
+  secretAccessKey,
+  credentials,
+  bucket,
+  fetchImpl = fetch,
+  now = () => new Date()
+}: Omit<CreateR2StoreOptions, 'prefix'> & { bucket: string }): R2BucketAdmin {
+  const store = createR2Store({
+    accountId,
+    accessKeyId,
+    secretAccessKey,
+    credentials,
+    bucket,
+    prefix: '',
+    fetchImpl,
+    now
+  });
+  // The admin methods intentionally share the store's signer while leaving
+  // ObjectStore unchanged for all release publishing callers and mocks.
+  const storeWithAdmin = store as ObjectStore & {
+    requestAdmin: (
+      method: R2Method,
+      key: string,
+      options?: RequestOptions
+    ) => Promise<Response>;
+  };
+  return {
+    get: (key: string, options?: GetOptions) => store.get(key, options),
+    async list({ prefix = '', continuationToken } = {}) {
+      const response = await storeWithAdmin.requestAdmin('GET', '', {
+        bucketRoot: true,
+        query: {
+          'list-type': '2',
+          ...(prefix ? { prefix } : {}),
+          ...(continuationToken
+            ? { 'continuation-token': continuationToken }
+            : {})
+        }
+      });
+      if (response.status !== 200)
+        throw new Error(`R2 LIST failed with HTTP ${response.status}`);
+      return parseR2ListXml(await response.text());
+    },
+    async delete(key: string) {
+      const response = await storeWithAdmin.requestAdmin('DELETE', key);
+      if (
+        response.status !== 200 &&
+        response.status !== 204 &&
+        response.status !== 404
+      )
+        throw new Error(`R2 DELETE ${key} failed with HTTP ${response.status}`);
+      await response.body?.cancel();
     }
   };
 }
