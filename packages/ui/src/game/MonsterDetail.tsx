@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { cx } from '../cx';
 import { Board, SkillStrip } from './Board';
-import { CardChip, TierLabel, type GameCard } from './Card';
+import { TierLabel, type GameCard } from './Card';
 import { useOptionalCardCatalog } from './catalog';
 import { EncounterArt } from './EncounterTile';
 import type { EncounterDefinition } from './encounter-types';
@@ -65,28 +65,6 @@ export function MonsterDetail({
       id: `${skill.templateId}-${index}`
     }));
   }, [monster, catalog]);
-
-  const drops = useMemo<Array<{ key: string; card: GameCard }>>(() => {
-    if (!monster) return [];
-    const seen = new Set<string>();
-    const out: Array<{ key: string; card: GameCard }> = [];
-    for (let i = 0; i < monster.board.length; i++) {
-      const id = monster.board[i].templateId.toLowerCase();
-      const card = boardCards[i];
-      if (seen.has(id) || !card) continue;
-      seen.add(id);
-      out.push({ key: id, card });
-    }
-    const skills = monster.skills ?? [];
-    for (let i = 0; i < skills.length; i++) {
-      const id = skills[i].templateId.toLowerCase();
-      const card = skillCards[i];
-      if (seen.has(id) || !card) continue;
-      seen.add(id);
-      out.push({ key: id, card });
-    }
-    return out;
-  }, [monster, boardCards, skillCards]);
 
   const healthIcon = catalog?.icon('stat-health') ?? catalog?.icon('health');
   const goldIcon = catalog?.icon('stat-coins') ?? catalog?.icon('coins');
@@ -201,16 +179,6 @@ export function MonsterDetail({
                 emptyLabel={terms.emptySkills}
                 missingLabel={terms.missingSkills}
               />
-            </section>
-          )}
-          {drops.length > 0 && (
-            <section className="bpp-encounter-section">
-              <h3>{encTerms.drops}</h3>
-              <div className="bpp-monster-drops">
-                {drops.map(({ key, card }) => (
-                  <CardChip key={key} card={card} title={card.name} />
-                ))}
-              </div>
             </section>
           )}
         </div>

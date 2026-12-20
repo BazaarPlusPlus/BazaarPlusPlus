@@ -807,8 +807,7 @@ const zh: LocalizedSiteCopy = {
   },
   codex: {
     title: '游戏图鉴',
-    subtitle:
-      '检索物品、技能、野怪阵容与掉落、技能训练师、商人卡池以及事件与祭坛。',
+    subtitle: '检索物品、技能、野怪阵容、技能训练师、商人卡池以及事件与祭坛。',
     filtersLabel: '图鉴筛选',
     tabLabel: '图鉴分类',
     tabs: {
@@ -1520,7 +1519,7 @@ const en: LocalizedSiteCopy = {
   codex: {
     title: 'Game Codex',
     subtitle:
-      'Browse items, skills, monster boards and drops, skill trainers, merchant pools, and events.',
+      'Browse items, skills, monster boards, skill trainers, merchant pools, and events.',
     filtersLabel: 'Codex filters',
     tabLabel: 'Codex category',
     tabs: {

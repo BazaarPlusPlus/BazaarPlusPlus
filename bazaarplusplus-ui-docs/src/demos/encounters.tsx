@@ -57,10 +57,7 @@ export default function Encounters({ lang }: DemoProps) {
         aria-labelledby="monster-detail-demo"
       >
         <h2 className="text-bpp-title" id="monster-detail-demo">
-          {t(
-            '野怪详情（阵容、技能与掉落）',
-            'Monster detail (board, skills, and drops)'
-          )}
+          {t('野怪详情（阵容与技能）', 'Monster detail (board and skills)')}
         </h2>
         <div className="min-w-0 rounded-bpp-inner border border-bpp-line bg-bpp-canvas p-4">
           <MonsterDetail
