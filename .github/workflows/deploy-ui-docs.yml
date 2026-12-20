@@ -31,6 +31,7 @@ jobs:
     name: Deploy UI docs (${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: ui-docs-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
     env:
       TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
       WRANGLER_SEND_METRICS: 'false'
@@ -45,9 +46,13 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
-      - run: bun run playwright install --with-deps chromium
+      - if: github.event_name != 'push'
+        run: bun run playwright install --with-deps chromium
         working-directory: bazaarplusplus-ui-docs
-      - run: BPP_UI_DOCS_PREBUILT=1 just ui-docs::check ui-docs::test
+      - if: github.event_name == 'push'
+        run: just ui-docs::build
+      - if: github.event_name != 'push'
+        run: BPP_UI_DOCS_PREBUILT=1 just ui-docs::check ui-docs::test
       - name: Deploy checked assets
         working-directory: bazaarplusplus-ui-docs
         env:

@@ -6,6 +6,10 @@ on:
       channel:
         type: string
         required: true
+      include_macos_ptr:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -45,6 +49,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: bazaarplusplus-mod/global.json
+          cache: true
+          cache-dependency-path: bazaarplusplus-mod/**/packages.lock.json
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.58.0
@@ -150,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(needs.capture.outputs.platforms) }}
+        platform: ${{ fromJSON(inputs.channel == 'ptr' && inputs.include_macos_ptr != true && '["windows"]' || needs.capture.outputs.platforms) }}
     runs-on: ${{ matrix.platform == 'macos' && 'macos-26' || 'windows-latest' }}
     timeout-minutes: 45
     defaults:
@@ -192,6 +198,7 @@ jobs:
             artifacts/verification/
             bazaarplusplus-mod/artifacts/tests/
           if-no-files-found: warn
+          retention-days: 14
 
   open:
     needs: [capture, verify]

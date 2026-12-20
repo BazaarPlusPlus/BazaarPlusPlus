@@ -2,7 +2,7 @@ name: Operations / Analyzer
 
 on:
   schedule:
-    - cron: '23 */3 * * *'
+    - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
       publish:

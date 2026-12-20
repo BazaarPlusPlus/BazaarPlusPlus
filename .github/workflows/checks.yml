@@ -178,6 +178,7 @@ jobs:
             bazaarplusplus-site/test-results/
             bazaarplusplus-site/e2e/__snapshots__/
           if-no-files-found: ignore
+          retention-days: 14
       - if: env.PROJECT == 'ui-docs'
         run: BPP_UI_DOCS_PREBUILT=1 just ui-docs::check ui-docs::test
       - if: env.PROJECT == 'server'
@@ -349,13 +350,13 @@ jobs:
         shell: bash
     env:
       BPP_CI_PLATFORM: macos
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps: &mod-steps
       - name: Require private store credentials
         run: |
           if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo '::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing; selected Mod checks cannot run.'
+            echo '::error::CLOUDFLARE_CI_READ_TOKEN, CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNT_ID is missing; selected Mod checks cannot run.'
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -386,6 +387,7 @@ jobs:
             artifacts/verification/
             bazaarplusplus-mod/artifacts/tests/
           if-no-files-found: warn
+          retention-days: 14
       - name: Preserve Combat Impact corpus evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -393,6 +395,7 @@ jobs:
           name: combat-impact-corpus-${{ env.BPP_CI_PLATFORM }}
           path: bazaarplusplus-mod/artifacts/combat-impact-corpus/*.json
           if-no-files-found: error
+          retention-days: 14
       - if: needs.classify.outputs.compatibility == 'true'
         run: just mod::matrix staging ptr
 
@@ -407,7 +410,7 @@ jobs:
         shell: bash
     env:
       BPP_CI_PLATFORM: windows
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps: *mod-steps
 
@@ -418,13 +421,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Require private store credentials
         run: |
           if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo '::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing; selected Mod checks cannot run.'
+            echo '::error::CLOUDFLARE_CI_READ_TOKEN, CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNT_ID is missing; selected Mod checks cannot run.'
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -456,6 +459,7 @@ jobs:
             artifacts/verification/
             bazaarplusplus-mod/artifacts/tests/
           if-no-files-found: warn
+          retention-days: 14
 
   android:
     name: Android App (ubuntu-latest)
@@ -502,6 +506,7 @@ jobs:
             bazaarplusplus-android/app/build/reports/
             bazaarplusplus-android/app/build/test-results/
           if-no-files-found: warn
+          retention-days: 14
 
   summary:
     name: ${{ github.event_name == 'workflow_dispatch' && format('Manual checks ({0}/{1})', inputs.scope, inputs.platform) || 'Checks summary' }}
@@ -539,7 +544,7 @@ jobs:
       - run: bun .github/scripts/checks-summary.ts
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
-          MOD_CREDENTIALS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+          MOD_CREDENTIALS: ${{ (secrets.CLOUDFLARE_CI_READ_TOKEN != '' || secrets.CLOUDFLARE_API_TOKEN != '') && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
 
   bot-mod-boundary:
     name: Bot Mod dependency boundary

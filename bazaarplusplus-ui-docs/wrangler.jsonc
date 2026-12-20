@@ -1,4 +1,5 @@
 {
+  "observability": { "enabled": true },
   "name": "bazaarplusplus-ui-docs",
   "compatibility_date": "2026-04-25",
   "workers_dev": false,
