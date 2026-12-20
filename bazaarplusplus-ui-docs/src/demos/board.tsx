@@ -66,7 +66,7 @@ const sampleSlots: readonly {
     en: 'Kicks',
     size: 2,
     tier: 'Gold',
-    slot: 8,
+    slot: 7,
     stats: {
       gems: [
         { kind: 'heal', value: 10 },
@@ -118,6 +118,26 @@ export default function BoardDemo({ lang }: DemoProps) {
       { id: skill.id }
     )
   );
+  const socket = (templateId: string, slot: number) =>
+    Object.assign(
+      catalogCard({
+        templateId,
+        type: 'SocketEffect',
+        tier: 'Gold',
+        enchant: null
+      }),
+      { id: `socket-${templateId}`, slot, size: 1 }
+    );
+  const mixedSocketCards = [
+    ...cards,
+    socket('38686c0c-ef93-4fb3-81ce-4f5f6d918f11', 1),
+    socket('04eca54a-69bf-4874-8b6d-56d284bb58be', 3)
+  ];
+  const separatedSocketEffects = [
+    socket('c017c0dd-af3c-47e0-b510-3661d9dcd7f2', 5),
+    socket('d5515ae3-b98d-4272-8add-82f441969ffe', 7),
+    socket('a9adbfdc-567e-4fe6-a9e3-7eded0bc1279', 9)
+  ];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6">
       <div className="bpp-loadout">
@@ -148,6 +168,24 @@ export default function BoardDemo({ lang }: DemoProps) {
           <SkillStrip cards={skills} frame={frameMode} {...skillLabels} />
         </section>
       </div>
+      <section className="grid min-w-0 gap-2 border-t border-bpp-line pt-4">
+        <h2 className="text-sm font-semibold">
+          {translate(lang, '槽位效果', 'Board socket effects')}
+        </h2>
+        <p className="text-sm text-bpp-text-2">
+          {translate(
+            lang,
+            'D/F 音符混在 cards 中，火位、冰位和空槽位上的 A 音符通过 socketEffects 传入。',
+            'D/F Notes are mixed into cards. Stove, Cooler, and an A Note on an empty slot use socketEffects.'
+          )}
+        </p>
+        <Board
+          cards={mixedSocketCards}
+          socketEffects={separatedSocketEffects}
+          frame={frameMode}
+          {...boardLabels}
+        />
+      </section>
       <details className="border-t border-bpp-line pt-3 text-sm text-bpp-text-2">
         <summary className="cursor-pointer">
           {translate(

@@ -738,6 +738,51 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
     ] {
         definition.insert(out.into(), card.get(key).cloned().unwrap_or(Value::Null));
     }
+    match card["$type"].as_str() {
+        Some("TCardMusicNoteSocketEffect") => {
+            let note = card["MusicNote"].as_str().unwrap_or_default();
+            let (tag, icon) = match note {
+                "A" => (Some("Weapon"), "damage"),
+                "B" => (Some("Burn"), "burn"),
+                "C" => (Some("Slow"), "slow"),
+                "D" => (Some("Shield"), "shield"),
+                "E" => (Some("Heal"), "heal"),
+                "F" => (Some("Haste"), "haste"),
+                "G" => (Some("Tempo"), "tempo"),
+                _ => (None, "gem"),
+            };
+            let mut socket = json!({
+                "kind": "musicNote", "musicNote": note, "icon": icon
+            });
+            if let Some(tag) = tag {
+                socket["tag"] = json!(tag);
+            }
+            definition.insert("socketEffect".into(), socket);
+        }
+        Some("TCardSocketEffect") => {
+            let attribute = card["Auras"]
+                .as_object()
+                .into_iter()
+                .flat_map(|a| a.values())
+                .find_map(|a| {
+                    a["Action"]["AttributeType"]
+                        .as_str()
+                        .filter(|attribute| matches!(*attribute, "Heated" | "Chilled"))
+                })
+                .unwrap_or_default();
+            let (attribute, icon) = match attribute {
+                "Heated" => (Some("heated"), "burn"),
+                "Chilled" => (Some("chilled"), "freeze"),
+                _ => (None, "gem"),
+            };
+            let mut socket = json!({ "kind": "attribute", "icon": icon });
+            if let Some(attribute) = attribute {
+                socket["attribute"] = json!(attribute);
+            }
+            definition.insert("socketEffect".into(), socket);
+        }
+        _ => {}
+    }
     definition.insert(
         "attributes".into(),
         Value::Object(
@@ -969,6 +1014,8 @@ pub(crate) fn strip(s: &str) -> &str {
 pub(crate) struct GameCards {
     /// Item and skill JSON rows in SQLite scan order.
     pub definitions: Vec<(String, Value)>,
+    /// Socket effects are kept in their own Card Text map so Item and Skill consumers remain stable.
+    pub socket_effects: Vec<(String, Value)>,
     /// Combat, event and pedestal encounter JSON rows in SQLite scan order.
     pub encounters: Vec<(String, Value)>,
     /// Encounter step JSON rows keyed by template id.
@@ -985,6 +1032,7 @@ pub(crate) struct GameCards {
 
 pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     let mut definitions = Vec::new();
+    let mut socket_effects = Vec::new();
     let mut encounters = Vec::new();
     let mut steps = HashMap::new();
     let mut cards = Vec::new();
@@ -1008,7 +1056,11 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
         }
         let kind = data["$type"].as_str();
         let is_definition = matches!(kind, Some("TCardItem" | "TCardSkill"));
-        if !is_definition {
+        let is_socket_effect = matches!(
+            kind,
+            Some("TCardMusicNoteSocketEffect" | "TCardSocketEffect")
+        );
+        if !is_definition && !is_socket_effect {
             if let Some(key) = title_obj
                 .and_then(|t| t.get("Key"))
                 .and_then(Value::as_str)
@@ -1023,6 +1075,8 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
                 *k,
                 "TCardItem"
                     | "TCardSkill"
+                    | "TCardMusicNoteSocketEffect"
+                    | "TCardSocketEffect"
                     | "TCardEncounterCombat"
                     | "TCardEncounterEvent"
                     | "TCardEncounterPedestal"
@@ -1030,9 +1084,13 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
             )
         }) {
             let art = art_key(&data).map(str::to_owned);
-            cards.push((id.clone(), kind.to_owned(), art));
+            if !is_socket_effect {
+                cards.push((id.clone(), kind.to_owned(), art));
+            }
             if is_definition {
                 definitions.push((id.clone(), data));
+            } else if is_socket_effect {
+                socket_effects.push((id.clone(), data));
             } else if kind == "TCardEncounterStep" {
                 steps.insert(id.clone(), data);
             } else {
@@ -1043,6 +1101,7 @@ pub(crate) fn read_game_cards(db: &Connection) -> Result<GameCards> {
     }
     Ok(GameCards {
         definitions,
+        socket_effects,
         encounters,
         steps,
         cards,
@@ -1214,6 +1273,17 @@ fn format_num(num: &Num, unit: &str, locale: &str) -> String {
     }
 }
 
+fn socket_effect_title_override(locale: &str, template_id: &str) -> Option<&'static str> {
+    if locale != "zh" {
+        return None;
+    }
+    match template_id {
+        "c017c0dd-af3c-47e0-b510-3661d9dcd7f2" => Some("火位"),
+        "d5515ae3-b98d-4272-8add-82f441969ffe" => Some("冰位"),
+        _ => None,
+    }
+}
+
 /// A previously written Card Text, to keep cards GameData no longer has.
 pub struct Previous<'a> {
     pub dir: &'a Path,
@@ -1241,6 +1311,7 @@ pub(crate) fn write_card_text(
     let tooltips: String = db.query_row("SELECT data FROM tooltips", [], |r| text_column(r, 0))?;
     let keywords = ordered_object(&tooltips)?;
     let definitions = &game_cards.definitions;
+    let socket_definitions = &game_cards.socket_effects;
     let current = &game_cards.current;
     let mut files = BTreeMap::new();
     for locale in LOCALES {
@@ -1259,6 +1330,14 @@ pub(crate) fn write_card_text(
                 key.clone(),
                 card_definition(card, &language).with_context(|| key.clone())?,
             );
+        }
+        let mut socket_effects = BTreeMap::new();
+        for (key, card) in socket_definitions {
+            let mut definition = card_definition(card, &language).with_context(|| key.clone())?;
+            if let Some(title) = socket_effect_title_override(locale, key) {
+                definition["title"] = json!(title);
+            }
+            socket_effects.insert(key.clone(), definition);
         }
         let mut tags = BTreeSet::new();
         for card in cards.values() {
@@ -1315,17 +1394,33 @@ pub(crate) fn write_card_text(
                     current,
                     &tags,
                     &mut cards,
+                    &mut socket_effects,
                     &mut extra_names,
                     &mut language,
                     &mut tag_labels,
                 )?;
             }
         }
-        let (cards, enchantments) = shared_enchantments(&cards);
+        for key in socket_effects.keys() {
+            extra_names.remove(key);
+        }
+        let mut all_definitions = cards;
+        all_definitions.extend(socket_effects);
+        let (all_definitions, enchantments) = shared_enchantments(&all_definitions);
+        let socket_effects = all_definitions
+            .iter()
+            .filter(|(_, card)| card.get("socketEffect").is_some())
+            .map(|(key, card)| (key.clone(), card.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let cards = all_definitions
+            .into_iter()
+            .filter(|(key, _)| !socket_effects.contains_key(key))
+            .collect::<BTreeMap<_, _>>();
         let mut payload = json!({
             "version": TEXT_VERSION,
             "locale": locale,
             "cards": cards,
+            "socketEffects": socket_effects,
             "enchantments": enchantments,
             "keywords": language.keywords,
             "tagLabels": tag_labels,
@@ -1351,6 +1446,7 @@ fn merge_previous(
     current: &HashSet<String>,
     tags: &BTreeSet<String>,
     cards: &mut BTreeMap<String, Value>,
+    socket_effects: &mut BTreeMap<String, Value>,
     extra_names: &mut BTreeMap<String, String>,
     language: &mut Language,
     tag_labels: &mut Map<String, Value>,
@@ -1365,11 +1461,8 @@ fn merge_previous(
     let shared = prior["enchantments"]
         .as_array()
         .context("missing shared enchantments")?;
-    for (key, card) in prior["cards"].as_object().into_iter().flatten() {
-        if current.contains(key) {
-            continue;
-        }
-        let mut card = card.clone();
+    let restore = |card: &Value| -> Result<Value> {
+        let mut restored = card.clone();
         let mut inline = Map::new();
         for (name, effect) in card["enchantments"].as_object().into_iter().flatten() {
             let resolved = effect
@@ -1379,8 +1472,20 @@ fn merge_previous(
                 .context("bad enchantment position")?;
             inline.insert(name.clone(), resolved);
         }
-        card["enchantments"] = Value::Object(inline);
-        cards.insert(key.clone(), card);
+        restored["enchantments"] = Value::Object(inline);
+        Ok(restored)
+    };
+    for (key, card) in prior["cards"].as_object().into_iter().flatten() {
+        if current.contains(key) {
+            continue;
+        }
+        cards.insert(key.clone(), restore(card)?);
+    }
+    for (key, card) in prior["socketEffects"].as_object().into_iter().flatten() {
+        if current.contains(key) {
+            continue;
+        }
+        socket_effects.insert(key.clone(), restore(card)?);
     }
     if locale != "en" {
         for (key, name) in prior["names"].as_object().into_iter().flatten() {
@@ -1460,6 +1565,95 @@ mod tests {
             .iter()
             .find(|s| s.get("tiers").is_some())
             .unwrap()["tiers"]
+    }
+
+    fn socket_card(note: Option<&str>, attribute: Option<&str>) -> Value {
+        let title = match note {
+            Some(note) => format!("{note} Note ({})", note),
+            None => attribute.unwrap_or("Socket effect").to_owned(),
+        };
+        let tooltip = match note {
+            Some(note) => format!("The {note} item here has its cooldown reduced by {{aura.0}}%"),
+            None => format!("The item here is {}", attribute.unwrap_or("Socket effect")),
+        };
+        let title_key = hex(&Md5::digest(title.as_bytes()));
+        let tooltip_key = hex(&Md5::digest(tooltip.as_bytes()));
+        let mut card = json!({
+            "$type": if note.is_some() {
+                "TCardMusicNoteSocketEffect"
+            } else {
+                "TCardSocketEffect"
+            },
+            "Type": "SocketEffect",
+            "Size": "Small",
+            "Tags": [],
+            "StartingTier": "Gold",
+            "Localization": {
+                "Title": { "Key": title_key, "Text": title },
+                "Tooltips": [{ "Content": { "Key": tooltip_key, "Text": tooltip } }]
+            },
+            "Tiers": {
+                "Gold": {
+                    "Attributes": { "Custom_0": 10 },
+                    "AbilityIds": [],
+                    "AuraIds": ["0"],
+                    "TooltipIds": [0]
+                }
+            }
+        });
+        if let Some(note) = note {
+            card["MusicNote"] = json!(note);
+            card["Auras"] = json!({
+                "0": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "PercentCooldownReduction",
+                        "Operation": "Add",
+                        "Value": {
+                            "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "Custom_0",
+                            "Target": { "$type": "TTargetCardSelf" }
+                        }
+                    }
+                }
+            });
+        } else {
+            card["Auras"] = json!({
+                "0": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": attribute,
+                        "Operation": "Add",
+                        "Value": {
+                            "$type": "TReferenceValueCardAttribute",
+                            "AttributeType": "Custom_0",
+                            "Target": { "$type": "TTargetCardSelf" }
+                        }
+                    }
+                }
+            });
+        }
+        card
+    }
+
+    fn localized_socket_card(
+        note: Option<&str>,
+        attribute: Option<&str>,
+    ) -> (Value, HashMap<String, String>) {
+        let card = socket_card(note, attribute);
+        let title = card["Localization"]["Title"]["Text"].as_str().unwrap();
+        let tooltip = card["Localization"]["Tooltips"][0]["Content"]["Text"]
+            .as_str()
+            .unwrap();
+        let zh_title = format!("中文 {title}");
+        let zh_tooltip = match note {
+            Some(note) => format!("此处的 {note} 物品冷却时间缩短 {{aura.0}}%"),
+            None => format!("此处的物品处于 {} 状态", attribute.unwrap_or("槽位效果")),
+        };
+        let mut translations = HashMap::new();
+        translations.insert(hex(&Md5::digest(title.as_bytes())), zh_title);
+        translations.insert(hex(&Md5::digest(tooltip.as_bytes())), zh_tooltip);
+        (card, translations)
     }
 
     #[test]
@@ -1615,6 +1809,42 @@ mod tests {
         got.sort();
         want.sort();
         assert_eq!(got, want.iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn socket_effect_definitions_resolve_all_notes_and_attributes_in_both_locales() {
+        for note in ["A", "B", "C", "D", "E", "F", "G"] {
+            let (card, translations) = localized_socket_card(Some(note), None);
+            for (locale, localizations) in [("en", HashMap::new()), ("zh", translations)] {
+                let definition =
+                    card_definition(&card, &Language::new(locale, &[], localizations)).unwrap();
+                assert_eq!(definition["socketEffect"]["kind"], "musicNote");
+                assert_eq!(definition["socketEffect"]["musicNote"], note);
+                let line = &definition["lines"][0];
+                assert_eq!(line["resolved"], "full", "{locale} {note}");
+                assert!(line["segments"].as_array().unwrap().iter().all(|segment| {
+                    segment.get("token").is_none() || segment["tiers"].get("Gold").is_some()
+                }));
+                assert_eq!(values(line), &json!({ "Gold": 10 }));
+            }
+        }
+        for attribute in ["Heated", "Chilled"] {
+            let (card, translations) = localized_socket_card(None, Some(attribute));
+            for (locale, localizations) in [("en", HashMap::new()), ("zh", translations)] {
+                let definition =
+                    card_definition(&card, &Language::new(locale, &[], localizations)).unwrap();
+                assert_eq!(definition["socketEffect"]["kind"], "attribute");
+                assert_eq!(
+                    definition["lines"][0]["resolved"], "full",
+                    "{locale} {attribute}"
+                );
+                assert!(definition["lines"][0]["segments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|segment| segment.get("token").is_none()));
+            }
+        }
     }
 
     #[test]

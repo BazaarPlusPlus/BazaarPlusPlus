@@ -13,6 +13,7 @@ import {
 import {
   CardCatalog,
   CardTile,
+  Board,
   SkillTile,
   createCardCatalogClient,
   useCardCatalog,
@@ -23,6 +24,8 @@ import {
 const en = 'text-en-00000000000000000000.json';
 const zh = 'text-zh-11111111111111111111.json';
 const art = '0123456789abcdef0123.webp';
+const stove = 'c017c0dd-af3c-47e0-b510-3661d9dcd7f2';
+const cooler = 'd5515ae3-b98d-4272-8add-82f441969ffe';
 const shiny = { tags: [], lines: [] };
 const heavy = { tags: ['Weapon'], lines: [] };
 
@@ -56,6 +59,7 @@ beforeEach(() => {
       },
       icons: {
         burn: art,
+        shield: art,
         bad: '../escape.webp'
       },
       names: { RADAR: 'Radar Module', SWORD: 'Sword', AILA: 'Aila' },
@@ -75,7 +79,38 @@ beforeEach(() => {
           enchantments: { Shiny: 0, Heavy: 1 }
         }
       },
-      names: { AILA: '爱伊拉' },
+      socketEffects: {
+        '38686c0c-ef93-4fb3-81ce-4f5f6d918f11': {
+          title: '音符 D（护盾）',
+          socketEffect: {
+            kind: 'musicNote',
+            musicNote: 'D',
+            tag: 'Shield',
+            icon: 'shield'
+          },
+          lines: [
+            {
+              id: 0,
+              available: true,
+              resolved: 'full',
+              tiers: ['Gold'],
+              segments: [
+                { text: '此处的' },
+                { keyword: 'Shield', label: '护盾' },
+                { text: '物品冷却时间缩短 ' },
+                {
+                  token: '{aura.0}',
+                  unit: 'percent',
+                  tiers: { Gold: 10 }
+                },
+                { text: '%' }
+              ]
+            }
+          ],
+          enchantments: {}
+        }
+      },
+      names: { AILA: '爱伊拉', [stove]: '炉灶', [cooler]: '冷却器' },
       tagLabels: {}
     }
   };
@@ -123,6 +158,43 @@ function Cards({ cards }: { cards: CardInput[] }) {
       card={card(item)}
     />
   ));
+}
+
+function SocketCardProbe() {
+  const { card } = useCardCatalog();
+  return (
+    <CardTile
+      card={card({
+        templateId: '38686c0c-ef93-4fb3-81ce-4f5f6d918f11',
+        type: 'Item',
+        tier: 'Gold',
+        enchant: null
+      })}
+    />
+  );
+}
+
+function SocketBoardProbe() {
+  const { card } = useCardCatalog();
+  const socket = {
+    ...card({
+      templateId: '38686c0c-ef93-4fb3-81ce-4f5f6d918f11',
+      type: 'SocketEffect',
+      tier: 'Gold',
+      enchant: null
+    }),
+    id: 'socket',
+    slot: 1,
+    size: 1 as const
+  };
+  return <Board cards={[socket]} emptyLabel="Empty" missingLabel="Missing" />;
+}
+
+function SocketNameProbe() {
+  const { name } = useCardCatalog();
+  return (
+    <div data-stove={name(stove) ?? ''} data-cooler={name(cooler) ?? ''} />
+  );
 }
 
 const input = (templateId: string | null, extra: Partial<CardInput> = {}) => ({
@@ -220,6 +292,80 @@ describe('CardCatalog', () => {
     const dialog = document.querySelector('dialog')!;
     expect(dialog.querySelector('h2')?.textContent).toBe('雷达模块');
     expect(dialog.textContent).toContain('闪亮');
+  });
+
+  it('uses localized socket-effect Card Text for a known template before falling back', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket' }}
+          locale="zh"
+        >
+          <SocketCardProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('.bpp-card')?.getAttribute('aria-label')
+      ).toContain('音符 D（护盾）')
+    );
+    await act(async () =>
+      container.querySelector<HTMLElement>('.bpp-card')?.click()
+    );
+    await vi.waitFor(() => {
+      const dialog = document.querySelector('dialog');
+      expect(dialog?.textContent).toContain('10%');
+      expect(dialog?.textContent).toContain('护盾');
+    });
+  });
+
+  it('uses the catalog attribute icon alongside the note label', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket-icon' }}
+          locale="zh"
+        >
+          <SocketBoardProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('.bpp-socket-effect-icon-image')
+      ).not.toBeNull()
+    );
+    expect(
+      container
+        .querySelector<HTMLImageElement>('.bpp-socket-effect-icon-image')
+        ?.getAttribute('src')
+    ).toBe('/catalog/' + art);
+    expect(
+      container.querySelector('.bpp-socket-effect-note')?.textContent
+    ).toBe('♪ D');
+  });
+
+  it('keeps catalog names consistent with localized socket-effect titles', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'socket-names' }}
+          locale="zh"
+        >
+          <SocketNameProbe />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-stove]')).not.toBeNull()
+    );
+    expect(
+      container.querySelector('[data-stove]')?.getAttribute('data-stove')
+    ).toBe('火位');
+    expect(
+      container.querySelector('[data-cooler]')?.getAttribute('data-cooler')
+    ).toBe('冰位');
   });
 
   it('resolves portrait and emblem hero icons with alias normalization and rejects unsafe paths', async () => {

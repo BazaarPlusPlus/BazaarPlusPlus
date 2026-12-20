@@ -2264,6 +2264,7 @@ mod tests {
     fn rows(names: &[(&str, &str)], current: &[&str]) -> GameCards {
         GameCards {
             definitions: vec![],
+            socket_effects: vec![],
             encounters: vec![],
             steps: HashMap::new(),
             cards: vec![],

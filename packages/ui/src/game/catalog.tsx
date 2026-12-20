@@ -16,7 +16,7 @@ import { Dialog, DialogBody, DialogCard } from '../Dialog';
 import { catalogUrl } from '../catalog';
 import { CloseIcon } from '../icons';
 import type { GameCard } from './Card';
-import { CardDetail } from './CardDetail';
+import { CardDetail, SocketEffectDetail } from './CardDetail';
 import { EncounterDetail } from './EncounterDetail';
 import type { CardChromeKey, GameIconKey } from './catalog-keys';
 import {
@@ -48,6 +48,11 @@ import {
   type GameTerms
 } from './terms';
 import { cardTiers, enchantments, type CardSize } from './types';
+import {
+  resolvedSocketTooltip,
+  socketEffectMeta,
+  type SocketEffectMeta
+} from './socket-effects';
 
 export {
   createCardCatalogClient,
@@ -117,6 +122,7 @@ function useCardText(
   const text = useResource(internals, url, load);
   return {
     cards: text.data?.cards,
+    socketEffects: text.data?.socketEffects,
     names: text.data?.names,
     tagLabels:
       language === locale
@@ -283,12 +289,15 @@ function Definition({
     isEncounter && templateId
       ? encounterData.encounters?.[templateId.toLowerCase()]
       : undefined;
-  const { cards, tagLabels, keywords, loading } = useCardText(
+  const { cards, socketEffects, tagLabels, keywords, loading } = useCardText(
     internals,
     encounterDef ? null : source,
     locale
   );
   const cardDef = templateId ? cards?.[templateId.toLowerCase()] : undefined;
+  const socketEffectDef = templateId
+    ? socketEffects?.[templateId.toLowerCase()]
+    : undefined;
 
   if (encounterDef) {
     return (
@@ -298,6 +307,19 @@ function Definition({
         titleId={titleId}
         preview={preview}
         locale={locale}
+      />
+    );
+  }
+
+  if (card.socketEffect) {
+    return (
+      <SocketEffectDetail
+        card={card}
+        definition={socketEffectDef}
+        keywords={keywords}
+        labels={terms.card}
+        titleId={titleId}
+        preview={preview}
       />
     );
   }
@@ -366,13 +388,14 @@ export function CardCatalog({
 }) {
   const internals = internalsOf(client);
   const index = useIndex(internals, source).data;
-  const zhText = useCardText(
+  const localeText = useCardText(
     internals,
     preloadLocaleText && locale === 'zh' ? source : null,
-    'zh'
+    locale
   );
-  const titles = zhText.cards;
-  const extraTitles = zhText.names;
+  const titles = localeText.cards;
+  const socketEffects = localeText.socketEffects;
+  const extraTitles = localeText.names;
   const [selectionStack, setSelectionStack] = useState<Selection[]>([]);
   const selection = selectionStack.at(-1) ?? null;
   const terms = gameTerms[locale];
@@ -442,7 +465,17 @@ export function CardCatalog({
   const catalog = useMemo<Catalog>(() => {
     const name = (id: string) => {
       const key = id.toLowerCase();
+      const fallbackSocket = socketEffectMeta(id, locale);
+      const fallbackSocketTitle =
+        locale === 'zh' &&
+        (fallbackSocket?.attribute === 'heated' ||
+          fallbackSocket?.attribute === 'chilled')
+          ? fallbackSocket.title
+          : undefined;
       return (
+        fallbackSocketTitle ||
+        socketEffects?.[key]?.title ||
+        fallbackSocket?.title ||
         titles?.[key]?.title ||
         extraTitles?.[key] ||
         assets.englishName(id) ||
@@ -452,6 +485,43 @@ export function CardCatalog({
     const card = (input: CardInput): GameCard => {
       const id = input.templateId;
       const tier = cardTiers.find((value) => value === input.tier) ?? null;
+      const fallbackSocket = socketEffectMeta(id, locale);
+      const catalogSocket = id ? socketEffects?.[id.toLowerCase()] : undefined;
+      const catalogMetadata = catalogSocket?.socketEffect;
+      const isSocketEffect = Boolean(
+        fallbackSocket || catalogMetadata || input.type === 'SocketEffect'
+      );
+      const socketEffect = isSocketEffect
+        ? (() => {
+            const unknown = terms.socketEffects.unknown;
+            const base =
+              fallbackSocket ??
+              ({
+                kind: catalogMetadata?.kind ?? 'attribute',
+                icon: catalogMetadata?.icon ?? 'gem',
+                title:
+                  input.name?.trim() ||
+                  (id && assets.englishName(id)) ||
+                  unknown.title,
+                badge: unknown.badge,
+                tooltip: unknown.tooltip
+              } satisfies SocketEffectMeta);
+            const title = catalogSocket?.title?.trim();
+            const localizedAttributeTitle =
+              locale === 'zh' &&
+              (base.attribute === 'heated' || base.attribute === 'chilled')
+                ? base.title
+                : title;
+            return {
+              ...base,
+              ...catalogMetadata,
+              title: localizedAttributeTitle || base.title,
+              tooltip:
+                resolvedSocketTooltip(catalogSocket?.lines, tier) ??
+                base.tooltip
+            } satisfies SocketEffectMeta;
+          })()
+        : undefined;
       const enchant =
         enchantments.find((value) => value === input.enchant) ?? null;
       const layers = id ? assets.encounterLayers(id) : undefined;
@@ -467,6 +537,7 @@ export function CardCatalog({
               : undefined;
       const display: Display = {
         name:
+          socketEffect?.title ||
           (id && name(id)) ||
           input.name ||
           (input.type === 'PvpEncounter'
@@ -488,7 +559,8 @@ export function CardCatalog({
         encounterArt: layers,
         size:
           ([1, 2, 3] as const).find((n): n is CardSize => n === input.size) ??
-          null
+          null,
+        socketEffect
       };
       return {
         ...display,
@@ -514,7 +586,7 @@ export function CardCatalog({
       chrome: assets.chrome,
       card
     };
-  }, [source, locale, terms, assets, titles, extraTitles]);
+  }, [source, locale, terms, assets, titles, extraTitles, socketEffects]);
 
   const close = () => setSelectionStack([]);
   const back = () => setSelectionStack((prev) => prev.slice(0, -1));

@@ -314,10 +314,18 @@ function placement(
   record: Translated,
   owner = 'Owner',
   section = 'Section',
-  socket = 'Socket'
+  socket = 'Socket',
+  tolerateMissingSection = false
 ) {
   const fields = [owner, section, socket].map((key) => field(record, key));
-  if (fields.some((v) => v !== null && enumName(v) === null))
+  if (
+    fields.some(
+      (v, index) =>
+        v !== null &&
+        enumName(v) === null &&
+        !(tolerateMissingSection && index === 1)
+    )
+  )
     state.inventoryKnown = false;
   assignOwner(state, c, enumName(fields[0]));
   c.section = enumName(fields[1]);
@@ -372,7 +380,8 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         invalid.add('Skill');
         continue;
       }
-      if (c.type !== 'Item' && c.type !== 'Skill') continue;
+      if (c.type !== 'Item' && c.type !== 'Skill' && c.type !== 'SocketEffect')
+        continue;
       if (c.type === 'Item') {
         if (!c.section) {
           invalid.add('Hand');
@@ -388,11 +397,18 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
           invalid.add(c.section);
           continue;
         }
+      } else if (c.type === 'SocketEffect') {
+        // A socket effect is a one-slot overlay. Some stream versions omit its
+        // size or section, which must not make an otherwise valid item board
+        // disappear from the replay.
+        if (c.section !== 'Hand') continue;
+        if (c.slot === null || c.slot < 0 || c.slot >= 10) continue;
       }
       const old = c.sampled;
+      const sampledSize = c.type === 'SocketEffect' ? (c.size ?? 1) : c.size;
       const same =
         old &&
-        old.size === c.size &&
+        old.size === sampledSize &&
         old.tag === c.tag &&
         old.type === c.type &&
         old.templateId === c.templateId &&
@@ -403,14 +419,14 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
         const skill = same ? old : cardRef(state, id);
         c.sampled = skill;
         skills.push(skill);
-      } else if (c.slot !== null && c.size !== null) {
+      } else if (c.slot !== null && sampledSize !== null) {
         const item =
           same && 'slot' in old && old.slot === c.slot
             ? old
-            : { ...cardRef(state, id), slot: c.slot, size: c.size };
+            : { ...cardRef(state, id), slot: c.slot, size: sampledSize };
         c.sampled = item;
         if (c.section === 'Hand') board.push(item);
-        if (c.section === 'Stash') stash.push(item);
+        if (c.type === 'Item' && c.section === 'Stash') stash.push(item);
       }
     }
   function section(
@@ -419,10 +435,12 @@ function sample(state: Observation, previous: Inventory | null): Inventory {
     prior: PlacedCard[] | null | undefined
   ) {
     cards.sort((a, b) => a.slot - b.slot);
+    const realItems = cards.filter((v) => v.type === 'Item');
     return state.inventoryKnown &&
       !invalid.has(name) &&
-      cards.every(
-        (v, i) => i === 0 || cards[i - 1].slot + cards[i - 1].size <= v.slot
+      realItems.every(
+        (v, i) =>
+          i === 0 || realItems[i - 1].slot + realItems[i - 1].size <= v.slot
       )
       ? share(prior, cards)
       : null;
@@ -512,16 +530,22 @@ function applySync(state: RunState, data: Translated | undefined) {
       continue;
     }
     const c = card(state, id);
-    placement(state, c, snapshot);
+    const type = enumName(field(snapshot, 'Type'));
+    c.type = type;
+    placement(
+      state,
+      c,
+      snapshot,
+      'Owner',
+      'Section',
+      'Socket',
+      type === 'SocketEffect'
+    );
     c.size = sizeOf(field(snapshot, 'Size'));
-    if (
-      !enumName(field(snapshot, 'Type')) ||
-      !text(field(snapshot, 'TemplateId'))
-    )
+    if (!type || !text(field(snapshot, 'TemplateId')))
       state.inventoryKnown = false;
     c.templateId = text(field(snapshot, 'TemplateId'))?.toLowerCase() ?? null;
     updateTags(c, snapshot);
-    c.type = enumName(field(snapshot, 'Type'));
     c.tier = enumName(field(snapshot, 'Tier'));
     c.enchant = enumName(field(snapshot, 'Enchantment'));
     for (const [name, value] of enumKeyed(field(snapshot, 'Attributes'))) {
@@ -575,7 +599,15 @@ function applyGameSim(
           const c = card(state, id);
           updateTemplate(c, event);
           if (shortName(event.type) === 'GameSimEventCardSpawned')
-            placement(state, c, event, 'CombatantId');
+            placement(
+              state,
+              c,
+              event,
+              'CombatantId',
+              'Section',
+              'Socket',
+              c.type === 'SocketEffect'
+            );
         }
         break;
       case 'GameSimEventCardTransformReverted': {
@@ -592,7 +624,15 @@ function applyGameSim(
           state.originals.delete(originalId);
           const c = card(state, originalId);
           updateTemplate(c, original);
-          placement(state, c, original, 'CombatantId');
+          placement(
+            state,
+            c,
+            original,
+            'CombatantId',
+            'Section',
+            'Socket',
+            c.type === 'SocketEffect'
+          );
         } else state.inventoryKnown = false;
         break;
       }
@@ -609,7 +649,15 @@ function applyGameSim(
           if (tid === null) continue;
           const c = card(state, tid);
           updateTemplate(c, t);
-          placement(state, c, t, 'CombatantId');
+          placement(
+            state,
+            c,
+            t,
+            'CombatantId',
+            'Section',
+            'Socket',
+            c.type === 'SocketEffect'
+          );
         }
         break;
       }
@@ -656,7 +704,8 @@ function applyGameSim(
             event,
             'Owner',
             'ToInventory',
-            'ToSocket'
+            'ToSocket',
+            card(state, id).type === 'SocketEffect'
           );
         if (id !== null) evidence.moved.add(id);
         break;
@@ -705,7 +754,16 @@ function applyGameSim(
       if (id === null || !(update instanceof TObject)) continue;
       const c = card(state, id);
       const place = field(update, 'Placement');
-      if (place != null) placement(state, c, place);
+      if (place != null)
+        placement(
+          state,
+          c,
+          place,
+          'Owner',
+          'Section',
+          'Socket',
+          c.type === 'SocketEffect'
+        );
       const size = field(update, 'Size');
       if (size != null) c.size = sizeOf(size);
       updateTags(c, update);
@@ -875,6 +933,28 @@ function parseArgs(frame: StreamFrame): Record<string, unknown> {
 
 const STATE_PARTS = ['Run', 'Player', 'Cards', 'CurrentState', 'Events'];
 
+function invalidCardFlags(
+  flags: readonly { path: string }[],
+  data: Translated | undefined
+): boolean {
+  const cards = field(data, 'Cards');
+  const socketIndexes = new Set<number>();
+  if (Array.isArray(cards)) {
+    cards.forEach((snapshot, index) => {
+      if (
+        snapshot instanceof TObject &&
+        enumName(field(snapshot, 'Type')) === 'SocketEffect'
+      )
+        socketIndexes.add(index);
+    });
+  }
+  return flags.some((flag) => {
+    if (!flag.path.includes('.Cards')) return false;
+    const index = /\.Cards\[(\d+)\]/.exec(flag.path)?.[1];
+    return index === undefined || !socketIndexes.has(Number(index));
+  });
+}
+
 const CHUNK = 64;
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -1016,8 +1096,7 @@ export async function projectDecisions(
       if (sync) {
         applySync(state, data);
         selected = null;
-        if (decoded.flags.some((f) => f.path.includes('.Cards')))
-          state.inventoryKnown = false;
+        if (invalidCardFlags(decoded.flags, data)) state.inventoryKnown = false;
       } else {
         state.inventoryKnown = false;
         state.playerKnown = false;
@@ -1078,7 +1157,10 @@ export async function projectDecisions(
       default:
         break;
     }
-    if (decoded.flags.some((f) => /\.(Cards|Events)(?:\.|\[)/.test(f.path)))
+    if (
+      decoded.flags.some((f) => /\.Events(?:\.|\[)/.test(f.path)) ||
+      invalidCardFlags(decoded.flags, data)
+    )
       state.inventoryKnown = false;
     const baseline = decoded.type === 'NetMessageGameStateSync';
     if (baseline || before.encounterId !== state.encounterId) selected = null;

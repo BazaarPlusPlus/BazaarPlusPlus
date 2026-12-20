@@ -87,6 +87,65 @@ test('a truncated placement cannot establish inventory, while observed totals an
   expect(complete?.board).toHaveLength(1);
 });
 
+test('an incomplete socket effect is ignored without invalidating a valid item board', async () => {
+  const socket: unknown[] = [...original];
+  socket[0] = 'socket';
+  socket[1] = 'c017c0dd-af3c-47e0-b510-3661d9dcd7f2';
+  socket[8] = enumValue('ECardType', 'SocketEffect');
+  socket[9] = null;
+  socket[12] = null;
+  const [snapshot] = await replay([baseline([original, socket])]);
+  expect(snapshot?.board).toHaveLength(1);
+  expect(snapshot?.board?.[0].instanceId).toBe('a');
+});
+
+test('a size-less Hand socket effect defaults to one slot in sync and spawn updates', async () => {
+  const socket: unknown[] = [...original];
+  socket[0] = 'socket';
+  socket[1] = 'c017c0dd-af3c-47e0-b510-3661d9dcd7f2';
+  socket[8] = enumValue('ECardType', 'SocketEffect');
+  socket[9] = null;
+  socket[10] = player;
+  socket[11] = 3;
+  socket[12] = hand;
+  const [sync] = await replay([baseline([socket])]);
+  expect(sync?.board).toContainEqual(
+    expect.objectContaining({
+      instanceId: 'socket',
+      size: 1,
+      slot: 3,
+      type: 'SocketEffect'
+    })
+  );
+
+  const [, spawned] = await replay([
+    baseline([]),
+    gameSim({
+      events: [
+        [
+          eventTag('GameSimEventCardSpawned'),
+          [
+            'socket',
+            'c017c0dd-af3c-47e0-b510-3661d9dcd7f2',
+            enumValue('ECardType', 'SocketEffect'),
+            player,
+            hand,
+            enumValue('EContainerSocketId', 'Socket_3')
+          ]
+        ]
+      ]
+    })
+  ]);
+  expect(spawned?.board).toContainEqual(
+    expect.objectContaining({
+      instanceId: 'socket',
+      size: 1,
+      slot: 3,
+      type: 'SocketEffect'
+    })
+  );
+});
+
 test('move to stash socket zero, same-instance transform, reversion and disposal retain only observed facts', async () => {
   const record = ['a', template, item, player, stash, 0];
   const [start, moved, transformed, reverted, normal, disposed, sparse] =

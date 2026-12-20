@@ -16,7 +16,7 @@ function cardRef(card: RunCard) {
     size: card.size,
     tier: card.tier,
     enchant: card.enchant,
-    type: null,
+    type: card.type === 7 ? 'SocketEffect' : null,
     tag: null,
     price: null
   };
@@ -25,7 +25,7 @@ function cardRef(card: RunCard) {
 function board(set: CardSet) {
   if (set.status === 'missing') return null;
   return set.cards
-    .filter((card) => card.type === 0)
+    .filter((card) => card.type === 0 || card.type === 7)
     .map((card) => ({ ...cardRef(card), slot: card.slot ?? 0 }));
 }
 

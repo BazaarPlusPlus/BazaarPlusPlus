@@ -3,6 +3,7 @@ import { cx } from '../cx';
 import {
   CardArt,
   EnchantLabel,
+  SocketEffectIcon,
   TierLabel,
   tierClass,
   type GameCard
@@ -11,6 +12,10 @@ import { CardText, type CardTextLine } from './CardText';
 import { EncounterArt } from './EncounterTile';
 import { useOptionalCardCatalog } from './catalog';
 import type { CardKeywordInfo } from './catalog-store';
+import {
+  hasResolvedSocketLines,
+  type SocketEffectMeta
+} from './socket-effects';
 import { FxFace } from './enchantment-fx/Face';
 import { tagLabelOverrides } from './terms';
 import {
@@ -168,7 +173,64 @@ export type CardDefinition = {
     }[];
   }[];
   enchantments: Record<string, { tags: string[]; lines: CardTextLine[] }>;
+  socketEffect?: Omit<SocketEffectMeta, 'title' | 'badge' | 'tooltip'>;
 };
+
+export function SocketEffectDetail({
+  card,
+  definition,
+  keywords,
+  labels,
+  titleId
+}: {
+  card: GameCard;
+  definition?: CardDefinition;
+  keywords?: Record<string, CardKeywordInfo>;
+  labels: CardDetailLabels;
+  titleId?: string;
+  preview?: boolean;
+}) {
+  const effect = card.socketEffect;
+  if (!effect) return null;
+  return (
+    <article className="bpp-card-detail bpp-socket-effect-detail">
+      <header className="bpp-detail-head">
+        <div
+          className="bpp-socket-effect-detail-mark"
+          data-attribute={effect.attribute}
+          data-tag={effect.tag?.toLowerCase()}
+          aria-hidden="true"
+        >
+          <SocketEffectIcon effect={effect} />
+          {effect.kind === 'musicNote' && (
+            <span aria-hidden="true">♪ {effect.musicNote}</span>
+          )}
+        </div>
+        <div>
+          <h2 id={titleId}>{effect.title}</h2>
+          <Tags tags={[effect.badge]} />
+        </div>
+      </header>
+      {definition?.lines?.length &&
+      hasResolvedSocketLines(definition.lines, card.tier) ? (
+        <div className="bpp-socket-effect-detail-lines">
+          {definition.lines.map((line) => (
+            <CardText
+              key={line.id}
+              line={line}
+              tier={card.tier}
+              unavailable={labels.missingLine ?? labels.unavailable}
+              keywords={keywords}
+              unknownValueHint={labels.unknownValueHint}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="bpp-card-detail-text">{effect.tooltip}</p>
+      )}
+    </article>
+  );
+}
 
 export type CardDetailLabels = {
   sizes: Record<string, string>;

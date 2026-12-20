@@ -12,7 +12,7 @@ type CardSetStatus = 'captured' | 'empty' | 'missing';
 export type RunCard = {
   instanceId: string;
   templateId: string;
-  /** The game's card type; 0 is an item. */
+  /** The game's card type; 0 is an item and 7 is a socket effect. */
   type: number;
   /** Board width in slots: 1 small, 2 medium, 3 large. */
   size: 1 | 2 | 3;

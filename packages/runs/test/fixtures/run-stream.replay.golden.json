@@ -163,6 +163,17 @@
         "slot": 2
       },
       {
+        "instanceId": "rvzR4jJ",
+        "templateId": "d5515ae3-b98d-4272-8add-82f441969ffe",
+        "size": 1,
+        "tier": "Diamond",
+        "enchant": null,
+        "type": "SocketEffect",
+        "tag": null,
+        "price": null,
+        "slot": 3
+      },
+      {
         "instanceId": "wGXIilD",
         "templateId": "85bbf340-b66e-4c27-9d62-4f6181f1a6a5",
         "size": 2,
@@ -180,6 +191,17 @@
         "tier": "Silver",
         "enchant": null,
         "type": null,
+        "tag": null,
+        "price": null,
+        "slot": 6
+      },
+      {
+        "instanceId": "_h5VTXV",
+        "templateId": "c017c0dd-af3c-47e0-b510-3661d9dcd7f2",
+        "size": 1,
+        "tier": "Diamond",
+        "enchant": null,
+        "type": "SocketEffect",
         "tag": null,
         "price": null,
         "slot": 6

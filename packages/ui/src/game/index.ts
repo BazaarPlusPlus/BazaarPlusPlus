@@ -26,7 +26,18 @@ export {
   type HeroId
 } from './hero-identity';
 export { heroColor } from './heroes';
-export { CardChip, CardTile, SkillTile, type GameCard } from './Card';
+export {
+  CardChip,
+  CardTile,
+  SkillTile,
+  SocketEffectBadge,
+  type GameCard
+} from './Card';
+export {
+  socketEffectMeta,
+  type SocketEffectKind,
+  type SocketEffectMeta
+} from './socket-effects';
 export { EncounterArt, EncounterTile } from './EncounterTile';
 export { MonsterDetail } from './MonsterDetail';
 export { EncounterDetail, formatEncounterText } from './EncounterDetail';
@@ -54,6 +65,7 @@ export { Board, SkillStrip } from './Board';
 export { CardText, type CardTextLine } from './CardText';
 export {
   CardDetail,
+  SocketEffectDetail,
   type CardDefinition,
   type CardDetailLabels
 } from './CardDetail';

@@ -35,8 +35,8 @@ const families: Record<string, string[]> = {
     'MonsterDetail',
     'EncounterDetail'
   ],
-  board: ['Board', 'SkillStrip', 'SkillTile'],
-  'card-detail': ['CardDetail', 'CardText'],
+  board: ['Board', 'SkillStrip', 'SkillTile', 'SocketEffectBadge'],
+  'card-detail': ['CardDetail', 'CardText', 'SocketEffectDetail'],
   'day-card': ['DayCard'],
   'run-replay': ['DecisionReplay', 'RunReplay', 'MomentPanel', 'CardChip'],
   'run-decisions': ['DayChanges', 'DecisionAction', 'DecisionHour', 'RunStat'],
@@ -75,7 +75,8 @@ test('each public visual export belongs to a live demo', () => {
             'runOutcomeTier',
             'heroName',
             'GAME_ICON_KEYS',
-            'CARD_CHROME_KEYS'
+            'CARD_CHROME_KEYS',
+            'socketEffectMeta'
           ].includes(k)
       )
       .sort()

@@ -131,4 +131,28 @@ describe('board diff', () => {
       'new'
     ]);
   });
+
+  test('keeps socket effects separate from item diffs', () => {
+    const step = buildTimeline([
+      battle(captured(item('item'), item('socket', 'Diamond', 3, 7)))
+    ])[0];
+    expect(step.board?.cards.map((c) => c.instanceId)).toEqual(['item']);
+    expect(step.board?.left).toEqual([]);
+    expect(step.board?.socketEffects.map((c) => c.instanceId)).toEqual([
+      'socket'
+    ]);
+  });
+
+  test('does not mark socket changes as added or removed items', () => {
+    const [first, second] = buildTimeline([
+      battle(captured(item('item'), item('socket-a', 'Gold', 3, 7))),
+      battle(captured(item('item'), item('socket-b', 'Diamond', 3, 7)))
+    ]);
+    expect(first.board?.cards.map((c) => c.instanceId)).toEqual(['item']);
+    expect(second.board?.cards.map((c) => c.instanceId)).toEqual(['item']);
+    expect(second.board?.left).toEqual([]);
+    expect(second.board?.socketEffects.map((c) => c.instanceId)).toEqual([
+      'socket-b'
+    ]);
+  });
 });
