@@ -289,9 +289,16 @@ export async function main(
   const android = platform === 'android';
   const rootDir = path.join(workspaceRoot, 'bazaarplusplus-installer');
   const releasePurge =
-    process.env.CLOUDFLARE_ZONE_ID && process.env.CLOUDFLARE_API_TOKEN
+    createStore === r2StoreFromEnvironment
       ? async (urls: string[]) => {
-          await purgeCdnUrls(urls, { log });
+          await purgeCdnUrls(urls, {
+            fetchImpl: (url, init) =>
+              fetchImpl(url, {
+                ...(init ?? {}),
+                headers: (init?.headers ?? {}) as Record<string, string>
+              }),
+            log
+          });
         }
       : undefined;
   if (command === 'help') {

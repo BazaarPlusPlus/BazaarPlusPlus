@@ -13,17 +13,22 @@ export interface PurgeOptions {
 }
 
 function normalizedUrls(urls: readonly string[]): string[] {
-  return [...new Set(urls)].filter((url) => {
+  const normalized = urls.flatMap((url) => {
     try {
       const parsed = new URL(url, CDN_ORIGIN);
-      return (
-        parsed.origin === new URL(CDN_ORIGIN).origin &&
-        T3_PATH.test(parsed.pathname.slice(1))
-      );
+      if (
+        parsed.origin !== new URL(CDN_ORIGIN).origin ||
+        parsed.search ||
+        parsed.hash ||
+        !T3_PATH.test(parsed.pathname.slice(1))
+      )
+        return [];
+      return [parsed.toString()];
     } catch {
-      return false;
+      return [];
     }
   });
+  return [...new Set(normalized)];
 }
 
 export async function purgeCdnUrls(
@@ -33,7 +38,7 @@ export async function purgeCdnUrls(
   const log = options.log ?? console.warn;
   const files = normalizedUrls(urls);
   if (!files.length) return false;
-  const normalized = files.map((url) => new URL(url, CDN_ORIGIN).toString());
+  const normalized = files;
   if (options.purge) {
     try {
       await options.purge(normalized);

@@ -27,6 +27,8 @@ test('missing credentials and API permission errors are best effort', async () =
   const logs: string[] = [];
   await expect(
     purgeCdnUrls(['https://cdn.bazaarplusplus.com/mod-data/a.json'], {
+      zoneId: '',
+      token: '',
       log: (line) => logs.push(line)
     })
   ).resolves.toBe(false);

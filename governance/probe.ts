@@ -171,6 +171,7 @@ const HEADER_TARGETS = [
 export async function resolveHeaderTargets(
   fetchImpl: FetchImpl = fetch
 ): Promise<readonly (readonly [string, string])[]> {
+  let managedZip: string | undefined;
   const findSmallJsonUrl = (value: unknown): string | undefined => {
     if (Array.isArray(value)) {
       for (const item of value) {
@@ -183,41 +184,46 @@ export async function resolveHeaderTargets(
           key === 'url' &&
           typeof item === 'string' &&
           item.startsWith(CDN) &&
-          item.includes('/managed/') &&
-          !item.endsWith('.zip')
-        )
-          return item;
+          item.includes('/managed/')
+        ) {
+          if (item.endsWith('.zip')) managedZip = item;
+          else return item;
+        }
         const found = findSmallJsonUrl(item);
         if (found) return found;
       }
     }
     return undefined;
   };
+  let art: string | undefined;
   try {
     const index = (await getJson(fetchImpl, CDN + 'card-art/index.json')) as {
       cards?: Record<string, unknown>;
     };
-    const art = Object.values(index.cards ?? {}).find(
+    art = Object.values(index.cards ?? {}).find(
       (file): file is string =>
         typeof file === 'string' && file.endsWith('.webp')
     );
-    const latest = await getJson(fetchImpl, CDN + 'installer/latest.json');
-    const download = findSmallJsonUrl(latest);
-    const t2 =
-      typeof download === 'string' && download.startsWith(CDN)
-        ? new URL(download).pathname.slice(1)
-        : null;
-    if (art && t2)
-      return [
-        ['T1', `card-art/${art}`],
-        ['T2', t2],
-        HEADER_TARGETS[2],
-        HEADER_TARGETS[3]
-      ];
   } catch {
-    // The fixed fallback still exercises the CDN headers when discovery is unavailable.
+    // Keep the T1 fallback if the public index is unavailable.
   }
-  return HEADER_TARGETS;
+  let t2: string | undefined;
+  try {
+    const latest = await getJson(fetchImpl, CDN + 'installer/latest.json');
+    const download =
+      findSmallJsonUrl(latest) ??
+      (managedZip ? `${managedZip}.sig` : undefined);
+    if (typeof download === 'string' && download.startsWith(CDN))
+      t2 = new URL(download).pathname.slice(1);
+  } catch {
+    // Keep the T2 fallback if the latest manifest is unavailable.
+  }
+  return [
+    art ? ['T1', `card-art/${art}`] : HEADER_TARGETS[0],
+    t2 ? ['T2', t2] : HEADER_TARGETS[1],
+    HEADER_TARGETS[2],
+    HEADER_TARGETS[3]
+  ];
 }
 
 export async function probeHeaders(
@@ -486,29 +492,14 @@ async function billing(fetchImpl: FetchImpl = fetch): Promise<string> {
       ]
     ] as const;
     for (const [label, query] of accountQueries) {
-      const response = await fetchImpl(
-        'https://api.cloudflare.com/client/v4/graphql',
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${token}`,
-            'content-type': 'application/json'
-          },
-          body: JSON.stringify({ query, variables })
-        }
-      );
-      const body = (await response.json().catch(() => null)) as {
-        data?: unknown;
-        errors?: unknown;
-      } | null;
-      if (!response.ok || body?.errors)
+      try {
+        const data = await graphql(query, variables);
+        lines.push(`- Cloudflare ${label}: ${JSON.stringify(data ?? {})}`);
+      } catch (error) {
         lines.push(
-          `- Cloudflare ${label} unavailable: ${body?.errors ? JSON.stringify(body.errors) : `HTTP ${response.status}`}.`
+          `- Cloudflare ${label} unavailable: ${error instanceof Error ? error.message : String(error)}.`
         );
-      else
-        lines.push(
-          `- Cloudflare ${label}: ${JSON.stringify(body?.data ?? {})}`
-        );
+      }
     }
     if (zone) {
       try {
@@ -562,31 +553,50 @@ async function billing(fetchImpl: FetchImpl = fetch): Promise<string> {
         authorization: `Bearer ${gh}`,
         accept: 'application/vnd.github+json'
       };
+      const maxRequests = 900;
+      let requests = 0;
+      let partialReason: string | undefined;
+      const requestGitHub = async (url: string): Promise<Response | null> => {
+        if (requests >= maxRequests) {
+          partialReason = `request cap ${maxRequests} reached`;
+          return null;
+        }
+        requests += 1;
+        const response = await fetchImpl(url, { headers: authHeaders });
+        const remaining = Number(response.headers.get('x-ratelimit-remaining'));
+        if (Number.isFinite(remaining) && remaining < 25)
+          partialReason = `GitHub rate limit nearly exhausted (${remaining} requests remaining)`;
+        if (!response.ok) {
+          partialReason =
+            response.status === 403 || response.status === 429
+              ? `GitHub rate limit response HTTP ${response.status}`
+              : `GitHub billing endpoint returned HTTP ${response.status}`;
+          return null;
+        }
+        return response;
+      };
       let minutes = 0;
       let runPage = 1;
-      for (;;) {
-        const response = await fetchImpl(
-          `https://api.github.com/repos/${repo}/actions/runs?created=>=${month}&per_page=100&page=${runPage}`,
-          { headers: authHeaders }
+      let stop = false;
+      for (; !stop;) {
+        const response = await requestGitHub(
+          `https://api.github.com/repos/${repo}/actions/runs?created=>=${month}&per_page=100&page=${runPage}`
         );
-        if (!response.ok) {
-          lines.push(
-            `- GitHub Actions billing skipped after HTTP ${response.status}.`
-          );
-          break;
-        }
+        if (!response) break;
         const body = (await response.json()) as {
           workflow_runs?: { id: number }[];
         };
         const runs = body.workflow_runs ?? [];
         for (const run of runs) {
           let jobPage = 1;
-          for (;;) {
-            const timing = await fetchImpl(
-              `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100&page=${jobPage}`,
-              { headers: authHeaders }
+          for (; !stop;) {
+            const timing = await requestGitHub(
+              `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100&page=${jobPage}`
             );
-            if (!timing.ok) break;
+            if (!timing) {
+              stop = true;
+              break;
+            }
             const jobs = (await timing.json()) as {
               jobs?: {
                 started_at?: string;
@@ -620,12 +630,13 @@ async function billing(fetchImpl: FetchImpl = fetch): Promise<string> {
             if (pageJobs.length < 100) break;
             jobPage += 1;
           }
+          if (partialReason) stop = true;
         }
-        if (runs.length < 100) break;
+        if (runs.length < 100 || partialReason) break;
         runPage += 1;
       }
       lines.push(
-        `- GitHub Actions weighted minutes this month: ${minutes.toFixed(1)} (ubuntu 1x, windows 2x, macos 10x).`
+        `- GitHub Actions weighted minutes this month: ${minutes.toFixed(1)} (ubuntu 1x, windows 2x, macos 10x)${partialReason ? `; partial billing because ${partialReason}` : ''}. API requests: ${requests}.`
       );
     } catch (error) {
       lines.push(

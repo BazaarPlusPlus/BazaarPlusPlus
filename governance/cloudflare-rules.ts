@@ -33,6 +33,11 @@ function publicPrefix(
 }
 
 function entryPredicate(entry: CdnEntry): string {
+  if (
+    entry.id === 'public-card-art-webp' ||
+    entry.id === 'public-card-art-json'
+  )
+    return 'starts_with(http.request.uri.path, "/card-art/") and http.request.uri.path ne "/card-art/index.json"';
   if (entry.id === 'public-versioned-installer')
     return [
       'starts_with(http.request.uri.path, "/installer/")',
@@ -49,7 +54,11 @@ function entryPredicate(entry: CdnEntry): string {
 function expression(domain: string, entries: CdnEntry[]): string {
   if (entries.length === 0)
     throw new Error('Cloudflare rule has no CDN entries');
-  const predicates = [...new Set(entries.map(entryPredicate))];
+  const rawPredicates = [...new Set(entries.map(entryPredicate))];
+  const predicates =
+    rawPredicates.length === 1
+      ? rawPredicates
+      : rawPredicates.map((predicate) => `(${predicate})`);
   const paths =
     predicates.length === 1 ? predicates[0] : `(${predicates.join(' or ')})`;
   return `(http.host eq "${domain}" and ${paths})`;

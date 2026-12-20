@@ -315,6 +315,7 @@ function requiresContractVerification(file: string): boolean {
 // files under either directory fall through to fullScope (fail-open); tests
 // verify every non-markdown reference from projects (plus transitive TS imports).
 const RELEASE_INPUTS: [string, string[]][] = [
+  ['release/cf-purge.ts', ['release']],
   ['release/test-support/', ['release']],
   [
     'release/payload.json',
@@ -432,7 +433,8 @@ const GITHUB_SCRIPT_RELEASE_ONLY = new Set([
   '.github/scripts/check-mod-dependency-update.ts',
   '.github/scripts/codeql-scope.ts',
   '.github/scripts/dependabot-auto-merge.ts',
-  '.github/scripts/release-secrets.ts'
+  '.github/scripts/release-secrets.ts',
+  '.github/scripts/ops-alert.ts'
 ]);
 
 function matchInput(
