@@ -26,6 +26,7 @@ export default defineConfig({
             'scripts/**/*.test.ts',
             '.github/scripts/*.test.ts',
             'design/*.test.ts',
+            'governance/**/*.test.ts',
             '.agents/skills/*/scripts/*.test.ts',
             'bazaarplusplus-mod/scripts/**/*.test.ts'
           ]

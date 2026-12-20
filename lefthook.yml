@@ -9,7 +9,7 @@ pre-commit:
     - name: workspace
       glob:
         - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
-        - '{release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
+        - '{release/**,scripts/**,.github/scripts/**,.agents/skills/**,design/**,governance/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
         - 'bazaarplusplus-{analyzer,server}/{contracts,docs}/**/*.md'
         - &catalog '{packages/ui/catalog.ts,packages/ui/src/catalog/**,bazaarplusplus-installer/src-tauri/card-catalog/**}'
@@ -20,7 +20,7 @@ pre-commit:
         - '{bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer,bazaarplusplus-server,bazaarplusplus-bot}/bunfig.toml'
         - '{bazaarplusplus-server,bazaarplusplus-bot}/{package.json,.oxfmtrc.json,.oxlintrc.json}'
         - 'bazaarplusplus-installer/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json,tauri.macos.conf.json,tauri.windows.conf.json,history-database-compatibility.json}'
-      run: just commands-check runs::check release::check
+      run: just commands-check governance::check runs::check release::check
 
     - name: design
       glob:
