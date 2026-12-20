@@ -32,6 +32,7 @@ fn attribute_keyword(key: &str) -> Option<&'static str> {
         "BurnApplyAmount" => "Burn",
         "RageApplyAmount" => "Rage",
         "TempoApplyAmount" => "Tempo",
+        "TempoCost" => "Tempo",
         "Multicast" => "Multicast",
         _ => return None,
     })
@@ -625,8 +626,69 @@ fn tooltip_line(
     Value::Object(line)
 }
 
+fn tooltip_lines(
+    tooltips: Option<&Value>,
+    contexts: &[TierContext],
+    card: &Value,
+    source: &Value,
+    from_card: bool,
+    language: &Language,
+) -> Vec<Value> {
+    let Some(tooltips) = tooltips.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let active: Vec<&TierContext> = contexts.iter().collect();
+    tooltips
+        .iter()
+        .enumerate()
+        .filter_map(|(index, tooltip)| {
+            let content = &tooltip["Content"];
+            (truthy(content.get("Text")) && !active.is_empty())
+                .then(|| tooltip_line(index, content, &active, card, source, from_card, language))
+        })
+        .collect()
+}
+
 fn ids_contain(list: &Value, id: &Value) -> bool {
     list.as_array().is_some_and(|a| a.contains(id))
+}
+
+fn quest_reward_source(reward: &Value) -> Value {
+    let mut source = reward.clone();
+    let Some(tooltips) = reward
+        .get("Localization")
+        .and_then(|localization| localization.get("Tooltips"))
+        .and_then(Value::as_array)
+    else {
+        return source;
+    };
+    for tooltip in tooltips {
+        let Some(text) = tooltip["Content"]["Text"].as_str() else {
+            continue;
+        };
+        for (_, _, token) in tokens(text) {
+            let parts: Vec<&str> = token.split('.').collect();
+            let Some(pool) = (match parts.first().copied() {
+                Some("ability") => Some("Abilities"),
+                Some("aura") => Some("Auras"),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let Some(effect_id) = parts.get(1).copied() else {
+                continue;
+            };
+            let Some(effects) = source.get_mut(pool).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            if effects.len() == 1 && !effects.contains_key(effect_id) {
+                if let Some(effect) = effects.values().next().cloned() {
+                    effects.insert(effect_id.to_owned(), effect);
+                }
+            }
+        }
+    }
+    source
 }
 
 fn art_key(card: &Value) -> Option<&str> {
@@ -756,6 +818,105 @@ pub fn card_definition(card: &Value, language: &Language) -> Result<Value> {
             None => {
                 definition.insert("lines".into(), Value::Array(lines));
             }
+        }
+    }
+    if let Some(raw_quests) = card
+        .get("Quests")
+        .and_then(Value::as_array)
+        .filter(|quests| !quests.is_empty())
+    {
+        let mut quests = Vec::new();
+        for quest in raw_quests {
+            let mut entries = Vec::new();
+            for entry in quest["Entries"].as_array().into_iter().flatten() {
+                let condition_contexts: Vec<TierContext> = tiers
+                    .iter()
+                    .map(|(tier, attrs)| {
+                        let mut merged = attrs.clone();
+                        let card_auras: Vec<&Value> = auras_of_card
+                            .iter()
+                            .filter(|(id, _)| {
+                                ids_contain(&card_tiers[*tier]["AuraIds"], &json!(id))
+                            })
+                            .map(|(_, aura)| aura)
+                            .collect();
+                        let blocked = resolved_self_aura_attributes(&card_auras, &mut merged);
+                        TierContext {
+                            tier,
+                            attributes: merged,
+                            blocked,
+                        }
+                    })
+                    .collect();
+                let condition = tooltip_lines(
+                    entry.get("Localization").and_then(|v| v.get("Tooltips")),
+                    &condition_contexts,
+                    card,
+                    card,
+                    true,
+                    language,
+                );
+
+                let reward = &entry["Reward"];
+                let reward_source = quest_reward_source(reward);
+                let reward_tiers = reward.get("Tiers").and_then(Value::as_object);
+                let reward_auras: Vec<&Value> = reward
+                    .get("Auras")
+                    .and_then(Value::as_object)
+                    .map(|auras| auras.values().collect())
+                    .unwrap_or_default();
+                let reward_contexts: Vec<TierContext> = tiers
+                    .iter()
+                    .filter_map(|(tier, attrs)| {
+                        let reward_tier = reward_tiers.and_then(|tiers| tiers.get(*tier));
+                        if reward_tiers.is_some() && reward_tier.is_none() {
+                            return None;
+                        }
+                        let mut merged = attrs.clone();
+                        if let Some(extra) = reward.get("Attributes").and_then(Value::as_object) {
+                            merged.extend(extra.clone());
+                        }
+                        if let Some(extra) = reward_tier
+                            .and_then(|tier| tier.get("Attributes"))
+                            .and_then(Value::as_object)
+                        {
+                            merged.extend(extra.clone());
+                        }
+                        let mut all_auras: Vec<&Value> = auras_of_card
+                            .iter()
+                            .filter(|(id, _)| {
+                                ids_contain(&card_tiers[*tier]["AuraIds"], &json!(id))
+                            })
+                            .map(|(_, aura)| aura)
+                            .collect();
+                        all_auras.extend(reward_auras.iter().copied());
+                        let blocked = resolved_self_aura_attributes(&all_auras, &mut merged);
+                        Some(TierContext {
+                            tier,
+                            attributes: merged,
+                            blocked,
+                        })
+                    })
+                    .collect();
+                let reward_lines = tooltip_lines(
+                    reward.get("Localization").and_then(|v| v.get("Tooltips")),
+                    &reward_contexts,
+                    card,
+                    &reward_source,
+                    false,
+                    language,
+                );
+                entries.push(json!({
+                    "condition": condition,
+                    "reward": reward_lines,
+                }));
+            }
+            if !entries.is_empty() {
+                quests.push(json!({ "entries": entries }));
+            }
+        }
+        if !quests.is_empty() {
+            definition.insert("quests".into(), Value::Array(quests));
         }
     }
     definition.insert("enchantments".into(), Value::Object(enchantments));
@@ -1938,5 +2099,141 @@ mod tests {
         assert_eq!(zh_out, "加速1秒，获得5%最大生命值\n下一行");
         let en_out = resolve_step_description(&step, "en", &zh, &[]).unwrap();
         assert_eq!(en_out, "Haste 1 second, gain 5% Max Health");
+    }
+
+    fn quest_fixture(entries: Value) -> Value {
+        json!({
+            "Type": "Item",
+            "Size": "Medium",
+            "Heroes": ["Common"],
+            "Tags": [],
+            "StartingTier": "Bronze",
+            "Tiers": {
+                "Bronze": { "Attributes": {}, "AbilityIds": [], "AuraIds": [], "TooltipIds": [] },
+                "Silver": { "Attributes": {}, "AbilityIds": [], "AuraIds": [], "TooltipIds": [] }
+            },
+            "Abilities": {},
+            "Auras": {},
+            "Quests": [{ "Prerequisites": [], "Entries": entries }],
+            "Localization": {
+                "Title": { "Text": "Quest Fixture" },
+                "Tooltips": []
+            }
+        })
+    }
+
+    #[test]
+    fn exports_single_entry_quest_condition_and_reward() {
+        let card = quest_fixture(json!([{
+            "Localization": { "Tooltips": [{ "Content": { "Text": "Buy 3 Tools" } }] },
+            "Reward": {
+                "Tiers": {
+                    "Bronze": { "Attributes": { "DamageAmount": 7 } },
+                    "Silver": { "Attributes": { "DamageAmount": 11 } }
+                },
+                "Abilities": {
+                    "q1": { "Action": { "$type": "TActionPlayerDamage", "AttributeType": "DamageAmount" } }
+                },
+                "Localization": { "Tooltips": [{ "Content": { "Text": "Deal {ability.q1} Damage" } }] }
+            }
+        }]));
+        let keywords = vec![("Damage".to_owned(), json!({}))];
+        let definition =
+            card_definition(&card, &Language::new("en", &keywords, HashMap::new())).unwrap();
+        let quest = &definition["quests"][0]["entries"][0];
+        assert_eq!(
+            quest["condition"][0]["segments"],
+            json!([{ "text": "Buy 3 Tools" }])
+        );
+        assert_eq!(
+            values(&quest["reward"][0]),
+            &json!({ "Bronze": 7, "Silver": 11 })
+        );
+    }
+
+    #[test]
+    fn preserves_multi_entry_branch_quests_and_resolves_reward_auras() {
+        let card = quest_fixture(json!([
+            {
+                "Localization": { "Tooltips": [{ "Content": { "Text": "Slow 10 times" } }] },
+                "Reward": {
+                    "Attributes": { "TempoCost": 4 },
+                    "Auras": {
+                        "q1": {
+                            "Action": {
+                                "$type": "TAuraActionCardModifyAttribute",
+                                "AttributeType": "TempoCost",
+                                "Value": { "$type": "TFixedValue", "Value": 4 }
+                            }
+                        }
+                    },
+                    "Localization": { "Tooltips": [{ "Content": { "Text": "When you Slow, gain {aura.q9}" } }] }
+                }
+            },
+            {
+                "Localization": { "Tooltips": [{ "Content": { "Text": "Haste 10 times" } }] },
+                "Reward": {
+                    "Attributes": { "DamageAmount": 3 },
+                    "Abilities": {
+                        "q2": { "Action": { "$type": "TActionPlayerDamage", "AttributeType": "DamageAmount" } }
+                    },
+                    "Localization": { "Tooltips": [{ "Content": { "Text": "When you Haste, gain {ability.q2}" } }] }
+                }
+            }
+        ]));
+        let keywords = vec![
+            ("Damage".to_owned(), json!({})),
+            ("Tempo".to_owned(), json!({})),
+        ];
+        let definition =
+            card_definition(&card, &Language::new("en", &keywords, HashMap::new())).unwrap();
+        let entries = definition["quests"][0]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            values(&entries[0]["reward"][0]),
+            &json!({ "Bronze": 4, "Silver": 4 })
+        );
+        assert_eq!(
+            values(&entries[1]["reward"][0]),
+            &json!({ "Bronze": 3, "Silver": 3 })
+        );
+    }
+
+    #[test]
+    fn annotates_tempo_cost_tokens_and_tempo_modifiers() {
+        let card = json!({
+            "Type": "Item",
+            "Tiers": {
+                "Bronze": {
+                    "Attributes": { "TempoCost": 4 },
+                    "AbilityIds": [], "AuraIds": ["0"], "TooltipIds": [0]
+                }
+            },
+            "Abilities": {},
+            "Auras": {
+                "0": {
+                    "Action": {
+                        "$type": "TAuraActionCardModifyAttribute",
+                        "AttributeType": "TempoCost",
+                        "Value": { "$type": "TFixedValue", "Value": 2 }
+                    }
+                }
+            },
+            "Localization": {
+                "Title": { "Text": "Tempo Fixture" },
+                "Tooltips": [{ "Content": { "Text": "Pay {TempoCost} Tempo and gain {aura.0.mod} Tempo" } }]
+            }
+        });
+        let keywords = vec![("Tempo".to_owned(), json!({}))];
+        let line = &card_definition(&card, &Language::new("en", &keywords, HashMap::new()))
+            .unwrap()["lines"][0];
+        let tokens: Vec<&Value> = line["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|segment| segment.get("token").is_some())
+            .collect();
+        assert_eq!(tokens.len(), 2);
+        assert!(tokens.iter().all(|segment| segment["keyword"] == "Tempo"));
     }
 }

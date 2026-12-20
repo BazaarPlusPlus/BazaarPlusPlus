@@ -343,6 +343,170 @@ describe('Card Text', () => {
     expect(container.textContent).toBe('Deal 10»20 damage');
     expect(container.querySelector('.bpp-keyword-damage')).toBeNull();
   });
+
+  it('infers localized Tempo labels without duplicating existing text', async () => {
+    const base = {
+      id: 8,
+      available: true as const,
+      resolved: 'full' as const,
+      tiers: ['Bronze'] as const,
+      segments: [
+        { token: '{TempoCost}', tiers: { Bronze: 4 }, keyword: 'Tempo' }
+      ]
+    } satisfies CardTextLine;
+    await render(
+      <CardText
+        line={base}
+        tier="Bronze"
+        unavailable="Unavailable"
+        keywords={{ tempo: { label: 'Tempo', description: null } }}
+      />
+    );
+    expect(container.textContent).toBe('4 Tempo');
+
+    await render(
+      <CardText
+        line={{
+          ...base,
+          segments: [
+            { token: '{TempoCost}', tiers: { Bronze: 1 }, keyword: 'Tempo' },
+            { text: ' 节奏' }
+          ]
+        }}
+        tier="Bronze"
+        unavailable="Unavailable"
+        keywords={{ tempo: { label: '节奏', description: null } }}
+      />
+    );
+    expect(container.textContent).toBe('1 节奏');
+  });
+});
+
+describe('Card Detail quests and intrinsic stats', () => {
+  const card = {
+    name: 'Quest Card',
+    art: null,
+    tier: 'Gold' as const,
+    tierLabel: 'Gold',
+    enchant: null,
+    enchantLabel: ''
+  };
+  const labels = {
+    sizes: { Medium: 'Medium' },
+    enchantments: 'Enchantments',
+    allEnchantments: 'Show all',
+    cooldown: 'Cooldown',
+    ammo: 'Ammo',
+    crit: 'Crit',
+    multicast: 'Multicast',
+    lifesteal: 'Lifesteal',
+    quests: 'Quests',
+    questOr: 'or',
+    seconds: 's',
+    unavailable: 'Unavailable'
+  };
+  const enchantLabels = {
+    Deadly: '',
+    Ethereal: '',
+    Fiery: '',
+    Golden: '',
+    Heavy: '',
+    Icy: '',
+    Mystical: '',
+    Obsidian: '',
+    Radiant: '',
+    Restorative: '',
+    Shielded: '',
+    Shiny: '',
+    Tiny: '',
+    Toxic: '',
+    Turbo: '',
+    Mossy: ''
+  };
+  const definition = {
+    title: 'Quest Card',
+    size: 'Medium',
+    startingTier: 'Bronze' as const,
+    attributes: { Gold: { Lifesteal: 100 } },
+    tags: [],
+    lines: [],
+    quests: [
+      {
+        entries: [
+          {
+            condition: [detailLine(0, 'Sell Food')],
+            reward: [detailLine(0, 'Gain Damage')]
+          },
+          {
+            condition: [detailLine(1, 'Buy Tools')],
+            reward: [detailLine(1, 'Gain Shield')]
+          }
+        ]
+      }
+    ],
+    enchantments: {}
+  };
+
+  it('renders single and branch quests in preview and full detail', async () => {
+    await render(
+      <CardDetail
+        card={card}
+        definition={definition}
+        labels={labels}
+        tagLabels={{}}
+        tierLabels={{}}
+        enchantLabels={enchantLabels}
+        preview
+      />
+    );
+    expect(container.querySelectorAll('.bpp-detail-quests')).toHaveLength(1);
+    expect(container.textContent).toContain('Sell Food');
+    expect(container.textContent).toContain('or');
+
+    await render(
+      <CardDetail
+        card={card}
+        definition={{
+          ...definition,
+          quests: [
+            {
+              entries: [
+                {
+                  condition: [detailLine(2, 'Use Food')],
+                  reward: [detailLine(2, 'Gain Gold')]
+                }
+              ]
+            }
+          ]
+        }}
+        labels={labels}
+        tagLabels={{}}
+        tierLabels={{}}
+        enchantLabels={enchantLabels}
+      />
+    );
+    expect(container.textContent).toContain('Use Food');
+    expect(container.textContent).toContain('Gain Gold');
+  });
+
+  it('shows the intrinsic Lifesteal badge without printing its boolean value', async () => {
+    await render(
+      <CardDetail
+        card={card}
+        definition={definition}
+        labels={labels}
+        tagLabels={{}}
+        tierLabels={{}}
+        enchantLabels={enchantLabels}
+      />
+    );
+    expect(container.querySelector('.bpp-detail-stats')?.textContent).toContain(
+      'Lifesteal'
+    );
+    expect(
+      container.querySelector('.bpp-detail-stats')?.textContent
+    ).not.toContain('100');
+  });
 });
 
 it('renders tier-scaled cooldown and ammo in canonical tier order even when tier is null', async () => {
@@ -468,6 +632,14 @@ const tags = (selector: string) =>
   [...container.querySelectorAll(`${selector} .bpp-detail-tags li`)].map(
     (tag) => tag.textContent
   );
+
+const detailLine = (id: number, text: string): CardTextLine => ({
+  id,
+  available: true,
+  resolved: 'full',
+  tiers: ['Bronze', 'Silver', 'Gold'],
+  segments: [{ text }]
+});
 
 it('keeps the card’s Weapon tag and omits it from the Obsidian effect', async () => {
   await render(

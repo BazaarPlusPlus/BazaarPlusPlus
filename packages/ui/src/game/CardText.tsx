@@ -79,6 +79,7 @@ type StatTermKey =
   | 'poison'
   | 'regen'
   | 'lifesteal'
+  | 'tempo'
   | 'rage';
 
 const CORE_STAT_KEYWORDS = new Set<StatTermKey>([
@@ -89,7 +90,8 @@ const CORE_STAT_KEYWORDS = new Set<StatTermKey>([
   'poison',
   'regen',
   'rage',
-  'lifesteal'
+  'lifesteal',
+  'tempo'
 ]);
 
 const STAT_TEXT_PREFIX: Record<StatTermKey, RegExp> = {
@@ -101,6 +103,7 @@ const STAT_TEXT_PREFIX: Record<StatTermKey, RegExp> = {
   regen:
     /^[\s%\uff05]*(?:regen(?:eration|s)?\b|\u751f\u547d\u518d\u751f|\u518d\u751f)/i,
   lifesteal: /^[\s%\uff05]*(?:lifesteal\b|\u5438\u8840)/i,
+  tempo: /^[\s%\uff05]*(?:tempo\b|\u8282\u594f)/i,
   rage: /^[\s%\uff05]*(?:rage\b|\u6012\u706b)/i
 };
 

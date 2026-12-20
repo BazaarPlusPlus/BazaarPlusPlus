@@ -34,6 +34,7 @@ export type GameTerms = {
     multicast: string;
     ammo: string;
     rage: string;
+    tempo: string;
   };
   card: CardDetailLabels & { close: string };
   day: string;
@@ -213,7 +214,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       lifesteal: 'Lifesteal',
       multicast: 'Multicast',
       ammo: 'Ammo',
-      rage: 'Rage'
+      rage: 'Rage',
+      tempo: 'Tempo'
     },
     card: {
       close: 'Close',
@@ -224,6 +226,9 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       crit: 'Crit',
       cooldown: 'Cooldown',
       multicast: 'Multicast',
+      lifesteal: 'Lifesteal',
+      quests: 'Quests',
+      questOr: 'or',
       seconds: 's',
       unavailable: 'Card details unavailable',
       missingLine: 'Effect text unavailable',
@@ -409,7 +414,8 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       lifesteal: '吸血',
       multicast: '多重释放',
       ammo: '弹药',
-      rage: '怒火'
+      rage: '怒火',
+      tempo: '节奏'
     },
     card: {
       close: '关闭',
@@ -420,6 +426,9 @@ export const gameTerms: Record<GameLocale, GameTerms> = {
       crit: '暴击',
       cooldown: '冷却',
       multicast: '多重释放',
+      lifesteal: '吸血',
+      quests: '任务',
+      questOr: '或',
       seconds: '秒',
       unavailable: '暂无此卡牌的效果详情',
       missingLine: '暂无中文效果文本',

@@ -150,6 +150,12 @@ export type CardDefinition = {
     >
   >;
   lines: CardTextLine[];
+  quests?: {
+    entries: {
+      condition: CardTextLine[];
+      reward: CardTextLine[];
+    }[];
+  }[];
   enchantments: Record<string, { tags: string[]; lines: CardTextLine[] }>;
 };
 
@@ -162,6 +168,9 @@ export type CardDetailLabels = {
   ammo: string;
   crit?: string;
   multicast?: string;
+  lifesteal?: string;
+  quests?: string;
+  questOr?: string;
   seconds: string;
   unavailable: string;
   missingLine?: string;
@@ -204,6 +213,7 @@ export function CardDetail({
   const critIcon = catalog?.icon('crit') ?? null;
   const ammoIcon = catalog?.icon('ammo') ?? null;
   const multicastIcon = catalog?.icon('multicast') ?? null;
+  const lifestealIcon = catalog?.icon('lifesteal') ?? null;
   const controlled = showAllEnchantments !== undefined;
   const storedAll = useSyncExternalStore(
     controlled ? noopSubscribe : subscribe,
@@ -229,6 +239,7 @@ export function CardDetail({
   const critEntries: TierAttributeEntry[] = [];
   const ammoEntries: TierAttributeEntry[] = [];
   const multicastEntries: TierAttributeEntry[] = [];
+  let hasLifesteal = false;
   for (const t of orderedTiers) {
     const tierAttrs = definition?.attributes[t];
     if (!tierAttrs) continue;
@@ -250,13 +261,17 @@ export function CardDetail({
         value: Math.round(tierAttrs.Multicast)
       });
     }
+    if (tierAttrs.Lifesteal != null && tierAttrs.Lifesteal > 0) {
+      hasLifesteal = true;
+    }
   }
   const hasMulticast = multicastEntries.some((entry) => entry.value > 1);
   const showStats =
     cooldownEntries.length > 0 ||
     ammoEntries.length > 0 ||
     critEntries.length > 0 ||
-    hasMulticast;
+    hasMulticast ||
+    hasLifesteal;
 
   const renderTierGate = (tiers: CardTier[]) => {
     const tierNodes = tiers.map((t, idx) => (
@@ -422,6 +437,20 @@ export function CardDetail({
                   />
                 </span>
               )}
+              {hasLifesteal && (
+                <span className="bpp-detail-stat">
+                  {lifestealIcon && (
+                    <img
+                      className="bpp-inline-icon"
+                      src={lifestealIcon}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                    />
+                  )}
+                  {labels.lifesteal ?? 'Lifesteal'}
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -431,6 +460,41 @@ export function CardDetail({
         lines(definition.lines)
       ) : (
         <p className="bpp-card-unavailable">{labels.unavailable}</p>
+      )}
+      {definition?.quests && definition.quests.length > 0 && (
+        <section className="bpp-detail-quests">
+          <h3>{labels.quests ?? 'Quests'}</h3>
+          {definition.quests.map((quest) => (
+            <div
+              className="bpp-detail-quest"
+              key={quest.entries
+                .flatMap((entry) => [
+                  ...entry.condition.map((line) => `c${line.id}`),
+                  ...entry.reward.map((line) => `r${line.id}`)
+                ])
+                .join('-')}
+            >
+              {quest.entries.map((entry) => (
+                <div
+                  className="bpp-detail-quest-entry"
+                  key={`${entry.condition.map((line) => line.id).join('-')}:${entry.reward.map((line) => line.id).join('-')}`}
+                >
+                  <div className="bpp-detail-quest-condition">
+                    {lines(entry.condition)}
+                  </div>
+                  <div className="bpp-detail-quest-reward">
+                    {lines(entry.reward)}
+                  </div>
+                  {entry !== quest.entries.at(-1) && (
+                    <span className="bpp-detail-quest-or">
+                      {labels.questOr ?? 'or'}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
       )}
       {effects.length > 0 && (entries.length > 0 || !preview) && (
         <section className="bpp-detail-enchants">
