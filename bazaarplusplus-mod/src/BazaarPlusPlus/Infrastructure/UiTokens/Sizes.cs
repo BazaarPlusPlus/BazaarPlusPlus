@@ -25,8 +25,6 @@ internal static class Sizes
     public const int SourceChipsPerRow = 8;
     public const float SourceChipMinSize = 40f;
 
-    public const float SourceCountBadgeSize = 16f;
-
     public const float CollectionSortActiveWidth = 76f;
     public const float CollectionSortInactiveWidth = 64f;
     public const float CollectionSortEnglishActiveWidth = 84f;

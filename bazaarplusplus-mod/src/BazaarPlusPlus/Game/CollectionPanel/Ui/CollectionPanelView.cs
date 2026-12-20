@@ -146,18 +146,7 @@ internal sealed partial class CollectionPanelView : IDisposable
     private readonly Dictionary<string, VisualElement> _sourceChipIcons = new(
         StringComparer.Ordinal
     );
-    private readonly List<CollectionSourceGroup> _sourceGroups = new();
-
-    private readonly Dictionary<string, string> _sourceFaces = new(StringComparer.Ordinal);
-    private readonly CollectionSourceFoldExpansion _foldExpansion = new();
-    private VisualElement? _foldStrip;
-    private readonly Dictionary<string, (Button Chip, VisualElement Icon)> _foldMemberChips = new(
-        StringComparer.Ordinal
-    );
-
-    private string? _selectedSourceKey;
-    private IReadOnlyCollection<string> _encounteredSourceKeys = Array.Empty<string>();
-    private bool _sourceSelectorEnabled = true;
+    private readonly List<string> _sourceChipOrder = new();
     private Rect _lastGridBounds;
     private float _appliedHeroChipBox = -1f;
     private float _appliedSourceChipBox = -1f;
@@ -255,16 +244,12 @@ internal sealed partial class CollectionPanelView : IDisposable
 
         BuildTree(_root);
         _titleOverlay.Attach(_title!);
-        _root.RegisterCallback<PointerUpEvent>(OnRootPointerUp, TrickleDown.TrickleDown);
-
         _gridViewport?.RegisterCallback<GeometryChangedEvent>(OnGridViewportGeometryChanged);
     }
 
     public void SetVisible(bool visible)
     {
         _targetOpacity = visible ? 1f : 0f;
-        if (!visible)
-            CollapseSourceFold();
         if (_root == null)
             return;
         if (visible)
@@ -283,7 +268,6 @@ internal sealed partial class CollectionPanelView : IDisposable
         _inspectionBlocked = blocked;
         if (blocked)
         {
-            CollapseSourceFold();
             _root?.focusController?.focusedElement?.Blur();
             _controlsDragScroller?.CancelDrag();
             _gridDragScroller?.CancelDrag();
@@ -408,10 +392,7 @@ internal sealed partial class CollectionPanelView : IDisposable
         EnsureTierChips(model.AvailableTiers);
         EnsureSizeChips(model.AvailableSizes);
         RefreshFacetChips(model);
-        _selectedSourceKey = model.SelectedSourceKey;
-        _encounteredSourceKeys = model.EncounteredMerchantSourceKeys;
-        _sourceSelectorEnabled = model.SourceSelectorEnabled;
-        EnsureSourceChips(model.SourceGroups);
+        EnsureSourceChips(model.AvailableSources);
         RefreshTextMatchModeControl(_keywordMatchModeButton, model.KeywordMatchMode);
         RefreshTextMatchModeControl(_tagMatchModeButton, model.TagMatchMode);
         // Ensure*Chips compares keys only, so a locale change leaves existing chip labels stale until refreshed.
@@ -462,7 +443,11 @@ internal sealed partial class CollectionPanelView : IDisposable
                 display.AccentColor
             );
         }
-        RefreshSourceCells();
+        RefreshSourceCells(
+            model.SelectedSourceKey,
+            model.EncounteredMerchantSourceKeys,
+            model.SourceSelectorEnabled
+        );
         if (_dayToggleButton != null)
         {
             RefreshDayToggle(model.DayFilterValue, model.DayFilterActive);

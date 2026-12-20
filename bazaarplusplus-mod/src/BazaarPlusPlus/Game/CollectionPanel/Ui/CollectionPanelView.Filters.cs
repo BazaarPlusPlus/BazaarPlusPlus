@@ -412,8 +412,6 @@ internal sealed partial class CollectionPanelView
             if (_sourceChipIcons.TryGetValue(pair.Key, out var iconElement))
                 ResizeSourceChip(pair.Value, iconElement, box);
         }
-        foreach (var (chip, icon) in _foldMemberChips.Values)
-            ResizeSourceChip(chip, icon, box);
     }
 
     private static float CalculatePortraitChipBox(float rowWidth, int chipsPerRow)
@@ -730,17 +728,14 @@ internal sealed partial class CollectionPanelView
         return ring;
     }
 
-    private static void RefreshSourceSelectionRing(Button chip, bool selected, bool open = false)
+    private static void RefreshSourceSelectionRing(Button chip, bool selected)
     {
         var ring = chip.Q<VisualElement>(SourceChipSelectionRingName);
         if (ring == null)
             return;
 
-        ring.style.display = selected || open ? DisplayStyle.Flex : DisplayStyle.None;
-        UiStyle.BorderColor(
-            ring.style,
-            selected ? InGameTheme.SelectRule : InGameTheme.NeutralInkMuted
-        );
+        ring.style.display = selected ? DisplayStyle.Flex : DisplayStyle.None;
+        UiStyle.BorderColor(ring.style, InGameTheme.SelectRule);
     }
 
     private float CurrentSourceChipBox() =>

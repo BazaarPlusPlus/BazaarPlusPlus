@@ -4,7 +4,6 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Game.CollectionPanel.Sources;
-using BazaarPlusPlus.Game.CollectionPanel.Ui;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Localization;
 using Xunit;
@@ -940,93 +939,7 @@ public sealed class CollectionViewStateTests
     }
 
     [Fact]
-    public void Source_fold_shares_one_cell_per_fold_value()
-    {
-        var a = Option("merchant:a");
-        var b = Option("merchant:b");
-        var c = Option("merchant:c");
-        var d = Option("merchant:d");
-        var e = Option("merchant:e");
-        var f = Option("merchant:f");
-        var keys = new Dictionary<string, string>
-        {
-            [a.SourceKey] = "size",
-            [c.SourceKey] = "size",
-            [d.SourceKey] = "tier",
-            [f.SourceKey] = "tier",
-        };
-        var groups = CollectionSourceFold.Group(new[] { a, b, c, d, e, f }, keys);
-        AssertEqual(
-            "a,c|b|d,f|e",
-            string.Join(
-                "|",
-                groups.Select(group =>
-                    string.Join(",", group.Members.Select(m => m.SourceKey.Substring(9)))
-                )
-            ),
-            "One fold value folds in roster order at the first member's place; a source without one stays alone."
-        );
-        AssertTrue(
-            groups[0].IsFolded && !groups[1].IsFolded,
-            "Only a group of two or more is folded."
-        );
-
-        var fold = new CollectionSourceGroup(new[] { a, b, c });
-        var none = Array.Empty<string>();
-        AssertEqual(
-            a,
-            fold.Face(null, none),
-            "A fold with no selection or encounter shows its first member."
-        );
-        AssertEqual(
-            c,
-            fold.Face(null, new[] { c.SourceKey }),
-            "A fold shows the member the run met."
-        );
-        AssertTrue(fold.IsEncountered(new[] { c.SourceKey }), "A met member highlights its fold.");
-        AssertEqual(
-            b,
-            fold.Face(b.SourceKey, new[] { c.SourceKey }),
-            "The selected member wins over a met one."
-        );
-        AssertTrue(fold.IsSelected(b.SourceKey), "A fold is selected when a member is.");
-        AssertFalse(
-            fold.IsSelected(e.SourceKey),
-            "Another source's selection does not select the fold."
-        );
-        AssertFalse(fold.IsSelected(null), "No selection selects no fold.");
-
-        var expansion = new CollectionSourceFoldExpansion();
-        var single = new CollectionSourceGroup(new[] { e });
-        AssertEqual<string?>(
-            null,
-            expansion.ClickCell(fold),
-            "A folded cell click selects nothing."
-        );
-        AssertTrue(expansion.IsOpen(fold), "A folded cell click opens its members.");
-        AssertEqual<string?>(null, expansion.ClickCell(fold), "A second click selects nothing.");
-        AssertFalse(expansion.IsOpen(fold), "A second click on the cell closes its members.");
-        expansion.ClickCell(fold);
-        AssertEqual(
-            c.SourceKey,
-            expansion.ClickMember(c),
-            "A member click toggles that member's own key."
-        );
-        AssertTrue(expansion.Open == null, "A member click closes the fold.");
-        expansion.ClickCell(fold);
-        AssertEqual<string?>(
-            e.SourceKey,
-            expansion.ClickCell(single),
-            "A single cell toggles its own key."
-        );
-        AssertTrue(expansion.Open == null, "A single cell click closes an open fold.");
-        expansion.ClickCell(fold);
-        AssertTrue(expansion.Collapse(), "Collapse reports the open fold it closed.");
-        AssertFalse(expansion.Collapse(), "Collapse with nothing open reports nothing.");
-    }
-
-    [Fact]
-    public void Source_fold_in_the_view_state()
+    public void Sources_are_flat_and_retain_roster_order_selection_and_encounter_state()
     {
         var jayId = Guid.NewGuid();
         var valpakId = Guid.NewGuid();
@@ -1034,14 +947,12 @@ public sealed class CollectionViewStateTests
         var jay = Source(
             "merchant:jay",
             CollectionSourceKind.Merchant,
-            sourceTemplateIds: new[] { jayId },
-            fold: "all-items"
+            sourceTemplateIds: new[] { jayId }
         );
         var valpak = Source(
             "merchant:valpak",
             CollectionSourceKind.Merchant,
-            sourceTemplateIds: new[] { valpakId },
-            fold: "all-items"
+            sourceTemplateIds: new[] { valpakId }
         );
         var weapons = Source(
             "merchant:weapons",
@@ -1049,7 +960,7 @@ public sealed class CollectionViewStateTests
             sourceTemplateIds: new[] { weaponsId },
             tagsAny: new[] { CardTag.Weapon }
         );
-        var foldCatalog = new DictionarySourceCatalog(jay, valpak, weapons);
+        var sourceCatalog = new DictionarySourceCatalog(jay, valpak, weapons);
         var cards = new[]
         {
             Card(
@@ -1061,109 +972,49 @@ public sealed class CollectionViewStateTests
             Card("Map", CardTier.Bronze, heroes: new[] { CardHero.Vanessa }),
         };
         var supporters = Array.Empty<BPPSupporterSample>();
-        CollectionViewState FoldState(bool fold = true) =>
-            new(grid, foldCatalog, dayTiers, prefs, fold);
-        static string Cells(CollectionPanelViewModel model) =>
-            string.Join(
-                "|",
-                model.SourceGroups.Select(group =>
-                    string.Join(",", group.Members.Select(m => m.SourceKey.Substring(9)))
-                )
-            );
+        var state = new CollectionViewState(grid, sourceCatalog, dayTiers, prefs);
 
-        grid.Reset();
-        prefs.Reset();
-        var state = FoldState();
-        var opened = state.Open(CollectionOpenFacts.OutOfRun(cachedCatalog: null, supporters));
+        state.Open(CollectionOpenFacts.OutOfRun(cachedCatalog: null, supporters));
+        var opened = state.AcceptCatalog(cards).Model;
         AssertEqual(
-            "jay,valpak|weapons",
-            Cells(opened.Render.Model),
-            "Generalists fold before the catalog."
+            "merchant:jay|merchant:valpak|merchant:weapons",
+            string.Join("|", opened.AvailableSources.Select(source => source.SourceKey)),
+            "AvailableSources keeps every source in roster order."
         );
-        var accepted = state.AcceptCatalog(cards).Model;
-        AssertEqual(
-            "jay,valpak|weapons",
-            Cells(accepted),
-            "The fold stays once the catalog arrives."
-        );
-        AssertEqual(3, accepted.AvailableSources.Count, "The flat source list keeps every source.");
 
-        var expansion = new CollectionSourceFoldExpansion();
-        var fold = accepted.SourceGroups[0];
-        AssertEqual<string?>(null, expansion.ClickCell(fold), "Opening the fold selects nothing.");
-        var picked = state.ToggleSource(expansion.ClickMember(fold.Members[1]))!.Model;
+        var picked = state.ToggleSource(valpak.SourceKey)!.Model;
         AssertEqual(
             valpak.SourceKey,
             picked.SelectedSourceKey,
-            "The member click selects that member, not the first."
+            "Selecting a source keeps that source's own key."
         );
         AssertEqual(
             2,
             grid.LastPublishedCards.Count,
-            "The member's pool resolved against the real catalog."
+            "Selecting a source resolves its offer pool against the catalog."
         );
-        var pickedFold = picked.SourceGroups[0];
-        AssertTrue(
-            pickedFold.IsSelected(picked.SelectedSourceKey),
-            "The fold shows its member selected."
-        );
-        AssertEqual(
-            valpak.SourceKey,
-            pickedFold
-                .Face(picked.SelectedSourceKey, picked.EncounteredMerchantSourceKeys)
-                .SourceKey,
-            "The fold shows the selected member's portrait."
-        );
+
         var weaponsOnly = state.ToggleSource(weapons.SourceKey)!.Model;
-        AssertEqual(1, grid.LastPublishedCards.Count, "Another pool still filters its own cards.");
         AssertEqual(
             weapons.SourceKey,
             weaponsOnly.SelectedSourceKey,
-            "A single cell selects its source."
-        );
-
-        grid.Reset();
-        var flat = FoldState(fold: false);
-        flat.Open(CollectionOpenFacts.OutOfRun(cachedCatalog: null, supporters));
-        AssertEqual(
-            "jay|valpak|weapons",
-            Cells(flat.AcceptCatalog(cards).Model),
-            "Without foldSources each source stays alone."
-        );
-
-        grid.Reset();
-        prefs.Reset();
-        var atValpak = FoldState();
-        atValpak.Open(
-            CollectionOpenFacts.InRun(
-                CardHero.Vanessa,
-                3,
-                Encounter(current: valpakId),
-                cards,
-                supporters
-            )
-        );
-        var inRun = atValpak.AcceptCatalog(cards).Model;
-        AssertEqual(
-            valpak.SourceKey,
-            inRun.SelectedSourceKey,
-            "The preselected member keeps its own key."
-        );
-        var runFold = inRun.SourceGroups.Single(group => group.IsFolded);
-        AssertTrue(
-            runFold.IsSelected(inRun.SelectedSourceKey),
-            "The preselected member's fold is selected."
+            "Switching sources keeps the newly selected source's own key."
         );
         AssertEqual(
-            valpak.SourceKey,
-            runFold.Face(inRun.SelectedSourceKey, inRun.EncounteredMerchantSourceKeys).SourceKey,
-            "The preselected member's fold shows that member."
+            1,
+            grid.LastPublishedCards.Count,
+            "Switching to the weapon source narrows the result to weapon cards."
         );
 
-        grid.Reset();
-        prefs.Reset();
-        var metValpak = FoldState();
-        metValpak.Open(
+        var cleared = state.ToggleSource(weapons.SourceKey)!.Model;
+        AssertEqual(
+            null,
+            cleared.SelectedSourceKey,
+            "Toggling the selected source again clears source selection."
+        );
+
+        var inRunState = new CollectionViewState(grid, sourceCatalog, dayTiers, prefs);
+        inRunState.Open(
             CollectionOpenFacts.InRun(
                 CardHero.Vanessa,
                 3,
@@ -1172,22 +1023,15 @@ public sealed class CollectionViewStateTests
                 supporters
             )
         );
-        var met = metValpak.AcceptCatalog(cards).Model;
+        var inRun = inRunState.AcceptCatalog(cards).Model;
         AssertEqual(
             weapons.SourceKey,
-            met.SelectedSourceKey,
-            "The current encounter stays selected."
+            inRun.SelectedSourceKey,
+            "The current encounter remains the selected source."
         );
-        var metFold = met.SourceGroups.Single(group => group.IsFolded);
-        AssertFalse(metFold.IsSelected(met.SelectedSourceKey), "The met fold is not selected.");
         AssertTrue(
-            metFold.IsEncountered(met.EncounteredMerchantSourceKeys),
-            "The met member highlights its fold."
-        );
-        AssertEqual(
-            valpak.SourceKey,
-            metFold.Face(met.SelectedSourceKey, met.EncounteredMerchantSourceKeys).SourceKey,
-            "The met fold shows the member the run met."
+            inRun.EncounteredMerchantSourceKeys.Contains(valpak.SourceKey),
+            "A source encountered in the run remains marked by its own key."
         );
     }
 
@@ -1216,16 +1060,12 @@ public sealed class CollectionViewStateTests
             SearchText = name,
         };
 
-    private static CollectionSourceOptionViewModel Option(string sourceKey) =>
-        new() { SourceKey = sourceKey, DisplayName = sourceKey };
-
     private static CollectionSourceEntry Source(
         string sourceKey,
         CollectionSourceKind kind,
         IReadOnlyList<CardHero>? availableHeroes = null,
         IReadOnlyList<Guid>? sourceTemplateIds = null,
-        IReadOnlyList<CardTag>? tagsAny = null,
-        string? fold = null
+        IReadOnlyList<CardTag>? tagsAny = null
     ) =>
         new(
             sourceKey,
@@ -1258,8 +1098,7 @@ public sealed class CollectionViewStateTests
             },
             "test",
             0,
-            0,
-            fold
+            0
         );
 
     private static void AssertEqual<T>(T expected, T actual, string message)

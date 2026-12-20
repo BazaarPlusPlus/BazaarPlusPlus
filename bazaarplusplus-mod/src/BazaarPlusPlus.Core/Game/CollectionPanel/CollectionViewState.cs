@@ -46,13 +46,10 @@ public sealed class CollectionViewState
     private IReadOnlyList<CardHero> _availableHeroes =
         CollectionHeroSelectionRoster.BaseConcreteHeroes;
 
-    private readonly bool _foldSources;
-
     private (
         CollectionSourceKind Kind,
         CardHero Hero,
-        IReadOnlyList<CollectionSourceOptionViewModel> Sources,
-        IReadOnlyList<CollectionSourceGroup> Groups
+        IReadOnlyList<CollectionSourceOptionViewModel> Sources
     )? _availableSourcesCache;
 
     private IReadOnlyList<BPPSupporterSample> _supporters = Array.Empty<BPPSupporterSample>();
@@ -66,11 +63,9 @@ public sealed class CollectionViewState
         ICollectionGridPort grid,
         ICollectionSourceCatalog sourceCatalog,
         ICollectionDayTierSource dayTier,
-        ICollectionPanelHeroPreferenceStore heroPreferenceStore,
-        bool foldSources = false
+        ICollectionPanelHeroPreferenceStore heroPreferenceStore
     )
     {
-        _foldSources = foldSources;
         _grid = grid ?? throw new ArgumentNullException(nameof(grid));
         _sourceCatalog = sourceCatalog ?? throw new ArgumentNullException(nameof(sourceCatalog));
         _dayTier = dayTier ?? throw new ArgumentNullException(nameof(dayTier));
@@ -484,23 +479,18 @@ public sealed class CollectionViewState
             AvailableSizes = SizeOrder,
             AvailableTags = availableTags,
             AvailableKeywordOptions = availableKeywordOptions,
-            AvailableSources = sources.Sources,
-            SourceGroups = sources.Groups,
+            AvailableSources = sources,
             ContentHeight = projection.ContentHeight,
         };
     }
 
-    private (
-        IReadOnlyList<CollectionSourceOptionViewModel> Sources,
-        IReadOnlyList<CollectionSourceGroup> Groups
-    ) SourceOptionsFor(CollectionTabKind activeTab)
+    private IReadOnlyList<CollectionSourceOptionViewModel> SourceOptionsFor(
+        CollectionTabKind activeTab
+    )
     {
         var sourceKind = CollectionTabProfile.For(activeTab).SourceKind;
         if (!sourceKind.HasValue)
-            return (
-                Array.Empty<CollectionSourceOptionViewModel>(),
-                Array.Empty<CollectionSourceGroup>()
-            );
+            return Array.Empty<CollectionSourceOptionViewModel>();
 
         var kind = sourceKind.Value;
         var effectiveHero = _filter.EffectiveHero;
@@ -509,7 +499,7 @@ public sealed class CollectionViewState
             && cached.Kind == kind
             && cached.Hero == effectiveHero
         )
-            return (cached.Sources, cached.Groups);
+            return cached.Sources;
 
         var roster = CollectionSourceRoster.Build(_sourceCatalog.For(kind, effectiveHero));
         var result = new List<CollectionSourceOptionViewModel>(roster.Count);
@@ -527,25 +517,8 @@ public sealed class CollectionViewState
             );
         }
 
-        var groups = CollectionSourceFold.Group(result, FoldKeysFor(roster));
-        _availableSourcesCache = (kind, effectiveHero, result, groups);
-        return (result, groups);
-    }
-
-    private IReadOnlyDictionary<string, string> FoldKeysFor(
-        IReadOnlyList<CollectionSourceEntry> roster
-    )
-    {
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (!_foldSources)
-            return keys;
-
-        foreach (var entry in roster)
-        {
-            if (entry.Fold is { } key)
-                keys[entry.SourceKey] = key;
-        }
-        return keys;
+        _availableSourcesCache = (kind, effectiveHero, result);
+        return result;
     }
 
     private bool PruneInvisibleSourceSelections()
