@@ -46,3 +46,22 @@ test('native gems stay half a board slot wide and wrap only after two per slot',
     '800'
   );
 });
+
+test('standalone native gems follow their own card width', async ({ page }) => {
+  await page.goto('/cards');
+  const cards = page.locator('.gallery > .bpp-card:has(.bpp-card-gems)');
+  await expect(cards).toHaveCount(3);
+
+  // Keep both sizes below the maximum gem width so a viewport fallback fails.
+  const widths = await cards.evaluateAll((tiles) =>
+    tiles.map((tile) => {
+      const size = Number(tile.getAttribute('data-size'));
+      const gem = tile.querySelector('.bpp-card-gem')!;
+      return [60, 80].map((unit) => {
+        (tile as HTMLElement).style.width = unit * size + 'px';
+        return gem.getBoundingClientRect().width;
+      });
+    })
+  );
+  for (const pair of widths) expect(pair).toEqual([30, 40]);
+});

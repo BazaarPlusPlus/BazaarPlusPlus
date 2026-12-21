@@ -3006,14 +3006,14 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 1px;
-    /* Reserve two gems per slot, including gaps, even across card borders. */
-    inline-size: calc(2 * var(--bpp-gem-w) + 1px);
+    /* Budget one gap per gem so fractional rounding cannot wrap a full row. */
+    inline-size: calc(2 * (var(--bpp-gem-w) + 1px));
   }
   .bpp-card[data-size='2'] .bpp-card-gems {
-    inline-size: calc(4 * var(--bpp-gem-w) + 3px);
+    inline-size: calc(4 * (var(--bpp-gem-w) + 1px));
   }
   .bpp-card[data-size='3'] .bpp-card-gems {
-    inline-size: calc(6 * var(--bpp-gem-w) + 5px);
+    inline-size: calc(6 * (var(--bpp-gem-w) + 1px));
   }
   .bpp-card-gem {
     position: relative;
