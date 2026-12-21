@@ -170,6 +170,8 @@ internal sealed class AndroidRunSkillTemplateProvider : IRunSkillTemplateProvide
             foreach (var pair in card.Auras)
             {
                 var aura = pair.Value;
+                if (aura == null)
+                    continue;
                 var player = aura.Action?.TryCast<TAuraActionPlayerModifyAttribute>();
                 var target = aura.Action?.TryCast<TAuraActionCardModifyAttribute>();
                 var attribute =
@@ -555,9 +557,9 @@ internal sealed class AndroidRunSkillTemplateProvider : IRunSkillTemplateProvide
         if (c == null)
             return null;
         if (c.TryCast<TCardConditionalAnd>() is { } all)
-            return new Condition.And(Map(all.Conditions, child => CardCondition(child)!));
+            return new Condition.And(MapNonNull(all.Conditions, CardCondition));
         if (c.TryCast<TCardConditionalOr>() is { } any)
-            return new Condition.Or(Map(any.Conditions, child => CardCondition(child)!));
+            return new Condition.Or(MapNonNull(any.Conditions, CardCondition));
         if (c.TryCast<TCardConditionalType>() is { } type)
             return new Condition.CardType(
                 [AndroidCardFacets.CapturedType(type.CardType)],
@@ -680,6 +682,17 @@ internal sealed class AndroidRunSkillTemplateProvider : IRunSkillTemplateProvide
         if (source != null)
             foreach (var value in source)
                 values.Add(project(value));
+        return values;
+    }
+
+    private static List<U> MapNonNull<T, U>(Native.List<T>? source, Func<T, U?> project)
+        where U : class
+    {
+        var values = new List<U>();
+        if (source != null)
+            foreach (var value in source)
+                if (project(value) is { } result)
+                    values.Add(result);
         return values;
     }
 }

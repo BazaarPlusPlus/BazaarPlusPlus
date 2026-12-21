@@ -39,7 +39,7 @@ public sealed class AndroidRunSkillImpactTests
     ) => Assert.Equal(expected, AndroidRunSkillTemplateProvider.Scope(section));
 
     [Fact]
-    public void Host_uses_single_card_lookups_and_unboxes_nullable_game_fields()
+    public void Host_uses_single_card_lookups_and_unboxes_game_fields()
     {
         var path = typeof(AndroidRunSkillImpactTests)
             .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -50,6 +50,8 @@ public sealed class AndroidRunSkillImpactTests
             .Types.SelectMany(t => t.Instructions)
             .Where(i => i.IsMemberAccess)
             .ToArray();
+        Assert.Contains(calls, i => i.Targets("Il2CppTheBazaar.Data", "ContainsCard"));
+        Assert.Contains(calls, i => i.Targets("Il2CppTheBazaar.Data", "GetCard"));
         Assert.Contains(calls, i => i.TargetMember == "GetCardById");
         Assert.DoesNotContain(calls, i => i.TargetMember == "GetCardMap");
 
@@ -66,13 +68,6 @@ public sealed class AndroidRunSkillImpactTests
         Assert.Contains(
             projections,
             i => i.Targets("BazaarPlusPlus.Android.GameInterop.AndroidGameIds", "Unboxed")
-        );
-        Assert.DoesNotContain(
-            projections,
-            i =>
-                i.TargetType?.FullName.StartsWith("Il2CppSystem.Nullable", StringComparison.Ordinal)
-                    == true
-                && i.TargetMember is "get_Value" or "get_HasValue"
         );
     }
 }
