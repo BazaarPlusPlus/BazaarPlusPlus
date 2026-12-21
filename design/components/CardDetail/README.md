@@ -1,6 +1,6 @@
 # CardDetail
 
-Use CardDetail inside a Dialog to inspect an item or skill from a Run. Each enchantment takes one row: its pill, then its effect, with every effect starting at the same edge. The heading identifies the card with its art, framed in the captured tier's colour (the tier word stays for screen readers), and its enchantment in the top corner. Size and tags appear as small chips. Cooldown, ammo, crit, multicast and lifesteal appear in a separate row of wrapping stat pills. Size, tags and static tier attributes come from Card Text, except that a Tiny item shows its reduced size (one slot narrower than its Medium or Large base). Cooldowns read in seconds.
+Use CardDetail inside a Dialog to inspect an item or skill from a Run. Each enchantment takes one row: its pill, then its effect, with every effect starting at the same edge. The art frame shows the captured tier’s colour. The tier name stays available to screen readers. The enchantment sits beside the card name and wraps below it, aligned with the start of the name, when space is tight. Size and tags appear as small chips. Cooldown, ammo, crit, multicast and lifesteal appear in a separate row of wrapping stat pills. Size, tags and static tier attributes come from Card Text, except that a Tiny item shows its reduced size (one slot narrower than its Medium or Large base). Cooldowns read in seconds.
 
 Skill artwork stays circular in the dialog and hover preview.
 

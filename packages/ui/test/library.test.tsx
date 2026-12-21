@@ -771,6 +771,13 @@ it('shows the reduced size on Tiny Medium and Large cards in CardDetail', async 
     container.querySelector('.bpp-detail-art')?.getAttribute('data-size')
   ).toBe('1');
   expect(tags('header')).toEqual(['小型']);
+  expect(
+    container.querySelector('.bpp-detail-title-row > h2 + .bpp-enchant')
+      ?.textContent
+  ).toBe('迷你');
+  expect(container.querySelector('header .bpp-tier-label')?.textContent).toBe(
+    '钻石'
+  );
 
   await render(
     <CardDetail
