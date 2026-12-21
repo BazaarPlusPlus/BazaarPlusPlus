@@ -1079,9 +1079,11 @@ export function resolveInitialLocale(): Locale {
   if (typeof window === 'undefined') {
     return defaultLocale;
   }
-  const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-  if (saved === 'en' || saved === 'zh') {
-    return saved;
+  try {
+    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (saved === 'en' || saved === 'zh') return saved;
+  } catch {
+    // Restricted WebView storage leaves the system language as the default.
   }
   const languages =
     typeof navigator === 'undefined'

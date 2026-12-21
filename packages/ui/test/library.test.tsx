@@ -12,6 +12,7 @@ import {
   vi
 } from 'vite-plus/test';
 import { Button, Dialog, StatusPanel } from '../src/index';
+import { cardTiers } from '../src/game/catalog-keys';
 import { CardStatsOverlay } from '../src/game/CardStats';
 import {
   CardChip,
@@ -957,6 +958,43 @@ describe('CardTile', () => {
     expect(html).toContain('data-skill="true"');
     expect(html).toContain('aria-label="Keen Eye"');
     expect(html).not.toContain('title="Keen Eye"');
+  });
+
+  it('orders tiers and ranks skills stably without changing the input', async () => {
+    expect(cardTiers).toEqual([
+      'Bronze',
+      'Silver',
+      'Gold',
+      'Diamond',
+      'Legendary'
+    ]);
+    const cards = ([null, 'Bronze', 'Gold', 'Gold'] as const).map(
+      (tier, index) => ({
+        id: String(index),
+        name: 'Skill ' + index,
+        art: null,
+        tier,
+        tierLabel: tier ?? '',
+        enchant: null,
+        enchantLabel: ''
+      })
+    );
+    await act(async () =>
+      root.render(
+        <SkillStrip
+          cards={cards}
+          label="Skills"
+          emptyLabel=""
+          missingLabel=""
+        />
+      )
+    );
+    expect(
+      [...container.querySelectorAll('.bpp-skill-name')].map(
+        (item) => item.textContent
+      )
+    ).toEqual(['Skill 2', 'Skill 3', 'Skill 1', 'Skill 0']);
+    expect(cards.map((card) => card.id)).toEqual(['0', '1', '2', '3']);
   });
 
   it('leaves a plain skill on its illustration', () => {

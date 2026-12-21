@@ -9,7 +9,8 @@ export const CARD_CHROME_KEYS = keys(contract.cardChrome);
 export const HEROES = keys(contract.heroCodes);
 
 const tierKeys = keys(contract.tierOrder);
-export const cardTiers: typeof tierKeys = tierKeys.toSorted(
+// oxlint-disable-next-line unicorn/no-array-sort -- Older WebView2 needs sort on a copy.
+export const cardTiers: typeof tierKeys = [...tierKeys].sort(
   (a, b) => contract.tierOrder[a] - contract.tierOrder[b]
 );
 export const enchantments = keys(contract.enchantmentKeywords);

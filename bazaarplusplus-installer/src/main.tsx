@@ -1,6 +1,7 @@
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 import { scheduleNotoSansScLoad } from './features/shared/notoSansSc';
 import { isWindowsPlatform } from './features/shared/platform';
 import { hasTauriRuntime } from './api/runtime';
@@ -15,11 +16,21 @@ if (!windows && hasTauriRuntime()) {
   document.documentElement.dataset.bppTitlebar = 'overlay';
 }
 
+function BootMarker() {
+  useLayoutEffect(() => {
+    window.__BPP_BOOTED__ = true;
+  }, []);
+  return null;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LocaleProvider>
-      <App />
-    </LocaleProvider>
+    <AppErrorBoundary>
+      <LocaleProvider>
+        <App />
+        <BootMarker />
+      </LocaleProvider>
+    </AppErrorBoundary>
   </StrictMode>
 );
 

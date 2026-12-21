@@ -5,6 +5,154 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/src-tauri/icons/icon.png" />
     <title>BazaarPlusPlus</title>
+    <!-- Keep this classic script before Vite's module entry, even in production. -->
+    <script>
+      (function () {
+        window.__BPP_BOOTED__ = false;
+        var showingRecovery = false;
+
+        function add(parent, tag, text, style) {
+          var element = document.createElement(tag);
+          element.textContent = text;
+          element.style.cssText = style;
+          parent.appendChild(element);
+          return element;
+        }
+
+        function closeWindow() {
+          window.close();
+        }
+
+        function closeApp() {
+          try {
+            window.__TAURI_INTERNALS__
+              .invoke('plugin:window|close', { label: 'main' })
+              .catch(closeWindow);
+          } catch (error) {
+            closeWindow();
+          }
+        }
+
+        // The React boundary reuses this panel without relying on app components or CSS.
+        window.__BPP_SHOW_RECOVERY__ = function (root, error, locale, version) {
+          showingRecovery = true;
+          var zh = /^zh/i.test(locale || navigator.language);
+          var message = error && error.message;
+          var detail = message
+            ? (error.name ? error.name + ': ' : '') + message
+            : String(error);
+          // WebKit stacks omit the error name and message.
+          var stack = error && error.stack;
+          if (typeof stack === 'string' && stack)
+            detail =
+              stack.indexOf(detail) === 0 ? stack : detail + '\n' + stack;
+          var context = 'BazaarPlusPlus Installer ' + (version || '(startup)');
+          var diagnostics =
+            context + '\n' + navigator.userAgent + '\n\n' + detail;
+          root.textContent = '';
+          var panel = add(
+            root,
+            'section',
+            '',
+            'position:fixed;top:0;right:0;bottom:0;left:0;overflow:auto;background:#11100f;color:#e8e4dc;font:15px/1.6 system-ui,sans-serif'
+          );
+          panel.lang = zh ? 'zh-CN' : 'en';
+          panel.setAttribute('role', 'alert');
+          var bar = add(
+            panel,
+            'header',
+            'BazaarPlusPlus',
+            'display:flex;align-items:center;justify-content:space-between;padding:8px 12px 8px 84px;border-bottom:1px solid #393530;user-select:none'
+          );
+          bar.setAttribute('data-tauri-drag-region', '');
+          var button =
+            'color:inherit;background:#292622;border:1px solid #534e47;border-radius:6px;padding:5px 14px;font:inherit';
+          add(bar, 'button', zh ? '关闭' : 'Close', button).onclick = closeApp;
+          var body = add(
+            panel,
+            'div',
+            '',
+            'max-width:640px;margin:8vh auto;padding:0 24px 24px'
+          );
+          add(
+            body,
+            'h1',
+            zh ? '应用遇到错误' : 'Something went wrong',
+            'font-size:24px;font-weight:600'
+          );
+          add(
+            body,
+            'p',
+            zh
+              ? '请重新加载。如果问题仍然存在，请更新或修复 Microsoft Edge WebView2 运行时，然后重新打开应用。'
+              : 'Reload the app. If the problem continues, update or repair Microsoft Edge WebView2 Runtime and reopen the app.',
+            'margin:12px 0 20px'
+          );
+          var log = add(
+            body,
+            'textarea',
+            diagnostics,
+            'display:block;width:100%;height:30vh;margin-bottom:20px;resize:none;box-sizing:border-box;padding:12px;background:#1c1a18;color:inherit;border:1px solid #393530;border-radius:6px;font:13px/1.5 monospace;user-select:text'
+          );
+          log.readOnly = true;
+          log.setAttribute('aria-label', zh ? '诊断信息' : 'Diagnostics');
+          var copy = add(
+            body,
+            'button',
+            zh ? '复制诊断信息' : 'Copy diagnostics',
+            button
+          );
+          function copied() {
+            copy.textContent = zh ? '已复制' : 'Copied';
+          }
+          function selectAndCopy() {
+            log.focus();
+            log.select();
+            if (document.execCommand && document.execCommand('copy')) copied();
+          }
+          copy.onclick = function () {
+            try {
+              navigator.clipboard
+                .writeText(diagnostics)
+                .then(copied, selectAndCopy);
+            } catch (error) {
+              selectAndCopy();
+            }
+          };
+          add(
+            body,
+            'button',
+            zh ? '重新加载' : 'Reload',
+            button + ';margin-left:12px;background:#e8e4dc;color:#11100f'
+          ).onclick = function () {
+            location.reload();
+          };
+        };
+
+        function recover(error) {
+          // Preserve the first diagnostic, including a failed initial React render.
+          if (window.__BPP_BOOTED__ || showingRecovery) return;
+          var root = document.getElementById('root');
+          if (root) window.__BPP_SHOW_RECOVERY__(root, error);
+          else
+            document.addEventListener('DOMContentLoaded', function () {
+              recover(error);
+            });
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (event.target === window) recover(event.error || event.message);
+            else if (event.target && event.target.tagName === 'SCRIPT')
+              recover('Failed to load ' + event.target.src);
+          },
+          true
+        );
+        window.addEventListener('unhandledrejection', function (event) {
+          recover(event.reason);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
