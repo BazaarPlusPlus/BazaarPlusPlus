@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.AssetLoading;
 using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.TestSupport;
@@ -47,12 +48,7 @@ public sealed class GamePremiseCompatibilityTests
             return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
         };
         var runtime = Assembly.Load("TheBazaarRuntime");
-        var hasServerOption =
-            runtime
-                .GetType("TheBazaar.Config", throwOnError: true)!
-                .GetNestedType("ServerOption", BindingFlags.Public | BindingFlags.NonPublic)
-            != null;
-        var probedChannel = hasServerOption ? "ptr" : "online";
+        var probedChannel = GameBuildProbe.ProbeChannel() ?? "unknown";
         var (snapshotChannel, buildId) = IdentifyBuild(managedPath);
         var reportChannel = snapshotChannel ?? probedChannel;
 
@@ -60,8 +56,13 @@ public sealed class GamePremiseCompatibilityTests
         var overloads = new SortedSet<string>(StringComparer.Ordinal);
         try
         {
-            if (snapshotChannel != null)
-                premises.Snapshot(snapshotChannel, probedChannel, buildId);
+            premises.Signature(
+                "SDK environment probe is available",
+                "TheBazaar.Config.GetSdkEnvironment()",
+                premises.Method("TheBazaar.Config", "GetSdkEnvironment"),
+                member => member is MethodInfo { IsStatic: true }
+            );
+            premises.Snapshot(snapshotChannel, probedChannel, buildId);
             CheckDispatch(premises);
             CheckTooltipGates(premises);
             CheckCardPreview(premises);
@@ -610,13 +611,13 @@ public sealed class GamePremiseCompatibilityTests
                 .OrderBy(Describe, StringComparer.Ordinal)
                 .FirstOrDefault();
 
-        internal void Snapshot(string declared, string probed, string buildId) =>
+        internal void Snapshot(string? declared, string probed, string buildId) =>
             Results.Add(
                 new PremiseResult(
-                    "Config.ServerOption is present only on PTR (GameBuildInfoResolver probe)",
+                    "Config environment identifies the Steam channel",
                     "signature",
-                    $"manifest.json: channel={declared}, buildid={buildId}",
-                    (declared == "ptr" ? "ptr" : "online") == probed,
+                    $"channel={declared ?? "installed"}, buildid={buildId}",
+                    probed != "unknown" && (declared == null || declared == probed),
                     probed
                 )
             );
