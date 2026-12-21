@@ -1,9 +1,12 @@
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
-public sealed class HistoryPanelTextTests
+public sealed class HistoryPanelTextTests : IDisposable
 {
+    public void Dispose() => LocalizationTestBootstrap.Install();
+
     [Fact]
     public void UnavailableMessagesInSimplifiedChinese()
     {

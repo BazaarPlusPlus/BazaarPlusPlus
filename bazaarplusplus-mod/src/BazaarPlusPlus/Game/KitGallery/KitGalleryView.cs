@@ -140,7 +140,7 @@ internal sealed class KitGalleryView : IDisposable
         var extra = Row(buttons, "Extra", 0, TextAnchor.MiddleLeft);
         kit.Text(Cell(extra, LabelColumn), "选中 · 图标", KitTextRole.Caption);
         var toggle = kit.Button(
-            Cell(extra, StateColumn),
+            Cell(extra, StateColumn * 2),
             "包含迷你附魔",
             KitButtonKind.Secondary,
             KitSize.Md,
