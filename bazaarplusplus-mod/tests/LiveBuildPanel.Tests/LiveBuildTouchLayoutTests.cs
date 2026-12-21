@@ -1,5 +1,6 @@
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Ui;
+using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel.Ui;
 using BazaarPlusPlus.Localization;
 using Xunit;
@@ -112,6 +113,19 @@ public sealed class LiveBuildTouchLayoutTests
     }
 
     public static TheoryData<string> ScreenNames => new(Screens().Select(screen => screen.Name));
+
+    [Theory]
+    [MemberData(nameof(ScreenNames))]
+    public void ChineseTinyFilterFitsOnOneLine(string name)
+    {
+        L.Install(() => "zh-Hans", () => BppChineseLocaleMode.Mainland);
+        var layout = LiveBuildTouchLayout.For(
+            Screens().Single(screen => screen.Name == name).Metrics
+        );
+        var textWidth = LiveBuildPanelText.IncludeTiny().Length * layout.ButtonFont;
+        Assert.True(textWidth <= layout.IncludeTiny.Width - 2f * layout.LabelInset);
+        Assert.True(layout.PinnedTitleText.Right + layout.Gap <= layout.IncludeTiny.Left + 0.01f);
+    }
 
     [Theory]
     [MemberData(nameof(ScreenNames))]

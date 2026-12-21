@@ -58,7 +58,7 @@ public static partial class LiveBuildPanelText
         L.Resolve(new LocalizedTextSet("Browse builds", "切换阵容", "切換陣容"));
 
     public static string IncludeTiny() =>
-        L.Resolve(new LocalizedTextSet("Include Tiny", "包含 Tiny", "包含 Tiny"));
+        L.Resolve(new LocalizedTextSet("Include Tiny", "包含迷你附魔", "包含迷你附魔"));
 
     public static string LoadingBoard() =>
         L.Resolve(new LocalizedTextSet("Loading items…", "正在加载物品…", "正在載入物品…"));
@@ -76,7 +76,8 @@ public static partial class LiveBuildPanelText
         L.Resolve(
             new LocalizedTextSet(
                 $"{unavailableCount} cards are unavailable in this game version.",
-                $"{unavailableCount} 张卡牌在当前版本不可用。"
+                $"{unavailableCount} 张卡牌在当前版本不可用。",
+                $"{unavailableCount} 張卡牌在目前版本不可用。"
             )
         );
 

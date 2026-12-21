@@ -998,7 +998,7 @@ const zh: LocalizedSiteCopy = {
         {
           title: '确认插件生效',
           description:
-            '主菜单设置按钮上方会出现图鉴按钮；下方游戏版本信息会显示 BPP version。'
+            '主菜单设置按钮上方会出现图鉴按钮；下方游戏版本信息会显示 BPP 版本号。'
         }
       ]
     },

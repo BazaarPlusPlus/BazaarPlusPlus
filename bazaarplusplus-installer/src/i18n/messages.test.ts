@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vite-plus/test';
 import { formatMessage } from './messages';
 
 describe('formatMessage', () => {
+  it('names the OBS browser source in Chinese before streaming starts', () => {
+    expect(formatMessage('zh', 'streamObsPlaceholder')).toBe(
+      '直播服务启动后显示 OBS 浏览器源地址'
+    );
+  });
+
   it('interpolates named placeholders', () => {
     expect(formatMessage('en', 'updateModalBody', { version: '4.1.0' })).toBe(
       'BazaarPlusPlus 4.1.0 is available.'

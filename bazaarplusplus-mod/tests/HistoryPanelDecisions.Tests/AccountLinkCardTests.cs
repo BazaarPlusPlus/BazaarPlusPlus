@@ -96,7 +96,7 @@ public sealed class AccountLinkCardTests
                         "The code input and link button enable together."
                     );
                     if (channel == "Ptr")
-                        Contains(status, chinese ? "PTR 和 staging" : "PTR and staging");
+                        Contains(status, chinese ? "PTR 和测试服" : "PTR and staging");
                     else if (!uploads)
                     {
                         Contains(status, label);

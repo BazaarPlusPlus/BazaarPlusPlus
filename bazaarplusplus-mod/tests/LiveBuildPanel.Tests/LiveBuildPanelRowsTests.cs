@@ -11,6 +11,18 @@ public sealed class LiveBuildPanelRowsTests
 {
     public LiveBuildPanelRowsTests() => L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
 
+    [Theory]
+    [InlineData(BppChineseLocaleMode.Mainland, "常见终局天数", "3 张卡牌在当前版本不可用。")]
+    [InlineData(BppChineseLocaleMode.Taiwan, "常見終局天數", "3 張卡牌在目前版本不可用。")]
+    public void ChineseBuildLabels(BppChineseLocaleMode mode, string finalDay, string partial)
+    {
+        L.Install(() => "zh-Hans", () => mode);
+
+        Assert.Equal("包含迷你附魔", LiveBuildPanelText.IncludeTiny());
+        Assert.Equal(finalDay, LiveBuildPanelText.MatchMetrics(null, 0)[2].Label);
+        Assert.Equal(partial, LiveBuildPanelText.BoardPartial(3));
+    }
+
     [Fact]
     public void TestCandidateToggleUsesTemplateId()
     {

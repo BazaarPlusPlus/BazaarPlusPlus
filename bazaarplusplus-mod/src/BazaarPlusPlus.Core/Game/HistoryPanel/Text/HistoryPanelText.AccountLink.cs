@@ -18,7 +18,8 @@ public static partial class HistoryPanelText
 
         private static readonly LocalizedTextSet PtrUnavailableText = new(
             "PTR and staging builds do not support BazaarDB uploads or account linking.",
-            "PTR 和 staging 测试版本不支持 BazaarDB 上传和账号绑定。"
+            "PTR 和测试服版本不支持 BazaarDB 上传和账号绑定。",
+            "PTR 和測試服版本不支援 BazaarDB 上傳與帳號綁定。"
         );
 
         private static readonly LocalizedTextSet BindingPersistsText = new(

@@ -212,7 +212,7 @@ public static partial class HistoryPanelText
     {
         return FormatSimple(
             $"Ghost manifest for battle {battleId} is unavailable.",
-            $"战斗 {battleId} 的 ghost manifest 不可用。"
+            $"战斗 {battleId} 的幽灵回放清单不可用。"
         );
     }
 
