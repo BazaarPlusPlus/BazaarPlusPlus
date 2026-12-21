@@ -472,7 +472,8 @@ export function CardText({
     rawKeyword: string,
     canonical: string,
     label: string,
-    goldTier = false
+    goldTier = false,
+    previous?: RenderUnit
   ) => {
     // Keep the existing plural class alongside the canonical tooltip lookup.
     const isPluralEnchant = rawKeyword.toLowerCase() === 'enchants';
@@ -482,6 +483,10 @@ export function CardText({
         : cardTiers.find((quality) => quality.toLowerCase() === canonical);
     const iconKey = goldTier ? undefined : KEYWORD_ICON[canonical];
     const iconSrc = iconKey ? (catalog?.icon(iconKey) ?? null) : null;
+    const adjacent =
+      previous?.kind === 'text'
+        ? /\S$/.test(previous.text)
+        : previous?.kind === 'token' || previous?.kind === 'keyword';
     // Gold's catalog description also refers to coins, never the tier.
     const description = goldTier
       ? undefined
@@ -501,6 +506,7 @@ export function CardText({
         {iconSrc && (
           <img
             className="bpp-inline-icon"
+            data-adjacent={adjacent || undefined}
             src={iconSrc}
             alt=""
             aria-hidden="true"
@@ -528,7 +534,8 @@ export function CardText({
                 unit.rawKeyword,
                 unit.canonical,
                 unit.label,
-                unit.goldTier
+                unit.goldTier,
+                units[uIndex - 1]
               );
             }
 

@@ -258,6 +258,43 @@ function ChromeProbe() {
 }
 
 describe('CardCatalog', () => {
+  it('spaces keyword icons only when they touch preceding content', async () => {
+    const shield = { keyword: 'Shield', label: '护盾' };
+    await act(async () =>
+      root.render(
+        <CardCatalog source={{ base: '/catalog' }} locale="zh">
+          <CardText
+            unavailable="Unavailable"
+            line={{
+              id: 0,
+              available: true,
+              resolved: 'full',
+              tiers: ['Gold'],
+              segments: [
+                shield,
+                { text: '获得' },
+                shield,
+                { text: '+1' },
+                shield,
+                { text: 'Gain 1 ' },
+                { keyword: 'Shield', label: 'Shield' },
+                { text: '\n' },
+                shield,
+                { token: 'amount', tiers: { Gold: 10 } },
+                shield
+              ]
+            }}
+          />
+        </CardCatalog>
+      )
+    );
+    expect(
+      [...container.querySelectorAll('.bpp-keyword img')].map((icon) =>
+        icon.hasAttribute('data-adjacent')
+      )
+    ).toEqual([false, true, true, false, false, true]);
+  });
+
   it('distinguishes currency from Gold tier words and keeps localized tag chips', async () => {
     await act(async () =>
       root.render(

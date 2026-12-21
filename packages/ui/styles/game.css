@@ -1225,11 +1225,15 @@
     flex: 1 1 11rem;
     overflow-wrap: anywhere;
   }
-  .bpp-detail-head > .bpp-enchant {
+  .bpp-detail-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bpp-space-4) var(--bpp-space-8);
+  }
+  .bpp-detail-title-row > .bpp-enchant {
     flex: none;
     white-space: nowrap;
-    align-self: flex-start;
-    margin-inline-start: auto;
     font-size: var(--bpp-type-small);
   }
   .bpp-detail-art {
@@ -1412,6 +1416,9 @@
     color: var(--bpp-text-1);
     font-weight: 600;
     white-space: nowrap;
+  }
+  .bpp-keyword > .bpp-inline-icon[data-adjacent] {
+    margin-inline-start: 0.16em;
   }
   .bpp-keyword[title] {
     cursor: help;
@@ -3145,6 +3152,10 @@
     flex-direction: column;
     align-items: center;
   }
+  .bpp-card-stats-top[data-solo-multicast] {
+    /* Hang from the top of the native card face, inside the bezel. */
+    inset-block-start: 4.5%;
+  }
   .bpp-card-gems {
     position: relative;
     z-index: 1;
@@ -3396,6 +3407,9 @@
     position: absolute;
     inset: 0 var(--bpp-space-2) auto var(--bpp-space-2);
     translate: 0 -45%;
+  }
+  .bpp-card-stats-flat-top[data-solo-multicast] {
+    translate: none;
   }
   .bpp-card-stats-flat-bottom {
     position: absolute;

@@ -429,7 +429,10 @@ export function CardDetail({
           )
         )}
         <div>
-          <h2 id={titleId}>{definition?.title ?? card.name}</h2>
+          <div className="bpp-detail-title-row">
+            <h2 id={titleId}>{definition?.title ?? card.name}</h2>
+            <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
+          </div>
           {/* The art's frame shows the tier; its word stays for screen readers. */}
           <TierLabel label={card.tierLabel} />
           {!isSkill && (
@@ -534,7 +537,6 @@ export function CardDetail({
             </p>
           )}
         </div>
-        <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
       </header>
       {definition ? (
         definition.lines.length > 0 && (

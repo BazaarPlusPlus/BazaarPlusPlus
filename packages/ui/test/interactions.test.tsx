@@ -252,6 +252,11 @@ function CardStatsProbe() {
       <CardTile card={{ ...base, stats }} />
       <CardTile card={{ ...base, stats }} frame="css" />
       <CardTile card={staticCard} />
+      <CardTile card={{ ...base, stats: { multicast: 6 } }} />
+      <CardTile
+        card={{ ...base, stats: { gems: [], multicast: 2 } }}
+        frame="css"
+      />
     </div>
   );
 }
@@ -323,6 +328,12 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
         .querySelector('.bpp-card-stat-pill[data-stat="damage"] img')
         ?.getAttribute('src')
     ).toBe('/c/' + damageIcon);
+
+    expect(
+      [...container.querySelectorAll('[data-solo-multicast]')].map(
+        (row) => row.textContent
+      )
+    ).toEqual(['×6', '×2']);
 
     expect(tiles[2].tagName).toBe('SPAN');
     expect(tiles[2].getAttribute('aria-description')).toBeNull();
