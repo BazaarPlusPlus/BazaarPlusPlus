@@ -308,12 +308,6 @@ public sealed class AndroidHostInteropRuleTests
         return false;
     }
 
-    private static bool IsIl2CppOwner(IlTypeUse owner) =>
-        (
-            owner.Name.StartsWith("Il2CppSystem.", StringComparison.Ordinal)
-            || owner.Name.StartsWith("Il2Cpp", StringComparison.Ordinal)
-        ) && !owner.Name.StartsWith("Il2CppInterop.Runtime.", StringComparison.Ordinal);
-
     private static bool IsInteropOwner(IlTypeUse owner, IReadOnlySet<string> interopTypeNames) =>
         (
             owner.Name.StartsWith("Il2Cpp", StringComparison.Ordinal)
@@ -360,9 +354,8 @@ public sealed class AndroidHostInteropRuleTests
     )
     {
         public override string ToString() =>
-            Name
+            (Element is null ? Name : Element.ToString() + Name)
             + (Arguments.Length == 0 ? string.Empty : $"<{string.Join(",", Arguments)}>")
-            + (Element is null ? string.Empty : Element.ToString())
             + (ByReference ? "&" : string.Empty);
     }
 
