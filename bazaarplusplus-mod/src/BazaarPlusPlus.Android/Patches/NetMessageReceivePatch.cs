@@ -10,29 +10,53 @@ using Il2CppTheBazaar;
 
 namespace BazaarPlusPlus.Android.Patches;
 
-// ReceiveOrQueue recurses into aggregate children, so this hook sees them too.
-// IL2CPP interface proxies require TryCast because managed is tests miss them.
-[HarmonyPatch(typeof(NetMessageProcessor), nameof(NetMessageProcessor.ReceiveOrQueue))]
+// Patch the recursive dispatch once so aggregate children reach capture on both engines.
+#if BPP_ANDROID_BAZAAR_SDK
+[HarmonyPatch(
+    typeof(NetMessageProcessor),
+    nameof(NetMessageProcessor.Receive),
+    typeof(INetMessage),
+    typeof(bool)
+)]
+#else
+[HarmonyPatch(
+    typeof(NetMessageProcessor),
+    nameof(NetMessageProcessor.ReceiveOrQueue),
+    typeof(INetMessage)
+)]
+#endif
 internal static class NetMessageReceivePatch
 {
     private const long LoggedHitsPerType = 3;
 
     [HarmonyPrefix]
-    private static void Prefix(INetMessage __0)
+#if BPP_ANDROID_BAZAAR_SDK
+    private static void Prefix(INetMessage __0, bool __1)
+    {
+        // Tournament playback allows game simulation after a state sync.
+        if (__1 || AndroidGameStateProbe.IsSpectating())
+            return;
+        Observe(__0);
+    }
+#else
+    private static void Prefix(INetMessage __0) => Observe(__0);
+#endif
+
+    private static void Observe(INetMessage message)
     {
         try
         {
-            if (__0 == null)
+            if (message == null)
                 return;
-            var nativeClass = IL2CPP.il2cpp_object_get_class(__0.Pointer);
-            var nativeType = AndroidPatchHost.NameMessageType(nativeClass, __0);
+            var nativeClass = IL2CPP.il2cpp_object_get_class(message.Pointer);
+            var nativeType = AndroidPatchHost.NameMessageType(nativeClass, message);
             var hits = AndroidPatchHost.CountMessage(nativeClass);
             if (hits <= LoggedHitsPerType)
                 BppLog.InfoEvent(
                     new BppLogEvent(BppLogFeatureScope.Android, "android.net_message.hit"),
                     ("native_type", nativeType),
                     ("hits", hits),
-                    ("combat_sim", __0.TryCast<NetMessageCombatSim>() != null)
+                    ("combat_sim", message.TryCast<NetMessageCombatSim>() != null)
                 );
         }
         catch (Exception exception)
@@ -41,13 +65,13 @@ internal static class NetMessageReceivePatch
         }
 
         var composition = AndroidPatchHost.Composition;
-        if (__0 == null || composition == null)
+        if (message == null || composition == null)
             return;
         // A saved replay's messages never pass this seam, so what arrives during playback still
         // belongs to the live run's stream.
         try
         {
-            AndroidRunMessageStream.OnReceived(composition.EventBus, __0);
+            AndroidRunMessageStream.OnReceived(composition.EventBus, message);
         }
         catch (Exception exception)
         {
@@ -66,12 +90,15 @@ internal static class NetMessageReceivePatch
                             BppLogFeatureScope.Android,
                             "android.replay_guard.message_seen"
                         ),
-                        ("native_type", __0.Cast<Il2CppSystem.Object>().GetIl2CppType().FullName),
+                        (
+                            "native_type",
+                            message.Cast<Il2CppSystem.Object>().GetIl2CppType().FullName
+                        ),
                         ("seen", seen)
                     );
             }
             var runInitialized = decision.PublishRunInitialized
-                ? __0.TryCast<NetMessageRunInitialized>()
+                ? message.TryCast<NetMessageRunInitialized>()
                 : null;
             if (runInitialized != null)
             {
@@ -91,7 +118,7 @@ internal static class NetMessageReceivePatch
             }
 
             if (decision.CaptureBattle)
-                composition.BattleCapture.Accept(__0);
+                composition.BattleCapture.Accept(message);
             else
                 AndroidReplayGuard.CountCaptureSkip();
         }

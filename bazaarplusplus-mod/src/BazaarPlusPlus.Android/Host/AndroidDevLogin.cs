@@ -62,7 +62,11 @@ internal sealed class AndroidDevLogin(string directory, HarmonyLib.Harmony harmo
                 state == ELoginState.PlayNowValidated
                     && AndroidClientCache.TryGetProfileAccountId() != null,
                 _submitted,
+#if BPP_ANDROID_BAZAAR_SDK
+                login?.Busy ?? true,
+#else
                 login?._submitting ?? true,
+#endif
                 _failureNotice
             );
             if (outcome != null)
@@ -72,14 +76,14 @@ internal sealed class AndroidDevLogin(string directory, HarmonyLib.Harmony harmo
             }
             if (_request.Mode == "manual" || _submitted)
                 return;
-            if (state is not (ELoginState.MobileLanding or ELoginState.LogIn))
+            if (state != ELoginState.LogIn && !DevLoginOutcome.IsLoginLanding(_phase))
                 return;
             if (_request.Mode == "resume")
             {
                 Finish("needs_credentials");
                 return;
             }
-            if (state == ELoginState.MobileLanding)
+            if (state != ELoginState.LogIn)
             {
                 machine.GoToNextState(ELoginState.LogIn);
                 return;

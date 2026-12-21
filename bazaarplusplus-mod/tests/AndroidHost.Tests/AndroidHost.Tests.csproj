@@ -54,6 +54,9 @@
       Private="false"
     />
     <Reference Include="$(InteropPath)Il2CppBazaarGameShared.dll" Private="true" />
+    <!-- Read Harmony attributes without loading the game or initializing IL2CPP. -->
+    <Reference Include="$(LemonLoaderManagedPath)Mono.Cecil.dll" Private="true" />
+    <AssemblyMetadata Include="BppLoaderManagedPath" Value="$(LemonLoaderManagedPath)" />
     <Reference Include="$(LemonLoaderManagedPath)MelonLoader.dll" Private="false" />
     <Reference Include="$(LemonLoaderManagedPath)Il2CppInterop.Runtime.dll" Private="true" />
     <AssemblyMetadata

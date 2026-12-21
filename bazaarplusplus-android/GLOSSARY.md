@@ -14,7 +14,7 @@ The `PathClassLoader` the App builds over `bridge.dex` and every Installed Game 
 `GameActivity` in `app/src/bridge/`, a subclass of the game's `UnityPlayerActivity` defined by the Game Class Loader. `GameComponentFactory` instantiates it; it wraps its base Context in a Game Context.
 
 **Game Context**:
-`GameContext`, the `ContextWrapper` that reports the official game's package name, `ApplicationInfo`, and resources while keeping every writable directory inside the App's sandbox.
+`GameContext`, the `ContextWrapper` (backed by `GameApplication`, an `android.app.Application` subclass for `getApplicationContext()`) that reports the official game's package name, `ApplicationInfo`, and resources while keeping every writable directory inside the App's sandbox.
 
 **Library Links**:
 The directory under the App's `no_backup/` that symlinks each of the game's native libraries together with the App's `libmain.so` and `libe_sqlite3.so` into one native search path for the Game Class Loader.

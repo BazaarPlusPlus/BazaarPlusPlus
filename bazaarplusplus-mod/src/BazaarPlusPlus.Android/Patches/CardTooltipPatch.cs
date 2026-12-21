@@ -197,16 +197,41 @@ internal static class CardTooltipRenderPatch
     }
 }
 
-[HarmonyPatch(typeof(EffectBlockRenderer), nameof(EffectBlockRenderer.RenderPassive))]
+// RenderPassive and RenderPassiveEffectTextBlock take a by-ref list of native structs
+// on SDK builds. Read the rendered slots after the handler returns the list to its pool.
+[HarmonyPatch(typeof(CardTooltipTypeHandler), nameof(CardTooltipTypeHandler.RenderPassiveEffects))]
 internal static class EnchantPreviewPassivePatch
 {
     [HarmonyPostfix]
-    private static void Postfix(EffectBlockRenderer __instance, string text)
+    private static void Postfix(CardTooltipController controller)
     {
         try
         {
+#if BPP_ANDROID_BAZAAR_SDK
+            var slots = controller.passiveEffectObjects;
+            if (slots == null || slots.Length == 0)
+                return;
+            // Keep the fitted label stable across pooled cards with different effect counts.
+            var passive = slots[slots.Length - 1];
+            if (passive == null)
+                return;
+            for (var index = slots.Length - 1; index >= 0; index--)
+            {
+                var slot = slots[index];
+                if (slot == null || string.IsNullOrEmpty(slot.textObject?.text))
+                    continue;
+                AppendPreviews(controller, slot);
+                break;
+            }
+#else
+            var passive = controller.passiveEffectText;
+            if (passive == null)
+                return;
+            AppendPreviews(controller, passive);
+#endif
+            var text = passive.textObject?.text ?? string.Empty;
             var section = AndroidPatchHost.Features?.EnchantPreview?.TakePending(
-                __instance._passiveText.textObject
+                passive.textObject
             );
             // TakePending restores the item's height. Restore the skill's height before
             // fitting a new item on the same native label.
@@ -214,7 +239,8 @@ internal static class EnchantPreviewPassivePatch
             {
                 var features = AndroidPatchHost.Features;
                 features?.RunSkillImpactTooltip?.ApplyToPassive(
-                    __instance,
+                    controller,
+                    passive,
                     text,
                     EncounterPreviewPatch.PreviewTextPercent(features)
                 );
@@ -225,17 +251,42 @@ internal static class EnchantPreviewPassivePatch
             }
             if (section == null)
                 return;
-            __instance._passiveParentVisibility.SetVisible(true);
-            __instance._dividerParent?.SetActive(true);
-            __instance._passiveText.SetText(
-                string.IsNullOrEmpty(text) ? section : $"{text}\n{section}"
-            );
-            AndroidPatchHost.Features?.EnchantPreview?.Fit(__instance._passiveText.textObject);
+            ShowPassive(controller, passive);
+            passive.SetText(string.IsNullOrEmpty(text) ? section : $"{text}\n{section}");
+            AndroidPatchHost.Features?.EnchantPreview?.Fit(passive.textObject);
         }
         catch (Exception exception)
         {
             AndroidPatchHost.ReportProbeError("enchant_preview", exception);
         }
+    }
+
+    private static void AppendPreviews(
+        CardTooltipController controller,
+        CardEffectTooltipController slot
+    )
+    {
+        var original = slot.textObject?.text;
+        if (string.IsNullOrEmpty(original))
+            return;
+        var text = original;
+        PackageMerchantSummaryPatch.Append(controller, ref text);
+        EncounterPreviewPatch.Append(controller, ref text);
+        if (text != original)
+            slot.SetText(text);
+    }
+
+    internal static void ShowPassive(
+        CardTooltipController controller,
+        CardEffectTooltipController slot
+    )
+    {
+        controller.passiveEffectParentVisibilityControl?.SetVisible(true);
+        controller.dividerParent?.SetActive(true);
+#if BPP_ANDROID_BAZAAR_SDK
+        slot.SetVisible(true);
+        slot.ShowQuestBorder(false);
+#endif
     }
 }
 

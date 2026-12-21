@@ -130,7 +130,11 @@ internal static class AndroidReplayPlaybackUi
                     FindObjectsSortMode.None
                 )
             )
+#if BPP_ANDROID_BAZAAR_SDK
+                bank?.RefreshFromRun(Data.Run);
+#else
                 bank?.UpdateUI();
+#endif
         }
         catch (Exception exception)
         {
@@ -327,7 +331,11 @@ internal static class AndroidReplayPlaybackUi
         )
             return;
         var value = (uint)Math.Max(0, max);
+#if BPP_ANDROID_BAZAAR_SDK
+        healthBar.UpdateMaxHealth(value, value, false, isFullHealthGain: false);
+#else
         healthBar.UpdateMaxHealth(value, value, false);
+#endif
     }
 
     private static void RefreshBoardUi(

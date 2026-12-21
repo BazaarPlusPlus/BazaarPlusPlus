@@ -12,8 +12,6 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Android.Patches;
 
-// RenderPassiveEffectTextBlock would run EncounterPreviewPatch against the pooled controller's
-// previous card.
 [HarmonyPatch(
     typeof(HeroLevelTooltipTypeHandler),
     nameof(HeroLevelTooltipTypeHandler.HandleTooltip)
@@ -68,7 +66,12 @@ internal static class HeroLevelRewardsTooltipPatch
                 return;
             }
 
+#if BPP_ANDROID_BAZAAR_SDK
+            var slots = controller.passiveEffectObjects;
+            var text = slots is { Length: > 0 } ? slots[0] : null;
+#else
             var text = controller.passiveEffectText;
+#endif
             var visibility = controller.passiveEffectParentVisibilityControl;
             var block = controller.passiveEffectParent?.transform;
             var strip = controller._heroLevelTooltipViewComponent?._parent?.transform;
@@ -87,8 +90,7 @@ internal static class HeroLevelRewardsTooltipPatch
             // tooltips.
             if (strip.GetSiblingIndex() > block.GetSiblingIndex())
                 strip.SetSiblingIndex(block.GetSiblingIndex());
-            visibility.SetVisible(true);
-            controller.dividerParent?.SetActive(true);
+            EnchantPreviewPassivePatch.ShowPassive(controller, text);
             text.SetText(
                 TouchPreviewTextSize.Wrap(
                     content,

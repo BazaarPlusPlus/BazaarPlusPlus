@@ -2,19 +2,13 @@ using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Mobile.Previews;
-using HarmonyLib;
 using Il2CppTheBazaar.UI.Tooltips;
 
 namespace BazaarPlusPlus.Android.Patches;
 
-[HarmonyPatch(
-    typeof(CardTooltipController),
-    nameof(CardTooltipController.RenderPassiveEffectTextBlock)
-)]
 internal static class EncounterPreviewPatch
 {
-    [HarmonyPrefix]
-    private static void Prefix(CardTooltipController __instance, ref string text)
+    internal static void Append(CardTooltipController controller, ref string text)
     {
         if (string.IsNullOrEmpty(text))
             return;
@@ -23,8 +17,8 @@ internal static class EncounterPreviewPatch
         {
             var features = AndroidPatchHost.Features;
             var content =
-                Encounter(__instance, text)
-                ?? features?.AggregateItemPreview?.Render(__instance.CurrentCard);
+                Encounter(controller, text)
+                ?? features?.AggregateItemPreview?.Render(controller.CurrentCard);
             if (!string.IsNullOrWhiteSpace(content))
                 text += "\n" + TouchPreviewTextSize.Wrap(content, PreviewTextPercent(features));
         }
