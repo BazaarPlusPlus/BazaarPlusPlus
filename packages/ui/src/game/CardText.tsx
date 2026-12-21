@@ -15,6 +15,7 @@ const KEYWORD_CANONICAL: Record<string, string> = {
   damages: 'damage',
   destroys: 'destroy',
   destroyed: 'destroy',
+  enchants: 'enchant',
   enrage: 'enraged',
   freezes: 'freeze',
   frozen: 'freeze',
@@ -152,7 +153,7 @@ const STAT_TEXT_PREFIX: Record<StatTermKey, RegExp> = {
   rage: /^[\s%\uff05]*(?:rage\b|\u6012\u706b)/i
 };
 
-const GOLD_TIER_SUFFIX = /^(?:-?tier\b|\u7ea7)/i;
+const GOLD_TIER_SUFFIX = /^(?:[\s-]?tier\b|\u7ea7)/i;
 const SUBJECT_BREAK_PATTERN =
   /(?:item|\u7269\u54c1|\u65f6|\uff0c|,|\u3002|\.|and|\u548c|\u3001)/i;
 
@@ -473,6 +474,8 @@ export function CardText({
     label: string,
     goldTier = false
   ) => {
+    // Keep the existing plural class alongside the canonical tooltip lookup.
+    const isPluralEnchant = rawKeyword.toLowerCase() === 'enchants';
     const keywordTier =
       canonical === 'gold' && !goldTier
         ? undefined
@@ -489,6 +492,7 @@ export function CardText({
         className={cx(
           'bpp-keyword',
           `bpp-keyword-${canonical.replaceAll(' ', '-')}`,
+          isPluralEnchant && 'bpp-keyword-enchants',
           CHIP_KEYWORDS.has(canonical) && 'bpp-keyword-chip',
           keywordTier && tierClass(keywordTier)
         )}

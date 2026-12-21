@@ -1313,20 +1313,24 @@
     padding-inline: var(--bpp-space-12);
   }
   .bpp-detail-effects > div {
-    position: relative;
     padding-block: var(--bpp-space-8);
   }
   .bpp-detail-effects > div:not(:only-child) {
     padding-inline-start: var(--bpp-space-16);
   }
-  .bpp-detail-effects > div:not(:only-child)::before {
+  .bpp-detail-effects > div:not(:only-child) > .bpp-effect-line:first-of-type {
+    position: relative;
+  }
+  .bpp-detail-effects
+    > div:not(:only-child)
+    > .bpp-effect-line:first-of-type::before {
     content: '';
     position: absolute;
-    inset-inline-start: var(--bpp-space-2);
-    top: calc(var(--bpp-space-8) + 0.875em);
+    inset-inline-end: calc(100% + var(--bpp-space-8));
+    top: 0.5lh;
     width: var(--bpp-space-6);
     height: var(--bpp-space-6);
-    background: var(--bpp-enchant-heavy);
+    background: var(--bpp-text-3);
     transform: translateY(-50%) rotate(45deg);
   }
   .bpp-detail-effects > div + div,
@@ -1451,8 +1455,12 @@
   .bpp-detail-quest-reward {
     padding: var(--bpp-space-4) var(--bpp-space-12);
   }
+  .bpp-detail-quest-entry > div > div + div {
+    margin-block-start: var(--bpp-space-6);
+  }
   .bpp-detail-quest-label {
     display: block;
+    overflow-wrap: anywhere;
     color: var(--bpp-text-2);
     font-size: var(--bpp-type-micro);
     font-weight: 500;
@@ -1467,12 +1475,16 @@
     color: var(--bpp-accent-hover);
   }
   @container (min-width: 24rem) {
+    .bpp-detail-quest-entry {
+      grid-template-columns: fit-content(35%) minmax(0, 1fr);
+      column-gap: var(--bpp-space-12);
+    }
     .bpp-detail-quest-condition,
     .bpp-detail-quest-reward {
       display: grid;
-      grid-template-columns: 4em minmax(0, 1fr);
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
       align-items: baseline;
-      column-gap: var(--bpp-space-12);
       padding-block: var(--bpp-space-6);
     }
     .bpp-detail-quest-label {
@@ -1534,8 +1546,8 @@
     grid-row: 1;
   }
   .bpp-detail-enchant[data-current='true'] {
-    background: var(--bpp-bg-panel);
-    border-inline-start: var(--bpp-space-2) solid var(--bpp-line-strong);
+    background: var(--bpp-bg-hover);
+    border-inline-start: var(--bpp-space-2) solid var(--bpp-accent);
   }
   .bpp-keyword-damage,
   .bpp-keyword-crit,

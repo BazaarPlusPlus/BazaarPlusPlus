@@ -268,6 +268,7 @@ describe('CardCatalog', () => {
           <CardText
             unavailable="Unavailable"
             keywords={{
+              enchant: { label: 'Enchant', description: 'Add an enchantment' },
               gold: { label: 'Gold', description: 'Coins' },
               weapons: { label: 'Weapons', description: 'Deal damage' }
             }}
@@ -281,6 +282,9 @@ describe('CardCatalog', () => {
                 { text: '级 ' },
                 { keyword: 'Gold', label: 'Gold' },
                 { text: '-tier ' },
+                { keyword: 'Gold', label: 'Gold' },
+                { text: ' tier ' },
+                { keyword: 'Enchants', label: 'Enchants' },
                 { keyword: 'small', label: 'Small' },
                 { keyword: 'Weapons', label: 'Weapons' },
                 { keyword: 'Gold', label: '金币' }
@@ -293,8 +297,14 @@ describe('CardCatalog', () => {
     const tiers = container.querySelectorAll('.bpp-keyword-gold.bpp-tier-gold');
     expect([...tiers].map((node) => node.textContent)).toEqual([
       '黄金',
+      'Gold',
       'Gold'
     ]);
+    expect(
+      container
+        .querySelector('.bpp-keyword-enchants.bpp-keyword-enchant')
+        ?.getAttribute('title')
+    ).toBe('Add an enchantment');
     const coins = container.querySelectorAll('.bpp-keyword-gold img');
     expect(coins).toHaveLength(1);
     expect(coins[0].parentElement?.textContent).toBe('金币');
