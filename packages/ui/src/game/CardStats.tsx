@@ -210,7 +210,10 @@ export function CardStatsOverlay({
                   onError={() => markFailed(multicastPlate)}
                 />
               )}
-              <span className="bpp-card-multicast-label">×{multicast}</span>
+              <span className="bpp-card-multicast-label">
+                <span>×</span>
+                {multicast}
+              </span>
             </span>
           )}
         </span>
