@@ -2,7 +2,9 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using Architecture.Tests;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -12,16 +14,131 @@ namespace AndroidHost.Tests;
 public sealed class AndroidHostInteropRuleTests
 {
     private const string ArrayNamespace = "Il2CppInterop.Runtime.InteropTypes.Arrays";
+    private const string NullableTypePrefix = "Il2CppSystem.Nullable";
+
+    [Fact]
+    public void No_il2cpp_value_type_proxy_reaches_a_generic_argument_position()
+    {
+        var path = HostPath();
+        var interopPath = InteropPath();
+        var interopTypes = DiscoverInteropTypes(interopPath);
+        var proxyNames = interopTypes.ValueTypeProxyNames;
+        Assert.True(
+            proxyNames.Count > 0,
+            $"No managed Il2CppSystem.ValueType proxy classes were discovered in '{interopPath}'."
+        );
+
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        var signatures = new IlSignatureNames(
+            reader,
+            new TypeNames(reader, reader.GetString(reader.GetAssemblyDefinition().Name))
+        );
+        var violations = new List<string>();
+
+        foreach (var handle in reader.MemberReferences)
+        {
+            var member = reader.GetMemberReference(handle);
+            if (member.GetKind() != MemberReferenceKind.Method)
+                continue;
+
+            var owner = signatures.Type(member.Parent);
+            if (owner == null || !IsCheckedOwner(owner, interopTypes.AllTypeNames))
+                continue;
+
+            // Zero-argument reads such as get_Values, GetEnumerator, get_Key, and get_Value
+            // have no generic argument position and remain explicitly allowed.
+            var signature = member.DecodeMethodSignature(signatures, null);
+            var genericArguments = signature
+                .ParameterTypes.Select((parameter, index) => (parameter, index))
+                .Where(item =>
+                    TypeParameterIndices(item.parameter)
+                        .Any(index =>
+                            index >= 0
+                            && index < owner.Arguments.Length
+                            && IsValueTypeProxy(owner.Arguments[index], proxyNames)
+                        )
+                )
+                .Select(item => $"arg{item.index}={item.parameter}")
+                .ToArray();
+            if (genericArguments.Length > 0)
+                violations.Add(
+                    $"{owner}::{reader.GetString(member.Name)}({string.Join(", ", genericArguments)})"
+                );
+        }
+
+        for (var row = 1; row <= reader.GetTableRowCount(TableIndex.MethodSpec); row++)
+        {
+            var handle = MetadataTokens.MethodSpecificationHandle(row);
+            var specification = reader.GetMethodSpecification(handle);
+            if (specification.Method.Kind != HandleKind.MemberReference)
+                continue;
+            var member = reader.GetMemberReference((MemberReferenceHandle)specification.Method);
+            if (member.GetKind() != MemberReferenceKind.Method)
+                continue;
+            var owner = signatures.Type(member.Parent);
+            if (owner == null || !IsInteropOwner(owner, interopTypes.AllTypeNames))
+                continue;
+            var method = member.DecodeMethodSignature(signatures, null);
+            var instantiation = specification.DecodeSignature(signatures, null);
+            var genericArguments = method
+                .ParameterTypes.Select((parameter, index) => (parameter, index))
+                .Where(item =>
+                    MethodParameterIndices(item.parameter)
+                        .Any(genericIndex =>
+                            genericIndex >= 0
+                            && genericIndex < instantiation.Length
+                            && IsValueTypeProxy(instantiation[genericIndex], proxyNames)
+                        )
+                )
+                .Select(item => $"arg{item.index}={item.parameter}")
+                .ToArray();
+            if (genericArguments.Length > 0)
+                violations.Add(
+                    $"{owner}::{reader.GetString(member.Name)}({string.Join(", ", genericArguments)})"
+                );
+        }
+
+        Assert.True(
+            violations.Count == 0,
+            "Do not pass Il2CppSystem.ValueType proxy classes to IL2CPP generic method parameters:\n  "
+                + string.Join("\n  ", violations.OrderBy(value => value, StringComparer.Ordinal))
+        );
+    }
+
+    [Fact]
+    public void No_il2cpp_nullable_value_or_has_value_is_referenced_by_the_host()
+    {
+        var host = CompiledAssembly.Load(HostPath());
+        var violations = host
+            .Types.SelectMany(type => type.Instructions)
+            .Where(instruction =>
+                instruction.IsMemberAccess
+                && instruction.TargetType?.FullName.StartsWith(
+                    NullableTypePrefix,
+                    StringComparison.Ordinal
+                ) == true
+                && instruction.TargetMember is "get_Value" or "get_HasValue"
+            )
+            .Select(instruction => instruction.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(
+            violations.Length == 0,
+            "Do not call Il2CppSystem.Nullable getters in the Android host:\n  "
+                + string.Join("\n  ", violations)
+        );
+    }
 
     // TMP_FontAsset.OnDestroy destroys its material and atlas textures, and the host's font copy
     // shares both with the game's font.
     [Fact]
     public void The_font_copy_lets_go_of_the_shared_material_and_atlas_before_it_is_destroyed()
     {
-        var path = typeof(AndroidHostInteropRuleTests)
-            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == "BppAndroidHostAssembly")
-            .Value!;
+        var path = HostPath();
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
@@ -46,10 +163,7 @@ public sealed class AndroidHostInteropRuleTests
     [Fact]
     public void No_stripped_android_unity_icall_is_referenced()
     {
-        var path = typeof(AndroidHostInteropRuleTests)
-            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == "BppAndroidHostAssembly")
-            .Value!;
+        var path = HostPath();
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
@@ -89,10 +203,7 @@ public sealed class AndroidHostInteropRuleTests
     [Fact]
     public void No_interop_array_is_constructed_over_a_raw_pointer()
     {
-        var path = typeof(AndroidHostInteropRuleTests)
-            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == "BppAndroidHostAssembly")
-            .Value!;
+        var path = HostPath();
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
@@ -120,6 +231,217 @@ public sealed class AndroidHostInteropRuleTests
             "Size an interop array with a long (new Il2CppStringArray(0L)), never an int literal:\n  "
                 + string.Join("\n  ", violations)
         );
+    }
+
+    private static string HostPath() =>
+        typeof(AndroidHostInteropRuleTests)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "BppAndroidHostAssembly")
+            .Value!;
+
+    private static string InteropPath() =>
+        Path.GetFullPath(
+            typeof(AndroidHostInteropRuleTests)
+                .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .Single(attribute => attribute.Key == "BppInteropPath")
+                .Value!
+        );
+
+    private sealed record InteropTypeCatalog(
+        HashSet<string> AllTypeNames,
+        HashSet<string> ValueTypeProxyNames
+    );
+
+    private static InteropTypeCatalog DiscoverInteropTypes(string interopPath)
+    {
+        var bases = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var allTypeNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(interopPath, "*.dll"))
+        {
+            using var stream = File.OpenRead(path);
+            using var pe = new PEReader(stream);
+            if (!pe.HasMetadata)
+                continue;
+            var reader = pe.GetMetadataReader();
+            var names = new TypeNames(
+                reader,
+                reader.GetString(reader.GetAssemblyDefinition().Name)
+            );
+            var signatures = new IlSignatureNames(reader, names);
+            foreach (var handle in reader.TypeDefinitions)
+            {
+                var definition = reader.GetTypeDefinition(handle);
+                if (
+                    (definition.Attributes & TypeAttributes.ClassSemanticsMask)
+                        != TypeAttributes.Class
+                    || definition.BaseType.IsNil
+                )
+                    continue;
+                var name = names.Definition(handle);
+                allTypeNames.Add(name.FullName);
+                bases[name.FullName] = signatures.Type(definition.BaseType)?.Name;
+            }
+        }
+        var proxyNames = bases
+            .Keys.Where(name => !name.StartsWith(NullableTypePrefix, StringComparison.Ordinal))
+            .Where(name => InheritsIl2CppValueType(name, bases))
+            .ToHashSet(StringComparer.Ordinal);
+        return new(allTypeNames, proxyNames);
+    }
+
+    private static bool InheritsIl2CppValueType(
+        string type,
+        IReadOnlyDictionary<string, string?> bases
+    )
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = type; bases.TryGetValue(current, out var parent); )
+        {
+            if (!visited.Add(current))
+                return false;
+            if (parent == "Il2CppSystem.ValueType")
+                return true;
+            if (parent == null)
+                return false;
+            current = parent;
+        }
+        return false;
+    }
+
+    private static bool IsInteropOwner(IlTypeUse owner, IReadOnlySet<string> interopTypeNames) =>
+        (
+            owner.Name.StartsWith("Il2Cpp", StringComparison.Ordinal)
+            || interopTypeNames.Contains(owner.Name)
+        ) && !owner.Name.StartsWith("Il2CppInterop.Runtime.", StringComparison.Ordinal);
+
+    private static bool IsCheckedOwner(IlTypeUse owner, IReadOnlySet<string> interopTypeNames) =>
+        owner.Arguments.Length > 0 && IsInteropOwner(owner, interopTypeNames);
+
+    private static bool IsValueTypeProxy(IlTypeUse type, IReadOnlySet<string> proxyNames) =>
+        proxyNames.Contains(type.Name);
+
+    private static IEnumerable<int> TypeParameterIndices(IlTypeUse type)
+    {
+        if (type.Name.StartsWith('!') && !type.Name.StartsWith("!!", StringComparison.Ordinal))
+            if (int.TryParse(type.Name.AsSpan(1), out var index))
+                yield return index;
+        foreach (var argument in type.Arguments)
+        foreach (var index in TypeParameterIndices(argument))
+            yield return index;
+        if (type.Element is { } element)
+            foreach (var index in TypeParameterIndices(element))
+                yield return index;
+    }
+
+    private static IEnumerable<int> MethodParameterIndices(IlTypeUse type)
+    {
+        if (type.Name.StartsWith("!!", StringComparison.Ordinal))
+            if (int.TryParse(type.Name.AsSpan(2), out var index))
+                yield return index;
+        foreach (var argument in type.Arguments)
+        foreach (var index in MethodParameterIndices(argument))
+            yield return index;
+        if (type.Element is { } element)
+            foreach (var index in MethodParameterIndices(element))
+                yield return index;
+    }
+
+    private sealed record IlTypeUse(
+        string Name,
+        ImmutableArray<IlTypeUse> Arguments,
+        bool ByReference = false,
+        IlTypeUse? Element = null
+    )
+    {
+        public override string ToString() =>
+            (Element is null ? Name : Element.ToString() + Name)
+            + (Arguments.Length == 0 ? string.Empty : $"<{string.Join(",", Arguments)}>")
+            + (ByReference ? "&" : string.Empty);
+    }
+
+    private sealed class IlSignatureNames(MetadataReader reader, TypeNames names)
+        : ISignatureTypeProvider<IlTypeUse, object?>
+    {
+        public IlTypeUse GetPrimitiveType(PrimitiveTypeCode typeCode) =>
+            new(typeCode.ToString(), []);
+
+        public IlTypeUse GetTypeFromDefinition(
+            MetadataReader metadata,
+            TypeDefinitionHandle handle,
+            byte rawTypeKind
+        ) => new(names.Definition(handle).FullName, []);
+
+        public IlTypeUse GetTypeFromReference(
+            MetadataReader metadata,
+            TypeReferenceHandle handle,
+            byte rawTypeKind
+        ) => new(names.Reference(handle).FullName, []);
+
+        public IlTypeUse GetTypeFromSpecification(
+            MetadataReader metadata,
+            object? genericContext,
+            TypeSpecificationHandle handle,
+            byte rawTypeKind
+        ) => metadata.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
+
+        public IlTypeUse GetGenericInstantiation(
+            IlTypeUse genericType,
+            ImmutableArray<IlTypeUse> typeArguments
+        ) => new(genericType.Name, typeArguments);
+
+        public IlTypeUse GetSZArrayType(IlTypeUse elementType) =>
+            new("[]", [], Element: elementType);
+
+        public IlTypeUse GetArrayType(IlTypeUse elementType, ArrayShape shape) =>
+            new("[*]", [], Element: elementType);
+
+        public IlTypeUse GetByReferenceType(IlTypeUse elementType) =>
+            elementType with
+            {
+                ByReference = true,
+            };
+
+        public IlTypeUse GetPointerType(IlTypeUse elementType) =>
+            new("*", [], Element: elementType);
+
+        public IlTypeUse GetPinnedType(IlTypeUse elementType) => elementType;
+
+        public IlTypeUse GetGenericMethodParameter(object? genericContext, int index) =>
+            new("!!" + index, []);
+
+        public IlTypeUse GetGenericTypeParameter(object? genericContext, int index) =>
+            new("!" + index, []);
+
+        public IlTypeUse GetFunctionPointerType(MethodSignature<IlTypeUse> signature) =>
+            new("method*", []);
+
+        public IlTypeUse GetModifiedType(
+            IlTypeUse modifier,
+            IlTypeUse unmodifiedType,
+            bool isRequired
+        ) => unmodifiedType;
+
+        internal IlTypeUse? Type(EntityHandle handle) =>
+            handle.Kind switch
+            {
+                HandleKind.TypeDefinition => GetTypeFromDefinition(
+                    reader,
+                    (TypeDefinitionHandle)handle,
+                    0
+                ),
+                HandleKind.TypeReference => GetTypeFromReference(
+                    reader,
+                    (TypeReferenceHandle)handle,
+                    0
+                ),
+                HandleKind.TypeSpecification => GetTypeFromSpecification(
+                    reader,
+                    null,
+                    (TypeSpecificationHandle)handle,
+                    0
+                ),
+                _ => null,
+            };
     }
 
     private static string? OwnerName(

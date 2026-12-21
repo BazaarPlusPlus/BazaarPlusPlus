@@ -2,6 +2,7 @@ using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.RunSkillImpact;
+using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Domain.Effect;
@@ -463,13 +464,26 @@ internal sealed class AndroidRunSkillImpactFeed(
             return null;
         if (_instanceTemplates.TryGetValue(id, out var template))
             return template;
-        if (
-            Data.Entities?.TryGetValue(new InstanceId(id), out var card) == true
-            && card != null
-            && Guid.TryParse(card.TemplateId.ToString(), out var parsed)
-        )
+        var card = ExistingCard(id);
+        if (card != null && Guid.TryParse(card.TemplateId.ToString(), out var parsed))
             return _instanceTemplates[id] = parsed;
         return null;
+    }
+
+    // InstanceId is emitted as a class proxy for a native struct, so passing it to an IL2CPP
+    // generic dictionary lookup can crash on a cache miss. Keep the lookup inside the game.
+    private static Card? ExistingCard(string id)
+    {
+        try
+        {
+            if (Data.Entities == null)
+                return null;
+            return Data.ContainsCard(id) ? Data.GetCard(id) : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private Guid? Encounter(string? id) =>
