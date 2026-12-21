@@ -1,5 +1,39 @@
 import { expect, test } from './card-art';
 
+test('native badges center proportional figures at cap height', async ({
+  page
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/cards');
+  const gallery = page.locator('.gallery');
+  const selectors = [
+    '.bpp-card-gem-value',
+    '.bpp-card-multicast-label',
+    '.bpp-card-ammo-count'
+  ];
+  await Promise.all(
+    selectors.map(async (selector) => {
+      const label = gallery.locator(selector).first();
+      await expect(label).toHaveCSS(
+        'font-variant-numeric',
+        'proportional-nums'
+      );
+      await expect(label).toHaveCSS('text-box-trim', 'trim-both');
+      await expect(label).toHaveCSS('text-box-edge', 'cap alphabetic');
+    })
+  );
+
+  const pair = gallery
+    .locator('.bpp-card-gems')
+    .first()
+    .locator('.bpp-card-gem-value');
+  await expect(pair).toHaveText([/^\d{2}$/, /^\d$/]);
+  const [two, one] = await pair.evaluateAll((labels) =>
+    labels.map((label) => getComputedStyle(label).fontSize)
+  );
+  expect(one).toBe(two);
+});
+
 test('native gems stay half a board slot wide and wrap only after two per slot', async ({
   page
 }) => {

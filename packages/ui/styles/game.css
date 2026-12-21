@@ -3045,7 +3045,10 @@
     z-index: 2;
     font-family: var(--bpp-font-ui);
     font-weight: 800;
-    font-variant-numeric: tabular-nums;
+    /* Center the visible figures without reserving a full column for 1. */
+    font-variant-numeric: proportional-nums;
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
     letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
     paint-order: stroke fill;
@@ -3061,6 +3064,13 @@
   }
   .bpp-card-gem-value[data-digits='4'] {
     font-size: clamp(0.28125rem, calc(var(--bpp-gem-h) * 0.52), 0.8125rem);
+    inset-block-start: 0.04em;
+  }
+  @supports not (text-box-trim: trim-both) {
+    /* Compensate for the descender space in the untrimmed line box. */
+    .bpp-card-gem-value:not([data-digits='4']) {
+      inset-block-start: 0.05em;
+    }
   }
   .bpp-card-gem:not([data-textured]) {
     border-radius: var(--bpp-r-inner);
@@ -3103,7 +3113,6 @@
   }
   .bpp-card-gems + .bpp-card-multicast {
     margin-block-start: calc(var(--bpp-gem-h) * -0.18);
-    padding-block-start: calc(var(--bpp-multicast-h) * 0.08);
   }
   .bpp-card-multicast:not([data-textured]) {
     background: color-mix(in srgb, var(--bpp-bg-canvas) 92%, transparent);
@@ -3121,6 +3130,11 @@
   }
   .bpp-card-multicast-label {
     font-size: clamp(0.3125rem, calc(var(--bpp-gem-h) * 0.6), 0.9375rem);
+  }
+  .bpp-card-multicast-label > span {
+    /* The multiplication sign sits below the digit midline. */
+    position: relative;
+    inset-block-end: 0.07em;
   }
   .bpp-card-ammo {
     position: absolute;
@@ -3171,6 +3185,11 @@
   .bpp-card-ammo[data-compact] {
     gap: var(--bpp-space-2);
   }
+  .bpp-card-ammo[data-compact] > * {
+    /* Balance the final digit's side bearing against the round pip. */
+    position: relative;
+    inset-inline-start: 0.5px;
+  }
   /* Prevent 5-6 ammo pips and compact counts from squishing on narrow Small cards. */
   .bpp-card[data-size='1'] .bpp-card-ammo[data-pips='5'],
   .bpp-card[data-size='1'] .bpp-card-ammo[data-pips='6'],
@@ -3187,6 +3206,7 @@
   }
   .bpp-card-ammo-count {
     font-size: clamp(0.3125rem, calc(var(--bpp-ammo-h) * 0.7), 0.75rem);
+    inset-block-end: 0.075em;
   }
   .bpp-card-ammo-pip {
     flex: 0 1 var(--bpp-ammo-pip);
