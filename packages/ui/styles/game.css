@@ -917,14 +917,6 @@
   .bpp-replay-icon[data-icon='battle-loss'] {
     background-image: url('./assets/replay/battle-loss.webp');
   }
-  .bpp-detail-stat {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--bpp-space-4);
-  }
-  .bpp-detail-stat .bpp-inline-icon {
-    margin-inline-end: 0;
-  }
   .bpp-card-change {
     position: absolute;
     inset: var(--bpp-space-4) auto auto var(--bpp-space-4);
@@ -1225,8 +1217,13 @@
   }
   .bpp-detail-head {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--bpp-space-12);
     align-items: center;
+  }
+  .bpp-detail-head > div:has(h2) {
+    flex: 1 1 11rem;
+    overflow-wrap: anywhere;
   }
   .bpp-detail-head > .bpp-enchant {
     flex: none;
@@ -1280,20 +1277,79 @@
   .bpp-detail-stats {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--bpp-space-12);
+    gap: var(--bpp-space-4);
+    margin: 0;
     font-variant-numeric: tabular-nums;
   }
-  .bpp-detail-stat-ladder {
-    display: inline;
-  }
-  .bpp-detail-tier-gate {
+  .bpp-detail-stat {
     display: inline-flex;
     align-items: center;
-    padding: 0 var(--bpp-space-6);
-    margin-block-end: var(--bpp-space-2);
-    border: 1px solid var(--bpp-line);
-    border-radius: var(--bpp-r-inner);
+    gap: var(--bpp-space-4);
+    padding: var(--bpp-space-2) var(--bpp-space-8);
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-pill);
     background: var(--bpp-bg-sidebar);
+    line-height: 1.4;
+  }
+  .bpp-detail-stat .bpp-inline-icon {
+    flex: none;
+    margin-inline-end: 0;
+  }
+  .bpp-detail-stat > span {
+    color: var(--bpp-text-1);
+    font-weight: 600;
+  }
+  .bpp-detail-stat-ladder,
+  .bpp-effect-ladder {
+    white-space: nowrap;
+  }
+  .bpp-detail-effects,
+  .bpp-detail-quest {
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-panel);
+    background: var(--bpp-bg-sidebar);
+  }
+  .bpp-detail-effects {
+    padding-inline: var(--bpp-space-12);
+  }
+  .bpp-detail-effects > div {
+    padding-block: var(--bpp-space-8);
+  }
+  .bpp-detail-effects > div:not(:only-child) {
+    padding-inline-start: var(--bpp-space-16);
+  }
+  .bpp-detail-effects > div:not(:only-child) > .bpp-effect-line:first-of-type {
+    position: relative;
+  }
+  .bpp-detail-effects
+    > div:not(:only-child)
+    > .bpp-effect-line:first-of-type::before {
+    content: '';
+    position: absolute;
+    inset-inline-end: calc(100% + var(--bpp-space-8));
+    top: 0.5lh;
+    width: var(--bpp-space-6);
+    height: var(--bpp-space-6);
+    background: var(--bpp-text-3);
+    transform: translateY(-50%) rotate(45deg);
+  }
+  .bpp-detail-effects > div + div,
+  .bpp-detail-effects .bpp-effect-line + .bpp-effect-line,
+  .bpp-detail-enchant > div + div {
+    border-block-start: 1px solid var(--bpp-line);
+  }
+  .bpp-detail-effects .bpp-effect-line + .bpp-effect-line,
+  .bpp-detail-enchant > div + div {
+    padding-block-start: var(--bpp-space-6);
+  }
+  .bpp-detail-tier-gate {
+    display: block;
+    width: fit-content;
+    padding: 0 var(--bpp-space-6);
+    margin-block-end: var(--bpp-space-4);
+    border: 1px solid var(--bpp-line-strong);
+    border-radius: var(--bpp-r-inner);
+    background: var(--bpp-bg-hover);
     color: var(--bpp-text-2);
     font-size: var(--bpp-type-micro);
     line-height: 1.5;
@@ -1306,6 +1362,14 @@
     margin: var(--bpp-space-4) 0;
     line-height: 1.75;
   }
+  .bpp-card-detail .bpp-effect-line {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .bpp-detail-enchant > div + div,
+  .bpp-card-detail .bpp-effect-line + .bpp-effect-line {
+    margin-block-start: var(--bpp-space-6);
+  }
   .bpp-effect-value {
     margin-inline: 0.14em;
     color: var(--bpp-tier);
@@ -1313,7 +1377,7 @@
     font-weight: 600;
   }
   .bpp-effect-step {
-    margin-inline: 0.12em;
+    margin-inline: 0.22em;
     color: var(--bpp-text-3);
     font-size: 0.85em;
   }
@@ -1325,6 +1389,7 @@
   }
   strong.bpp-effect-value {
     text-decoration: underline;
+    text-decoration-thickness: var(--bpp-space-2);
     text-underline-offset: 0.2em;
   }
   .bpp-effect-unknown {
@@ -1345,6 +1410,26 @@
   }
   .bpp-keyword {
     color: var(--bpp-text-1);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .bpp-keyword[title] {
+    cursor: help;
+    text-decoration: underline dotted
+      color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 0.18em;
+  }
+  .bpp-keyword-chip {
+    margin-inline: 0.12em;
+    padding: 0 var(--bpp-space-4);
+    border: 1px solid
+      color-mix(in srgb, var(--bpp-tier-silver) 32%, transparent);
+    border-radius: var(--bpp-r-inner);
+    background: color-mix(in srgb, var(--bpp-tier-silver) 14%, transparent);
+    color: var(--bpp-tier-silver);
+    font-size: var(--bpp-type-small);
+    font-weight: 500;
+    line-height: 1.35;
   }
   .bpp-detail-section-head {
     display: flex;
@@ -1353,41 +1438,75 @@
     gap: var(--bpp-space-12);
   }
   .bpp-detail-quests {
-    margin-block: var(--bpp-space-12);
-    padding-block: var(--bpp-space-8);
-    border-block: 1px solid var(--bpp-line);
+    container-type: inline-size;
+    display: grid;
+    gap: var(--bpp-space-8);
   }
   .bpp-card-detail .bpp-detail-quests h3 {
-    margin: 0 0 var(--bpp-space-4);
-    font-size: var(--bpp-type-small);
+    margin: 0;
   }
-  .bpp-detail-quest + .bpp-detail-quest {
-    margin-block-start: var(--bpp-space-8);
+  .bpp-detail-quest {
+    overflow: hidden;
   }
   .bpp-detail-quest-entry {
-    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--bpp-space-12);
-    align-items: start;
   }
   .bpp-detail-quest-condition,
   .bpp-detail-quest-reward {
-    min-width: 0;
+    padding: var(--bpp-space-4) var(--bpp-space-12);
+  }
+  .bpp-detail-quest-entry > div > div + div {
+    margin-block-start: var(--bpp-space-6);
+  }
+  .bpp-detail-quest-label {
+    display: block;
+    overflow-wrap: anywhere;
+    color: var(--bpp-text-2);
+    font-size: var(--bpp-type-micro);
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .bpp-detail-quest-reward {
+    background: var(--bpp-accent-subtle);
+    border-inline-start: var(--bpp-space-2) solid var(--bpp-accent-line);
+    padding-inline-start: calc(var(--bpp-space-12) - var(--bpp-space-2));
+  }
+  .bpp-detail-quest-reward > .bpp-detail-quest-label {
+    color: var(--bpp-accent-hover);
+  }
+  @container (min-width: 24rem) {
+    .bpp-detail-quest-entry {
+      grid-template-columns: fit-content(35%) minmax(0, 1fr);
+      column-gap: var(--bpp-space-12);
+    }
+    .bpp-detail-quest-condition,
+    .bpp-detail-quest-reward {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: baseline;
+      padding-block: var(--bpp-space-6);
+    }
+    .bpp-detail-quest-label {
+      grid-column: 1;
+    }
+    .bpp-detail-quest-entry > div > div {
+      grid-column: 2;
+    }
   }
   .bpp-detail-quest-or {
     display: flex;
     align-items: center;
     gap: var(--bpp-space-8);
-    margin-block: var(--bpp-space-4);
-    color: var(--bpp-text-3);
+    margin: var(--bpp-space-6) var(--bpp-space-12) 0;
+    color: var(--bpp-text-2);
     font-size: var(--bpp-type-micro);
   }
   .bpp-detail-quest-or::before,
   .bpp-detail-quest-or::after {
     flex: 1;
     content: '';
-    border-top: 1px dashed var(--bpp-line);
+    border-top: 1px solid var(--bpp-line-strong);
   }
   .bpp-detail-toggle {
     display: inline-flex;
@@ -1419,13 +1538,16 @@
     grid-column: 2;
     margin: 0;
   }
+  .bpp-detail-enchant > .bpp-detail-tags {
+    margin-block-end: var(--bpp-space-4);
+  }
   .bpp-detail-enchant > h4 {
     grid-column: 1;
     grid-row: 1;
   }
   .bpp-detail-enchant[data-current='true'] {
-    background: var(--bpp-bg-panel);
-    border-inline-start: var(--bpp-space-2) solid var(--bpp-line-strong);
+    background: var(--bpp-bg-hover);
+    border-inline-start: var(--bpp-space-2) solid var(--bpp-accent);
   }
   .bpp-keyword-damage,
   .bpp-keyword-crit,
@@ -1481,6 +1603,31 @@
   .bpp-keyword-gold,
   .bpp-keyword-income {
     color: var(--bpp-enchant-golden);
+  }
+  .bpp-keyword-enchant,
+  .bpp-keyword-enchants,
+  .bpp-keyword-transform,
+  .bpp-keyword-upgrade {
+    color: var(--bpp-enchant-tiny);
+  }
+  .bpp-keyword-experience,
+  .bpp-keyword-xp,
+  .bpp-keyword-prestige,
+  .bpp-keyword-chilled {
+    color: var(--bpp-tier-diamond);
+  }
+  .bpp-keyword-joy,
+  .bpp-keyword-reroll,
+  .bpp-keyword-strength,
+  .bpp-keyword-heated {
+    color: var(--bpp-accent-hover);
+  }
+  .bpp-keyword-toughness,
+  .bpp-keyword-repair {
+    color: var(--bpp-enchant-turbo);
+  }
+  .bpp-keyword[class*='bpp-tier-'] {
+    color: var(--bpp-tier);
   }
   .bpp-detail-head h2 {
     font-size: var(--bpp-type-title);

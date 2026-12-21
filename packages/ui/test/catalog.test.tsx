@@ -12,6 +12,7 @@ import {
 } from 'vite-plus/test';
 import {
   CardCatalog,
+  CardText,
   CardTile,
   Board,
   SkillTile,
@@ -59,6 +60,7 @@ beforeEach(() => {
       },
       icons: {
         burn: art,
+        coins: art,
         shield: art,
         bad: '../escape.webp'
       },
@@ -256,6 +258,67 @@ function ChromeProbe() {
 }
 
 describe('CardCatalog', () => {
+  it('distinguishes currency from Gold tier words and keeps localized tag chips', async () => {
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog', revision: 'keywords' }}
+          locale="zh"
+        >
+          <CardText
+            unavailable="Unavailable"
+            keywords={{
+              enchant: { label: 'Enchant', description: 'Add an enchantment' },
+              gold: { label: 'Gold', description: 'Coins' },
+              weapons: { label: 'Weapons', description: 'Deal damage' }
+            }}
+            line={{
+              id: 0,
+              available: true,
+              resolved: 'full',
+              tiers: ['Gold'],
+              segments: [
+                { keyword: 'Gold', label: '黄金' },
+                { text: '级 ' },
+                { keyword: 'Gold', label: 'Gold' },
+                { text: '-tier ' },
+                { keyword: 'Gold', label: 'Gold' },
+                { text: ' tier ' },
+                { keyword: 'Enchants', label: 'Enchants' },
+                { keyword: 'small', label: 'Small' },
+                { keyword: 'Weapons', label: 'Weapons' },
+                { keyword: 'Gold', label: '金币' }
+              ]
+            }}
+          />
+        </CardCatalog>
+      )
+    );
+    const tiers = container.querySelectorAll('.bpp-keyword-gold.bpp-tier-gold');
+    expect([...tiers].map((node) => node.textContent)).toEqual([
+      '黄金',
+      'Gold',
+      'Gold'
+    ]);
+    expect(
+      container
+        .querySelector('.bpp-keyword-enchants.bpp-keyword-enchant')
+        ?.getAttribute('title')
+    ).toBe('Add an enchantment');
+    const coins = container.querySelectorAll('.bpp-keyword-gold img');
+    expect(coins).toHaveLength(1);
+    expect(coins[0].parentElement?.textContent).toBe('金币');
+    expect(coins[0].parentElement?.title).toBe('Coins');
+    expect(tiers[0].hasAttribute('title')).toBe(false);
+    const chips = container.querySelectorAll('.bpp-keyword-chip');
+    expect([...chips].map((node) => node.textContent)).toEqual([
+      'Small',
+      'Weapons'
+    ]);
+    expect(chips[0].hasAttribute('title')).toBe(false);
+    expect(chips[1].getAttribute('title')).toBe('Deal damage');
+  });
+
   it('names cards from the index in English, then from the Run, then by PvP or id', async () => {
     await render('en', 'en-names', [
       input('RADAR'),
