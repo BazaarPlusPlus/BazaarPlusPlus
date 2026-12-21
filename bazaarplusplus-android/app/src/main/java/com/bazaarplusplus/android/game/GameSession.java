@@ -74,7 +74,7 @@ public final class GameSession {
         try (InputStream probe = assets.open("LemonLoader/payload.json")) {
             Log.i(TAG, "LemonLoader runtime visible through the game's assets");
         }
-        wrappedApp = new GameContext(app, game, gameResources, gameLoader, libraryDir);
+        wrappedApp = new GameApplication(app, game, gameResources, gameLoader, libraryDir);
         prepared = true;
     }
 

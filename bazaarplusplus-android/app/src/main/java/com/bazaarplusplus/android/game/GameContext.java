@@ -20,12 +20,25 @@ final class GameContext extends ContextWrapper {
         this.game = game;
         this.resources = resources;
         this.loader = loader;
-        info = new ApplicationInfo(game.info);
+        info = buildApplicationInfo(base, game, libraryDir);
+    }
+
+    static ApplicationInfo buildApplicationInfo(Context base, InstalledGame game, File libraryDir) {
+        ApplicationInfo info = new ApplicationInfo(game.info);
         ApplicationInfo app = base.getApplicationInfo();
-        info.dataDir = app.dataDir;
-        info.deviceProtectedDataDir = app.deviceProtectedDataDir;
-        info.uid = app.uid;
+        if (app != null) {
+            info.dataDir = app.dataDir;
+            info.deviceProtectedDataDir = app.deviceProtectedDataDir;
+            info.uid = app.uid;
+        }
         info.nativeLibraryDir = libraryDir.getAbsolutePath();
+        return info;
+    }
+
+    static File externalFilesDir(Context base, String type) {
+        File dir = type == null ? GameStorage.root(base) : new File(GameStorage.root(base), type);
+        dir.mkdirs();
+        return dir;
     }
 
     void setApplicationContext(Context context) {
@@ -42,9 +55,7 @@ final class GameContext extends ContextWrapper {
 
     @Override
     public File getExternalFilesDir(String type) {
-        File dir = type == null ? GameStorage.root(getBaseContext()) : new File(GameStorage.root(getBaseContext()), type);
-        dir.mkdirs();
-        return dir;
+        return externalFilesDir(getBaseContext(), type);
     }
 
     @Override
