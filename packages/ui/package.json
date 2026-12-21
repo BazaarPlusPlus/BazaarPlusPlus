@@ -19,7 +19,8 @@
   ],
   "files": [
     "dist",
-    "styles",
+    "styles/*.css",
+    "styles/assets",
     "README.md"
   ],
   "exports": {

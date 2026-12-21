@@ -1,21 +1,6 @@
 /* @bazaarplusplus/ui The Bazaar game component styles. */
 @import './primitives.css';
 
-@font-face {
-  font-family: 'BppBadgeNumbers';
-  src: url('./fonts/barlow-condensed-600-numeric.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'BppBadgeNumbers';
-  src: url('./fonts/barlow-condensed-700-numeric.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 700 800;
-  font-display: swap;
-}
-
 @layer components {
   .bpp-hero-badge {
     --bpp-hero-badge-color: var(--bpp-hero-unknown);
@@ -2973,6 +2958,7 @@
   }
   .bpp-card-stats {
     container: bpp-card-stats / inline-size;
+    --bpp-card-unit: 100cqi;
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -2983,23 +2969,26 @@
     line-height: 1;
     white-space: nowrap;
   }
+  .bpp-card[data-size='2'] .bpp-card-stats {
+    --bpp-card-unit: 50cqi;
+  }
+  .bpp-card[data-size='3'] .bpp-card-stats {
+    --bpp-card-unit: calc(100cqi / 3);
+  }
+  /* cqi resolves where the length is used. Let native badges query the board
+     directly, keeping the local container for standalone cards and flat pills. */
+  .bpp-board-card > .bpp-card > .bpp-card-stats[data-mode='native'] {
+    container-type: normal;
+    --bpp-card-unit: calc((100cqi - 9 * var(--bpp-space-2)) / 10);
+  }
   .bpp-card-stats-top,
   .bpp-card-ammo {
-    --bpp-card-unit: 100cqi;
-    --bpp-gem-w: clamp(1.125rem, calc(var(--bpp-card-unit) * 0.54), 3.125rem);
+    --bpp-gem-w: clamp(0.875rem, calc(var(--bpp-card-unit) * 0.5), 2.875rem);
     --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
     --bpp-multicast-w: calc(var(--bpp-gem-h) * 1.18);
     --bpp-multicast-h: calc(var(--bpp-multicast-w) * 128 / 134);
     --bpp-ammo-h: calc(var(--bpp-gem-h) * 0.72);
     --bpp-ammo-pip: calc(var(--bpp-ammo-h) * 0.58);
-  }
-  .bpp-card[data-size='2'] .bpp-card-stats-top,
-  .bpp-card[data-size='2'] .bpp-card-ammo {
-    --bpp-card-unit: 50cqi;
-  }
-  .bpp-card[data-size='3'] .bpp-card-stats-top,
-  .bpp-card[data-size='3'] .bpp-card-ammo {
-    --bpp-card-unit: 33.333cqi;
   }
   .bpp-card-stats-top {
     position: absolute;
@@ -3015,82 +3004,30 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    inline-size: 100%;
-    max-inline-size: 94%;
+    flex-wrap: wrap;
     gap: 1px;
+    /* Budget one gap per gem so fractional rounding cannot wrap a full row. */
+    inline-size: calc(2 * (var(--bpp-gem-w) + 1px));
   }
-  /* Adapt gem sizing & multi-row wrapping to card width and gem count (mirrors CardGemGroupBase). */
-  .bpp-card[data-size='1'] .bpp-card-gems[data-count='2'],
-  .bpp-card:not([data-size]) .bpp-card-gems[data-count='2'] {
-    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.45), 2.6rem);
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  .bpp-card[data-size='2'] .bpp-card-gems {
+    inline-size: calc(4 * (var(--bpp-gem-w) + 1px));
   }
-  .bpp-card[data-size='1']
-    .bpp-card-gems:not([data-count='1']):not([data-count='2']),
-  .bpp-card:not([data-size])
-    .bpp-card-gems:not([data-count='1']):not([data-count='2']) {
-    flex-wrap: wrap;
-    --bpp-gem-w: clamp(0.95rem, calc(var(--bpp-card-unit) * 0.43), 2.4rem);
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
-  }
-  .bpp-card[data-size='2'] .bpp-card-gems[data-count='4'] {
-    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.44), 2.5rem);
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
-  }
-  .bpp-card[data-size='2']
-    .bpp-card-gems:not([data-count='1']):not([data-count='2']):not(
-      [data-count='3']
-    ):not([data-count='4']) {
-    flex-wrap: wrap;
-    --bpp-gem-w: clamp(0.95rem, calc(var(--bpp-card-unit) * 0.42), 2.3rem);
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
-  }
-  .bpp-card[data-size='3']
-    .bpp-card-gems:not([data-count='1']):not([data-count='2']):not(
-      [data-count='3']
-    ):not([data-count='4']):not([data-count='5']) {
-    --bpp-gem-w: clamp(1rem, calc(var(--bpp-card-unit) * 0.45), 2.6rem);
-    --bpp-gem-h: calc(var(--bpp-gem-w) * 64 / 126);
+  .bpp-card[data-size='3'] .bpp-card-gems {
+    inline-size: calc(6 * (var(--bpp-gem-w) + 1px));
   }
   .bpp-card-gem {
     position: relative;
-    flex: 0 1 var(--bpp-gem-w);
+    flex: none;
+    box-sizing: border-box;
     inline-size: var(--bpp-gem-w);
-    max-inline-size: 86%;
-    min-inline-size: 0;
-    aspect-ratio: 126 / 64;
+    block-size: var(--bpp-gem-h);
     display: grid;
     place-items: center;
     background: center / 100% 100% no-repeat;
-    font-size: clamp(0.46875rem, calc(var(--bpp-gem-h) * 0.64), 1rem);
-    letter-spacing: -0.02em;
-    paint-order: stroke fill;
-    -webkit-text-stroke: max(1px, calc(var(--bpp-gem-h) * 0.085))
-      color-mix(in srgb, var(--bpp-bg-canvas) 92%, transparent);
-    text-shadow: 0 1px 2px
-      color-mix(in srgb, var(--bpp-bg-canvas) 88%, transparent);
+    font-size: clamp(0.375rem, calc(var(--bpp-gem-h) * 0.74), 1.125rem);
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 70%, transparent)
     );
-    overflow: hidden;
-  }
-  .bpp-card-gem[data-textured]::after,
-  .bpp-card-multicast[data-textured]::after {
-    position: absolute;
-    inset-block: -15%;
-    inset-inline-start: -55%;
-    z-index: 1;
-    inline-size: 38%;
-    content: '';
-    pointer-events: none;
-    background: linear-gradient(
-      105deg,
-      transparent,
-      color-mix(in srgb, var(--bpp-text-1) 24%, transparent),
-      transparent
-    );
-    transform: skewX(-18deg);
-    animation: bpp-badge-sheen 4.8s var(--bpp-ease) infinite;
   }
   .bpp-card-gem-bg {
     position: absolute;
@@ -3098,22 +3035,32 @@
     width: 100%;
     height: 100%;
     object-fit: fill;
+    filter: brightness(0.88) contrast(1.1);
     pointer-events: none;
   }
-  .bpp-card-gem-value {
+  .bpp-card-gem-value,
+  .bpp-card-multicast-label,
+  .bpp-card-ammo-count {
     position: relative;
     z-index: 2;
-    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
-    font-weight: 700;
-    letter-spacing: -0.045em;
+    font-family: var(--bpp-font-ui);
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+    paint-order: stroke fill;
+    -webkit-text-stroke: max(1.25px, 0.22em)
+      color-mix(in srgb, black 94%, transparent);
+    text-shadow: 0 0.07em 0.1em color-mix(in srgb, black 95%, transparent);
+  }
+  .bpp-card-gem-value {
     animation: bpp-badge-value-pop 180ms var(--bpp-ease);
   }
   .bpp-card-gem-value[data-digits='3'] {
-    font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.54), 0.875rem);
+    font-size: clamp(0.34375rem, calc(var(--bpp-gem-h) * 0.64), 1rem);
   }
   .bpp-card-gem-value[data-digits='4'] {
-    font-size: clamp(0.375rem, calc(var(--bpp-gem-h) * 0.42), 0.75rem);
+    font-size: clamp(0.28125rem, calc(var(--bpp-gem-h) * 0.52), 0.8125rem);
   }
   .bpp-card-gem:not([data-textured]) {
     border-radius: var(--bpp-r-inner);
@@ -3153,7 +3100,6 @@
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 78%, transparent)
     );
-    overflow: hidden;
   }
   .bpp-card-gems + .bpp-card-multicast {
     margin-block-start: calc(var(--bpp-gem-h) * -0.18);
@@ -3174,18 +3120,7 @@
     filter: brightness(0.28) contrast(1.25);
   }
   .bpp-card-multicast-label {
-    position: relative;
-    z-index: 2;
-    font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.52), 0.875rem);
-    paint-order: stroke fill;
-    -webkit-text-stroke: max(0.8px, calc(var(--bpp-gem-h) * 0.07))
-      color-mix(in srgb, var(--bpp-bg-canvas) 90%, transparent);
-    text-shadow: 0 1px 1px
-      color-mix(in srgb, var(--bpp-bg-canvas) 82%, transparent);
-    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
-    font-weight: 700;
-    letter-spacing: -0.055em;
-    font-variant-numeric: tabular-nums;
+    font-size: clamp(0.3125rem, calc(var(--bpp-gem-h) * 0.6), 0.9375rem);
   }
   .bpp-card-ammo {
     position: absolute;
@@ -3250,23 +3185,8 @@
   .bpp-card:not([data-size]) .bpp-card-ammo[data-compact][data-textured] {
     border-inline-width: calc(var(--bpp-ammo-h) * 0.42);
   }
-  .bpp-card[data-size='1'] .bpp-card-ammo[data-compact] .bpp-card-ammo-count,
-  .bpp-card:not([data-size]) .bpp-card-ammo[data-compact] .bpp-card-ammo-count {
-    font-size: clamp(0.4375rem, calc(var(--bpp-ammo-h) * 0.56), 0.72rem);
-  }
   .bpp-card-ammo-count {
-    position: relative;
-    z-index: 1;
-    font-size: clamp(0.4375rem, calc(var(--bpp-ammo-h) * 0.62), 0.75rem);
-    paint-order: stroke fill;
-    -webkit-text-stroke: max(0.8px, calc(var(--bpp-ammo-h) * 0.09))
-      color-mix(in srgb, var(--bpp-bg-canvas) 90%, transparent);
-    text-shadow: 0 1px 1px
-      color-mix(in srgb, var(--bpp-bg-canvas) 82%, transparent);
-    font-family: 'BppBadgeNumbers', var(--bpp-font-ui);
-    font-weight: 700;
-    letter-spacing: -0.045em;
-    font-variant-numeric: tabular-nums;
+    font-size: clamp(0.3125rem, calc(var(--bpp-ammo-h) * 0.7), 0.75rem);
   }
   .bpp-card-ammo-pip {
     flex: 0 1 var(--bpp-ammo-pip);
@@ -3723,27 +3643,9 @@
       animation-duration: 0.01ms;
       animation-iteration-count: 1;
     }
-    .bpp-card-gem[data-textured]::after,
-    .bpp-card-multicast[data-textured]::after,
     .bpp-card-gem-value {
       animation: none;
     }
-  }
-}
-
-@keyframes bpp-badge-sheen {
-  0%,
-  58% {
-    opacity: 0;
-    transform: translateX(0) skewX(-18deg);
-  }
-  66% {
-    opacity: 0.72;
-  }
-  78%,
-  100% {
-    opacity: 0;
-    transform: translateX(430%) skewX(-18deg);
   }
 }
 
