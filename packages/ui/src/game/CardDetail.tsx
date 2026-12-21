@@ -244,6 +244,8 @@ export type CardDetailLabels = {
   lifesteal?: string;
   quests?: string;
   questOr?: string;
+  questCondition?: string;
+  questReward?: string;
   seconds: string;
   unavailable: string;
   missingLine?: string;
@@ -535,7 +537,9 @@ export function CardDetail({
         <EnchantLabel enchant={card.enchant} label={card.enchantLabel} />
       </header>
       {definition ? (
-        lines(definition.lines)
+        definition.lines.length > 0 && (
+          <div className="bpp-detail-effects">{lines(definition.lines)}</div>
+        )
       ) : (
         <p className="bpp-card-unavailable">{labels.unavailable}</p>
       )}
@@ -560,9 +564,15 @@ export function CardDetail({
                     )}
                     <div className="bpp-detail-quest-entry">
                       <div className="bpp-detail-quest-condition">
+                        <span className="bpp-detail-quest-label">
+                          {labels.questCondition ?? 'Condition'}
+                        </span>
                         {lines(entry.condition)}
                       </div>
                       <div className="bpp-detail-quest-reward">
+                        <span className="bpp-detail-quest-label">
+                          {labels.questReward ?? 'Reward'}
+                        </span>
                         {lines(entry.reward)}
                       </div>
                     </div>

@@ -461,7 +461,13 @@ describe('Card Detail quests and intrinsic stats', () => {
     );
     expect(container.querySelectorAll('.bpp-detail-quests')).toHaveLength(1);
     expect(container.querySelectorAll('.bpp-detail-quest-or')).toHaveLength(1);
-    expect(container.textContent).toContain('Sell Food');
+    expect(container.querySelector('.bpp-detail-effects')).toBeNull();
+    expect(
+      container.querySelector('.bpp-detail-quest-condition')?.textContent
+    ).toBe('ConditionSell Food');
+    expect(
+      container.querySelector('.bpp-detail-quest-reward')?.textContent
+    ).toBe('RewardGain Damage');
     expect(container.textContent).toContain('or');
 
     await render(
@@ -469,6 +475,7 @@ describe('Card Detail quests and intrinsic stats', () => {
         card={card}
         definition={{
           ...definition,
+          lines: [detailLine(0, 'First'), detailLine(1, 'Second')],
           quests: [
             {
               entries: [
@@ -480,14 +487,21 @@ describe('Card Detail quests and intrinsic stats', () => {
             }
           ]
         }}
-        labels={labels}
+        labels={{ ...labels, questCondition: 'When', questReward: 'Then' }}
         tagLabels={{}}
         tierLabels={{}}
         enchantLabels={enchantLabels}
       />
     );
-    expect(container.textContent).toContain('Use Food');
-    expect(container.textContent).toContain('Gain Gold');
+    expect(
+      container.querySelectorAll('.bpp-detail-effects > div')
+    ).toHaveLength(2);
+    expect(
+      container.querySelector('.bpp-detail-quest-condition')?.textContent
+    ).toBe('WhenUse Food');
+    expect(
+      container.querySelector('.bpp-detail-quest-reward')?.textContent
+    ).toBe('ThenGain Gold');
     expect(container.querySelectorAll('.bpp-detail-quest-or')).toHaveLength(0);
   });
 
