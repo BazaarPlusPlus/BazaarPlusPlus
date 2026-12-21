@@ -504,8 +504,8 @@
   },
   "run_payloads": {
     "run-only": {
-      "messagepack_bytes": 933,
-      "sha256": "00b630c2bc0d60f0401e3b2a50f25fa25bd4070f6934b9537838eb19c91c8713"
+      "messagepack_bytes": 936,
+      "sha256": "a71df163f0d2e2dbb8f1961e60326bb867c5ec019b72b8d56c6f471a319fd9b2"
     },
     "screenshot": {
       "messagepack_bytes": 110,

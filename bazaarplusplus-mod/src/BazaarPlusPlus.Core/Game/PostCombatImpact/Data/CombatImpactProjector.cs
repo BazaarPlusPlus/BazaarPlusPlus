@@ -2754,6 +2754,7 @@ public static class CombatImpactProjector
             or CombatActionType.CardEnchant
             or CombatActionType.CardEnchantRemove
             or CombatActionType.CardTransform
+            or CombatActionType.CardMirrorTransform
             or CombatActionType.CardTransformDestroyed
             or CombatActionType.CardUpgrade
             or CombatActionType.CardRepair => CombatImpactKind.AttributeChange,
@@ -2783,6 +2784,7 @@ public static class CombatImpactProjector
                 or CombatActionType.CardAddTags
                 or CombatActionType.CardRemoveTags
                 or CombatActionType.CardBeginSandstorm
+                or CombatActionType.GameForceTrigger
                 or CombatActionType.GameDealCards
                 or CombatActionType.GameModifyTime
                 or CombatActionType.GameScheduleEncounter
@@ -2941,8 +2943,9 @@ public static class CombatImpactProjector
             CombatActionType.CardForceUse => "ForceUseTargets",
             CombatActionType.CardEnchant => ResolveEnchantActionKey(frame, item),
             CombatActionType.CardEnchantRemove => "EnchantRemoveTargets",
-            CombatActionType.CardTransform or CombatActionType.CardTransformDestroyed =>
-                "TransformTargets",
+            CombatActionType.CardTransform
+            or CombatActionType.CardMirrorTransform
+            or CombatActionType.CardTransformDestroyed => "TransformTargets",
             CombatActionType.CardUpgrade => "UpgradeTargets",
             CombatActionType.CardRepair => "RepairTargets",
             _ => null,
@@ -4126,8 +4129,9 @@ public static class CombatImpactProjector
             CombatActionType.CardForceUse => "ForceUseTargets",
             CombatActionType.CardEnchant => "EnchantTargets",
             CombatActionType.CardEnchantRemove => "EnchantRemoveTargets",
-            CombatActionType.CardTransform or CombatActionType.CardTransformDestroyed =>
-                "TransformTargets",
+            CombatActionType.CardTransform
+            or CombatActionType.CardMirrorTransform
+            or CombatActionType.CardTransformDestroyed => "TransformTargets",
             CombatActionType.CardUpgrade => "UpgradeTargets",
             CombatActionType.CardRepair => "RepairTargets",
             CombatActionType.CardModifyAttribute => "CardModifyAttribute",

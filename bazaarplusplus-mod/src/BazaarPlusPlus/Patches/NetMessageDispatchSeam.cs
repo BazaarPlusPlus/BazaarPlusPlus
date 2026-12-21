@@ -26,7 +26,7 @@ internal static class NetMessageDispatchSeam
             );
     }
 
-    // On staging/PTR the second argument is true for tournament spectate playback; also guard
+    // The second argument is true for tournament spectate playback; also guard
     // on live TournamentSpectateState so spectated boards never pollute the player's own run.
     internal static bool IsSpectatePlayback(object[] args)
     {

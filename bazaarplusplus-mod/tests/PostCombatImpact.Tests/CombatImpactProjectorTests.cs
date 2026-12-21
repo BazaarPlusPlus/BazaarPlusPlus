@@ -684,11 +684,28 @@ public sealed partial class CombatImpactProjectorTests
         Assert.Empty(report.Received);
     }
 
+    [Fact]
+    public void Counts_the_triggered_effect_without_counting_the_force_trigger_itself()
+    {
+        var simulation = new CombatTimeline();
+        var events = simulation.Frames[0].Events;
+        events.Add(Executed("source", CombatActionType.GameForceTrigger, Player(Combatant.Player)));
+        events.Add(Executed("source", CombatActionType.CardRepair, CardTarget("target")));
+
+        var report = CombatImpactProjector.Project(simulation, Entities());
+
+        var group = Assert.Single(Assert.Single(report.Sources).Groups);
+        Assert.Equal("RepairTargets", group.NativeAttributeKey);
+        Assert.Equal(1, group.Count);
+        Assert.Single(report.Received);
+    }
+
     [Theory]
     [InlineData(CombatActionType.CardForceUse, "ForceUseTargets")]
     [InlineData(CombatActionType.CardEnchant, "EnchantTargets")]
     [InlineData(CombatActionType.CardEnchantRemove, "EnchantRemoveTargets")]
     [InlineData(CombatActionType.CardTransform, "TransformTargets")]
+    [InlineData(CombatActionType.CardMirrorTransform, "TransformTargets")]
     [InlineData(CombatActionType.CardTransformDestroyed, "TransformTargets")]
     [InlineData(CombatActionType.CardUpgrade, "UpgradeTargets")]
     [InlineData(CombatActionType.CardRepair, "RepairTargets")]
