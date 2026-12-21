@@ -43,7 +43,36 @@ public sealed class SteamSession : IDisposable
         pump.Start();
     }
 
-    private static async Task<SteamSession> Connect()
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+    ];
+
+    internal static async Task<T> RetryConnection<T>(
+        Func<Task<T>> connect,
+        Func<TimeSpan, Task> delay
+    )
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await connect();
+            }
+            catch (Exception ex)
+                when (ex is IOException or TimeoutException && attempt < RetryDelays.Length)
+            {
+                var wait = RetryDelays[attempt];
+                Console.Error.WriteLine(
+                    $"Steam connection failed ({ex.GetType().Name}); retrying in {wait.TotalSeconds}s"
+                );
+                await delay(wait);
+            }
+        }
+    }
+
+    private static async Task<SteamSession> ConnectOnce()
     {
         var session = new SteamSession();
         try
@@ -59,9 +88,12 @@ public sealed class SteamSession : IDisposable
         }
     }
 
-    public static async Task<SteamSession> SignIn(SteamLogin login)
+    public static Task<SteamSession> SignIn(SteamLogin login) =>
+        RetryConnection(() => SignInOnce(login), Task.Delay);
+
+    private static async Task<SteamSession> SignInOnce(SteamLogin login)
     {
-        var session = await Connect();
+        var session = await ConnectOnce();
         try
         {
             session
@@ -91,7 +123,7 @@ public sealed class SteamSession : IDisposable
 
     public static async Task<SteamLogin> CreateLogin(string account, string password)
     {
-        using var session = await Connect();
+        using var session = await RetryConnection(ConnectOnce, Task.Delay);
         var auth = await session.Client.Authentication.BeginAuthSessionViaCredentialsAsync(
             new AuthSessionDetails
             {
@@ -107,7 +139,7 @@ public sealed class SteamSession : IDisposable
 
     public static async Task<SteamLogin> CreateQrLogin(Action<string> showCode)
     {
-        using var session = await Connect();
+        using var session = await RetryConnection(ConnectOnce, Task.Delay);
         var auth = await session.Client.Authentication.BeginAuthSessionViaQRAsync(
             new AuthSessionDetails
             {

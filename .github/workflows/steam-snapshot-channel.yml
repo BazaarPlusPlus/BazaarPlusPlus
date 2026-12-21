@@ -270,7 +270,12 @@ jobs:
 
   alert:
     needs: [capture, verify, open]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: >-
+      !cancelled() &&
+      github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') ||
+       (!contains(needs.*.result, 'cancelled') &&
+        needs.capture.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -288,4 +293,4 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - run: bun .github/scripts/ops-alert.ts
+      - run: bun .github/scripts/ops-alert.ts ${{ !contains(needs.*.result, 'failure') && '--resolve' || '' }}
