@@ -50,8 +50,6 @@ public sealed class AndroidRunSkillImpactTests
             .Types.SelectMany(t => t.Instructions)
             .Where(i => i.IsMemberAccess)
             .ToArray();
-        Assert.Contains(calls, i => i.Targets("Il2CppTheBazaar.Data", "ContainsCard"));
-        Assert.Contains(calls, i => i.Targets("Il2CppTheBazaar.Data", "GetCard"));
         Assert.Contains(calls, i => i.TargetMember == "GetCardById");
         Assert.DoesNotContain(calls, i => i.TargetMember == "GetCardMap");
 
@@ -65,6 +63,8 @@ public sealed class AndroidRunSkillImpactTests
             .SelectMany(t => t.Instructions)
             .Where(i => i.IsMemberAccess)
             .ToArray();
+        Assert.Contains(projections, i => i.Targets("Il2CppTheBazaar.Data", "ContainsCard"));
+        Assert.Contains(projections, i => i.Targets("Il2CppTheBazaar.Data", "GetCard"));
         Assert.Contains(
             projections,
             i => i.Targets("BazaarPlusPlus.Android.GameInterop.AndroidGameIds", "Unboxed")
