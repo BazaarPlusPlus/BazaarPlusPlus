@@ -3024,7 +3024,7 @@
     display: grid;
     place-items: center;
     background: center / 100% 100% no-repeat;
-    font-size: clamp(0.375rem, calc(var(--bpp-gem-h) * 0.64), 1rem);
+    font-size: clamp(0.375rem, calc(var(--bpp-gem-h) * 0.74), 1.125rem);
     filter: drop-shadow(
       0 1px 2px color-mix(in srgb, var(--bpp-bg-canvas) 70%, transparent)
     );
@@ -3035,6 +3035,7 @@
     width: 100%;
     height: 100%;
     object-fit: fill;
+    filter: brightness(0.88) contrast(1.1);
     pointer-events: none;
   }
   .bpp-card-gem-value,
@@ -3045,21 +3046,21 @@
     font-family: var(--bpp-font-ui);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
     paint-order: stroke fill;
-    -webkit-text-stroke: max(0.8px, 0.1em)
-      color-mix(in srgb, var(--bpp-bg-canvas) 90%, transparent);
-    text-shadow: 0 1px 1px
-      color-mix(in srgb, var(--bpp-bg-canvas) 82%, transparent);
+    -webkit-text-stroke: max(1.25px, 0.22em)
+      color-mix(in srgb, black 94%, transparent);
+    text-shadow: 0 0.07em 0.1em color-mix(in srgb, black 95%, transparent);
   }
   .bpp-card-gem-value {
     animation: bpp-badge-value-pop 180ms var(--bpp-ease);
   }
   .bpp-card-gem-value[data-digits='3'] {
-    font-size: clamp(0.34375rem, calc(var(--bpp-gem-h) * 0.58), 0.875rem);
+    font-size: clamp(0.34375rem, calc(var(--bpp-gem-h) * 0.64), 1rem);
   }
   .bpp-card-gem-value[data-digits='4'] {
-    font-size: clamp(0.28125rem, calc(var(--bpp-gem-h) * 0.47), 0.75rem);
+    font-size: clamp(0.28125rem, calc(var(--bpp-gem-h) * 0.52), 0.8125rem);
   }
   .bpp-card-gem:not([data-textured]) {
     border-radius: var(--bpp-r-inner);
@@ -3119,7 +3120,7 @@
     filter: brightness(0.28) contrast(1.25);
   }
   .bpp-card-multicast-label {
-    font-size: clamp(0.4375rem, calc(var(--bpp-gem-h) * 0.52), 0.875rem);
+    font-size: clamp(0.3125rem, calc(var(--bpp-gem-h) * 0.6), 0.9375rem);
   }
   .bpp-card-ammo {
     position: absolute;
@@ -3184,12 +3185,8 @@
   .bpp-card:not([data-size]) .bpp-card-ammo[data-compact][data-textured] {
     border-inline-width: calc(var(--bpp-ammo-h) * 0.42);
   }
-  .bpp-card[data-size='1'] .bpp-card-ammo[data-compact] .bpp-card-ammo-count,
-  .bpp-card:not([data-size]) .bpp-card-ammo[data-compact] .bpp-card-ammo-count {
-    font-size: clamp(0.4375rem, calc(var(--bpp-ammo-h) * 0.56), 0.72rem);
-  }
   .bpp-card-ammo-count {
-    font-size: clamp(0.4375rem, calc(var(--bpp-ammo-h) * 0.62), 0.75rem);
+    font-size: clamp(0.3125rem, calc(var(--bpp-ammo-h) * 0.7), 0.75rem);
   }
   .bpp-card-ammo-pip {
     flex: 0 1 var(--bpp-ammo-pip);
