@@ -244,6 +244,28 @@ function makeDays(): ReplayDayView[] {
 }
 
 describe('RunReplay navigation, empty days, keyboard, and jumpTarget boundaries', () => {
+  it('selects the last clean battle before a failed PvP in the same visit', async () => {
+    const visits = makeVisits();
+    const battle = visits[1].steps[0];
+    visits[2] = { ...visits[2], steps: [battle, battle, visits[2].steps[1]] };
+    await render(
+      <RunReplay
+        visits={visits}
+        days={makeDays()}
+        dayLabels={dayLabels}
+        previous="Prev"
+        next="Next"
+        render={(visit, step) => <div data-pos={`${visit}:${step}`} />}
+      />
+    );
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('.bpp-day-tab')[2].click()
+    );
+    expect(
+      container.querySelector('[data-pos]')?.getAttribute('data-pos')
+    ).toBe('2:1');
+  });
+
   it('switches days (landing on clean PvP or first step), renders empty days, and recovers via jumpTarget', async () => {
     const visits = makeVisits();
     const days = makeDays();

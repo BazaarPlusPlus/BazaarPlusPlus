@@ -107,7 +107,6 @@ export default function Install() {
     intents.acknowledgeNotice(notice.id);
     if (notice.code !== 'install_done') return;
     void takeGithubStarOffer({
-      storage: window.localStorage,
       countRuns: async () =>
         (await commandClient.listHistoryRuns(1, 0, UNFILTERED)).summary.runs
     }).then((offered) => {

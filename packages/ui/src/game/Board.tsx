@@ -123,7 +123,8 @@ export function SkillStrip({
         {cards ? emptyLabel : missingLabel}
       </span>
     );
-  const ranked = cards.toSorted(
+  // oxlint-disable-next-line unicorn/no-array-sort -- Older WebView2 needs sort on a copy.
+  const ranked = [...cards].sort(
     (a, b) =>
       cardTiers.findIndex((tier) => tier === b.tier) -
       cardTiers.findIndex((tier) => tier === a.tier)

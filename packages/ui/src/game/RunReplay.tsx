@@ -48,6 +48,13 @@ export type ReplayJumpTarget = {
   nonce: number;
 };
 
+function lastBattleIndex(steps: readonly ReplayStepView[]) {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if (steps[i].kind === 'pvp' && steps[i].status === null) return i;
+  }
+  return -1;
+}
+
 function createStore(): ReplayStore {
   let active = 0;
   let movedLast = false;
@@ -162,9 +169,7 @@ export function RunReplay({
         const offset = visitFirstStep[vi];
         firstStep ??= offset;
         stepCount += steps.length;
-        const battle = steps.findLastIndex(
-          (step) => step.kind === 'pvp' && step.status === null
-        );
+        const battle = lastBattleIndex(steps);
         if (battle >= 0) lastPvp = offset + battle;
       }
       return { day, entryStep: lastPvp ?? firstStep, stepCount };
