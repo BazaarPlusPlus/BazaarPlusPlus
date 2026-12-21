@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.AssetLoading;
 using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.TestSupport;
@@ -47,25 +48,22 @@ public sealed class GamePremiseCompatibilityTests
             return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
         };
         var runtime = Assembly.Load("TheBazaarRuntime");
-        var hasServerOption =
-            runtime
-                .GetType("TheBazaar.Config", throwOnError: true)!
-                .GetNestedType("ServerOption", BindingFlags.Public | BindingFlags.NonPublic)
-            != null;
-        var channel = hasServerOption ? "ptr" : "online";
+        var probedChannel = GameBuildProbe.ProbeChannel() ?? "unknown";
         var (snapshotChannel, buildId) = IdentifyBuild(managedPath);
-        var reportChannel = snapshotChannel ?? channel;
+        var reportChannel = snapshotChannel ?? probedChannel;
 
         var premises = new Premises(runtime);
         var overloads = new SortedSet<string>(StringComparer.Ordinal);
         try
         {
-            if (snapshotChannel != null)
-                premises.Snapshot(snapshotChannel, channel, buildId);
-            if (channel == "ptr")
-                CheckPtrDispatch(premises);
-            else
-                CheckOnlineDispatch(premises);
+            premises.Signature(
+                "SDK environment probe is available",
+                "TheBazaar.Config.GetSdkEnvironment()",
+                premises.Method("TheBazaar.Config", "GetSdkEnvironment"),
+                member => member is MethodInfo { IsStatic: true }
+            );
+            premises.Snapshot(snapshotChannel, probedChannel, buildId);
+            CheckDispatch(premises);
             CheckTooltipGates(premises);
             CheckCardPreview(premises);
             CheckSkinPortraits(premises);
@@ -74,7 +72,14 @@ public sealed class GamePremiseCompatibilityTests
         finally
         {
             premises.Dispose();
-            WriteReport(managedPath, reportChannel, channel, buildId, premises.Results, overloads);
+            WriteReport(
+                managedPath,
+                reportChannel,
+                NetMessageDispatchSeam.ResolveTarget()?.Name,
+                buildId,
+                premises.Results,
+                overloads
+            );
         }
 
         var failed = premises
@@ -88,50 +93,7 @@ public sealed class GamePremiseCompatibilityTests
         );
     }
 
-    private static void CheckOnlineDispatch(Premises p)
-    {
-        var receiveOrQueue = p.Method(
-            "TheBazaar.NetMessageProcessor",
-            "ReceiveOrQueue",
-            "BazaarGameShared.Infra.Messages.INetMessage"
-        );
-        p.Signature(
-            "online dispatch entry point is the public ReceiveOrQueue",
-            "TheBazaar.NetMessageProcessor.ReceiveOrQueue(INetMessage)",
-            receiveOrQueue,
-            member =>
-                member is MethodInfo { IsPublic: true, IsStatic: false } method
-                && method.ReturnType == typeof(void)
-        );
-        p.Absent(
-            "online has no PTR private Receive funnel (NetMessageDispatchSeam shape key)",
-            "TheBazaar.NetMessageProcessor.Receive(INetMessage, Boolean)",
-            p.Method(
-                "TheBazaar.NetMessageProcessor",
-                "Receive",
-                "BazaarGameShared.Infra.Messages.INetMessage",
-                "System.Boolean"
-            )
-        );
-        p.Calls(
-            "online aggregate children recurse through the patched ReceiveOrQueue",
-            receiveOrQueue,
-            "TheBazaar.NetMessageProcessor::ReceiveOrQueue/1"
-        );
-        p.Signature(
-            "NetMessageDispatchSeam targets ReceiveOrQueue",
-            "NetMessageDispatchSeam.ResolveTarget()",
-            NetMessageDispatchSeam.ResolveTarget(),
-            member => receiveOrQueue != null && member.Equals(receiveOrQueue)
-        );
-        p.Absent(
-            "ServerOption is PTR-only (GameBuildInfoResolver probe)",
-            "TheBazaar.Config+ServerOption",
-            p.Type("TheBazaar.Config+ServerOption")
-        );
-    }
-
-    private static void CheckPtrDispatch(Premises p)
+    private static void CheckDispatch(Premises p)
     {
         var receiveOrQueue = p.Method(
             "TheBazaar.NetMessageProcessor",
@@ -145,15 +107,30 @@ public sealed class GamePremiseCompatibilityTests
             "System.Boolean"
         );
         p.Signature(
-            "PTR keeps the public one-arg ReceiveOrQueue (seam fallback target)",
+            "public dispatch entry point is ReceiveOrQueue(INetMessage)",
             "TheBazaar.NetMessageProcessor.ReceiveOrQueue(INetMessage)",
             receiveOrQueue,
             member =>
                 member is MethodInfo { IsPublic: true, IsStatic: false } method
                 && method.ReturnType == typeof(void)
         );
+        p.Calls(
+            "public ReceiveOrQueue forwards to the two-argument overload",
+            receiveOrQueue,
+            "TheBazaar.NetMessageProcessor::ReceiveOrQueue/2"
+        );
+        p.Calls(
+            "the two-argument overload forwards to the patched private Receive",
+            p.Method(
+                "TheBazaar.NetMessageProcessor",
+                "ReceiveOrQueue",
+                "BazaarGameShared.Infra.Messages.INetMessage",
+                "System.Boolean"
+            ),
+            "TheBazaar.NetMessageProcessor::Receive/2"
+        );
         p.Signature(
-            "PTR private Receive funnel (NetMessageDispatchSeam primary target)",
+            "private Receive handles message dispatch",
             "TheBazaar.NetMessageProcessor.Receive(INetMessage, Boolean)",
             receive,
             member =>
@@ -161,7 +138,7 @@ public sealed class GamePremiseCompatibilityTests
                 && method.ReturnType == typeof(void)
         );
         p.Calls(
-            "PTR aggregate children recurse through the patched private Receive",
+            "aggregate children recurse through the patched private Receive",
             receive,
             "TheBazaar.NetMessageProcessor::Receive/2"
         );
@@ -170,12 +147,6 @@ public sealed class GamePremiseCompatibilityTests
             "NetMessageDispatchSeam.ResolveTarget()",
             NetMessageDispatchSeam.ResolveTarget(),
             member => receive != null && member.Equals(receive)
-        );
-        p.Signature(
-            "PTR Config declares ServerOption (GameBuildInfoResolver probe)",
-            "TheBazaar.Config+ServerOption",
-            p.Type("TheBazaar.Config+ServerOption"),
-            _ => true
         );
     }
 
@@ -540,7 +511,7 @@ public sealed class GamePremiseCompatibilityTests
     private static void WriteReport(
         string managedPath,
         string channel,
-        string dispatchShape,
+        string? dispatchShape,
         string buildId,
         IReadOnlyList<PremiseResult> premises,
         SortedSet<string> overloads
@@ -640,13 +611,13 @@ public sealed class GamePremiseCompatibilityTests
                 .OrderBy(Describe, StringComparer.Ordinal)
                 .FirstOrDefault();
 
-        internal void Snapshot(string declared, string probed, string buildId) =>
+        internal void Snapshot(string? declared, string probed, string buildId) =>
             Results.Add(
                 new PremiseResult(
-                    "snapshot channel matches the ServerOption dispatch shape",
+                    "Config environment identifies the Steam channel",
                     "signature",
-                    $"manifest.json: channel={declared}, buildid={buildId}",
-                    (declared == "ptr" ? "ptr" : "online") == probed,
+                    $"channel={declared ?? "installed"}, buildid={buildId}",
+                    probed != "unknown" && (declared == null || declared == probed),
                     probed
                 )
             );
@@ -669,17 +640,6 @@ public sealed class GamePremiseCompatibilityTests
                 )
             );
         }
-
-        internal void Absent(string premise, string target, MemberInfo? member) =>
-            Results.Add(
-                new PremiseResult(
-                    premise,
-                    "signature",
-                    target,
-                    member == null,
-                    member == null ? null : Describe(member)
-                )
-            );
 
         internal void Calls(
             string premise,

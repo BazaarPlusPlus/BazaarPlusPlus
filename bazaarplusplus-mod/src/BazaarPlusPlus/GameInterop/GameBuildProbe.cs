@@ -17,14 +17,43 @@ internal static class GameBuildProbe
         }
         catch { }
 
-        bool? hasServerOption = null;
+        return GameBuildInfoResolver.Resolve(
+            rawVersion,
+            ProbeChannel() switch
+            {
+                "online" => false,
+                "staging" or "ptr" => true,
+                _ => null,
+            }
+        );
+    }
+
+    internal static string? ProbeChannel()
+    {
         try
         {
-            hasServerOption = AccessTools.Inner(typeof(TheBazaar.Config), "ServerOption") != null;
-        }
-        catch { }
+            var environment = AccessTools.Method(
+                typeof(TheBazaar.Config),
+                "GetSdkEnvironment",
+                System.Type.EmptyTypes
+            );
+            if (environment == null)
+                return AccessTools.Inner(typeof(TheBazaar.Config), "ServerOption") != null
+                    ? "ptr"
+                    : "online";
 
-        return GameBuildInfoResolver.Resolve(rawVersion, hasServerOption);
+            return environment.Invoke(null, null)?.ToString() switch
+            {
+                "Production" => "online",
+                "Staging" => "staging",
+                "Ptr" => "ptr",
+                _ => null,
+            };
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     // Read on the Unity main thread because this accesses Application.persistentDataPath.

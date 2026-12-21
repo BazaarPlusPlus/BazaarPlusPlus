@@ -59,4 +59,6 @@ public enum CombatActionType
     GameRemoveFromExclusionSet = 53,
     GameSetNextHourSpawnContext = 54,
     CardTiny = 55,
+    CardMirrorTransform = 56,
+    GameForceTrigger = 57,
 }

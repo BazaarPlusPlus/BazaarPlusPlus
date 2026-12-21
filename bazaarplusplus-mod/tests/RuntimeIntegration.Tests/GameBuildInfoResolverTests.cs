@@ -13,10 +13,10 @@ public sealed class GameBuildInfoResolverTests
     [InlineData("1.0.12575-STAGING-windows-x64-fecb8f8e", false)]
     public void Staging_uses_the_persisted_test_channel_and_blocks_uploads(
         string version,
-        bool? hasServerOption
+        bool? isPreview
     )
     {
-        var build = GameBuildInfoResolver.Resolve(version, hasServerOption);
+        var build = GameBuildInfoResolver.Resolve(version, isPreview);
 
         Assert.Equal(GameBuildChannel.Ptr, build.Channel);
         Assert.Equal(version, build.RawVersion);
@@ -36,12 +36,12 @@ public sealed class GameBuildInfoResolverTests
     [InlineData("", null, "Unknown", true)]
     public void Existing_channels_keep_their_fallback_and_upload_policy(
         string version,
-        bool? hasServerOption,
+        bool? isPreview,
         string expectedChannel,
         bool expectsWarning
     )
     {
-        var build = GameBuildInfoResolver.Resolve(version, hasServerOption);
+        var build = GameBuildInfoResolver.Resolve(version, isPreview);
 
         Assert.Equal(expectedChannel, build.Channel.ToString());
         Assert.Equal(version, build.RawVersion);

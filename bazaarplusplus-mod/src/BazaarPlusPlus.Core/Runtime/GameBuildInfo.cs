@@ -19,11 +19,10 @@ public sealed class GameBuildInfo
 
 public static class GameBuildInfoResolver
 {
-    // Only the PTR fork declares TheBazaar.Config.ServerOption. On disagreement, prefer PTR
-    // because sending PTR runs would contaminate the production dataset.
-    public static GameBuildInfo Resolve(string rawVersion, bool? hasServerOption)
+    // Prefer PTR on disagreement to keep test runs out of the production dataset.
+    public static GameBuildInfo Resolve(string rawVersion, bool? isPreview)
     {
-        // Staging lacks Config.ServerOption. Reuse the persisted Ptr isolation category
+        // Reuse the persisted Ptr isolation category for staging
         // so its recorded runs stay excluded from uploads after switching back to Online.
         if (rawVersion.IndexOf("-staging", StringComparison.OrdinalIgnoreCase) >= 0)
             return new GameBuildInfo(rawVersion, GameBuildChannel.Ptr, null);
@@ -37,7 +36,7 @@ public static class GameBuildInfoResolver
                     : GameBuildChannel.Online;
         }
 
-        var byProbe = hasServerOption switch
+        var byProbe = isPreview switch
         {
             true => GameBuildChannel.Ptr,
             false => GameBuildChannel.Online,
@@ -58,7 +57,7 @@ public static class GameBuildInfoResolver
             return new GameBuildInfo(
                 rawVersion,
                 GameBuildChannel.Ptr,
-                $"Build channel signals disagree (version '{rawVersion}' → {byVersion}, Config.ServerOption probe → {byProbe}); treating the build as Ptr and pausing uploads until resolved."
+                $"Build channel signals disagree (version '{rawVersion}' → {byVersion}, environment probe → {byProbe}); treating the build as Ptr and pausing uploads until resolved."
             );
         }
 
