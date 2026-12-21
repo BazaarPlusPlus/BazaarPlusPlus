@@ -77,14 +77,28 @@ test('GC defaults to a dry-run and never calls delete', async () => {
 
 test('public GC preserves references and the ninety-day age guard', async () => {
   const referenced = 'text-en-12345678901234567890.json';
+  const socket = 'fx-aaaaaaaaaaaaaaaaaaaa.json';
+  const sprite = 'tex-aaaaaaaaaaaaaaaaaaaa.webp';
   const fx = 'fx-12345678901234567890.json';
   const texture = 'tex-12345678901234567890.webp';
   const chunk = 'a'.repeat(64);
   const store = new MemoryAdmin([
     {
       key: 'card-art/index.json',
-      bytes: JSON.stringify({ text: referenced, fx })
+      bytes: JSON.stringify({
+        text: referenced,
+        fx,
+        socketFx: { heated: socket }
+      })
     },
+    {
+      key: `card-art/${socket}`,
+      bytes: JSON.stringify({
+        particles: { textures: { sprite: { file: sprite } } }
+      }),
+      lastModified: old
+    },
+    { key: `card-art/${sprite}`, size: 11, lastModified: old },
     { key: `card-art/${referenced}`, size: 11, lastModified: old },
     {
       key: `card-art/${fx}`,
@@ -135,6 +149,8 @@ test('public GC preserves references and the ninety-day age guard', async () => 
     expect.arrayContaining([
       'card-art/index.json',
       `card-art/${referenced}`,
+      `card-art/${socket}`,
+      `card-art/${sprite}`,
       `card-art/${fx}`,
       `card-art/${texture}`,
       'card-art/cccccccccccccccccccc.webp',

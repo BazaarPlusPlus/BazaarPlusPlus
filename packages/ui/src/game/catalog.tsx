@@ -15,6 +15,8 @@ import { Button } from '../Button';
 import { Dialog, DialogBody, DialogCard } from '../Dialog';
 import { catalogUrl } from '../catalog';
 import { CloseIcon } from '../icons';
+import type { SocketFxAttribute } from '../catalog';
+import type { SocketFxSource } from './socket-fx/program';
 import type { GameCard } from './Card';
 import { CardDetail, SocketEffectDetail } from './CardDetail';
 import { EncounterDetail } from './EncounterDetail';
@@ -23,6 +25,7 @@ import {
   createCardCatalogClient,
   defaultClient,
   getCardFx,
+  getSocketFx,
   getResourceSnapshot,
   indexKey,
   internalsOf,
@@ -186,6 +189,7 @@ type Catalog = {
   chrome: (
     name: CardChromeKey | (string & {}) | null | undefined
   ) => string | null;
+  socketFx: (attribute: SocketFxAttribute) => SocketFxSource | null;
   /** The card as the board, replay and detail show it, with its preview and dialog. */
   card: (input: CardInput) => GameCard;
 };
@@ -441,6 +445,16 @@ export function CardCatalog({
       if (!source || !file) return undefined;
       return getCardFx(internals, source, file, tiny, slots);
     };
+    const sockets = new Map<SocketFxAttribute, SocketFxSource>();
+    const socketFx = (attribute: SocketFxAttribute) => {
+      const file = index?.socketFx.get(attribute);
+      if (!source || !file) return null;
+      const cached = sockets.get(attribute);
+      if (cached) return cached;
+      const handle = getSocketFx(internals, source, file, attribute);
+      sockets.set(attribute, handle);
+      return handle;
+    };
     const encounterLayers = (id: string) => {
       if (!source) return undefined;
       const layers = index?.encounterArt.get(id.toLowerCase());
@@ -458,6 +472,7 @@ export function CardCatalog({
       icon,
       chrome,
       fx,
+      socketFx,
       encounterLayers
     };
   }, [internals, source, index]);
@@ -584,6 +599,7 @@ export function CardCatalog({
       heroIcon: assets.heroIcon,
       icon: assets.icon,
       chrome: assets.chrome,
+      socketFx: assets.socketFx,
       card
     };
   }, [source, locale, terms, assets, titles, extraTitles, socketEffects]);

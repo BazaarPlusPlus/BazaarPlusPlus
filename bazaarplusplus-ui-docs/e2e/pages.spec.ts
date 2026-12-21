@@ -382,12 +382,22 @@ for (const [key, title, en] of pages) {
           '.bpp-socket-effect-icon img, .bpp-socket-effect-icon-fallback'
         )
       ).toHaveCount(1);
-      await expect(
-        socketBoard.getByRole('button', { name: '火位' })
-      ).toBeVisible();
-      await expect(
-        socketBoard.getByRole('button', { name: '冰位' })
-      ).toBeVisible();
+      await Promise.all(
+        (
+          [
+            [0, '火位'],
+            [5, '火位'],
+            [6, '冰位'],
+            [7, '冰位']
+          ] as const
+        ).map(([slot, name]) =>
+          expect(
+            socketBoard
+              .locator(`.bpp-board-socket-slot[data-slot="${slot}"]`)
+              .getByRole('button', { name })
+          ).toBeVisible()
+        )
+      );
       await shieldNote.hover();
       const socketTooltip = page.getByRole('tooltip');
       await expect(socketTooltip).toContainText('音符 D（护盾）');

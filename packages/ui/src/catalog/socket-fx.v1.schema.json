@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Socket FX",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "const": "layered-master-socket-v1"
+    },
+    "attribute": {
+      "enum": ["heated", "chilled"]
+    },
+    "frame": {
+      "$ref": "#/$defs/frame"
+    },
+    "glow": {
+      "$ref": "#/$defs/glow"
+    },
+    "particles": {
+      "$ref": "#/$defs/particles"
+    },
+    "sizes": {
+      "type": "object",
+      "properties": {
+        "S": {
+          "$ref": "#/$defs/geometry"
+        },
+        "M": {
+          "$ref": "#/$defs/geometry"
+        },
+        "L": {
+          "$ref": "#/$defs/geometry"
+        }
+      },
+      "required": ["S", "M", "L"]
+    }
+  },
+  "required": [
+    "version",
+    "profile",
+    "attribute",
+    "frame",
+    "glow",
+    "particles",
+    "sizes"
+  ],
+  "$defs": {
+    "texture": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^tex-([0-9a-f]{20})\\.webp$"
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "wrap": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "filter": {
+          "type": "number"
+        },
+        "mipCount": {
+          "type": "number"
+        },
+        "colorSpace": {
+          "type": "number"
+        },
+        "st": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "mipBias": {
+          "type": "number"
+        },
+        "aniso": {
+          "type": "number"
+        },
+        "anisotropy": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "file",
+        "size",
+        "wrap",
+        "filter",
+        "mipCount",
+        "colorSpace",
+        "st"
+      ]
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lifetime": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rise": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": ["count", "lifetime", "rise", "width"]
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "pan": {
+              "type": "number"
+            },
+            "overlayPan": {
+              "type": "number"
+            },
+            "cutoff": {
+              "type": "number"
+            },
+            "feather": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": ["pan", "overlayPan", "cutoff", "feather"]
+        },
+        "textures": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "$ref": "#/$defs/texture"
+            },
+            "overlay": {
+              "$ref": "#/$defs/texture"
+            },
+            "mask": {
+              "$ref": "#/$defs/texture"
+            }
+          },
+          "required": ["base", "overlay", "mask"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["color", "keywords", "values", "textures"]
+    },
+    "glow": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "textures": {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "$ref": "#/$defs/texture"
+            },
+            "mask": {
+              "$ref": "#/$defs/texture"
+            }
+          },
+          "required": ["shape", "mask"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["color", "keywords", "values", "textures"]
+    },
+    "particles": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "distortion": {
+              "type": "number"
+            }
+          },
+          "required": ["columns", "rows", "distortion"]
+        },
+        "textures": {
+          "type": "object",
+          "properties": {
+            "sprite": {
+              "$ref": "#/$defs/texture"
+            },
+            "distortion": {
+              "$ref": "#/$defs/texture"
+            }
+          },
+          "required": ["sprite", "distortion"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["color", "keywords", "values", "textures"]
+    }
+  }
+}

@@ -4,8 +4,11 @@ import {
   catalogUrl,
   isCatalogRecord,
   readCatalogIndex,
+  readSocketFx,
+  type SocketFxAttribute,
   type CardSource
 } from '../catalog';
+import type { SocketFxSource } from './socket-fx/program';
 import type { CardDefinition } from './CardDetail';
 import type { CardFx, FxMaterial } from './enchantment-fx/program';
 import type {
@@ -275,6 +278,7 @@ export async function loadIndex(fetcher: CardCatalogFetch, source: CardSource) {
     art: lookup(index.cards),
     names: lookup(index.names),
     fx: lookup(index.fx),
+    socketFx: lookup(index.socketFx),
     heroes: lookup(index.heroes, canonicalHeroKey),
     encounterArt: lookup(index.encounterArt),
     icons: lookup(index.icons),
@@ -444,19 +448,43 @@ export function getCardFx(
         requestResource(internals, catalogUrl(base, file), () =>
           fetchJson(internals.fetch, catalogUrl(base, file))
         ) as Promise<FxMaterial>,
-      texture: async (filename) => {
-        if (
-          !catalogDigest('art', filename) &&
-          !catalogDigest('texture', filename)
-        ) {
-          throw new Error('Invalid texture filename');
-        }
-        const response = await internals.fetch(catalogUrl(base, filename));
-        if (!response.ok) throw new Error('Unavailable card texture');
-        return response.blob();
-      }
+      texture: textureLoader(internals, base, true)
     };
     internals.materials.set(key, found);
   }
   return found;
+}
+
+function textureLoader(
+  internals: ClientInternals,
+  base: string,
+  allowArt: boolean
+) {
+  return async (filename: string) => {
+    if (
+      (!allowArt || !catalogDigest('art', filename)) &&
+      !catalogDigest('texture', filename)
+    ) {
+      throw new Error('Invalid texture filename');
+    }
+    const response = await internals.fetch(catalogUrl(base, filename));
+    if (!response.ok) throw new Error('Unavailable card texture');
+    return response.blob();
+  };
+}
+
+export function getSocketFx(
+  internals: ClientInternals,
+  source: CardSource,
+  file: string,
+  attribute: SocketFxAttribute
+): SocketFxSource {
+  const url = catalogUrl(source.base, file);
+  return {
+    material: () =>
+      requestResource(internals, 'socket ' + attribute + ' ' + url, async () =>
+        readSocketFx(await fetchJson(internals.fetch, url), attribute)
+      ),
+    texture: textureLoader(internals, source.base, false)
+  };
 }

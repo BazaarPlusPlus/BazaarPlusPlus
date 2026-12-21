@@ -144,6 +144,9 @@
       "SocketEffectDetail",
       "SocketEffectKind",
       "SocketEffectMeta",
+      "SocketFxAttribute",
+      "SocketFxDescriptor",
+      "SocketFxSource",
       "StreamFrameLike",
       "StreamFrames",
       "canonicalHeroId",
@@ -174,6 +177,8 @@
       "CatalogLocale",
       "EncounterArtLayers",
       "HeroIconVariant",
+      "SocketFxAttribute",
+      "SocketFxDescriptor",
       "catalogDigest",
       "catalogLocales",
       "catalogUrl",
@@ -185,7 +190,8 @@
       "publishedCardSource",
       "readCatalogExport",
       "readCatalogIndex",
-      "readPublishedCatalog"
+      "readPublishedCatalog",
+      "readSocketFx"
     ]
   },
   "css": {
@@ -482,6 +488,7 @@
       "bpp-card-name",
       "bpp-card-name-text",
       "bpp-card-preview",
+      "bpp-card-socket-fx",
       "bpp-card-stat-pill",
       "bpp-card-stat-pill-icon",
       "bpp-card-stats",

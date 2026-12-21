@@ -135,3 +135,5 @@ export type {
 } from './replay-types';
 export { fillTerm, gameTerms, type GameLocale, type GameTerms } from './terms';
 export { HeroBadge } from './HeroBadge';
+export type { SocketFxAttribute, SocketFxDescriptor } from '../catalog';
+export type { SocketFxSource } from './socket-fx/program';

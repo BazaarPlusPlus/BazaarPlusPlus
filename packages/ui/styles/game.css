@@ -1134,6 +1134,21 @@
   .bpp-skeleton-line[data-width='medium'] {
     width: 72%;
   }
+  .bpp-card-socket-fx {
+    position: absolute;
+    inset: -10%;
+    width: 120%;
+    height: 120%;
+    max-width: none;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .bpp-card-socket-fx:has(+ .bpp-card-socket-fx) {
+    mask-image: linear-gradient(to right, black 42%, transparent 58%);
+  }
+  .bpp-card-socket-fx + .bpp-card-socket-fx {
+    mask-image: linear-gradient(to right, transparent 42%, black 58%);
+  }
   .bpp-card-fx {
     position: absolute;
     inset: 0;
@@ -3106,6 +3121,7 @@
     outline-offset: 2px;
   }
 
+  .bpp-card:has(> .bpp-card-socket-fx),
   .bpp-card:has(> .bpp-card-stats) {
     overflow: visible;
     isolation: isolate;

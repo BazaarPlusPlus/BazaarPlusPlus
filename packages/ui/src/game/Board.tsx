@@ -42,10 +42,26 @@ export function Board({
     (card, index, all) =>
       all.findIndex((entry) => entry.id === card.id) === index
   );
+  const bySlot = Array.from({ length: slotCount }, (_, slot) =>
+    effectCards.filter((card) => card.slot === slot)
+  );
   const placements = itemCards.map((card) => {
     const span = Math.min(3, Math.max(1, card.size));
     const start = Math.min(slotCount - span, Math.max(0, card.slot ?? 0));
-    return { card, start, span };
+    if (card.socketFx !== undefined) return { card, start, span };
+    const socketFx = bySlot.slice(start, start + span).flatMap((effects) =>
+      effects.flatMap(({ socketEffect }) => {
+        const attribute = socketEffect?.attribute;
+        return attribute === 'heated' || attribute === 'chilled'
+          ? [attribute]
+          : [];
+      })
+    );
+    return {
+      card: socketFx.length ? { ...card, socketFx } : card,
+      start,
+      span
+    };
   });
   return (
     <div

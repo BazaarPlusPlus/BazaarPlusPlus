@@ -110,6 +110,18 @@
         },
         "required": ["background", "portrait"]
       }
+    },
+    "socketFx": {
+      "type": "object",
+      "properties": {
+        "heated": {
+          "$ref": "#/$defs/material"
+        },
+        "chilled": {
+          "$ref": "#/$defs/material"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["version", "game", "cards", "names", "text"],
@@ -130,7 +142,8 @@
   "payloadVersions": {
     "text": 2,
     "encounters": 1,
-    "material": 1
+    "material": 1,
+    "socketFx": 1
   },
   "tierOrder": {
     "Bronze": 0,
@@ -336,5 +349,6 @@
     "_TinyTransitionWidth",
     "_TriangleTex",
     "_Turbo_Lightning"
-  ]
+  ],
+  "socketFxProfile": "layered-master-socket-v1"
 }

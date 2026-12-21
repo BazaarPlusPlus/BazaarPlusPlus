@@ -1,5 +1,6 @@
 import {
   CardTile,
+  useCardCatalog,
   type CardStats,
   enchantments,
   type Enchantment
@@ -34,6 +35,7 @@ const badges: readonly CardStats[] = [
 ];
 
 export default function EnchantmentFx({ lang }: DemoProps) {
+  const { socketFx } = useCardCatalog();
   const t = (zh: string, en: string) => translate(lang, zh, en);
   return (
     <div className="grid gap-6">
@@ -64,6 +66,44 @@ export default function EnchantmentFx({ lang }: DemoProps) {
           })}
         </div>
       </section>
+      {(['heated', 'chilled'] as const).map((attribute) => {
+        if (!socketFx(attribute)) return null;
+        const label =
+          attribute === 'heated' ? t('加热', 'Heated') : t('冷却', 'Chilled');
+        return (
+          <section key={attribute} className="grid gap-2">
+            <h2 className="text-bpp-title">{label}</h2>
+            <div className="gallery fx-gallery">
+              {([null, 'Golden', 'Fiery', 'Obsidian'] as const).map(
+                (enchant, index) => {
+                  const shown = card(
+                    lang,
+                    pinned[[0, 3, 4, 6][index]],
+                    enchant
+                  );
+                  return (
+                    <figure
+                      key={enchant ?? 'plain'}
+                      className={`grid gap-2 fx-figure fx-size-${shown.size}`}
+                    >
+                      <CardTile
+                        card={{
+                          ...shown,
+                          socketFx: attribute,
+                          stats: badges[shown.size - 1]
+                        }}
+                      />
+                      <figcaption className="text-bpp-caption text-bpp-text-2">
+                        {shown.enchantLabel || t('未附魔', 'Unenchanted')}
+                      </figcaption>
+                    </figure>
+                  );
+                }
+              )}
+            </div>
+          </section>
+        );
+      })}
       <section className="grid gap-2" aria-labelledby="fx-badges-title">
         <h2 className="text-bpp-title" id="fx-badges-title">
           {t('数值徽标与弹药', 'Badge coverage')}

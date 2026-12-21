@@ -451,3 +451,65 @@ test('encounterArt preserves optional boolean fullBleed and rejects non-boolean 
     'invalid encounter art layers: lord'
   );
 });
+
+test('socket layers share verified textures and publish before the index', async () => {
+  const dir = artDirectory([]);
+  const store = memoryStore();
+  const write = (prefix: string, body: string, ext: string) => {
+    const file =
+      prefix +
+      createHash('sha256').update(body).digest('hex').slice(0, 20) +
+      ext;
+    fs.writeFileSync(path.join(dir, file), body);
+    return file;
+  };
+  const binding = (name: string) => ({
+    file: write('tex-', name, '.webp'),
+    size: [8, 8],
+    wrap: [0, 0],
+    filter: 1,
+    mipCount: 1,
+    colorSpace: 0,
+    st: [1, 1, 0, 0]
+  });
+  const base = binding('base'),
+    mask = binding('mask'),
+    sprite = binding('sprite');
+  const common = { keywords: [], color: [1, 1, 1, 1] };
+  const size = { width: 0.1, rise: 0.1, count: 5, lifetime: 1 };
+  const descriptor = {
+    version: 1,
+    profile: 'layered-master-socket-v1',
+    attribute: 'heated',
+    frame: {
+      ...common,
+      values: { pan: 1, overlayPan: 1, cutoff: 0, feather: 1 },
+      textures: { base, overlay: base, mask }
+    },
+    glow: { ...common, values: {}, textures: { shape: mask, mask } },
+    particles: {
+      ...common,
+      values: { columns: 1, rows: 1, distortion: 0 },
+      textures: { sprite, distortion: base }
+    },
+    sizes: { S: size, M: size, L: size }
+  };
+  const file = write('fx-', JSON.stringify(descriptor), '.json');
+  const indexPath = path.join(dir, 'index.json');
+  const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  index.socketFx = { heated: file };
+  fs.writeFileSync(indexPath, JSON.stringify(index));
+  await publishCardArt(dir, store);
+  for (const name of [file, mask.file, base.file, sprite.file])
+    expect(store.order.filter((item) => item === name)).toHaveLength(1);
+  expect(store.order.at(-1)).toBe('index.json');
+  fs.unlinkSync(path.join(dir, sprite.file));
+  const empty = memoryStore();
+  await expect(publishCardArt(dir, empty)).rejects.toThrow(
+    'missing or corrupt'
+  );
+  expect(empty.order).not.toContain('index.json');
+  index.socketFx = { chilled: file };
+  fs.writeFileSync(indexPath, JSON.stringify(index));
+  await expect(publishCardArt(dir, store)).rejects.toThrow('Invalid Socket FX');
+});

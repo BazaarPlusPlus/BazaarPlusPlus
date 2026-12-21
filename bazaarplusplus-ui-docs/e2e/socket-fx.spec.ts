@@ -1,0 +1,112 @@
+import { expect, test } from './card-art';
+import catalog from './fixtures/card-art/index.json';
+import type { SocketFxDescriptor } from '@bazaarplusplus/ui/game';
+
+test.use({ deviceScaleFactor: 2, reducedMotion: 'reduce' });
+
+test('covered cards render transparent socket layers and share immutable resources', async ({
+  page
+}) => {
+  const file = 'tex-00000000000000000000.webp';
+  const texture = {
+    file,
+    size: [64, 64],
+    wrap: [1, 1],
+    filter: 1,
+    mipCount: 1,
+    colorSpace: 0,
+    st: [1, 1, 0, 0]
+  };
+  const geometry = { width: 0.05, rise: 0.03, count: 24, lifetime: 1 };
+  const socketFx = {
+    heated: 'fx-aaaaaaaaaaaaaaaaaaaa.json',
+    chilled: 'fx-bbbbbbbbbbbbbbbbbbbb.json'
+  };
+  const headers = { 'Access-Control-Allow-Origin': '*' };
+  const mask = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.clearRect(6, 6, 52, 52);
+    return canvas.toDataURL('image/webp').split(',')[1];
+  });
+  let textures = 0;
+  await page.route('**/card-art/index.json', (route) =>
+    route.fulfill({ json: { ...catalog, socketFx }, headers })
+  );
+  await page.route('**/' + file, (route) => {
+    textures++;
+    return route.fulfill({
+      body: Buffer.from(mask, 'base64'),
+      contentType: 'image/webp',
+      headers
+    });
+  });
+  const descriptors: string[] = [];
+  await Promise.all(
+    (['heated', 'chilled'] as const).map((attribute) => {
+      const common = {
+        keywords: [],
+        color: attribute === 'heated' ? [1, 0, 0, 1] : [0, 0, 1, 1]
+      };
+      const fx: SocketFxDescriptor = {
+        version: 1,
+        profile: 'layered-master-socket-v1',
+        attribute,
+        frame: {
+          ...common,
+          values: { pan: 0, overlayPan: 0, cutoff: 0.2, feather: 0.1 },
+          textures: { base: texture, overlay: texture, mask: texture }
+        },
+        glow: {
+          ...common,
+          values: {},
+          textures: { shape: texture, mask: texture }
+        },
+        particles: {
+          ...common,
+          values: { columns: 1, rows: 1, distortion: 0 },
+          textures: { sprite: texture, distortion: texture }
+        },
+        sizes: { S: geometry, M: geometry, L: geometry }
+      };
+      return page.route('**/' + socketFx[attribute], (route) => {
+        descriptors.push(attribute);
+        return route.fulfill({ json: fx, headers });
+      });
+    })
+  );
+  await page.goto('/board');
+  const board = page.locator('.bpp-board[data-has-socket-effects]');
+  await board.scrollIntoViewIfNeeded();
+  const overlays = board.locator('.bpp-card-socket-fx');
+  await expect(overlays).toHaveCount(4);
+  await expect
+    .poll(() =>
+      overlays.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const c = node as HTMLCanvasElement;
+          if (!c.width) return null;
+          const ctx = c.getContext('2d')!;
+          const pixel = (y: number) =>
+            Array.from(ctx.getImageData(c.width / 2, c.height * y, 1, 1).data);
+          return [
+            c.width / c.clientWidth,
+            pixel(0.5)[3],
+            pixel(0.1)[0],
+            pixel(0.1)[2]
+          ];
+        })
+      )
+    )
+    .toEqual([
+      [2, 0, 255, 0],
+      [2, 0, 255, 0],
+      [2, 0, 0, 255],
+      [2, 0, 0, 255]
+    ]);
+  expect(descriptors).toHaveLength(2);
+  expect(textures).toBe(1);
+});

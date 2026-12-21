@@ -4,6 +4,8 @@ import { CardStatsOverlay, describeCardStats } from './CardStats';
 import { usePreview, type PreviewContent } from './HoverPreview';
 import { useOptionalCardCatalog } from './catalog';
 import type { GameIconKey } from './catalog-keys';
+import type { SocketFxAttribute } from '../catalog';
+import { SocketFace } from './socket-fx/Face';
 import { FxFace } from './enchantment-fx/Face';
 import type { CardFx } from './enchantment-fx/program';
 import { DiffNewIcon, DiffUpgradeIcon } from './game-icons';
@@ -36,6 +38,8 @@ const ENCHANT_ICON: Partial<Record<Enchantment, GameIconKey>> = {
 
 export type GameCard = {
   fx?: CardFx;
+  /** Undefined inherits covered board sockets. Null disables socket overlays. */
+  socketFx?: SocketFxAttribute | readonly SocketFxAttribute[] | null;
   name: string;
   art: string | null;
   tier: CardTier | null;
@@ -278,6 +282,27 @@ export function CardTile({
         null)
       : null;
   const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
+  const overlays =
+    card.socketFx && catalog && !card.isSkill
+      ? [
+          ...new Set(
+            typeof card.socketFx === 'string' ? [card.socketFx] : card.socketFx
+          )
+        ].map((attribute) => {
+          const source = catalog.socketFx(attribute);
+          return (
+            source && (
+              <SocketFace
+                key={attribute}
+                source={source}
+                size={card.size ?? 2}
+                fixedTime={card.fxTime}
+                still={compactBeside}
+              />
+            )
+          );
+        })
+      : null;
   const chromeMode: 'native' | 'flat' = nativeFrame ? 'native' : 'flat';
   const statsDescription = describeCardStats(
     card.stats,
@@ -321,6 +346,7 @@ export function CardTile({
               still={compactBeside}
             />
           )}
+          {nameLayout && overlays}
         </span>
         {nativeFrame && (
           <img
@@ -333,6 +359,7 @@ export function CardTile({
             onError={() => setFailedFrame(nativeFrame)}
           />
         )}
+        {!nameLayout && overlays}
         {card.stats && (
           <CardStatsOverlay stats={card.stats} mode={chromeMode} />
         )}

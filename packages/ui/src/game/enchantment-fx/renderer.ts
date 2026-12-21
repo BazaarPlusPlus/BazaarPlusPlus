@@ -55,7 +55,7 @@ function link(gl: WebGL2RenderingContext, source: string) {
 
 async function upload(
   gl: WebGL2RenderingContext,
-  fx: CardFx,
+  fx: Pick<CardFx, 'texture'>,
   binding: FxTexture
 ) {
   if ('default' in binding) {
@@ -160,10 +160,14 @@ type TextureEntry = {
   evictTimer?: ReturnType<typeof setTimeout>;
 };
 
-type Face = {
+type FxPass = Pick<FxMaterial, 'values' | 'textures'> & { shader: string };
+type Effect = {
+  source: Pick<CardFx, 'texture'>;
+  prepare: () => Promise<FxPass | null>;
+  transparent: boolean;
+};
+type Face = Effect & {
   canvas: HTMLCanvasElement;
-  source: CardFx;
-  enchant: Enchantment;
   still: boolean;
   fixedTime?: number;
   visible: boolean;
@@ -398,7 +402,8 @@ class Renderer {
   async prepare(face: Face) {
     if (this.gl === undefined)
       this.gl = this.buffer.getContext('webgl2', {
-        alpha: false,
+        alpha: true,
+        premultipliedAlpha: true,
         antialias: false
       });
     const gl = this.gl;
@@ -408,15 +413,9 @@ class Renderer {
     const current = () =>
       generation === this.generation && this.faces.get(face.canvas) === face;
     try {
-      const material: FxMaterial = await face.source.material();
-      if (!current()) return;
-      const templateSlots = { small: 1, medium: 2, large: 3 }[material.size];
-      const tinyMode =
-        material.size !== 'small' &&
-        (!!face.source.tiny ||
-          (face.source.slots != null && face.source.slots < templateSlots));
-      const source = await fragment(material, face.enchant, tinyMode);
-      if (!source || !current()) return;
+      const material = await face.prepare();
+      if (!material || !current()) return;
+      const source = material.shader;
       const shader = this.programs.get(source) ?? link(gl, source);
       this.programs.set(source, shader);
       const bindings = await Promise.all(
@@ -438,11 +437,9 @@ class Renderer {
                   ? (texture.mipBias ?? 0)
                   : 0;
               })()
-            : name === 'aspect'
-              ? { small: 0.5, medium: 1, large: 1.5 }[material.size]
-              : name.endsWith('_ST')
-                ? material.textures[name.slice(0, -3)]?.st
-                : material.values[name];
+            : name.endsWith('_ST')
+              ? material.textures[name.slice(0, -3)]?.st
+              : material.values[name];
           if (typeof rawValue !== 'number' && !Array.isArray(rawValue))
             throw new Error('Missing FX uniform ' + name);
           const value = Array.isArray(rawValue)
@@ -456,9 +453,7 @@ class Renderer {
         })
       );
       if (!current()) return;
-      const main = material.textures['_MainTex'];
-      if (!main || 'default' in main) return;
-      const ctx = face.canvas.getContext('2d', { alpha: false });
+      const ctx = face.canvas.getContext('2d', { alpha: face.transparent });
       if (!ctx) return;
       face.draw = (seconds) => {
         if (gl.isContextLost()) return;
@@ -484,6 +479,12 @@ class Renderer {
         if (this.buffer.width < width) this.buffer.width = width;
         if (this.buffer.height < height) this.buffer.height = height;
         gl.viewport(0, 0, width, height);
+        if (face.transparent) {
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          // Replace the previous frame, including pixels now fully transparent.
+          ctx.globalCompositeOperation = 'copy';
+        }
         gl.useProgram(shader.program);
         let unit = 0;
         for (const binding of bindings) {
@@ -561,6 +562,40 @@ export function observeFx(
   still: boolean,
   fixedTime?: number
 ) {
+  return observeEffect(
+    canvas,
+    {
+      source,
+      transparent: false,
+      async prepare() {
+        const material = await source.material();
+        const main = material.textures['_MainTex'];
+        if (!main || 'default' in main) return null;
+        const slots = { small: 1, medium: 2, large: 3 }[material.size];
+        const tinyMode =
+          material.size !== 'small' &&
+          (!!source.tiny || (source.slots != null && source.slots < slots));
+        const shader = await fragment(material, enchant, tinyMode);
+        return shader
+          ? {
+              shader,
+              textures: material.textures,
+              values: { ...material.values, aspect: slots / 2 }
+            }
+          : null;
+      }
+    },
+    still,
+    fixedTime
+  );
+}
+
+export function observeEffect(
+  canvas: HTMLCanvasElement,
+  effect: Effect,
+  still: boolean,
+  fixedTime?: number
+) {
   if (
     typeof IntersectionObserver === 'undefined' ||
     typeof ResizeObserver === 'undefined'
@@ -569,8 +604,7 @@ export function observeFx(
   shared ??= new Renderer();
   return shared.add({
     canvas,
-    source,
-    enchant,
+    ...effect,
     still,
     fixedTime,
     visible: false,

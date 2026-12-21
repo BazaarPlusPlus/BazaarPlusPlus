@@ -126,7 +126,7 @@ export default function BoardDemo({ lang }: DemoProps) {
         tier: 'Gold',
         enchant: null
       }),
-      { id: `socket-${templateId}`, slot, size: 1 }
+      { id: `socket-${templateId}-${slot}`, slot, size: 1 }
     );
   const mixedSocketCards = [
     ...cards,
@@ -134,7 +134,9 @@ export default function BoardDemo({ lang }: DemoProps) {
     socket('04eca54a-69bf-4874-8b6d-56d284bb58be', 3)
   ];
   const separatedSocketEffects = [
+    socket('c017c0dd-af3c-47e0-b510-3661d9dcd7f2', 0),
     socket('c017c0dd-af3c-47e0-b510-3661d9dcd7f2', 5),
+    socket('d5515ae3-b98d-4272-8add-82f441969ffe', 6),
     socket('d5515ae3-b98d-4272-8add-82f441969ffe', 7),
     socket('a9adbfdc-567e-4fe6-a9e3-7eded0bc1279', 9)
   ];

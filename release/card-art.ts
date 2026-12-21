@@ -8,6 +8,7 @@ import {
   catalogVersions,
   localeFileName,
   previousCatalogFiles,
+  readSocketFx,
   readPublishedCatalog
 } from '../packages/ui/catalog.ts';
 import {
@@ -254,6 +255,19 @@ export async function publishCardArt(
   );
   // Materials share textures; each texture is verified and published once.
   const textures = new Map<string, Promise<unknown>>();
+  async function publishTexture(file: string, asset: 'art' | 'texture') {
+    if (art.has(file)) return;
+    if (!textures.has(file))
+      textures.set(file, verifyAndPublish(file, asset, 'image/webp'));
+    await textures.get(file);
+  }
+  for (const [attribute, name] of Object.entries(index.socketFx)) {
+    const bytes = await verifyAndPublish(name, 'material', 'application/json');
+    const fx = readSocketFx(JSON.parse(bytes.toString('utf8')), attribute);
+    for (const layer of [fx.frame, fx.glow, fx.particles])
+      for (const binding of Object.values(layer.textures))
+        await publishTexture(binding.file, 'texture');
+  }
   await eachLimited([...new Set(Object.values(index.fx))], async (name) => {
     const bytes = await verifyAndPublish(name, 'material', 'application/json');
     const material = JSON.parse(bytes.toString('utf8'));
@@ -273,10 +287,7 @@ export async function publishCardArt(
       const asset = main ? 'art' : 'texture';
       if (!file || !catalogDigest(asset, file))
         throw new Error(`invalid texture in ${name}: ${slot}`);
-      if (art.has(file)) continue;
-      if (!textures.has(file))
-        textures.set(file, verifyAndPublish(file, asset, 'image/webp'));
-      await textures.get(file);
+      await publishTexture(file, asset);
     }
   });
   for (const locale of locales) {

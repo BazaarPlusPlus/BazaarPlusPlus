@@ -118,7 +118,7 @@ fn published_files_match_the_catalog_contract_and_are_servable_offline() {
     assert_eq!(
         schema["payloadVersions"],
         serde_json::json!({
-            "text": TEXT_VERSION, "encounters": ENCOUNTERS_VERSION, "material": MATERIAL_VERSION
+            "text": TEXT_VERSION, "encounters": ENCOUNTERS_VERSION, "material": MATERIAL_VERSION, "socketFx": 1
         })
     );
     let dir = tempfile::tempdir().unwrap();

@@ -168,7 +168,7 @@ function parseIndex(value: unknown, strict: boolean) {
   }
   function entries<T>(
     source: unknown,
-    parse: (raw: unknown) => T | undefined,
+    parse: (raw: unknown, id: string) => T | undefined,
     label: string
   ) {
     const result: Record<string, T> = Object.create(null);
@@ -178,7 +178,7 @@ function parseIndex(value: unknown, strict: boolean) {
       return result;
     }
     for (const [id, raw] of Object.entries(source)) {
-      const entry = parse(raw);
+      const entry = parse(raw, id);
       if (entry !== undefined) result[id] = entry;
       else if (strict) throw new Error(`invalid ${label}: ${id}`);
     }
@@ -204,6 +204,16 @@ function parseIndex(value: unknown, strict: boolean) {
       value.names,
       (name) => (typeof name === 'string' ? name : undefined),
       'card name'
+    ),
+    socketFx: entries(
+      value.socketFx,
+      (file, id) =>
+        (id === 'heated' || id === 'chilled') &&
+        typeof file === 'string' &&
+        catalogFiles.material.test(file)
+          ? file
+          : undefined,
+      'Socket FX material'
     ),
     fx: entries(
       value.fx,
@@ -274,4 +284,123 @@ export function readPublishedCatalog(value: unknown) {
     ...index,
     encounters: requiredFiles(index.encounters, 'Encounter Catalog')
   };
+}
+
+export type SocketFxAttribute = 'heated' | 'chilled';
+type SocketTexture = {
+  file: string;
+  st: number[];
+  size: number[];
+  wrap: number[];
+  filter: number;
+  mipCount: number;
+  mipBias?: number;
+  aniso?: number;
+  anisotropy?: number;
+  colorSpace: number;
+};
+type SocketLayer<Slot extends string, Value extends string> = {
+  color: number[];
+  keywords: string[];
+  textures: Record<Slot, SocketTexture>;
+  values: Record<Value, number>;
+};
+export type SocketFxDescriptor = {
+  version: number;
+  profile: string;
+  attribute: SocketFxAttribute;
+  frame: SocketLayer<
+    'base' | 'overlay' | 'mask',
+    'pan' | 'overlayPan' | 'cutoff' | 'feather'
+  >;
+  glow: SocketLayer<'mask' | 'shape', never>;
+  particles: SocketLayer<
+    'sprite' | 'distortion',
+    'columns' | 'rows' | 'distortion'
+  >;
+  sizes: Record<
+    'S' | 'M' | 'L',
+    Record<'count' | 'lifetime' | 'rise' | 'width', number>
+  >;
+};
+
+const vector = (value: unknown, length: number) =>
+  Array.isArray(value) &&
+  value.length === length &&
+  value.every(Number.isFinite);
+const positiveInteger = (value: number) => Number.isInteger(value) && value > 0;
+
+/** Shared by the lazy client and release publisher. All layers are required. */
+export function readSocketFx(
+  raw: unknown,
+  attribute: string
+): SocketFxDescriptor {
+  const fx = raw as SocketFxDescriptor;
+  const invalid = () => {
+    throw new Error('Invalid Socket FX descriptor for ' + attribute);
+  };
+  if (
+    !record(raw) ||
+    fx.version !== catalogVersions.socketFx ||
+    fx.profile !== schema.socketFxProfile ||
+    fx.attribute !== attribute ||
+    (attribute !== 'heated' && attribute !== 'chilled')
+  )
+    invalid();
+  for (const [layer, slots] of [
+    [fx.frame, ['base', 'overlay', 'mask']],
+    [fx.glow, ['mask', 'shape']],
+    [fx.particles, ['sprite', 'distortion']]
+  ] as const) {
+    if (
+      !layer ||
+      !vector(layer.color, 4) ||
+      !Array.isArray(layer.keywords) ||
+      !layer.keywords.every((k) => typeof k === 'string') ||
+      !record(layer.values) ||
+      !record(layer.textures) ||
+      Object.keys(layer.textures).length !== slots.length ||
+      !slots.every((slot) => Object.keys(layer.textures).includes(slot))
+    )
+      invalid();
+    for (const texture of Object.values<SocketTexture>(layer.textures)) {
+      if (
+        !texture ||
+        !catalogDigest('texture', texture.file) ||
+        !vector(texture.st, 4) ||
+        !vector(texture.size, 2) ||
+        !vector(texture.wrap, 2) ||
+        ![
+          texture.filter,
+          texture.mipCount,
+          texture.colorSpace,
+          texture.mipBias ?? 0,
+          texture.aniso ?? 1,
+          texture.anisotropy ?? 1
+        ].every(Number.isFinite)
+      )
+        invalid();
+    }
+  }
+  const { pan, overlayPan, cutoff, feather } = fx.frame.values;
+  const { columns, rows, distortion } = fx.particles.values;
+  if (
+    ![pan, overlayPan, cutoff, feather, distortion].every(Number.isFinite) ||
+    feather <= 0 ||
+    !positiveInteger(columns) ||
+    !positiveInteger(rows)
+  )
+    invalid();
+  for (const key of ['S', 'M', 'L'] as const) {
+    const size = fx.sizes?.[key];
+    if (
+      !size ||
+      !positiveInteger(size.count) ||
+      ![size.width, size.lifetime, size.rise].every(Number.isFinite) ||
+      size.width <= 0 ||
+      size.lifetime <= 0
+    )
+      invalid();
+  }
+  return fx;
 }

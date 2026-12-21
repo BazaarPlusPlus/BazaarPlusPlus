@@ -265,6 +265,8 @@ async function planPublic(options: GcOptions): Promise<GcManifest> {
   if (index) {
     const parsed = JSON.parse(index.bytes.toString('utf8'));
     addCardReference(parsed, keep);
+    // Both fx and socketFx point to fx-*.json. Walk the entire descriptor
+    // because socket textures are nested under individual layers.
     const pendingFx = [...keep].filter((key) => key.startsWith('card-art/fx-'));
     for (const key of pendingFx) {
       const fx = await options.store.get(key, { maxBytes: 1024 * 1024 });

@@ -16,6 +16,7 @@ import {
   localeFileName,
   publishedCardSource,
   readCatalogExport,
+  readSocketFx,
   type CatalogLocale
 } from '@bazaarplusplus/ui/catalog';
 import run from '../src/demo-data/run.json';
@@ -224,6 +225,21 @@ for (const file of new Set(Object.values(fx))) {
     if (texture.file) files.add(texture.file);
   }
 }
+await Promise.all(
+  Object.entries(index.socketFx).map(async ([attribute, file]) => {
+    const material = await fetchFile(file);
+    const descriptor = readSocketFx(JSON.parse(material.toString()), attribute);
+    writeFileSync(dir + file, material);
+    for (const layer of [
+      descriptor.frame,
+      descriptor.glow,
+      descriptor.particles
+    ]) {
+      for (const texture of Object.values(layer.textures))
+        files.add(texture.file);
+    }
+  })
+);
 const names = [...files].sort();
 for (let i = 0; i < names.length; i += 6)
   // Keep at most six asset downloads in flight.
@@ -323,6 +339,9 @@ writeFileSync(
       encounterArt,
       names: subset(index.names, catalogIds),
       fx,
+      ...(Object.keys(index.socketFx).length
+        ? { socketFx: index.socketFx }
+        : {}),
       icons,
       cardChrome,
       heroes,

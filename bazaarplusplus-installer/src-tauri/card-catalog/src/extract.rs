@@ -2091,6 +2091,23 @@ fn card_index(
             ),
         ));
     }
+    let socket_fx: BTreeMap<_, _> = ["heated", "chilled"]
+        .into_iter()
+        .filter_map(|key| {
+            let file = prior("socketFx").get(key)?.as_str()?;
+            Asset::Material.digest(file).map(|_| (key, file))
+        })
+        .collect();
+    if !socket_fx.is_empty() {
+        parts.push((
+            "socketFx",
+            object(
+                &mut socket_fx
+                    .into_iter()
+                    .map(|(k, v)| (k, json_string(v, true))),
+            ),
+        ));
+    }
     parts.push(("version", INDEX_VERSION.to_string()));
     parts.push((
         "text",
@@ -2292,6 +2309,11 @@ mod tests {
                 "Vanessa": { "portrait": "old-p.webp", "emblem": "old-e.webp" },
                 "Retired": { "portrait": "ret-p.webp", "emblem": "ret-e.webp" }
             },
+            "socketFx": {
+                "heated": "fx-aaaaaaaaaaaaaaaaaaaa.json",
+                "chilled": "../bad.json",
+                "unrelated": "fx-bbbbbbbbbbbbbbbbbbbb.json"
+            },
             "icons": { "burn": "old-burn.webp", "legacy": "legacy.webp" },
             "cardChrome": {
                 "frame-bronze-1": "cccccccccccccccccccc.webp",
@@ -2343,7 +2365,7 @@ mod tests {
         };
         assert_eq!(
             render(None),
-            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"socketFx":{"heated":"fx-aaaaaaaaaaaaaaaaaaaa.json"},"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
 
         // The complete export must describe exactly the fields in the shared schema.
@@ -2358,6 +2380,10 @@ mod tests {
                 assert!(fields.contains_key(key), "missing field {key}");
             }
         };
+        assert_eq!(
+            index["socketFx"],
+            json!({"heated":"fx-aaaaaaaaaaaaaaaaaaaa.json"})
+        );
         check_fields(&index, &schema);
         check_fields(&index["game"], &schema["properties"]["game"]);
         check_fields(

@@ -691,3 +691,66 @@ describe('CardCatalog', () => {
     expect(skillTiles[1]?.getAttribute('data-frame')).toBeNull();
   });
 });
+
+function CoveredSockets() {
+  const { card } = useCardCatalog();
+  const item = {
+    ...card(input('radar')),
+    size: 3 as const,
+    slot: 0,
+    id: 'large'
+  };
+  const effect = (templateId: string, slot: number) => ({
+    ...card(input(templateId, { type: 'SocketEffect', enchant: null })),
+    id: String(slot),
+    size: 1 as const,
+    slot
+  });
+  return (
+    <Board
+      emptyLabel=""
+      missingLabel=""
+      cards={[
+        item,
+        effect(stove, 0),
+        effect(stove, 1),
+        { ...item, id: 'off', slot: 3, socketFx: null },
+        { ...item, id: 'override', slot: 6, socketFx: 'chilled' }
+      ]}
+      socketEffects={[
+        effect(cooler, 2),
+        effect(stove, 3),
+        effect(stove, 7),
+        effect(cooler, 9)
+      ]}
+    />
+  );
+}
+
+it('derives distinct covered sockets, respects overrides and stays lazy offscreen', async () => {
+  const heated = 'fx-aaaaaaaaaaaaaaaaaaaa.json';
+  const chilled = 'fx-bbbbbbbbbbbbbbbbbbbb.json';
+  files['index.json'] = {
+    version: 4,
+    cards: {},
+    socketFx: { heated, chilled }
+  };
+  await act(async () =>
+    root.render(
+      <CardCatalog locale="en" source={{ base: '/fx/' }}>
+        <CoveredSockets />
+      </CardCatalog>
+    )
+  );
+  const cards = Array.from(container.querySelectorAll('.bpp-board-card'));
+  expect(
+    cards.map((c) => c.querySelectorAll('.bpp-card-socket-fx').length)
+  ).toEqual([2, 0, 1]);
+  expect(
+    container.querySelectorAll('.bpp-board-slot .bpp-card-socket-fx')
+  ).toHaveLength(0);
+  expect(
+    container.querySelector('.bpp-board-socket-slot[data-slot="9"]')
+  ).toBeTruthy();
+  expect(fetched).toEqual(['/fx/index.json']);
+});

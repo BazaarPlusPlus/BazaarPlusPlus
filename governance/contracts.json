@@ -21,7 +21,10 @@
       "tier": "C0",
       "producer": "release/card-art.ts",
       "consumers": ["site", "ui-docs"],
-      "schemaPaths": ["packages/ui/src/catalog/contract.json"],
+      "schemaPaths": [
+        "packages/ui/src/catalog/contract.json",
+        "packages/ui/src/catalog/socket-fx.v1.schema.json"
+      ],
       "fixturePaths": ["docs/adr/0020-card-catalog.md"],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
