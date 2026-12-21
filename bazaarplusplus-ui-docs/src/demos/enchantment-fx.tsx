@@ -90,6 +90,7 @@ export default function EnchantmentFx({ lang }: DemoProps) {
                         card={{
                           ...shown,
                           socketFx: attribute,
+                          fxTime: FIXED_FX_TIME,
                           stats: badges[shown.size - 1]
                         }}
                       />

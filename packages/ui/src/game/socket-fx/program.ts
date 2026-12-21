@@ -110,7 +110,9 @@ void main() {
   float radius = max(abs(center.x),abs(center.y));
   vec2 outside = max(abs(center) - .5, 0.) * vec2(aspect,1.);
   float distanceOut = length(outside);
-  float fade = 1. - smoothstep(.0,.085,distanceOut);
+  // The 10% canvas margin on a Small card is only .05 card heights wide.
+  // Finish fading within both the physical falloff and the available margin.
+  float fade = 1. - smoothstep(.0,.085,max(distanceOut,radius - .5));
   float rimFade = 1. - smoothstep(.0,.03,distanceOut);
   vec2 polar = vec2(atan(center.y, center.x) / 6.283185 + .5, 2.*radius);
   vec4 a = sample_baseMap(polar + vec2(scroll.x * seconds,0.));

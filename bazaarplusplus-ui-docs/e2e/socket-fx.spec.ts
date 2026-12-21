@@ -1,12 +1,11 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './card-art';
-import catalog from './fixtures/card-art/index.json';
+import catalog from './fixtures/card-art/index.json' with { type: 'json' };
 import type { SocketFxDescriptor } from '@bazaarplusplus/ui/game';
 
 test.use({ deviceScaleFactor: 2, reducedMotion: 'reduce' });
 
-test('covered cards render transparent socket layers and share immutable resources', async ({
-  page
-}) => {
+async function installSocketFixtures(page: Page) {
   const file = 'tex-00000000000000000000.webp';
   const texture = {
     file,
@@ -78,6 +77,13 @@ test('covered cards render transparent socket layers and share immutable resourc
       });
     })
   );
+  return { descriptors, textureCount: () => textures };
+}
+
+test('covered cards render transparent socket layers and share immutable resources', async ({
+  page
+}) => {
+  const { descriptors, textureCount } = await installSocketFixtures(page);
   await page.goto('/board');
   const board = page.locator('.bpp-board[data-has-socket-effects]');
   await board.scrollIntoViewIfNeeded();
@@ -108,5 +114,44 @@ test('covered cards render transparent socket layers and share immutable resourc
       [2, 0, 0, 255]
     ]);
   expect(descriptors).toHaveLength(2);
-  expect(textures).toBe(1);
+  expect(textureCount()).toBe(1);
+  const edgeAlpha = await overlays
+    .first()
+    .evaluate((node: HTMLCanvasElement) => {
+      const ctx = node.getContext('2d')!;
+      return [0, node.width - 1].map(
+        (x) => ctx.getImageData(x, node.height / 2, 1, 1).data[3]
+      );
+    });
+  expect(edgeAlpha).toEqual([0, 0]);
+});
+
+test('the socket gallery renders at 2.25 seconds even with reduced motion', async ({
+  page
+}) => {
+  await installSocketFixtures(page);
+  await page.addInitScript(() => {
+    const draw = WebGL2RenderingContext.prototype.drawArrays;
+    WebGL2RenderingContext.prototype.drawArrays = function (
+      mode,
+      first,
+      count
+    ) {
+      const program = this.getParameter(this.CURRENT_PROGRAM);
+      if (this.getUniformLocation(program, 'frameMask')) {
+        const seconds = this.getUniformLocation(program, 'seconds')!;
+        document.documentElement.dataset.socketTime = String(
+          this.getUniform(program, seconds)
+        );
+      }
+      draw.call(this, mode, first, count);
+    };
+  });
+  await page.goto('/enchantment-fx');
+  await page.locator('.bpp-card-socket-fx').first().scrollIntoViewIfNeeded();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-socket-time',
+    '2.25',
+    { timeout: 3000 }
+  );
 });
