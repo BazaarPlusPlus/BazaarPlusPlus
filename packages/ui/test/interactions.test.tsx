@@ -329,11 +329,15 @@ describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
         ?.getAttribute('src')
     ).toBe('/c/' + damageIcon);
 
+    expect(container.querySelectorAll('[data-solo-multicast]')).toHaveLength(2);
     expect(
-      [...container.querySelectorAll('[data-solo-multicast]')].map(
-        (row) => row.textContent
-      )
-    ).toEqual(['×6', '×2']);
+      tiles[3].querySelector('.bpp-card-stats-top[data-solo-multicast]')
+        ?.textContent
+    ).toBe('×6');
+    expect(
+      tiles[4].querySelector('.bpp-card-stats-flat-top[data-solo-multicast]')
+        ?.textContent
+    ).toBe('×2');
 
     expect(tiles[2].tagName).toBe('SPAN');
     expect(tiles[2].getAttribute('aria-description')).toBeNull();

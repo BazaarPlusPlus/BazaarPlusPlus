@@ -262,7 +262,10 @@ describe('CardCatalog', () => {
     const shield = { keyword: 'Shield', label: '护盾' };
     await act(async () =>
       root.render(
-        <CardCatalog source={{ base: '/catalog' }} locale="zh">
+        <CardCatalog
+          source={{ base: '/catalog', revision: 'icon-gap' }}
+          locale="zh"
+        >
           <CardText
             unavailable="Unavailable"
             line={{
