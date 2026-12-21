@@ -3,6 +3,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState
 } from 'react';
@@ -31,10 +32,11 @@ const I18nContext = createContext<I18nController | null>(null);
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocale] = useState<Locale>(resolveInitialLocale);
 
+  useLayoutEffect(() => {
+    document.documentElement.lang = messages[locale].htmlLang;
+  }, [locale]);
+
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = messages[locale].htmlLang;
-    }
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     } catch {

@@ -3,34 +3,37 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { LocaleProvider } from '../../i18n/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '../../i18n/messages';
 import { AppErrorBoundary } from './AppErrorBoundary';
 
 const html = readFileSync(
   resolve(import.meta.dirname, '../../../index.html'),
   'utf8'
 );
-const script = html
-  .split('<script type="module"')[0]
-  .match(/<script>([\s\S]*?)<\/script>/)![1];
+const [guard, entry] = new DOMParser().parseFromString(
+  html,
+  'text/html'
+).scripts;
 
 function bootstrap(language = 'en-US') {
+  // Isolate the guard's window listeners from Vitest and the other tests.
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  const target = frame.contentWindow!;
+  const doc = target.document;
   const root = document.createElement('div');
   root.id = 'root';
-  document.body.append(root);
+  doc.body.append(root);
   const invoke = vi.fn().mockResolvedValue(undefined);
   const reload = vi.fn();
   const writeText = vi.fn().mockResolvedValue(undefined);
-  const target = Object.assign(new EventTarget(), {
-    __TAURI_INTERNALS__: { invoke },
-    __BPP_BOOTED__: false,
-    __BPP_SHOW_RECOVERY__: vi.fn(),
-    close: vi.fn()
-  });
-  runInNewContext(script, {
-    document,
+  Object.assign(target, { __TAURI_INTERNALS__: { invoke }, close: vi.fn() });
+  runInNewContext(guard.textContent, {
+    document: doc,
     window: target,
     navigator: {
       language,
@@ -49,7 +52,35 @@ function Broken(): never {
 afterEach(() => {
   document.body.replaceChildren();
   document.documentElement.lang = '';
+  window.localStorage.removeItem(LOCALE_STORAGE_KEY);
   vi.unstubAllGlobals();
+});
+
+it('installs the classic guard before the module and handles a load error before the root exists', () => {
+  expect(guard.type).toBe('');
+  expect(entry.type).toBe('module');
+  const { root, target } = bootstrap();
+  const doc = target.document;
+  root.remove();
+  const moduleScript = doc.createElement('script');
+  moduleScript.src = entry.src;
+  moduleScript.type = 'module';
+  doc.head.append(moduleScript);
+  moduleScript.dispatchEvent(new Event('error'));
+  target.dispatchEvent(new ErrorEvent('error', { message: 'later error' }));
+  doc.body.append(root);
+  doc.dispatchEvent(new Event('DOMContentLoaded'));
+  expect(root.querySelector('textarea')?.value).toContain(entry.src);
+});
+
+it('preserves the message with a WebKit stack containing only frames', () => {
+  const { root, target } = bootstrap();
+  const error = new TypeError('invalid tier');
+  error.stack = 'load@main.js:1:2';
+  target.dispatchEvent(new ErrorEvent('error', { error }));
+  expect(root.querySelector('textarea')?.value).toContain(
+    'TypeError: invalid tier\nload@main.js:1:2'
+  );
 });
 
 it('shows a safe, actionable panel for a module evaluation failure', async () => {
@@ -91,6 +122,47 @@ it('handles rejections in Chinese with clipboard and window fallbacks', async ()
   expect(log.value).toContain('failed');
   expect(log.selectionEnd - log.selectionStart).toBe(log.value.length);
 });
+
+function BrokenEffect() {
+  useEffect(() => {
+    throw new Error('mount effect failed');
+  }, []);
+  return null;
+}
+
+it.each([
+  { Child: Broken, message: 'render failed', booted: false },
+  { Child: BrokenEffect, message: 'mount effect failed', booted: true }
+])(
+  'keeps the English React diagnostic when $message',
+  async ({ Child, message, booted }) => {
+    const { target, root } = bootstrap('zh-CN');
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('__BPP_SHOW_RECOVERY__', target.__BPP_SHOW_RECOVERY__);
+    vi.stubGlobal('__BPP_BOOTED__', booted);
+    document.documentElement.lang = 'zh-CN';
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    const app = createRoot(root, { onCaughtError: vi.fn() });
+    await act(async () =>
+      app.render(
+        <AppErrorBoundary>
+          <LocaleProvider>
+            <Child />
+          </LocaleProvider>
+        </AppErrorBoundary>
+      )
+    );
+    target.dispatchEvent(
+      new ErrorEvent('error', { message: 'secondary failure' })
+    );
+    expect(root.textContent).toContain('Reload');
+    expect(root.querySelector('textarea')?.value).toContain(message);
+    expect(root.querySelector('textarea')?.value).toContain(
+      __FRONTEND_VERSION__
+    );
+    await act(async () => app.unmount());
+  }
+);
 
 it('leaves the mounted shell alone and handles later render failures in its language', async () => {
   const { target, root } = bootstrap();

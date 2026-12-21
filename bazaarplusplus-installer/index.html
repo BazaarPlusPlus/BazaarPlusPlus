@@ -9,6 +9,7 @@
     <script>
       (function () {
         window.__BPP_BOOTED__ = false;
+        var showingRecovery = false;
 
         function add(parent, tag, text, style) {
           var element = document.createElement(tag);
@@ -34,9 +35,17 @@
 
         // The React boundary reuses this panel without relying on app components or CSS.
         window.__BPP_SHOW_RECOVERY__ = function (root, error, locale, version) {
+          showingRecovery = true;
           var zh = /^zh/i.test(locale || navigator.language);
-          var detail =
-            (error && (error.stack || error.message)) || String(error);
+          var message = error && error.message;
+          var detail = message
+            ? (error.name ? error.name + ': ' : '') + message
+            : String(error);
+          // WebKit stacks omit the error name and message.
+          var stack = error && error.stack;
+          if (typeof stack === 'string' && stack)
+            detail =
+              stack.indexOf(detail) === 0 ? stack : detail + '\n' + stack;
           var context = 'BazaarPlusPlus Installer ' + (version || '(startup)');
           var diagnostics =
             context + '\n' + navigator.userAgent + '\n\n' + detail;
@@ -45,7 +54,7 @@
             root,
             'section',
             '',
-            'position:fixed;inset:0;overflow:auto;background:#11100f;color:#e8e4dc;font:15px/1.6 system-ui,sans-serif'
+            'position:fixed;top:0;right:0;bottom:0;left:0;overflow:auto;background:#11100f;color:#e8e4dc;font:15px/1.6 system-ui,sans-serif'
           );
           panel.lang = zh ? 'zh-CN' : 'en';
           panel.setAttribute('role', 'alert');
@@ -121,7 +130,8 @@
         };
 
         function recover(error) {
-          if (window.__BPP_BOOTED__) return;
+          // Preserve the first diagnostic, including a failed initial React render.
+          if (window.__BPP_BOOTED__ || showingRecovery) return;
           var root = document.getElementById('root');
           if (root) window.__BPP_SHOW_RECOVERY__(root, error);
           else
@@ -133,7 +143,7 @@
           'error',
           function (event) {
             if (event.target === window) recover(event.error || event.message);
-            else if (event.target.tagName === 'SCRIPT')
+            else if (event.target && event.target.tagName === 'SCRIPT')
               recover('Failed to load ' + event.target.src);
           },
           true
