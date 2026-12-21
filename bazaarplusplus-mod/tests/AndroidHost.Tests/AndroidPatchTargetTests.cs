@@ -1,4 +1,5 @@
 using System.Reflection;
+using BazaarPlusPlus.Android.Host;
 using Mono.Cecil;
 using Xunit;
 
@@ -134,6 +135,20 @@ public sealed class AndroidPatchTargetTests
         );
         Assert.Contains(("BankToyController", sdk ? "RefreshFromRun" : "UpdateUI"), calls);
         Assert.Contains(("LoginState", sdk ? "get_Busy" : "get__submitting"), calls);
+    }
+
+    [Fact]
+    public void Dev_login_recognizes_the_signed_out_states_present_in_the_snapshot()
+    {
+        using var game = ModuleDefinition.ReadModule(
+            Path.Combine(PathFor("BppInteropPath"), "Il2CppTheBazaarRuntime.dll")
+        );
+        var mobileLanding = game.GetType("Il2CppManagers.Login.MobileLandingState") != null;
+        Assert.Equal(mobileLanding, DevLoginOutcome.IsLoginLanding("MobileLanding"));
+        Assert.Equal(!mobileLanding, DevLoginOutcome.IsLoginLanding("Landing"));
+        Assert.Equal(!mobileLanding, DevLoginOutcome.IsLoginLanding("LoginOptions"));
+        Assert.False(DevLoginOutcome.IsLoginLanding("TryAutoLogin"));
+        Assert.False(DevLoginOutcome.IsLoginLanding("CreateAccountOptions"));
     }
 
     [Fact]

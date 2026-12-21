@@ -141,6 +141,11 @@ internal sealed class AndroidEndOfRunCapture
 
     public EndOfRunScreenController? FindActiveScreen()
     {
+        if (AndroidGameStateProbe.IsSpectating())
+        {
+            _cachedScreen = null;
+            return null;
+        }
         var cached = _cachedScreen;
         if (cached != null)
         {
@@ -148,11 +153,7 @@ internal sealed class AndroidEndOfRunCapture
                 return cached;
             _cachedScreen = null;
         }
-        if (
-            AppState.CurrentState is not { } state
-            || !DataExtensions.IsEndOfRunState(state)
-            || AndroidGameStateProbe.IsSpectating()
-        )
+        if (AppState.CurrentState is not { } state || !DataExtensions.IsEndOfRunState(state))
             return null;
 
         var now = Time.realtimeSinceStartup;

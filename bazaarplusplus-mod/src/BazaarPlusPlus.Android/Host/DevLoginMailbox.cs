@@ -1,3 +1,4 @@
+using Il2CppManagers;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -106,6 +107,14 @@ internal sealed class DevLoginMailbox(string directory)
 // signals a terminal result.
 internal static class DevLoginOutcome
 {
+    // The SDK retains the MobileLanding enum value but no longer registers its state.
+    public static bool IsLoginLanding(string phase) =>
+#if BPP_ANDROID_BAZAAR_SDK
+        phase is nameof(ELoginState.Landing) or nameof(ELoginState.LoginOptions);
+#else
+        phase == nameof(ELoginState.MobileLanding);
+#endif
+
     public static string? Read(
         string phase,
         bool profileReady,

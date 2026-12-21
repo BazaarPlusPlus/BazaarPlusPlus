@@ -213,6 +213,8 @@ internal static class EnchantPreviewPassivePatch
                 return;
             // Keep the fitted label stable across pooled cards with different effect counts.
             var passive = slots[slots.Length - 1];
+            if (passive == null)
+                return;
             for (var index = slots.Length - 1; index >= 0; index--)
             {
                 var slot = slots[index];
@@ -223,10 +225,10 @@ internal static class EnchantPreviewPassivePatch
             }
 #else
             var passive = controller.passiveEffectText;
-            AppendPreviews(controller, passive);
-#endif
             if (passive == null)
                 return;
+            AppendPreviews(controller, passive);
+#endif
             var text = passive.textObject?.text ?? string.Empty;
             var section = AndroidPatchHost.Features?.EnchantPreview?.TakePending(
                 passive.textObject
