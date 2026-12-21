@@ -838,6 +838,14 @@ internal sealed class AndroidNativeSettingsSection
 
     private static void SetRowLabel(RowView row, string text)
     {
+        if (row.Toggle != null)
+        {
+            // The native checkbox can carry multiple copies of its label, including inactive ones.
+            foreach (var label in row.Root.GetComponentsInChildren<TextMeshProUGUI>(true))
+                label.text = text;
+            return;
+        }
+
         TextMeshProUGUI? best = null;
         foreach (var label in row.Root.GetComponentsInChildren<TextMeshProUGUI>(true))
         {
