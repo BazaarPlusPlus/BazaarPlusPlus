@@ -126,9 +126,6 @@ function main() {
       'styles/primitives.css',
       'styles/game.css',
       'styles/all.css',
-      'styles/fonts/barlow-condensed-600-numeric.woff2',
-      'styles/fonts/barlow-condensed-700-numeric.woff2',
-      'styles/fonts/OFL.txt',
       ...replayIcons
     ]) {
       assert.ok(
@@ -137,17 +134,12 @@ function main() {
       );
     }
 
-    for (const font of [
-      'styles/fonts/barlow-condensed-600-numeric.woff2',
-      'styles/fonts/barlow-condensed-700-numeric.woff2'
-    ]) {
-      const stat = fs.statSync(path.join(stageDir, font));
-      assert.ok(stat.size <= 4096, `${font} should stay a numeric subset`);
-    }
+    assert.doesNotMatch(gameStyles, /BppBadgeNumbers|barlow-condensed/i);
+    assert.ok(!tarEntries.some((entry) => entry.startsWith('styles/fonts/')));
     assert.equal(
       /(?:url\s*\(\s*|@import\s+)\s*['"]?(?:https?:)?\/\//i.test(gameStyles),
       false,
-      'Badge fonts must be self-hosted'
+      'Game styles must not load external assets'
     );
 
     const shaderChunks = tarEntries.filter(
