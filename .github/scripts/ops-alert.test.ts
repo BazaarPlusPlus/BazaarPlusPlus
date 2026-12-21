@@ -1,7 +1,15 @@
-import { expect, test } from 'vite-plus/test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi
+} from 'vite-plus/test';
 import {
   alertMarker,
   formatAlertBody,
+  runOpsAlert,
   sendOptionalQq,
   upsertOpsAlert
 } from './ops-alert.ts';
@@ -65,6 +73,98 @@ test('a missing marker creates a new labeled issue', async () => {
   ).resolves.toBe('created');
   expect(requests.map((request) => request.method)).toEqual(['GET', 'POST']);
   expect(requests[1].body).toContain('ops-alert');
+});
+
+describe('--resolve', () => {
+  const issuesUrl = 'https://api.github.com/repos/org/repo/issues';
+  const marker = alertMarker('steam-snapshot-channel-ptr');
+
+  beforeEach(() => {
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    vi.stubEnv('GITHUB_REPOSITORY', 'org/repo');
+    vi.stubEnv('GITHUB_WORKFLOW', 'Steam snapshot watch');
+    vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com');
+    vi.stubEnv('GITHUB_RUN_ID', '123');
+    vi.stubEnv('OPS_ALERT_KEY', 'steam-snapshot-channel-ptr');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('ignores other keys and pull requests without writing or notifying', async () => {
+    const log = vi.fn();
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json([
+        { number: 1, body: alertMarker('steam-snapshot-channel-ptr-extra') },
+        { number: 2, body: marker, pull_request: {} },
+        { number: 3, body: null }
+      ])
+    );
+    expect(await runOpsAlert(['--resolve'], fetchImpl, log)).toBe(0);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain(`${issuesUrl}?state=open&labels=ops-alert&`);
+    expect(init?.method ?? 'GET').toBe('GET');
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test('comments on and completes every matching issue across pages', async () => {
+    const writes: { url: string; method: string; payload: unknown }[] = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      if (!init?.method) {
+        if (url.endsWith('&page=1'))
+          return Response.json([{ number: 42, body: marker }], {
+            headers: { link: `<${issuesUrl}?page=2>; rel="next"` }
+          });
+        return Response.json([{ number: 43, body: `${marker}\nold failure` }]);
+      }
+      writes.push({
+        url,
+        method: init.method,
+        payload: JSON.parse(String(init.body))
+      });
+      return Response.json({});
+    };
+    expect(await runOpsAlert(['--resolve'], fetchImpl, vi.fn())).toBe(0);
+    expect(writes).toEqual(
+      [42, 43].flatMap((number) => [
+        {
+          url: `${issuesUrl}/${number}/comments`,
+          method: 'POST',
+          payload: {
+            body: expect.stringMatching(
+              /^Steam snapshot watch recovered at \d{4}-\d\d-\d\dT.*Z\. Run: https:\/\/github\.com\/org\/repo\/actions\/runs\/123$/
+            )
+          }
+        },
+        {
+          url: `${issuesUrl}/${number}`,
+          method: 'PATCH',
+          payload: { state: 'closed', state_reason: 'completed' }
+        }
+      ])
+    );
+  });
+
+  test.each(['GET', 'POST', 'PATCH'])(
+    'warns and exits successfully if %s fails',
+    async (method) => {
+      const log = vi.fn();
+      const requests: string[] = [];
+      const fetchImpl = async (_url: string, init?: RequestInit) => {
+        const current = init?.method ?? 'GET';
+        requests.push(current);
+        if (current === method) return new Response('', { status: 503 });
+        return Response.json([{ number: 42, body: marker }]);
+      };
+      expect(await runOpsAlert(['--resolve'], fetchImpl, log)).toBe(0);
+      expect(requests.at(-1)).toBe(method);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(/WARNING: .*HTTP 503/)
+      );
+    }
+  );
 });
 
 test('optional QQ delivery follows the official token and group message API', async () => {

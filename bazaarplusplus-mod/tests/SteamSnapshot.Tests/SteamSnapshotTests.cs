@@ -10,6 +10,69 @@ public sealed class SteamSnapshotTests
     private const string MacData = "TheBazaar.app/Contents/Resources/Data";
 
     [Fact]
+    public async Task Connection_retries_disconnect_and_timeout_before_succeeding()
+    {
+        var attempts = 0;
+        var waits = new List<TimeSpan>();
+        var result = await SteamSession.RetryConnection(
+            () =>
+                ++attempts switch
+                {
+                    1 => Task.FromException<int>(new IOException()),
+                    2 => Task.FromException<int>(new TimeoutException()),
+                    _ => Task.FromResult(42),
+                },
+            wait =>
+            {
+                waits.Add(wait);
+                return Task.CompletedTask;
+            }
+        );
+
+        Assert.Equal(42, result);
+        Assert.Equal(3, attempts);
+        Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)], waits);
+    }
+
+    [Fact]
+    public async Task Connection_rethrows_the_last_failure_after_three_attempts()
+    {
+        var attempts = 0;
+        var last = new TimeoutException();
+        var error = await Assert.ThrowsAsync<TimeoutException>(() =>
+            SteamSession.RetryConnection(
+                () => Task.FromException<int>(++attempts == 3 ? last : new IOException()),
+                _ => Task.CompletedTask
+            )
+        );
+
+        Assert.Same(last, error);
+        Assert.Equal(3, attempts);
+    }
+
+    [Fact]
+    public async Task Connection_does_not_retry_a_rejected_login()
+    {
+        var attempts = 0;
+        var rejected = new InvalidOperationException(
+            SteamLogin.DescribeFailure(EResult.RateLimitExceeded)
+        );
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SteamSession.RetryConnection<int>(
+                () =>
+                {
+                    attempts++;
+                    throw rejected;
+                },
+                _ => Task.CompletedTask
+            )
+        );
+
+        Assert.Same(rejected, error);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public void Select_keeps_the_version_file_and_the_managed_directory_beside_it()
     {
         var files = SnapshotFiles.Select([

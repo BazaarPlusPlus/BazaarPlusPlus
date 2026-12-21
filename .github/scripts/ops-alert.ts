@@ -11,6 +11,12 @@ export function alertMarker(key: string): string {
   return `<!-- ops-alert:${key.replace(/[^A-Za-z0-9_.-]/g, '-')} -->`;
 }
 
+function runUrl(
+  repository = env('GITHUB_REPOSITORY') ?? 'BazaarPlusPlus/BazaarPlusPlus'
+): string {
+  return `${env('GITHUB_SERVER_URL') ?? 'https://github.com'}/${repository}/actions/runs/${env('GITHUB_RUN_ID') ?? 'unknown'}`;
+}
+
 export function formatAlertBody(
   key: string,
   summary: string,
@@ -23,7 +29,7 @@ export function formatAlertBody(
     summary.trim(),
     details.trim() ? `\n${details.trim()}` : '',
     '',
-    `Run: ${env('GITHUB_SERVER_URL') ?? 'https://github.com'}/${env('GITHUB_REPOSITORY') ?? 'BazaarPlusPlus/BazaarPlusPlus'}/actions/runs/${env('GITHUB_RUN_ID') ?? 'unknown'}`
+    `Run: ${runUrl()}`
   ].join('\n');
 }
 
@@ -45,14 +51,90 @@ async function githubRequest(
   });
 }
 
-export interface AlertOptions {
+async function openAlerts(
+  key: string,
+  issuesUrl: string,
+  token: string,
+  fetchImpl: FetchImpl
+): Promise<number[]> {
+  const marker = alertMarker(key);
+  const matches: number[] = [];
+  for (let page = 1; ; page++) {
+    const list = await githubRequest(
+      fetchImpl,
+      `${issuesUrl}?state=open&labels=ops-alert&per_page=100&page=${page}`,
+      token
+    );
+    if (!list.ok)
+      throw new Error(`GitHub issue search returned HTTP ${list.status}`);
+    const issues = (await list.json()) as {
+      number: number;
+      body?: string;
+      pull_request?: unknown;
+    }[];
+    for (const issue of issues) {
+      if (!issue.pull_request && issue.body?.includes(marker))
+        matches.push(issue.number);
+    }
+    if (!list.headers.get('link')?.includes('rel="next"')) return matches;
+  }
+}
+
+interface AlertTarget {
   key: string;
-  summary: string;
-  details?: string;
   token?: string;
   repository?: string;
   fetchImpl?: FetchImpl;
   log?: (line: string) => void;
+}
+
+export interface AlertOptions extends AlertTarget {
+  summary: string;
+  details?: string;
+}
+
+async function resolveOpsAlert({
+  key,
+  token = env('GITHUB_TOKEN') ?? env('GH_TOKEN'),
+  repository = env('GITHUB_REPOSITORY'),
+  fetchImpl = fetch,
+  log = console.log
+}: AlertTarget): Promise<void> {
+  if (!token || !repository) {
+    log(
+      'Ops alert resolution skipped: GITHUB_TOKEN and GITHUB_REPOSITORY are required'
+    );
+    return;
+  }
+  const issuesUrl = `${githubApi}/repos/${repository}/issues`;
+  try {
+    const matches = await openAlerts(key, issuesUrl, token, fetchImpl);
+    const body = `${env('GITHUB_WORKFLOW') ?? key} recovered at ${new Date().toISOString()}. Run: ${runUrl(repository)}`;
+    for (const number of matches) {
+      const url = `${issuesUrl}/${number}`;
+      const comment = await githubRequest(fetchImpl, `${url}/comments`, token, {
+        method: 'POST',
+        body: JSON.stringify({ body })
+      });
+      if (!comment.ok)
+        throw new Error(
+          `GitHub recovery comment on #${number} returned HTTP ${comment.status}`
+        );
+      const close = await githubRequest(fetchImpl, url, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: 'closed', state_reason: 'completed' })
+      });
+      if (!close.ok)
+        throw new Error(
+          `GitHub issue close on #${number} returned HTTP ${close.status}`
+        );
+      log(`Resolved ops-alert issue #${number}`);
+    }
+  } catch (error) {
+    log(
+      `WARNING: ops-alert resolution failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
 }
 
 export async function upsertOpsAlert({
@@ -68,28 +150,14 @@ export async function upsertOpsAlert({
     log('Ops alert skipped: GITHUB_TOKEN and GITHUB_REPOSITORY are required');
     return 'skipped';
   }
-  const marker = alertMarker(key);
   const body = formatAlertBody(key, summary, details);
+  const issuesUrl = `${githubApi}/repos/${repository}/issues`;
   try {
-    const list = await githubRequest(
-      fetchImpl,
-      `${githubApi}/repos/${repository}/issues?state=open&labels=ops-alert&per_page=100`,
-      token
-    );
-    if (!list.ok)
-      throw new Error(`GitHub issue search returned HTTP ${list.status}`);
-    const issues = (await list.json()) as {
-      number: number;
-      body?: string;
-      pull_request?: unknown;
-    }[];
-    const existing = issues.find(
-      (issue) => !issue.pull_request && issue.body?.includes(marker)
-    );
+    const [existing] = await openAlerts(key, issuesUrl, token, fetchImpl);
     if (existing) {
       const response = await githubRequest(
         fetchImpl,
-        `${githubApi}/repos/${repository}/issues/${existing.number}`,
+        `${issuesUrl}/${existing}`,
         token,
         {
           method: 'PATCH',
@@ -98,22 +166,17 @@ export async function upsertOpsAlert({
       );
       if (!response.ok)
         throw new Error(`GitHub issue update returned HTTP ${response.status}`);
-      log(`Updated ops-alert issue #${existing.number}`);
+      log(`Updated ops-alert issue #${existing}`);
       return 'updated';
     }
-    const response = await githubRequest(
-      fetchImpl,
-      `${githubApi}/repos/${repository}/issues`,
-      token,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          title: `Ops alert: ${key}`,
-          body,
-          labels: ['ops-alert']
-        })
-      }
-    );
+    const response = await githubRequest(fetchImpl, issuesUrl, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: `Ops alert: ${key}`,
+        body,
+        labels: ['ops-alert']
+      })
+    });
     if (!response.ok)
       throw new Error(`GitHub issue create returned HTTP ${response.status}`);
     log('Created ops-alert issue');
@@ -172,17 +235,35 @@ export async function sendOptionalQq(
   }
 }
 
-if (import.meta.main) {
+export async function runOpsAlert(
+  args: string[],
+  fetchImpl: FetchImpl = fetch,
+  log: (line: string) => void = console.log
+): Promise<number> {
   const key =
     env('OPS_ALERT_KEY') ?? env('GITHUB_WORKFLOW') ?? 'workflow-failure';
+  if (args.includes('--resolve')) {
+    await resolveOpsAlert({ key, fetchImpl, log });
+    return 0;
+  }
   const summary =
     env('OPS_ALERT_SUMMARY') ??
     `Scheduled workflow failed: ${env('GITHUB_WORKFLOW') ?? 'unknown workflow'}`;
   const details =
     env('OPS_ALERT_DETAILS') ??
     `Workflow ${env('GITHUB_WORKFLOW') ?? 'unknown'} failed on attempt ${env('GITHUB_RUN_ATTEMPT') ?? 'unknown'}.`;
-  const result = await upsertOpsAlert({ key, summary, details });
-  await sendOptionalQq(summary);
+  const result = await upsertOpsAlert({
+    key,
+    summary,
+    details,
+    fetchImpl,
+    log
+  });
+  await sendOptionalQq(summary, fetchImpl, log);
   if (result === 'skipped' && env('GITHUB_TOKEN') && env('GITHUB_REPOSITORY'))
-    process.exitCode = 1;
+    return 1;
+  return 0;
 }
+
+if (import.meta.main)
+  process.exitCode = await runOpsAlert(process.argv.slice(2));
