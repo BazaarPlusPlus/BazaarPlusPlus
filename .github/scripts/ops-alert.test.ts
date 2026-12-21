@@ -147,6 +147,30 @@ describe('--resolve', () => {
     );
   });
 
+  test('continues resolving later matches when a recovery comment fails', async () => {
+    const writes: string[] = [];
+    const log = vi.fn();
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      if (!init?.method)
+        return Response.json([
+          { number: 42, body: marker },
+          { number: 43, body: marker }
+        ]);
+      writes.push(`${init.method} ${url}`);
+      if (url.endsWith('/42/comments')) throw new Error('connection closed');
+      return Response.json({});
+    };
+    expect(await runOpsAlert(['--resolve'], fetchImpl, log)).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/WARNING: .*#42.*connection closed/)
+    );
+    expect(writes).toEqual([
+      `POST ${issuesUrl}/42/comments`,
+      `POST ${issuesUrl}/43/comments`,
+      `PATCH ${issuesUrl}/43`
+    ]);
+  });
+
   test.each(['GET', 'POST', 'PATCH'])(
     'warns and exits successfully if %s fails',
     async (method) => {

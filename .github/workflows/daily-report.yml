@@ -96,10 +96,12 @@ jobs:
   alert:
     needs: [analyze, report, analyzer-failure]
     if: >-
-      !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      !cancelled() &&
       (github.event_name == 'schedule' || inputs.send == 'report') &&
       (contains(needs.*.result, 'failure') ||
-       (needs.analyze.result == 'success' && needs.report.result == 'success'))
+       (!contains(needs.*.result, 'cancelled') &&
+        needs.analyze.result == 'success' &&
+        needs.report.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

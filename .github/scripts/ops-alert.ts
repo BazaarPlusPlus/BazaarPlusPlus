@@ -107,10 +107,18 @@ async function resolveOpsAlert({
     return;
   }
   const issuesUrl = `${githubApi}/repos/${repository}/issues`;
+  let matches: number[];
   try {
-    const matches = await openAlerts(key, issuesUrl, token, fetchImpl);
-    const body = `${env('GITHUB_WORKFLOW') ?? key} recovered at ${new Date().toISOString()}. Run: ${runUrl(repository)}`;
-    for (const number of matches) {
+    matches = await openAlerts(key, issuesUrl, token, fetchImpl);
+  } catch (error) {
+    log(
+      `WARNING: ops-alert lookup failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return;
+  }
+  const body = `${env('GITHUB_WORKFLOW') ?? key} recovered at ${new Date().toISOString()}. Run: ${runUrl(repository)}`;
+  for (const number of matches) {
+    try {
       const url = `${issuesUrl}/${number}`;
       const comment = await githubRequest(fetchImpl, `${url}/comments`, token, {
         method: 'POST',
@@ -118,22 +126,20 @@ async function resolveOpsAlert({
       });
       if (!comment.ok)
         throw new Error(
-          `GitHub recovery comment on #${number} returned HTTP ${comment.status}`
+          `GitHub recovery comment returned HTTP ${comment.status}`
         );
       const close = await githubRequest(fetchImpl, url, token, {
         method: 'PATCH',
         body: JSON.stringify({ state: 'closed', state_reason: 'completed' })
       });
       if (!close.ok)
-        throw new Error(
-          `GitHub issue close on #${number} returned HTTP ${close.status}`
-        );
+        throw new Error(`GitHub issue close returned HTTP ${close.status}`);
       log(`Resolved ops-alert issue #${number}`);
+    } catch (error) {
+      log(
+        `WARNING: ops-alert resolution failed for #${number}: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
-  } catch (error) {
-    log(
-      `WARNING: ops-alert resolution failed: ${error instanceof Error ? error.message : String(error)}`
-    );
   }
 }
 

@@ -368,10 +368,12 @@ jobs:
   alert:
     needs: [play-version, watch, publish]
     if: >-
-      !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      !cancelled() &&
       github.event_name == 'schedule' &&
       (contains(needs.*.result, 'failure') ||
-       (needs.watch.result == 'success' && needs.play-version.result == 'success'))
+       (!contains(needs.*.result, 'cancelled') &&
+        needs.watch.result == 'success' &&
+        needs.play-version.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

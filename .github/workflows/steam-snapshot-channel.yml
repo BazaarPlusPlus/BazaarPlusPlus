@@ -271,10 +271,11 @@ jobs:
   alert:
     needs: [capture, verify, open]
     if: >-
-      !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      !cancelled() &&
       github.event_name == 'schedule' &&
       (contains(needs.*.result, 'failure') ||
-       needs.capture.result == 'success')
+       (!contains(needs.*.result, 'cancelled') &&
+        needs.capture.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
