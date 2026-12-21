@@ -11,6 +11,9 @@ internal static class AndroidRunCommands
         "SendInitializeRun",
         "playmode",
         "selectedHero",
+#if BPP_ANDROID_BAZAAR_SDK
+        "tournamentSessionId",
+#endif
         "gameModeId"
     );
     public static readonly Shape ReestablishSession = new("ReestablishSession");

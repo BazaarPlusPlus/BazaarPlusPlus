@@ -148,7 +148,11 @@ internal sealed class AndroidEndOfRunCapture
                 return cached;
             _cachedScreen = null;
         }
-        if (AppState.CurrentState is not { } state || !DataExtensions.IsEndOfRunState(state))
+        if (
+            AppState.CurrentState is not { } state
+            || !DataExtensions.IsEndOfRunState(state)
+            || AndroidGameStateProbe.IsSpectating()
+        )
             return null;
 
         var now = Time.realtimeSinceStartup;
@@ -411,7 +415,7 @@ internal sealed class AndroidEndOfRunCapture
 
     private void OnRunStarted()
     {
-        if (_disposed)
+        if (_disposed || AndroidGameStateProbe.IsSpectating())
             return;
         _cachedScreen = null;
         _nextScanAt = 0f;
@@ -423,7 +427,7 @@ internal sealed class AndroidEndOfRunCapture
 
     private void OnEndOfRunInitializing()
     {
-        if (_disposed)
+        if (_disposed || AndroidGameStateProbe.IsSpectating())
             return;
         _cachedScreen = null;
         _nextScanAt = 0f;

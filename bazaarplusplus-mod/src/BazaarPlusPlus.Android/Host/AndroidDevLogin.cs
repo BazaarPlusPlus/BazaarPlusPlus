@@ -62,7 +62,11 @@ internal sealed class AndroidDevLogin(string directory, HarmonyLib.Harmony harmo
                 state == ELoginState.PlayNowValidated
                     && AndroidClientCache.TryGetProfileAccountId() != null,
                 _submitted,
+#if BPP_ANDROID_BAZAAR_SDK
+                login?.Busy ?? true,
+#else
                 login?._submitting ?? true,
+#endif
                 _failureNotice
             );
             if (outcome != null)

@@ -17,6 +17,8 @@ internal sealed class AndroidRunLifecycleSource : IRunLifecycleSource
     {
         var started = Convert(() =>
         {
+            if (AndroidGameStateProbe.IsSpectating())
+                return;
             Interlocked.Increment(ref _started);
             runStarted();
         });

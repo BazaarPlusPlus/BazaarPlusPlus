@@ -59,13 +59,13 @@ internal sealed class AndroidRunSkillImpactTooltip(
     public void Clear() => _pending = null;
 
     public void ApplyToPassive(
-        EffectBlockRenderer renderer,
+        CardTooltipController controller,
+        CardEffectTooltipController passive,
         string nativeText,
         int previewTextPercent
     )
     {
-        var passive = renderer._passiveText;
-        var label = passive?.textObject;
+        var label = passive.textObject;
         if (_floors.Count != 0 && Il2CppUi.IsAlive(label))
         {
             var layout = label.GetComponent<LayoutElement>();
@@ -74,11 +74,10 @@ internal sealed class AndroidRunSkillImpactTooltip(
         }
         var pending = _pending;
         Clear();
-        if (string.IsNullOrEmpty(pending) || passive == null)
+        if (string.IsNullOrEmpty(pending))
             return;
         var wrapped = TouchPreviewTextSize.Wrap(pending, previewTextPercent);
-        renderer._passiveParentVisibility?.SetVisible(true);
-        renderer._dividerParent?.SetActive(true);
+        EnchantPreviewPassivePatch.ShowPassive(controller, passive);
         passive.SetText(
             string.IsNullOrEmpty(nativeText)
                 ? wrapped
