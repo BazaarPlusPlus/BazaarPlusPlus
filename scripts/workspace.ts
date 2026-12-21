@@ -110,9 +110,10 @@ Edit config.toml, then rerun setup --skip-deps. Local projection edits conflict.
 secrets check lists, by name only, what each GitHub scope holds and what config.toml
 and keys/ hold, following release/github-secrets.json; secrets push copies every
 item with a local value through gh (values over stdin, never printed). --dependabot
-also sets CLOUDFLARE_API_TOKEN for Dependabot. The token is an Account API Token
-(Account > Manage API tokens) with Object Read & Write on every bucket plus Workers
-Scripts Edit.
+also checks or sets any item marked dependabot in release/github-secrets.json
+(CLOUDFLARE_API_TOKEN is excluded; Dependabot uses read-only CLOUDFLARE_CI_READ_TOKEN).
+The writable token is an Account API Token (Account > Manage API tokens) with Object
+Read & Write on every bucket plus Workers Scripts Edit.
 
 setup installs each JS/TS project's locked dependencies, the analyzer environment,
 the mod's local .NET tools and Git hooks. Install language/platform tools first.

@@ -110,7 +110,17 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
           action: 'set_cache_settings',
           action_parameters: {
             cache: true,
-            edge_ttl: { mode: 'respect_origin' }
+            edge_ttl: {
+              mode: 'override_origin',
+              default: 31536000,
+              status_code_ttl: [
+                { status_code_range: { from: 400, to: 599 }, value: -1 }
+              ]
+            },
+            browser_ttl: {
+              mode: 'override_origin',
+              default: 31536000
+            }
           }
         }
       : null,
@@ -123,7 +133,8 @@ export function renderDesiredRules(registry = readCdnRegistry()) {
           action: 'set_cache_settings',
           action_parameters: {
             cache: true,
-            edge_ttl: { mode: 'respect_origin' }
+            edge_ttl: { mode: 'respect_origin' },
+            browser_ttl: { mode: 'respect_origin' }
           }
         }
       : null
@@ -231,8 +242,32 @@ function comparableLifecycle(value: unknown): unknown {
     value &&
     typeof value === 'object' &&
     Array.isArray((value as { rules?: unknown }).rules)
-  )
-    return { rules: (value as { rules: unknown[] }).rules };
+  ) {
+    const retentionRules = (value as { rules: Record<string, unknown>[] }).rules
+      .filter(
+        (rule) =>
+          !('abortMultipartUploadsTransition' in rule) ||
+          'deleteObjectsTransition' in rule
+      )
+      .map((rule) => {
+        const normalized: Record<string, unknown> = {
+          enabled: true,
+          ...rule
+        };
+        delete normalized.id;
+        return normalized;
+      })
+      .sort((left, right) => {
+        const leftPrefix = String(
+          (left.conditions as { prefix?: unknown } | undefined)?.prefix ?? ''
+        );
+        const rightPrefix = String(
+          (right.conditions as { prefix?: unknown } | undefined)?.prefix ?? ''
+        );
+        return leftPrefix.localeCompare(rightPrefix);
+      });
+    return { rules: retentionRules };
+  }
   return value;
 }
 

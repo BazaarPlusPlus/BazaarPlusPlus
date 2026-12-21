@@ -717,7 +717,6 @@ APPLE_API_KEY_P8            release environment secret    GitHub MISSING  local 
 APPLE_CERTIFICATE           release environment secret    GitHub MISSING  local MISSING (base64 of keys/developer-id.p12)
 APPLE_CERTIFICATE_PASSWORD  release environment secret    GitHub MISSING  local MISSING (config.toml [signing] APPLE_CERTIFICATE_PASSWORD)
 18 managed names: 18 missing on GitHub, 10 missing locally.
-Dependabot secrets were not listed; pass --dependabot to include them.
 `
   );
   for (const value of [
@@ -783,7 +782,6 @@ test('secrets push copies each local value over stdin to its scope and skips abs
   assert.deepEqual(byName, {
     'variable:CLOUDFLARE_ACCOUNT_ID:': 'cccccccccccccccccccccccccccccccc',
     'secret:CLOUDFLARE_API_TOKEN:': 'operator-token',
-    'secret:CLOUDFLARE_API_TOKEN:--app dependabot': 'operator-token',
     'secret:BPP_BUNDLE_SYNC_TOKEN:--env analyzer': 'sync',
     'secret:STEAM_SNAPSHOT_LOGIN:--env steam': 'STEAM-LOGIN',
     'secret:STEAM_BETA_PASSWORDS:--env steam': 'STEAM-CODES',
