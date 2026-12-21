@@ -1,0 +1,56 @@
+name: Delivery / Backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target
+        required: true
+        type: choice
+        default: all
+        options: [all, server, bot]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: backend-production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - name: Check remote D1 migrations before server deploy
+        if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
+        working-directory: bazaarplusplus-server
+        run: |
+          bun install --frozen-lockfile
+          bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
+          bun run wrangler d1 migrations list bazaarplusplus-run-reviews-db --remote
+      - name: Deploy server
+        if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
+        working-directory: bazaarplusplus-server
+        run: bun run deploy
+      - name: Smoke test server health
+        if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
+        run: curl --fail --silent --show-error --max-time 30 https://mod-api-v6.bazaarplusplus.com/health
+      - name: Deploy bot
+        if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
+        working-directory: bazaarplusplus-bot
+        run: |
+          bun install --frozen-lockfile
+          bun run wrangler deploy
+          bun run wrangler deploy -c wrangler.consumer.toml

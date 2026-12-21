@@ -46,6 +46,7 @@ import {
 import type { BuildPlatform } from './release-platforms.ts';
 import type { ObjectStore } from './r2-store.ts';
 import type { PayloadBuildRecord } from './payload.ts';
+import { purgeCdnUrls } from './cf-purge.ts';
 
 export type ReleaseCommand =
   | 'sync'
@@ -287,6 +288,19 @@ export async function main(
   } = parseReleaseArgs(args);
   const android = platform === 'android';
   const rootDir = path.join(workspaceRoot, 'bazaarplusplus-installer');
+  const releasePurge =
+    createStore === r2StoreFromEnvironment
+      ? async (urls: string[]) => {
+          await purgeCdnUrls(urls, {
+            fetchImpl: (url, init) =>
+              fetchImpl(url, {
+                ...(init ?? {}),
+                headers: (init?.headers ?? {}) as Record<string, string>
+              }),
+            log
+          });
+        }
+      : undefined;
   if (command === 'help') {
     log(usage);
     return;
@@ -445,7 +459,8 @@ export async function main(
       store,
       withoutMainlandMirror,
       log,
-      now
+      now,
+      purge: releasePurge
     });
     log(
       result.advanced
@@ -464,7 +479,8 @@ export async function main(
       store,
       withoutMainlandMirror,
       log,
-      now
+      now,
+      purge: releasePurge
     });
     log(`Published Product Release ${version}`);
   }

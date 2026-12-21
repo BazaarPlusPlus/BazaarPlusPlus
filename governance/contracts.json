@@ -7,7 +7,10 @@
       "tier": "C0",
       "producer": "packages/ui/package.json",
       "consumers": ["site", "ui-docs", "installer"],
-      "schemaPaths": ["packages/ui/package.json"],
+      "schemaPaths": [
+        "packages/ui/package.json",
+        "packages/ui/src/catalog/api-surface.snapshot.json"
+      ],
       "fixturePaths": ["packages/ui/src/catalog/contract.json"],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
@@ -65,7 +68,8 @@
       "producer": "bazaarplusplus-analyzer/src/bazaarlens/products/heroes.py",
       "consumers": ["site", "bot", "external"],
       "schemaPaths": [
-        "bazaarplusplus-analyzer/contracts/v6/heroes.schema.json"
+        "bazaarplusplus-analyzer/contracts/v6/heroes.schema.json",
+        "governance/domain/heroes.json"
       ],
       "fixturePaths": ["bazaarplusplus-site/e2e/fixtures/heroes-3day.json"],
       "compatibilitySla": "Backward compatible within the published major version",
@@ -78,7 +82,8 @@
       "producer": "bazaarplusplus-analyzer/src/bazaarlens/products/builds.py",
       "consumers": ["site", "bot", "external"],
       "schemaPaths": [
-        "bazaarplusplus-analyzer/contracts/v6/builds.schema.json"
+        "bazaarplusplus-analyzer/contracts/v6/builds.schema.json",
+        "governance/domain/heroes.json"
       ],
       "fixturePaths": [
         "bazaarplusplus-analyzer/contracts/v6/fixtures/builds.latest.json"
@@ -238,7 +243,10 @@
       "tier": "C2",
       "producer": "bazaarplusplus-server/src/modules/web-account-api.ts",
       "consumers": ["site", "server"],
-      "schemaPaths": ["bazaarplusplus-server/test/goldens/openapi.json"],
+      "schemaPaths": [
+        "bazaarplusplus-server/test/goldens/openapi.json",
+        "bazaarplusplus-server/contracts/web-api.openapi.json"
+      ],
       "fixturePaths": ["bazaarplusplus-site/test/worker.test.ts"],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
@@ -249,7 +257,10 @@
       "tier": "C2",
       "producer": "bazaarplusplus-server/src/modules/run-reviews.ts",
       "consumers": ["site", "server"],
-      "schemaPaths": ["bazaarplusplus-server/src/http/schemas.ts"],
+      "schemaPaths": [
+        "bazaarplusplus-server/src/http/schemas.ts",
+        "governance/domain/review-catalog.json"
+      ],
       "fixturePaths": [
         "bazaarplusplus-server/test/modules/run-reviews.test.ts"
       ],

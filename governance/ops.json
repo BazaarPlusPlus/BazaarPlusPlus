@@ -180,6 +180,30 @@
       "slo": "tracked",
       "pairedWith": ["governance::check"],
       "expiresAt": null
+    },
+    {
+      "id": "workflow-governance-monitor",
+      "path": ".github/workflows/governance-monitor.yml",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "explicit",
+      "concurrency": "explicit",
+      "retention": "artifact steps <= 14d",
+      "slo": "tracked",
+      "pairedWith": ["governance::check", "governance::probe"],
+      "expiresAt": null
+    },
+    {
+      "id": "workflow-deploy-backend",
+      "path": ".github/workflows/deploy-backend.yml",
+      "tier": "O0",
+      "owner": "platform",
+      "permissions": "explicit",
+      "concurrency": "explicit",
+      "retention": "artifact steps <= 14d",
+      "slo": "tracked",
+      "pairedWith": ["governance::check"],
+      "expiresAt": null
     }
   ],
   "workers": [
@@ -841,6 +865,18 @@
       "retention": "runtime-managed",
       "slo": "binding present",
       "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "CLOUDFLARE_ZONE_ID",
+      "kind": "github",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "read-only zone rules metadata",
+      "concurrency": "workflow-scoped",
+      "retention": "metadata only",
+      "slo": "rotation tracked",
+      "pairedWith": ["governance::probe"],
       "expiresAt": null
     }
   ]

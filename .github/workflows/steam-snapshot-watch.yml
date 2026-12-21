@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     uses: ./.github/workflows/steam-snapshot-channel.yml
     with:
       channel: ${{ matrix.channel }}

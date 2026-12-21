@@ -7,3 +7,6 @@ check:
 
 test:
     bun run test --project tooling governance/
+
+probe *args:
+    bun governance/probe.ts "$@"

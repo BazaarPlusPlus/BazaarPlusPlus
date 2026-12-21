@@ -7,7 +7,7 @@ import {
 } from './check.ts';
 import { resolveCdnPolicy } from './cdn-policy.ts';
 
-test('the complete governance registry passes its offline static gate', () => {
+test('the complete governance registry and workflow bijection pass the offline static gate', () => {
   expect(() => validateGovernance()).not.toThrow();
 });
 
