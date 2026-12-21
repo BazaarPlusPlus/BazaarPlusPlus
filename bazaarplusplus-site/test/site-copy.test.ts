@@ -19,6 +19,15 @@ function collectStrings(value: unknown): string[] {
 }
 
 describe('site copy', () => {
+  test('explains how to verify the installed version in Chinese', () => {
+    expect(getSiteCopy('zh').tutorial.installation.steps).toContainEqual(
+      expect.objectContaining({
+        description:
+          '主菜单设置按钮上方会出现图鉴按钮；下方游戏版本信息会显示 BPP 版本号。'
+      })
+    );
+  });
+
   test('uses full-width Chinese punctuation in Chinese copy', () => {
     const strings = collectStrings(getSiteCopy('zh'));
     const stringsWithAsciiPunctuation = strings.filter((value) =>

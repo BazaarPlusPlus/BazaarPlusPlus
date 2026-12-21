@@ -100,20 +100,20 @@ public static partial class HistoryPanelText
 
     public static string ActiveRunDeleteUnavailable()
     {
-        return FormatSimple("Active runs cannot be deleted.", "进行中的 run 不能删除。");
+        return FormatSimple("Active runs cannot be deleted.", "进行中的对局不能删除。");
     }
 
     public static string CurrentGameplayRunDeleteUnavailable()
     {
         return FormatSimple(
             "The currently active gameplay run cannot be deleted.",
-            "当前正在进行的对局 run 不能删除。"
+            "当前正在进行的对局不能删除。"
         );
     }
 
     public static string RunLogRepositoryUnavailable()
     {
-        return FormatSimple("Run log repository is unavailable.", "Run log 仓库不可用。");
+        return FormatSimple("Run log repository is unavailable.", "对局记录仓库不可用。");
     }
 
     public static string DeleteRunConfirm(bool recordingSupported)

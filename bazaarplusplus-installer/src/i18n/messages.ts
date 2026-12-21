@@ -413,7 +413,7 @@ const zh = {
   streamOpenOverlay: '预览叠加层',
   streamStart: '启动服务',
   streamRestart: '重启服务',
-  streamObsPlaceholder: '直播服务启动后显示 OBS Browser Source 地址',
+  streamObsPlaceholder: '直播服务启动后显示 OBS 浏览器源地址',
   streamWindowSection: '展示窗口',
   streamWindowLatest: '当前展示最新记录',
   streamWindowOffset: '向前补 {count} 条记录',

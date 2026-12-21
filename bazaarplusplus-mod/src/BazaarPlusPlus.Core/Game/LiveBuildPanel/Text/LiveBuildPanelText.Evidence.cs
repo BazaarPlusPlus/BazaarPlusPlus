@@ -21,8 +21,8 @@ public static partial class LiveBuildPanelText
     );
     private static readonly LocalizedTextSet MatchFinalDayLabelText = new(
         "Final day · p75",
-        "终局天数 · p75",
-        "終局天數 · p75"
+        "常见终局天数",
+        "常見終局天數"
     );
     private static readonly LocalizedTextSet MatchMatchedLabelText = new(
         "Matched cards",
