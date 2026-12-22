@@ -98,43 +98,23 @@ public sealed class AndroidPatchTargetTests
     }
 
     [Fact]
-    public void Host_uses_the_selected_engines_account_command_and_tooltip_APIs()
+    public void Host_uses_the_SDK_account_command_and_tooltip_APIs()
     {
-        var sdk = File.Exists(Path.Combine(PathFor("BppInteropPath"), "Il2CppBazaar.Sdk.dll"));
         using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
         var calls = host.GetMemberReferences()
             .OfType<MethodReference>()
             .Select(method => (method.DeclaringType.Name, method.Name))
             .ToHashSet();
-        Assert.Contains(
-            sdk
-                ? ("AccountSessionCoordinator", "get_AccountId")
-                : ("PlayerProfile", "get_AccountId"),
-            calls
-        );
-        Assert.Contains(
-            sdk
-                ? ("AccountSessionCoordinator", "get_AccessToken")
-                : ("AccessTokenProvider", "get_AccessToken"),
-            calls
-        );
-        Assert.Contains(
-            sdk ? ("BppGameAuthSnapshot", "ForSdk") : ("DataProvider", "GetPlatform"),
-            calls
-        );
-        Assert.Contains(
-            sdk ? ("AccountSessionCoordinator", "get_RankStanding") : ("ClientCache", "get_Rank"),
-            calls
-        );
-        Assert.Equal(sdk, calls.Contains(("AccountSessionCoordinator", "get_RatingRanking")));
-        Assert.Equal(sdk, calls.Contains(("InitializeRunCommand", "get_TournamentSessionId")));
-        Assert.Equal(sdk, calls.Contains(("TournamentSpectatorService", "get_IsSpectating")));
-        Assert.Contains(
-            ("CardTooltipController", sdk ? "get_passiveEffectObjects" : "get_passiveEffectText"),
-            calls
-        );
-        Assert.Contains(("BankToyController", sdk ? "RefreshFromRun" : "UpdateUI"), calls);
-        Assert.Contains(("LoginState", sdk ? "get_Busy" : "get__submitting"), calls);
+        Assert.Contains(("AccountSessionCoordinator", "get_AccountId"), calls);
+        Assert.Contains(("AccountSessionCoordinator", "get_AccessToken"), calls);
+        Assert.Contains(("BppGameAuthSnapshot", "ForSdk"), calls);
+        Assert.Contains(("AccountSessionCoordinator", "get_RankStanding"), calls);
+        Assert.Contains(("AccountSessionCoordinator", "get_RatingRanking"), calls);
+        Assert.Contains(("InitializeRunCommand", "get_TournamentSessionId"), calls);
+        Assert.Contains(("TournamentSpectatorService", "get_IsSpectating"), calls);
+        Assert.Contains(("CardTooltipController", "get_passiveEffectObjects"), calls);
+        Assert.Contains(("BankToyController", "RefreshFromRun"), calls);
+        Assert.Contains(("LoginState", "get_Busy"), calls);
     }
 
     [Fact]
@@ -143,10 +123,11 @@ public sealed class AndroidPatchTargetTests
         using var game = ModuleDefinition.ReadModule(
             Path.Combine(PathFor("BppInteropPath"), "Il2CppTheBazaarRuntime.dll")
         );
-        var mobileLanding = game.GetType("Il2CppManagers.Login.MobileLandingState") != null;
-        Assert.Equal(mobileLanding, DevLoginOutcome.IsLoginLanding("MobileLanding"));
-        Assert.Equal(!mobileLanding, DevLoginOutcome.IsLoginLanding("Landing"));
-        Assert.Equal(!mobileLanding, DevLoginOutcome.IsLoginLanding("LoginOptions"));
+        Assert.NotNull(game.GetType("Il2CppManagers.Login.LandingState"));
+        Assert.NotNull(game.GetType("Il2CppManagers.Login.AccountOptionsState"));
+        Assert.True(DevLoginOutcome.IsLoginLanding("Landing"));
+        Assert.True(DevLoginOutcome.IsLoginLanding("LoginOptions"));
+        Assert.False(DevLoginOutcome.IsLoginLanding("MobileLanding"));
         Assert.False(DevLoginOutcome.IsLoginLanding("TryAutoLogin"));
         Assert.False(DevLoginOutcome.IsLoginLanding("CreateAccountOptions"));
     }

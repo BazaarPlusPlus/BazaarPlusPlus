@@ -534,9 +534,7 @@ internal static class AndroidRunMessageStream
                 [
                     initialize.PlayMode.ToString(),
                     initialize.SelectedHero.ToString(),
-#if BPP_ANDROID_BAZAAR_SDK
                     AndroidGameIds.Unboxed(() => initialize.TournamentSessionId)?.ToString(),
-#endif
                     AndroidGameIds.Unboxed(() => initialize.GameModeId)?.ToString(),
                 ]
             );

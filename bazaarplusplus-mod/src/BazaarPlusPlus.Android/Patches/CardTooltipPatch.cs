@@ -197,8 +197,8 @@ internal static class CardTooltipRenderPatch
     }
 }
 
-// RenderPassive and RenderPassiveEffectTextBlock take a by-ref list of native structs
-// on SDK builds. Read the rendered slots after the handler returns the list to its pool.
+// RenderPassive and RenderPassiveEffectTextBlock take a by-ref list of native structs.
+// Read the rendered slots after the handler returns the list to its pool.
 [HarmonyPatch(typeof(CardTooltipTypeHandler), nameof(CardTooltipTypeHandler.RenderPassiveEffects))]
 internal static class EnchantPreviewPassivePatch
 {
@@ -207,7 +207,6 @@ internal static class EnchantPreviewPassivePatch
     {
         try
         {
-#if BPP_ANDROID_BAZAAR_SDK
             var slots = controller.passiveEffectObjects;
             if (slots == null || slots.Length == 0)
                 return;
@@ -223,12 +222,6 @@ internal static class EnchantPreviewPassivePatch
                 AppendPreviews(controller, slot);
                 break;
             }
-#else
-            var passive = controller.passiveEffectText;
-            if (passive == null)
-                return;
-            AppendPreviews(controller, passive);
-#endif
             var text = passive.textObject?.text ?? string.Empty;
             var section = AndroidPatchHost.Features?.EnchantPreview?.TakePending(
                 passive.textObject
@@ -283,10 +276,8 @@ internal static class EnchantPreviewPassivePatch
     {
         controller.passiveEffectParentVisibilityControl?.SetVisible(true);
         controller.dividerParent?.SetActive(true);
-#if BPP_ANDROID_BAZAAR_SDK
         slot.SetVisible(true);
         slot.ShowQuestBorder(false);
-#endif
     }
 }
 

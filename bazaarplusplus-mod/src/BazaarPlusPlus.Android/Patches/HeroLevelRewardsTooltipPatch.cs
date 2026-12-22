@@ -66,12 +66,8 @@ internal static class HeroLevelRewardsTooltipPatch
                 return;
             }
 
-#if BPP_ANDROID_BAZAAR_SDK
             var slots = controller.passiveEffectObjects;
             var text = slots is { Length: > 0 } ? slots[0] : null;
-#else
-            var text = controller.passiveEffectText;
-#endif
             var visibility = controller.passiveEffectParentVisibilityControl;
             var block = controller.passiveEffectParent?.transform;
             var strip = controller._heroLevelTooltipViewComponent?._parent?.transform;
