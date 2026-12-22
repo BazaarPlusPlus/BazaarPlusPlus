@@ -49,7 +49,8 @@ internal sealed class GameCard
 
 internal sealed class GameData
 {
-    private const string DownloadUrl = "https://data.playthebazaar.com/static/GameData.db.zip";
+    private const string DownloadUrl =
+        "https://data.playthebazaar.com/bazaar/static/GameData.db.zip";
     private static readonly Regex GuidPattern = new(
         "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         RegexOptions.Compiled
