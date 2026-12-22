@@ -26,6 +26,7 @@ import {
 import {
   CardCatalog,
   CardTile,
+  DecisionReplay,
   EncounterArt,
   EncounterTile,
   createCardCatalogClient,
@@ -266,6 +267,86 @@ describe('EncounterArt native frames', () => {
   const frame = '11111111111111111111.webp';
   const mask = '22222222222222222222.webp';
   const encounter = { art: '/scene.webp', tier: 'Gold' } as const;
+
+  it('resolves a tierless PvE battle from its encounter definition', async () => {
+    const client = createCardCatalogClient({
+      fetch: async (url) =>
+        Response.json(
+          url.endsWith('index.json')
+            ? {
+                version: 4,
+                cards: {},
+                names: { beast: 'Beast' },
+                encounters: { en: 'encounters-en-11111111111111111111.json' },
+                cardChrome: {
+                  'frame-gold-encounter': frame,
+                  'frame-encounter-mask': mask
+                }
+              }
+            : {
+                version: 1,
+                encounters: {
+                  beast: { kind: 'monster', title: 'Beast', tier: 'Gold' }
+                }
+              }
+        )
+    });
+    await render(
+      <CardCatalog source={{ base: '/c/' }} locale="en" client={client}>
+        <DecisionReplay
+          replay={[
+            {
+              visit: {
+                order: 0,
+                day: null,
+                hour: null,
+                kind: 'monster',
+                encounter: null,
+                battleId: 'fight',
+                gold: null,
+                health: null,
+                gap: false
+              },
+              steps: [
+                {
+                  seq: 1,
+                  verb: 'monster',
+                  count: 1,
+                  card: null,
+                  result: null,
+                  amount: null,
+                  status: null,
+                  moment: null
+                }
+              ]
+            }
+          ]}
+          battles={
+            new Map([
+              [
+                'fight',
+                {
+                  encounterId: 'BEAST',
+                  opponentHero: null,
+                  opponentName: 'Beast',
+                  outcome: 'win'
+                }
+              ]
+            ])
+          }
+        />
+      </CardCatalog>
+    );
+    await vi.waitFor(() =>
+      expect(
+        container
+          .querySelector(
+            '.bpp-combatant .bpp-encounter-art[data-compact] .bpp-encounter-frame'
+          )
+          ?.getAttribute('src')
+      ).toBe('/c/' + frame)
+    );
+  });
 
   it.each(['frame', 'mask'])(
     'falls back to the CSS arch if the %s fails',

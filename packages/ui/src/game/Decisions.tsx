@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { EnchantLabel, type GameCard } from './Card';
-import { useCardCatalog } from './catalog';
+import { useCardCatalog, useEncounterCatalog } from './catalog';
 import type { ReplayDayDiffCard } from './DayChanges';
 import { FrameInspector } from './FrameInspector';
 import { BattleOutcomeBadge, type DecisionOptionHighlight } from './Decision';
@@ -145,12 +145,21 @@ export function DecisionReplay({
   annotateStep?: (context: ReplayStepContext) => ReplayStepAnnotation | null;
   className?: string;
 }) {
-  const { card, heroIcon, terms } = useCardCatalog();
+  const { card, chrome, heroIcon, terms } = useCardCatalog();
+  // Battle snapshots and older runs can identify an encounter only by template ID.
+  const { encounters } = useEncounterCatalog(!!chrome('frame-encounter-mask'));
   const labels = terms.replay;
   const display = useMemo(
     () => (c: ReplayCardRef) =>
-      card({ ...c, name: c.templateId ? names?.(c.templateId) : null }),
-    [card, names]
+      card({
+        ...c,
+        tier:
+          c.tier ??
+          encounters?.[c.templateId?.toLowerCase() ?? '']?.tier ??
+          null,
+        name: c.templateId ? names?.(c.templateId) : null
+      }),
+    [card, encounters, names]
   );
   const monsterCard = useMemo(
     () => (battle: ReplayBattle | undefined) => {
@@ -159,12 +168,12 @@ export function DecisionReplay({
       return card({
         templateId: id,
         type: 'CombatEncounter',
-        tier: null,
+        tier: encounters?.[id.toLowerCase()]?.tier ?? null,
         enchant: null,
         name: names?.(id) ?? battle.opponentName
       });
     },
-    [card, names]
+    [card, encounters, names]
   );
 
   const buildCombatView = useMemo(

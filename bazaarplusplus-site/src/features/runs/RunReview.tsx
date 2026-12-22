@@ -23,6 +23,7 @@ import {
   fillTerm,
   gameTerms,
   useCardCatalog,
+  useEncounterCatalog,
   type ReplayStepAnnotation,
   type ReplayStepContext
 } from '@bazaarplusplus/ui/game';
@@ -232,8 +233,15 @@ function Overview({
 }
 
 function useOfferCard(kind: ReviewChoice['kind']) {
-  const { card } = useCardCatalog();
-  return (offer: ReviewOffer) => card(offerCardInput(kind, offer));
+  const { card, chrome } = useCardCatalog();
+  const { encounters } = useEncounterCatalog(
+    kind !== 'pvp' && !!chrome('frame-encounter-mask')
+  );
+  return (offer: ReviewOffer) =>
+    card({
+      ...offerCardInput(kind, offer),
+      tier: encounters?.[offer.templateId.toLowerCase()]?.tier ?? null
+    });
 }
 
 function Offer({
