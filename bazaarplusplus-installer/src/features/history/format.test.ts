@@ -18,7 +18,7 @@ const enT = (key: Parameters<typeof formatMessage>[1]) =>
 describe('History game mode labels', () => {
   it.each([
     ['Ranked', '排位', 'Ranked'],
-    ['Unranked', '匹配', 'Unranked'],
+    ['Unranked', '普通', 'Unranked'],
     ['Normal', '普通', 'Normal'],
     ['Tournament', '锦标赛', 'Tournament'],
     ['tournament', '锦标赛', 'Tournament'],

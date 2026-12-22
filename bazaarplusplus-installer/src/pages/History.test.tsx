@@ -144,6 +144,150 @@ async function choose(label: string, value: string) {
   });
 }
 
+describe('history run summaries', () => {
+  it.each([
+    ['zh', '10胜 3负', '钻石 · 段位分 704 (+21)', '进行中', '尚无对战记录'],
+    ['en', '10W 3L', 'Diamond · Rating 704 (+21)', 'Active', 'No battles yet']
+  ])(
+    'presents completed and active runs in %s',
+    async (locale, record, title, status, empty) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      vi.mocked(listHistoryRuns).mockResolvedValue({
+        ...loadedPage(0, 2),
+        runs: [
+          {
+            ...runs[0],
+            losses: 3,
+            prestige: 10,
+            final_day: 13,
+            final_player_rank: 'Diamond',
+            final_player_rating: 704,
+            final_player_rating_delta: 21
+          },
+          {
+            ...runs[1],
+            result: 'in_progress',
+            victories: null,
+            losses: null,
+            ended_at_utc: null
+          }
+        ]
+      });
+      await render('/history');
+      const [completed, active] = container.querySelectorAll(
+        '.bpp-history-run-info'
+      );
+      expect(
+        completed
+          .querySelector('.bpp-history-run-title .bpp-outcome')
+          ?.getAttribute('data-tier')
+      ).toBe('gold');
+      expect(
+        completed.querySelector('.bpp-history-run-record')?.textContent
+      ).toBe(record);
+      expect(
+        completed
+          .querySelector('.bpp-history-run-rating')
+          ?.getAttribute('title')
+      ).toBe(title);
+      expect(completed.querySelector('[data-trend="up"]')?.textContent).toBe(
+        '+21'
+      );
+      expect(completed.textContent).not.toMatch(/Days|天数|D13/);
+      expect(active.querySelector('.bpp-outcome')?.textContent).toBe(status);
+      expect(
+        active.querySelector('.bpp-history-run-metrics')?.textContent
+      ).toBe(empty);
+      expect(active.querySelector('.bpp-history-run-rating')).toBeNull();
+      expect(active.textContent).not.toContain('—');
+    }
+  );
+
+  it('uses the same localized rank in the badge and rating tooltip', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(0, 1),
+      runs: [
+        {
+          ...runs[0],
+          final_player_rank: 'Legendary',
+          final_player_rating: 596,
+          final_player_rating_delta: -10
+        }
+      ]
+    });
+    await render('/history');
+    expect(container.querySelector('.bpp-rank-name')?.textContent).toBe('传奇');
+    expect(
+      container.querySelector('.bpp-history-run-rating')?.getAttribute('title')
+    ).toBe('传奇 · 段位分 596 (-10)');
+    expect(
+      container.querySelector('.bpp-outcome[data-tier="diamond"]')?.textContent
+    ).toBe('钻石胜利');
+  });
+
+  it('keeps zero wins and shows only the available record and rank fields', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(0, 3),
+      runs: [
+        {
+          ...runs[0],
+          result: 'loss',
+          victories: 0,
+          losses: 5,
+          final_player_rating: 596,
+          final_player_rating_delta: -10
+        },
+        {
+          ...runs[1],
+          result: 'abandoned',
+          victories: 7,
+          losses: null,
+          final_player_rank: 'Gold',
+          final_player_rating_delta: 12
+        },
+        {
+          ...runs[2],
+          result: 'loss',
+          victories: 4,
+          losses: 5,
+          game_mode: 'Unranked'
+        }
+      ]
+    });
+    await render('/history');
+    const [loss, abandoned, unranked] = container.querySelectorAll(
+      '.bpp-history-run-info'
+    );
+    expect(
+      loss.querySelector('.bpp-outcome[data-tier="misfortune"]')?.textContent
+    ).toBe('Defeat');
+    expect(loss.querySelector('.bpp-history-run-record')?.textContent).toBe(
+      '0W 5L'
+    );
+    expect(
+      loss.querySelector('.bpp-history-run-rating')?.getAttribute('title')
+    ).toBe('Rating 596 (-10)');
+    expect(loss.querySelector('[data-trend="down"]')?.textContent).toBe('-10');
+    expect(abandoned.querySelector('.bpp-outcome')?.textContent).toBe(
+      'Abandoned'
+    );
+    expect(
+      abandoned.querySelector('.bpp-history-run-record')?.textContent
+    ).toBe('7W');
+    const rankOnly = abandoned.querySelector('.bpp-history-run-rating');
+    expect(rankOnly?.getAttribute('title')).toBe('Gold');
+    expect(rankOnly?.textContent).toBe('Gold');
+    expect(rankOnly?.children).toHaveLength(1);
+    expect(
+      unranked.querySelector('.bpp-history-run-metrics')?.textContent
+    ).toBe('4W 5L');
+    expect(
+      unranked.querySelector('.bpp-history-run-footer')?.textContent
+    ).toContain('Unranked');
+  });
+});
+
 describe('history filters', () => {
   it('reads the first page of a new filter and keeps the filter in the URL', async () => {
     await render('/history?page=3');
