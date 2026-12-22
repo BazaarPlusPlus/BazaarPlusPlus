@@ -237,10 +237,7 @@ function RunRow({
 }) {
   const { locale, t } = useI18n();
   const result = formatRunResultLabel(run);
-  const ratingDelta =
-    run.final_player_rating === null
-      ? null
-      : formatRatingDelta(run.final_player_rating_delta);
+  const ratingDelta = formatRatingDelta(run.final_player_rating_delta);
   const rankName =
     run.final_player_rank && formatRank(run.final_player_rank, t);
   const rankTitle = [
@@ -272,74 +269,82 @@ function RunRow({
         fallbackLabel={fallbackLabel}
       />
       <span className="bpp-history-run-info">
-        <span className="bpp-history-run-title">
-          <HeroBadge
-            name={heroName(run.hero, locale, 'playable')}
-            heroKey={run.hero}
-            variant="portrait"
-          />
-          {result.tier ? (
-            <RunOutcomeBadge
-              tier={result.tier}
-              label={t(
-                result.tier === 'misfortune' ? 'historyDefeat' : result.key
-              )}
+        <span className="bpp-history-run-main">
+          <span className="bpp-history-run-title">
+            <HeroBadge
+              name={heroName(run.hero, locale, 'playable')}
+              heroKey={run.hero}
+              variant="portrait"
             />
-          ) : (
-            <span className="bpp-outcome" data-state={result.state}>
-              {t(
-                result.state === 'abandoned'
-                  ? 'runStatusAbandoned'
-                  : 'runStatusActive'
-              )}
-            </span>
-          )}
-          <ChevronRight
-            size={16}
-            className="bpp-history-run-chevron"
-            aria-label={t('viewDetail')}
-          />
-        </span>
-        <span className="bpp-history-run-metrics">
-          {run.victories === null ? (
-            <span className="bpp-history-run-empty">
-              {t('historyNoBattles')}
-            </span>
-          ) : (
-            <span className="bpp-history-run-record">
-              <span className="bpp-history-run-wins">
-                <strong>{run.victories}</strong>
-                {t('historyWinUnit')}
+            {result.tier ? (
+              <RunOutcomeBadge
+                tier={result.tier}
+                label={t(
+                  result.tier === 'misfortune' ? 'historyDefeat' : result.key
+                )}
+              />
+            ) : (
+              <span className="bpp-outcome" data-state={result.state}>
+                {t(
+                  result.state === 'abandoned'
+                    ? 'runStatusAbandoned'
+                    : 'runStatusActive'
+                )}
               </span>
-              {run.losses !== null && (
-                <>
-                  {' '}
-                  {run.losses}
-                  {t('historyLossUnit')}
-                </>
-              )}
-            </span>
-          )}
-          {rankTitle && (
-            <span className="bpp-history-run-rating" title={rankTitle}>
-              {run.final_player_rank && (
-                <RankBadge
-                  rank={run.final_player_rank}
-                  label={rankName}
-                  compact
-                />
-              )}
-              {run.final_player_rating}
-              {ratingDelta && run.final_player_rating_delta !== null && (
-                <span
-                  className="bpp-history-rating-delta"
-                  data-trend={ratingDeltaTrend(run.final_player_rating_delta)}
-                >
-                  {ratingDelta}
+            )}
+            <ChevronRight
+              size={16}
+              className="bpp-history-run-chevron"
+              aria-label={t('viewDetail')}
+            />
+          </span>
+          <span className="bpp-history-run-metrics">
+            {run.victories === null ? (
+              <span className="bpp-history-run-empty">
+                {t('historyNoBattles')}
+              </span>
+            ) : (
+              <span className="bpp-history-run-record">
+                <span className="bpp-history-run-wins">
+                  <strong>{run.victories}</strong>
+                  {t('historyWinUnit')}
                 </span>
-              )}
-            </span>
-          )}
+                {run.losses !== null && (
+                  <>
+                    {' '}
+                    {run.losses}
+                    {t('historyLossUnit')}
+                  </>
+                )}
+              </span>
+            )}
+            {rankTitle && (
+              <span className="bpp-history-run-rating" title={rankTitle}>
+                {run.final_player_rank && (
+                  <RankBadge
+                    rank={run.final_player_rank}
+                    label={rankName}
+                    compact
+                  />
+                )}
+                {run.final_player_rating !== null && (
+                  <span>
+                    {run.final_player_rating}
+                    {ratingDelta && run.final_player_rating_delta !== null && (
+                      <span
+                        className="bpp-history-rating-delta"
+                        data-trend={ratingDeltaTrend(
+                          run.final_player_rating_delta
+                        )}
+                      >
+                        {ratingDelta}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
         </span>
         <span className="bpp-history-run-footer">
           <time dateTime={run.started_at_utc}>

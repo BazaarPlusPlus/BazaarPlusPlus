@@ -243,7 +243,8 @@ describe('history run summaries', () => {
           result: 'abandoned',
           victories: 7,
           losses: null,
-          final_player_rank: 'Gold'
+          final_player_rank: 'Gold',
+          final_player_rating_delta: 12
         },
         {
           ...runs[2],
@@ -274,9 +275,10 @@ describe('history run summaries', () => {
     expect(
       abandoned.querySelector('.bpp-history-run-record')?.textContent
     ).toBe('7W');
-    expect(
-      abandoned.querySelector('.bpp-history-run-rating')?.getAttribute('title')
-    ).toBe('Gold');
+    const rankOnly = abandoned.querySelector('.bpp-history-run-rating');
+    expect(rankOnly?.getAttribute('title')).toBe('Gold');
+    expect(rankOnly?.textContent).toBe('Gold');
+    expect(rankOnly?.children).toHaveLength(1);
     expect(
       unranked.querySelector('.bpp-history-run-metrics')?.textContent
     ).toBe('4W 5L');
