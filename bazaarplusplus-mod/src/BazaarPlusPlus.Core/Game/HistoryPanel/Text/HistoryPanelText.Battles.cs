@@ -30,6 +30,11 @@ public static partial class HistoryPanelText
     public static string BoardChallengerTitle() =>
         FormatSimple("Challenger's build", "挑战者阵容", "挑戰者陣容");
 
+    public static string RunWins(int wins) => FormatSimple($"{wins}W", $"{wins}胜", $"{wins}勝");
+
+    public static string RunLosses(int losses) =>
+        FormatSimple($"{losses}L", $"{losses}负", $"{losses}負");
+
     public static string BattleWon() => FormatSimple("Won", "胜利", "勝利");
 
     public static string BattleLost() => FormatSimple("Lost", "失败", "失敗");

@@ -109,6 +109,8 @@ public sealed class HistoryPanelViewModel
 
     public HistoryBoardTitles BoardTitles { get; set; }
 
+    public HistoryRunScore? RunScore { get; set; }
+
     public int SelectedRunIndex { get; set; }
 
     public int SelectedBattleIndex { get; set; }

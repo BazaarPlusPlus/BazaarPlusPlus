@@ -13,12 +13,23 @@ public static class HistoryRunColumns
         $"CASE WHEN status = 'active' AND NOT {RunLogStore.ResumableRunCondition(RunLogSchema.RunsTableName)} "
         + "THEN 'abandoned' ELSE status END AS run_status";
 
+    // Active and unfinished History-Only runs have no final totals. Count across all
+    // local battles, independent of the current page. SUM stays NULL without a known outcome.
+    private static string RunTotal(string column, int outcome) =>
+        "CASE WHEN victories IS NULL AND losses IS NULL THEN "
+        + $"(SELECT SUM(NULLIF(({RunLogSchema.HistoryRecorderOutcome}), 0) = {outcome}) "
+        + "FROM battles INDEXED BY idx_battles_history_local WHERE source = 'LOCAL' AND battles.run_id = runs.run_id) "
+        + $"ELSE {column} END AS {column}";
+
     public static readonly string Select =
         "run_id, hero, game_mode, started_at_ms, last_seen_at_ms, player_rank, player_rating, "
         + RunStatusColumn
         + ", day, hour, final_day, final_hour, max_health AS final_max_health, "
         + "prestige AS final_prestige, level AS final_level, income AS final_income, gold AS final_gold, "
-        + "victories, losses, ended_at_ms, "
+        + RunTotal("victories", 1)
+        + ", "
+        + RunTotal("losses", -1)
+        + ", ended_at_ms, "
         + "final_player_rank, final_player_rating, final_player_rating_delta, "
         + $"CASE WHEN {BundleQueueStore.ProtectedRunCondition(RunLogSchema.RunsTableName)} THEN 1 ELSE 0 END AS seal_protected";
 }

@@ -36,7 +36,8 @@ internal sealed partial class HistoryPanelView
         _statusLabel = null!,
         _opponentOwner = null!,
         _opponentCaption = null!,
-        _playerOwner = null!;
+        _playerOwner = null!,
+        _playerRecord = null!;
     private Image _opponentRank = null!;
     private KitButton[] _tabs = Array.Empty<KitButton>();
     private KitButton[] _outcomes = Array.Empty<KitButton>();
@@ -192,6 +193,12 @@ internal sealed partial class HistoryPanelView
         // A Section line is higher than its glyphs: a shorter box makes the ellipsis clear it.
         DesktopKit.Size(player, -1, DesktopKit.RowArt);
         _playerOwner = Flexible(kit.Text(player.transform, string.Empty, KitTextRole.Section));
+        _playerRecord = kit.Text(
+            player.transform,
+            string.Empty,
+            KitTextRole.Meta,
+            alignment: TextAlignmentOptions.MidlineRight
+        );
         _playerHead = player.gameObject;
 
         // The model lists battles newest first, opposite the strip's chronological order.
@@ -304,6 +311,11 @@ internal sealed partial class HistoryPanelView
             titles.OutcomeText.Length == 0
                 ? titles.Lower
                 : $"{titles.Lower} · {Tinted(titles.OutcomeText, OutcomeColor(titles.Outcome))}";
+        _playerRecord.gameObject.SetActive(runs && m.RunScore != null);
+        if (runs && m.RunScore is { } score)
+            _playerRecord.text = score.Format(
+                static (text, tone) => Tinted(text, OutcomeColor(tone))
+            );
         var selected = m.SelectedBattleIndex;
         string? rank = null;
         var caption = string.Empty;

@@ -262,6 +262,8 @@ public static class HistoryPanelViewModelBuilder
                     ? visibleBattles.Select(HistoryPanelRows.Timeline).ToList()
                     : new List<HistoryTimelineItem>(),
             BoardTitles = HistoryPanelRows.Titles(showsBothBoards, selectedBattle),
+            RunScore =
+                section == HistorySectionMode.Runs ? HistoryPanelRows.RunScore(selectedRun) : null,
             ShowsBothBoards = showsBothBoards,
             FavoritesTabVisible = coordinator?.FavoritesAvailable == true,
             FavoriteButtonVisible = favoriteButton.Visible,

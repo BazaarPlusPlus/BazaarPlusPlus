@@ -2,7 +2,10 @@
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
+using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.ModApi.Clients;
+using BazaarPlusPlus.Storage.RunLog;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 public sealed class HistoryPanelFactoryTests
@@ -19,6 +22,39 @@ public sealed class HistoryPanelFactoryTests
     public void TestWhitespaceDbPathDegradesRepositoryAndGhostSync()
     {
         AssertDegradedChain(BuildDataServiceForDbPath("   "), "whitespace");
+    }
+
+    [Fact]
+    public void DesktopUsesFinalRunScoreEvenWhenTheRecordedBattleWasALoss()
+    {
+        var path = Path.GetTempFileName();
+        L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
+        try
+        {
+            using var db = new SqliteConnection($"Data Source={path}");
+            db.Open();
+            RunLogSchema.EnsureInitialized(db);
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                INSERT INTO runs (run_id, hero, game_mode, status, started_at_ms, last_seen_at_ms, victories, losses)
+                VALUES ('finished', 'Vanessa', 'Ranked', 'completed', 1, 2, 10, 0);
+                INSERT INTO battles (battle_id, run_id, source, recorded_at_ms, local_payload_state, combat_kind, result)
+                VALUES ('battle', 'finished', 'LOCAL', 1, 'missing', 'PVPCombat', 'loss');
+                """;
+            command.ExecuteNonQuery();
+            var run = BuildDataServiceForDbPath(path).LoadRuns(new(), null).Rows.Single();
+            var score = HistoryPanelRows.RunScore(run);
+            Assert(
+                score?.Format((text, tone) => $"{tone}({text})") == "Won(10W) Lost(0L)",
+                "The score must keep a known zero and the two outcome colors."
+            );
+        }
+        finally
+        {
+            L.Reset();
+            SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
     }
 
     private static HistoryPanelDataService BuildDataServiceForDbPath(string runLogDatabasePath)

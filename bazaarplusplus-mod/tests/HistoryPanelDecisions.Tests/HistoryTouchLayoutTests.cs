@@ -181,6 +181,23 @@ public sealed class HistoryTouchLayoutTests
                 ]
             );
         }
+        RequireLaidOut(
+            name + " player header",
+            layout.Detail,
+            [
+                ("title", layout.LowerBoardTitle),
+                ("record", layout.PlayerRecord),
+                ("board", layout.LowerBoard),
+            ]
+        );
+        Require(
+            Near(layout.LowerBoardTitle.CenterX, layout.LowerBoard.CenterX)
+                && Near(layout.PlayerRecord.Right, layout.LowerBoard.Right)
+                && Near(layout.PlayerRecord.CenterY, layout.LowerBoardTitle.CenterY)
+                && layout.LowerBoardTitle.Width >= 10f * layout.BodyFont
+                && layout.PlayerRecord.Width >= 6f * layout.BodyFont,
+            $"{name}: the player title and run record fit on one line ({layout.LowerBoardTitle}, {layout.PlayerRecord})."
+        );
         RequireLaidOut(name + " detail", layout.Detail, detail.ToArray());
         RequireLaidOut(
             name + " paged battles",
