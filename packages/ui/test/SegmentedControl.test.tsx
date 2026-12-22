@@ -1,8 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vite-plus/test';
 import { SegmentedControl } from '../src/index';
 
 describe('SegmentedControl', () => {
+  it('keeps its height as a flex child of a scrolling DialogBody', () => {
+    const css = readFileSync(
+      new URL('../styles/primitives.css', import.meta.url),
+      'utf8'
+    );
+    expect(css).toMatch(/\.bpp-segmented-control\s*\{[^}]*flex-shrink:\s*0;/);
+  });
+
   it('labels the radio group and exposes option, checked, and disabled semantics', () => {
     const html = renderToStaticMarkup(
       <SegmentedControl

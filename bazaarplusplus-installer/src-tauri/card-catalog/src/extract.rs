@@ -34,7 +34,7 @@ const MIN_SKILL_SHARE: f64 = 0.90;
 const MIN_ENCOUNTER_SHARE: f64 = 0.90;
 const MIN_HERO_COUNT: usize = 8;
 const MIN_ICON_COUNT: usize = 30;
-const MIN_CARD_CHROME_COUNT: usize = 31;
+const MIN_CARD_CHROME_COUNT: usize = 37;
 
 const CARD_CHROME_BUNDLE: &str = "cardframes_assets_all.bundle";
 
@@ -56,6 +56,12 @@ const ITEM_FRAME_LARGE_WIDTH: usize = 688 + ITEM_FRAME_BLEED_X * 2;
 // before downscaling to 256x256 aligns every tier's inner circle identically.
 const SKILL_FRAME_CANVAS: usize = 492;
 const SKILL_FRAME_OUTPUT_SIZE: usize = 256;
+// All encounter tiers use the same canvas. The interior sprite is registered to it
+// in normalized coordinates but authored at a lower resolution (512 x 454).
+const ENCOUNTER_FRAME_WIDTH: usize = 729;
+const ENCOUNTER_FRAME_HEIGHT: usize = 647;
+const ENCOUNTER_MASK_SPRITE: &str = "EncounterFrame_Interior_TUI";
+const ENCOUNTER_MASK_KEY: &str = "frame-encounter-mask";
 const AMMO_PIP_OUTPUT_SIZE: usize = 64;
 const MULTICAST_OUTPUT_WIDTH: usize = 134;
 const MULTICAST_OUTPUT_HEIGHT: usize = 128;
@@ -64,12 +70,38 @@ const MULTICAST_OUTPUT_HEIGHT: usize = 128;
 enum CardChromeKind {
     ItemFrame { target_w: usize },
     SkillFrame,
+    EncounterFrame,
     Native,
     Resize { width: usize, height: usize },
 }
 
 /// Canonical card chrome key → (Unity Sprite `m_Name`, normalization mode).
-const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 31] = [
+const CARD_CHROME_SPRITES: [(&str, &str, CardChromeKind); 36] = [
+    (
+        "frame-bronze-encounter",
+        "EncounterFrame_Bronze_TUI",
+        CardChromeKind::EncounterFrame,
+    ),
+    (
+        "frame-silver-encounter",
+        "EncounterFrame_Silver_TUI",
+        CardChromeKind::EncounterFrame,
+    ),
+    (
+        "frame-gold-encounter",
+        "EncounterFrame_Gold_TUI",
+        CardChromeKind::EncounterFrame,
+    ),
+    (
+        "frame-diamond-encounter",
+        "EncounterFrame_Diamond_TUI",
+        CardChromeKind::EncounterFrame,
+    ),
+    (
+        "frame-legendary-encounter",
+        "EncounterFrame_Legendary_TUI",
+        CardChromeKind::EncounterFrame,
+    ),
     (
         "frame-bronze-1",
         "Card_PreviewFrame_Bronze_Small_TUI",
@@ -800,7 +832,60 @@ fn normalize_skill_frame(image: &Image) -> (Vec<u8>, usize, usize) {
     )
 }
 
-fn encode_card_chrome(image: &Image, kind: CardChromeKind) -> Result<Vec<u8>> {
+// The standalone encounter textures include registration padding. Unity's
+// textureRect trims different margins from each tier and from the mask.
+fn encounter_texture(env: &Env, file: &Serialized, pid: i64) -> Result<Raw> {
+    let sprite = file.read(pid)?;
+    let (texture, id) = env.deref(file, sprite.at("m_RD.texture")?)?;
+    texture_raw(env, &texture, id, true)
+}
+
+fn normalize_encounter_mask(image: &Image) -> Image {
+    let (width, height) = (ENCOUNTER_FRAME_WIDTH, ENCOUNTER_FRAME_HEIGHT);
+    let mut rgba = resize_rgba(
+        &image.rgba,
+        image.width,
+        image.height,
+        width,
+        height,
+        Filter::Lanczos,
+    );
+    // Remove compression speckles in the solid interior before cutting the frames.
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel[3] = if pixel[3] >= 128 { 255 } else { 0 };
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+fn hollow_encounter_frame(frame: &mut Image, mask: &Image) -> Result<()> {
+    let (w, h) = (mask.width, mask.height);
+    if (frame.width, frame.height) != (w, h) {
+        bail!("unexpected encounter frame dimensions");
+    }
+    // Leave a two-pixel overlap under the bevel. Complementary alpha edges alone
+    // show a seam when the browser downsamples the two layers independently.
+    for y in 2..h - 2 {
+        for x in 2..w - 2 {
+            if [(x, y), (x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)]
+                .into_iter()
+                .all(|(i, j)| alpha_at(mask, i, j) != 0)
+            {
+                frame.rgba[(y * w + x) * 4 + 3] = 0;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn encode_card_chrome(
+    image: &mut Image,
+    kind: CardChromeKind,
+    encounter_mask: Option<&Image>,
+) -> Result<Vec<u8>> {
     match kind {
         CardChromeKind::ItemFrame { target_w } => {
             let (px, w, h) = normalize_item_frame(image, target_w);
@@ -809,6 +894,10 @@ fn encode_card_chrome(image: &Image, kind: CardChromeKind) -> Result<Vec<u8>> {
         CardChromeKind::SkillFrame => {
             let (px, w, h) = normalize_skill_frame(image);
             encode_chrome_webp(&px, w, h)
+        }
+        CardChromeKind::EncounterFrame => {
+            hollow_encounter_frame(image, encounter_mask.context("missing encounter mask")?)?;
+            encode_chrome_webp(&image.rgba, image.width, image.height)
         }
         CardChromeKind::Native => encode_chrome_webp(&image.rgba, image.width, image.height),
         CardChromeKind::Resize { width, height } => {
@@ -1765,6 +1854,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             let wanted: HashSet<&str> = CARD_CHROME_SPRITES
                 .iter()
                 .map(|&(_, sprite, _)| sprite)
+                .chain([ENCOUNTER_MASK_SPRITE])
                 .collect();
             let mut named_sprites = HashMap::new();
             for fname in &files {
@@ -1791,6 +1881,21 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                 }
             }
 
+            // Decode the shared mask once, before the five frame encoders run in parallel.
+            let encounter_mask = named_sprites
+                .get(ENCOUNTER_MASK_SPRITE)
+                .map(|(file, pid)| -> Result<Image> {
+                    let raw = encounter_texture(&env, file, *pid)?;
+                    let mask = normalize_encounter_mask(&raw.decode()?);
+                    let data = encode_chrome_webp(&mask.rgba, mask.width, mask.height)?;
+                    card_chrome.insert(
+                        ENCOUNTER_MASK_KEY.to_owned(),
+                        Asset::Art.write(out_dir, &data)?,
+                    );
+                    Ok(mask)
+                })
+                .transpose()?;
+
             struct Pass4Job {
                 key: &'static str,
                 kind: CardChromeKind,
@@ -1804,7 +1909,12 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                         let Some((file, pid)) = named_sprites.get(name) else {
                             continue;
                         };
-                        match sprite_raw_with_atlas(&env, file, *pid, Some(&atlas)) {
+                        let sprite = if kind == CardChromeKind::EncounterFrame {
+                            encounter_texture(&env, file, *pid)
+                        } else {
+                            sprite_raw_with_atlas(&env, file, *pid, Some(&atlas))
+                        };
+                        match sprite {
                             Ok(raw) => {
                                 jobs.send(Pass4Job { key, kind, raw })
                                     .map_err(|_| anyhow!("card chrome encoders stopped"))?;
@@ -1818,8 +1928,8 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                 },
                 |job: Pass4Job| -> (&'static str, Result<String>) {
                     let res = (|| -> Result<String> {
-                        let img = job.raw.decode()?;
-                        let data = encode_card_chrome(&img, job.kind)?;
+                        let mut img = job.raw.decode()?;
+                        let data = encode_card_chrome(&mut img, job.kind, encounter_mask.as_ref())?;
                         Asset::Art.write(out_dir, &data)
                     })();
                     (job.key, res)
@@ -2203,7 +2313,10 @@ mod tests {
             assert_eq!(actual, expected, "{field}");
         };
         check("icons", &UI_ICONS.map(|(key, _)| key));
-        check("cardChrome", &CARD_CHROME_SPRITES.map(|(key, _, _)| key));
+        let mut chrome = CARD_CHROME_SPRITES.map(|(key, _, _)| key).to_vec();
+        chrome.push(ENCOUNTER_MASK_KEY);
+        assert_eq!(chrome.len(), MIN_CARD_CHROME_COUNT);
+        check("cardChrome", &chrome);
         assert_eq!(schema["heroCodes"], json!(BTreeMap::from(HERO_CODES)));
         let tiers = crate::text::TIER_ORDER;
         assert_eq!(schema["tierOrder"].as_object().unwrap().len(), tiers.len());
@@ -2458,6 +2571,30 @@ mod tests {
         let oversized = frame_fixture(300, 600, 40, 60, 245, 485);
         let (_, ow, oh) = normalize_item_frame(&oversized, ITEM_FRAME_SMALL_WIDTH);
         assert_eq!((ow, oh), (ITEM_FRAME_SMALL_WIDTH, ITEM_FRAME_HEIGHT));
+    }
+
+    #[test]
+    fn encounter_mask_and_hollow_frame_share_a_canvas_and_overlap_at_the_rim() {
+        let mut interior = frame_fixture(100, 100, 12, 16, 88, 88);
+        for pixel in interior.rgba.as_chunks_mut::<4>().0 {
+            pixel[3] = 255 - pixel[3];
+        }
+        let mask = normalize_encounter_mask(&interior);
+        let (w, h) = (ENCOUNTER_FRAME_WIDTH, ENCOUNTER_FRAME_HEIGHT);
+        let mut frame = Image {
+            width: w,
+            height: h,
+            rgba: vec![255; w * h * 4],
+        };
+        hollow_encounter_frame(&mut frame, &mask).unwrap();
+        assert_eq!((mask.width, mask.height), (frame.width, frame.height));
+        assert_eq!(alpha_at(&mask, w / 2, h / 2), 255);
+        assert_eq!(alpha_at(&mask, 0, 0), 0);
+        assert_eq!(alpha_at(&frame, w / 2, h / 2), 0);
+        let edge = (0..w).find(|&x| alpha_at(&mask, x, h / 2) > 0).unwrap();
+        assert!(alpha_at(&frame, edge - 1, h / 2) > 0);
+        assert!(alpha_at(&frame, edge + 1, h / 2) > 0);
+        assert_eq!(alpha_at(&frame, edge + 2, h / 2), 0);
     }
 
     #[test]

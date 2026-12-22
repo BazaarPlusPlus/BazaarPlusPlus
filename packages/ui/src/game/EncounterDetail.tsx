@@ -246,7 +246,7 @@ function NonMonsterEncounterDetail({
       data-preview={preview || undefined}
     >
       <header className="bpp-encounter-detail-head">
-        <EncounterArt encounter={encounter} />
+        <EncounterArt encounter={{ ...encounter, tier }} />
         <div className="bpp-encounter-detail-title">
           <div className="bpp-encounter-detail-badges">
             <span className="bpp-encounter-kind-pill" data-kind={kind}>

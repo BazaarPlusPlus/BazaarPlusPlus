@@ -7,6 +7,7 @@ import {
   usePreview,
   type GameCard
 } from './Card';
+import { useOptionalCardCatalog } from './catalog';
 import { VisitKindIcon } from './game-icons';
 
 type EncounterArtwork = Pick<
@@ -26,6 +27,17 @@ export function EncounterArt({
   className?: string;
 }) {
   const { art, encounterArt, encounterKind, tier } = encounter;
+  const catalog = useOptionalCardCatalog();
+  const [failedChrome, setFailedChrome] = useState<string | null>(null);
+  const frame =
+    tier && catalog?.chrome(`frame-${tier.toLowerCase()}-encounter`);
+  const mask = frame && catalog?.chrome('frame-encounter-mask');
+  const native =
+    frame && mask && failedChrome !== frame && failedChrome !== mask;
+  const aperture = native ? `url(${JSON.stringify(mask)})` : undefined;
+  // Let hair and hats cross the arch while keeping the sides and sill masked.
+  const portraitMask =
+    aperture && `${aperture}, linear-gradient(black 25%, transparent 25%)`;
   const [failed, setFailed] = useState<string | null>(null);
   const pair =
     encounterArt && `${encounterArt.background} ${encounterArt.portrait}`;
@@ -34,11 +46,15 @@ export function EncounterArt({
     <span
       className={cx('bpp-encounter-art', tierClass(tier), className)}
       data-compact={compact || undefined}
+      data-frame={native ? 'native' : undefined}
       data-layered={!!layers || undefined}
       aria-hidden="true"
     >
       <span className="bpp-encounter-scene">
-        <span className="bpp-encounter-window">
+        <span
+          className="bpp-encounter-window"
+          style={{ maskImage: aperture, WebkitMaskImage: aperture }}
+        >
           {layers ? (
             <img
               className="bpp-card-art"
@@ -61,9 +77,28 @@ export function EncounterArt({
           )}
         </span>
       </span>
+      {native && (
+        <>
+          {/* CSS masks have no error event. Match the mask's anonymous CORS request. */}
+          <img
+            hidden
+            src={mask}
+            alt=""
+            crossOrigin="anonymous"
+            onError={() => setFailedChrome(mask)}
+          />
+          <img
+            className="bpp-encounter-frame"
+            src={frame}
+            alt=""
+            onError={() => setFailedChrome(frame)}
+          />
+        </>
+      )}
       {layers && (
         <img
           className="bpp-encounter-portrait"
+          style={{ maskImage: portraitMask, WebkitMaskImage: portraitMask }}
           data-full-bleed={layers.fullBleed || undefined}
           src={layers.portrait}
           alt=""

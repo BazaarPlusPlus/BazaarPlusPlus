@@ -615,6 +615,7 @@
 
   .bpp-segmented-control {
     display: inline-flex;
+    flex-shrink: 0;
     max-width: 100%;
     overflow-x: auto;
     gap: var(--bpp-space-2);
