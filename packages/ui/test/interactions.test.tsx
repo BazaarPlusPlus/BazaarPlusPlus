@@ -26,6 +26,7 @@ import {
 import {
   CardCatalog,
   CardTile,
+  EncounterArt,
   EncounterTile,
   createCardCatalogClient,
   useCardCatalog,
@@ -260,6 +261,74 @@ function CardStatsProbe() {
     </div>
   );
 }
+
+describe('EncounterArt native frames', () => {
+  const frame = '11111111111111111111.webp';
+  const mask = '22222222222222222222.webp';
+  const encounter = { art: '/scene.webp', tier: 'Gold' } as const;
+
+  it.each(['frame', 'mask'])(
+    'falls back to the CSS arch if the %s fails',
+    async (failed) => {
+      const client = createCardCatalogClient({
+        fetch: async () =>
+          Response.json({
+            version: 4,
+            cards: {},
+            names: {},
+            cardChrome: {
+              'frame-gold-encounter': frame,
+              'frame-encounter-mask': mask
+            }
+          })
+      });
+      await render(
+        <CardCatalog source={{ base: '/c/' }} locale="en" client={client}>
+          <EncounterArt encounter={encounter} />
+          <EncounterArt
+            compact
+            encounter={{
+              ...encounter,
+              encounterArt: {
+                background: '/background.webp',
+                portrait: '/portrait.webp',
+                fullBleed: true
+              }
+            }}
+          />
+          <EncounterArt encounter={{ ...encounter, tier: 'Bronze' }} />
+          <EncounterArt encounter={{ ...encounter, tier: null }} />
+        </CardCatalog>
+      );
+      await vi.waitFor(() =>
+        expect(
+          container.querySelectorAll('[data-frame="native"]')
+        ).toHaveLength(2)
+      );
+      const [single, layered] =
+        container.querySelectorAll('.bpp-encounter-art');
+      const window = single.querySelector<HTMLElement>(
+        '.bpp-encounter-window'
+      )!;
+      expect(window.style.maskImage).toContain(mask);
+      expect(
+        layered.querySelector('.bpp-encounter-portrait[data-full-bleed]')
+      ).not.toBeNull();
+      const file = failed === 'frame' ? frame : mask;
+      await act(async () => {
+        single
+          .querySelector(`img[src="/c/${file}"]`)!
+          .dispatchEvent(new Event('error'));
+      });
+      expect(single.hasAttribute('data-frame')).toBe(false);
+      expect(window.style.maskImage).toBe('');
+      expect(single.querySelector('.bpp-card-art')?.getAttribute('src')).toBe(
+        encounter.art
+      );
+      expect(layered.querySelector('.bpp-encounter-frame')).not.toBeNull();
+    }
+  );
+});
 
 describe('CardStats dual-mode, compact high-ammo, fallback & a11y', () => {
   const frameFile = '11111111111111111111.webp';

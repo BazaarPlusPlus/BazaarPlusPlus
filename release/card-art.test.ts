@@ -58,6 +58,16 @@ function artDirectory(files: string[]) {
   const diamondTrophy = digest('trophy-diamond') + '.webp';
   const frameDiamond3 = digest('frame-diamond-3') + '.webp';
   const frameLegendarySkill = digest('frame-legendary-skill') + '.webp';
+  const encounterChrome = Object.fromEntries(
+    [
+      'frame-bronze-encounter',
+      'frame-silver-encounter',
+      'frame-gold-encounter',
+      'frame-diamond-encounter',
+      'frame-legendary-encounter',
+      'frame-encounter-mask'
+    ].map((key) => [key, digest(key) + '.webp'])
+  );
   const gemDamage = digest('gem-damage') + '.webp';
   const ammoBar = digest('ammo-bar') + '.webp';
   const multicastPlate = digest('multicast-plate') + '.webp';
@@ -92,6 +102,7 @@ function artDirectory(files: string[]) {
     [diamondTrophy, 'trophy-diamond'],
     [frameDiamond3, 'frame-diamond-3'],
     [frameLegendarySkill, 'frame-legendary-skill'],
+    ...Object.entries(encounterChrome).map(([key, file]) => [file, key]),
     [gemDamage, 'gem-damage'],
     [ammoBar, 'ammo-bar'],
     [multicastPlate, 'multicast-plate'],
@@ -123,6 +134,7 @@ function artDirectory(files: string[]) {
       cardChrome: {
         'frame-diamond-3': frameDiamond3,
         'frame-legendary-skill': frameLegendarySkill,
+        ...encounterChrome,
         'gem-damage': gemDamage,
         'ammo-bar': ammoBar,
         'multicast-plate': multicastPlate
@@ -162,7 +174,7 @@ test('previous-files prints only validated locale names from a stale export', ()
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(16);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(22);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -171,7 +183,7 @@ test('a second publish skips unchanged content-addressed objects without PUTs', 
   const dir = artDirectory([]);
   await publishCardArt(dir, store);
   store.order.length = 0;
-  await expect(publishCardArt(dir, store)).resolves.toBe(16);
+  await expect(publishCardArt(dir, store)).resolves.toBe(22);
   expect(store.order).toEqual([]);
 });
 
@@ -233,6 +245,10 @@ test('the art is stale until the index has both the buildid and the GameData', a
     stale: true
   });
   const published = JSON.parse(fs.readFileSync(index, 'utf8'));
+  const oldChrome = structuredClone(published);
+  delete oldChrome.cardChrome['frame-encounter-mask'];
+  fs.writeFileSync(index, JSON.stringify(oldChrome));
+  await expect(stale(index, 'e1')).resolves.toMatchObject({ stale: true });
   delete published.icons['trophy-diamond'];
   fs.writeFileSync(index, JSON.stringify(published));
   await expect(stale(index, 'e1')).resolves.toMatchObject({ stale: true });
@@ -408,7 +424,7 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   index.encounterArt = { retired: { background, portrait } };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(16);
+  await expect(publishCardArt(dir, store)).resolves.toBe(22);
   expect(store.order.at(-1)).toBe('index.json');
   store.order.length = 0;
   store.objects.delete(portrait);
@@ -437,7 +453,7 @@ test('encounterArt preserves optional boolean fullBleed and rejects non-boolean 
   };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(16);
+  await expect(publishCardArt(dir, store)).resolves.toBe(22);
   const published = JSON.parse(
     store.objects.get('index.json')!.bytes.toString('utf8')
   );

@@ -773,6 +773,50 @@
       0 25%
     );
   }
+  .bpp-encounter-art[data-frame='native'] {
+    aspect-ratio: 729 / 647;
+  }
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-scene,
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-window {
+    inset: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-scene {
+    background: none;
+  }
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-scene::before,
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-window::after {
+    content: none;
+  }
+  .bpp-encounter-frame,
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-portrait {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-window,
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-portrait {
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+  /* The opening spans x 12.5–87.7%, y 16.3–87.4% of the source canvas. */
+  .bpp-encounter-art[data-frame='native'] .bpp-card-art {
+    inset: 15% 11% 11%;
+    width: 78%;
+    height: 74%;
+  }
+  .bpp-encounter-art[data-frame='native'] .bpp-encounter-portrait {
+    box-sizing: border-box;
+    padding: 0 8% 10%;
+    clip-path: none;
+  }
+  .bpp-encounter-art[data-frame='native']
+    .bpp-encounter-portrait[data-full-bleed] {
+    padding: 5% 11% 10%;
+  }
   .bpp-encounter-copy {
     display: grid;
     min-width: 0;
