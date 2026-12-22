@@ -96,6 +96,7 @@ internal sealed class NativeBoardCardRental : IDisposable
     {
         // The game's pool hands this card to its own screens next, so BPP's bar comes off.
         NativeCardAmmoBar.Remove(Card);
+        NativeCardSetUp.ResetForReuse(Card);
         if (Card._currentFrame != null)
         {
             RestoreFrameLayout();

@@ -178,6 +178,7 @@ internal sealed class NativeCardPreviewFactory
             NativeCardPreviewReflection.ApplyLayerRecursive(card.gameObject, owner.Layer);
 
             var kept = NativeCardSetUp.Keep(instance);
+            NativeCardSetUp.ResetForReuse(card as CardPreviewBase);
             var setUpFailure = await NativeCardPreviewRuntime.InvokeSetUpSafe(
                 card,
                 template,
