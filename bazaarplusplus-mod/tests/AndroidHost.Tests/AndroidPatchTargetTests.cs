@@ -1,5 +1,7 @@
 using System.Reflection;
 using BazaarPlusPlus.Android.Host;
+using BazaarPlusPlus.Android.Patches;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Mono.Cecil;
 using Xunit;
 
@@ -68,6 +70,9 @@ public sealed class AndroidPatchTargetTests
                     );
                 }
                 var target = Assert.Single(candidates);
+                if (!target.IsStatic)
+                    CheckReceiver(owner, name);
+
                 foreach (
                     var hook in patch.type.Methods.Where(method =>
                         method.Name is "Prefix" or "Postfix" or "Finalizer"
@@ -95,6 +100,104 @@ public sealed class AndroidPatchTargetTests
                 }
             }
         );
+    }
+
+    // Harmony wraps x0 before any managed hook runs, even without __instance. Require a
+    // call-site audit for stateless handlers. Only these two card hooks pass it (#1431).
+    private static void CheckReceiver(TypeDefinition owner, string name)
+    {
+        if (owner.FullName == "Il2CppTheBazaar.UI.Tooltips.CardTooltipTypeHandler")
+        {
+            Assert.Contains(name, new[] { "RenderCardContents", "RenderCardUI" });
+            return;
+        }
+
+        // These native methods also ignore the receiver despite their owners having fields.
+        Assert.NotEqual(("CombatSimHandler", "SetSpeed"), (owner.Name, name));
+        Assert.NotEqual(
+            ("MobileTooltipPositioningStrategy", "LatePositionAdjust"),
+            (owner.Name, name)
+        );
+
+        // Interop exposes native instance fields as properties backed by static field pointers.
+        Assert.Contains(
+            owner.Properties,
+            property =>
+                property.GetMethod?.IsStatic == false
+                && owner.Fields.Any(field => field.Name == "NativeFieldInfoPtr_" + property.Name)
+        );
+    }
+
+    [Theory]
+    [InlineData(ECardType.Item, false, true)]
+    [InlineData(ECardType.Skill, false, true)]
+    [InlineData(ECardType.EventEncounter, false, true)]
+    [InlineData(ECardType.EncounterStep, false, true)]
+    [InlineData(ECardType.SocketEffect, false, false)]
+    [InlineData(ECardType.SocketEffect, true, false)]
+    [InlineData(ECardType.Item, true, false)]
+    [InlineData(null, false, false)]
+    public void Only_cards_that_render_passives_can_modify_pooled_slots(
+        ECardType? type,
+        bool legendOnly,
+        bool expected
+    ) => Assert.Equal(expected, CardTooltipRenderPatch.HasPassiveSlots(legendOnly, type));
+
+    [Fact]
+    public void Passive_previews_run_on_the_contents_postfix_before_its_finalizer()
+    {
+        using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
+        var patch = host.GetType("BazaarPlusPlus.Android.Patches.CardTooltipRenderPatch");
+        var binding = Assert.Single(
+            patch.CustomAttributes,
+            a => a.AttributeType.Name == "HarmonyPatch"
+        );
+        Assert.Equal("RenderCardContents", binding.ConstructorArguments[1].Value);
+
+        var prefix = Hook("HarmonyPrefix");
+        var postfix = Hook("HarmonyPostfix");
+        var finalizer = Hook("HarmonyFinalizer");
+        Assert.Equal(
+            new[]
+            {
+                "AndroidRunSkillImpactTooltip",
+                "TouchEnchantPreview`1",
+                "AndroidUpgradePreviewValues",
+            },
+            Owners(prefix, "Prepare")
+        );
+        string[] steps =
+        [
+            "HasPassiveSlots",
+            "get_passiveEffectObjects",
+            "AppendPreviews",
+            "TakePending",
+            "ApplyToPassive",
+            "Fit",
+        ];
+        Assert.Equal(steps, Calls(postfix).Select(m => m.Name).Where(steps.Contains));
+        Assert.DoesNotContain(Calls(postfix), m => m.Name is "Clear" or "Return");
+        Assert.Equal(
+            new[] { "AndroidRunSkillImpactTooltip", "TouchEnchantPreview`1" },
+            Owners(finalizer, "Clear")
+        );
+        Assert.Equal("AndroidUpgradePreviewValues", Assert.Single(Owners(finalizer, "Return")));
+        Assert.Equal(
+            new[] { "PackageMerchantSummaryPatch", "EncounterPreviewPatch" },
+            Owners(Assert.Single(patch.Methods, m => m.Name == "AppendPreviews"), "Append")
+        );
+
+        MethodDefinition Hook(string attribute) =>
+            Assert.Single(
+                patch.Methods,
+                m => m.CustomAttributes.Any(a => a.AttributeType.Name == attribute)
+            );
+
+        static IEnumerable<MethodReference> Calls(MethodDefinition method) =>
+            method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>();
+
+        static IEnumerable<string> Owners(MethodDefinition method, string name) =>
+            Calls(method).Where(m => m.Name == name).Select(m => m.DeclaringType.Name);
     }
 
     [Fact]

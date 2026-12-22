@@ -86,7 +86,7 @@ internal static class HeroLevelRewardsTooltipPatch
             // tooltips.
             if (strip.GetSiblingIndex() > block.GetSiblingIndex())
                 strip.SetSiblingIndex(block.GetSiblingIndex());
-            EnchantPreviewPassivePatch.ShowPassive(controller, text);
+            CardTooltipRenderPatch.ShowPassive(controller, text);
             text.SetText(
                 TouchPreviewTextSize.Wrap(
                     content,

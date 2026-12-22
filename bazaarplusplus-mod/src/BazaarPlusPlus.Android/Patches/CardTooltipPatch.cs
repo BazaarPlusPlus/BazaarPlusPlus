@@ -3,6 +3,7 @@ using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
 using Il2CppBazaarGameClient.Domain.Tooltips;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar.Tooltips;
 using Il2CppTheBazaar.UI.Tooltips;
 
@@ -188,25 +189,15 @@ internal static class CardTooltipRenderPatch
         AndroidUpgradePreviewValues.Prepare(tooltipData);
     }
 
-    [HarmonyFinalizer]
-    private static void Finalizer()
-    {
-        AndroidPatchHost.Features?.RunSkillImpactTooltip?.Clear();
-        AndroidPatchHost.Features?.EnchantPreview?.Clear();
-        AndroidUpgradePreviewValues.Return();
-    }
-}
-
-// RenderPassive and RenderPassiveEffectTextBlock take a by-ref list of native structs.
-// Read the rendered slots after the handler returns the list to its pool.
-[HarmonyPatch(typeof(CardTooltipTypeHandler), nameof(CardTooltipTypeHandler.RenderPassiveEffects))]
-internal static class EnchantPreviewPassivePatch
-{
+    // Native RenderPassiveEffects can receive garbage in x0 (#1431). Read the completed
+    // slots here, before the finalizer clears pending previews and HandleTooltip positions them.
     [HarmonyPostfix]
-    private static void Postfix(CardTooltipController controller)
+    private static void Postfix(CardTooltipController controller, CardTooltipData tooltipData)
     {
         try
         {
+            if (!HasPassiveSlots(controller.IsLegendTrayOnlyMode, tooltipData?.CardInstance?.Type))
+                return;
             var slots = controller.passiveEffectObjects;
             if (slots == null || slots.Length == 0)
                 return;
@@ -253,6 +244,18 @@ internal static class EnchantPreviewPassivePatch
             AndroidPatchHost.ReportProbeError("enchant_preview", exception);
         }
     }
+
+    [HarmonyFinalizer]
+    private static void Finalizer()
+    {
+        AndroidPatchHost.Features?.RunSkillImpactTooltip?.Clear();
+        AndroidPatchHost.Features?.EnchantPreview?.Clear();
+        AndroidUpgradePreviewValues.Return();
+    }
+
+    // The socket-effect path only draws a legend. Its pooled passive labels can be stale.
+    internal static bool HasPassiveSlots(bool legendOnly, ECardType? type) =>
+        !legendOnly && type is not (null or ECardType.SocketEffect);
 
     private static void AppendPreviews(
         CardTooltipController controller,
