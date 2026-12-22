@@ -30,8 +30,9 @@ export const CARD_ART_PREFIX = 'card-art';
 export const CARD_ART_INDEX = 'index.json';
 // The GameData the game itself downloads; the copy in the depot is months older.
 export const GAME_DATA_URL =
-  'https://data.playthebazaar.com/static/GameData.db.zip';
-const ZH_URL = 'https://data.playthebazaar.com/static/translations/zh-CN.bytes';
+  'https://data.playthebazaar.com/bazaar/static/GameData.db.zip';
+const ZH_URL =
+  'https://data.playthebazaar.com/bazaar/static/translations/zh-CN.bytes';
 
 // Every desktop depot ships the same art.
 const CARD_ART_DEPOT = STEAM_DEPOTS.windows;

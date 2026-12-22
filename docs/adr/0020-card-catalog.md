@@ -8,8 +8,8 @@ QQ 机器人的战绩图、网站的对局详情和图鉴、安装器的本地�
 
 - BPP 自己从游戏导出 Card Catalog，在公开桶里维护一套。
 - 资源来自 Steam `online` 分支 Windows depot 的 Addressables（`StreamingAssets/aa`）。各桌面 depot 的美术相同。`bazaarplusplus-mod/tools/SteamSnapshot` 的 `card-art` 命令只下载 Addressables 目录和要用的资源包。
-- TemplateId 到 ArtKey 的对应和英文定义来自游戏自己下载的 [GameData](https://data.playthebazaar.com/static/GameData.db.zip)。depot 里的 GameData 比它旧几个月，缺几百个物品。
-- 中文来自游戏的 [zh-CN 翻译库](https://data.playthebazaar.com/static/translations/zh-CN.bytes)。
+- TemplateId 到 ArtKey 的对应和英文定义来自游戏自己下载的 [GameData](https://data.playthebazaar.com/bazaar/static/GameData.db.zip)。depot 里的 GameData 比它旧几个月，缺几百个物品。
+- 中文来自游戏的 [zh-CN 翻译库](https://data.playthebazaar.com/bazaar/static/translations/zh-CN.bytes)。
 - 解析按游戏自己的方式：ArtKey 经 Addressables 目录得到资源路径。
 - 导出四类内容：
   - Card Art：物品、技能和遭遇的卡图，英雄头像和徽章，游戏原生图标。
