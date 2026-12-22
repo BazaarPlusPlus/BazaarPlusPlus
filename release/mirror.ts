@@ -3,12 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { sha256File } from './android-apk.ts';
 import {
   assertBuildId,
   candidateCurrentKey,
+  candidatePrefix,
   candidateFragmentKey,
   candidateMirrorRecordKey,
   fragmentKey,
@@ -33,20 +31,18 @@ import type {
   PlatformManifest,
   ReleaseArtifact
 } from './manifest.ts';
-import { assertProductVersion } from './product.ts';
+import { RELEASE_BASE_URL, assertProductVersion } from './product.ts';
 import type { ProductVersion } from './product.ts';
 import type { FetchImpl } from './r2-store.ts';
 import {
   LOCKSTEP_PLATFORM_KEYS,
   RELEASE_PLATFORM_KEYS,
-  releasePlatform
+  releasePlatform,
+  releasePlatformByKey
 } from './release-platforms.ts';
 import type { ReleasePlatformKey } from './release-platforms.ts';
 
 // The self-hosted Mainland Mirror (docs/adr/0002-mainland-mirror-check.md).
-// Its authorized_keys forces `rrsync -wo -no-del -no-overwrite` on the served
-// root: remote paths are relative to it, and an existing file is skipped while
-// rsync still exits 0, so only the byte check after a push catches a wrong one.
 export const MAINLAND_MIRROR = Object.freeze({
   baseUrl: 'https://1.14.150.142/bazaarplusplus',
   sshTarget: 'bpp-mirror@1.14.150.142',
@@ -73,15 +69,14 @@ export interface MirrorCheckResult {
   detail: string;
 }
 
-export type RunRsync = (args: readonly string[]) => Promise<void> | void;
+export type RunSsh = (args: readonly string[]) => Promise<void> | void;
 
-export interface PushMainlandMirrorOptions {
+export interface PullMainlandMirrorOptions {
   version: ProductVersion;
   buildId: CandidateBuildId;
   fragment: PlatformFragment;
   sshKey: string;
-  fetchImpl?: FetchImpl;
-  runRsync?: RunRsync;
+  runSsh?: RunSsh;
 }
 
 export interface CheckMainlandMirrorOptions {
@@ -135,59 +130,42 @@ export function mainlandMirrorUrl(
   return `${MAINLAND_MIRROR.baseUrl}/${pathPrefix}/${encodeURIComponent(fileName)}`;
 }
 
-function runRsync(args: readonly string[]): void {
-  const result = spawnSync('rsync', args, { stdio: 'inherit' });
+function runSsh(args: readonly string[]): void {
+  const result = spawnSync('ssh', args, { stdio: 'inherit' });
   if (result.error)
-    throw new Error(`Cannot start rsync: ${result.error.message}`);
+    throw new Error(`Cannot start ssh: ${result.error.message}`);
   if (result.status !== 0)
     throw new Error(
-      `rsync to the mainland mirror failed (${result.signal ?? `exit ${result.status}`})`
+      `Mainland mirror pull failed (${result.signal ?? `exit ${result.status}`})`
     );
 }
 
-async function download(
-  artifact: ReleaseArtifact,
-  file: string,
-  fetchImpl: FetchImpl
-): Promise<void> {
-  const response = await fetchImpl(artifact.url, {
-    headers: {},
-    signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS)
-  });
-  if (response.status !== 200 || !response.body) {
-    await response.body?.cancel();
-    throw new Error(`${artifact.url} responded with HTTP ${response.status}`);
-  }
-  await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(file));
-  const size = fs.statSync(file).size;
-  const sha256 = await sha256File(file);
-  if (size !== artifact.size || sha256 !== artifact.sha256)
-    throw new Error(
-      `${artifact.url} is ${size} bytes with sha256 ${sha256}; the fragment records ${artifact.size} bytes with sha256 ${artifact.sha256}`
-    );
-}
-
-// Downloads the release artifact, proves it is the uploaded one, and pushes it
-// as <version>/<buildId>/<fileName>; the key and known_hosts live only for the push.
-export async function pushMainlandMirror({
+// OpenSSH joins remote arguments with spaces. Send only canonical tokens
+// accepted by the forced command in mirror-server/bpp-mirror-pull.sh.
+export async function pullMainlandMirror({
   version,
   buildId,
   fragment,
   sshKey,
-  fetchImpl = fetch,
-  runRsync: run = runRsync
-}: PushMainlandMirrorOptions): Promise<void> {
-  const validBuildId = assertBuildId(buildId);
+  runSsh: run = runSsh
+}: PullMainlandMirrorOptions): Promise<void> {
+  const prefix = candidatePrefix(version, buildId);
+  const platform = releasePlatformByKey(fragment.platform);
+  const folder = platform.kind === 'android' ? 'app' : 'installer';
+  const file = mirrorFileName(fragment);
+  const { url, size, sha256 } = mirrorArtifact(fragment);
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(file) ||
+    file.includes('..') ||
+    url !== `${RELEASE_BASE_URL}/${prefix}/${platform.key}/${folder}/${file}` ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    typeof sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(sha256)
+  )
+    throw new Error('Invalid mainland mirror pull arguments');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-mirror-'));
   try {
-    const versionRoot = path.join(work, 'staging', version);
-    const staging = path.join(versionRoot, validBuildId);
-    fs.mkdirSync(staging, { recursive: true });
-    await download(
-      mirrorArtifact(fragment),
-      path.join(staging, mirrorFileName(fragment)),
-      fetchImpl
-    );
     const key = path.join(work, 'key');
     const knownHosts = path.join(work, 'known_hosts');
     // OpenSSH refuses a private key without its final newline.
@@ -195,16 +173,34 @@ export async function pushMainlandMirror({
       mode: 0o600
     });
     fs.writeFileSync(knownHosts, `${MAINLAND_MIRROR.hostKey}\n`);
-    // openrsync rejects --chmod; without -p the server creates 0644 files.
-    // ServerAlive options bound dead-peer hangs on the client; the mirror host
-    // also needs ClientAliveInterval/ClientAliveCountMax so a cancelled CI job
-    // drops its sshd/rrsync lock promptly.
     await run([
-      '-rt',
-      '-e',
-      `ssh -i ${key} -o UserKnownHostsFile=${knownHosts} -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3`,
-      versionRoot,
-      `${MAINLAND_MIRROR.sshTarget}:`
+      '-F',
+      'none',
+      '-i',
+      key,
+      '-o',
+      `UserKnownHostsFile=${knownHosts}`,
+      '-o',
+      'GlobalKnownHostsFile=none',
+      '-o',
+      'StrictHostKeyChecking=yes',
+      '-o',
+      'IdentitiesOnly=yes',
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'ConnectTimeout=30',
+      '-o',
+      'ServerAliveInterval=15',
+      '-o',
+      'ServerAliveCountMax=3',
+      MAINLAND_MIRROR.sshTarget,
+      version,
+      buildId,
+      file,
+      url,
+      String(size),
+      sha256
     ]);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

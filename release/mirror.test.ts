@@ -8,7 +8,7 @@ import {
   assertMainlandMirrors,
   checkMainlandMirror,
   mainlandMirrorUrl,
-  pushMainlandMirror,
+  pullMainlandMirror,
   verifyMainlandMirrors
 } from './mirror.ts';
 import type { MirrorCheckResult } from './mirror.ts';
@@ -205,86 +205,115 @@ function fragment(version: string, platform: string) {
   };
 }
 
-test('a push stages <version>/<buildId>/<file> from the verified release artifact and leaves no key behind', async () => {
+test('SSH requests a candidate pull and leaves no key behind', async () => {
   const store = new MemoryStore();
   const buildId = 'a'.repeat(12);
   const uploaded = fragment('5.5.0', 'windows-x86_64');
+  uploaded.installer.url = uploaded.installer.url.replace(
+    '/5.5.0/',
+    `/candidates/5.5.0/${buildId}/`
+  );
   const bytes = installerBytes('5.5.0', 'windows-x86_64');
   store.objects.set(uploaded.installer.url.slice(baseUrl.length + 1), {
     bytes,
     etag: '"1"'
   });
   const network = mirrorNetwork(store, baseUrl);
-  const push = (runRsync = network.runRsync) =>
-    pushMainlandMirror({
+  const pull = (runSsh = network.runSsh) =>
+    pullMainlandMirror({
       version: '5.5.0',
       buildId,
       fragment: uploaded as DesktopPlatformFragment,
       sshKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nkey',
-      fetchImpl: network.fetchImpl,
-      runRsync
+      runSsh
     });
-  // The temporary directory holds the staging tree, the key and known_hosts.
   const workOf = (args: readonly string[]) =>
-    path.dirname(path.dirname(args.at(-2) as string));
-  await push();
-  const [pushed] = network.pushes;
-  expect(pushed.files).toEqual({
-    [`5.5.0/${buildId}/BazaarPlusPlus_5.5.0_x64-setup.exe`]: bytes
-  });
-  expect(pushed.args).toEqual([
-    '-rt',
-    '-e',
-    expect.stringMatching(
-      /^ssh -i \S+ -o UserKnownHostsFile=\S+ -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3$/
-    ),
-    expect.stringMatching(/[/\\]5\.5\.0$/),
-    'bpp-mirror@1.14.150.142:'
+    path.dirname(args[args.indexOf('-i') + 1]);
+  await pull();
+  const [pulled] = network.pulls;
+  expect(pulled.args).toEqual([
+    '-F',
+    'none',
+    '-i',
+    expect.stringMatching(/key$/),
+    '-o',
+    expect.stringMatching(/^UserKnownHostsFile=.*known_hosts$/),
+    '-o',
+    'GlobalKnownHostsFile=none',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'IdentitiesOnly=yes',
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'ConnectTimeout=30',
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ServerAliveCountMax=3',
+    'bpp-mirror@1.14.150.142',
+    '5.5.0',
+    buildId,
+    'BazaarPlusPlus_5.5.0_x64-setup.exe',
+    uploaded.installer.url,
+    String(bytes.length),
+    sha256(bytes)
   ]);
-  expect(pushed.key).toBe('-----BEGIN OPENSSH PRIVATE KEY-----\nkey\n');
-  if (process.platform !== 'win32') expect(pushed.keyMode).toBe(0o600);
-  expect(pushed.knownHosts).toBe(
+  expect(pulled.key).toBe('-----BEGIN OPENSSH PRIVATE KEY-----\nkey\n');
+  if (process.platform !== 'win32') expect(pulled.keyMode).toBe(0o600);
+  expect(pulled.knownHosts).toBe(
     '1.14.150.142 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII5gPFM50Rx1AaeL5aic3VbTeYintL6QefTEUMX6c0Dj\n'
   );
   expect(
     network.served.get(`5.5.0/${buildId}/BazaarPlusPlus_5.5.0_x64-setup.exe`)
   ).toEqual(bytes);
-  expect(fs.existsSync(workOf(pushed.args))).toBe(false);
+  expect(fs.existsSync(workOf(pulled.args))).toBe(false);
   let failed: readonly string[] = [];
   await expect(
-    push(async (args) => {
+    pull(async (args) => {
       failed = args;
-      throw new Error('rsync failed');
+      throw new Error('ssh failed');
     })
-  ).rejects.toThrow('rsync failed');
+  ).rejects.toThrow('ssh failed');
   expect(fs.existsSync(workOf(failed))).toBe(false);
 });
 
-test('a push refuses a release artifact whose bytes differ from the fragment before it reaches rsync', async () => {
-  const store = new MemoryStore();
+test('invalid candidate metadata never reaches SSH', async () => {
   const uploaded = fragment(
     '5.5.0',
     'windows-x86_64'
   ) as DesktopPlatformFragment;
-  store.objects.set(uploaded.installer.url.slice(baseUrl.length + 1), {
-    bytes: installerBytes('5.4.0', 'windows-x86_64'),
-    etag: '"1"'
-  });
-  const network = mirrorNetwork(store, baseUrl);
-  const runRsync = vi.fn(network.runRsync);
-  const push = () =>
-    pushMainlandMirror({
-      version: '5.5.0',
-      buildId: 'a'.repeat(12),
-      fragment: uploaded,
-      sshKey: 'key\n',
-      fetchImpl: network.fetchImpl,
-      runRsync
-    });
-  await expect(push()).rejects.toThrow(/the fragment records/);
-  store.objects.clear();
-  await expect(push()).rejects.toThrow(/responded with HTTP 404/);
-  expect(runRsync).not.toHaveBeenCalled();
+  const buildId = 'a'.repeat(12);
+  const url = uploaded.installer.url.replace(
+    '/5.5.0/',
+    `/candidates/5.5.0/${buildId}/`
+  );
+  const runSsh = vi.fn();
+  for (const invalid of [
+    { url: uploaded.installer.url },
+    { url: url.replace('cdn.', 'evil.') },
+    { url: url.replace(buildId, 'b'.repeat(12)) },
+    { url: url + ';whoami' },
+    { url: url + '%2Ftest' },
+    { url: url + '..exe' },
+    { size: 0 },
+    { sha256: 'bad' }
+  ]) {
+    await expect(
+      pullMainlandMirror({
+        version: '5.5.0',
+        buildId,
+        fragment: {
+          ...uploaded,
+          installer: { ...uploaded.installer, url, ...invalid }
+        },
+        sshKey: 'key',
+        runSsh
+      })
+    ).rejects.toThrow(/Invalid mainland mirror pull/);
+  }
+  expect(runSsh).not.toHaveBeenCalled();
 });
 
 test('the mirror address is the version and build directory on the mirror host', () => {

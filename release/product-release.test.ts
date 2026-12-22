@@ -215,7 +215,7 @@ const mirrorUrl = (
         : candidateBuildId(commitOrBuildId)
   );
 
-// One mirror server per store, so pushes persist across records like on the real host.
+// One mirror server per store, so pulls persist across records like on the real host.
 const networks = new WeakMap<MemoryStore, MirrorNetwork>();
 function networkOf(store: MemoryStore): MirrorNetwork {
   const existing = networks.get(store);
@@ -238,7 +238,7 @@ function record(
     store,
     sshKey: 'mirror-key\n',
     fetchImpl: network.fetchImpl,
-    runRsync: network.runRsync,
+    runSsh: network.runSsh,
     ...extra
   });
 }
@@ -259,7 +259,7 @@ const promote = (
 const mirrorWrites = (store: MemoryStore) =>
   store.writes.filter((key) => key.includes('/mirror/'));
 
-test('recording a mirror pushes the uploaded installer, proves its bytes and records the derived address without publishing', async () => {
+test('recording a mirror pulls the uploaded installer, proves its bytes and records the derived address without publishing', async () => {
   const data = fixture();
   const store = new MemoryStore();
   await upload(data, store, 'macos');
@@ -275,14 +275,14 @@ test('recording a mirror pushes the uploaded installer, proves its bytes and rec
     fileName: dmg,
     verified: true
   });
-  expect(network.pushes.map(({ files }) => Object.keys(files))).toEqual([
-    [`${data.version}/${buildId}/${dmg}`]
+  expect(network.requests).toEqual([
+    `${MAINLAND_MIRROR.baseUrl}/${data.version}/${buildId}/${dmg}`
   ]);
   expect(store.writes.slice(start)).toEqual([
     candidateMirrorRecordKey(data.version, buildId, 'darwin-aarch64')
   ]);
   await record(data, store, 'macos');
-  expect(network.pushes).toHaveLength(2);
+  expect(network.pulls).toHaveLength(2);
   expect(store.writes).toHaveLength(start + 1);
   expect(await store.get('latest.json')).toBeNull();
   expect(await store.get('latest/darwin-aarch64.json')).toBeNull();
@@ -688,15 +688,16 @@ test('recording refuses a mirror that does not serve the release bytes; only an 
   await expect(record(data, store, 'windows')).rejects.toThrow(
     /Missing windows-x86_64 platform candidate/
   );
-  // rrsync never overwrites: a wrong file already on the mirror survives the push.
-  const file = `${data.version}/${buildId}/${installerName('macos', data.version)}`;
-  network.served.set(file, Buffer.from('another build'));
-  await expect(record(data, store, 'macos')).rejects.toThrow(
+  // A successful pull still needs an independent check of the HTTPS response.
+  await expect(
+    record(data, store, 'macos', {
+      fetchImpl: async () => new Response('another build')
+    })
+  ).rejects.toThrow(
     /missing-or-different .* \(serves 13 bytes, expected \d+\)/
   );
-  expect(network.pushes).toHaveLength(1);
+  expect(network.pulls).toHaveLength(1);
   expect(mirrorWrites(store)).toEqual([]);
-  network.served.delete(file);
   const log = vi.fn();
   const unverified = await record(data, store, 'macos', {
     fetchImpl: async (url, init) =>
@@ -722,33 +723,36 @@ test('recording refuses a mirror that does not serve the release bytes; only an 
   ).toEqual(unverified);
 });
 
-test('recording stops before the push when the release artifact differs or the version is already published', async () => {
+test('a failed remote pull cannot be waived, and published versions refuse SSH', async () => {
   const data = fixture();
   const store = new MemoryStore();
   const mac = await upload(data, store, 'macos');
-  const runRsync = vi.fn(networkOf(store).runRsync);
+  const runSsh = vi.fn(networkOf(store).runSsh);
   const installerKey = mac.installer.url.slice(baseUrl.length + 1);
   const installer = store.objects.get(installerKey)!;
   store.objects.set(installerKey, {
     ...installer,
     bytes: Buffer.alloc(installer.bytes.length)
   });
-  await expect(record(data, store, 'macos', { runRsync })).rejects.toThrow(
-    /the fragment records/
-  );
+  await expect(
+    record(data, store, 'macos', { runSsh, allowUnverified: true })
+  ).rejects.toThrow(/remote verification failed/);
+  expect(runSsh).toHaveBeenCalledOnce();
+  expect(mirrorWrites(store)).toEqual([]);
+  runSsh.mockClear();
   store.objects.set(installerKey, installer);
   await upload(data, store, 'windows');
   await record(data, store, 'macos');
   await record(data, store, 'windows');
   await promote(data, store);
-  await expect(record(data, store, 'macos', { runRsync })).rejects.toThrow(
+  await expect(record(data, store, 'macos', { runSsh })).rejects.toThrow(
     /already published[\s\S]*publish a new product version/
   );
   const older = fixture('3.0.0');
   await expect(upload(older, store, 'macos')).rejects.toThrow(
     /already published 3\.1\.1; cannot upload older version 3\.0\.0/
   );
-  expect(runRsync).not.toHaveBeenCalled();
+  expect(runSsh).not.toHaveBeenCalled();
 });
 
 test('promotion requires every platform mirror unless explicitly waived, and a waived mirror cannot be added later', async () => {
@@ -1179,7 +1183,7 @@ test('an Android mirror serves the App APK, stays recordable after latest.json m
   const file = `${data.version}/${buildId}/${apk}`;
   network.served.set(file, Buffer.from('an older APK'));
   await expect(record(data, store, 'android')).rejects.toThrow(
-    /missing-or-different/
+    /remote verification failed/
   );
   expect(
     await store.get(candidateMirrorRecordKey(data.version, buildId, ANDROID))

@@ -1,94 +1,77 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { MAINLAND_MIRROR } from '../mirror.ts';
 import type { FetchImpl } from '../r2-store.ts';
 import type { MemoryStore } from './memory-store.ts';
 
-export interface MirrorPush {
+interface MirrorPull {
   args: readonly string[];
-  /** The files rsync would send, by their path on the mirror. */
-  files: Record<string, Buffer>;
   key: string;
   keyMode: number;
   knownHosts: string;
 }
 
 export interface MirrorNetwork {
-  /** What the mirror serves, by `<version>/<fileName>`. */
   served: Map<string, Buffer>;
-  pushes: MirrorPush[];
+  pulls: MirrorPull[];
   requests: string[];
-  runRsync: (args: readonly string[]) => Promise<void>;
+  runSsh: (args: readonly string[]) => Promise<void>;
   fetchImpl: FetchImpl;
 }
 
-const bytesResponse = (bytes: Buffer): Response =>
-  new Response(new Uint8Array(bytes), {
-    status: 200,
-    headers: { 'content-length': String(bytes.length) }
-  });
-
-function filesUnder(directory: string, root: string): Record<string, Buffer> {
-  const files: Record<string, Buffer> = {};
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) Object.assign(files, filesUnder(file, root));
-    else
-      files[path.relative(root, file).split(path.sep).join('/')] =
-        fs.readFileSync(file);
-  }
-  return files;
-}
-
-// The release origin serves the store's objects. The mirror keeps the first
-// copy of every path, as rrsync -no-overwrite does, and serves it over https.
+// Only the remote command reads R2. The runner sees the served bytes over HTTPS.
 export function mirrorNetwork(
   store: MemoryStore,
   releaseBaseUrl: string
 ): MirrorNetwork {
   const served = new Map<string, Buffer>();
-  const pushes: MirrorPush[] = [];
+  const pulls: MirrorPull[] = [];
   const requests: string[] = [];
-  const option = (ssh: string, pattern: RegExp): string => {
-    const match = pattern.exec(ssh);
-    if (!match) throw new Error(`ssh command lacks ${pattern}: ${ssh}`);
-    return match[1];
-  };
   return {
     served,
-    pushes,
+    pulls,
     requests,
-    async runRsync(args) {
-      const ssh = args[args.indexOf('-e') + 1];
-      const key = option(ssh, /-i (\S+)/);
-      const source = args.at(-2) as string;
-      const files = filesUnder(source, path.dirname(source));
-      pushes.push({
+    async runSsh(args) {
+      const key = args[args.indexOf('-i') + 1];
+      const hosts = args.find((arg) => arg.startsWith('UserKnownHostsFile='))!;
+      pulls.push({
         args: [...args],
-        files,
         key: fs.readFileSync(key, 'utf8'),
         keyMode: fs.statSync(key).mode & 0o777,
         knownHosts: fs.readFileSync(
-          option(ssh, /UserKnownHostsFile=(\S+)/),
+          hosts.slice('UserKnownHostsFile='.length),
           'utf8'
         )
       });
-      if (args.at(-1) !== `${MAINLAND_MIRROR.sshTarget}:`)
-        throw new Error(`rsync to an unknown host: ${args.at(-1)}`);
-      for (const [file, bytes] of Object.entries(files))
-        if (!served.has(file)) served.set(file, bytes);
+      const [host, version, buildId, file, url, size, digest] = args.slice(-7);
+      if (
+        host !== MAINLAND_MIRROR.sshTarget ||
+        !url.startsWith(releaseBaseUrl + '/')
+      )
+        throw new Error('unknown mirror or origin');
+      const dest = `${version}/${buildId}/${file}`;
+      const bytes =
+        served.get(dest) ??
+        store.objects.get(url.slice(releaseBaseUrl.length + 1))?.bytes;
+      if (
+        !bytes ||
+        String(bytes.length) !== size ||
+        crypto.createHash('sha256').update(bytes).digest('hex') !== digest
+      )
+        throw new Error('remote verification failed');
+      served.set(dest, bytes);
     },
     async fetchImpl(url) {
       requests.push(url);
       const mirror = `${MAINLAND_MIRROR.baseUrl}/`;
-      const release = `${releaseBaseUrl.replace(/\/$/, '')}/`;
-      const bytes = url.startsWith(mirror)
-        ? served.get(decodeURIComponent(url.slice(mirror.length)))
-        : url.startsWith(release)
-          ? store.objects.get(decodeURIComponent(url.slice(release.length)))
-              ?.bytes
-          : undefined;
-      return bytes ? bytesResponse(bytes) : new Response('', { status: 404 });
+      if (!url.startsWith(mirror))
+        throw new Error('unexpected runner download');
+      const bytes = served.get(url.slice(mirror.length));
+      return bytes
+        ? new Response(new Uint8Array(bytes), {
+            headers: { 'content-length': String(bytes.length) }
+          })
+        : new Response('', { status: 404 });
     }
   };
 }

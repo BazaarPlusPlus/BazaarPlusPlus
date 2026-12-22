@@ -651,18 +651,18 @@ test('publish pipeline reproduces the shared fixtures', async () => {
   }
 });
 
-test('mirror pushes the uploaded App APK, records the derived address once, and promote publishes it', async () => {
+test('mirror pulls the uploaded App APK, records the derived address once, and promote publishes it', async () => {
   const options = fixture();
   const version = readProductVersion(options.workspaceRoot);
   const store = new MemoryStore();
   const network = mirrorNetwork(store, RELEASE_BASE_URL);
-  const runRsync = vi.fn(network.runRsync);
+  const runSsh = vi.fn(network.runSsh);
   const run = (args: string[]) =>
     main(args, {
       ...options,
       createStore: () => store,
       fetchImpl: network.fetchImpl,
-      runRsync
+      runSsh
     });
   const commit = 'a'.repeat(40);
   const buildId = candidateBuildId(commit);
@@ -675,7 +675,7 @@ test('mirror pushes the uploaded App APK, records the derived address once, and 
   await expect(run(['mirror', '--platform', 'android'])).rejects.toThrow(
     /mirror requires MAINLAND_MIRROR_SSH_KEY/
   );
-  expect(runRsync).not.toHaveBeenCalled();
+  expect(runSsh).not.toHaveBeenCalled();
   vi.stubEnv('MAINLAND_MIRROR_SSH_KEY', 'mirror-key\n');
   await run(['mirror', '--platform', 'android', '--build', commit]);
   const apk = `BazaarPlusPlus_${version}_android-aarch64.apk`;
@@ -683,21 +683,21 @@ test('mirror pushes the uploaded App APK, records the derived address once, and 
   expect(options.log).toHaveBeenLastCalledWith(
     `Recorded android mainland mirror for ${version}: ${url}`
   );
-  expect(network.pushes[0].files).toEqual({
-    [`${version}/${buildId}/${apk}`]: store.objects.get(
-      fragment.app.url.slice(RELEASE_BASE_URL.length + 1)
-    )!.bytes
-  });
+  expect(network.requests).toEqual([url]);
+  expect(network.served.get(`${version}/${buildId}/${apk}`)).toEqual(
+    store.objects.get(fragment.app.url.slice(RELEASE_BASE_URL.length + 1))!
+      .bytes
+  );
   await run(['promote', '--platform', 'android', '--build', buildId]);
   const published = JSON.parse(
     (await store.get('latest/android-aarch64.json'))!.bytes.toString()
   );
   expect(published.downloads['android-aarch64'].mainlandUrl).toBe(url);
-  runRsync.mockClear();
+  runSsh.mockClear();
   await expect(run(['mirror', '--platform', 'android'])).rejects.toThrow(
     /has already published/
   );
-  expect(runRsync).not.toHaveBeenCalled();
+  expect(runSsh).not.toHaveBeenCalled();
 });
 
 test('internal ownership dispatch requires a live build lock and does not run product alignment', async () => {

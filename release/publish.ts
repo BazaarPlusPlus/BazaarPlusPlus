@@ -37,9 +37,9 @@ import {
   assertMainlandMirrors,
   checkMainlandMirror,
   mainlandMirrorUrl,
-  pushMainlandMirror
+  pullMainlandMirror
 } from './mirror.ts';
-import type { RunRsync } from './mirror.ts';
+import type { RunSsh } from './mirror.ts';
 import type { ProductVersion } from './product.ts';
 import type { FetchImpl, ObjectStore } from './r2-store.ts';
 import {
@@ -94,7 +94,7 @@ export interface RecordMainlandMirrorOptions {
   store: ObjectStore;
   sshKey: string;
   fetchImpl?: FetchImpl;
-  runRsync?: RunRsync;
+  runSsh?: RunSsh;
   allowUnverified?: boolean;
   log?: (line: string) => void;
 }
@@ -181,7 +181,7 @@ export async function recordMainlandMirror({
   store,
   sshKey,
   fetchImpl = fetch,
-  runRsync,
+  runSsh,
   allowUnverified = false,
   log = () => {}
 }: RecordMainlandMirrorOptions): Promise<MirrorRecord> {
@@ -209,13 +209,12 @@ export async function recordMainlandMirror({
       `${key} ${version} build ${buildId} is from commit ${fragment.gitCommit}, not ${buildSpec.fullCommit ?? buildSpec.buildId}`
     );
   await assertMirrorRecordable(store, version, key);
-  await pushMainlandMirror({
+  await pullMainlandMirror({
     version,
     buildId,
     fragment,
     sshKey,
-    fetchImpl,
-    runRsync
+    runSsh
   });
   const fileName = mirrorFileName(fragment);
   const url = mainlandMirrorUrl(version, fileName, buildId);
@@ -245,7 +244,7 @@ async function writeMirrorRecord(
   buildId: CandidateBuildId
 ): Promise<void> {
   const { version, platform: key, url } = record;
-  // The push and check took minutes; a promotion may have started or published
+  // The pull and check took minutes; a promotion may have started or published
   // meanwhile. The published/committed state wins, so re-check before and after.
   await assertMirrorRecordable(store, version, key);
   await putReplaceable(

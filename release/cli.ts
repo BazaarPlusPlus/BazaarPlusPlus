@@ -28,7 +28,7 @@ import {
 } from './publish.ts';
 import { candidateBuildId, parseBuildId } from './manifest.ts';
 import { verifyMainlandMirrors } from './mirror.ts';
-import type { RunRsync } from './mirror.ts';
+import type { RunSsh } from './mirror.ts';
 import { r2StoreFromEnvironment } from './r2-store.ts';
 import type { FetchImpl } from './r2-store.ts';
 import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
@@ -87,7 +87,7 @@ export interface ReleaseMainOptions {
   createStore?: () => ObjectStore;
   createGameLibsStore?: typeof gameLibsStoreFromEnvironment;
   fetchImpl?: FetchImpl;
-  runRsync?: RunRsync;
+  runSsh?: RunSsh;
   log?: (message: string) => void;
   now?: Date;
 }
@@ -105,8 +105,8 @@ const usage = `Product release commands (run from any directory):
   bun release/cli.ts upload --platform android     Stream the Android App, the Interop Package, the Managed
                                                     Payload zip and the candidate fragment to R2
   bun release/cli.ts mirror --platform macos [--build <sha>]
-                                                    Push the uploaded candidate installer (android: the App APK)
-                                                    to the mainland mirror, check the served bytes and record it
+                                                    Ask the mainland mirror to pull the candidate installer
+                                                    (android: the App APK), check the served bytes and record it
   bun release/cli.ts verify-mirror [--platform android] [--build <sha>]
                                                     Re-check the recorded mainland mirrors of VERSION
                                                     (Windows and macOS unless --platform names one)
@@ -127,7 +127,7 @@ against its locked Interop Snapshot), and its build needs the Android App's JDK 
 SDK build-tools, openssl, and the Android release keystore in BPP_SIGNING_SECRETS_DIR.
 --build accepts a 12-character short commit SHA or full Git commit SHA; when omitted,
 mirror, verify-mirror and promote resolve each platform's latest uploaded candidate.
-mirror pushes over rsync with the SSH key in MAINLAND_MIRROR_SSH_KEY and refuses
+mirror requests an R2 pull using MAINLAND_MIRROR_SSH_KEY and refuses
 to record a mirror whose served size or sha256 differs from the release artifact
 unless --allow-unverified-mirror is passed; promote refuses a platform without a
 recorded mirror unless --without-mainland-mirror is passed.
@@ -272,7 +272,7 @@ export async function main(
     createStore = r2StoreFromEnvironment,
     createGameLibsStore = gameLibsStoreFromEnvironment,
     fetchImpl = fetch,
-    runRsync,
+    runSsh,
     log = console.log,
     now = new Date()
   }: ReleaseMainOptions = {}
@@ -443,7 +443,7 @@ export async function main(
       store,
       sshKey,
       fetchImpl,
-      runRsync,
+      runSsh,
       allowUnverified: allowUnverifiedMirror,
       log
     });
