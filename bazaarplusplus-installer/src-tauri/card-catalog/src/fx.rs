@@ -101,7 +101,12 @@ fn texture_size(width: usize, height: usize, slot: &str) -> (usize, usize) {
 
 /// Packed channels are independent signals, so each band is resized on its own; RGB under
 /// transparent pixels is kept.
-fn texture_webp(rgba: &[u8], width: usize, height: usize, size: (usize, usize)) -> Result<Vec<u8>> {
+pub(crate) fn texture_webp(
+    rgba: &[u8],
+    width: usize,
+    height: usize,
+    size: (usize, usize),
+) -> Result<Vec<u8>> {
     let pixels = if (width, height) == size {
         rgba.to_vec()
     } else {

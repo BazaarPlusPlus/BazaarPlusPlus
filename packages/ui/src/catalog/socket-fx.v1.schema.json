@@ -34,7 +34,8 @@
           "$ref": "#/$defs/geometry"
         }
       },
-      "required": ["S", "M", "L"]
+      "required": ["S", "M", "L"],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -47,6 +48,47 @@
     "sizes"
   ],
   "$defs": {
+    "vec2": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "vec4": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "positivePair": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "positiveIntPair": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "curve": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/vec2"
+      },
+      "minItems": 1
+    },
     "texture": {
       "type": "object",
       "properties": {
@@ -55,37 +97,37 @@
           "pattern": "^tex-([0-9a-f]{20})\\.webp$"
         },
         "size": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 2,
-          "maxItems": 2
+          "$ref": "#/$defs/positiveIntPair"
+        },
+        "sourceSize": {
+          "$ref": "#/$defs/positiveIntPair"
         },
         "wrap": {
           "type": "array",
           "items": {
-            "type": "number"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
           },
           "minItems": 2,
           "maxItems": 2
         },
         "filter": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
         },
         "mipCount": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1
         },
         "colorSpace": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
         },
         "st": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 4,
-          "maxItems": 4
+          "$ref": "#/$defs/vec4"
         },
         "mipBias": {
           "type": "number"
@@ -107,169 +149,224 @@
         "st"
       ]
     },
-    "geometry": {
+    "colors": {
       "type": "object",
       "properties": {
-        "count": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "lifetime": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "rise": {
-          "type": "number"
-        },
-        "width": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        }
+        "_Color": { "$ref": "#/$defs/vec4" },
+        "_OverlayColor1": { "$ref": "#/$defs/vec4" },
+        "_OverlayColor2": { "$ref": "#/$defs/vec4" },
+        "_EdgeColor": { "$ref": "#/$defs/vec4" },
+        "_BaseRemapRGBA": { "$ref": "#/$defs/vec4" },
+        "_Overlay1RemapRGBA": { "$ref": "#/$defs/vec4" },
+        "_Overlay2RemapRGBA": { "$ref": "#/$defs/vec4" },
+        "_Layer2ChannelMask": { "$ref": "#/$defs/vec4" }
       },
-      "required": ["count", "lifetime", "rise", "width"]
+      "required": [
+        "_Color",
+        "_OverlayColor1",
+        "_OverlayColor2",
+        "_EdgeColor",
+        "_BaseRemapRGBA",
+        "_Overlay1RemapRGBA",
+        "_Overlay2RemapRGBA",
+        "_Layer2ChannelMask"
+      ]
+    },
+    "values": {
+      "type": "object",
+      "properties": {
+        "_UPan": { "type": "number" },
+        "_VPan": { "type": "number" },
+        "_UScale": { "type": "number" },
+        "_VScale": { "type": "number" },
+        "_Overlay1UPan": { "type": "number" },
+        "_Overlay1VPan": { "type": "number" },
+        "_Overlay1UScale": { "type": "number" },
+        "_Overlay1VScale": { "type": "number" },
+        "_Overlay1UOffset": { "type": "number" },
+        "_Overlay1VOffset": { "type": "number" },
+        "_Layer2Cutoff": { "type": "number" },
+        "_Layer2Feather": { "type": "number" },
+        "_EdgeMaskUSize": { "type": "number" },
+        "_EdgeMaskVSize": { "type": "number" },
+        "_DistortionUPan": { "type": "number" },
+        "_DistortionVPan": { "type": "number" },
+        "_DistortionRotatorSpeed": { "type": "number" },
+        "_DistortionInitialRotation": { "type": "number" },
+        "_LocalVFXAlpha": { "type": "number" }
+      },
+      "required": [
+        "_UPan",
+        "_VPan",
+        "_UScale",
+        "_VScale",
+        "_Overlay1UPan",
+        "_Overlay1VPan",
+        "_Overlay1UScale",
+        "_Overlay1VScale",
+        "_Overlay1UOffset",
+        "_Overlay1VOffset",
+        "_Layer2Cutoff",
+        "_Layer2Feather",
+        "_EdgeMaskUSize",
+        "_EdgeMaskVSize",
+        "_DistortionUPan",
+        "_DistortionVPan",
+        "_DistortionRotatorSpeed",
+        "_DistortionInitialRotation",
+        "_LocalVFXAlpha"
+      ]
+    },
+    "blend": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10
+      },
+      "minItems": 2,
+      "maxItems": 2
     },
     "frame": {
       "type": "object",
       "properties": {
-        "color": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 4,
-          "maxItems": 4
-        },
+        "blend": { "$ref": "#/$defs/blend" },
+        "sortOrder": { "type": "integer" },
         "keywords": {
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "items": { "type": "string" }
         },
-        "values": {
-          "type": "object",
-          "properties": {
-            "pan": {
-              "type": "number"
-            },
-            "overlayPan": {
-              "type": "number"
-            },
-            "cutoff": {
-              "type": "number"
-            },
-            "feather": {
-              "type": "number",
-              "exclusiveMinimum": 0
-            }
-          },
-          "required": ["pan", "overlayPan", "cutoff", "feather"]
-        },
+        "colors": { "$ref": "#/$defs/colors" },
+        "values": { "$ref": "#/$defs/values" },
         "textures": {
           "type": "object",
           "properties": {
-            "base": {
-              "$ref": "#/$defs/texture"
-            },
-            "overlay": {
-              "$ref": "#/$defs/texture"
-            },
-            "mask": {
-              "$ref": "#/$defs/texture"
-            }
+            "_MainTex": { "$ref": "#/$defs/texture" },
+            "_OverlayTexture1": { "$ref": "#/$defs/texture" },
+            "_OverlayTexture2": { "$ref": "#/$defs/texture" }
           },
-          "required": ["base", "overlay", "mask"],
+          "required": ["_MainTex", "_OverlayTexture1", "_OverlayTexture2"],
           "additionalProperties": false
         }
       },
-      "required": ["color", "keywords", "values", "textures"]
+      "required": [
+        "blend",
+        "sortOrder",
+        "keywords",
+        "colors",
+        "values",
+        "textures"
+      ]
     },
     "glow": {
       "type": "object",
       "properties": {
-        "color": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 4,
-          "maxItems": 4
-        },
+        "blend": { "$ref": "#/$defs/blend" },
+        "sortOrder": { "type": "integer" },
         "keywords": {
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "items": { "type": "string" }
         },
-        "values": {
-          "type": "object",
-          "properties": {},
-          "required": []
-        },
+        "colors": { "$ref": "#/$defs/colors" },
+        "values": { "$ref": "#/$defs/values" },
         "textures": {
           "type": "object",
           "properties": {
-            "shape": {
-              "$ref": "#/$defs/texture"
-            },
-            "mask": {
-              "$ref": "#/$defs/texture"
-            }
+            "_MainTex": { "$ref": "#/$defs/texture" },
+            "_OverlayTexture1": { "$ref": "#/$defs/texture" }
           },
-          "required": ["shape", "mask"],
+          "required": ["_MainTex", "_OverlayTexture1"],
           "additionalProperties": false
         }
       },
-      "required": ["color", "keywords", "values", "textures"]
+      "required": [
+        "blend",
+        "sortOrder",
+        "keywords",
+        "colors",
+        "values",
+        "textures"
+      ]
     },
     "particles": {
       "type": "object",
       "properties": {
-        "color": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 4,
-          "maxItems": 4
-        },
+        "blend": { "$ref": "#/$defs/blend" },
+        "sortOrder": { "type": "integer" },
         "keywords": {
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "items": { "type": "string" }
         },
-        "values": {
-          "type": "object",
-          "properties": {
-            "columns": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "rows": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "distortion": {
-              "type": "number"
-            }
-          },
-          "required": ["columns", "rows", "distortion"]
-        },
+        "colors": { "$ref": "#/$defs/colors" },
+        "values": { "$ref": "#/$defs/values" },
         "textures": {
           "type": "object",
           "properties": {
-            "sprite": {
-              "$ref": "#/$defs/texture"
-            },
-            "distortion": {
-              "$ref": "#/$defs/texture"
-            }
+            "_MainTex": { "$ref": "#/$defs/texture" },
+            "_DistortionTexture": { "$ref": "#/$defs/texture" },
+            "_OverlayTexture1": { "$ref": "#/$defs/texture" },
+            "_OverlayTexture2": { "$ref": "#/$defs/texture" }
           },
-          "required": ["sprite", "distortion"],
+          "required": ["_MainTex", "_DistortionTexture"],
           "additionalProperties": false
         }
       },
-      "required": ["color", "keywords", "values", "textures"]
+      "required": [
+        "blend",
+        "sortOrder",
+        "keywords",
+        "colors",
+        "values",
+        "textures"
+      ]
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "frameSize": { "$ref": "#/$defs/positivePair" },
+        "particles": {
+          "type": "object",
+          "properties": {
+            "rate": { "type": "number", "exclusiveMinimum": 0 },
+            "lifetime": { "$ref": "#/$defs/positivePair" },
+            "size": { "$ref": "#/$defs/positivePair" },
+            "shapeScale": { "$ref": "#/$defs/positivePair" },
+            "tiles": { "$ref": "#/$defs/positiveIntPair" },
+            "startColor": { "$ref": "#/$defs/vec4" },
+            "colorGradient": {
+              "type": "object",
+              "properties": {
+                "colors": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/vec4" },
+                  "minItems": 1
+                },
+                "alphas": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/vec2" },
+                  "minItems": 1
+                }
+              },
+              "required": ["colors", "alphas"]
+            },
+            "sizeCurve": { "$ref": "#/$defs/curve" },
+            "pivot": { "$ref": "#/$defs/vec2" },
+            "custom1X": { "$ref": "#/$defs/curve" }
+          },
+          "required": [
+            "rate",
+            "lifetime",
+            "size",
+            "shapeScale",
+            "tiles",
+            "startColor",
+            "colorGradient",
+            "sizeCurve",
+            "pivot"
+          ]
+        }
+      },
+      "required": ["frameSize", "particles"]
     }
   }
 }

@@ -10,13 +10,62 @@ async function installSocketFixtures(page: Page) {
   const texture = {
     file,
     size: [64, 64],
+    sourceSize: [64, 64],
     wrap: [1, 1],
     filter: 1,
     mipCount: 1,
+    mipBias: 0,
+    aniso: 1,
     colorSpace: 0,
     st: [1, 1, 0, 0]
   };
-  const geometry = { width: 0.05, rise: 0.03, count: 24, lifetime: 1 };
+  const geometry = {
+    frameSize: [3.8, 3.5] as [number, number],
+    particles: {
+      rate: 5,
+      lifetime: [2, 2.8] as [number, number],
+      size: [1, 2] as [number, number],
+      shapeScale: [1, 1] as [number, number],
+      tiles: [1, 1] as [number, number],
+      startColor: [1, 1, 1, 0],
+      colorGradient: {
+        colors: [
+          [0, 1, 1, 1],
+          [1, 1, 1, 1]
+        ],
+        alphas: [
+          [0, 0],
+          [1, 0]
+        ]
+      },
+      sizeCurve: [
+        [0, 0],
+        [1, 1]
+      ],
+      pivot: [0, 0] as [number, number]
+    }
+  };
+  const baseValues = {
+    _UPan: 0,
+    _VPan: 0,
+    _UScale: 0,
+    _VScale: 0,
+    _Overlay1UPan: 0,
+    _Overlay1VPan: 0,
+    _Overlay1UScale: 0,
+    _Overlay1VScale: 0,
+    _Overlay1UOffset: 0,
+    _Overlay1VOffset: 0,
+    _Layer2Cutoff: 0.2,
+    _Layer2Feather: 0.1,
+    _EdgeMaskUSize: 0.2,
+    _EdgeMaskVSize: 0.2,
+    _DistortionUPan: 0,
+    _DistortionVPan: 0,
+    _DistortionRotatorSpeed: 0,
+    _DistortionInitialRotation: 0,
+    _LocalVFXAlpha: 1
+  };
   const socketFx = {
     heated: 'fx-aaaaaaaaaaaaaaaaaaaa.json',
     chilled: 'fx-bbbbbbbbbbbbbbbbbbbb.json'
@@ -28,7 +77,7 @@ async function installSocketFixtures(page: Page) {
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, 64, 64);
-    ctx.clearRect(6, 6, 52, 52);
+    ctx.clearRect(10, 10, 44, 44);
     return canvas.toDataURL('image/webp').split(',')[1];
   });
   let textures = 0;
@@ -46,28 +95,48 @@ async function installSocketFixtures(page: Page) {
   const descriptors: string[] = [];
   await Promise.all(
     (['heated', 'chilled'] as const).map((attribute) => {
-      const common = {
-        keywords: [],
-        color: attribute === 'heated' ? [1, 0, 0, 1] : [0, 0, 1, 1]
+      const tint = attribute === 'heated' ? [1, 0, 0, 1] : [0, 0, 1, 1];
+      const colors = {
+        _Color: tint,
+        _OverlayColor1: [0, 0, 0, 0],
+        _OverlayColor2: [1, 1, 1, 1],
+        _EdgeColor: [0, 0, 0, 0],
+        _BaseRemapRGBA: [1, 0, 0, 0],
+        _Overlay1RemapRGBA: [1, 0, 0, 0],
+        _Overlay2RemapRGBA: [1, 0, 0, 0],
+        _Layer2ChannelMask: [1, 1, 1, 1]
       };
       const fx: SocketFxDescriptor = {
         version: 1,
         profile: 'layered-master-socket-v1',
         attribute,
         frame: {
-          ...common,
-          values: { pan: 0, overlayPan: 0, cutoff: 0.2, feather: 0.1 },
-          textures: { base: texture, overlay: texture, mask: texture }
+          blend: [1, 10],
+          sortOrder: 0,
+          keywords: ['_OVERLAY2_ON', '_OVERLAY2BLENDMODE_ERODECHANNELONLY'],
+          colors,
+          values: baseValues,
+          textures: {
+            _MainTex: texture,
+            _OverlayTexture1: texture,
+            _OverlayTexture2: texture
+          }
         },
         glow: {
-          ...common,
-          values: {},
-          textures: { shape: texture, mask: texture }
+          blend: [1, 10],
+          sortOrder: 15,
+          keywords: ['_OVERLAY1_ON'],
+          colors: { ...colors, _Color: [0, 0, 0, 0] },
+          values: baseValues,
+          textures: { _MainTex: texture, _OverlayTexture1: texture }
         },
         particles: {
-          ...common,
-          values: { columns: 1, rows: 1, distortion: 0 },
-          textures: { sprite: texture, distortion: texture }
+          blend: [5, 10],
+          sortOrder: 5,
+          keywords: [],
+          colors,
+          values: baseValues,
+          textures: { _MainTex: texture, _DistortionTexture: texture }
         },
         sizes: { S: geometry, M: geometry, L: geometry }
       };
@@ -138,7 +207,7 @@ test('the socket gallery renders at 2.25 seconds even with reduced motion', asyn
       count
     ) {
       const program = this.getParameter(this.CURRENT_PROGRAM);
-      if (this.getUniformLocation(program, 'frameMask')) {
+      if (this.getUniformLocation(program, 'frame_OverlayTexture2')) {
         const seconds = this.getUniformLocation(program, 'seconds')!;
         document.documentElement.dataset.socketTime = String(
           this.getUniform(program, seconds)
@@ -211,7 +280,7 @@ test('socket bleed stays underneath its own and neighboring tier frames', async 
 
 async function checkEdges(cards: Locator) {
   await cards.first().scrollIntoViewIfNeeded();
-  const covered = await cards.evaluateAll((nodes) =>
+  const failures = await cards.evaluateAll((nodes) =>
     nodes.flatMap((card) => {
       const { left, right, top, bottom, width, height } =
         card.getBoundingClientRect();
@@ -220,12 +289,15 @@ async function checkEdges(cards: Locator) {
         [right - 1, top + height / 2],
         [left + width / 2, top + 1],
         [left + width / 2, bottom - 1]
-      ].filter(([x, y]) =>
-        document.elementFromPoint(x, y)?.matches('.bpp-card-socket-fx')
-      );
+      ].flatMap(([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return !hit || hit.matches('.bpp-card-socket-fx')
+          ? [[x, y, hit?.className ?? null]]
+          : [];
+      });
     })
   );
-  expect(covered).toEqual([]);
+  expect(failures).toEqual([]);
 }
 
 test('the board halo follows hover and keyboard focus', async ({ page }) => {

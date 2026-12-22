@@ -168,7 +168,7 @@ export function previousCatalogFiles(
       const fx = readSocketFx(readDescriptor(file), attribute);
       for (const layer of [fx.frame, fx.glow, fx.particles])
         for (const texture of Object.values(layer.textures))
-          files.add(texture.file);
+          if (texture) files.add(texture.file);
     }
   }
   return [...files];
@@ -312,6 +312,7 @@ type SocketTexture = {
   file: string;
   st: number[];
   size: number[];
+  sourceSize?: number[];
   wrap: number[];
   filter: number;
   mipCount: number;
@@ -320,36 +321,105 @@ type SocketTexture = {
   anisotropy?: number;
   colorSpace: number;
 };
-type SocketLayer<Slot extends string, Value extends string> = {
-  color: number[];
+const SOCKET_COLOR_KEYS = [
+  '_Color',
+  '_OverlayColor1',
+  '_OverlayColor2',
+  '_EdgeColor',
+  '_BaseRemapRGBA',
+  '_Overlay1RemapRGBA',
+  '_Overlay2RemapRGBA',
+  '_Layer2ChannelMask'
+] as const;
+const SOCKET_VALUE_KEYS = [
+  '_UPan',
+  '_VPan',
+  '_UScale',
+  '_VScale',
+  '_Overlay1UPan',
+  '_Overlay1VPan',
+  '_Overlay1UScale',
+  '_Overlay1VScale',
+  '_Overlay1UOffset',
+  '_Overlay1VOffset',
+  '_Layer2Cutoff',
+  '_Layer2Feather',
+  '_EdgeMaskUSize',
+  '_EdgeMaskVSize',
+  '_DistortionUPan',
+  '_DistortionVPan',
+  '_DistortionRotatorSpeed',
+  '_DistortionInitialRotation',
+  '_LocalVFXAlpha'
+] as const;
+type SocketColorKey = (typeof SOCKET_COLOR_KEYS)[number];
+type SocketValueKey = (typeof SOCKET_VALUE_KEYS)[number];
+type SocketLayer<
+  RequiredSlot extends string,
+  OptionalSlot extends string = never
+> = {
+  blend: [number, number];
+  sortOrder: number;
   keywords: string[];
-  textures: Record<Slot, SocketTexture>;
-  values: Record<Value, number>;
+  colors: Record<SocketColorKey, number[]>;
+  values: Record<SocketValueKey, number>;
+  textures: Record<RequiredSlot, SocketTexture> &
+    Partial<Record<OptionalSlot, SocketTexture>>;
+};
+type SocketSizeGeometry = {
+  frameSize: [number, number];
+  particles: {
+    rate: number;
+    lifetime: [number, number];
+    size: [number, number];
+    shapeScale: [number, number];
+    tiles: [number, number];
+    startColor: number[];
+    colorGradient: {
+      colors: number[][];
+      alphas: number[][];
+    };
+    sizeCurve: number[][];
+    pivot: [number, number];
+    custom1X?: number[][];
+  };
 };
 export type SocketFxDescriptor = {
   version: number;
   profile: string;
   attribute: SocketFxAttribute;
-  frame: SocketLayer<
-    'base' | 'overlay' | 'mask',
-    'pan' | 'overlayPan' | 'cutoff' | 'feather'
-  >;
-  glow: SocketLayer<'mask' | 'shape', never>;
+  frame: SocketLayer<'_MainTex' | '_OverlayTexture1' | '_OverlayTexture2'>;
+  glow: SocketLayer<'_MainTex' | '_OverlayTexture1'>;
   particles: SocketLayer<
-    'sprite' | 'distortion',
-    'columns' | 'rows' | 'distortion'
+    '_MainTex' | '_DistortionTexture',
+    '_OverlayTexture1' | '_OverlayTexture2'
   >;
-  sizes: Record<
-    'S' | 'M' | 'L',
-    Record<'count' | 'lifetime' | 'rise' | 'width', number>
-  >;
+  sizes: Record<'S' | 'M' | 'L', SocketSizeGeometry>;
 };
 
-const vector = (value: unknown, length: number) =>
+const vector = (value: unknown, length: number): value is number[] =>
   Array.isArray(value) &&
   value.length === length &&
   value.every(Number.isFinite);
-const positiveInteger = (value: number) => Number.isInteger(value) && value > 0;
+const intIn = (value: unknown, min: number, max: number) =>
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= min &&
+  value <= max;
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+const positiveInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+const positivePair = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(positive);
+const positiveRange = (value: unknown): value is [number, number] =>
+  positivePair(value) && value[0] <= value[1];
+const positiveIntPair = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(positiveInteger);
+const tupleList = (value: unknown, length: number): value is number[][] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((entry) => vector(entry, length));
 
 /** Shared by the lazy client and release publisher. All layers are required. */
 export function readSocketFx(
@@ -368,33 +438,68 @@ export function readSocketFx(
     (attribute !== 'heated' && attribute !== 'chilled')
   )
     invalid();
-  for (const [layer, slots] of [
-    [fx.frame, ['base', 'overlay', 'mask']],
-    [fx.glow, ['mask', 'shape']],
-    [fx.particles, ['sprite', 'distortion']]
+  for (const [kind, layer] of [
+    ['frame', fx.frame],
+    ['glow', fx.glow],
+    ['particles', fx.particles]
   ] as const) {
     if (
-      !layer ||
-      !vector(layer.color, 4) ||
+      !record(layer) ||
+      !Array.isArray(layer.blend) ||
+      layer.blend.length !== 2 ||
+      !layer.blend.every((v) => intIn(v, 0, 10)) ||
+      !intIn(layer.sortOrder, -32768, 32767) ||
       !Array.isArray(layer.keywords) ||
       !layer.keywords.every((k) => typeof k === 'string') ||
+      !record(layer.colors) ||
+      !SOCKET_COLOR_KEYS.every((k) => vector(layer.colors[k], 4)) ||
       !record(layer.values) ||
-      !record(layer.textures) ||
-      Object.keys(layer.textures).length !== slots.length ||
-      !slots.every((slot) => Object.keys(layer.textures).includes(slot))
+      !SOCKET_VALUE_KEYS.every((k) => Number.isFinite(layer.values[k])) ||
+      !record(layer.textures)
     )
       invalid();
-    for (const texture of Object.values<SocketTexture>(layer.textures)) {
+    const keywords = new Set(layer.keywords);
+    if (
+      keywords.has('_OVERLAY2_ON') &&
+      (keywords.has('_OVERLAY2BLENDMODE_ERODECHANNELONLY') ||
+        keywords.has('_OVERLAY2BLENDMODE_ERODE')) &&
+      !positive(layer.values['_Layer2Feather'])
+    )
+      invalid();
+    const slots =
+      kind === 'frame'
+        ? ['_MainTex', '_OverlayTexture1', '_OverlayTexture2']
+        : kind === 'glow'
+          ? ['_MainTex', '_OverlayTexture1']
+          : [
+              '_MainTex',
+              '_DistortionTexture',
+              ...(keywords.has('_OVERLAY1_ON') ? ['_OverlayTexture1'] : []),
+              ...(keywords.has('_OVERLAY2_ON') ? ['_OverlayTexture2'] : [])
+            ];
+    const keys = Object.keys(layer.textures);
+    if (
+      keys.length !== slots.length ||
+      !slots.every((slot) => keys.includes(slot))
+    )
+      invalid();
+    for (const slot of slots) {
+      const texture = (layer.textures as Record<string, SocketTexture>)[slot];
       if (
-        !texture ||
+        !record(texture) ||
+        typeof texture.file !== 'string' ||
         !catalogDigest('texture', texture.file) ||
         !vector(texture.st, 4) ||
-        !vector(texture.size, 2) ||
-        !vector(texture.wrap, 2) ||
+        !positiveIntPair(texture.size) ||
+        (texture.sourceSize !== undefined &&
+          !positiveIntPair(texture.sourceSize)) ||
+        !Array.isArray(texture.wrap) ||
+        texture.wrap.length !== 2 ||
+        !texture.wrap.every((w) => intIn(w, 0, 3)) ||
+        !intIn(texture.filter, 0, 2) ||
+        !positiveInteger(texture.mipCount) ||
+        !intIn(texture.colorSpace, 0, 1) ||
         ![
-          texture.filter,
-          texture.mipCount,
-          texture.colorSpace,
           texture.mipBias ?? 0,
           texture.aniso ?? 1,
           texture.anisotropy ?? 1
@@ -403,23 +508,25 @@ export function readSocketFx(
         invalid();
     }
   }
-  const { pan, overlayPan, cutoff, feather } = fx.frame.values;
-  const { columns, rows, distortion } = fx.particles.values;
-  if (
-    ![pan, overlayPan, cutoff, feather, distortion].every(Number.isFinite) ||
-    feather <= 0 ||
-    !positiveInteger(columns) ||
-    !positiveInteger(rows)
-  )
-    invalid();
   for (const key of ['S', 'M', 'L'] as const) {
     const size = fx.sizes?.[key];
+    const p = size?.particles;
     if (
-      !size ||
-      !positiveInteger(size.count) ||
-      ![size.width, size.lifetime, size.rise].every(Number.isFinite) ||
-      size.width <= 0 ||
-      size.lifetime <= 0
+      !record(size) ||
+      !positivePair(size.frameSize) ||
+      !record(p) ||
+      !positive(p.rate) ||
+      !positiveRange(p.lifetime) ||
+      !positiveRange(p.size) ||
+      !positivePair(p.shapeScale) ||
+      !positiveIntPair(p.tiles) ||
+      !vector(p.startColor, 4) ||
+      !record(p.colorGradient) ||
+      !tupleList(p.colorGradient.colors, 4) ||
+      !tupleList(p.colorGradient.alphas, 2) ||
+      !tupleList(p.sizeCurve, 2) ||
+      !vector(p.pivot, 2) ||
+      (p.custom1X !== undefined && !tupleList(p.custom1X, 2))
     )
       invalid();
   }

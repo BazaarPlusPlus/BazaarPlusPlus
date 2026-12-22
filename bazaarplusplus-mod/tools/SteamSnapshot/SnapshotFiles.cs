@@ -75,7 +75,9 @@ public static class SnapshotFiles
             || IsHeroBundle(name)
             || name == CardChromeBundle
             || name
-                is "shaders_cards_assets_all.bundle"
+                is "card_vfx_assets_all.bundle"
+                    or "materials_fx_assets_all.bundle"
+                    or "shaders_cards_assets_all.bundle"
                     or "textures_fx_assets_all.bundle"
                     // Partner skills use achievement icons, and Octopus has an external texture.
                     or "achievements_assets_all.bundle"

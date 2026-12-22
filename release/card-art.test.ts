@@ -475,22 +475,89 @@ test('socket layers share verified textures and publish before the index', async
   const base = binding('base'),
     mask = binding('mask'),
     sprite = binding('sprite');
-  const common = { keywords: [], color: [1, 1, 1, 1] };
-  const size = { width: 0.1, rise: 0.1, count: 5, lifetime: 1 };
+  const colors = {
+    _Color: [1, 1, 1, 1],
+    _OverlayColor1: [1, 1, 1, 1],
+    _OverlayColor2: [1, 1, 1, 1],
+    _EdgeColor: [0, 0, 0, 0],
+    _BaseRemapRGBA: [1, 0, 0, 0],
+    _Overlay1RemapRGBA: [1, 0, 0, 0],
+    _Overlay2RemapRGBA: [1, 0, 0, 0],
+    _Layer2ChannelMask: [1, 1, 1, 1]
+  };
+  const values = {
+    _UPan: 0,
+    _VPan: 0,
+    _UScale: 0,
+    _VScale: 0,
+    _Overlay1UPan: 0,
+    _Overlay1VPan: 0,
+    _Overlay1UScale: 0,
+    _Overlay1VScale: 0,
+    _Overlay1UOffset: 0,
+    _Overlay1VOffset: 0,
+    _Layer2Cutoff: 0.4,
+    _Layer2Feather: 0.4,
+    _EdgeMaskUSize: 0.2,
+    _EdgeMaskVSize: 0.2,
+    _DistortionUPan: 0,
+    _DistortionVPan: 0,
+    _DistortionRotatorSpeed: 0,
+    _DistortionInitialRotation: 0,
+    _LocalVFXAlpha: 1
+  };
+  const size = {
+    frameSize: [3.8, 3.5],
+    particles: {
+      rate: 5,
+      lifetime: [2, 2.8],
+      size: [1, 2],
+      shapeScale: [1, 1],
+      tiles: [3, 3],
+      startColor: [1, 1, 1, 1],
+      colorGradient: {
+        colors: [[0, 1, 1, 1]],
+        alphas: [[0, 1]]
+      },
+      sizeCurve: [[0, 1]],
+      pivot: [0, 0.5]
+    }
+  };
   const descriptor = {
     version: 1,
     profile: 'layered-master-socket-v1',
     attribute: 'heated',
     frame: {
-      ...common,
-      values: { pan: 1, overlayPan: 1, cutoff: 0, feather: 1 },
-      textures: { base, overlay: base, mask }
+      blend: [1, 10],
+      sortOrder: 0,
+      keywords: [
+        '_OVERLAY1_ON',
+        '_OVERLAY2_ON',
+        '_OVERLAY2BLENDMODE_ERODECHANNELONLY'
+      ],
+      colors,
+      values,
+      textures: {
+        _MainTex: base,
+        _OverlayTexture1: base,
+        _OverlayTexture2: mask
+      }
     },
-    glow: { ...common, values: {}, textures: { shape: mask, mask } },
+    glow: {
+      blend: [1, 10],
+      sortOrder: 15,
+      keywords: ['_OVERLAY1_ON'],
+      colors,
+      values,
+      textures: { _MainTex: mask, _OverlayTexture1: mask }
+    },
     particles: {
-      ...common,
-      values: { columns: 1, rows: 1, distortion: 0 },
-      textures: { sprite, distortion: base }
+      blend: [5, 10],
+      sortOrder: 5,
+      keywords: ['_BASEDISTORTION_ON'],
+      colors,
+      values,
+      textures: { _MainTex: sprite, _DistortionTexture: base }
     },
     sizes: { S: size, M: size, L: size }
   };

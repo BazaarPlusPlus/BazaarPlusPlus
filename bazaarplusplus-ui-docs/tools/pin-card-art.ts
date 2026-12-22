@@ -236,7 +236,7 @@ await Promise.all(
       descriptor.particles
     ]) {
       for (const texture of Object.values(layer.textures))
-        files.add(texture.file);
+        if (texture) files.add(texture.file);
     }
   })
 );

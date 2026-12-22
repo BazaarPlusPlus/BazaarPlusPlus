@@ -117,11 +117,12 @@ async function upload(
         gl.TEXTURE_MAX_LEVEL,
         binding.mipCount - 1
       );
-      min = [
-        gl.NEAREST_MIPMAP_NEAREST,
-        gl.LINEAR_MIPMAP_NEAREST,
-        gl.LINEAR_MIPMAP_LINEAR
-      ][binding.filter];
+      min =
+        [
+          gl.NEAREST_MIPMAP_NEAREST,
+          gl.LINEAR_MIPMAP_NEAREST,
+          gl.LINEAR_MIPMAP_LINEAR
+        ][binding.filter] ?? base;
     }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
     const requestedAnisotropy = binding.anisotropy ?? binding.aniso ?? 1;

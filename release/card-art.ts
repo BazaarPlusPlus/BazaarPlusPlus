@@ -266,7 +266,7 @@ export async function publishCardArt(
     const fx = readSocketFx(JSON.parse(bytes.toString('utf8')), attribute);
     for (const layer of [fx.frame, fx.glow, fx.particles])
       for (const binding of Object.values(layer.textures))
-        await publishTexture(binding.file, 'texture');
+        if (binding) await publishTexture(binding.file, 'texture');
   }
   await eachLimited([...new Set(Object.values(index.fx))], async (name) => {
     const bytes = await verifyAndPublish(name, 'material', 'application/json');

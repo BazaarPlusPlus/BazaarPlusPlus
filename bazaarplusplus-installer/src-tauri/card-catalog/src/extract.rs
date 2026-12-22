@@ -1937,6 +1937,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     {
         bail!("too few assets resolved: {}", summary.json());
     }
+    let extracted_socket_fx =
+        crate::socket_fx::extract(inputs.data_dir, out_dir)?.unwrap_or_default();
+
     let game = [
         inputs.buildid.as_ref(),
         inputs.gamedata_etag.as_ref(),
@@ -1949,6 +1952,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             icons: &icons,
             card_chrome: &card_chrome,
             encounters: &encounter_art,
+            socket_fx: &extracted_socket_fx,
         },
         &rows,
         previous.as_ref(),
@@ -1986,6 +1990,7 @@ struct ExtractedArt<'a> {
     icons: &'a BTreeMap<String, String>,
     card_chrome: &'a BTreeMap<String, String>,
     encounters: &'a BTreeMap<String, EncounterArt>,
+    socket_fx: &'a BTreeMap<String, String>,
 }
 
 /// The published index. A TemplateId GameData no longer has keeps its earlier art and name,
@@ -2101,7 +2106,11 @@ fn card_index(
     let socket_fx: BTreeMap<_, _> = ["heated", "chilled"]
         .into_iter()
         .filter_map(|key| {
-            let file = prior("socketFx").get(key)?.as_str()?;
+            let file = art
+                .socket_fx
+                .get(key)
+                .map(String::as_str)
+                .or_else(|| prior("socketFx").get(key)?.as_str())?;
             Asset::Material.digest(file).map(|_| (key, file))
         })
         .collect();
@@ -2350,6 +2359,7 @@ mod tests {
             ("zh".to_owned(), "enc-zh.json".to_owned()),
         ]);
         let (b, g, z) = ("7".to_owned(), "e1".to_owned(), "zh1".to_owned());
+        let empty_socket_fx = BTreeMap::new();
         let render = |fx| {
             card_index(
                 &ExtractedArt {
@@ -2358,6 +2368,7 @@ mod tests {
                     icons: &icons,
                     card_chrome: &card_chrome,
                     encounters: &BTreeMap::new(),
+                    socket_fx: &empty_socket_fx,
                 },
                 &rows(
                     &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
@@ -2414,6 +2425,7 @@ mod tests {
                 icons: &empty_icons,
                 card_chrome: &empty_chrome,
                 encounters: &BTreeMap::new(),
+                socket_fx: &BTreeMap::new(),
             },
             &rows(&[], &["item", "plain-skill"]),
             Some(&previous),
@@ -2615,6 +2627,7 @@ mod tests {
                 icons: &BTreeMap::new(),
                 card_chrome: &BTreeMap::new(),
                 encounters: &encounters,
+                socket_fx: &BTreeMap::new(),
             },
             &rows(
                 &[("cur-full", "Cur Full"), ("cur-cutout", "Cur Cutout")],

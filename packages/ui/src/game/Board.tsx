@@ -61,10 +61,11 @@ export function Board({
     );
     return { card, start, span, socketFx: socketFx.length ? socketFx : null };
   });
+  const hasVisibleSocketEffects = bySlot.some((effects) => effects.length > 0);
   return (
     <div
       className={cx('bpp-board', className)}
-      data-has-socket-effects={effectCards.length ? 'true' : undefined}
+      data-has-socket-effects={hasVisibleSocketEffects ? 'true' : undefined}
     >
       {Array.from({ length: slotCount }, (_, slot) => {
         const occupied = placements.some(
@@ -91,12 +92,9 @@ export function Board({
           <span aria-hidden="true" className="bpp-board-span" />
         </div>
       ))}
-      {effectCards.length > 0 &&
+      {hasVisibleSocketEffects &&
         Array.from({ length: slotCount }, (_, slot) => {
-          const effects = effectCards.filter(
-            (card) =>
-              Math.min(slotCount - 1, Math.max(0, card.slot ?? 0)) === slot
-          );
+          const effects = bySlot[slot];
           if (!effects.length) return null;
           return (
             <div
