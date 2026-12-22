@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.Settings;
@@ -204,6 +205,7 @@ internal sealed class AndroidNativeSettingsSection
                 ("entries", expanded.Length),
                 ("toggle_donor", toggleDonor.name),
                 ("choice_donor", choiceDonor.name),
+                ("choice_font", ChoiceFontName(section._rows)),
                 ("footer_hidden", footer.Hidden.Count)
             );
             stagedSection = null;
@@ -408,6 +410,7 @@ internal sealed class AndroidNativeSettingsSection
                         new Action<int>(selected => SelectChoice(definition, selected))
                 );
                 RemoveOtherSelectables(rowRoot, choice);
+                ApplyChoiceFont(choice, rowRoot);
                 break;
             default:
                 action =
@@ -490,6 +493,7 @@ internal sealed class AndroidNativeSettingsSection
                 row.Toggle.interactable = state.Interactable;
                 break;
             case BppSettingsControlKind.Choice when row.Choice != null && state.Resolved:
+                ApplyChoiceFont(row.Choice, row.Root);
                 row.Choice.options.Clear();
                 foreach (var option in state.Options)
                     row.Choice.options.Add(new TMP_Dropdown.OptionData(option));
@@ -846,16 +850,70 @@ internal sealed class AndroidNativeSettingsSection
             return;
         }
 
+        var best = FindRowLabel(row.Root, row.Choice);
+        if (best != null)
+            best.text = text;
+    }
+
+    private static TextMeshProUGUI? FindRowLabel(RectTransform rowRoot, TMP_Dropdown? choice)
+    {
         TextMeshProUGUI? best = null;
-        foreach (var label in row.Root.GetComponentsInChildren<TextMeshProUGUI>(true))
+        foreach (var label in rowRoot.GetComponentsInChildren<TextMeshProUGUI>(true))
         {
-            if (row.Choice != null && label.transform.IsChildOf(row.Choice.transform))
+            if (choice != null && label.transform.IsChildOf(choice.transform))
                 continue;
             if (best == null || label.fontSize > best.fontSize)
                 best = label;
         }
-        if (best != null)
-            best.text = text;
+        return best;
+    }
+
+    // _languageSetting uses a language-name subset font that lacks general CJK glyphs; reassign
+    // the cloned dropdown's caption and template labels to the active locale's full UI sans font.
+    private static void ApplyChoiceFont(TMP_Dropdown choice, RectTransform rowRoot)
+    {
+        var font = ResolveChoiceFont(choice, rowRoot);
+        if (font == null)
+            return;
+        ApplyFont(choice.captionText, font);
+        ApplyFont(choice.itemText, font);
+        foreach (var label in choice.GetComponentsInChildren<TextMeshProUGUI>(true))
+            ApplyFont(label, font);
+    }
+
+    private static TMP_FontAsset? ResolveChoiceFont(TMP_Dropdown choice, RectTransform rowRoot)
+    {
+        var nativeSans = AndroidGameFont.NativeSans;
+        if (nativeSans != null)
+            return nativeSans;
+        var rowLabel = FindRowLabel(rowRoot, choice);
+        if (rowLabel != null && rowLabel.font != null && !rowLabel.font.WasCollected)
+            return rowLabel.font;
+        return AndroidGameFont.Font;
+    }
+
+    private static void ApplyFont(TMP_Text? label, TMP_FontAsset font)
+    {
+        if (label == null || label.WasCollected)
+            return;
+        if (label.font != null && !label.font.WasCollected && label.font.Pointer == font.Pointer)
+            return;
+        label.font = font;
+        if (font.material != null && !font.material.WasCollected)
+            label.fontSharedMaterial = font.material;
+        if (label.gameObject.activeInHierarchy)
+            label.ForceMeshUpdate(true, true);
+    }
+
+    private static string ChoiceFontName(List<RowView> rows)
+    {
+        foreach (var row in rows)
+        {
+            var font = row.Choice?.captionText?.font;
+            if (font != null && !font.WasCollected)
+                return font.name;
+        }
+        return "none";
     }
 
     private static void RemoveDonorRows(RectTransform sectionRoot, TextMeshProUGUI? header)
