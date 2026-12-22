@@ -1,5 +1,6 @@
 import { cx } from '../cx';
 import {
+  CardSocketFx,
   CardTile,
   SkillTile,
   SocketEffectBadge,
@@ -45,10 +46,11 @@ export function Board({
   const bySlot = Array.from({ length: slotCount }, (_, slot) =>
     effectCards.filter((card) => card.slot === slot)
   );
-  const placements = itemCards.map((card) => {
+  const placements = itemCards.map(({ socketFx: override, ...card }) => {
     const span = Math.min(3, Math.max(1, card.size));
     const start = Math.min(slotCount - span, Math.max(0, card.slot ?? 0));
-    if (card.socketFx !== undefined) return { card, start, span };
+    if (override !== undefined)
+      return { card, start, span, socketFx: override };
     const socketFx = bySlot.slice(start, start + span).flatMap((effects) =>
       effects.flatMap(({ socketEffect }) => {
         const attribute = socketEffect?.attribute;
@@ -57,11 +59,7 @@ export function Board({
           : [];
       })
     );
-    return {
-      card: socketFx.length ? { ...card, socketFx } : card,
-      start,
-      span
-    };
+    return { card, start, span, socketFx: socketFx.length ? socketFx : null };
   });
   return (
     <div
@@ -82,12 +80,13 @@ export function Board({
           />
         );
       })}
-      {placements.map(({ card, start, span }) => (
+      {placements.map(({ card, start, span, socketFx }) => (
         <div
           className={`bpp-board-card ${tierClass(card.tier)}`}
           key={card.id}
           style={{ gridColumn: `${start + 1} / span ${span}` }}
         >
+          {socketFx && <CardSocketFx card={card} attributes={socketFx} board />}
           <CardTile card={card} frame={frame} />
           <span aria-hidden="true" className="bpp-board-span" />
         </div>

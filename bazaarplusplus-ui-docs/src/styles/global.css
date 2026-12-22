@@ -49,6 +49,13 @@ body {
 .gallery > .bpp-card[data-size='3'] {
   width: calc(var(--bpp-space-24) * 12);
 }
+/* The largest socket canvas extends 10% of 288px past each side. */
+.fx-gallery:has(.bpp-card-socket-fx) {
+  @apply gap-x-8;
+}
+.fx-gallery:has(.bpp-card-socket-fx) > .fx-figure {
+  @apply gap-y-6;
+}
 .fx-gallery > .fx-figure {
   width: calc(var(--bpp-space-24) * 4);
   max-width: 100%;

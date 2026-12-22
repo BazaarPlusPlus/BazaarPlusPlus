@@ -1957,10 +1957,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         &encounter_files,
         (!fx.is_empty()).then_some(&fx),
     );
-    // Readers may serve this directory while it is written; they see the old index or the new one.
-    let staged = out_dir.join("index.json.partial");
-    std::fs::write(&staged, index)?;
-    std::fs::rename(staged, out_dir.join("index.json"))?;
     // All 1,428 resolved item illustrations in build 26592248 have a material and mask.
     if inputs.require_fx
         && (fx.is_empty() || (summary.fx_masks as f64) < items.0 as f64 * MIN_ITEM_SHARE)
@@ -1970,6 +1966,17 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             summary.json()
         );
     }
+    if inputs.require_fx {
+        crate::socket_fx::require(
+            &serde_json::from_str(&index)?,
+            out_dir,
+            inputs.previous.and_then(Path::parent),
+        )?;
+    }
+    // Readers may serve this directory while it is written; they see the old index or the new one.
+    let staged = out_dir.join("index.json.partial");
+    std::fs::write(&staged, index)?;
+    std::fs::rename(staged, out_dir.join("index.json"))?;
     Ok(summary)
 }
 

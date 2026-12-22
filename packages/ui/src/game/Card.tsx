@@ -255,6 +255,44 @@ function tileName(parts: string[], card: GameCard, title?: string) {
   return card.preview ? { 'aria-label': text } : { title: title ?? text };
 }
 
+export function CardSocketFx({
+  card,
+  attributes,
+  board = false,
+  still = false
+}: {
+  card: GameCard;
+  attributes: NonNullable<GameCard['socketFx']>;
+  board?: boolean;
+  still?: boolean;
+}) {
+  const catalog = useOptionalCardCatalog();
+  if (!catalog || card.isSkill) return null;
+  const effects = typeof attributes === 'string' ? [attributes] : attributes;
+  const layers = [...new Set(effects)].map((attribute) => {
+    const source = catalog.socketFx(attribute);
+    return (
+      source && (
+        <SocketFace
+          key={attribute}
+          source={source}
+          size={card.size ?? 2}
+          fixedTime={card.fxTime}
+          still={still}
+        />
+      )
+    );
+  });
+  if (!layers.some(Boolean)) return null;
+  return board ? (
+    <span className="bpp-board-card-fx" aria-hidden="true">
+      {layers}
+    </span>
+  ) : (
+    layers
+  );
+}
+
 export function CardTile({
   card,
   title,
@@ -282,27 +320,6 @@ export function CardTile({
         null)
       : null;
   const nativeFrame = frameUrl && frameUrl !== failedFrame ? frameUrl : null;
-  const overlays =
-    card.socketFx && catalog && !card.isSkill
-      ? [
-          ...new Set(
-            typeof card.socketFx === 'string' ? [card.socketFx] : card.socketFx
-          )
-        ].map((attribute) => {
-          const source = catalog.socketFx(attribute);
-          return (
-            source && (
-              <SocketFace
-                key={attribute}
-                source={source}
-                size={card.size ?? 2}
-                fixedTime={card.fxTime}
-                still={compactBeside}
-              />
-            )
-          );
-        })
-      : null;
   const chromeMode: 'native' | 'flat' = nativeFrame ? 'native' : 'flat';
   const statsDescription = describeCardStats(
     card.stats,
@@ -332,6 +349,13 @@ export function CardTile({
           title
         )}
       >
+        {card.socketFx && (
+          <CardSocketFx
+            card={card}
+            attributes={card.socketFx}
+            still={compactBeside}
+          />
+        )}
         <span className="bpp-card-face">
           <CardArt
             src={card.art}
@@ -346,7 +370,6 @@ export function CardTile({
               still={compactBeside}
             />
           )}
-          {nameLayout && overlays}
         </span>
         {nativeFrame && (
           <img
@@ -359,7 +382,6 @@ export function CardTile({
             onError={() => setFailedFrame(nativeFrame)}
           />
         )}
-        {!nameLayout && overlays}
         {card.stats && (
           <CardStatsOverlay stats={card.stats} mode={chromeMode} />
         )}

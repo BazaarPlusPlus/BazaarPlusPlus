@@ -75,19 +75,24 @@ pub fn previous(
     version: u32,
     label: &str,
 ) -> Result<Value> {
-    let digest = kind
-        .digest(filename)
-        .with_context(|| format!("unexpected previous {label} file: {filename}"))?;
-    let data = std::fs::read(dir.join(filename))
-        .with_context(|| format!("missing previous {label} file: {filename}"))?;
-    if !hex(&Sha256::digest(&data)).starts_with(digest) {
-        bail!("previous {label} digest mismatch: {filename}");
-    }
+    let data = read_verified(dir, filename, kind, &format!("previous {label}"))?;
     let prior: Value = serde_json::from_slice(&data)?;
     if prior["version"] != version {
         bail!("unexpected previous {label} version: {filename}");
     }
     Ok(prior)
+}
+
+pub fn read_verified(dir: &Path, filename: &str, kind: Asset<'_>, label: &str) -> Result<Vec<u8>> {
+    let digest = kind
+        .digest(filename)
+        .with_context(|| format!("unexpected {label} file: {filename}"))?;
+    let data = std::fs::read(dir.join(filename))
+        .with_context(|| format!("missing {label} file: {filename}"))?;
+    if !hex(&Sha256::digest(&data)).starts_with(digest) {
+        bail!("{label} digest mismatch: {filename}");
+    }
+    Ok(data)
 }
 
 pub fn catalog_mime(name: &str) -> Option<&'static str> {

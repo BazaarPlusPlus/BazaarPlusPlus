@@ -148,10 +148,74 @@ test('the socket gallery renders at 2.25 seconds even with reduced motion', asyn
     };
   });
   await page.goto('/enchantment-fx');
-  await page.locator('.bpp-card-socket-fx').first().scrollIntoViewIfNeeded();
+  const gallery = page.locator('.fx-gallery:has(.bpp-card-socket-fx)').first();
+  const first = gallery.locator('.bpp-card-socket-fx').first();
+  await first.scrollIntoViewIfNeeded();
+  await expect(first).toHaveCSS('z-index', '-1');
+  await expect(gallery.locator('.bpp-card-frame').first()).toHaveCSS(
+    'z-index',
+    '1'
+  );
+  const overlap = await gallery.locator('.bpp-card').evaluateAll((cards) =>
+    cards.some((card) => {
+      const fx = card
+        .querySelector('canvas.bpp-card-socket-fx')!
+        .getBoundingClientRect();
+      return cards.some((other) => {
+        if (other === card) return false;
+        const frame = other
+          .querySelector('.bpp-card-frame')!
+          .getBoundingClientRect();
+        return (
+          fx.left < frame.right &&
+          fx.right > frame.left &&
+          fx.top < frame.bottom &&
+          fx.bottom > frame.top
+        );
+      });
+    })
+  );
+  expect(overlap).toBe(false);
   await expect(page.locator('html')).toHaveAttribute(
     'data-socket-time',
     '2.25',
     { timeout: 3000 }
   );
+});
+
+test('socket bleed stays underneath its own and neighboring tier frames', async ({
+  page
+}) => {
+  await installSocketFixtures(page);
+  await page.goto('/board?lang=en');
+  const board = page.locator('.bpp-board[data-has-socket-effects]');
+  const layers = board.locator('.bpp-board-card-fx');
+  await expect(layers).toHaveCount(3);
+  await expect(board.locator('.bpp-card-frame')).toHaveCount(4);
+  await expect(layers.first()).toHaveCSS('z-index', '-1');
+  await expect(board).toHaveCSS('isolation', 'isolate');
+  await expect(layers.nth(1).locator('canvas')).toHaveCount(2);
+  // Hit-test the actual paint order, even across the small gap between cards.
+  await page.addStyleTag({
+    content:
+      '.bpp-card-socket-fx, .bpp-card-frame { pointer-events: auto !important }'
+  });
+  const checkEdges = async () => {
+    await board.scrollIntoViewIfNeeded();
+    const covered = await board.locator('.bpp-card').evaluateAll((cards) =>
+      cards.flatMap((card) => {
+        const { left, right, top, height } = card.getBoundingClientRect();
+        return [left + 1, right - 1].filter((x) =>
+          document
+            .elementFromPoint(x, top + height / 2)
+            ?.matches('.bpp-card-socket-fx')
+        );
+      })
+    );
+    expect(covered).toEqual([]);
+  };
+  await checkEdges();
+  await page.getByText('Minimal frames', { exact: true }).click();
+  await expect(board.locator('.bpp-card-frame')).toHaveCount(0);
+  await checkEdges();
 });

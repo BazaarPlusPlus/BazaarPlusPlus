@@ -6,6 +6,7 @@ mod files;
 mod fx;
 mod json;
 mod resample;
+mod socket_fx;
 mod text;
 mod texture;
 mod unity;

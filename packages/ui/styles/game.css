@@ -267,8 +267,18 @@
     .bpp-board-span {
     background: var(--bpp-board-span-tone);
   }
+  /* Place every halo below the whole row, including neighboring tier frames. */
+  .bpp-board:has(.bpp-board-card-fx) {
+    isolation: isolate;
+  }
+  .bpp-board-card-fx,
   .bpp-board-card > .bpp-card {
-    grid-row: 1;
+    grid-area: 1 / 1;
+  }
+  .bpp-board-card-fx {
+    position: relative;
+    z-index: -1;
+    pointer-events: none;
   }
   .bpp-board-card .bpp-card-face {
     container: bpp-board-card / inline-size;
@@ -399,7 +409,8 @@
     position: relative;
     box-sizing: border-box;
     overflow: hidden;
-    border: 3px solid transparent;
+    --bpp-frame-width: 3px;
+    border: var(--bpp-frame-width) solid transparent;
     background:
       linear-gradient(var(--bpp-card-fill), var(--bpp-card-fill)) padding-box,
       linear-gradient(
@@ -526,7 +537,7 @@
   }
   .bpp-card[data-name-layout='beside'][data-compact] {
     --bpp-card-art-height: var(--bpp-control-sm);
-    border-width: var(--bpp-space-2);
+    --bpp-frame-width: var(--bpp-space-2);
   }
   .bpp-card[data-name-layout='beside'][data-compact] .bpp-card-name {
     display: flex;
@@ -1140,7 +1151,19 @@
     width: 120%;
     height: 120%;
     max-width: none;
-    z-index: 1;
+    z-index: -1;
+    pointer-events: none;
+  }
+  /* An isolated element paints its own background before negative children.
+     Restore the CSS tier gradient above the canvas and below the card face. */
+  .bpp-card:not([data-frame='native']):has(> .bpp-card-socket-fx)::after {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--bpp-frame-width));
+    z-index: -1;
+    border: inherit;
+    border-radius: inherit;
+    background: inherit;
     pointer-events: none;
   }
   .bpp-card-socket-fx:has(+ .bpp-card-socket-fx) {
