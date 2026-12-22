@@ -77,7 +77,7 @@ internal sealed class AndroidRunSkillImpactTooltip(
         if (string.IsNullOrEmpty(pending))
             return;
         var wrapped = TouchPreviewTextSize.Wrap(pending, previewTextPercent);
-        EnchantPreviewPassivePatch.ShowPassive(controller, passive);
+        CardTooltipRenderPatch.ShowPassive(controller, passive);
         passive.SetText(
             string.IsNullOrEmpty(nativeText)
                 ? wrapped
