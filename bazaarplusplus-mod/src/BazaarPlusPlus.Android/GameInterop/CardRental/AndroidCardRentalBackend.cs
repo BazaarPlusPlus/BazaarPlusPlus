@@ -135,6 +135,7 @@ internal sealed class AndroidCardRentalBackend : ICardRentalBackend<CardPreviewB
         var boardItem = subject.OnBoard && template.Type == ECardType.Item;
         if (boardItem)
             _ = AndroidCardAmmoBar.Settled;
+        AndroidNativeCardSetUp.ResetForReuse(card);
         return new SetUpOperation(
             card.SetUp(template, false, instance, Il2CppSystem.Threading.CancellationToken.None),
             kept,
@@ -178,12 +179,14 @@ internal sealed class AndroidCardRentalBackend : ICardRentalBackend<CardPreviewB
 
     public void Park(CardPreviewBase card)
     {
+        AndroidNativeCardSetUp.ResetForReuse(card);
         card.gameObject.SetActive(false);
         card.transform.SetParent(PoolRoot(), false);
     }
 
     public void Detach(CardPreviewBase card)
     {
+        AndroidNativeCardSetUp.ResetForReuse(card);
         Group(card).alpha = 0f;
         card.transform.SetParent(PoolRoot(), false);
     }

@@ -11,6 +11,16 @@ internal static partial class NativeCardSetUp
 {
     private const string TinyArtKeyword = "_ISTINY_ON";
 
+    // Recent game builds reuse an existing _clientCard during CardPreviewBase.SetUp,
+    // which accumulates attributes, size, and template identity across pooled cards.
+    public static void ResetForReuse(CardPreviewBase? card)
+    {
+        if (card is null)
+            return;
+        card._clientCard = null!;
+        card._enchantmentType = null;
+    }
+
     // Apply Tiny after SetUp because SetUp uses the template size and clears the material keyword.
     public static void ShowTiny(CardPreviewBase card, ECardSize size)
     {

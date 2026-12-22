@@ -287,6 +287,14 @@ public sealed class GamePremiseCompatibilityTests
             member => member is FieldInfo { IsFamily: true } field && field.FieldType.Name == "Card"
         );
         p.Signature(
+            "native preview enchantment type",
+            preview + "._enchantmentType",
+            p.Type(preview)?.GetField("_enchantmentType", Declared),
+            member =>
+                member is FieldInfo { IsFamily: true } field
+                && Nullable.GetUnderlyingType(field.FieldType)?.Name == "EEnchantmentType"
+        );
+        p.Signature(
             "native preview tooltip data",
             preview + "._tooltipData",
             p.Type(preview)?.GetField("_tooltipData", Declared),

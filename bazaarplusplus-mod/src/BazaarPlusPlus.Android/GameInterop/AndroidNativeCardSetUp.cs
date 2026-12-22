@@ -88,6 +88,16 @@ internal static class AndroidNativeCardSetUp
             ? ShownSize(template, subject)
             : null;
 
+    // Recent game builds reuse an existing _clientCard during CardPreviewBase.SetUp,
+    // which accumulates attributes, size, and template identity across pooled cards.
+    public static void ResetForReuse(CardPreviewBase? card)
+    {
+        if (card is null || card == null)
+            return;
+        card._clientCard = null;
+        card._enchantmentType = new Il2CppSystem.Nullable<EEnchantmentType>();
+    }
+
     // Native setup uses the template size and clears the Tiny keyword on the fresh material.
     public static void ShowTiny(CardPreviewBase card, ECardSize size)
     {

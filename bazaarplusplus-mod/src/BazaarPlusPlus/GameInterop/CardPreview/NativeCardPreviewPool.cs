@@ -1,4 +1,6 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.Cards;
+using TheBazaar.UI;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -58,6 +60,7 @@ internal sealed class NativeCardPreviewPool
         if (card == null)
             return;
 
+        NativeCardSetUp.ResetForReuse(card as CardPreviewBase);
         card.gameObject.SetActive(false);
         var queue = QueueFor(kind);
         if (queue.Count >= _maxPoolSizePerKind)
