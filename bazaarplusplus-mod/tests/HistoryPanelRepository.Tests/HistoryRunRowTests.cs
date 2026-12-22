@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Storage.RunLog;
@@ -10,6 +11,37 @@ public sealed class HistoryRunRowTests : IDisposable
     private readonly string root = TestRoot.Create();
 
     public void Dispose() => TestRoot.Delete(root);
+
+    [Fact]
+    public void RunScoresDistinguishMissingTotalsFromZero()
+    {
+        var path = Path.Combine(root, "scores.sqlite3");
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        RunLogSchema.EnsureInitialized(connection);
+        using var insert = connection.CreateCommand();
+        insert.CommandText = """
+            INSERT INTO runs (run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode, victories, losses, upload_policy)
+            VALUES ('imported', 1, 2, 'active', 'Mak', 'Ranked', NULL, NULL, 'history_only'),
+                   ('unknown', 1, 2, 'active', 'Mak', 'Ranked', NULL, NULL, 'bundle'),
+                   ('partial', 1, 2, 'completed', 'Mak', 'Ranked', 7, NULL, 'bundle'),
+                   ('losses', 1, 2, 'completed', 'Mak', 'Ranked', NULL, 2, 'bundle');
+            INSERT INTO battles (battle_id, run_id, source, recorded_at_ms, local_payload_state, combat_kind, result, winner_combatant_id)
+            VALUES ('a', 'imported', 'LOCAL', 1, 'missing', 'PVPCombat', 'loss', 'Player'),
+                   ('b', 'imported', 'LOCAL', 2, 'missing', 'PVPCombat', 'WIN', NULL),
+                   ('c', 'unknown', 'LOCAL', 1, 'missing', 'PVPCombat', NULL, NULL),
+                   ('d', 'partial', 'LOCAL', 1, 'missing', 'PVPCombat', 'loss', NULL);
+            """;
+        insert.ExecuteNonQuery();
+
+        var runs = new HistoryPanelRepository(path).ListRuns(new()).Rows.ToDictionary(r => r.RunId);
+        string? Score(string id) => HistoryPanelRows.RunScore(runs[id])?.Format((text, _) => text);
+        Assert.Equal("2W 0L", Score("imported"));
+        Assert.Null(Score("unknown"));
+        Assert.Equal("7W", Score("partial"));
+        Assert.Equal("2L", Score("losses"));
+        Assert.Null(HistoryPanelRows.RunScore(null));
+    }
 
     [Fact]
     public void ReadsRunRows()

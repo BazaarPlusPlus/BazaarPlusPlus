@@ -7,6 +7,24 @@ public sealed class HistoryPanelTextTests : IDisposable
 {
     public void Dispose() => LocalizationTestBootstrap.Install();
 
+    [Theory]
+    [InlineData("en", BppChineseLocaleMode.Mainland, "10W 3L")]
+    [InlineData("zh-CN", BppChineseLocaleMode.Mainland, "10胜 3负")]
+    [InlineData("zh-TW", BppChineseLocaleMode.Taiwan, "10勝 3負")]
+    public void RunScoreUsesTheSelectedScript(
+        string language,
+        BppChineseLocaleMode mode,
+        string expected
+    )
+    {
+        L.Install(() => language, () => mode);
+        var score = new HistoryRunScore(
+            HistoryPanelText.RunWins(10),
+            HistoryPanelText.RunLosses(3)
+        );
+        Assert.Equal(expected, score.Format((text, _) => text));
+    }
+
     [Fact]
     public void UnavailableMessagesInSimplifiedChinese()
     {

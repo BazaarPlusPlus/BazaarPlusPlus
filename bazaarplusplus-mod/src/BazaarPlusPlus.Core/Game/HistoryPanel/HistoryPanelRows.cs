@@ -61,8 +61,26 @@ public readonly record struct HistoryBoardTitles(
     string OutcomeText
 );
 
+public sealed record HistoryRunScore(string? Wins, string? Losses)
+{
+    public string Format(Func<string, HistoryOutcomeTone, string> tint)
+    {
+        var wins = Wins == null ? "" : tint(Wins, HistoryOutcomeTone.Won);
+        var losses = Losses == null ? "" : tint(Losses, HistoryOutcomeTone.Lost);
+        return $"{wins} {losses}".Trim();
+    }
+}
+
 public static class HistoryPanelRows
 {
+    public static HistoryRunScore? RunScore(HistoryRunRecord? run) =>
+        run == null || (run.Victories == null && run.Losses == null)
+            ? null
+            : new HistoryRunScore(
+                run.Victories is { } wins ? HistoryPanelText.RunWins(wins) : null,
+                run.Losses is { } losses ? HistoryPanelText.RunLosses(losses) : null
+            );
+
     public static HistoryArchiveRow Run(
         HistoryRunRecord run,
         Func<string?, string> heroName,

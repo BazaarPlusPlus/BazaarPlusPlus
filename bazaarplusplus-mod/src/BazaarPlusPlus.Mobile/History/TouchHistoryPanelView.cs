@@ -57,6 +57,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _status = null!,
         _upperTitle = null!,
         _lowerTitle = null!,
+        _playerRecord = null!,
         _upperStatus = null!,
         _lowerStatus = null!;
     private GameObject _lowerTitleObject = null!,
@@ -398,7 +399,15 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             TextAlignmentOptions.Center,
             TouchHistoryUi.Muted
         );
-        _lowerTitleObject = _lowerTitle.gameObject;
+        _playerRecord = TouchHistoryUi.Label(
+            Surface,
+            _font,
+            "PlayerRecord",
+            _l.PlayerRecord,
+            _l.BodyFont,
+            TextAlignmentOptions.MidlineRight
+        );
+        _lowerTitleObject = Group("LowerHead", _lowerTitle.gameObject, _playerRecord.gameObject);
         LowerBoard = BoardRegion("LowerBoard", _l.LowerBoard);
         _lowerBoardObject = LowerBoard.gameObject;
         (_lowerStatusBand, _lowerStatus) = StatusBand("LowerStatus", _l.LowerBoard);
@@ -832,6 +841,11 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             titles.OutcomeText.Length == 0
                 ? titles.Lower
                 : $"{titles.Lower} · {Tinted(titles.OutcomeText, OutcomeColor(titles.Outcome))}";
+        TouchHistoryUi.SetActive(_playerRecord.gameObject, runs && m.RunScore != null);
+        if (runs && m.RunScore is { } score)
+            _playerRecord.text = score.Format(
+                static (text, tone) => Tinted(text, OutcomeColor(tone))
+            );
         TouchHistoryUi.SetActive(_upperTitle.gameObject, !_empty);
         TouchHistoryUi.SetActive(_lowerTitleObject, both && !_empty);
         TouchHistoryUi.SetActive(_lowerBoardObject, both);

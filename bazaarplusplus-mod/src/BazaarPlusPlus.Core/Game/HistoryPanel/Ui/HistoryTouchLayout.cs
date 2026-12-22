@@ -280,6 +280,11 @@ public sealed class HistoryTouchLayout
             ? UpperBoardTitle
             : new TouchRect(carpetLeft, LowerBoard.Bottom, CarpetWidth, BoardTitleHeight);
 
+        // Keep the player title centered with room for a two-digit score on the right.
+        var scoreWidth = 7f * BodyFont;
+        PlayerRecord = LowerBoardTitle.Inset(LowerBoardTitle.Width - scoreWidth, 0, 0, 0);
+        LowerBoardTitle = LowerBoardTitle.Inset(scoreWidth + small, 0, scoreWidth + small, 0);
+
         _inspect = chrome.Inspect();
         InspectCardArea = _inspect.CardArea;
         InspectInfo = _inspect.Info;
@@ -518,6 +523,7 @@ public sealed class HistoryTouchLayout
     public TouchRect UpperBoard { get; }
 
     public TouchRect LowerBoardTitle { get; }
+    public TouchRect PlayerRecord { get; }
 
     public TouchRect LowerBoard { get; }
 

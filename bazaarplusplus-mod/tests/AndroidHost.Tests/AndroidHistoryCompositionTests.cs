@@ -55,6 +55,58 @@ public sealed class AndroidHistoryCompositionTests : IDisposable
     }
 
     [Fact]
+    public void Active_run_score_includes_days_outside_the_page_and_stays_out_of_single_battle_sections()
+    {
+        var dependencies = Compose(session: null, new StandInRuntime());
+        Scalar(
+            """
+            INSERT INTO runs (run_id, hero, game_mode, status, started_at_ms, last_seen_at_ms)
+            VALUES ('active', 'Vanessa', 'Ranked', 'active', 1, 15);
+            WITH RECURSIVE days(d) AS (VALUES(1) UNION ALL SELECT d+1 FROM days WHERE d<14)
+            INSERT INTO battles (battle_id, run_id, source, recorded_at_ms, day, local_payload_state, combat_kind, result)
+            SELECT 'battle-'||d, 'active', 'LOCAL', d, d, 'missing', 'PVPCombat',
+                CASE WHEN d <= 9 THEN 'win' ELSE 'loss' END FROM days;
+            """
+        );
+        var data = dependencies.DataService;
+        var state = new HistoryPanelState
+        {
+            RunPage = data.LoadRuns(new(), null),
+            BattlePage = data.LoadBattles("active", new(Limit: 13)),
+        };
+        using var coordinator = new HistoryPanelCoordinator(
+            state,
+            dependencies,
+            static () => { },
+            static () => { },
+            new(static () => { }, static () => { }, static () => null, static () => false)
+        );
+        HistoryPanelViewModel Model() =>
+            HistoryPanelViewModelBuilder.Build(
+                state,
+                coordinator,
+                dependencies.RunContext,
+                null,
+                0f,
+                [],
+                default,
+                default,
+                hero => hero ?? string.Empty,
+                DateTimeOffset.Now
+            );
+
+        Assert.True(state.BattlePage.HasOlder);
+        Assert.Equal(new HistoryRunScore("9W", "5L"), Model().RunScore);
+        state.BattlePage = data.LoadBattles("active", new(state.BattlePage.Last, Limit: 13));
+        Assert.Equal(1, Assert.Single(state.Battles).Day);
+        Assert.Equal(new HistoryRunScore("9W", "5L"), Model().RunScore);
+        state.SectionMode = HistorySectionMode.Ghost;
+        Assert.Null(Model().RunScore);
+        state.SectionMode = HistorySectionMode.Favorites;
+        Assert.Null(Model().RunScore);
+    }
+
+    [Fact]
     public void Favorites_and_the_account_link_compose_as_on_the_desktop()
     {
         using var client = new BazaarDbLinkClient(

@@ -186,13 +186,20 @@ public sealed class HistoryPaginationTests : IDisposable
         var plan = Plan(
             db,
             runs,
-            runs.RowsSql("run_id", newer: false, bounded: true, inclusive: false),
+            runs.RowsSql(HistoryRunColumns.Select, newer: false, bounded: true, inclusive: false),
             new(1767225601000, "r00004")
         );
         Check(
             plan.Contains("SEARCH runs", StringComparison.Ordinal)
                 && plan.Contains("idx_runs_history_recent", StringComparison.Ordinal),
             "Deep page must seek the recency index: " + plan
+        );
+        Check(
+            plan.Contains(
+                "SEARCH battles USING INDEX idx_battles_history_local (run_id=?",
+                StringComparison.Ordinal
+            ),
+            "Run totals must seek local battles by run ID: " + plan
         );
         CheckRunCountPlans(db);
         if (count == 1000)
