@@ -231,7 +231,7 @@
       "type": "object",
       "properties": {
         "blend": { "$ref": "#/$defs/blend" },
-        "sortOrder": { "type": "integer" },
+        "sortOrder": { "type": "integer", "minimum": -32768, "maximum": 32767 },
         "keywords": {
           "type": "array",
           "items": { "type": "string" }
@@ -262,7 +262,7 @@
       "type": "object",
       "properties": {
         "blend": { "$ref": "#/$defs/blend" },
-        "sortOrder": { "type": "integer" },
+        "sortOrder": { "type": "integer", "minimum": -32768, "maximum": 32767 },
         "keywords": {
           "type": "array",
           "items": { "type": "string" }
@@ -292,7 +292,7 @@
       "type": "object",
       "properties": {
         "blend": { "$ref": "#/$defs/blend" },
-        "sortOrder": { "type": "integer" },
+        "sortOrder": { "type": "integer", "minimum": -32768, "maximum": 32767 },
         "keywords": {
           "type": "array",
           "items": { "type": "string" }

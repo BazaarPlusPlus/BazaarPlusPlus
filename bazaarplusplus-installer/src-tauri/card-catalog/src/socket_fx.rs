@@ -238,9 +238,10 @@ fn min_max_pair(curve: &UnityValue) -> Result<[f64; 2]> {
 }
 
 fn animation_curve(curve: &UnityValue) -> Result<Vec<[f64; 2]>> {
+    let state = curve.at("minMaxState")?.int()?;
     let scalar = curve.at("scalar")?.float()?;
     let keys = curve.at("maxCurve.m_Curve")?.list()?;
-    if keys.is_empty() {
+    if state == 0 || keys.is_empty() {
         return Ok(vec![[0.0, scalar], [1.0, scalar]]);
     }
     keys.iter()
@@ -682,8 +683,14 @@ fn bindings<'a>(fx: &'a Value, key: &str) -> Result<Vec<&'a str>> {
         bail!("invalid socketFx.{key} descriptor header");
     }
 
+    let Some(sizes_obj) = fx["sizes"].as_object() else {
+        bail!("invalid socketFx.{key}.sizes");
+    };
+    if sizes_obj.len() != 3 || !["S", "M", "L"].iter().all(|s| sizes_obj.contains_key(*s)) {
+        bail!("invalid socketFx.{key}.sizes keys");
+    }
     for size in ["S", "M", "L"] {
-        let geometry = &fx["sizes"][size];
+        let geometry = &sizes_obj[size];
         let p = &geometry["particles"];
         if !geometry["frameSize"]
             .as_array()
@@ -932,6 +939,14 @@ mod tests {
         }
         let mut fx = descriptor("heated", "tex-0123456789abcdef0123.webp");
         fx["glow"]["textures"]["extra"] = json!({});
+        assert!(bindings(&fx, "heated").is_err());
+
+        let mut fx = descriptor("heated", "tex-0123456789abcdef0123.webp");
+        fx["sizes"]["XL"] = fx["sizes"]["L"].clone();
+        assert!(bindings(&fx, "heated").is_err());
+
+        let mut fx = descriptor("heated", "tex-0123456789abcdef0123.webp");
+        fx["glow"]["textures"]["_MainTex"]["mipBias"] = Value::Null;
         assert!(bindings(&fx, "heated").is_err());
     }
 

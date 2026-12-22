@@ -1937,8 +1937,28 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     {
         bail!("too few assets resolved: {}", summary.json());
     }
-    let extracted_socket_fx =
-        crate::socket_fx::extract(inputs.data_dir, out_dir)?.unwrap_or_default();
+    let extracted_socket_fx = match crate::socket_fx::extract(inputs.data_dir, out_dir) {
+        Ok(Some(found)) => found,
+        Ok(None) => {
+            if inputs.require_fx {
+                bail!("Socket FX bundles missing under StreamingAssets/aa");
+            }
+            BTreeMap::new()
+        }
+        Err(error) => {
+            if inputs.require_fx {
+                return Err(error);
+            }
+            eprintln!("Socket FX unavailable: {error:#}");
+            BTreeMap::new()
+        }
+    };
+    if inputs.require_fx
+        && (!extracted_socket_fx.contains_key("heated")
+            || !extracted_socket_fx.contains_key("chilled"))
+    {
+        bail!("incomplete Socket FX extraction for publication");
+    }
 
     let game = [
         inputs.buildid.as_ref(),
@@ -1971,11 +1991,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         );
     }
     if inputs.require_fx {
-        crate::socket_fx::require(
-            &serde_json::from_str(&index)?,
-            out_dir,
-            inputs.previous.and_then(Path::parent),
-        )?;
+        crate::socket_fx::require(&serde_json::from_str(&index)?, out_dir, None)?;
     }
     // Readers may serve this directory while it is written; they see the old index or the new one.
     let staged = out_dir.join("index.json.partial");

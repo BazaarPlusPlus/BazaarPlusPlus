@@ -185,5 +185,19 @@ describe('catalog contract boundaries', () => {
     expect(() => readSocketFx(badLifetime, 'heated')).toThrow(
       'Invalid Socket FX'
     );
+
+    const nullMipBias = make();
+    (
+      nullMipBias.frame.textures['_MainTex'] as unknown as { mipBias: unknown }
+    ).mipBias = null;
+    expect(() => readSocketFx(nullMipBias, 'heated')).toThrow(
+      'Invalid Socket FX'
+    );
+
+    const extraSize = make();
+    (extraSize.sizes as Record<string, unknown>).XL = structuredClone(size);
+    expect(() => readSocketFx(extraSize, 'heated')).toThrow(
+      'Invalid Socket FX'
+    );
   });
 });

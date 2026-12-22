@@ -21,6 +21,11 @@ function glFloat(n: number): string {
 }
 
 function blendExpr(blend: readonly [number, number], src: string) {
+  if (blend[1] === 1) {
+    return blend[0] === 5
+      ? `overAddStraight(${src}, acc)`
+      : `overAddPremul(${src}, acc)`;
+  }
   return blend[0] === 5
     ? `overStraight(${src}, acc)`
     : `overPremul(${src}, acc)`;
@@ -226,6 +231,15 @@ vec4 overPremul(vec4 src, vec4 dst) {
 vec4 overStraight(vec4 src, vec4 dst) {
   float a = clamp(src.a, 0.0, 1.0);
   return vec4(src.rgb * a, a) + dst * (1.0 - a);
+}
+
+vec4 overAddPremul(vec4 src, vec4 dst) {
+  return vec4(src.rgb + dst.rgb, clamp(src.a + dst.a, 0.0, 1.0));
+}
+
+vec4 overAddStraight(vec4 src, vec4 dst) {
+  float a = clamp(src.a, 0.0, 1.0);
+  return vec4(src.rgb * a + dst.rgb, clamp(a + dst.a, 0.0, 1.0));
 }
 
 vec4 applyErode(vec4 maskVal, float cutoff, float feather, vec4 channelMask) {

@@ -499,15 +499,22 @@ export function readSocketFx(
         !intIn(texture.filter, 0, 2) ||
         !positiveInteger(texture.mipCount) ||
         !intIn(texture.colorSpace, 0, 1) ||
-        ![
-          texture.mipBias ?? 0,
-          texture.aniso ?? 1,
-          texture.anisotropy ?? 1
-        ].every(Number.isFinite)
+        (texture.mipBias !== undefined && !Number.isFinite(texture.mipBias)) ||
+        (texture.aniso !== undefined && !Number.isFinite(texture.aniso)) ||
+        (texture.anisotropy !== undefined &&
+          !Number.isFinite(texture.anisotropy))
       )
         invalid();
     }
   }
+  if (
+    !record(fx.sizes) ||
+    Object.keys(fx.sizes).length !== 3 ||
+    !(['S', 'M', 'L'] as const).every((key) =>
+      Object.prototype.hasOwnProperty.call(fx.sizes, key)
+    )
+  )
+    invalid();
   for (const key of ['S', 'M', 'L'] as const) {
     const size = fx.sizes?.[key];
     const p = size?.particles;
