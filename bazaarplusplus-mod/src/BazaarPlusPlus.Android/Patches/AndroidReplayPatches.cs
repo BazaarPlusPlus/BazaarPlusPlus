@@ -96,11 +96,7 @@ internal static class AndroidReplayItemSetupReadinessPatch
     }
 }
 
-#if BPP_ANDROID_BAZAAR_SDK
 [HarmonyPatch(typeof(ReplayState), nameof(ReplayState.SpawnCombatCards), typeof(bool))]
-#else
-[HarmonyPatch(typeof(ReplayState), nameof(ReplayState.SpawnCombatCards), new Type[0])]
-#endif
 internal static class AndroidReplayBoardSpawnReadinessPatch
 {
     [HarmonyPostfix]

@@ -40,7 +40,7 @@ public sealed class AndroidCombatFacetVocabularyTests
 
     [Theory]
     [MemberData(nameof(Vocabularies))]
-    public void Every_interop_combat_enum_member_matches_Core_or_a_known_SDK_action(
+    public void Every_interop_combat_enum_member_is_a_combat_facet_member(
         string typeNamespace,
         string gameEnum,
         Type facet
@@ -53,29 +53,12 @@ public sealed class AndroidCombatFacetVocabularyTests
                 $"{name}={Convert.ToInt64(Enum.Parse(facet, name), CultureInfo.InvariantCulture)}"
             )
             .ToHashSet(StringComparer.Ordinal);
-        // The Android skill feed passes action names through as strings. Until the Steam
-        // snapshot advances Core, pin the two additional SDK actions by both name and value.
-        if (
-            facet == typeof(CombatActionType)
-            && File.Exists(Path.Combine(InteropPath(), "Il2CppBazaar.Sdk.dll"))
-        )
-        {
-            foreach (
-                var (name, value) in new[] { ("CardMirrorTransform", 56), ("GameForceTrigger", 57) }
-            )
-            {
-                var action = $"{name}={value}";
-                Assert.Contains(action, members);
-                if (!Enum.IsDefined(facet, name) && !Enum.IsDefined(facet, value))
-                    facetMembers.Add(action);
-            }
-        }
         Assert.All(members, member => Assert.Contains(member, facetMembers));
     }
 
     private static string[] InteropEnumMembers(string typeNamespace, string typeName)
     {
-        using var stream = File.OpenRead(Path.Combine(InteropPath(), "Il2CppBazaarGameShared.dll"));
+        using var stream = File.OpenRead(InteropGameSharedPath());
         using var reader = new PEReader(stream);
         var metadata = reader.GetMetadataReader();
         var type = metadata
@@ -97,13 +80,13 @@ public sealed class AndroidCombatFacetVocabularyTests
             .ToArray();
     }
 
-    private static string InteropPath()
+    private static string InteropGameSharedPath()
     {
         var directory = typeof(AndroidCombatFacetVocabularyTests)
             .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "BppInteropPath")
             .Value;
         Assert.False(string.IsNullOrEmpty(directory), "Run `just mod::fetch android publisher`.");
-        return directory!;
+        return Path.Combine(directory!, "Il2CppBazaarGameShared.dll");
     }
 }

@@ -1,9 +1,7 @@
 using BazaarPlusPlus.Core.GameState;
-using Il2CppTheBazaar;
-#if BPP_ANDROID_BAZAAR_SDK
 using Il2CppNetworking;
+using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
-#endif
 
 namespace BazaarPlusPlus.Android.GameInterop;
 
@@ -12,7 +10,6 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
 {
     public static bool IsSpectating()
     {
-#if BPP_ANDROID_BAZAAR_SDK
         try
         {
             if (AppState.CurrentState?.TryCast<StartTournamentSpectateAppState>() != null)
@@ -24,9 +21,6 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
         {
             return false;
         }
-#else
-        return false;
-#endif
     }
 
     public bool ComputeIsInGameRun()

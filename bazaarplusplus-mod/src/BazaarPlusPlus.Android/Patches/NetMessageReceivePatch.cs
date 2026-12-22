@@ -10,27 +10,18 @@ using Il2CppTheBazaar;
 
 namespace BazaarPlusPlus.Android.Patches;
 
-// Patch the recursive dispatch once so aggregate children reach capture on both engines.
-#if BPP_ANDROID_BAZAAR_SDK
+// Patch the recursive dispatch once so aggregate children reach capture.
 [HarmonyPatch(
     typeof(NetMessageProcessor),
     nameof(NetMessageProcessor.Receive),
     typeof(INetMessage),
     typeof(bool)
 )]
-#else
-[HarmonyPatch(
-    typeof(NetMessageProcessor),
-    nameof(NetMessageProcessor.ReceiveOrQueue),
-    typeof(INetMessage)
-)]
-#endif
 internal static class NetMessageReceivePatch
 {
     private const long LoggedHitsPerType = 3;
 
     [HarmonyPrefix]
-#if BPP_ANDROID_BAZAAR_SDK
     private static void Prefix(INetMessage __0, bool __1)
     {
         // Tournament playback allows game simulation after a state sync.
@@ -38,9 +29,6 @@ internal static class NetMessageReceivePatch
             return;
         Observe(__0);
     }
-#else
-    private static void Prefix(INetMessage __0) => Observe(__0);
-#endif
 
     private static void Observe(INetMessage message)
     {
