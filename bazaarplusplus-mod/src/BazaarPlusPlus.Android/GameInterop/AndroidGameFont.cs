@@ -28,6 +28,15 @@ internal static class AndroidGameFont
         Failed,
     }
 
+    public static TMP_FontAsset? NativeSans
+    {
+        get
+        {
+            var primary = NotoFontFallbackRuntime._loadedSansPrimary;
+            return Alive(primary) ? primary : null;
+        }
+    }
+
     public static TMP_FontAsset? Font
     {
         get
