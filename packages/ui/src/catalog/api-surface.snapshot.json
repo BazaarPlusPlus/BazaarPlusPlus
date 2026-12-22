@@ -224,6 +224,7 @@
       "--bpp-card-gem-poison",
       "--bpp-card-gem-regen",
       "--bpp-card-gem-shield",
+      "--bpp-card-inner-radius",
       "--bpp-card-inset-x",
       "--bpp-card-name-fill",
       "--bpp-card-stat-ink",

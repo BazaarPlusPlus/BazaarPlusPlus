@@ -145,12 +145,33 @@ function localeFiles(
 }
 
 /** The exporter merges these files even when the previous index needs a refresh. */
-export function previousCatalogFiles(value: unknown): string[] {
+export function previousCatalogFiles(
+  value: unknown,
+  readDescriptor?: (name: string) => unknown
+): string[] {
   if (!record(value)) throw new Error('Invalid Card Catalog index');
-  return [
+  const files = new Set([
     ...Object.values(localeFiles(value.text, 'text', true)),
     ...Object.values(localeFiles(value.encounters, 'encounters', true))
-  ];
+  ]);
+  if (value.socketFx !== undefined) {
+    if (!record(value.socketFx)) throw new Error('invalid Socket FX index');
+    for (const [attribute, file] of Object.entries(value.socketFx)) {
+      if (
+        (attribute !== 'heated' && attribute !== 'chilled') ||
+        typeof file !== 'string' ||
+        !catalogDigest('material', file)
+      )
+        throw new Error('invalid Socket FX material: ' + attribute);
+      files.add(file);
+      if (!readDescriptor) continue;
+      const fx = readSocketFx(readDescriptor(file), attribute);
+      for (const layer of [fx.frame, fx.glow, fx.particles])
+        for (const texture of Object.values(layer.textures))
+          files.add(texture.file);
+    }
+  }
+  return [...files];
 }
 
 /** Display can still use a partial offline export. Tools must never silently drop a bad reference. */

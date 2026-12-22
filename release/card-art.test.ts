@@ -497,8 +497,28 @@ test('socket layers share verified textures and publish before the index', async
   const file = write('fx-', JSON.stringify(descriptor), '.json');
   const indexPath = path.join(dir, 'index.json');
   const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-  index.socketFx = { heated: file };
+  const chilled = write(
+    'fx-',
+    JSON.stringify({ ...descriptor, attribute: 'chilled' }),
+    '.json'
+  );
+  index.socketFx = { heated: file, chilled };
   fs.writeFileSync(indexPath, JSON.stringify(index));
+  const previous = (phase: string) => {
+    const result = spawnSync(
+      'bun',
+      [path.join(import.meta.dirname, 'card-art.ts'), phase, indexPath],
+      { encoding: 'utf8' }
+    );
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.split('\n');
+  };
+  expect(previous('previous-files').slice(-2)).toEqual([file, chilled]);
+  expect(previous('previous-textures')).toEqual([
+    base.file,
+    mask.file,
+    sprite.file
+  ]);
   await publishCardArt(dir, store);
   for (const name of [file, mask.file, base.file, sprite.file])
     expect(store.order.filter((item) => item === name)).toHaveLength(1);

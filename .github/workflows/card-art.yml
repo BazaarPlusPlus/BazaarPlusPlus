@@ -89,10 +89,13 @@ jobs:
           previous=()
           if [ -f "$RUNNER_TEMP/previous.json" ]; then
             previous=(--previous "$RUNNER_TEMP/previous.json")
-            files="$(bun release/card-art.ts previous-files "$RUNNER_TEMP/previous.json")"
-            while IFS= read -r file; do
-              [ -z "$file" ] || curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
-            done <<< "$files"
+            # Resolve texture names only after the socket descriptors have been staged.
+            for phase in previous-files previous-textures; do
+              files="$(bun release/card-art.ts "$phase" "$RUNNER_TEMP/previous.json")"
+              while IFS= read -r file; do
+                [ -z "$file" ] || curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
+              done <<< "$files"
+            done
           fi
           just installer::card-art "$RUNNER_TEMP/game" "$RUNNER_TEMP/card-art" --require-fx --buildid "$BUILDID" --gamedata-etag "$GAMEDATA" --zh-etag "$ZH" "${previous[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify published UI compatibility before replacing Card Art

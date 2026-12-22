@@ -271,6 +271,9 @@
   .bpp-board:has(.bpp-board-card-fx) {
     isolation: isolate;
   }
+  .bpp-board:has(.bpp-board-card-fx) > .bpp-board-slot {
+    z-index: -2;
+  }
   .bpp-board-card-fx,
   .bpp-board-card > .bpp-card {
     grid-area: 1 / 1;
@@ -278,6 +281,9 @@
   .bpp-board-card-fx {
     position: relative;
     z-index: -1;
+    transition:
+      translate var(--bpp-t-fast) var(--bpp-ease),
+      scale var(--bpp-t-fast) var(--bpp-ease);
     pointer-events: none;
   }
   .bpp-board-card .bpp-card-face {
@@ -502,6 +508,20 @@
     text-align: center;
     text-wrap: balance;
   }
+  .bpp-card:has(> .bpp-card-socket-fx) .bpp-card-name {
+    --bpp-card-inner-radius: calc(
+      var(--bpp-r-control) - var(--bpp-frame-width)
+    );
+    border-end-end-radius: var(--bpp-card-inner-radius);
+  }
+  .bpp-card[data-name-layout='below']:has(> .bpp-card-socket-fx)
+    .bpp-card-name {
+    border-end-start-radius: var(--bpp-card-inner-radius);
+  }
+  .bpp-card[data-name-layout='beside']:has(> .bpp-card-socket-fx)
+    .bpp-card-name {
+    border-start-end-radius: var(--bpp-card-inner-radius);
+  }
   .bpp-card[data-name-layout='below'] .bpp-card-name-text {
     display: -webkit-box;
     overflow: hidden;
@@ -577,13 +597,15 @@
       0 8px 20px color-mix(in srgb, var(--bpp-frame) 55%, transparent);
   }
   @media (hover: hover) and (pointer: fine) {
-    button.bpp-card:hover,
-    button.bpp-card:focus-visible,
-    button.bpp-skill-tile:hover,
-    button.bpp-skill-tile:focus-visible {
-      z-index: 1;
+    .bpp-board-card-fx:has(+ button.bpp-card:is(:hover, :focus-visible)),
+    button.bpp-card:is(:hover, :focus-visible),
+    button.bpp-skill-tile:is(:hover, :focus-visible) {
       translate: 0 -4px;
       scale: 1.06;
+    }
+    button.bpp-card:is(:hover, :focus-visible),
+    button.bpp-skill-tile:is(:hover, :focus-visible) {
+      z-index: 1;
       filter: brightness(1.15);
       box-shadow:
         0 0 0 1px var(--bpp-bg-canvas),
@@ -595,6 +617,7 @@
       scale: 1.12;
     }
   }
+  .bpp-board-card-fx:has(+ button.bpp-card:active),
   button.bpp-card:active,
   button.bpp-skill-tile:active {
     translate: 0;
@@ -1153,6 +1176,12 @@
     max-width: none;
     z-index: -1;
     pointer-events: none;
+  }
+  /* Position relative to the outer border, including on short named cards. */
+  .bpp-card:not([data-frame='native']) > .bpp-card-socket-fx {
+    inset: calc(-10% - 1.2 * var(--bpp-frame-width));
+    width: calc(120% + 2.4 * var(--bpp-frame-width));
+    height: calc(120% + 2.4 * var(--bpp-frame-width));
   }
   /* An isolated element paints its own background before negative children.
      Restore the CSS tier gradient above the canvas and below the card face. */

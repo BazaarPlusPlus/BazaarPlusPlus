@@ -21,7 +21,6 @@ export function socketPass(fx: SocketFxDescriptor, size: CardSize) {
       flowMap: particles.textures.distortion
     },
     values: {
-      aspect: size / 2,
       frameColor: frame.color,
       glowColor: glow.color,
       particleColor: particles.color,

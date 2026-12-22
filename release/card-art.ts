@@ -313,15 +313,20 @@ if (import.meta.main) {
   try {
     if (!argument)
       throw new Error(
-        'usage: bun release/card-art.ts <previous-files <index.json> | stale <previous index.json> | download <dir> | publish <dir>>'
+        'usage: bun release/card-art.ts <previous-files <index.json> | previous-textures <index.json> | stale <previous index.json> | download <dir> | publish <dir>>'
       );
-    if (command === 'previous-files')
-      process.stdout.write(
-        previousCatalogFiles(
-          JSON.parse(fs.readFileSync(argument, 'utf8'))
-        ).join('\n')
-      );
-    else if (command === 'stale')
+    if (command === 'previous-files' || command === 'previous-textures') {
+      const index = JSON.parse(fs.readFileSync(argument, 'utf8'));
+      const files =
+        command === 'previous-files'
+          ? previousCatalogFiles(index)
+          : previousCatalogFiles(index, (name) =>
+              JSON.parse(
+                fs.readFileSync(path.join(path.dirname(argument), name), 'utf8')
+              )
+            ).filter((file) => catalogDigest('texture', file));
+      process.stdout.write(files.join('\n'));
+    } else if (command === 'stale')
       process.stdout.write(`${JSON.stringify(await cardArtStale(argument))}\n`);
     else if (command === 'download')
       process.stdout.write(

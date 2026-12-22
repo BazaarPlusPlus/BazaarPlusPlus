@@ -429,6 +429,9 @@ class Renderer {
             };
           }
           if (name === 'seconds') return { location };
+          // Socket canvases include name layouts. Enchantments supply their own art aspect.
+          if (name === 'aspect' && material.values.aspect === undefined)
+            return { location, canvasAspect: true };
           const rawValue = name.endsWith('_MipBias')
             ? (() => {
                 const texture =
@@ -488,7 +491,9 @@ class Renderer {
         gl.useProgram(shader.program);
         let unit = 0;
         for (const binding of bindings) {
-          if (binding.texture) {
+          if (binding.canvasAspect) {
+            gl.uniform1f(binding.location, width / height);
+          } else if (binding.texture) {
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, binding.texture);
             gl.uniform1i(binding.location, unit++);

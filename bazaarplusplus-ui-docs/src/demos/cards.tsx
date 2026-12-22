@@ -20,7 +20,7 @@ export default function Cards({ lang }: DemoProps) {
     null
   );
   const samples = [
-    card(lang, pinned[0]),
+    { ...card(lang, pinned[0]), socketFx: 'heated' as const, fxTime: 2.25 },
     card(
       lang,
       pinned.find((p) => p.tier === 'Legendary' && p.size === 'Small')!

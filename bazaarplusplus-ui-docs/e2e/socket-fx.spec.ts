@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './card-art';
 import catalog from './fixtures/card-art/index.json' with { type: 'json' };
 import type { SocketFxDescriptor } from '@bazaarplusplus/ui/game';
@@ -200,22 +200,80 @@ test('socket bleed stays underneath its own and neighboring tier frames', async 
     content:
       '.bpp-card-socket-fx, .bpp-card-frame { pointer-events: auto !important }'
   });
-  const checkEdges = async () => {
-    await board.scrollIntoViewIfNeeded();
-    const covered = await board.locator('.bpp-card').evaluateAll((cards) =>
-      cards.flatMap((card) => {
-        const { left, right, top, height } = card.getBoundingClientRect();
-        return [left + 1, right - 1].filter((x) =>
-          document
-            .elementFromPoint(x, top + height / 2)
-            ?.matches('.bpp-card-socket-fx')
-        );
-      })
-    );
-    expect(covered).toEqual([]);
-  };
-  await checkEdges();
+  await expect(
+    board.locator('.bpp-board-slot[data-occupied="false"]').first()
+  ).toHaveCSS('z-index', '-2');
+  await checkEdges(board.locator('.bpp-card'));
   await page.getByText('Minimal frames', { exact: true }).click();
   await expect(board.locator('.bpp-card-frame')).toHaveCount(0);
-  await checkEdges();
+  await checkEdges(board.locator('.bpp-card'));
+});
+
+async function checkEdges(cards: Locator) {
+  await cards.first().scrollIntoViewIfNeeded();
+  const covered = await cards.evaluateAll((nodes) =>
+    nodes.flatMap((card) => {
+      const { left, right, top, bottom, width, height } =
+        card.getBoundingClientRect();
+      return [
+        [left + 1, top + height / 2],
+        [right - 1, top + height / 2],
+        [left + width / 2, top + 1],
+        [left + width / 2, bottom - 1]
+      ].filter(([x, y]) =>
+        document.elementFromPoint(x, y)?.matches('.bpp-card-socket-fx')
+      );
+    })
+  );
+  expect(covered).toEqual([]);
+}
+
+test('the board halo follows hover and keyboard focus', async ({ page }) => {
+  await installSocketFixtures(page);
+  await page.goto('/board');
+  const halo = page.locator('.bpp-board-card-fx').first();
+  const tile = page.locator('.bpp-board-card-fx + button.bpp-card').first();
+  await tile.scrollIntoViewIfNeeded();
+  await tile.focus();
+  await expect(tile).toHaveCSS('scale', '1.06');
+  await expect(halo).toHaveCSS('scale', '1.06');
+  await expect.poll(() => halo.boundingBox()).toEqual(await tile.boundingBox());
+  await tile.blur();
+  await expect(halo).toHaveCSS('scale', 'none');
+  await tile.hover();
+  await expect(tile).toHaveCSS('translate', '0px -4px');
+  await expect(halo).toHaveCSS('translate', '0px -4px');
+  await expect.poll(() => halo.boundingBox()).toEqual(await tile.boundingBox());
+});
+
+test('standalone CSS tier gradients protect all four edges of named cards', async ({
+  page
+}) => {
+  await installSocketFixtures(page);
+  await page.goto('/cards');
+  // Include the pseudo-element in hit testing; it repaints the CSS tier gradient.
+  await page.addStyleTag({
+    content:
+      '.bpp-card-socket-fx, .bpp-card::after {pointer-events:auto!important}'
+  });
+  const verify = async (layout: string) => {
+    const tile = page.locator(
+      '.bpp-card[data-name-layout="' + layout + '"]:has(> .bpp-card-socket-fx)'
+    );
+    await expect(tile).toHaveCount(1);
+    await expect(tile).toHaveCSS('isolation', 'isolate');
+    await expect(tile.locator('.bpp-card-socket-fx')).toHaveCSS(
+      'z-index',
+      '-1'
+    );
+    const painted = await tile.evaluate((node) =>
+      getComputedStyle(node, '::after').backgroundImage.includes(
+        'linear-gradient'
+      )
+    );
+    expect(painted).toBe(true);
+    await checkEdges(tile);
+  };
+  await verify('below');
+  await verify('beside');
 });
