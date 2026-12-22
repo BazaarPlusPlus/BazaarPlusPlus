@@ -8,7 +8,7 @@ die() { echo "install: $*" >&2; exit 1; }
 cd "$(dirname "$0")"
 bash -n bpp-mirror-pull.sh
 user=bpp-mirror
-root=/var/www/bazaarplusplus
+root=/srv/bpp-mirror/bazaarplusplus
 pull=/usr/local/bin/bpp-mirror-pull
 conf=/etc/ssh/sshd_config.d/bpp-mirror.conf
 home=$(getent passwd "$user" | cut -d: -f6)
@@ -29,8 +29,8 @@ echo "Backup: $backup"
 as_mirror cat "$keys" > "$backup/authorized_keys"
 # Preserve all other keys, restrictions and comments. Refuse an unknown layout.
 awk -v forced="command=\"$pull $root\"" '
-    /^(restrict,)?command="(\/usr\/bin\/|\/usr\/local\/bin\/)?rrsync -wo -no-del -no-overwrite \/var\/www\/bazaarplusplus\/?"(,restrict)?[ \t]/ ||
-    /^(restrict,)?command="\/usr\/local\/bin\/bpp-mirror-pull \/var\/www\/bazaarplusplus"(,restrict)?[ \t]/ {
+    /^(restrict,)?command="(\/usr\/bin\/|\/usr\/local\/bin\/)?rrsync -wo -no-del -no-overwrite \/srv\/bpp-mirror\/bazaarplusplus\/?"(,restrict)?[ \t]/ ||
+    /^(restrict,)?command="\/usr\/local\/bin\/bpp-mirror-pull \/srv\/bpp-mirror\/bazaarplusplus"(,restrict)?[ \t]/ {
         sub(/^(restrict,)?command="[^"]+"(,restrict)?/, forced ",restrict")
         count++
     }

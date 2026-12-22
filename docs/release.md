@@ -220,14 +220,14 @@ Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，�
 
 ### 切换镜像主机
 
-合并前后暂停镜像任务，确认旧任务已结束，保留管理员 SSH 会话。旧发布脚本与新强制命令不兼容。用管理员账号把本次提交的 `release/mirror-server/` 复制到 `1.14.150.142` 的私有目录，在服务器上进入该目录执行以下命令。主机需有 Bash、GNU coreutils、curl、OpenSSH 和 systemd，现有 `bpp-mirror` 账号应能写入 nginx 对应的 `/var/www/bazaarplusplus`。
+合并前后暂停镜像任务，确认旧任务已结束，保留管理员 SSH 会话。旧发布脚本与新强制命令不兼容。用管理员账号把本次提交的 `release/mirror-server/` 复制到 `1.14.150.142` 的私有目录，在服务器上进入该目录执行以下命令。主机需有 Bash、GNU coreutils、curl、OpenSSH 和 systemd，现有 `bpp-mirror` 账号应能写入 nginx 对应的 `/srv/bpp-mirror/bazaarplusplus`。
 
 ```bash
 sudo bash ./install.sh
 sudo sshd -T -C user=bpp-mirror,host=localhost,addr=127.0.0.1 | grep '^clientalive'
 ```
 
-脚本打印 root 专用备份目录，可重复执行。它只改写一条指向上述根目录的旧 `rrsync -wo -no-del -no-overwrite` 或已迁移的强制命令，保留原公钥，找不到唯一匹配时停止。目标是 `command="/usr/local/bin/bpp-mirror-pull /var/www/bazaarplusplus",restrict`。脚本在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。无需新增 secret 或开放写入接口。
+脚本打印 root 专用备份目录，可重复执行。它只改写一条指向上述根目录的旧 `rrsync -wo -no-del -no-overwrite` 或已迁移的强制命令，保留原公钥，找不到唯一匹配时停止。目标是 `command="/usr/local/bin/bpp-mirror-pull /srv/bpp-mirror/bazaarplusplus",restrict`。脚本在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。无需新增 secret 或开放写入接口。
 
 确认输出为 15 和 3，再从新版发布端对已上传、尚未提升的候选执行 `just release::mirror android --build <sha>` 和 `just release::verify-mirror --platform android --build <sha>`，看到 `verified` 后恢复任务。旧工作流的重跑仍用旧代码。需要回退时，先暂停任务，恢复首次备份的 `authorized_keys`（属主 `bpp-mirror`、权限 0600）及原配置片段（原来没有则移除），通过 `sshd -t` 后重载 SSH，并配套回退发布端。
 
