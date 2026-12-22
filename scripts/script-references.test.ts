@@ -83,7 +83,10 @@ const ALLOWED_SHELL_SCRIPTS = [
   '.github/scripts/analyzer-state.sh',
   'bazaarplusplus-mod/native/mac-audio-tap/build.sh',
   'bazaarplusplus-mod/native/macos/build.sh',
-  'bazaarplusplus-mod/native/macos/verify.sh'
+  'bazaarplusplus-mod/native/macos/verify.sh',
+  // The mirror host runs the forced command without a Bun installation.
+  'release/mirror-server/bpp-mirror-pull.sh',
+  'release/mirror-server/install.sh'
 ];
 
 test('root tooling is TypeScript; no .mjs remains', () => {
@@ -99,7 +102,7 @@ test('no Python scripts exist outside bazaarplusplus-analyzer', () => {
   ).toEqual([]);
 });
 
-test('shell scripts stay within the narrow native/hook allowlist', () => {
+test('shell scripts stay within the narrow native/hook/server allowlist', () => {
   expect(tracked.filter((name) => name.endsWith('.sh')).sort()).toEqual(
     [...ALLOWED_SHELL_SCRIPTS].sort()
   );

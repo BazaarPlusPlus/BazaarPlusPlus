@@ -18,7 +18,7 @@ just release::promote
 just release::promote --platform macos
 ```
 
-Windows 将 `macos` 换成 `windows`。`release::prepare` 和 `release::build` 默认对照本平台的 online 锁条目编译（`bazaarplusplus-mod/scripts/game.ts managed-path` 只解析这一个条目），可在平台后追加 `"-p:ManagedPath=<absolute-path>"` 换一种取包方式，但该目录仍必须哈希到某个锁条目，否则 `prepare` 在落任何文件之前拒绝；不接受编译器、版本、目标或输出目录覆盖。`build` 包含 `prepare`，但不会自动上传；`upload` 不修改 latest；`mirror` 把一个平台已上传的下载推到大陆镜像，核对字节后记录地址，默认由工作流在上传后执行；`verify-mirror` 只读复核，不需要凭据；`promote` 发布双平台版本，`promote --platform` 只发布一个平台，见[按平台发布](#按平台发布)。installer 的 `scripts/bundle.ts` 只在 `release::build` 持有的构建锁内运行。
+Windows 将 `macos` 换成 `windows`。`release::prepare` 和 `release::build` 默认对照本平台的 online 锁条目编译（`bazaarplusplus-mod/scripts/game.ts managed-path` 只解析这一个条目），可在平台后追加 `"-p:ManagedPath=<absolute-path>"` 换一种取包方式，但该目录仍必须哈希到某个锁条目，否则 `prepare` 在落任何文件之前拒绝；不接受编译器、版本、目标或输出目录覆盖。`build` 包含 `prepare`，但不会自动上传；`upload` 不修改 latest；`mirror` 让大陆镜像从 R2 拉取一个平台的产物，核对字节后记录地址，默认由工作流在上传后执行；`verify-mirror` 只读复核，不需要凭据；`promote` 发布双平台版本，`promote --platform` 只发布一个平台，见[按平台发布](#按平台发布)。installer 的 `scripts/bundle.ts` 只在 `release::build` 持有的构建锁内运行。
 
 `release/projections.ts` 的 `checkProductProjections` 是共享源码对齐入口：根 `check` 与 installer 预检查均调用它，验证版本、Payload 投影、两份 README badge、平台配置、updater endpoint 和快照锁 `bazaarplusplus-mod/build/game-libs.lock.json` 的格式（八个键齐全，条目为空或过期只告警，见 [ADR 0004](adr/0004-snapshot-lock.md)）。发布 origin 和 updater endpoint 列表由 `release/downloads.ts` 的 `RELEASE_BASE_URL` 与 `UPDATER_ENDPOINTS` 定义；Tauri 配置必须与后者逐项相等。`sync` 更新版本和 badge，不改写发布 origin。
 
@@ -32,7 +32,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 2. 两个平台分别执行 `prepare`。游戏程序集来自本平台的 online 锁条目，构建记录会写入这个条目；本机执行前先 `just mod::fetch <platform> online`，让条目在本机可解析。online 条目尚未采集时，本机只能显式传 `-p:ManagedPath=...` 指向一个哈希到其他锁条目（如 staging）的 Managed，`prepare` 和后续 `build` 传同一个值，日志会带非 online 告警。如果 native 输入锁或受版本管理的预构建资源变化，审阅并提交这些变化。
 3. 两个平台各自在干净提交上执行 `build`，托管 runner 或各自的原生宿主均可。发布相关源码必须干净；不相关的 site/analyzer 工作不会污染产品构建身份。若 `prepare` 改变了跟踪的 native 输入，先提交再重跑对应平台即可，不必因某个平台重编而跳号或重编其他未受影响的平台（见 [ADR 0001](adr/0001-product-release-promotion.md)）。
 4. 在执行 `build` 的同一台机器上执行 `upload`，将当前提交（12 位短 SHA 作为 Build ID）的平台产物与候选 fragment 上传到不可变的候选目录 `candidates/<版本>/<buildId>/<平台键>/...`，并更新该平台的活跃候选指针 `candidates/<版本>/<平台键>/current.json`。
-5. 每个平台上传后执行 `mirror <platform>`（工作流显式传入 `--build "$GITHUB_SHA"`）：把该候选的下载推到大陆镜像的 `<版本>/<buildId>/<文件名>`，核对字节，将记录写入候选目录，见[中国大陆镜像](#中国大陆镜像)。
+5. 每个平台上传后执行 `mirror <platform>`（工作流显式传入 `--build "$GITHUB_SHA"`）：让大陆镜像从 R2 拉取候选产物到 `<版本>/<buildId>/<文件名>`，核对字节，将记录写入候选目录，见[中国大陆镜像](#中国大陆镜像)。
 6. 任一发布机执行 `promote`（可按需传 `--build <sha>`，不传时默认取各平台 `current.json` 指向的最新候选）。两个平台未齐、远端产物缺失或校验不符、任一平台没有镜像记录时均拒绝写入。全部前置校验通过后，`promote` 先写入一次写入提交点 `candidates/<版本>/<平台键>/promoted.json`，再通过 R2 服务端 `CopyObject` 将选定候选的产物复制到最终不可变目录 `<版本>/<平台键>/...`（同时按线上实时平台清单重算权威 `selfUpdatable`），最后依次写各平台的安装器入口、mod 入口和 `latest.json`。
 
 若双平台工作流中仅一个平台上传成功，镜像任务会随矩阵失败而跳过。在相同 VERSION 的检出目录执行 `just release::mirror <成功平台> --build <原构建提交>`，再单独重跑失败平台。
@@ -58,7 +58,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 | `CLOUDFLARE_ACCOUNT_ID` | 仓库变量 | `config.toml` `[cloudflare]` | 所有 R2 桶和 site Workers 的账号 |
 | `CLOUDFLARE_API_TOKEN` | 仓库 secret（Dependabot 另注册一份） | `config.toml` `[cloudflare]`，操作员 token | `mod::fetch`、`release::upload`；其他工作流的用途见 `release/github-secrets.json` |
 | `TAURI_SIGNING_PRIVATE_KEY` | `release` 环境 secret | `keys/tauri-updater.key` 的内容 | updater 签名，两平台；三个平台的 Managed Payload zip 及其清单也用它（minisign） |
-| `MAINLAND_MIRROR_SSH_KEY` | `release` 环境 secret | `keys/mainland-mirror-ssh-key` 的内容（OpenSSH 私钥） | `mirror` 用它把下载推到大陆镜像；本机由 `release` profile 原样导出 |
+| `MAINLAND_MIRROR_SSH_KEY` | `release` 环境 secret | `keys/mainland-mirror-ssh-key` 的内容（OpenSSH 私钥） | `mirror` 用它请求大陆镜像拉取产物；本机由 `release` profile 原样导出 |
 | `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` | `release` 环境 secret | `keys/android-release.p12`（推送时转 base64）与 `config.toml` `[signing]` 的同名两项 | Android 发布密钥，签 Android App APK 和 interop 声明，永不轮换，见 [ADR 0009](adr/0009-android-release-key.md) |
 | `APPLE_SIGNING_IDENTITY` / `APPLE_API_ISSUER` / `APPLE_API_KEY` | `release` 环境变量 | `config.toml` `[signing]` | macOS 签名与公证 |
 | `APPLE_API_KEY_P8` | `release` 环境 secret | `keys/AuthKey_<APPLE_API_KEY>.p8` 的内容 | macOS 公证 |
@@ -66,7 +66,7 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。人工步骤只有这些：在 Cloudflare dashboard 造操作员 token（`release/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
 
-大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform> --build "$GITHUB_SHA"`（镜像主机的 `rrsync` 对目标目录加排他锁，并行推送会直接报错；显式传 `--build` 防止后续提交的上传覆盖当前运行的目标候选），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：同一提交重编出的非确定性字节会被该候选目录的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
+大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform> --build "$GITHUB_SHA"`（拉取无需目录锁，串行是为了避免 HTTPS 读回争用约 4 Mbit/s 的带宽；显式传 `--build` 防止后续提交的上传覆盖当前运行的目标候选），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：同一提交重编出的非确定性字节会被该候选目录的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
 
 `promote` 不进工作流，仍按[发布顺序](#发布顺序)第 6 步在本机手动执行，只需要 `[cloudflare]` 的操作员 token：发布哪些平台、何时发布由人决定。
 
@@ -118,7 +118,7 @@ S3 密钥对由 `release/r2-store.ts` 从 token 推导（一次 `GET /accounts/{
 
 `promote` 验证候选安装器及 Managed Payload 的完整性后，先写入一次写入提交点 `candidates/<版本>/<平台键>/promoted.json` 锁定选定候选和当时算出的 `selfUpdatable`，重试沿用这两个值。随后通过 R2 服务端 `CopyObject`（`cf-copy-destination-if-none-match: *`）将候选产物复制到最终 `<版本>/<平台键>/...` 并写出最终 `.sig`、镜像记录与 fragment，然后以 ETag compare-and-swap 依次写入各平台的安装器入口 `latest/<平台键>.json`、mod 入口 `latest/mod/<平台键>.json`，最后写入 `latest.json`。两个平台入口使用同一份 Platform Release Manifest，包括版本、该平台的 `gitCommit`、发布时间与下载地址；没有单独推进 mod 版本的命令。有其他发布者抢先写入时重新检查版本，不能用旧版本覆盖新版本。重复发布同版本只能确认已有事实（显式传 `--build` 时会核对已发布/已提交的提交一致），不能替换它们。回退产品行为需要发布一个更高版本号的修复版本。多个清单的写入不是原子事务：中途失败时命令报错，重跑同一次 `promote` 会按 `promoted.json` 续传并补齐剩余对象与 mod 入口，即使 `latest.json` 已是该版本也会补齐；确认旧 lockstep 版本不会回退已经领先的平台。
 
-`release/downloads.ts` 是浏览器可消费的发布事实入口，统一发布 origin、平台键、安装器与 mod 清单路径（`platformManifestPath`、`modManifestPath`）、updater endpoint 列表，读取大陆镜像地址的 `decodeMainlandDownloadUrl`，以及读取 Android 平台清单的 `decodeAndroidDownload`。共享样例有两组：`release/fixtures/latest.json` 是双平台的 Release Manifest，由发布 writer 测试、mod 更新检查和 Tauri updater 字段校验消费；`release/fixtures/latest/<平台键>.json` 是各平台的 Platform Release Manifest，三个平台版本不全相同，由官网测试、mod 测试和 writer 测试消费。这四份样例是发布流水线的产物：`release/cli.test.ts` 的 `publish pipeline reproduces the shared fixtures` 在临时 git 仓库里用真实的 `main()` 跑完双平台 3.1.1、Windows 单平台 3.1.2 的 upload 与 promote，再把同一提交的 Android 3.1.2 产物与 fragment 放进内存 store，执行 `promote --platform android`，最后把 manifest 与样例逐字节比对，并检查 mod 入口与对应安装器入口的字节相同，其中提交哈希换成样例里的合成值。镜像记录由测试直接写入：样例保留各消费者钉住的蓝奏云时期地址，而 `mirror` 从镜像主机推导地址，产生不了它们；`mirror` 本身由同一文件的 `mirror pushes the uploaded App APK…` 经 `main()` 验证。更新样例只有一个办法：`BPP_UPDATE_GOLDENS=1 bun run vp test run release/cli.test.ts` 重新生成，并在同一个 PR 里跑 `just site::test mod::test`。
+`release/downloads.ts` 是浏览器可消费的发布事实入口，统一发布 origin、平台键、安装器与 mod 清单路径（`platformManifestPath`、`modManifestPath`）、updater endpoint 列表，读取大陆镜像地址的 `decodeMainlandDownloadUrl`，以及读取 Android 平台清单的 `decodeAndroidDownload`。共享样例有两组：`release/fixtures/latest.json` 是双平台的 Release Manifest，由发布 writer 测试、mod 更新检查和 Tauri updater 字段校验消费；`release/fixtures/latest/<平台键>.json` 是各平台的 Platform Release Manifest，三个平台版本不全相同，由官网测试、mod 测试和 writer 测试消费。这四份样例是发布流水线的产物：`release/cli.test.ts` 的 `publish pipeline reproduces the shared fixtures` 在临时 git 仓库里用真实的 `main()` 跑完双平台 3.1.1、Windows 单平台 3.1.2 的 upload 与 promote，再把同一提交的 Android 3.1.2 产物与 fragment 放进内存 store，执行 `promote --platform android`，最后把 manifest 与样例逐字节比对，并检查 mod 入口与对应安装器入口的字节相同，其中提交哈希换成样例里的合成值。镜像记录由测试直接写入：样例保留各消费者钉住的蓝奏云时期地址，而 `mirror` 从镜像主机推导地址，产生不了它们；`mirror` 本身由同一文件的 `mirror pulls the uploaded App APK…` 经 `main()` 验证。更新样例只有一个办法：`BPP_UPDATE_GOLDENS=1 bun run vp test run release/cli.test.ts` 重新生成，并在同一个 PR 里跑 `just site::test mod::test`。
 
 lockstep 平台（Windows 与 macOS）的 Platform Release Manifest（`latest/<平台键>.json`）和双平台的 Release Manifest（`latest.json`）形状相同：保留 Tauri updater 的 `platforms` 字段，并在 `downloads` 中提供该平台真实的安装器地址和大陆镜像地址 `mainlandUrl`。Android 的平台清单没有 `platforms` 字段，大陆镜像地址同样在 `downloads["android-aarch64"].mainlandUrl`，见 [Android 发布](#android-发布)。官网读不到 manifest 时显示 GitHub 下载入口。
 
@@ -199,7 +199,7 @@ just release::promote --platform android
 
    步骤与工具查找见 `release/android-release.ts` 的 `buildAndroidRelease` 与 `resolveBuildTools`。签名材料的来源见上面的 secret 表。所有输出都在工作区根的 `target/android/`：APK，每个来源的 `<sha256>.zip` 与它的 `.statement` 和 `.statement.sig`、Managed Payload zip 与 `.sig`，以及构建回执 `android-aarch64.json`。
 4. `upload` 在同一台机器上用流式条件写依次上传 Android App APK、每个来源的 Interop Package 与 Managed Payload zip，再写每个 `.sig`，最后写候选 fragment 并更新 `candidates/<版本>/android-aarch64/current.json`（均按当前 12 位短提交哈希隔离）。Interop Package 的键已有相同字节时不再上传，字节不同时拒绝。权威 `selfUpdatable` 在 `promote` 时对照已提升的平台清单计算，与桌面相同。上传停在 fragment 之前时，用同一次构建再跑 `upload` 即可续传；同一提交重新构建得到的 APK 字节不同，会被该候选路径的已上传对象拒绝，需要新提交换取新的 `<buildId>`（不必升版本号）。
-5. `mirror android`：把 Android App APK 推到大陆镜像，核对字节并记录地址。
+5. `mirror android`：让大陆镜像拉取 Android App APK，核对字节并记录地址。
 6. `promote --platform android`。
 
 `.github/workflows/release.yml` 的 `platform: android` 在 `ubuntu-latest` 上跑第 1 到 4 步，`mainland-mirror` job 再跑第 5 步；构建前先按工具链锁装 JDK 与 SDK 包，标签推送只构建桌面两平台。`dry_run` 只跑到 `prepare`。构建回执和产物（Android App APK，每个来源的 Interop Package 及其声明与签名、Managed Payload zip 及其签名）都留作 Actions 产物；`build_only` 不上传 R2，用于在干净的 AVD 上验收。
@@ -208,13 +208,28 @@ just release::promote --platform android
 
 Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，只作为大陆网络下手动下载的兜底，不是第二个发布来源，也不能充当 updater endpoint。镜像主机、SSH 目标和钉住的主机公钥由 `release/mirror.ts` 的 `MAINLAND_MIRROR` 定义；6.4.3 的记录在另一台服务器上，不受它影响。决策记录见 [ADR 0002](adr/0002-mainland-mirror-check.md)。
 
-`mirror --platform <platform> [--build <sha>]` 依次：解析目标候选（指定 `--build` 时按该 12 位短 SHA 或完整 SHA，否则读 `candidates/<版本>/<平台键>/current.json`）并读取候选 fragment；该平台已发布或已开始提升（存在 `promoted.json`）这个版本或更新的版本时拒绝，不推送；从 R2 公开地址下载候选发布的文件（桌面是安装包，Android 是 Android App APK，见 `release/manifest.ts` 的 `mirrorArtifact`），大小或 sha256 与 fragment 不符就停止；用 `rsync` 经 SSH 把 `<版本>/<buildId>/<文件名>` 推到镜像；再从这个文件在镜像上的 https 地址（`mainlandMirrorUrl`）完整读回，比较大小和 sha256；最后把这个地址写入 `candidates/<版本>/<buildId>/<平台键>/mirror/mainland.json`。`promote` 将它固化到 `<版本>/<平台键>/mirror/mainland.json` 并组装成 `downloads[平台键].mainlandUrl`。地址仍记录在 manifest 里：官网和 installer 只从 manifest 读取，manifest 里没有就不显示大陆入口。
+`mirror --platform <platform> [--build <sha>]` 按 12 位短 SHA 或完整提交 SHA 读取候选 fragment，省略 `--build` 时读 `candidates/<版本>/<平台键>/current.json`。该平台已经发布此版本或更高版本，或此版本已开始提升时，命令在连接镜像前拒绝执行。
 
-SSH 用临时 `known_hosts`（只有钉住的那一行）和临时私钥文件，结束即删，并开启 `ConnectTimeout=30`、`ServerAliveInterval=15`、`ServerAliveCountMax=3` 防止客户端在半开连接上无限挂起。私钥来自 `MAINLAND_MIRROR_SSH_KEY`：工作流从 `release` 环境 secret 取，本机由 `release` profile 从 `keys/` 导出。服务器的 `authorized_keys` 把这把钥匙限制为只写、不删、不覆盖：已有的同名文件被跳过而 `rsync` 仍然成功，所以服务器上留着一个错误文件时，只有推送后的字节核对能发现，要人工删掉它再重跑；服务器侧的 `/etc/ssh/sshd_config` 也应为 `bpp-mirror` 配置 `ClientAliveInterval 15` 与 `ClientAliveCountMax 3`，确保 CI 任务被取消或断网时远端 `sshd`/`rrsync` 及时退出并释放目录锁。不要给 `rsync` 加 `-p` 或 `--chmod`：macOS 自带的 openrsync 不认 `--chmod`，不带 `-p` 时服务器按 0644 创建文件，nginx 正好需要。
+发布端用临时私钥和只含钉住公钥的 `known_hosts` 连接 `bpp-mirror@1.14.150.142`，结束即删。私钥来自 `MAINLAND_MIRROR_SSH_KEY`，工作流从 `release` 环境 secret 取，本机由 `release` profile 从 `keys/` 导出。SSH 启用 `ConnectTimeout=30`、`ServerAliveInterval=15` 和 `ServerAliveCountMax=3`。强制命令只接受版本、Build ID、文件名、候选 URL、字节数和 SHA-256，且 URL 必须使用 `https://cdn.bazaarplusplus.com` 和精确路径 `/installer/candidates/<版本>/<buildId>/<平台键>/<目录>/<文件名>`，桌面用 `installer`，Android 用 `app`。
 
-核对结果分三类：`verified`、`missing-or-different`（404，或大小、sha256 不符；`Content-Length` 与产物大小不符时不读正文直接判定）、`unverifiable`（网络错误、超时或其他 HTTP 状态）。镜像带宽约 4 Mbit/s，读回 67 MB 的 APK 要 2 到 3 分钟，超时按分钟计。`--allow-unverified-mirror` 只放宽这一步：把未通过的地址记录为 `verified: false` 并打印警告；R2 产物不符或推送失败始终是错误。核对只能证明核对那一刻服务器上的字节。
+镜像主机从 R2 直接下载到目标目录内的独立临时文件，校验落盘大小和 SHA-256 后以 0644 权限通过硬链接原子发布。已有文件（包括并发发布的文件）必须完全一致，否则报错并保留原文件。操作员查明原因并移走错误文件后才能重试。发布端再从 `https://1.14.150.142/bazaarplusplus/<版本>/<buildId>/<文件名>` 完整读回，比较大小和 SHA-256，写入 `candidates/<版本>/<buildId>/<平台键>/mirror/mainland.json`。`promote` 将记录固化到 `<版本>/<平台键>/mirror/mainland.json`，组装成 `downloads[平台键].mainlandUrl`。官网和 installer 只从 manifest 读取，没有地址就不显示大陆入口。
+
+核对结果分三类：`verified`、`missing-or-different`（404，或大小、sha256 不符；`Content-Length` 与产物大小不符时不读正文直接判定）、`unverifiable`（网络错误、超时或其他 HTTP 状态）。镜像带宽约 4 Mbit/s，读回 67 MB 的 APK 要 2 到 3 分钟，超时按分钟计。`--allow-unverified-mirror` 只放宽这一步：把未通过的地址记录为 `verified: false` 并打印警告；远程拉取、校验或发布失败始终是错误。核对只能证明核对那一刻服务器上的字节。
 
 记录在该平台提升前可以重写，提升前重跑 `mirror` 无害；提升后 `mirror` 拒绝再写，写入前后都会复查，提升与记录撞车时以已发布的地址为准。`promote` 缺少任一平台的记录时拒绝写入，`--without-mainland-mirror` 显式跳过并打印警告，跳过的平台这个版本不能再补上；确认已发布的版本不需要记录。`verify-mirror` 不需要 R2 凭据，用同样的字节核对：默认复核 VERSION 下 Windows 与 macOS 已记录的镜像，`--platform` 只看一个平台，Android 要用 `--platform android`；`--latest` 逐平台复核线上三个 `latest/<平台键>.json` 里的地址，不限主机，也可加 `--platform`；显式跳过镜像的平台报告为 `waived`，不算失败。发布后的例行核对用 `--latest`，因为 VERSION 通常已经提前推进。
+
+### 切换镜像主机
+
+合并前后暂停镜像任务，确认旧任务已结束，保留管理员 SSH 会话。旧发布脚本与新强制命令不兼容。用管理员账号把本次提交的 `release/mirror-server/` 复制到 `1.14.150.142` 的私有目录，在服务器上进入该目录执行以下命令。主机需有 Bash、GNU coreutils、curl、OpenSSH 和 systemd，现有 `bpp-mirror` 账号应能写入 nginx 对应的 `/var/www/bazaarplusplus`。
+
+```bash
+sudo bash ./install.sh
+sudo sshd -T -C user=bpp-mirror,host=localhost,addr=127.0.0.1 | grep '^clientalive'
+```
+
+脚本打印 root 专用备份目录，可重复执行。它只改写一条指向上述根目录的旧 `rrsync -wo -no-del -no-overwrite` 或已迁移的强制命令，保留原公钥，找不到唯一匹配时停止。目标是 `command="/usr/local/bin/bpp-mirror-pull /var/www/bazaarplusplus",restrict`。脚本在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。无需新增 secret 或开放写入接口。
+
+确认输出为 15 和 3，再从新版发布端对已上传、尚未提升的候选执行 `just release::mirror android --build <sha>` 和 `just release::verify-mirror --platform android --build <sha>`，看到 `verified` 后恢复任务。旧工作流的重跑仍用旧代码。需要回退时，先暂停任务，恢复首次备份的 `authorized_keys`（属主 `bpp-mirror`、权限 0600）及原配置片段（原来没有则移除），通过 `sshd -t` 后重载 SSH，并配套回退发布端。
 
 ## 验证
 

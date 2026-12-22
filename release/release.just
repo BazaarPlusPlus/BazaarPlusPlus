@@ -33,7 +33,7 @@ build platform *args:
 upload platform:
     bun scripts/workspace.ts run release -- bun release/cli.ts upload --platform "$1"
 
-# Push one platform's uploaded download to the mainland mirror, check the served bytes and record it for this version.
+# Ask the mainland mirror to pull one platform's artifact, check the served bytes and record it.
 [arg('platform', pattern='macos|windows|android')]
 mirror platform *args:
     bun scripts/workspace.ts run release -- bun release/cli.ts mirror --platform "$1" "${@:2}"

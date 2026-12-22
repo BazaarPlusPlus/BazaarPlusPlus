@@ -8,15 +8,15 @@
 
 **自建服务器，只作兜底。** 镜像放在自建服务器上（`release/mirror.ts` 的 `MAINLAND_MIRROR`）。它只是手动下载的兜底，不是第二个发布来源。它只放桌面安装包和 Android App APK（`release/manifest.ts` 的 `mirrorArtifact`），不放 updater 包。`UPDATER_ENDPOINTS` 只指向 CDN。
 
-**每个平台一条记录，包括 Android。** `mirror` 一次处理一个平台的候选构建。它从 R2 下载候选产物，核对大小和 sha256 与 fragment 一致，用 rsync 推到镜像。然后它从镜像的 https 地址完整读回，再比较大小和 sha256。通过了才记录。所以核对证明的是字节。
+**每个平台一条记录，包括 Android。** `mirror` 一次处理一个平台的候选构建。发布端通过 SSH 请求镜像主机从 R2 的固定候选路径拉取产物。镜像主机核对落盘文件的大小和 SHA-256 与 fragment 一致后才发布。发布端再从镜像的 HTTPS 地址完整读回，独立核对大小和 SHA-256 后记录地址。
 
 **地址由写入方推导，客户端只读。** `mirror` 按镜像主机、版本、Build ID 和文件名算出地址（`mainlandMirrorUrl`），记录到候选目录。`promote` 把记录固化到版本目录，写进该平台清单的 `downloads[<平台键>].mainlandUrl`；lockstep 平台的地址也进 `latest.json`。官网和 installer 只读清单里的地址。installer 读的是 Tauri updater 已经取回的同一份清单。换主机只影响之后的版本。
 
-**镜像路径是 `<version>/<buildId>/<fileName>`。** 镜像主机只允许发布用的 SSH 密钥写入，不能删，不能覆盖（`rrsync -no-overwrite`）。已有的同名文件会被跳过，rsync 仍然返回成功。同一版本从新提交重编时，路径里的 Build ID 让新文件落进新目录。清单直接记镜像地址，所以 `promote` 不用搬镜像文件。
+**镜像路径是 `<version>/<buildId>/<fileName>`。** 发布用的 SSH 密钥只能调用 `bpp-mirror-pull`，不能删除或覆盖文件。每次拉取用独立临时文件，校验通过后用硬链接原子发布，无需锁住整个目录。同名文件已存在或被并发请求抢先发布时，只有大小和 SHA-256 都一致才算成功。同一版本从新提交重编时，路径里的 Build ID 让新文件落进新目录。清单直接记镜像地址，所以 `promote` 不用搬镜像文件。
 
 **提升开始后记录冻结。** 该平台开始提升前，记录可以重写，重跑 `mirror` 无害。写入 `promoted.json` 或发布平台清单以后，`mirror` 拒绝再写。它在写入前后都复查；与提升撞车时，以已发布的地址为准。这和已发布的其他事实一样：要改，就发新版本。
 
-**没有静默绕过。** `promote` 缺少记录时拒绝。`--without-mainland-mirror` 显式跳过并打印警告；跳过的平台在这个版本里不能再补镜像。`mirror` 核对不通过时拒绝。`--allow-unverified-mirror` 把地址记为未核对（`verified: false`）并打印警告。
+**没有静默绕过。** `promote` 缺少记录时拒绝。`--without-mainland-mirror` 显式跳过并打印警告；跳过的平台在这个版本里不能再补镜像。`mirror` 核对不通过时拒绝。`--allow-unverified-mirror` 只允许在 HTTPS 读回失败时把地址记为未核对（`verified: false`）并打印警告。镜像主机的拉取和校验失败不能跳过。
 
 **复核不限主机。** `verify-mirror` 只读，不需要凭据，用同样的字节核对。它不限主机，因为已提升的旧记录可能在别的服务器上。
 
@@ -30,7 +30,7 @@ Android App 携带的发布文档不含镜像地址，因为它在记录镜像�
 
 ## 代价
 
-- 每个平台发布多一步：推送一次，完整读回一次。镜像带宽约 4 Mbit/s，读回 APK 要几分钟。
+- 每个平台发布多一步：镜像主机拉取一次，发布端完整读回一次。镜像带宽约 4 Mbit/s，读回 APK 要几分钟。
 - 核对只证明核对那一刻的字节。
 - 服务器不覆盖文件。服务器上留着错误文件时，要人工删掉再重跑 `mirror`。
 - 废弃候选的镜像文件留在服务器的 `<version>/<buildId>/` 下，要另外清理。
