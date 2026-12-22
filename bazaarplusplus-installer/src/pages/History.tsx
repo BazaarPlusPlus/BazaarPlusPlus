@@ -241,8 +241,10 @@ function RunRow({
     run.final_player_rating === null
       ? null
       : formatRatingDelta(run.final_player_rating_delta);
+  const rankName =
+    run.final_player_rank && formatRank(run.final_player_rank, t);
   const rankTitle = [
-    run.final_player_rank && formatRank(run.final_player_rank, t),
+    rankName,
     run.final_player_rating !== null &&
       `${t('runStatRating')} ${run.final_player_rating}${ratingDelta ? ` (${ratingDelta})` : ''}`
   ]
@@ -321,7 +323,11 @@ function RunRow({
           {rankTitle && (
             <span className="bpp-history-run-rating" title={rankTitle}>
               {run.final_player_rank && (
-                <RankBadge rank={run.final_player_rank} compact />
+                <RankBadge
+                  rank={run.final_player_rank}
+                  label={rankName}
+                  compact
+                />
               )}
               {run.final_player_rating}
               {ratingDelta && run.final_player_rating_delta !== null && (

@@ -203,6 +203,28 @@ describe('history run summaries', () => {
     }
   );
 
+  it('uses the same localized rank in the badge and rating tooltip', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(0, 1),
+      runs: [
+        {
+          ...runs[0],
+          final_player_rank: 'Legendary',
+          final_player_rating: 596,
+          final_player_rating_delta: -10
+        }
+      ]
+    });
+    await render('/history');
+    expect(container.querySelector('.bpp-rank-name')?.textContent).toBe('传奇');
+    expect(
+      container.querySelector('.bpp-history-run-rating')?.getAttribute('title')
+    ).toBe('传奇 · 段位分 596 (-10)');
+    expect(
+      container.querySelector('.bpp-outcome[data-tier="diamond"]')?.textContent
+    ).toBe('钻石胜利');
+  });
+
   it('keeps zero wins and shows only the available record and rank fields', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
     vi.mocked(listHistoryRuns).mockResolvedValue({
@@ -236,6 +258,9 @@ describe('history run summaries', () => {
     const [loss, abandoned, unranked] = container.querySelectorAll(
       '.bpp-history-run-info'
     );
+    expect(
+      loss.querySelector('.bpp-outcome[data-tier="misfortune"]')?.textContent
+    ).toBe('Defeat');
     expect(loss.querySelector('.bpp-history-run-record')?.textContent).toBe(
       '0W 5L'
     );
