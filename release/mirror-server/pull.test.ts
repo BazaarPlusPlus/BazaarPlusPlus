@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, it } from 'vite-plus/test';
 
+const test = it.skipIf(process.platform === 'win32');
 const script = path.join(import.meta.dirname, 'bpp-mirror-pull.sh');
 const version = '6.6.1';
 const build = 'abcdef123456';
@@ -34,6 +35,12 @@ beforeEach(() => {
     `
 while [[ $1 != --output ]]; do shift; done
 [[ $3 == "$SOURCE" ]]
+if [[ $MODE == TERM || $MODE == INT ]]; then
+  # Model a download that finishes opening its output after the stop request.
+  trap '' TERM
+  kill -"$MODE" "$PPID"
+  sleep 0.1
+fi
 printf bytes > "$2"
 case "$MODE" in
   fail) exit 22 ;;
@@ -109,6 +116,15 @@ test.each([
   expect(result.stderr).toContain(message);
   expect(fs.readdirSync(dir)).toEqual([]);
 });
+
+test.each(['TERM', 'INT'])(
+  'cleans up when %s arrives before curl opens the output',
+  (signal) => {
+    const result = pull(command, signal);
+    expect(result.status, result.stderr).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  }
+);
 
 test('rejects noncanonical commands before creating a directory', () => {
   for (const input of [
