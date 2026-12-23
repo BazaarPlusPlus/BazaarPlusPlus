@@ -76,17 +76,17 @@
       "capturedAt": "2026-12-22T02:13:02.374Z"
     },
     "android-play": {
-      "gameVersion": "1.0.14",
-      "versionCode": 13626,
-      "apkSha256": "f98a5449a096a8a25492a1ffac6014c05451df1a752881f3eab6165b5729766b",
+      "gameVersion": "1.0.15",
+      "versionCode": 13670,
+      "apkSha256": "f4917bbb8d49317b2bd3c751342ec670fca51b3e558bbc085776b9401c18d379",
       "apkEtag": null,
       "splitApkSha256s": [
-        "f497910aa65c72918b94e009dc0686616c6a28cdb18beaadf22b46889e839896"
+        "32710e79312caeb2352834b6cf81941e2bc8263d5fc1d95324f32ce5b9fb1345"
       ],
-      "il2cppSha256": "b0820de9e1772f9a1a6b5520e62430e1cb7dcbf5d1ca18a8722bf4f5841ac69e",
-      "metadataSha256": "185b68b59c724fb8d88fec04797d09e88130f8dc314db6e317f9974d9863a1f5",
+      "il2cppSha256": "9df7251e871f0b9ebbd5702b66357b9081d54055509d76bb2232c7a5c887ad79",
+      "metadataSha256": "61a7b6c5e9ec9808a01008cc8f8c89d88a673377ed0b92bec997c718217b88e2",
       "unityVersion": "6000.3.27f2",
-      "interopSha256": "0da480084e8b9fd443192b5c0f3778734666932601d8c9665f0173f1fab81ba4",
+      "interopSha256": "08e8a02e5aa375975d221e0517086912500f89576c40b5fabdef068411236465",
       "loader": {
         "tag": "v0.7.4-android.4",
         "sha256": "e098b943b4f83baf219e9ce330be2aa0bc7c69e019f4968ee362bfb7aaee8506",
@@ -106,7 +106,7 @@
           "sha256": "52d49cc84918c112d5713a6de83269d33f03c4c7c3ed721fbd2c8c00adf4ca80"
         }
       },
-      "capturedAt": "2026-12-21T21:36:49.869Z"
+      "capturedAt": "2026-12-23T19:58:04.255Z"
     }
   }
 }
