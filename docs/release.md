@@ -224,7 +224,7 @@ Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，�
 
 ```bash
 sudo bash ./install.sh
-sudo sshd -T -C user=bpp-mirror,host=localhost,addr=127.0.0.1 | grep '^clientalive'
+sudo sshd -T -C user=bpp-mirror,host=localhost,addr=127.0.0.1 | grep -i '^clientalive'
 ```
 
 脚本打印 root 专用备份目录，可重复执行。它只改写一条指向上述根目录的旧 `rrsync -wo -no-del -no-overwrite` 或已迁移的强制命令，保留原公钥，找不到唯一匹配时停止。目标是 `command="/usr/local/bin/bpp-mirror-pull /srv/bpp-mirror/bazaarplusplus",restrict`。脚本在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。无需新增 secret 或开放写入接口。

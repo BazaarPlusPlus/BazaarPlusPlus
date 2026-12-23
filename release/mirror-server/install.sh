@@ -5,6 +5,9 @@ umask 077
 die() { echo "install: $*" >&2; exit 1; }
 
 [[ $EUID == 0 ]] || die 'run as root'
+for tool in curl sha256sum stat sshd ssh-keygen getent runuser systemctl; do
+    command -v "$tool" >/dev/null || die "missing prerequisite: $tool"
+done
 cd "$(dirname "$0")"
 bash -n bpp-mirror-pull.sh
 user=bpp-mirror
@@ -15,7 +18,6 @@ home=$(getent passwd "$user" | cut -d: -f6)
 keys=$home/.ssh/authorized_keys
 as_mirror() { runuser -u "$user" -- "$@"; }
 
-for tool in curl sha256sum stat sshd; do command -v "$tool" >/dev/null; done
 as_mirror test -w "$root" || die "check $root and its permissions"
 as_mirror test -f "$keys" || die "check $keys"
 as_mirror test ! -L "$keys" || die "unexpected symlink at $keys"
@@ -57,18 +59,20 @@ Match all
 CONFIG
 sshd -t
 effective=$(sshd -T -C "user=$user,host=localhost,addr=127.0.0.1")
-if ! grep -qx 'clientaliveinterval 15' <<< "$effective" ||
-    ! grep -qx 'clientalivecountmax 3' <<< "$effective"; then
+if ! grep -iqx 'clientaliveinterval 15' <<< "$effective" ||
+    ! grep -iqx 'clientalivecountmax 3' <<< "$effective"; then
     die 'check sshd Include and Match order'
 fi
 systemctl reload "$service"
 trap - EXIT
 
 # Create and rename as the account owner, never write into its home as root.
-as_mirror bash -eu -s -- "$keys" 3< "$backup/new_keys" <<'UPDATE'
-tmp=$(mktemp "$1.XXXXXXXX")
-trap 'rm -f "$tmp"' EXIT
-cat <&3 > "$tmp"
-mv -T "$tmp" "$1"
-UPDATE
+# shellcheck disable=SC2016 # The inner shell expands its own arguments. Keys arrive on stdin.
+as_mirror bash -eu -c '
+    tmp=$(mktemp "$1.XXXXXXXX")
+    cleanup() { rm -f "$tmp"; }
+    trap cleanup EXIT
+    cat > "$tmp"
+    mv -T "$tmp" "$1"
+' bash "$keys" < "$backup/new_keys"
 echo "Installed $pull for $user. Keep the backup until the mirror check passes."

@@ -41,16 +41,26 @@ if [[ -e $dest || -L $dest ]]; then
     exit 0
 fi
 
+# Remember signals until the background PID is available.
+cancelled=0
+trap 'cancelled=1' HUP INT TERM
 tmp=$(mktemp "$dir/.pull.XXXXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-trap 'exit 1' HUP INT TERM
+cancel_download() {
+    trap '' HUP INT TERM
+    kill "$downloader" 2>/dev/null || true
+    # A late open by curl must finish before EXIT unlinks the output.
+    wait "$downloader" || true
+    exit 1
+}
 # The CDN serves objects directly. Never follow a redirect outside the allowlist.
 curl --disable --fail --silent --show-error --location --max-redirs 0 \
     --retry 3 --retry-delay 2 --retry-max-time 600 --connect-timeout 30 --max-time 600 \
     --max-filesize "$size" --output "$tmp" "$url" &
 # Bash delays traps for foreground commands. Interrupt wait and stop curl promptly.
 downloader=$!
-trap 'kill "$downloader" 2>/dev/null || true; exit 1' HUP INT TERM
+trap cancel_download HUP INT TERM
+if (( cancelled )); then cancel_download; fi
 wait "$downloader"
 trap 'exit 1' HUP INT TERM
 verify "$tmp"
