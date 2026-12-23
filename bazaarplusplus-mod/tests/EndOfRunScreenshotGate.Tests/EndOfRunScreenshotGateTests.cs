@@ -401,7 +401,7 @@ file sealed class ScreenshotMetadataProbe : IRunSnapshotProbe
         return Available;
     }
 
-    public bool TryGetRankSnapshot(out RankSnapshot rank)
+    public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
     {
         rank = Ranking;
         return Available;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using BazaarPlusPlus.Core.GameState;
 using Il2CppInterop.Runtime;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
@@ -46,44 +47,62 @@ internal static class AndroidClientCache
         }
     }
 
-    public static bool TryGetRank(out string? rank, out int? rating)
+    public static bool TryGetRank(
+        string? hero,
+        out string? rank,
+        out int? rating,
+        out int? peakRating
+    )
     {
         rank = null;
-        rating = null;
+        rating = peakRating = null;
         try
         {
             var session = Session;
             var standing = session?.RankStanding;
             if (standing != null && standing.Rank != Il2CppBazaar.Rank.Unknown)
                 rank = standing.Rank.ToString();
-            rating = session?.RatingRanking?.Score;
-            return !string.IsNullOrWhiteSpace(rank) || rating.HasValue;
+            peakRating = session?.RatingRanking?.Score;
+            rating =
+                session?._sdk is { } sdk
+                && Enum.TryParse<Il2CppBazaar.Hero>(RankSnapshot.SdkHeroName(hero), out var id)
+                    ? sdk.GetHeroRanking(id)?.Score
+                    : peakRating;
+            return !string.IsNullOrWhiteSpace(rank) || rating.HasValue || peakRating.HasValue;
         }
         catch
         {
             rank = null;
-            rating = null;
+            rating = peakRating = null;
             return false;
         }
     }
 
     // The end-of-run screen refreshes the cached rank after the server applies the Run's rating
     // change.
-    public static IDisposable SubscribeRankRefreshed(Action<string?, int?> onRefreshed)
+    public static IDisposable SubscribeRankRefreshed(Action onRefreshed)
     {
         // Profile-only updates must not complete the run with its pre-sync score. Compare
         // native instances because two managed proxies can wrap the same ranking.
-        var previous = Session?.RatingRanking;
+        var session = Session;
+        var previous = session?.RatingRanking;
+        var previousList = session?._sdk?.ListRankings();
         var listener =
             DelegateSupport.ConvertDelegate<Il2CppSystem.Action<PlayerProfile>>(
                 new Action<PlayerProfile>(_ =>
                 {
-                    var ranking = Session?.RatingRanking;
-                    if (previous?.Pointer == ranking?.Pointer)
+                    var current = Session;
+                    var ranking = current?.RatingRanking;
+                    var rankings = current?._sdk?.ListRankings();
+                    if (
+                        previous?.Pointer == ranking?.Pointer
+                        && previousList?.Pointer == rankings?.Pointer
+                    )
                         return;
                     previous = ranking;
-                    if (ranking != null && TryGetRank(out var rank, out var rating))
-                        onRefreshed(rank, rating);
+                    previousList = rankings;
+                    if (ranking != null || rankings != null)
+                        onRefreshed();
                 })
             ) ?? throw new InvalidOperationException("Il2CppInterop returned no delegate.");
         var observable = ClientCache.Profile;

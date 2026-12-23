@@ -13,6 +13,8 @@
     "final_day": 12,
     "final_player_rank": "Gold",
     "final_player_rating": 1520,
+    "final_player_peak_rating": 1520,
+    "is_new_peak": true,
     "final_player_rating_delta": 16,
     "screenshot_id": "shot-1",
     "player_name": "Fixture Player"

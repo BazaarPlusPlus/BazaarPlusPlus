@@ -38,7 +38,7 @@ key `1` (`TimestampMs`), and `BattleFactsV6` key `0` (`RecordedAtMs`).
 `RunFactsV6` records hero, mode, seed, start/end time, terminal status, day/hour, wins/losses,
 starting and final rank/rating, rating delta, final economy/build values, build channel, mod
 version, the game version the Run started under, and the sealing bundler's provenance. Its keys are
-`0..25` in property declaration order. Keys `22` and `23` are the game version, for statistics split
+`0..27` in property declaration order. Keys `22` and `23` are the game version, for statistics split
 by game patch; keys `24` and `25` are the sealing host's version and platform. Each is `null` when
 not recorded, and absent from a payload sealed before the key existed:
 
@@ -50,6 +50,9 @@ not recorded, and absent from a payload sealed before the key existed:
 - `24` `BundlerVersion`: the mod version that sealed the Bundle (may differ from `ModVersion` when
   the mod updated between starting and sealing the Run).
 - `25` `Platform`: the sealing host platform (`desktop` or `android`).
+- `26` `PlayerPeakRating` and `27` `FinalPlayerPeakRating` record the account's season peak
+  at the start and end of the Run. On Patch 21, keys `11`, `13` and `14` track the played
+  hero's live rating and change. The manifest projects key `27` as `final_player_peak_rating`.
 
 Keys `22` and `23` come from the Run's `run_started` event; `RunPayloadComposer` reads them from
 the stored events, before the size budget can trim any. Keys `24` and `25` are stamped by

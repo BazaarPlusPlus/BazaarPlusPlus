@@ -161,6 +161,12 @@
 <span class="bpp-history-stat-detail">十胜对局 / 已完成对局</span>
 </dd>
 </div>
+<div class="bpp-history-stat ">
+<dt class="bpp-history-stat-label">赛季最高</dt>
+<dd class="bpp-history-stat-reading">
+<span class="bpp-history-stat-value">1550</span>
+</dd>
+</div>
 </dl>
 <button aria-expanded="false" aria-controls="history-storage-cleanup-content" type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-hard-drive" aria-hidden="true">
@@ -227,21 +233,90 @@
 </div>
 </div>
 <div class="bpp-history-filters">
-<span class="bpp-select-wrap">
-<select aria-label="英雄" class="bpp-select">
-<option value="">全部英雄</option>
-<option value="Dooley">杜利</option>
-<option value="Jules">朱尔斯</option>
-<option value="Mak">马克</option>
-<option value="Pygmalien">皮格马利翁</option>
-<option value="Stelle">斯黛拉</option>
-<option value="Vanessa">凡妮莎</option>
-</select>
-<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
+<div class="bpp-history-heroes" role="group" aria-label="英雄">
+<button type="button" aria-pressed="true" class="bpp-filter-pill">全部英雄</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="杜利" data-hero-badge="Dooley" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-dooley);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
 </path>
 </svg>
 </span>
+<span class="bpp-hero-badge-name">杜利</span>
+<span class="bpp-hero-badge-value">1502</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="朱尔斯" data-hero-badge="Jules" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-jules);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">朱尔斯</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="皮格马利翁" data-hero-badge="Pygmalien" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-pygmalien);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">皮格马利翁</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="斯黛拉" data-hero-badge="Stelle" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-stelle);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">斯黛拉</span>
+<span class="bpp-hero-badge-value">1504</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+<span class="bpp-hero-badge-value">1506</span>
+</span>
+</button>
+</div>
 <span class="bpp-select-wrap">
 <select aria-label="时间" class="bpp-select">
 <option value="all">全部时间</option>
@@ -354,7 +429,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1502 (+10)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1502 (+10) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -445,7 +520,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1504 (+8)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1504 (+8) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -536,7 +611,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1506 (+6)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1506 (+6) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -627,7 +702,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1508 (+4)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1508 (+4) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -718,7 +793,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1510 (+2)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1510 (+2) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -809,7 +884,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1512 (±0)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1512 (±0) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -900,7 +975,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1514 (-2)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1514 (-2) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -991,7 +1066,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1516 (-4)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1516 (-4) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1082,7 +1157,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1518 (-6)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1518 (-6) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1173,7 +1248,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1520 (-8)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1520 (-8) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1264,7 +1339,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1522 (-10)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1522 (-10) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1355,7 +1430,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1524 (-12)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1524 (-12) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1446,7 +1521,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1526 (-14)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1526 (-14) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1537,7 +1612,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1528 (-16)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1528 (-16) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1628,7 +1703,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1530 (-18)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1530 (-18) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1719,7 +1794,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1532 (-20)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1532 (-20) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1810,7 +1885,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1534 (-22)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1534 (-22) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1901,7 +1976,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1536 (-24)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1536 (-24) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -1992,7 +2067,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1538 (-26)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1538 (-26) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2083,7 +2158,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1540 (-28)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1540 (-28) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2174,7 +2249,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1542 (-30)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1542 (-30) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2265,7 +2340,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1544 (-32)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1544 (-32) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2356,7 +2431,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1546 (-34)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1546 (-34) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2447,7 +2522,7 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>4</strong>胜</span> 5负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1548 (-36)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1548 (-36) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
@@ -2538,11 +2613,12 @@
 <span class="bpp-history-run-record">
 <span class="bpp-history-run-wins">
 <strong>10</strong>胜</span> 2负</span>
-<span class="bpp-history-run-rating" title="黄金 · 段位分 1550 (-38)">
+<span class="bpp-history-run-rating" title="黄金 · 段位分 1550 (-38) · 赛季最高 1550">
 <span class="bpp-badge bpp-badge-neutral no-dot bpp-rank-badge">
 <span class="bpp-rank-name" title="黄金">黄金</span>
 </span>
-<span>1550<span class="bpp-history-rating-delta" data-trend="down">-38</span>
+<span>1550<span class="bpp-history-peak" aria-label="刷新赛季最高分" role="img">★</span>
+<span class="bpp-history-rating-delta" data-trend="down">-38</span>
 </span>
 </span>
 </span>

@@ -85,5 +85,9 @@ public sealed class HistoryRunRecord
 
     public string RawStatus { get; }
 
+    public int? PlayerPeakRating { get; init; }
+
+    public bool IsNewPeak { get; init; }
+
     public bool IsSealProtected { get; init; }
 }

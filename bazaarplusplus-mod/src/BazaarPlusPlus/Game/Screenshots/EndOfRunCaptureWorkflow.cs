@@ -276,7 +276,9 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         if (!spectating && !hasDeferred && !_sawSpectatingSinceLocalRun)
             return ScreenshotCaptureMetadata.Capture(_services.RunSnapshot);
 
-        var rank = _services.RunSnapshot.TryGetRankSnapshot(out var ranking) ? ranking : null;
+        var rank = _services.RunSnapshot.TryGetRankSnapshot(_bufferedBasics?.Hero, out var ranking)
+            ? ranking
+            : null;
         var position = _services.RunSnapshot.TryGetLeaderboardPosition(out var placement)
             ? placement
             : null;

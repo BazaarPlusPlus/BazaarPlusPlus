@@ -29,6 +29,8 @@ public sealed class RunLogCompletion
 
     public int? FinalPlayerRating { get; set; }
 
+    public int? FinalPlayerPeakRating { get; set; }
+
     public int? FinalPlayerRatingDelta { get; set; }
 
     public string? Reason { get; set; }

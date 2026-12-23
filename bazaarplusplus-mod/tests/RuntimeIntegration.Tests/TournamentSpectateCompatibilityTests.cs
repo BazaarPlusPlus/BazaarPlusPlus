@@ -511,7 +511,7 @@ public sealed class TournamentSpectateCompatibilityTests
             return false;
         }
 
-        public bool TryGetRankSnapshot(out RankSnapshot rank)
+        public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
         {
             rank = Rank!;
             return Rank != null;

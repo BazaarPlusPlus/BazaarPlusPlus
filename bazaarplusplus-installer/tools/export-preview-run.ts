@@ -79,6 +79,8 @@ const detail: HistoryRunDetail = {
     final_player_rank: null,
     final_player_rating: null,
     final_player_rating_delta: null,
+    final_player_peak_rating: null,
+    is_new_peak: false,
     screenshot_id: null,
     player_name: null
   },

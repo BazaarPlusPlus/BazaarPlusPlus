@@ -2,7 +2,8 @@
   "summary": {
     "runs": 1,
     "videos": 1,
-    "win_rate": 1.0
+    "win_rate": 1.0,
+    "peak_rating": 1520
   },
   "runs": [
     {
@@ -18,6 +19,8 @@
       "final_day": 12,
       "final_player_rank": "Gold",
       "final_player_rating": 1520,
+      "final_player_peak_rating": 1520,
+      "is_new_peak": true,
       "final_player_rating_delta": 16,
       "screenshot_id": "shot-1",
       "thumbnail_url": "http://127.0.0.1:17654/history/0/images/shot-1/strip"
@@ -27,6 +30,12 @@
     "Mak",
     "TheDragons",
     "Vanessa"
+  ],
+  "hero_ratings": [
+    {
+      "hero": "Vanessa",
+      "rating": 1520
+    }
   ],
   "key_cards": [
     {

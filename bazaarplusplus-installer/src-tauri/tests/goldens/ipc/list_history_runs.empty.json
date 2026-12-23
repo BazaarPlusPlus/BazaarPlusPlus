@@ -2,9 +2,11 @@
   "summary": {
     "runs": 0,
     "videos": 0,
-    "win_rate": null
+    "win_rate": null,
+    "peak_rating": null
   },
   "runs": [],
   "heroes": [],
+  "hero_ratings": [],
   "key_cards": []
 }

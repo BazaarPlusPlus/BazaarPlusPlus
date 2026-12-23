@@ -7,9 +7,16 @@ pub struct HistoryRunList {
     pub runs: Vec<HistoryRunRow>,
     /// Canonical ids of every hero with a Run, whatever the filter.
     pub heroes: Vec<String>,
+    pub hero_ratings: Vec<HistoryHeroRating>,
     /// The items on the Final Boards of the Runs the other filters select,
     /// held by the most Runs first; a selected key card is always listed.
     pub key_cards: Vec<HistoryKeyCard>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct HistoryHeroRating {
+    pub hero: String,
+    pub rating: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -27,6 +34,8 @@ pub struct HistorySummary {
     pub runs: i64,
     pub videos: i64,
     pub win_rate: Option<f64>,
+    /// Account-wide, independent of the selected hero and period.
+    pub peak_rating: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -43,6 +52,8 @@ pub struct HistoryRunRow {
     pub final_day: Option<i64>,
     pub final_player_rank: Option<String>,
     pub final_player_rating: Option<i64>,
+    pub final_player_peak_rating: Option<i64>,
+    pub is_new_peak: bool,
     /// The Run's rating change; `None` when the starting rating was not captured.
     pub final_player_rating_delta: Option<i64>,
     pub screenshot_id: Option<String>,
@@ -102,6 +113,8 @@ pub struct HistoryRunDetailRow {
     pub final_day: Option<i64>,
     pub final_player_rank: Option<String>,
     pub final_player_rating: Option<i64>,
+    pub final_player_peak_rating: Option<i64>,
+    pub is_new_peak: bool,
     /// The Run's rating change; `None` when the starting rating was not captured.
     pub final_player_rating_delta: Option<i64>,
     pub screenshot_id: Option<String>,

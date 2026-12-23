@@ -34,6 +34,8 @@ function pageData(page = 1, total = 101): HistoryRunList {
         final_player_rank: null,
         final_player_rating: null,
         final_player_rating_delta: null,
+        final_player_peak_rating: null,
+        is_new_peak: false,
         screenshot_id: null,
         thumbnail_url: null
       })

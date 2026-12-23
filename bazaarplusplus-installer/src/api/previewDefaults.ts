@@ -79,10 +79,12 @@ export const emptyHistoryRunList: HistoryRunList = {
   summary: {
     runs: 0,
     videos: 0,
+    peak_rating: null,
     win_rate: null
   },
   runs: [],
   heroes: [],
+  hero_ratings: [],
   key_cards: []
 };
 

@@ -30,6 +30,7 @@ let root: Root;
 const summary: HistorySummary = {
   runs: 7,
   videos: 0,
+  peak_rating: null,
   win_rate: 0.25
 };
 
@@ -112,6 +113,13 @@ describe('history overview', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(container.querySelectorAll('select')).toHaveLength(2);
     expect(previewStorageCleanup).not.toHaveBeenCalled();
+  });
+
+  it('shows the season peak only when known', async () => {
+    await render();
+    expect(container.textContent).not.toContain('赛季最高');
+    await render({ ...summary, peak_rating: 961 });
+    expect(container.querySelector('dl')?.textContent).toContain('赛季最高961');
   });
 
   it('distinguishes an unavailable ten-win rate from zero percent', async () => {

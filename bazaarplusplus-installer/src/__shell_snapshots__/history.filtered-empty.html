@@ -216,17 +216,35 @@
 </div>
 </section>
 <div class="bpp-history-filters">
-<span class="bpp-select-wrap">
-<select aria-label="英雄" class="bpp-select">
-<option value="">全部英雄</option>
-<option value="Mak">马克</option>
-<option value="Vanessa">凡妮莎</option>
-</select>
-<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
+<div class="bpp-history-heroes" role="group" aria-label="英雄">
+<button type="button" aria-pressed="false" class="bpp-filter-pill">全部英雄</button>
+<button type="button" aria-pressed="true" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="马克" data-hero-badge="Mak" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-mak);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
 </path>
 </svg>
 </span>
+<span class="bpp-hero-badge-name">马克</span>
+</span>
+</button>
+<button type="button" aria-pressed="false" class="bpp-filter-pill">
+<span class="bpp-hero-badge" title="凡妮莎" data-hero-badge="Vanessa" data-variant="portrait" style="--bpp-hero-badge-color: var(--bpp-hero-vanessa);">
+<span class="bpp-hero-badge-mark" aria-hidden="true">
+<svg aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+<circle cx="12" cy="8" r="3">
+</circle>
+<path d="M6 19v-1a6 6 0 0 1 12 0v1">
+</path>
+</svg>
+</span>
+<span class="bpp-hero-badge-name">凡妮莎</span>
+</span>
+</button>
+</div>
 <span class="bpp-select-wrap">
 <select aria-label="时间" class="bpp-select">
 <option value="all">全部时间</option>

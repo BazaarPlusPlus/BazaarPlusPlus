@@ -43,6 +43,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 game_mode,
                 player_rank,
                 player_rating,
+                player_peak_rating,
                 day,
                 hour,
                 last_seq,
@@ -59,6 +60,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 $gameMode,
                 $playerRank,
                 $playerRating,
+                $playerPeakRating,
                 $day,
                 $hour,
                 0,
@@ -72,6 +74,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 game_mode = excluded.game_mode,
                 player_rank = COALESCE(excluded.player_rank, {RunLogSchema.RunsTableName}.player_rank),
                 player_rating = COALESCE(excluded.player_rating, {RunLogSchema.RunsTableName}.player_rating),
+                player_peak_rating = COALESCE(excluded.player_peak_rating, {RunLogSchema.RunsTableName}.player_peak_rating),
                 day = COALESCE({RunLogSchema.RunsTableName}.day, excluded.day),
                 hour = COALESCE({RunLogSchema.RunsTableName}.hour, excluded.hour),
                 player_account_id = COALESCE({RunLogSchema.RunsTableName}.player_account_id, excluded.player_account_id),
@@ -91,6 +94,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         command.Parameters.AddWithValue("$gameMode", request.GameMode);
         AddNullableString(command, "$playerRank", request.PlayerRank);
         AddNullableInt32(command, "$playerRating", request.PlayerRating);
+        AddNullableInt32(command, "$playerPeakRating", request.PlayerPeakRating);
         AddNullableInt32(command, "$day", request.Day);
         AddNullableInt32(command, "$hour", request.Hour);
         AddNullableString(command, "$buildChannel", request.BuildChannel);
@@ -229,6 +233,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
             completion.Losses,
             completion.FinalPlayerRank,
             completion.FinalPlayerRating,
+            completion.FinalPlayerPeakRating,
             completion.FinalPlayerRatingDelta,
             completion.Reason
         );
@@ -242,6 +247,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
             abandonment.EndedAtUtc,
             abandonment.FinalDay,
             abandonment.FinalHour,
+            null,
             null,
             null,
             null,
@@ -271,6 +277,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         int? losses,
         string? finalPlayerRank,
         int? finalPlayerRating,
+        int? finalPlayerPeakRating,
         int? finalPlayerRatingDelta,
         string? reason
     )
@@ -300,6 +307,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 losses = $losses,
                 final_player_rank = $finalPlayerRank,
                 final_player_rating = $finalPlayerRating,
+                final_player_peak_rating = $finalPlayerPeakRating,
                 final_player_rating_delta = $finalPlayerRatingDelta,
                 reason = $reason
             WHERE run_id = $runId;
@@ -318,6 +326,7 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         AddNullableInt32(command, "$losses", losses);
         AddNullableString(command, "$finalPlayerRank", finalPlayerRank);
         AddNullableInt32(command, "$finalPlayerRating", finalPlayerRating);
+        AddNullableInt32(command, "$finalPlayerPeakRating", finalPlayerPeakRating);
         AddNullableInt32(command, "$finalPlayerRatingDelta", resolvedFinalPlayerRatingDelta);
         AddNullableString(command, "$reason", reason);
         command.ExecuteNonQuery();
@@ -429,6 +438,8 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         return new RunLogSessionState
         {
             RunId = reader.GetString(reader.GetOrdinal("run_id")),
+            Hero = reader.GetString(reader.GetOrdinal("hero")),
+            GameMode = reader.GetString(reader.GetOrdinal("game_mode")),
             StartedAtUtc = startedAtUtc,
             LastSeenAtUtc = lastSeenAtUtc,
             LastSeq = GetNullableInt64(reader, "last_seq") ?? 0,

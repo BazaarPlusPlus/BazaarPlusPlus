@@ -36,7 +36,7 @@ public readonly record struct ScreenshotCaptureMetadata(
     public static ScreenshotCaptureMetadata Capture(IRunSnapshotProbe probe)
     {
         var basics = probe.TryGetRunBasics(out var run) ? run : null;
-        var rank = probe.TryGetRankSnapshot(out var ranking) ? ranking : null;
+        var rank = probe.TryGetRankSnapshot(basics?.Hero, out var ranking) ? ranking : null;
         var position = probe.TryGetLeaderboardPosition(out var placement) ? placement : null;
         return new(
             basics?.Day,

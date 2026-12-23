@@ -16,8 +16,8 @@ public sealed class RunLogBundleSource : SqliteStoreBase
         command.CommandText = $"""
             SELECT hero, game_mode, started_at_ms, ended_at_ms, status,
                    COALESCE(final_day, day) AS day, COALESCE(final_hour, hour) AS hour,
-                   victories, losses, player_rank, player_rating, final_player_rank,
-                   final_player_rating, final_player_rating_delta, max_health, prestige, level,
+                   victories, losses, player_rank, player_rating, player_peak_rating, final_player_rank,
+                   final_player_rating, final_player_peak_rating, final_player_rating_delta, max_health, prestige, level,
                    income, gold, build_channel, mod_version
             FROM {RunLogSchema.RunsTableName}
             WHERE run_id = $runId AND status <> 'active'
@@ -40,8 +40,10 @@ public sealed class RunLogBundleSource : SqliteStoreBase
             Losses = GetNullableInt32(reader, "losses"),
             PlayerRank = GetNullableString(reader, "player_rank"),
             PlayerRating = GetNullableInt32(reader, "player_rating"),
+            PlayerPeakRating = GetNullableInt32(reader, "player_peak_rating"),
             FinalPlayerRank = GetNullableString(reader, "final_player_rank"),
             FinalPlayerRating = GetNullableInt32(reader, "final_player_rating"),
+            FinalPlayerPeakRating = GetNullableInt32(reader, "final_player_peak_rating"),
             FinalPlayerRatingDelta = GetNullableInt32(reader, "final_player_rating_delta"),
             MaxHealth = GetNullableInt32(reader, "max_health"),
             Prestige = GetNullableInt32(reader, "prestige"),
@@ -105,9 +107,13 @@ public sealed class RunLogEndedRun
 
     public int? PlayerRating { get; set; }
 
+    public int? PlayerPeakRating { get; set; }
+
     public string? FinalPlayerRank { get; set; }
 
     public int? FinalPlayerRating { get; set; }
+
+    public int? FinalPlayerPeakRating { get; set; }
 
     public int? FinalPlayerRatingDelta { get; set; }
 

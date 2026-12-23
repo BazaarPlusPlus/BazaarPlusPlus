@@ -113,6 +113,8 @@ function run(index: number): HistoryRunRow {
     final_player_rank: index % 2 === 0 ? 'Gold' : null,
     final_player_rating: index % 2 === 0 ? 1500 + index : null,
     final_player_rating_delta: index % 2 === 0 ? 12 - index : null,
+    final_player_peak_rating: index % 2 === 0 ? 1550 : null,
+    is_new_peak: index === 50,
     screenshot_id: null,
     thumbnail_url: null
   };
@@ -120,7 +122,12 @@ function run(index: number): HistoryRunRow {
 
 /** 120 runs: the first page of a three-page list. */
 export const historyFirstPage: HistoryRunList = {
-  summary: { runs: 120, videos: 7, win_rate: 0.67 },
+  summary: { runs: 120, videos: 7, win_rate: 0.67, peak_rating: 1550 },
+  hero_ratings: [
+    { hero: 'Vanessa', rating: 1506 },
+    { hero: 'Dooley', rating: 1502 },
+    { hero: 'Stelle', rating: 1504 }
+  ],
   runs: Array.from({ length: 50 }, (_, index) => run(index + 1)),
   heroes: [...heroes].sort(),
   key_cards: [
@@ -159,6 +166,8 @@ export const runDetail: HistoryRunDetail = {
     final_player_rank: 'Gold',
     final_player_rating: 1520,
     final_player_rating_delta: 16,
+    final_player_peak_rating: 1550,
+    is_new_peak: false,
     screenshot_id: null,
     player_name: 'Fixture Player'
   },

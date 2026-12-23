@@ -527,6 +527,17 @@ public sealed class BundleV6CodecTests
         Equal("server-build-13176", futureRun.Run.ServerBuildId, "the server build id decodes");
         Equal("6.0.0", futureRun.Run.BundlerVersion, "the bundler version decodes");
         Equal("desktop", futureRun.Run.Platform, "the host platform decodes");
+        Equal(1250, futureRun.Run.PlayerPeakRating, "starting account peak");
+        Equal(1250, futureRun.Run.FinalPlayerPeakRating, "final account peak");
+        graph[3] = run.Take(26).ToArray();
+        var beforePeaks = RunPayloadV6Codec.Decode(
+            Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
+        );
+        True(
+            beforePeaks.Run.PlayerPeakRating == null
+                && beforePeaks.Run.FinalPlayerPeakRating == null,
+            "absent account peaks decode as null"
+        );
         graph[3] = run.Take(24).ToArray();
         var withoutProvenance = RunPayloadV6Codec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
@@ -891,6 +902,8 @@ public sealed class BundleV6CodecTests
         payload.Run.FinalPlayerRank = "Legendary";
         payload.Run.FinalPlayerRating = 1234;
         payload.Run.FinalPlayerRatingDelta = 34;
+        payload.Run.PlayerPeakRating = 1250;
+        payload.Run.FinalPlayerPeakRating = 1250;
         payload.Run.MaxHealth = 2500;
         payload.Run.Prestige = 3;
         payload.Run.Level = 11;

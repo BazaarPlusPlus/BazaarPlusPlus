@@ -120,6 +120,7 @@ export default function History() {
             <HistoryFilters
               filter={page.filter}
               heroes={page.state.data.heroes}
+              heroRatings={page.state.data.hero_ratings}
               keyCards={page.state.data.key_cards}
               onChange={page.setFilter}
             />
@@ -243,7 +244,9 @@ function RunRow({
   const rankTitle = [
     rankName,
     run.final_player_rating !== null &&
-      `${t('runStatRating')} ${run.final_player_rating}${ratingDelta ? ` (${ratingDelta})` : ''}`
+      `${t('runStatRating')} ${run.final_player_rating}${ratingDelta ? ` (${ratingDelta})` : ''}`,
+    run.final_player_peak_rating !== null &&
+      `${t('seasonPeak')} ${run.final_player_peak_rating}`
   ]
     .filter(Boolean)
     .join(' · ');
@@ -330,6 +333,15 @@ function RunRow({
                 {run.final_player_rating !== null && (
                   <span>
                     {run.final_player_rating}
+                    {run.is_new_peak && (
+                      <span
+                        className="bpp-history-peak"
+                        aria-label={t('newSeasonPeak')}
+                        role="img"
+                      >
+                        ★
+                      </span>
+                    )}
                     {ratingDelta && run.final_player_rating_delta !== null && (
                       <span
                         className="bpp-history-rating-delta"

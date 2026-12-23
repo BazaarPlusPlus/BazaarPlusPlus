@@ -39,8 +39,23 @@ public sealed record HistoryArchiveRow(
     HistoryRowBadge Badge,
     string BadgeText,
     HistoryOutcomeTone Outcome,
-    string OutcomeText
-);
+    string OutcomeText,
+    int? PlayerPeakRating = null,
+    bool IsNewPeak = false
+)
+{
+    public string FormatRating(Func<string, HistoryOutcomeTone, string> tint)
+    {
+        if (Rating.Length == 0)
+            return string.Empty;
+        var score = IsNewPeak ? $"{Rating} <color=#D9B86C>★</color>" : Rating;
+        if (RatingDelta.Length == 0)
+            return score;
+        var delta =
+            RatingTone == HistoryOutcomeTone.None ? RatingDelta : tint(RatingDelta, RatingTone);
+        return $"{score} {delta}";
+    }
+}
 
 public sealed record HistoryTimelineItem(
     string Id,
@@ -116,7 +131,9 @@ public static class HistoryPanelRows
                 _ => $"{run.Victories ?? 0}-{run.Losses ?? 0}",
             },
             HistoryOutcomeTone.None,
-            string.Empty
+            string.Empty,
+            run.PlayerPeakRating,
+            run.IsNewPeak
         );
     }
 

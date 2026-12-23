@@ -365,10 +365,7 @@ internal sealed partial class HistoryPanelView
                     : $"{Plain(fields.Name)}  <size={InGameSizes.TextCaption}>{Tinted(Plain(fields.Stamp), Muted)}</size>";
             row.Meta.text = Joined(
                 fields.Meta,
-                fields.RatingDelta.Length == 0 ? fields.Rating
-                    : fields.RatingTone == HistoryOutcomeTone.None
-                        ? $"{fields.Rating} {fields.RatingDelta}"
-                    : $"{fields.Rating} {Tinted(fields.RatingDelta, OutcomeColor(fields.RatingTone))}"
+                fields.FormatRating((value, tone) => Tinted(value, OutcomeColor(tone)))
             );
             DesktopKit.Show(row.Rank, _rankBadges.Get(fields.Rank));
             DesktopKit.Show(row.Mark, MarkSprite(fields.Badge));

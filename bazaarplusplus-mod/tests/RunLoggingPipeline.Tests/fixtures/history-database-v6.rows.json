@@ -41,7 +41,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -103,7 +105,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -335,7 +339,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-bravo",
@@ -367,7 +373,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-charlie",
@@ -399,7 +407,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -699,7 +709,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-bravo",
@@ -731,7 +743,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-charlie",
@@ -763,7 +777,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-delta",
@@ -795,7 +811,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-echo",
@@ -827,7 +845,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -1141,7 +1161,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -1173,7 +1195,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-bravo",
@@ -1205,7 +1229,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-charlie",
@@ -1237,7 +1263,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-delta",
@@ -1269,7 +1297,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-echo",
@@ -1301,7 +1331,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -1676,7 +1708,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -1708,7 +1742,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-bravo",
@@ -1740,7 +1776,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-charlie",
@@ -1772,7 +1810,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-delta",
@@ -1804,7 +1844,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-echo",
@@ -1836,7 +1878,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-foxtrot",
@@ -1868,7 +1912,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [
@@ -2257,7 +2303,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -2289,7 +2337,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-bravo",
@@ -2321,7 +2371,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-charlie",
@@ -2353,7 +2405,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-delta",
@@ -2385,7 +2439,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-echo",
@@ -2417,7 +2473,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         },
         {
           "run_id": "run-foxtrot",
@@ -2449,7 +2507,9 @@
           "player_account_id": "account-001",
           "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle"
+          "upload_policy": "bundle",
+          "player_peak_rating": null,
+          "final_player_peak_rating": null
         }
       ],
       "run_events": [

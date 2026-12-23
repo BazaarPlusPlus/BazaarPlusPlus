@@ -7,10 +7,18 @@ use crate::history::queries::RunRow;
 struct RunDerivations {
     result: String,
     hero: String,
+    is_new_peak: bool,
 }
 
 fn derive_run_fields(row: &RunRow) -> RunDerivations {
     RunDerivations {
+        is_new_peak: row.final_player_peak_rating.is_some_and(|peak| {
+            row.final_player_rating == Some(peak)
+                && match row.player_peak_rating {
+                    Some(start) => peak > start,
+                    None => row.final_player_rating_delta.unwrap_or_default() > 0,
+                }
+        }),
         result: derive_run_result(&row.status, row.victories),
         hero: hero_display_name(&canonical_hero_id(&row.hero)).to_string(),
     }
@@ -59,6 +67,8 @@ pub fn map_run_to_list_row(
         final_day: row.final_day,
         final_player_rank: row.final_player_rank,
         final_player_rating: row.final_player_rating,
+        final_player_peak_rating: row.final_player_peak_rating,
+        is_new_peak: derived.is_new_peak,
         final_player_rating_delta: row.final_player_rating_delta,
         screenshot_id,
         thumbnail_url,
@@ -85,6 +95,8 @@ pub fn map_run_to_detail_row(
         final_day: row.final_day,
         final_player_rank: row.final_player_rank,
         final_player_rating: row.final_player_rating,
+        final_player_peak_rating: row.final_player_peak_rating,
+        is_new_peak: derived.is_new_peak,
         final_player_rating_delta: row.final_player_rating_delta,
         screenshot_id,
         player_name,
@@ -165,6 +177,8 @@ mod tests {
             final_player_rank: Some("Diamond".to_string()),
             final_player_rating: Some(1500),
             final_player_rating_delta: Some(16),
+            player_peak_rating: None,
+            final_player_peak_rating: None,
         }
     }
 
@@ -181,6 +195,30 @@ mod tests {
             opponent_name: Some("Opponent A".to_string()),
             opponent_rank: Some("Diamond III".to_string()),
             opponent_rating: Some(1410),
+        }
+    }
+
+    #[test]
+    fn new_peak_requires_matching_final_rating_and_evidence_of_improvement() {
+        for (start, peak, delta, expected) in [
+            (Some(1499), Some(1500), None, true),
+            (Some(1500), Some(1500), Some(8), false),
+            (None, Some(1500), Some(8), true),
+            (None, Some(1500), None, false),
+            (None, Some(1500), Some(-7), false),
+            (None, Some(1501), Some(8), false),
+            (None, None, Some(8), false),
+        ] {
+            let row = RunRow {
+                player_peak_rating: start,
+                final_player_peak_rating: peak,
+                final_player_rating_delta: delta,
+                ..run_row("Vanessa")
+            };
+            assert_eq!(
+                map_run_to_list_row(row, None, str::to_string).is_new_peak,
+                expected
+            );
         }
     }
 

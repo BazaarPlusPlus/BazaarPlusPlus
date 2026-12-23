@@ -70,7 +70,17 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
       return run
         ? {
             ...emptyHistoryRunList,
-            summary: { runs: 1, videos: 0, win_rate: null },
+            summary: {
+              runs: 1,
+              videos: 0,
+              win_rate: null,
+              peak_rating:
+                run.run.final_player_peak_rating ?? run.run.final_player_rating
+            },
+            hero_ratings:
+              run.run.final_player_rating === null
+                ? []
+                : [{ hero: run.run.hero, rating: run.run.final_player_rating }],
             runs: [{ ...run.run, thumbnail_url: null }],
             heroes: [run.run.hero]
           }

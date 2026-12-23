@@ -121,6 +121,12 @@ export function HistoryOverview({
               )}
               accent
             />
+            {summary.peak_rating !== null && (
+              <OverviewMetric
+                label={t('seasonPeak')}
+                value={String(summary.peak_rating)}
+              />
+            )}
           </dl>
           <Button
             variant="ghost"

@@ -310,7 +310,10 @@ public sealed class PvpBattleCaptureWindow<TMessage>
     {
         try
         {
-            if (!_runSnapshot.TryGetRankSnapshot(out var rank) || rank == null)
+            if (
+                !_runSnapshot.TryGetRankSnapshot(participants.PlayerHero, out var rank)
+                || rank == null
+            )
                 return;
             participants.PlayerRank = Normalize(rank.Rank);
             participants.PlayerRating = rank.Rating;

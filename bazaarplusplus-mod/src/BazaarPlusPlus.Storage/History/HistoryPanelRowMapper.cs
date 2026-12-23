@@ -30,7 +30,7 @@ public static class HistoryRunColumns
         + ", "
         + RunTotal("losses", -1)
         + ", ended_at_ms, "
-        + "final_player_rank, final_player_rating, final_player_rating_delta, "
+        + "player_peak_rating, final_player_peak_rating, final_player_rank, final_player_rating, final_player_rating_delta, "
         + $"CASE WHEN {BundleQueueStore.ProtectedRunCondition(RunLogSchema.RunsTableName)} THEN 1 ELSE 0 END AS seal_protected";
 }
 
@@ -47,6 +47,10 @@ public static class HistoryPanelRowMapper
         var lastSeen = endedAt ?? GetNullableDateTimeOffset(reader, "last_seen_at_ms") ?? startedAt;
         var rawStatus = reader.GetString(reader.GetOrdinal("run_status"));
 
+        var rating = GetNullableInt32(reader, "final_player_rating");
+        var delta = GetNullableInt32(reader, "final_player_rating_delta");
+        var startPeak = GetNullableInt32(reader, "player_peak_rating");
+        var peak = GetNullableInt32(reader, "final_player_peak_rating");
         return new HistoryRunRecord(
             reader.GetString(reader.GetOrdinal("run_id")),
             reader.GetString(reader.GetOrdinal("hero")),
@@ -63,14 +67,18 @@ public static class HistoryPanelRowMapper
             GetNullableInt32(reader, "final_gold"),
             GetNullableString(reader, "final_player_rank")
                 ?? GetNullableString(reader, "player_rank"),
-            GetNullableInt32(reader, "final_player_rating")
-                ?? GetNullableInt32(reader, "player_rating"),
-            GetNullableInt32(reader, "final_player_rating_delta"),
+            rating ?? GetNullableInt32(reader, "player_rating"),
+            delta,
             GetNullableInt32(reader, "victories"),
             GetNullableInt32(reader, "losses"),
             rawStatus
         )
         {
+            PlayerPeakRating = peak ?? startPeak,
+            IsNewPeak =
+                peak.HasValue
+                && rating == peak
+                && (startPeak.HasValue ? peak > startPeak : delta > 0),
             IsSealProtected = reader.GetInt64(reader.GetOrdinal("seal_protected")) != 0,
         };
     }

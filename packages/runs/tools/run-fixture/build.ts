@@ -347,7 +347,9 @@ function main() {
       str(startedBody.server_build_id),
       str(startedBody.game_data_etag),
       str(run.mod_version) ?? '',
-      'desktop'
+      'desktop',
+      n(run.player_peak_rating),
+      n(run.final_player_peak_rating)
     ],
     runEvents,
     battles.map((b) => [

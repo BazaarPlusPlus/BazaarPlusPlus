@@ -213,6 +213,9 @@ public sealed class AndroidPatchTargetTests
         Assert.Contains(("BppGameAuthSnapshot", "ForSdk"), calls);
         Assert.Contains(("AccountSessionCoordinator", "get_RankStanding"), calls);
         Assert.Contains(("AccountSessionCoordinator", "get_RatingRanking"), calls);
+        Assert.Contains(("AccountSessionCoordinator", "get__sdk"), calls);
+        Assert.Contains(("BazaarSdk", "GetHeroRanking"), calls);
+        Assert.Contains(("BazaarSdk", "ListRankings"), calls);
         Assert.Contains(("InitializeRunCommand", "get_TournamentSessionId"), calls);
         Assert.Contains(("TournamentSpectatorService", "get_IsSpectating"), calls);
         Assert.Contains(("CardTooltipController", "get_passiveEffectObjects"), calls);

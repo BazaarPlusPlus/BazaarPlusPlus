@@ -1,8 +1,9 @@
-import { Select } from '@bazaarplusplus/ui';
-import { heroName } from '@bazaarplusplus/ui/game';
+import { FilterPill, Select } from '@bazaarplusplus/ui';
+import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { MessageKey } from '../../i18n/messages';
 import type {
+  HistoryHeroRating,
   HistoryKeyCard,
   HistoryPeriod,
   HistoryResultFilter,
@@ -28,11 +29,13 @@ const ALL = '';
 export function HistoryFilters({
   filter,
   heroes,
+  heroRatings,
   keyCards,
   onChange
 }: {
   filter: HistoryRunFilter;
   heroes: string[];
+  heroRatings: HistoryHeroRating[];
   keyCards: HistoryKeyCard[];
   onChange: (filter: HistoryRunFilter) => void;
 }) {
@@ -45,20 +48,35 @@ export function HistoryFilters({
 
   return (
     <div className="bpp-history-filters">
-      <FilterSelect
-        label={t('historyFilterHero')}
-        value={filter.hero ?? ALL}
-        options={[
-          { value: ALL, label: t('historyFilterAllHeroes') },
-          ...heroOptions.map((hero) => ({
-            value: hero,
-            label: heroName(hero, locale, 'playable')
-          }))
-        ]}
-        onChange={(hero) =>
-          onChange({ ...filter, hero: hero === ALL ? null : hero })
-        }
-      />
+      <div
+        className="bpp-history-heroes"
+        role="group"
+        aria-label={t('historyFilterHero')}
+      >
+        <FilterPill
+          pressed={filter.hero === null}
+          onClick={() => onChange({ ...filter, hero: null })}
+        >
+          {t('historyFilterAllHeroes')}
+        </FilterPill>
+        {heroOptions.map((hero) => (
+          <FilterPill
+            key={hero}
+            pressed={filter.hero === hero}
+            onClick={() =>
+              onChange({ ...filter, hero: filter.hero === hero ? null : hero })
+            }
+          >
+            <HeroBadge
+              name={heroName(hero, locale, 'playable')}
+              heroKey={hero}
+              variant="portrait"
+            >
+              {heroRatings.find((item) => item.hero === hero)?.rating}
+            </HeroBadge>
+          </FilterPill>
+        ))}
+      </div>
       <FilterSelect
         label={t('historyFilterPeriod')}
         value={filter.period}
