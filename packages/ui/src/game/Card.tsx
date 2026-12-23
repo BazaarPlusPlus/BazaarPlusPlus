@@ -44,7 +44,7 @@ export type GameCard = {
   enchantLabel: string;
   /** Skills use round artwork in the detail even while Card Text is loading. */
   isSkill?: boolean;
-  encounterKind?: 'encounter' | 'monster' | 'pvp';
+  encounterKind?: 'encounter' | 'monster' | 'pvp' | 'step';
   encounterArt?: EncounterArtLayers;
   /** Board width in slots; the square art stretches to 1:2, 2:2 or 3:2 as in the game. */
   size?: CardSize | null;

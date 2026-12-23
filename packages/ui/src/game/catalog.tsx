@@ -155,6 +155,7 @@ function useEncountersResource(
   const available = Boolean(file);
   return {
     encounters: result.data?.encounters,
+    stepIds: result.data?.stepIds,
     cardMeta: result.data?.cardMeta,
     available,
     loading: index.pending || (available && result.pending),
@@ -458,7 +459,8 @@ export function CardCatalog({
       icon,
       chrome,
       fx,
-      encounterLayers
+      encounterLayers,
+      encounterSteps: index?.encounterSteps
     };
   }, [internals, source, index]);
 
@@ -524,9 +526,17 @@ export function CardCatalog({
         : undefined;
       const enchant =
         enchantments.find((value) => value === input.enchant) ?? null;
-      const layers = id ? assets.encounterLayers(id) : undefined;
-      const encounterKind =
-        input.type === 'CombatEncounter'
+      const isStep =
+        input.type === 'EncounterStep' ||
+        (id &&
+          (!input.type ||
+            input.type === 'EventEncounter' ||
+            input.type === 'Encounter') &&
+          assets.encounterSteps?.has(id.toLowerCase()));
+      const layers = id && !isStep ? assets.encounterLayers(id) : undefined;
+      const encounterKind = isStep
+        ? 'step'
+        : input.type === 'CombatEncounter'
           ? 'monster'
           : input.type === 'PvpEncounter'
             ? 'pvp'

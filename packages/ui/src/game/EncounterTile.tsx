@@ -29,9 +29,13 @@ export function EncounterArt({
   const { art, encounterArt, encounterKind, tier } = encounter;
   const catalog = useOptionalCardCatalog();
   const [failedChrome, setFailedChrome] = useState<string | null>(null);
-  const frame =
-    tier && catalog?.chrome(`frame-${tier.toLowerCase()}-encounter`);
-  const mask = frame && catalog?.chrome('frame-encounter-mask');
+  const step = encounterKind === 'step';
+  const frame = step
+    ? catalog?.chrome('frame-reward')
+    : tier && catalog?.chrome(`frame-${tier.toLowerCase()}-encounter`);
+  const mask =
+    frame &&
+    catalog?.chrome(step ? 'frame-reward-mask' : 'frame-encounter-mask');
   const native =
     frame && mask && failedChrome !== frame && failedChrome !== mask;
   const aperture = native ? `url(${JSON.stringify(mask)})` : undefined;
@@ -41,42 +45,60 @@ export function EncounterArt({
   const [failed, setFailed] = useState<string | null>(null);
   const pair =
     encounterArt && `${encounterArt.background} ${encounterArt.portrait}`;
-  const layers = pair !== failed ? encounterArt : undefined;
+  const layers = !step && pair !== failed ? encounterArt : undefined;
   return (
     <span
-      className={cx('bpp-encounter-art', tierClass(tier), className)}
+      className={cx(
+        'bpp-encounter-art',
+        step && 'bpp-reward-art',
+        tierClass(tier),
+        className
+      )}
       data-compact={compact || undefined}
-      data-frame={native ? 'native' : undefined}
+      data-frame={native ? (step ? 'reward' : 'native') : undefined}
       data-layered={!!layers || undefined}
       aria-hidden="true"
     >
-      <span className="bpp-encounter-scene">
+      {step ? (
         <span
-          className="bpp-encounter-window"
+          className="bpp-reward-icon"
           style={{ maskImage: aperture, WebkitMaskImage: aperture }}
         >
-          {layers ? (
-            <img
-              className="bpp-card-art"
-              src={layers.background}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onError={() => setFailed(pair ?? null)}
-            />
-          ) : (
-            <CardArt
-              src={art}
-              alt=""
-              fallback={
-                fallback ?? (
-                  <VisitKindIcon kind={encounterKind ?? 'encounter'} />
-                )
-              }
-            />
-          )}
+          <CardArt
+            src={art}
+            alt=""
+            fallback={fallback ?? <VisitKindIcon kind="loot" />}
+          />
         </span>
-      </span>
+      ) : (
+        <span className="bpp-encounter-scene">
+          <span
+            className="bpp-encounter-window"
+            style={{ maskImage: aperture, WebkitMaskImage: aperture }}
+          >
+            {layers ? (
+              <img
+                className="bpp-card-art"
+                src={layers.background}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onError={() => setFailed(pair ?? null)}
+              />
+            ) : (
+              <CardArt
+                src={art}
+                alt=""
+                fallback={
+                  fallback ?? (
+                    <VisitKindIcon kind={encounterKind ?? 'encounter'} />
+                  )
+                }
+              />
+            )}
+          </span>
+        </span>
+      )}
       {native && (
         <>
           {/* CSS masks have no error event. Match the mask's anonymous CORS request. */}
@@ -88,7 +110,7 @@ export function EncounterArt({
             onError={() => setFailedChrome(mask)}
           />
           <img
-            className="bpp-encounter-frame"
+            className={step ? 'bpp-reward-frame' : 'bpp-encounter-frame'}
             src={frame}
             alt=""
             onError={() => setFailedChrome(frame)}
@@ -111,7 +133,7 @@ export function EncounterArt({
   );
 }
 
-/** Shared identity for encounters and monsters. Pass only metadata known to the caller. */
+/** Shared identity for encounters, monsters and reward choices. Pass only metadata known to the caller. */
 export function EncounterTile({
   encounter,
   compact = false,

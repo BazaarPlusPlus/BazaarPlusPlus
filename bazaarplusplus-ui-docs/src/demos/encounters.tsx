@@ -26,6 +26,21 @@ export default function Encounters({ lang }: DemoProps) {
       meta
     };
   });
+  const rewards = (
+    samples.find((sample) => sample.definition?.options?.length)?.definition
+      ?.options ?? []
+  )
+    .slice(0, 3)
+    .map((option) => ({
+      id: option.id,
+      encounter: card({
+        templateId: option.id,
+        name: option.title,
+        type: 'EncounterStep',
+        tier: null,
+        enchant: null
+      })
+    }));
   const [adira] = samples;
   const pyro =
     samples.find((s) => s.id === '45c473f5-25bd-4c1c-8357-cfe460c58f69') ??
@@ -49,6 +64,11 @@ export default function Encounters({ lang }: DemoProps) {
         <div className="flex flex-wrap items-start gap-3">
           {samples.map(({ id, encounter, meta }) => (
             <EncounterTile key={id} encounter={encounter} meta={meta} />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-start gap-3">
+          {rewards.map(({ id, encounter }) => (
+            <EncounterTile key={id} encounter={encounter} />
           ))}
         </div>
       </section>
@@ -110,6 +130,11 @@ export default function Encounters({ lang }: DemoProps) {
           {samples.map(({ id, encounter, meta }) => (
             <li key={id}>
               <EncounterTile compact encounter={encounter} meta={meta} />
+            </li>
+          ))}
+          {rewards.map(({ id, encounter }) => (
+            <li key={id}>
+              <EncounterTile compact encounter={encounter} />
             </li>
           ))}
         </ul>

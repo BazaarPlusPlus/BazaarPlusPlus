@@ -817,6 +817,48 @@
     .bpp-encounter-portrait[data-full-bleed] {
     padding: 5% 11% 10%;
   }
+  /* ParentReward_Silver_PV layers a soft icon and a light ring on a square canvas. */
+  .bpp-encounter-art.bpp-reward-art {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--bpp-bg-selected);
+    box-shadow: 0 0 5px
+      color-mix(
+        in srgb,
+        var(--bpp-tier, var(--bpp-tier-silver)) 44%,
+        transparent
+      );
+  }
+  .bpp-reward-icon,
+  .bpp-reward-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+  .bpp-reward-icon .bpp-card-art {
+    object-position: center;
+  }
+  .bpp-reward-frame {
+    pointer-events: none;
+  }
+  .bpp-reward-art::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: '';
+    pointer-events: none;
+    box-shadow:
+      inset 0 0 0 1px var(--bpp-tier, var(--bpp-tier-silver)),
+      inset 0 0 5px 1px var(--bpp-tier, var(--bpp-tier-silver));
+  }
+  .bpp-reward-art[data-frame='reward']::after {
+    box-shadow: inset 0 0 4px var(--bpp-tier, var(--bpp-tier-silver));
+  }
   .bpp-encounter-copy {
     display: grid;
     min-width: 0;
@@ -3741,13 +3783,8 @@
     background: var(--bpp-bg-sidebar);
     min-width: 0;
   }
-  .bpp-encounter-option-art {
+  .bpp-encounter-art.bpp-encounter-option-art {
     width: 2.5rem;
-    height: 2.5rem;
-    border-radius: var(--bpp-r-inner);
-    object-fit: cover;
-    flex: 0 0 auto;
-    border: 1px solid var(--bpp-line);
   }
   .bpp-encounter-option-body {
     display: grid;

@@ -93,6 +93,10 @@
         "$ref": "#/$defs/art"
       }
     },
+    "encounterSteps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "encounterArt": {
       "type": "object",
       "additionalProperties": {
@@ -246,6 +250,8 @@
     "frame-diamond-encounter": "required",
     "frame-legendary-encounter": "required",
     "frame-encounter-mask": "required",
+    "frame-reward": "required",
+    "frame-reward-mask": "required",
     "gem-damage": "required",
     "gem-burn": "optional",
     "gem-heal": "optional",
