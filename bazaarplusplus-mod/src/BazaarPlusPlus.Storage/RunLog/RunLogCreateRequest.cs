@@ -15,6 +15,8 @@ public sealed class RunLogCreateRequest
 
     public int? PlayerRating { get; set; }
 
+    public int? PlayerPeakRating { get; set; }
+
     public int? Day { get; set; }
 
     public int? Hour { get; set; }

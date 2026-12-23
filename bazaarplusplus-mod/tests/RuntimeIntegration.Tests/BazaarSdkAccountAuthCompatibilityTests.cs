@@ -179,6 +179,111 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
         }
     }
 
+    [Fact]
+    public void Ranking_sync_refreshes_live_hero_rating_even_when_peak_object_is_unchanged()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var sessionType = runtime.GetType("TheBazaar.Auth.AccountSessionCoordinator", false);
+        if (sessionType == null)
+            return; // Legacy ClientCache.Rank builds have no SDK.
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var services =
+            (Dictionary<Type, object>)
+                runtime
+                    .GetType("TheBazaar.AppFramework.Services")!
+                    .GetField("_serviceMap")!
+                    .GetValue(null)!;
+        var profile = runtime
+            .GetType("TheBazaar.ClientCache")!
+            .GetField("Profile")!
+            .GetValue(null)!;
+        var value = profile.GetType().GetProperty("Value")!;
+        var (session, _, _) = CreateStagingSession(runtime, sessionType);
+        var sdk = sessionType.GetField("_sdk", instance)!.GetValue(session)!;
+        var playerField = sdk.GetType().GetField("<Player>k__BackingField", instance)!;
+        var player = Activator.CreateInstance(playerField.FieldType, nonPublic: true)!;
+        playerField.FieldType.GetProperty("SignedIn")!.SetValue(player, true);
+        playerField.SetValue(sdk, player);
+
+        var storeField = sdk.GetType().GetField("_rankingStore", instance)!;
+        var store = Activator.CreateInstance(storeField.FieldType, nonPublic: true)!;
+        storeField.SetValue(sdk, store);
+        var domain = playerField.FieldType.Assembly;
+        var peak = Activator.CreateInstance(domain.GetType("Bazaar.RatingRanking")!)!;
+        peak.GetType().GetProperty("Score")!.SetValue(peak, 961);
+        var standing = Activator.CreateInstance(
+            domain.GetType("Bazaar.RankStanding")!,
+            Enum.Parse(domain.GetType("Bazaar.Rank")!, "Legendary"),
+            null
+        );
+        peak.GetType().GetProperty("Standing")!.SetValue(peak, standing);
+
+        void Sync(int score)
+        {
+            var hero = Activator.CreateInstance(domain.GetType("Bazaar.HeroRanking")!)!;
+            hero.GetType()
+                .GetProperty("Hero")!
+                .SetValue(hero, Enum.Parse(domain.GetType("Bazaar.Hero")!, "Pygmalien"));
+            hero.GetType().GetProperty("Score")!.SetValue(hero, score);
+            var rankings = Array.CreateInstance(domain.GetType("Bazaar.Ranking")!, 2);
+            rankings.SetValue(peak, 0);
+            rankings.SetValue(hero, 1);
+            store.GetType().GetMethod("Sync")!.Invoke(store, [rankings]);
+        }
+
+        var hadSession = services.TryGetValue(sessionType, out var previous);
+        try
+        {
+            services[sessionType] = session;
+            Sync(937);
+            Assert.True(
+                BppClientCacheBridge.TryGetPlayerRankSnapshot(
+                    " Pygmalion ",
+                    out var rank,
+                    out var live,
+                    out var high
+                )
+            );
+            Assert.Equal("Legendary", rank);
+            Assert.Equal(937, live);
+            Assert.Equal(961, high);
+            Assert.True(
+                BppClientCacheBridge.TryGetPlayerRankSnapshot(
+                    "Unknown",
+                    out _,
+                    out var fallback,
+                    out _
+                )
+            );
+            Assert.Equal(961, fallback);
+
+            var scores = new List<(int?, int?)>();
+            using var subscription = BppClientCacheBridge.SubscribeRankRefreshed(() =>
+            {
+                BppClientCacheBridge.TryGetPlayerRankSnapshot(
+                    "PYGMALIEN",
+                    out _,
+                    out var current,
+                    out var season
+                );
+                scores.Add((current, season));
+            });
+            value.SetValue(profile, value.GetValue(profile));
+            Assert.Empty(scores);
+            Sync(930);
+            value.SetValue(profile, value.GetValue(profile));
+            value.SetValue(profile, value.GetValue(profile));
+            Assert.Equal((930, 961), Assert.Single(scores));
+        }
+        finally
+        {
+            if (hadSession)
+                services[sessionType] = previous!;
+            else
+                services.Remove(sessionType);
+        }
+    }
+
     private static (
         object Session,
         Action<long?> SetAccountId,

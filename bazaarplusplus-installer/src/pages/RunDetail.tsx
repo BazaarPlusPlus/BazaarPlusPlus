@@ -165,7 +165,7 @@ export default function RunDetail() {
           )}
 
           <HistoryCardCatalog catalogKey={detail.run.run_id}>
-            <section className="bpp-panel">
+            <section className="bpp-panel bpp-run-summary">
               <div className="bpp-row">
                 <HeroBadge
                   name={heroName(detail.run.hero, locale, 'playable')}
@@ -243,19 +243,17 @@ export default function RunDetail() {
                 />
                 <StatBlock
                   label={t('statFinalRating')}
-                  value={
-                    detail.run.final_player_rating === null
-                      ? '-'
-                      : [
-                          String(detail.run.final_player_rating),
-                          formatRatingDelta(
-                            detail.run.final_player_rating_delta
-                          )
-                        ]
-                          .filter(Boolean)
-                          .join(' ')
-                  }
+                  value={finalRating(
+                    detail.run.final_player_rating,
+                    detail.run.final_player_rating_delta
+                  )}
                 />
+                {detail.run.final_player_peak_rating !== null && (
+                  <StatBlock
+                    label={t('seasonPeak')}
+                    value={String(detail.run.final_player_peak_rating)}
+                  />
+                )}
               </div>
             </section>
 
@@ -457,6 +455,12 @@ function FallbackMonsterRow({
       </td>
     </tr>
   );
+}
+
+function finalRating(rating: number | null, delta: number | null) {
+  if (rating === null) return '-';
+  const change = formatRatingDelta(delta);
+  return change ? `${rating} (${change})` : String(rating);
 }
 
 function StatBlock({

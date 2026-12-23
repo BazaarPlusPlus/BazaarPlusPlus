@@ -21,6 +21,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": [
@@ -89,6 +90,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -132,6 +134,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -165,6 +168,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -198,6 +202,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -231,6 +236,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -264,6 +270,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": [
@@ -400,6 +407,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -433,6 +441,7 @@
             "prestige": null,
             "final_player_rank": null,
             "final_player_rating": null,
+            "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
           "battles": []
@@ -504,40 +513,40 @@
   },
   "run_payloads": {
     "run-only": {
-      "messagepack_bytes": 936,
-      "sha256": "a71df163f0d2e2dbb8f1961e60326bb867c5ec019b72b8d56c6f471a319fd9b2"
+      "messagepack_bytes": 938,
+      "sha256": "c8e588ca4b45180da3ba494ad6e214eea5ba0bf21dd117e4afafeae90c7fefd7"
     },
     "screenshot": {
-      "messagepack_bytes": 110,
-      "sha256": "65b3435ecb2909875a54aaf7ffb04bbe7f2b0e44f7af2f24db9e33d72865ebc6"
+      "messagepack_bytes": 112,
+      "sha256": "eaedf14fe7a2313fe44d115efda017d3c26718a60b507c112c39792c6ddd0f98"
     },
     "screenshot-deadline": {
-      "messagepack_bytes": 120,
-      "sha256": "288fe9d4a93a21795dcf78979c126038b65cc305bc4d3b54a7dad640b243eeb3"
+      "messagepack_bytes": 122,
+      "sha256": "bf2553f5f92b61785f02a6f251678430d6d172cd160a55605e6c13d07fe9d1a9"
     },
     "replay-free": {
-      "messagepack_bytes": 111,
-      "sha256": "ab7aae840142a133d34b00812a8dc89634213ab9b9b7bcbd912ab2e0c42245a8"
+      "messagepack_bytes": 113,
+      "sha256": "4cec7c9ebfaf19d2c4528729a782ad5aa62ece249264a7eb0395230c6f9bf812"
     },
     "replay-held": {
-      "messagepack_bytes": 111,
-      "sha256": "a2f7d7b16d779adc400b7d3582a5deaaf81a36feeb9c07c75532d92f43426bf4"
+      "messagepack_bytes": 113,
+      "sha256": "4addd28564e3bceccca39996c27f8564a03e994ef9dbda947fb0621d07277a1a"
     },
     "corrupt-replay": {
-      "messagepack_bytes": 423,
-      "sha256": "bc093366db4827e13b7b542e17a240a16c0a43eec6b8edfe3a4a8d529cbeae00"
+      "messagepack_bytes": 425,
+      "sha256": "e2708152a18607d99f7342880aad88ddc6f207f65d58e290366013d07b602b0f"
     },
     "size-budget-replays": {
-      "messagepack_bytes": 2411372,
-      "sha256": "75a7c46587372482f1791f4cc159f557e3442824c48294954357b63a8bd1cef8"
+      "messagepack_bytes": 2411374,
+      "sha256": "72a875c3f67f1bc862b99c2753bd51fbddb602e0118ed02588995be0e95e7617"
     },
     "size-budget-events": {
-      "messagepack_bytes": 2667362,
-      "sha256": "96da6b5f545bb9f02c101338234bcbba39a70a8ff749dc7871a418991eab12bb"
+      "messagepack_bytes": 2667364,
+      "sha256": "ad4acd6d459eb9523c7e2f3d27c13a490202c53f2c55f176a7f86da7dd5f7629"
     },
     "size-budget-mixed": {
-      "messagepack_bytes": 2667699,
-      "sha256": "9d9bba2f8cfac412e1a7caeb6a7f19eb9a7856e8bee1667ca682fb6963ff0f88"
+      "messagepack_bytes": 2667701,
+      "sha256": "3107b19c08b997b4058f82f4c74b19c4b5e8165c372df1c2c3d6863f4f9b6e8a"
     }
   },
   "run_screenshots": {

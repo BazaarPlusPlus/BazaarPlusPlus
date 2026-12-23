@@ -332,7 +332,7 @@ public sealed class DesktopPvpBattleCaptureTests
 
     private sealed class FixedRank : IRunSnapshotProbe
     {
-        public bool TryGetRankSnapshot(out RankSnapshot rank)
+        public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
         {
             rank = new RankSnapshot { Rank = "Diamond", Rating = 2100 };
             return true;

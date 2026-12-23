@@ -1,4 +1,4 @@
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 CREATE TABLE battle_snapshots (
     battle_id TEXT PRIMARY KEY,
     player_hand_json TEXT NOT NULL,
@@ -240,6 +240,8 @@ CREATE TABLE runs (
     bundle_screenshot_requested INTEGER NOT NULL DEFAULT 0,
     mod_version TEXT NULL,
     upload_policy TEXT NOT NULL DEFAULT 'bundle',
+    player_peak_rating INTEGER NULL,
+    final_player_peak_rating INTEGER NULL,
     CHECK (status IN ('active', 'completed', 'abandoned')),
     CHECK (upload_policy IN ('bundle', 'history_only'))
 );

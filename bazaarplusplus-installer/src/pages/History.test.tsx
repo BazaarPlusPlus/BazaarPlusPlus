@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -53,6 +55,8 @@ const runs = Array.from({ length: 235 }, (_, index) => ({
   final_player_rank: null,
   final_player_rating: null,
   final_player_rating_delta: null,
+  final_player_peak_rating: null,
+  is_new_peak: false,
   screenshot_id: null,
   thumbnail_url: null
 }));
@@ -61,6 +65,7 @@ const loadedPage = (offset = 0, total = 235) => ({
   summary: { ...emptyHistoryRunList.summary, runs: total },
   runs: runs.slice(0, total).slice(offset, offset + 50),
   heroes: ['Mak', 'Vanessa'],
+  hero_ratings: [{ hero: 'Vanessa', rating: 938 }],
   key_cards: [
     { template_id: 'card-marlon', name: 'Marlon', name_zh: '马龙鱼' },
     { template_id: 'card-pufferfish', name: 'Pufferfish', name_zh: null }
@@ -133,21 +138,106 @@ function route() {
   return container.querySelector('[data-testid="route"]')?.textContent;
 }
 
-async function choose(label: string, value: string) {
-  const select = container.querySelector<HTMLSelectElement>(
-    `select[aria-label="${label}"]`
-  );
-  expect(select).not.toBeNull();
+function segment(group: string, value: string) {
+  return container.querySelector<HTMLInputElement>(
+    `[role="radiogroup"][aria-label="${group}"] input[type="radio"][value="${value}"]`
+  )!;
+}
+
+async function chooseCard(select: HTMLSelectElement, value: string) {
   await act(async () => {
-    select!.value = value;
-    select!.dispatchEvent(new Event('change', { bubbles: true }));
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 }
 
+function heroButton(hero: string) {
+  return container
+    .querySelector(`.bpp-history-heroes [data-hero-badge="${hero}"]`)!
+    .closest('button')!;
+}
+
 describe('history run summaries', () => {
+  it('orders only local heroes by descending live rating, keeping ties and unrated heroes stable', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(),
+      heroes: ['Stelle', 'Vanessa', 'Mak', 'Dooley', 'Jules', 'Karnok'],
+      hero_ratings: [
+        { hero: 'Pygmalien', rating: 999 },
+        { hero: 'Mak', rating: 938 },
+        { hero: 'Karnok', rating: 0 },
+        { hero: 'Vanessa', rating: 938 },
+        { hero: 'Dooley', rating: 961 }
+      ]
+    });
+    await render('/history');
+    const strip = container.querySelector('.bpp-history-heroes')!;
+    const [all, ...heroes] = strip.querySelectorAll('button');
+    expect(all.textContent).toBe('全部英雄');
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      heroes.map((button) =>
+        button
+          .querySelector('[data-hero-badge]')
+          ?.getAttribute('data-hero-badge')
+      )
+    ).toEqual(['Dooley', 'Vanessa', 'Mak', 'Karnok', 'Stelle', 'Jules']);
+  });
+
+  it('keeps the hero filter in a single scrollable row with non-shrinking pills', async () => {
+    await render('/history');
+    const sheet = document.createElement('style');
+    sheet.textContent = readFileSync(
+      resolvePath(import.meta.dirname, '../styles/index.css'),
+      'utf8'
+    );
+    container.append(sheet);
+    const strip = container.querySelector('[role="group"][aria-label="英雄"]')!;
+    expect(strip.classList.contains('bpp-history-heroes')).toBe(true);
+    const layout = getComputedStyle(strip);
+    expect(layout.flexWrap).toBe('nowrap');
+    expect(layout.overflowX).toBe('auto');
+    expect(layout.maxWidth).toBe('100%');
+    for (const button of strip.querySelectorAll('button')) {
+      expect(getComputedStyle(button).flexShrink).toBe('0');
+    }
+  });
+
+  it('keeps a URL-only hero and toggles hero ratings independently of other filters', async () => {
+    await render('/history?hero=Jules&result=win');
+    expect(heroButton('Jules').getAttribute('aria-pressed')).toBe('true');
+    expect(
+      heroButton('Jules').querySelector('.bpp-hero-badge-value')
+    ).toBeNull();
+    expect(
+      heroButton('Vanessa').querySelector('.bpp-hero-badge-value')?.textContent
+    ).toBe('938');
+    await act(async () => heroButton('Jules').click());
+    expect(route()).toBe('/history?result=win');
+    expect(
+      container.querySelector('.bpp-history-heroes [data-hero-badge="Jules"]')
+    ).toBeNull();
+    await act(async () => heroButton('Vanessa').click());
+    expect(heroButton('Vanessa').getAttribute('aria-pressed')).toBe('true');
+    await click('全部英雄');
+    expect(route()).toBe('/history?result=win');
+  });
+
   it.each([
-    ['zh', '10胜 3负', '钻石 · 段位分 704 (+21)', '进行中', '尚无对战记录'],
-    ['en', '10W 3L', 'Diamond · Rating 704 (+21)', 'Active', 'No battles yet']
+    [
+      'zh',
+      '10胜 3负',
+      '钻石 · 段位分 704 (+21) · 赛季最高 704',
+      '进行中',
+      '尚无对战记录'
+    ],
+    [
+      'en',
+      '10W 3L',
+      'Diamond · Rating 704 (+21) · Season peak 704',
+      'Active',
+      'No battles yet'
+    ]
   ])(
     'presents completed and active runs in %s',
     async (locale, record, title, status, empty) => {
@@ -162,6 +252,8 @@ describe('history run summaries', () => {
             final_day: 13,
             final_player_rank: 'Diamond',
             final_player_rating: 704,
+            final_player_peak_rating: 704,
+            is_new_peak: true,
             final_player_rating_delta: 21
           },
           {
@@ -193,6 +285,10 @@ describe('history run summaries', () => {
       expect(completed.querySelector('[data-trend="up"]')?.textContent).toBe(
         '+21'
       );
+      expect(completed.querySelector('.bpp-history-peak')?.textContent).toBe(
+        '★'
+      );
+      expect(active.querySelector('.bpp-history-peak')).toBeNull();
       expect(completed.textContent).not.toMatch(/Days|天数|D13/);
       expect(active.querySelector('.bpp-outcome')?.textContent).toBe(status);
       expect(
@@ -289,9 +385,82 @@ describe('history run summaries', () => {
 });
 
 describe('history filters', () => {
+  it.each([
+    [
+      'zh',
+      '时间',
+      '结果',
+      ['全部', '今天', '7天', '30天'],
+      ['全部', '十胜', '未达十胜'],
+      '清除筛选'
+    ],
+    [
+      'en',
+      'Time',
+      'Result',
+      ['All', 'Today', '7d', '30d'],
+      ['All', '10 wins', '<10 wins'],
+      'Clear filters'
+    ]
+  ] as const)(
+    'shows compact %s segments and clears every active filter inline',
+    async (locale, period, result, times, results, clear) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      await render('/history');
+      const bar = container.querySelector('.bpp-history-filters')!;
+      const labels = (group: string) =>
+        [
+          ...bar.querySelectorAll(
+            `[role="radiogroup"][aria-label="${group}"] label`
+          )
+        ].map((label) => label.textContent);
+      expect(labels(period)).toEqual(times);
+      expect(labels(result)).toEqual(results);
+      expect(segment(period, 'all').checked).toBe(true);
+      expect(segment(result, 'all').checked).toBe(true);
+      expect(bar.textContent).not.toContain(clear);
+
+      await act(async () => segment(period, 'last_7_days').click());
+      expect(bar.querySelector('.bpp-btn-ghost')?.textContent).toBe(clear);
+      await act(async () => segment(result, 'loss').click());
+      await act(async () => heroButton('Vanessa').click());
+      const card = bar.querySelector('select')!;
+      await chooseCard(card, 'card-marlon');
+      expect(route()).toBe(
+        '/history?hero=Vanessa&period=last_7_days&result=loss&card=card-marlon'
+      );
+      expect(segment(period, 'last_7_days').checked).toBe(true);
+      expect(segment(result, 'loss').checked).toBe(true);
+      await click(clear);
+      expect(route()).toBe('/history');
+      expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, UNFILTERED);
+      expect(segment(period, 'all').checked).toBe(true);
+      expect(segment(result, 'all').checked).toBe(true);
+      expect(card.value).toBe('');
+      expect(bar.textContent).not.toContain(clear);
+    }
+  );
+
+  it('disables an empty key card pool without disabling result filters', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(),
+      key_cards: []
+    });
+    await render('/history');
+    const card = container.querySelector('select')!;
+    expect(card.disabled).toBe(true);
+    expect(card.options).toHaveLength(1);
+    await act(async () => segment('结果', 'win').click());
+    expect(route()).toBe('/history?result=win');
+    expect(
+      container.querySelector('.bpp-history-filters .bpp-btn-ghost')
+        ?.textContent
+    ).toBe('清除筛选');
+  });
+
   it('reads the first page of a new filter and keeps the filter in the URL', async () => {
     await render('/history?page=3');
-    await choose('英雄', 'Vanessa');
+    await act(async () => heroButton('Vanessa').click());
     expect(route()).toBe('/history?hero=Vanessa');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
       hero: 'Vanessa',
@@ -299,8 +468,8 @@ describe('history filters', () => {
       result: 'all',
       key_card: null
     });
-    await choose('结果', 'win');
-    await choose('时间', 'today');
+    await act(async () => segment('结果', 'win').click());
+    await act(async () => segment('时间', 'today').click());
     expect(route()).toBe('/history?hero=Vanessa&period=today&result=win');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
       hero: 'Vanessa',
@@ -317,7 +486,11 @@ describe('history filters', () => {
         (option) => option.textContent
       )
     ).toEqual(['全部关键卡', '马龙鱼', 'Pufferfish']);
-    await choose('关键卡', 'card-marlon');
+    const card = container.querySelector('select')!;
+    expect(card.hasAttribute('data-active')).toBe(false);
+    await chooseCard(card, 'card-marlon');
+    expect(card.dataset.active).toBe('true');
+    expect(card.value).toBe('card-marlon');
     expect(route()).toBe('/history?card=card-marlon');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
       hero: null,
@@ -325,6 +498,13 @@ describe('history filters', () => {
       result: 'all',
       key_card: 'card-marlon'
     });
+    expect(
+      container.querySelector('.bpp-history-filters .bpp-btn-ghost')
+        ?.textContent
+    ).toBe('清除筛选');
+    await chooseCard(card, '');
+    expect(card.hasAttribute('data-active')).toBe(false);
+    expect(route()).toBe('/history');
   });
 
   it('pages within the filter', async () => {
@@ -347,6 +527,11 @@ describe('history filters', () => {
     await render('/history?hero=Mak');
     expect(container.textContent).toContain('没有符合条件的对局');
     expect(container.textContent).not.toContain('暂无本地战绩');
+    const resets = [...container.querySelectorAll('button')].filter(
+      (button) => button.textContent === '清除筛选'
+    );
+    expect(resets).toHaveLength(1);
+    expect(resets[0].closest('.bpp-history-filters')).not.toBeNull();
     await click('清除筛选');
     expect(route()).toBe('/history');
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(
@@ -356,7 +541,9 @@ describe('history filters', () => {
 
   it('keeps the filter bar mounted while a new filter loads', async () => {
     await render('/history');
-    const heroSelect = container.querySelector('select[aria-label="英雄"]');
+    const heroGroup = container.querySelector(
+      '[role="group"][aria-label="英雄"]'
+    );
     let finish!: () => void;
     vi.mocked(listHistoryRuns).mockImplementationOnce(
       (_limit, offset) =>
@@ -364,13 +551,13 @@ describe('history filters', () => {
           finish = () => resolve(loadedPage(offset, 3));
         })
     );
-    await choose('结果', 'win');
-    expect(container.querySelector('select[aria-label="英雄"]')).toBe(
-      heroSelect
+    await act(async () => segment('结果', 'win').click());
+    expect(container.querySelector('[role="group"][aria-label="英雄"]')).toBe(
+      heroGroup
     );
     await act(async () => finish());
-    expect(container.querySelector('select[aria-label="英雄"]')).toBe(
-      heroSelect
+    expect(container.querySelector('[role="group"][aria-label="英雄"]')).toBe(
+      heroGroup
     );
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(3);
   });

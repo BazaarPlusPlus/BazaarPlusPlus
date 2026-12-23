@@ -89,7 +89,7 @@ Operational logging is written at the call site: `BppLog.*Event(new BppLogEvent(
 
 The Data Root sits inside a Steam install, beside a Tempo build, or beside MelonLoader on [Android](architecture/android-host.md). Storage and runtime caches derive their paths from it.
 
-The V6 database starts a new schema at `user_version` 1 with no migration path: `EnsureInitialized` creates an empty database or opens one already at 1 and refuses any other version, including a V5 database. Every instant is a Unix-millisecond `*_at_ms` integer; `RunPayloadComposer` copies them unchanged into the V6 Run segment. Beyond run facts, events, battles, snapshots, screenshots, and replay-video metadata it holds `bundle_seal_jobs` and a non-FK `bundle_outbox`; ghost rows carry remote bundle identity, presigned URL and expiry, and replay state (`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`).
+V6 uses `user_version` 2. `EnsureInitialized` atomically upgrades v1 with nullable `player_peak_rating` and `final_player_peak_rating`, preserving old ratings. V5 is rejected. `RunPayloadComposer` copies Unix-millisecond `*_at_ms` values unchanged. Alongside run data and media metadata, the database holds `bundle_seal_jobs` and a non-FK `bundle_outbox`. Ghost rows store bundle identity, presigned URL, expiry and replay state (`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`).
 
 ## Event Flow
 

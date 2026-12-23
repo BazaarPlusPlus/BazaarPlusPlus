@@ -682,7 +682,12 @@ public sealed class RunLoggingPipelineTests : IDisposable
         Check.That(h.RankListeners.Count == 1, "9: Start subscribes to rank refreshes once.");
 
         // The game still caches the starting rating when the Run exits.
-        h.Probe.Rank = new RankSnapshot { Rank = "Legendary", Rating = 1052 };
+        h.Probe.Rank = new RankSnapshot
+        {
+            Rank = "Legendary",
+            Rating = 1052,
+            PeakRating = 1100,
+        };
         h.Probe.Basics = Basics(day: 1, hour: 0, victories: 0, losses: 0);
         h.Activate(bus, "run-ranked");
         h.Clock.Advance(TimeSpan.FromMinutes(20));
@@ -693,9 +698,21 @@ public sealed class RunLoggingPipelineTests : IDisposable
             "9: a Ranked Run waits for the end-of-run rank refresh."
         );
         h.Clock.Advance(TimeSpan.FromSeconds(1));
-        h.RefreshRank(new RankSnapshot { Rank = "Legendary", Rating = 1046 });
+        h.Probe.Basics.Hero = "Mak";
+        h.RefreshRank(
+            new RankSnapshot
+            {
+                Rank = "Legendary",
+                Rating = 1046,
+                PeakRating = 1100,
+            }
+        );
         Check.That(
             h.Status("run-ranked") == "completed"
+                && h.Probe.RankHeroes.SequenceEqual(["Vanessa", "Vanessa", "Vanessa"])
+                && h.Count("SELECT player_peak_rating FROM runs WHERE run_id='run-ranked'") == 1100
+                && h.Count("SELECT final_player_peak_rating FROM runs WHERE run_id='run-ranked'")
+                    == 1100
                 && h.Count("SELECT final_player_rating FROM runs WHERE run_id='run-ranked'") == 1046
                 && h.Count("SELECT final_player_rating_delta FROM runs WHERE run_id='run-ranked'")
                     == -6
@@ -847,7 +864,7 @@ internal sealed class Harness
     internal int StoresCreated { get; private set; }
     internal QueuedRunLogStore? LiveStore { get; private set; }
 
-    internal List<Action<RankSnapshot>> RankListeners { get; } = [];
+    internal List<Action> RankListeners { get; } = [];
 
     internal RunLoggingModule CreateModule(IBppEventBus bus, bool observeRankRefresh = false) =>
         new(
@@ -880,10 +897,10 @@ internal sealed class Harness
     {
         Probe.Rank = rank;
         foreach (var listener in RankListeners.ToArray())
-            listener(rank);
+            listener();
     }
 
-    private IDisposable SubscribeRankRefreshed(Action<RankSnapshot> listener)
+    private IDisposable SubscribeRankRefreshed(Action listener)
     {
         RankListeners.Add(listener);
         return new Unsubscribe(() => RankListeners.Remove(listener));
@@ -1083,8 +1100,11 @@ internal sealed class TestSnapshotProbe : IRunSnapshotProbe
         return true;
     }
 
-    public bool TryGetRankSnapshot(out RankSnapshot rank)
+    internal List<string?> RankHeroes { get; } = [];
+
+    public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
     {
+        RankHeroes.Add(hero);
         rank = Rank;
         return true;
     }

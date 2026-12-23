@@ -28,6 +28,7 @@ public static class RunLogRecordMapper
             GameMode = basics.GameMode!,
             PlayerRank = rank?.Rank,
             PlayerRating = rank?.Rating,
+            PlayerPeakRating = rank?.PeakRating,
             Day = basics.Day,
             Hour = basics.Hour,
             BuildChannel = buildChannel,
@@ -59,6 +60,7 @@ public static class RunLogRecordMapper
             Losses = basics?.Losses,
             FinalPlayerRank = rank?.Rank,
             FinalPlayerRating = rank?.Rating,
+            FinalPlayerPeakRating = rank?.PeakRating,
             Reason = reason,
         };
     }

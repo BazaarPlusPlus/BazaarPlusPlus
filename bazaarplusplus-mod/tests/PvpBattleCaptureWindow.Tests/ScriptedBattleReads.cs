@@ -207,7 +207,7 @@ internal sealed class ScriptedRunSnapshot : IRunSnapshotProbe
     public Func<RankSnapshot?> Rank { get; set; } =
         () => new RankSnapshot { Rank = "Diamond", Rating = 2100 };
 
-    public bool TryGetRankSnapshot(out RankSnapshot rank)
+    public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
     {
         var value = Rank();
         rank = value!;

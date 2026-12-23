@@ -41,13 +41,13 @@ internal static class LegendaryPositionDisplayFormatter
     private static string FormatPositionWithRating(string? currentText, int? fallbackPosition)
     {
         var position = ResolvePosition(fallbackPosition);
-        BppClientCacheBridge.TryGetPlayerRankSnapshot(out _, out var rating, out _);
-        if (!position.HasValue || !rating.HasValue)
+        BppClientCacheBridge.TryGetPlayerRankSnapshot(out _, out var peakRating, out _);
+        if (!position.HasValue || !peakRating.HasValue)
             return currentText
                 ?? fallbackPosition?.ToString(CultureInfo.CurrentCulture)
                 ?? string.Empty;
 
-        return $"#{position.Value} | {rating.Value}";
+        return $"#{position.Value} | {peakRating.Value}";
     }
 
     private static int? ResolvePosition(int? fallbackPosition)

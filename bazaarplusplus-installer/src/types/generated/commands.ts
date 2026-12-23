@@ -175,6 +175,11 @@ export type HistoryBattleVideo = {
 	duration_ms: number | null,
 };
 
+export type HistoryHeroRating = {
+	hero: string,
+	rating: number,
+};
+
 export type HistoryKeyCard = {
 	template_id: string,
 	/**
@@ -216,6 +221,8 @@ export type HistoryRunDetailRow = {
 	final_day: number | null,
 	final_player_rank: string | null,
 	final_player_rating: number | null,
+	final_player_peak_rating: number | null,
+	is_new_peak: boolean,
 	/**  The Run's rating change; `None` when the starting rating was not captured. */
 	final_player_rating_delta: number | null,
 	screenshot_id: string | null,
@@ -241,6 +248,7 @@ export type HistoryRunList = {
 	runs: HistoryRunRow[],
 	/**  Canonical ids of every hero with a Run, whatever the filter. */
 	heroes: string[],
+	hero_ratings: HistoryHeroRating[],
 	/**
 	 *  The items on the Final Boards of the Runs the other filters select,
 	 *  held by the most Runs first; a selected key card is always listed.
@@ -261,6 +269,8 @@ export type HistoryRunRow = {
 	final_day: number | null,
 	final_player_rank: string | null,
 	final_player_rating: number | null,
+	final_player_peak_rating: number | null,
+	is_new_peak: boolean,
 	/**  The Run's rating change; `None` when the starting rating was not captured. */
 	final_player_rating_delta: number | null,
 	screenshot_id: string | null,
@@ -272,6 +282,8 @@ export type HistorySummary = {
 	runs: number,
 	videos: number,
 	win_rate: number | null,
+	/**  Account-wide, independent of the selected hero and period. */
+	peak_rating: number | null,
 };
 
 export type InstallActions = {

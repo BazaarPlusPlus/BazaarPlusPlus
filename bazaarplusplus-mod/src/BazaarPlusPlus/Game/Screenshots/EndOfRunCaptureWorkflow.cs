@@ -276,14 +276,14 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         if (!spectating && !hasDeferred && !_sawSpectatingSinceLocalRun)
             return ScreenshotCaptureMetadata.Capture(_services.RunSnapshot);
 
-        var rank = _services.RunSnapshot.TryGetRankSnapshot(out var ranking) ? ranking : null;
-        var position = _services.RunSnapshot.TryGetLeaderboardPosition(out var placement)
-            ? placement
-            : null;
         var deferred = hasDeferred ? _readDeferredEndRun() : null;
         var hero = deferred?.Hero is { } deferredHero
             ? CanonicalHeroId(deferredHero)
             : _bufferedHeroName ?? _bufferedBasics?.Hero;
+        var rank = _services.RunSnapshot.TryGetRankSnapshot(hero, out var ranking) ? ranking : null;
+        var position = _services.RunSnapshot.TryGetLeaderboardPosition(out var placement)
+            ? placement
+            : null;
         var victories = deferred?.Victories ?? _bufferedBasics?.Victories;
         return new ScreenshotCaptureMetadata(
             _bufferedBasics?.Day,

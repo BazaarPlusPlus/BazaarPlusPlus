@@ -32,7 +32,7 @@ public sealed class RunLogSchemaInitializationTests
 
             using var verify = new SqliteConnection($"Data Source={databasePath}");
             verify.Open();
-            Equal(1L, Scalar(verify, "PRAGMA user_version;"), "fresh schema version");
+            Equal(2L, Scalar(verify, "PRAGMA user_version;"), "fresh schema version");
         }
         finally
         {
@@ -40,6 +40,59 @@ public sealed class RunLogSchemaInitializationTests
             if (File.Exists(databasePath))
                 File.Delete(databasePath);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MigratesV1WithoutChangingRuns(bool partialMigration)
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        Execute(connection, RunLogSchema.BootstrapSql);
+        Execute(
+            connection,
+            """
+            ALTER TABLE runs DROP COLUMN final_player_peak_rating;
+            ALTER TABLE runs DROP COLUMN player_peak_rating;
+            PRAGMA user_version=1;
+            INSERT INTO runs(run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode, player_rating)
+            VALUES ('a',1,2,'completed','Vanessa','Ranked',937), ('b',3,4,'active','Mak','Ranked',930);
+            """
+        );
+        if (partialMigration)
+            Execute(
+                connection,
+                "ALTER TABLE runs ADD COLUMN player_peak_rating INTEGER NULL; UPDATE runs SET player_peak_rating=961 WHERE run_id='a';"
+            );
+
+        RunLogSchema.EnsureInitialized(connection);
+        RunLogSchema.EnsureInitialized(connection);
+
+        Equal(2L, Scalar(connection, "PRAGMA user_version;"), "migrated version");
+        Equal(
+            2L,
+            Scalar(connection, "SELECT COUNT(*) FROM runs WHERE final_player_peak_rating IS NULL;"),
+            "both runs"
+        );
+        Equal(
+            937L,
+            Scalar(connection, "SELECT player_rating FROM runs WHERE run_id='a';"),
+            "completed rating"
+        );
+        Equal(
+            930L,
+            Scalar(connection, "SELECT player_rating FROM runs WHERE run_id='b';"),
+            "active rating"
+        );
+        Equal(
+            partialMigration ? 961L : 0L,
+            Scalar(
+                connection,
+                "SELECT COALESCE(player_peak_rating, 0) FROM runs WHERE run_id='a';"
+            ),
+            "existing peak"
+        );
     }
 
     [Fact]

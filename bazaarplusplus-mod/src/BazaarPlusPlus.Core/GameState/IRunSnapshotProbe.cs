@@ -7,7 +7,7 @@ public interface IRunSnapshotProbe
 
     bool TryGetPlayerStats(out PlayerStatsSnapshot stats);
 
-    bool TryGetRankSnapshot(out RankSnapshot rank);
+    bool TryGetRankSnapshot(string? hero, out RankSnapshot rank);
 
     bool TryGetLeaderboardPosition(out int? position);
 }

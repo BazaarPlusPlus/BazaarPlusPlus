@@ -152,10 +152,7 @@ internal sealed class AndroidComposition
             bundleScreenshotRequestedResolver: () =>
                 endOfRunCapture && services.Config.BazaarDbUploadEnabled.Value,
             modVersionResolver: static () => BppPluginVersion.Current,
-            subscribeRankRefreshed: static onRefreshed =>
-                AndroidClientCache.SubscribeRankRefreshed(
-                    (rank, rating) => onRefreshed(new RankSnapshot { Rank = rank, Rating = rating })
-                ),
+            subscribeRankRefreshed: AndroidClientCache.SubscribeRankRefreshed,
             gameDataEtagResolver: () => GameDataManifest.ReadGameDataEtag(gameDataCache)
         );
         _core.Register(_runLoggingModule);

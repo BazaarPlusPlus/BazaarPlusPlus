@@ -47,13 +47,25 @@ internal sealed class RunSnapshotProbe : IRunSnapshotProbe
         return true;
     }
 
-    public bool TryGetRankSnapshot(out RankSnapshot rank)
+    public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
     {
         rank = null!;
-        if (!BppClientCacheBridge.TryGetPlayerRankSnapshot(out var name, out var rating))
+        if (
+            !BppClientCacheBridge.TryGetPlayerRankSnapshot(
+                hero,
+                out var name,
+                out var rating,
+                out var peakRating
+            )
+        )
             return false;
 
-        rank = new RankSnapshot { Rank = name, Rating = rating };
+        rank = new RankSnapshot
+        {
+            Rank = name,
+            Rating = rating,
+            PeakRating = peakRating,
+        };
         return true;
     }
 

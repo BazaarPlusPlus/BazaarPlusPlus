@@ -112,7 +112,7 @@ test('prepare writes the manifest of exactly the managed files beside the mod', 
   expect(manifest).toMatchObject({
     version: '6.1.0',
     platformKey: 'darwin-aarch64',
-    historyDatabaseUserVersion: 1,
+    historyDatabaseUserVersion: 2,
     nonManagedPayloadDigest: digest
   });
   expect(installedManifestPath('macos')).toBe(

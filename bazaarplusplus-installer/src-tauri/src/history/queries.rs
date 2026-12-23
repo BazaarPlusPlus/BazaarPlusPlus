@@ -1,9 +1,13 @@
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+    time::Duration,
+};
 
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
 
-use crate::history::dto::{HistoryBattleRow, HistorySummary};
+use crate::history::dto::{HistoryBattleRow, HistoryHeroRating, HistorySummary};
 use crate::history::filter::{BoardItem, FinalBoards, HeroSpellings, RunCondition, RUN_LIST_TIME};
 use crate::history::final_board::FINAL_BOARD_ITEMS;
 use crate::history::instant::{optional_utc_column, utc_column};
@@ -60,6 +64,8 @@ pub struct RunRow {
     pub final_day: Option<i64>,
     pub final_player_rank: Option<String>,
     pub final_player_rating: Option<i64>,
+    pub player_peak_rating: Option<i64>,
+    pub final_player_peak_rating: Option<i64>,
     pub final_player_rating_delta: Option<i64>,
 }
 
@@ -184,6 +190,32 @@ pub fn load_hero_spellings(conn: &Connection) -> anyhow::Result<HeroSpellings> {
     Ok(HeroSpellings::from_stored(stored))
 }
 
+pub fn load_hero_ratings(conn: &Connection) -> anyhow::Result<Vec<HistoryHeroRating>> {
+    // Use the same ordering and hero aliases as the list, including legacy Hero8 rows.
+    let mut stmt = conn.prepare(&format!(
+        "select hero, final_player_rating from runs where final_player_rating is not null
+         order by {RUN_LIST_TIME} desc, run_id desc"
+    ))?;
+    let mut rows = stmt.query([])?;
+    let mut latest = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let hero = super::hero::canonical_hero_id(&row.get::<_, String>(0)?);
+        if !hero.is_empty() {
+            latest.entry(hero).or_insert(row.get(1)?);
+        }
+    }
+    Ok(latest
+        .into_iter()
+        .map(|(hero, rating)| HistoryHeroRating { hero, rating })
+        .collect())
+}
+
+fn has_peak_ratings(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("pragma user_version", [], |row| {
+        Ok(row.get::<_, i64>(0)? >= 2)
+    })
+}
+
 pub fn load_final_boards(conn: &Connection) -> anyhow::Result<FinalBoards> {
     let mut stmt = conn.prepare(&format!(
         "select run_id, template_id, name from ({FINAL_BOARD_ITEMS})"
@@ -256,7 +288,18 @@ pub fn load_summary(conn: &Connection, condition: &RunCondition) -> anyhow::Resu
         )?
     };
 
+    let peak_rating = conn.query_row(
+        if has_peak_ratings(conn)? {
+            "select coalesce(max(final_player_peak_rating), max(final_player_rating)) from runs"
+        } else {
+            "select max(final_player_rating) from runs"
+        },
+        [],
+        |row| row.get(0),
+    )?;
+
     Ok(HistorySummary {
+        peak_rating,
         runs,
         videos,
         win_rate: if completed_runs > 0 {
@@ -265,6 +308,19 @@ pub fn load_summary(conn: &Connection, condition: &RunCondition) -> anyhow::Resu
             None
         },
     })
+}
+
+fn run_columns(conn: &Connection) -> rusqlite::Result<String> {
+    let peaks = if has_peak_ratings(conn)? {
+        "player_peak_rating, final_player_peak_rating"
+    } else {
+        "null, null"
+    };
+    Ok(format!(
+        "run_id, hero, game_mode, started_at_ms, ended_at_ms,
+        status, victories, losses, final_day, final_player_rank, final_player_rating,
+        final_player_rating_delta, prestige, {peaks}"
+    ))
 }
 
 pub fn list_run_rows(
@@ -278,15 +334,12 @@ pub fn list_run_rows(
     params.push(Value::Integer(offset));
     let mut stmt = conn.prepare(&format!(
         "
-            select
-              run_id, hero, game_mode, started_at_ms, ended_at_ms,
-              status, victories, losses, final_day, final_player_rank, final_player_rating,
-              final_player_rating_delta, prestige
-            from runs
+            select {} from runs
             where {}
             order by {RUN_LIST_TIME} desc, run_id desc
             limit ? offset ?
             ",
+        run_columns(conn)?,
         condition.sql
     ))?;
     let rows = stmt.query_map(params_from_iter(params.iter()), map_run_row_from_statement)?;
@@ -296,14 +349,7 @@ pub fn list_run_rows(
 
 pub fn load_run_row(conn: &Connection, run_id: &str) -> anyhow::Result<Option<RunRow>> {
     conn.query_row(
-        "
-        select
-          run_id, hero, game_mode, started_at_ms, ended_at_ms,
-          status, victories, losses, final_day, final_player_rank, final_player_rating,
-          final_player_rating_delta, prestige
-        from runs
-        where run_id = ?1
-        ",
+        &format!("select {} from runs where run_id = ?1", run_columns(conn)?),
         [run_id],
         map_run_row_from_statement,
     )
@@ -322,6 +368,8 @@ fn map_run_row_from_statement(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRo
         victories: row.get(6)?,
         losses: row.get(7)?,
         prestige: row.get(12)?,
+        player_peak_rating: row.get(13)?,
+        final_player_peak_rating: row.get(14)?,
         final_day: row.get(8)?,
         final_player_rank: row.get(9)?,
         final_player_rating: row.get(10)?,

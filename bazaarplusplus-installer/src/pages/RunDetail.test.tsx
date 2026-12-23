@@ -67,6 +67,8 @@ function detail(runId = 'run-1'): HistoryRunDetail {
       final_player_rank: null,
       final_player_rating: null,
       final_player_rating_delta: null,
+      final_player_peak_rating: null,
+      is_new_peak: false,
       screenshot_id: 's1',
       player_name: null
     },
@@ -197,6 +199,20 @@ describe('Run Detail back link', () => {
 });
 
 describe('Run Detail workflow binding', () => {
+  it('pairs the live rating and signed change with the account peak', async () => {
+    const data = detail();
+    Object.assign(data.run, {
+      final_player_rating: 938,
+      final_player_rating_delta: 8,
+      final_player_peak_rating: 961
+    });
+    vi.mocked(commands.getHistoryRunDetail).mockResolvedValue(data);
+    await render();
+    const stats = container.querySelector('.bpp-run-detail-stats')?.textContent;
+    expect(stats).toContain('Final rating938 (+8)');
+    expect(stats).toContain('Season peak961');
+  });
+
   it('renders new detail after navigation even without a keyed route remount', async () => {
     await render();
     expect(container.querySelector('[data-page-heading]')?.textContent).toBe(

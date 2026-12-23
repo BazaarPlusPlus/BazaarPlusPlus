@@ -5,6 +5,10 @@ public sealed class RunLogSessionState
 {
     public string RunId { get; set; } = string.Empty;
 
+    public string? Hero { get; set; }
+
+    public string? GameMode { get; set; }
+
     public DateTimeOffset StartedAtUtc { get; set; }
 
     public DateTimeOffset LastSeenAtUtc { get; set; }

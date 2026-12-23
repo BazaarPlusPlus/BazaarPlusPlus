@@ -114,6 +114,12 @@ public sealed class RunFactsV6
 
     [Key(25)]
     public string? Platform { get; set; }
+
+    [Key(26)]
+    public int? PlayerPeakRating { get; set; }
+
+    [Key(27)]
+    public int? FinalPlayerPeakRating { get; set; }
 }
 
 [MessagePackObject]

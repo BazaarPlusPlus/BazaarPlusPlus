@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarGameShared.TempoNet.Models;
+using BazaarPlusPlus.Core.GameState;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.AppFramework;
@@ -20,6 +21,17 @@ internal static class BppClientCacheBridge
         ReadStaticMember(typeof(ClientCache), "Rank") as Observable<PlayerRankResponse>;
     private static readonly Type? AccountSessionType = typeof(ClientCache).Assembly.GetType(
         "TheBazaar.Auth.AccountSessionCoordinator"
+    );
+
+    private static readonly FieldInfo? Sdk = AccountSessionType?.GetField(
+        "_sdk",
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
+    );
+    private static readonly MethodInfo? GetHeroRanking = Sdk?.FieldType.GetMethod("GetHeroRanking");
+    private static readonly Type? SdkHero = GetHeroRanking?.GetParameters()[0].ParameterType;
+    private static readonly MethodInfo? ListRankings = Sdk?.FieldType.GetMethod(
+        "ListRankings",
+        Type.EmptyTypes
     );
 
     public static string? TryGetProfileUsername()
@@ -141,41 +153,75 @@ internal static class BppClientCacheBridge
         return rankEnum.HasValue || rating.HasValue;
     }
 
-    public static bool TryGetPlayerRankSnapshot(out string? rank, out int? rating)
+    public static bool TryGetPlayerRankSnapshot(out string? rank, out int? rating) =>
+        TryGetPlayerRankSnapshot(null, out rank, out rating, out _);
+
+    public static bool TryGetPlayerRankSnapshot(
+        string? hero,
+        out string? rank,
+        out int? rating,
+        out int? peakRating
+    )
     {
         try
         {
-            return TryGetPlayerRankSnapshot(out rank, out rating, out _);
+            TryGetPlayerRankSnapshot(out rank, out rating, out _);
+            peakRating = LegacyRank == null ? rating : null;
+            var name = RankSnapshot.SdkHeroName(hero);
+            if (
+                LegacyRank == null
+                && name != null
+                && SdkHero != null
+                && GetAccountSession() is { } session
+                && Sdk?.GetValue(session) is { } sdk
+                && Enum.IsDefined(SdkHero, name)
+            )
+            {
+                var ranking = GetHeroRanking!.Invoke(sdk, new[] { Enum.Parse(SdkHero, name) });
+                rating = ReadNullableIntMember(ranking, "Score");
+            }
+            return rank != null || rating.HasValue || peakRating.HasValue;
         }
         catch
         {
             rank = null;
-            rating = null;
+            rating = peakRating = null;
             return false;
         }
     }
 
-    public static IDisposable SubscribeRankRefreshed(Action<string?, int?> onRefreshed)
+    private static (object? Peak, object? Rankings) RankingCache()
+    {
+        var session = GetAccountSession();
+        var sdk = session == null ? null : Sdk?.GetValue(session);
+        return (
+            ReadMember(session, "RatingRanking"),
+            sdk == null ? null : ListRankings?.Invoke(sdk, null)
+        );
+    }
+
+    public static IDisposable SubscribeRankRefreshed(Action onRefreshed)
     {
         if (LegacyRank != null)
         {
-            Action<PlayerRankResponse> listener = response =>
-                onRefreshed(response.Rank.ToString(), response.Rating);
+            Action<PlayerRankResponse> listener = _ => onRefreshed();
             LegacyRank.Subscribe(listener);
             return new RankSubscription(() => LegacyRank.Unsubscribe(listener));
         }
 
-        // The SDK replaces RatingRanking on sync, then the coordinator publishes the profile.
-        // Profile-only changes must not complete a Run with its pre-refresh rating.
-        var previousRanking = ReadMember(GetAccountSession(), "RatingRanking");
+        // A loss can replace only the rankings list. Ignore profile-only notifications.
+        var previous = RankingCache();
         Action<PlayerProfile> profileUpdated = _ =>
         {
-            var ranking = ReadMember(GetAccountSession(), "RatingRanking");
-            if (ReferenceEquals(previousRanking, ranking))
+            var current = RankingCache();
+            if (
+                ReferenceEquals(previous.Peak, current.Peak)
+                && ReferenceEquals(previous.Rankings, current.Rankings)
+            )
                 return;
-            previousRanking = ranking;
-            if (ranking != null && TryGetPlayerRankSnapshot(out var rank, out var rating))
-                onRefreshed(rank, rating);
+            previous = current;
+            if (current.Peak != null || current.Rankings != null)
+                onRefreshed();
         };
         ClientCache.Profile.Subscribe(profileUpdated);
         return new RankSubscription(() => ClientCache.Profile.Unsubscribe(profileUpdated));

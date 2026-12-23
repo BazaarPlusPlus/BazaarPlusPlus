@@ -1,7 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
-using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.BundlePipeline;
@@ -203,10 +202,7 @@ internal sealed class DesktopComposition : IDisposable
             playerAccountIdResolver: BppClientCacheBridge.TryGetProfileAccountId,
             bundleScreenshotRequestedResolver: () => _services.Config.BazaarDbUploadEnabled.Value,
             modVersionResolver: () => BppPluginVersion.Current,
-            subscribeRankRefreshed: onRefreshed =>
-                BppClientCacheBridge.SubscribeRankRefreshed(
-                    (rank, rating) => onRefreshed(new RankSnapshot { Rank = rank, Rating = rating })
-                ),
+            subscribeRankRefreshed: BppClientCacheBridge.SubscribeRankRefreshed,
             gameDataEtagResolver: () => GameDataManifest.ReadGameDataEtag(gameDataCache)
         );
         _bundleSealCoordinator = DesktopBundleSealCoordinator.Create(

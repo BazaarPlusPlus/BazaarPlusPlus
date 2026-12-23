@@ -43,6 +43,49 @@ public sealed class HistoryRunRowTests : IDisposable
         Assert.Null(HistoryPanelRows.RunScore(null));
     }
 
+    [Theory]
+    [InlineData(930, 938, 938, 8, true)]
+    [InlineData(938, 938, 938, 8, false)]
+    [InlineData(961, 961, 930, -7, false)]
+    [InlineData(null, 938, 938, 8, true)]
+    [InlineData(null, 938, 938, null, false)]
+    [InlineData(930, 938, null, 8, false)]
+    [InlineData(null, null, 938, 8, false)]
+    public void HighlightsOnlyNewSeasonPeaks(
+        int? start,
+        int? peak,
+        int? live,
+        int? delta,
+        bool expected
+    )
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        RunLogSchema.EnsureInitialized(connection);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            INSERT INTO runs (run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode,
+                player_rating, final_player_rank, player_peak_rating, final_player_peak_rating,
+                final_player_rating, final_player_rating_delta)
+            VALUES ('run', 1, 2, 'completed', 'Mak', 'Ranked', 938, 'Legendary', $start, $peak, $live, $delta);
+            SELECT {HistoryRunColumns.Select} FROM runs;
+            """;
+        command.Parameters.AddWithValue("$start", (object?)start ?? DBNull.Value);
+        command.Parameters.AddWithValue("$peak", (object?)peak ?? DBNull.Value);
+        command.Parameters.AddWithValue("$live", (object?)live ?? DBNull.Value);
+        command.Parameters.AddWithValue("$delta", (object?)delta ?? DBNull.Value);
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        var run = HistoryPanelRowMapper.ReadRun(reader);
+        var row = HistoryPanelRows.Run(run, hero => hero!, DateTimeOffset.UnixEpoch);
+        Assert.Equal(peak, row.PlayerPeakRating);
+        Assert.Equal(expected, row.IsNewPeak);
+        var text = row.FormatRating((value, _) => value, value => value);
+        Assert.Equal(expected, text.Contains('★'));
+        if (delta < 0)
+            Assert.Equal("930 -7", text);
+    }
+
     [Fact]
     public void ReadsRunRows()
     {

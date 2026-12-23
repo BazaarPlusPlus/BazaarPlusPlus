@@ -292,7 +292,7 @@ public sealed class TournamentSpectateCompatibilityTests
                     Hour = 6,
                     Victories = 6,
                     Losses = 4,
-                    Hero = "Vanessa",
+                    Hero = null,
                     GameMode = "Tournament",
                 },
                 Rank = new RankSnapshot { Rank = "Gold", Rating = 1420 },
@@ -363,6 +363,11 @@ public sealed class TournamentSpectateCompatibilityTests
                 )
             );
 
+            // The deferred hero can be available before victories or a matching basics snapshot.
+            deferredSnapshot = (EHero.Vanessa, null);
+            Assert.Equal("Vanessa", workflow.CaptureMetadata().Hero);
+            Assert.Equal("Vanessa", snapshotProbe.RankHero);
+            deferredSnapshot = (EHero.Vanessa, 6);
             var deferredContext = workflow.ReadContext();
             Assert.Equal("local-tournament-run-1", deferredContext.RunId);
             Assert.Equal("Vanessa", deferredContext.HeroName);
@@ -497,6 +502,7 @@ public sealed class TournamentSpectateCompatibilityTests
     {
         public RunBasicsSnapshot? Basics { get; set; }
         public RankSnapshot? Rank { get; set; }
+        public string? RankHero { get; private set; }
         public int? LeaderboardPosition { get; set; }
 
         public bool TryGetRunBasics(out RunBasicsSnapshot basics)
@@ -511,8 +517,9 @@ public sealed class TournamentSpectateCompatibilityTests
             return false;
         }
 
-        public bool TryGetRankSnapshot(out RankSnapshot rank)
+        public bool TryGetRankSnapshot(string? hero, out RankSnapshot rank)
         {
+            RankHero = hero;
             rank = Rank!;
             return Rank != null;
         }

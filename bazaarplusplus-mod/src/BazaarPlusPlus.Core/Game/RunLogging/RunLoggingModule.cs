@@ -35,7 +35,7 @@ public sealed class RunLoggingModule : IBppFeature
     private readonly Func<bool> _bundleScreenshotRequestedResolver;
     private readonly Func<string?> _modVersionResolver;
     private readonly Func<string?> _gameDataEtagResolver;
-    private readonly Func<Action<RankSnapshot>, IDisposable>? _subscribeRankRefreshed;
+    private readonly Func<Action, IDisposable>? _subscribeRankRefreshed;
     private IDisposable? _storeLifetime;
     private volatile QueuedRunLogStore? _queuedStore;
     private RunLogSessionManager? _sessionManager;
@@ -74,7 +74,7 @@ public sealed class RunLoggingModule : IBppFeature
         Func<string?>? playerAccountIdResolver = null,
         Func<bool>? bundleScreenshotRequestedResolver = null,
         Func<string?>? modVersionResolver = null,
-        Func<Action<RankSnapshot>, IDisposable>? subscribeRankRefreshed = null,
+        Func<Action, IDisposable>? subscribeRankRefreshed = null,
         Func<string?>? gameDataEtagResolver = null
     )
     {
@@ -366,7 +366,7 @@ public sealed class RunLoggingModule : IBppFeature
             _deferredRunCompletionAwaitsRank =
                 _rankRefreshedSubscription != null
                 && string.Equals(
-                    ReadRunBasics()?.GameMode,
+                    activeSession.GameMode,
                     "Ranked",
                     StringComparison.OrdinalIgnoreCase
                 );
@@ -471,17 +471,17 @@ public sealed class RunLoggingModule : IBppFeature
         }
     }
 
-    private void OnRankRefreshed(RankSnapshot rank)
+    private void OnRankRefreshed()
     {
         lock (_lifecycleGate)
         {
             if (!_started || _stopped)
                 return;
-            OnRankRefreshedUnderLock(rank);
+            OnRankRefreshedUnderLock();
         }
     }
 
-    private void OnRankRefreshedUnderLock(RankSnapshot rank)
+    private void OnRankRefreshedUnderLock()
     {
         string? runId = null;
         try
@@ -489,7 +489,12 @@ public sealed class RunLoggingModule : IBppFeature
             if (_deferredRunCompletion == null || !_deferredRunCompletionAwaitsRank)
                 return;
             runId = _deferredRunCompletionRunId;
+            // Data.Run may already be gone or refer to the next hero when the SDK syncs.
+            var rank = ReadRank(RequireSessionManager().ActiveSession?.Hero);
+            if (rank == null)
+                return;
             _deferredRunCompletion.FinalPlayerRank = rank.Rank;
+            _deferredRunCompletion.FinalPlayerPeakRating = rank.PeakRating;
             _deferredRunCompletion.FinalPlayerRating = rank.Rating;
             _deferredRunCompletionAwaitsRank = false;
             if (!_runContext.IsInGameRun)
@@ -560,7 +565,7 @@ public sealed class RunLoggingModule : IBppFeature
     private RunLogSessionState? EnsureActiveRunFromGame(string? activationRunId = null)
     {
         var basics = ReadRunBasics();
-        var rank = ReadRank();
+        var rank = ReadRank(basics?.Hero);
         var targetRunId = string.IsNullOrWhiteSpace(activationRunId)
             ? _runContext.CurrentServerRunId
             : activationRunId;
@@ -637,7 +642,7 @@ public sealed class RunLoggingModule : IBppFeature
             _runContext.LastRunExitKind,
             ReadRunBasics(),
             ReadPlayerStats(),
-            ReadRank(),
+            ReadRank(RequireSessionManager().ActiveSession?.Hero),
             _utcNow()
         );
 
@@ -650,8 +655,8 @@ public sealed class RunLoggingModule : IBppFeature
     private PlayerStatsSnapshot? ReadPlayerStats() =>
         _snapshotProbe.TryGetPlayerStats(out var stats) ? stats : null;
 
-    private RankSnapshot? ReadRank() =>
-        _snapshotProbe.TryGetRankSnapshot(out var rank) ? rank : null;
+    private RankSnapshot? ReadRank(string? hero) =>
+        _snapshotProbe.TryGetRankSnapshot(hero, out var rank) ? rank : null;
 
     private RunLogSessionState? TryResolveReplayTargetSession(
         PvpBattleRecorded manifest,

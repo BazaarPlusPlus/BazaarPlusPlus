@@ -2,7 +2,8 @@
   "summary": {
     "runs": 1,
     "videos": 0,
-    "win_rate": null
+    "win_rate": null,
+    "peak_rating": 1520
   },
   "runs": [
     {
@@ -18,6 +19,8 @@
       "final_day": 3,
       "final_player_rank": null,
       "final_player_rating": null,
+      "final_player_peak_rating": null,
+      "is_new_peak": false,
       "final_player_rating_delta": null,
       "screenshot_id": null,
       "thumbnail_url": null
@@ -27,6 +30,12 @@
     "Mak",
     "TheDragons",
     "Vanessa"
+  ],
+  "hero_ratings": [
+    {
+      "hero": "Vanessa",
+      "rating": 1520
+    }
   ],
   "key_cards": []
 }
