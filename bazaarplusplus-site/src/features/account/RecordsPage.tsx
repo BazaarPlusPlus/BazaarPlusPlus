@@ -1,5 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, SegmentedControl, StatusPanel } from '@bazaarplusplus/ui';
+import {
+  Button,
+  SegmentedControl,
+  Select,
+  StatusPanel
+} from '@bazaarplusplus/ui';
 import {
   CardCatalog,
   HeroBadge,
@@ -35,16 +40,11 @@ import {
   RunOutcome,
   RunWinLoss,
   loadSyncedMe,
+  runPeakTitle,
   runRatingDelta,
   useSignedOutRedirect
 } from './account-ui';
-import {
-  groupByDay,
-  recordStats,
-  type RatingPoint,
-  type RecordDay,
-  type RecordStats
-} from './records';
+import { recordStats, type RecordDay, type RecordStats } from './records';
 
 type Props = {
   location: ResolvedSpaLocation;
@@ -98,23 +98,28 @@ function Totals({ stats, locale }: { stats: RecordStats; locale: Locale }) {
 }
 
 function RatingChart({
-  points,
+  stats,
   locale
 }: {
-  points: RatingPoint[];
+  stats: RecordStats;
   locale: Locale;
 }) {
   const copy = getSiteCopy(locale).account;
+  const { rating: points, ratingMode, peakRating } = stats;
+  const label = ratingMode === 'peak' ? copy.seasonPeak : copy.rating;
   const last = points.at(-1);
   if (!last) return null;
   const values = points.map((p) => p.rating);
   const min = Math.min(...values);
-  const span = Math.max(Math.max(...values) - min, 1);
+  const span = Math.max(...values) - min;
   const xy = points.map((p, i) => [
     points.length === 1
       ? CHART_WIDTH / 2
       : CHART_PAD + ((CHART_WIDTH - 2 * CHART_PAD) * i) / (points.length - 1),
-    CHART_PAD + (CHART_HEIGHT - 2 * CHART_PAD) * (1 - (p.rating - min) / span)
+    span === 0
+      ? CHART_HEIGHT / 2
+      : CHART_PAD +
+        (CHART_HEIGHT - 2 * CHART_PAD) * (1 - (p.rating - min) / span)
   ]);
   const [lx, ly] = xy.at(-1)!;
   const number = new Intl.NumberFormat(getIntlLocale(locale));
@@ -122,16 +127,23 @@ function RatingChart({
     <section className="bpp-panel bpp-panel-pad">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2">
-          <h3 className="bpp-panel-title">{copy.rating}</h3>
+          <h3 className="bpp-panel-title">{label}</h3>
           <strong className="text-lg leading-none text-bpp-text-1 tabular-nums">
-            {number.format(last.rating)}
+            {number.format(
+              ratingMode === 'peak' ? (peakRating ?? last.rating) : last.rating
+            )}
           </strong>
+          {ratingMode === 'hero' && <RankBadge rank={last.rank} />}
         </div>
-        <RankBadge rank={last.rank} />
+        {ratingMode === 'hero' && peakRating != null && (
+          <span className="text-bpp-small text-bpp-text-3 tabular-nums">
+            {fillCopy(copy.peakMeta, { rating: number.format(peakRating) })}
+          </span>
+        )}
       </div>
       <svg
         role="img"
-        aria-label={fillCopy(copy.ratingChart, { count: points.length })}
+        aria-label={fillCopy(copy.ratingChart, { label, count: points.length })}
         viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
         preserveAspectRatio="none"
         className="h-16 w-full min-w-0 overflow-visible"
@@ -194,39 +206,47 @@ function HeroTable({ stats, locale }: { stats: RecordStats; locale: Locale }) {
         id="record-hero-table"
         className={`overflow-x-auto border-t border-bpp-line ${expanded ? '' : 'hidden lg:block'}`}
       >
-        <table className="w-full text-left text-bpp-body tabular-nums">
-          <thead className="text-bpp-small text-bpp-text-3">
+        <table className="w-full text-left text-bpp-small tabular-nums">
+          <thead className="text-bpp-text-3">
             <tr>
-              <th className="px-3 py-2 font-medium sm:px-4">{copy.hero}</th>
-              <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
+              <th className="py-2 pr-1 pl-3 font-medium">{copy.hero}</th>
+              <th className="px-1.5 py-2 text-right font-medium">
                 {copy.heroRuns}
               </th>
-              <th className="px-2 py-2 text-right font-medium whitespace-nowrap">
+              <th className="px-1.5 py-2 text-right font-medium">
                 {copy.avgVictories}
               </th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap sm:px-4">
+              <th className="px-1.5 py-2 text-right font-medium">
                 {copy.statTenWins}
+              </th>
+              <th className="py-2 pr-3 pl-1.5 text-right font-medium">
+                {copy.rating}
               </th>
             </tr>
           </thead>
           <tbody>
             {stats.heroes.map((row) => (
               <tr key={row.hero} className="border-t border-bpp-line">
-                <td className="px-3 py-2 sm:px-4">
+                <td className="py-2 pr-1 pl-3">
                   <HeroBadge
                     heroKey={row.hero}
                     name={heroName(row.hero, locale)}
                     variant="portrait"
                   />
                 </td>
-                <td className="px-2 py-2 text-right">
+                <td className="px-1.5 py-2 text-right">
                   {number.format(row.runs)}
                 </td>
-                <td className="px-2 py-2 text-right">
+                <td className="px-1.5 py-2 text-right">
                   {decimal.format(row.avgVictories)}
                 </td>
-                <td className="px-3 py-2 text-right sm:px-4">
+                <td className="px-1.5 py-2 text-right">
                   {number.format(row.tenWins)}
+                </td>
+                <td className="py-2 pr-3 pl-1.5 text-right">
+                  {row.latestRating == null
+                    ? '—'
+                    : number.format(row.latestRating)}
                 </td>
               </tr>
             ))}
@@ -358,7 +378,10 @@ function RunRow({
             variant="portrait"
           />
         </span>
-        <span className="flex items-center justify-end gap-1.5 text-bpp-small whitespace-nowrap tabular-nums sm:justify-start">
+        <span
+          title={runPeakTitle(run, locale)}
+          className="flex items-center justify-end gap-1.5 text-bpp-small whitespace-nowrap tabular-nums sm:justify-start"
+        >
           <RankBadge
             rank={run.final_player_rank}
             rating={run.final_player_rating}
@@ -559,7 +582,8 @@ function Records({
   locale: Locale;
   onViewAll: () => void;
 }) {
-  const stats = recordStats(runs);
+  const [hero, setHero] = useState<string | null>(null);
+  const stats = recordStats(runs, hero);
   const copy = getSiteCopy(locale).account;
   return (
     <CardCatalog
@@ -567,16 +591,32 @@ function Records({
       locale={locale}
       preloadLocaleText={false}
     >
-      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <aside
           aria-labelledby="record-overview-title"
           className="grid min-w-0 gap-3 lg:col-start-2 lg:row-start-1 lg:top-18 lg:[@media(min-height:56rem)]:sticky"
         >
-          <SectionHeading id="record-overview-title">
-            {copy.recordsOverview}
-          </SectionHeading>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionHeading id="record-overview-title">
+              {copy.recordsOverview}
+            </SectionHeading>
+            {stats.heroes.length > 0 && (
+              <Select
+                aria-label={copy.hero}
+                value={hero ?? ''}
+                onChange={(event) => setHero(event.target.value || null)}
+              >
+                <option value="">{copy.allHeroes}</option>
+                {stats.heroes.map((row) => (
+                  <option key={row.hero} value={row.hero}>
+                    {heroName(row.hero, locale)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
           <Totals stats={stats} locale={locale} />
-          <RatingChart points={stats.rating} locale={locale} />
+          <RatingChart stats={stats} locale={locale} />
           <HeroTable stats={stats} locale={locale} />
           <AchievementsPanel locale={locale} onViewAll={onViewAll} />
         </aside>
@@ -587,7 +627,7 @@ function Records({
           <SectionHeading id="record-history-title">
             {copy.runHistory}
           </SectionHeading>
-          <RunDays days={groupByDay(runs)} locale={locale} />
+          <RunDays days={stats.days} locale={locale} />
         </section>
       </div>
     </CardCatalog>

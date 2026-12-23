@@ -16,6 +16,7 @@ export type AccountRecord = {
   final_player_rank: string | null;
   final_player_rating: number | null;
   final_player_rating_delta: number | null;
+  final_player_peak_rating: number | null;
   ended_at_ms: number;
 };
 

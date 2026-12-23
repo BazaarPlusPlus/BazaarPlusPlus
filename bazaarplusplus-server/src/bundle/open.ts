@@ -182,7 +182,8 @@ const RUN_PROJECTION_KEYS = [
   'prestige',
   'final_player_rank',
   'final_player_rating',
-  'final_player_rating_delta'
+  'final_player_rating_delta',
+  'final_player_peak_rating'
 ] as const;
 
 function parseRunProjection(value: unknown): ValidatedRunProjection | null {
@@ -213,7 +214,8 @@ function parseRunProjection(value: unknown): ValidatedRunProjection | null {
     prestige: optSignedInt('prestige'),
     final_player_rank: optString('final_player_rank'),
     final_player_rating: optSignedInt('final_player_rating'),
-    final_player_rating_delta: optSignedInt('final_player_rating_delta')
+    final_player_rating_delta: optSignedInt('final_player_rating_delta'),
+    final_player_peak_rating: optSignedInt('final_player_peak_rating')
   };
 }
 

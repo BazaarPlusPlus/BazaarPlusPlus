@@ -2461,6 +2461,18 @@
               }
             ]
           },
+          "final_player_peak_rating": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ended_at_ms": {
             "type": "integer",
             "minimum": 0,
@@ -2476,6 +2488,7 @@
           "final_player_rank",
           "final_player_rating",
           "final_player_rating_delta",
+          "final_player_peak_rating",
           "ended_at_ms"
         ],
         "additionalProperties": false

@@ -22,6 +22,7 @@ export const AccountRecordSchema = z
     final_player_rank: z.string().nullable(),
     final_player_rating: z.int().nullable(),
     final_player_rating_delta: z.int().nullable(),
+    final_player_peak_rating: z.int().nullable(),
     ended_at_ms: z.int().nonnegative()
   })
   .meta({ id: 'AccountRecord' });

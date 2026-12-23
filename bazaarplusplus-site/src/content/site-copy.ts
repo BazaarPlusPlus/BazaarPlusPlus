@@ -420,6 +420,9 @@ type LocalizedSiteCopy = {
     heroRuns: string;
     avgVictories: string;
     rating: string;
+    allHeroes: string;
+    seasonPeak: string;
+    peakMeta: string;
     ratingChart: string;
     heroBreakdown: string;
     recordsOverview: string;
@@ -570,8 +573,11 @@ const zh: LocalizedSiteCopy = {
     hero: '英雄',
     heroRuns: '对局',
     avgVictories: '平均胜场',
-    rating: '分数',
-    ratingChart: '最近 8 天 {count} 局的分数',
+    rating: '当前分',
+    allHeroes: '全部英雄',
+    seasonPeak: '赛季最高',
+    peakMeta: '赛季最高 {rating}',
+    ratingChart: '最近 8 天 {count} 局的{label}',
     heroBreakdown: '英雄表现',
     recordsOverview: '战绩总览',
     runHistory: '对局记录',
@@ -1274,7 +1280,10 @@ const en: LocalizedSiteCopy = {
     heroRuns: 'Runs',
     avgVictories: 'Avg wins',
     rating: 'Rating',
-    ratingChart: 'Rating over {count} runs in the last 8 days',
+    allHeroes: 'All heroes',
+    seasonPeak: 'Season peak',
+    peakMeta: 'Peak {rating}',
+    ratingChart: '{label} over {count} runs in the last 8 days',
     heroBreakdown: 'Hero performance',
     recordsOverview: 'Overview',
     runHistory: 'Run history',

@@ -13,6 +13,14 @@ describe('the website account OpenAPI document', () => {
     expect(contract).toEqual(buildWebApiOpenApiDocument());
   });
 
+  test('requires a nullable season peak on account records', () => {
+    const record = contract.components.schemas.AccountRecord;
+    expect(record.required).toContain('final_player_peak_rating');
+    expect(record.properties.final_player_peak_rating).toEqual(
+      record.properties.final_player_rating
+    );
+  });
+
   test('contains every WebApi route', () => {
     const document = buildWebApiOpenApiDocument();
     expect(Object.keys(document.paths ?? {}).sort()).toEqual(

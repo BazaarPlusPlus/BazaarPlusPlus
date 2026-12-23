@@ -35,7 +35,8 @@
                 "prestige": { "type": ["integer", "null"] },
                 "final_player_rank": { "type": ["string", "null"] },
                 "final_player_rating": { "type": ["integer", "null"] },
-                "final_player_rating_delta": { "type": ["integer", "null"] }
+                "final_player_rating_delta": { "type": ["integer", "null"] },
+                "final_player_peak_rating": { "type": ["integer", "null"] }
               }
             },
             "battles": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/battle" } }

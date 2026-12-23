@@ -761,7 +761,7 @@ function uploaderPredicate(count: number, startParam: number): string {
 }
 
 const RECORD_COLUMNS = `run_id, hero, victories, losses, prestige, final_player_rank,
-  final_player_rating, final_player_rating_delta, ended_at_ms`;
+  final_player_rating, final_player_rating_delta, final_player_peak_rating, ended_at_ms`;
 
 // Far above what one player uploads in 8 days, so it only bounds the read when
 // someone floods Bundles that claim another player's id.
@@ -906,6 +906,7 @@ async function handleGetRun(
     final_player_rank: row.final_player_rank,
     final_player_rating: row.final_player_rating,
     final_player_rating_delta: row.final_player_rating_delta,
+    final_player_peak_rating: row.final_player_peak_rating,
     ended_at_ms: row.ended_at_ms
   };
   return jsonResponse({ run }, { status: 200, requestId });

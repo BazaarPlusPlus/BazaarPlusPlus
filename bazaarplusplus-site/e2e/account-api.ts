@@ -185,6 +185,7 @@ export function runSummary(overrides: Record<string, unknown> = {}) {
     final_player_rank: 'Gold',
     final_player_rating: 1218,
     final_player_rating_delta: 18,
+    final_player_peak_rating: 1250,
     ended_at_ms: ENDED_AT_MS,
     ...overrides
   };

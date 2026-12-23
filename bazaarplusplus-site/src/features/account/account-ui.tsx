@@ -163,6 +163,11 @@ export function runRatingDelta(run: AccountRecord, locale: Locale) {
   }).format(run.final_player_rating_delta);
 }
 
+export function runPeakTitle(run: AccountRecord, locale: Locale) {
+  if (run.final_player_peak_rating == null) return undefined;
+  return `${getSiteCopy(locale).account.seasonPeak} ${run.final_player_peak_rating}`;
+}
+
 export function RunWinLoss({
   run,
   locale,
@@ -223,7 +228,11 @@ export function RunFacts({
     <>
       <RunWinLoss run={run} locale={locale} />
       <RankBadge rank={run.final_player_rank} />
-      {rating != null && <span className="text-bpp-text-2">{rating}</span>}
+      {rating != null && (
+        <span className="text-bpp-text-2" title={runPeakTitle(run, locale)}>
+          {rating}
+        </span>
+      )}
     </>
   );
 }
