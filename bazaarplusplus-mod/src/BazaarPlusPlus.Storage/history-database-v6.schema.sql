@@ -254,6 +254,7 @@ CREATE INDEX idx_battles_history_ghost ON battles(local_player_account_id, recor
 CREATE INDEX idx_battles_history_ghost_day ON battles(local_player_account_id, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND day >= 10;
 CREATE INDEX idx_battles_history_ghost_day_outcome ON battles(local_player_account_id, CASE lower(winner_combatant_id) WHEN 'player' THEN 1 WHEN 'opponent' THEN -1 ELSE CASE lower(result) WHEN 'win' THEN 1 WHEN 'loss' THEN -1 ELSE 0 END END, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND day >= 10;
 CREATE INDEX idx_battles_history_ghost_outcome ON battles(local_player_account_id, CASE lower(winner_combatant_id) WHEN 'player' THEN 1 WHEN 'opponent' THEN -1 ELSE CASE lower(result) WHEN 'win' THEN 1 WHEN 'loss' THEN -1 ELSE 0 END END, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL;
+CREATE INDEX idx_battles_history_legacy_ghost ON battles(recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND ghost_replay_state = 'local_ready' AND local_player_account_id GLOB '????????-????-????-????-????????????' AND length(replace(local_player_account_id, '-', '')) = 32 AND local_player_account_id NOT GLOB '*[^0-9a-fA-F-]*';
 CREATE INDEX idx_battles_history_local ON battles(run_id, recorded_at_ms DESC, battle_id DESC) WHERE source = 'LOCAL';
 CREATE INDEX idx_battles_local_player_recent
     ON battles(local_player_account_id, recorded_at_ms DESC);

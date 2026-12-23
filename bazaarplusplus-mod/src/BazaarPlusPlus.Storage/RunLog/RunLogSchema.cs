@@ -38,6 +38,12 @@ public static class RunLogSchema
         "CASE lower(winner_combatant_id) WHEN 'player' THEN 1 WHEN 'opponent' THEN -1 "
         + "ELSE CASE lower(result) WHEN 'win' THEN 1 WHEN 'loss' THEN -1 ELSE 0 END END";
 
+    // Tempo stored the canonical 8-4-4-4-12 UUID. Reject extra hyphens and non-hex digits.
+    internal const string HistoryLegacyOwner =
+        "local_player_account_id GLOB '????????-????-????-????-????????????' "
+        + "AND length(replace(local_player_account_id, '-', '')) = 32 "
+        + "AND local_player_account_id NOT GLOB '*[^0-9a-fA-F-]*'";
+
     // All *_at_ms columns use Unix epoch milliseconds (UTC). Outbox rows, screenshots,
     // and replay videos have no foreign key so they survive deletion of the Run or battle.
     public static string BootstrapSql =>
@@ -306,6 +312,7 @@ public static class RunLogSchema
             CREATE INDEX IF NOT EXISTS idx_battles_history_ghost_outcome ON battles(local_player_account_id, {HistoryRecorderOutcome}, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL;
             CREATE INDEX IF NOT EXISTS idx_battles_history_ghost_day ON battles(local_player_account_id, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND day >= 10;
             CREATE INDEX IF NOT EXISTS idx_battles_history_ghost_day_outcome ON battles(local_player_account_id, {HistoryRecorderOutcome}, recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND day >= 10;
+            CREATE INDEX IF NOT EXISTS idx_battles_history_legacy_ghost ON battles(recorded_at_ms DESC, battle_id DESC) WHERE source = 'GHOST' AND deleted_at_ms IS NULL AND ghost_replay_state = 'local_ready' AND {HistoryLegacyOwner};
 
             CREATE INDEX IF NOT EXISTS idx_{RunsTableName}_status_last_seen
                 ON {RunsTableName}(status, last_seen_at_ms DESC);

@@ -6,6 +6,7 @@ namespace BazaarPlusPlus.Game.HistoryPanel.Storage;
 
 public sealed class HistoryPageQuery
 {
+    private string? LegacyWhere { get; init; }
     private readonly string _table;
     private readonly string _where;
     private readonly string? _index;
@@ -57,23 +58,38 @@ public sealed class HistoryPageQuery
     // Filter by the recorder's result, even when the local player was their opponent.
     public static HistoryPageQuery Ghosts(string account, int? recorderOutcome, bool dayMin10)
     {
-        var where =
-            "source = 'GHOST' AND deleted_at_ms IS NULL AND local_player_account_id = $account";
+        const string visible = "source = 'GHOST' AND deleted_at_ms IS NULL AND ";
+        var filters = string.Empty;
         var parameters = new List<(string, object)> { ("$account", account) };
         if (recorderOutcome is { } outcome)
         {
-            where += $" AND ({RunLogSchema.HistoryRecorderOutcome}) = $outcome";
+            filters += $" AND ({RunLogSchema.HistoryRecorderOutcome}) = $outcome";
             parameters.Add(("$outcome", outcome));
         }
         if (dayMin10)
-            where += " AND day >= 10";
+            filters += " AND day >= 10";
         // The broader discovery index makes COUNT inspect deleted rows in the table.
         // These existing partial indexes match this page's predicate and keep counts in-index.
         var index =
             "idx_battles_history_ghost"
             + (dayMin10 ? "_day" : "")
             + (recorderOutcome != null ? "_outcome" : "");
-        return new("battles", "battle_id", "recorded_at_ms", where, index, parameters.ToArray());
+        return new(
+            "battles",
+            "battle_id",
+            "recorded_at_ms",
+            visible + "local_player_account_id = $account" + filters,
+            index,
+            parameters.ToArray()
+        )
+        {
+            LegacyWhere = GhostBundleReference.IsSdkAccount(account)
+                ? visible
+                    + "ghost_replay_state = 'local_ready' AND "
+                    + RunLogSchema.HistoryLegacyOwner
+                    + filters
+                : null,
+        };
     }
 
     public static HistoryPageQuery HiddenGhosts(string account) =>
@@ -81,7 +97,12 @@ public sealed class HistoryPageQuery
             "battles",
             "battle_id",
             "recorded_at_ms",
-            "source = 'GHOST' AND local_player_account_id = $account AND deleted_at_ms IS NOT NULL AND ghost_replay_state = 'local_ready'",
+            "source = 'GHOST' AND deleted_at_ms IS NOT NULL AND ghost_replay_state = 'local_ready' AND "
+                + (
+                    GhostBundleReference.IsSdkAccount(account)
+                        ? $"(local_player_account_id = $account OR ({RunLogSchema.HistoryLegacyOwner}))"
+                        : "local_player_account_id = $account"
+                ),
             null,
             ("$account", account)
         );
@@ -92,21 +113,39 @@ public sealed class HistoryPageQuery
 
     // ID anchors should still seek the primary key, not scan a history index for an ID.
     public string AnchorSql =>
-        $"SELECT {Time}, {Id} FROM {_table} WHERE {_where} AND {Id} = $anchor;";
+        $"SELECT {Time}, {Id} FROM {_table} WHERE {Predicate} AND {Id} = $anchor;";
+
+    private string Predicate => LegacyWhere == null ? _where : $"({_where} OR {LegacyWhere})";
 
     public string RowsSql(string columns, bool newer, bool bounded, bool inclusive)
     {
         var direction = newer ? "ASC" : "DESC";
         var boundary = bounded ? $" AND {Seek(newer ? ">" : "<", inclusive)}" : string.Empty;
-        return $"SELECT {columns}, {Time} AS history_time {From}{boundary} ORDER BY {Time} {direction}, {Id} {direction} LIMIT $limit;";
+        var rows = Select($"{columns}, {Time} AS history_time", boundary);
+        return $"{rows} ORDER BY {Time} {direction}, {Id} {direction} LIMIT $limit;";
     }
 
     public string ExistsSql(bool newer) =>
-        $"SELECT 1 {From} AND {Seek(newer ? ">" : "<", inclusive: false)} LIMIT 1;";
+        Select("1", " AND " + Seek(newer ? ">" : "<", inclusive: false)) + " LIMIT 1;";
 
-    public string CountSql => $"SELECT COUNT(*) {From};";
+    public string CountSql => Count(string.Empty);
 
-    public string CountNewerSql => $"SELECT COUNT(*) {From} AND {Seek(">", inclusive: false)};";
+    public string CountNewerSql => Count(" AND " + Seek(">", inclusive: false));
+
+    private string Count(string boundary) =>
+        LegacyWhere == null
+            ? $"SELECT COUNT(*) {From}{boundary};"
+            : $"SELECT COUNT(*) FROM ({Select("1", boundary)});";
+
+    // Disjoint owners let SQLite merge two ordered index walks without sorting the archive.
+    private string Select(string columns, string boundary)
+    {
+        var rows = $"SELECT {columns} {From}{boundary}";
+        return LegacyWhere == null
+            ? rows
+            : rows
+                + $" UNION ALL SELECT {columns} FROM battles INDEXED BY idx_battles_history_legacy_ghost WHERE {LegacyWhere}{boundary}";
+    }
 
     public void Bind(SqliteCommand command)
     {
