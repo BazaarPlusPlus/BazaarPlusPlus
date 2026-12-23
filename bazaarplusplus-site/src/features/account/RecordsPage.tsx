@@ -584,6 +584,7 @@ function Records({
 }) {
   const [hero, setHero] = useState<string | null>(null);
   const stats = recordStats(runs, hero);
+  if (hero !== stats.selectedHero) setHero(stats.selectedHero);
   const copy = getSiteCopy(locale).account;
   return (
     <CardCatalog

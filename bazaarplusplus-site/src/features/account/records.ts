@@ -18,6 +18,7 @@ export type RatingPoint = {
 };
 
 export type RecordStats = {
+  selectedHero: string | null;
   runs: number;
   avgVictories: number;
   tenWins: number;
@@ -71,13 +72,16 @@ export function recordStats(
     if (heroRuns) heroRuns.push(run);
     else byHero.set(run.hero, [run]);
   }
-  const runs =
-    selectedHero == null ? ordered : (byHero.get(selectedHero) ?? []);
-  const ratingMode = selectedHero == null ? 'peak' : 'hero';
+  // A refetch can remove the selected hero's last run from the window.
+  const selectedRuns =
+    selectedHero == null ? undefined : byHero.get(selectedHero);
+  const runs = selectedRuns ?? ordered;
+  const ratingMode = selectedRuns ? 'hero' : 'peak';
   const deltas = runs.flatMap((run) =>
     run.final_player_rating_delta == null ? [] : [run.final_player_rating_delta]
   );
   return {
+    selectedHero: selectedRuns ? selectedHero : null,
     runs: runs.length,
     avgVictories: average(runs.map(wins)),
     tenWins: runs.filter((run) => wins(run) >= TEN_WINS).length,

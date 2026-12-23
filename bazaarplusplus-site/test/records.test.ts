@@ -58,6 +58,11 @@ describe('record ratings', () => {
     ]);
   });
 
+  test('a hero missing from the current window uses all-hero stats', () => {
+    const remaining = [run(2, 'Mak', 938, 961)];
+    expect(recordStats(remaining, 'Vanessa')).toEqual(recordStats(remaining));
+  });
+
   test('each hero shows the latest known live rating, including zero', () => {
     const stats = recordStats([
       ...runs,

@@ -14,6 +14,7 @@ import {
   mockAccountApi,
   mockCardArt,
   runDetailHandlers,
+  runSummary,
   sampleRecords,
   streamRunHandlers
 } from './account-api';
@@ -398,6 +399,49 @@ test('a linked profile links to its records, unlinks after confirming and delete
   await dialog.getByLabel('密码').fill(PASSWORD);
   await dialog.getByRole('button', { name: '删除账号' }).click();
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test('Records resets to All heroes when a refetch drops the selected hero', async ({
+  page
+}) => {
+  const vanessa = runSummary({
+    run_id: 'vanessa',
+    hero: 'Vanessa',
+    victories: 3
+  });
+  const mak = runSummary({ run_id: 'mak', hero: 'Mak', victories: 10 });
+  let runs = [vanessa, mak];
+  await mockAccountApi(page, {
+    'GET me': () => ({ json: LINKED_ME }),
+    'GET runs': () => ({ json: { runs } }),
+    'GET reviews/achievements': () => ({ json: {} })
+  });
+  await page.goto('/records?lang=en');
+  const hero = page.getByRole('combobox', { name: 'Hero' });
+  const history = page.getByRole('region', { name: 'Run history' });
+  const totals = page.locator('main dl dd');
+  await hero.selectOption('Vanessa');
+  await expect(hero).toHaveValue('Vanessa');
+  await expect(history.getByRole('listitem')).toHaveText([/Vanessa/]);
+  await expect(page.getByRole('img', { name: /^Rating over/ })).toBeVisible();
+
+  runs = [mak];
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect(hero.getByRole('option')).toHaveText(['All heroes', 'Mak']);
+  await expect(hero).toHaveValue('');
+  await expect(totals).toHaveText(['1', '10.0', '1', '+18']);
+  await expect(
+    page.getByRole('img', { name: /^Season peak over/ })
+  ).toBeVisible();
+  await expect(history.getByRole('listitem')).toHaveText([/Mak/]);
+
+  // A new Vanessa run should not silently reapply the expired filter.
+  runs = [mak, { ...vanessa, run_id: 'new-vanessa' }];
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect(history.getByRole('listitem')).toHaveCount(2);
+  await expect(hero).toHaveValue('');
 });
 
 test('the records page sums the last 8 days, groups Runs by day and opens one', async ({
