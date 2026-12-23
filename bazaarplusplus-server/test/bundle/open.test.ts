@@ -159,6 +159,21 @@ describe('openBundle', () => {
     await expect(opened.digest).resolves.toMatch(/^[0-9a-f]{64}$/);
   });
 
+  test.each(['961', 961.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid season peak %s even as the only Run fact',
+    async (peak) => {
+      const { body } = await makeBundleFixture({
+        runProjection: { final_player_peak_rating: peak }
+      });
+      await expect(
+        openBundle(stream(body), body.byteLength, null)
+      ).rejects.toMatchObject({
+        code: 'invalid_bundle',
+        details: { reason: 'manifest_schema_invalid' }
+      });
+    }
+  );
+
   test.each(['bundler_version', 'platform'])(
     'rejects invalid %s',
     async (field) => {

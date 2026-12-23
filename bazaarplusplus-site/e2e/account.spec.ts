@@ -430,11 +430,16 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   ]);
   await expect(totals.locator('dd')).toHaveText(['6', '6.2', '2', '+27']);
   await expect(
-    page.getByRole('img', { name: 'Rating over 6 runs in the last 8 days' })
+    page.getByRole('img', {
+      name: 'Season peak over 6 runs in the last 8 days'
+    })
   ).toBeVisible();
-  await expect(main).toContainText('1,218');
+  await expect(main).toContainText('1,250');
   const heroRows = main.getByRole('row');
   await expect(heroRows).toHaveCount(4);
+  const currentRating = heroRows.nth(1).getByRole('cell').last();
+  await expect(currentRating).toHaveText('1,218');
+  await expect(currentRating).toBeInViewport({ ratio: 1 });
   await expect(heroRows.nth(1)).toContainText(/Stelle\s*3\s*7\.0\s*1/);
   await expect(heroRows.nth(3)).toContainText(/The Dragons\s*1\s*10\.0\s*1/);
 
@@ -454,6 +459,19 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
   await expect(rows.nth(2)).toContainText('7 W');
   await expect(rows.nth(2)).toContainText('5 L');
   await expect(rows.nth(3)).toContainText('Gold victory');
+  const hero = main.getByRole('combobox', { name: 'Hero' });
+  await hero.selectOption('Vanessa');
+  await expect(rows).toHaveCount(2);
+  await expect(totals.locator('dd').first()).toHaveText('2');
+  await expect(
+    main.getByRole('img', { name: 'Rating over 2 runs in the last 8 days' })
+  ).toBeVisible();
+  await expect(main.getByText('Peak 1,250')).toBeVisible();
+  await expect(
+    main.locator('strong').filter({ hasText: '1,196' })
+  ).toBeVisible();
+  await hero.selectOption({ label: 'All heroes' });
+  await expect(rows).toHaveCount(6);
   await page.screenshot({
     path: test.info().outputPath('records-1280.png'),
     fullPage: true
@@ -497,6 +515,10 @@ test('the records page sums the last 8 days, groups Runs by day and opens one', 
     new RegExp(`/records/${SAMPLE_RUN_ID}\\?lang=en$`)
   );
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stelle');
+  await expect(page.getByText('1218 (+18)')).toHaveAttribute(
+    'title',
+    'Season peak 1250'
+  );
   await expect(
     page.getByRole('navigation').first().locator('[aria-current="page"]')
   ).toHaveText('My records');

@@ -16,6 +16,8 @@ The optional manifest strings `bundler_version` and `platform` identify the bund
 
 The mod copies final Run facts into `run.projection.run`. Each field is optional and nullable. The final player’s `prestige` is the same value as RunFacts slot 16. Earlier bundlers may omit it or write an empty object.
 
+As of Patch 21, `final_player_rating` and `final_player_rating_delta` report the hero’s live rating and its change for this Run. `final_player_peak_rating` reports the account’s highest rating across all heroes this season as of the end of the Run. Older bundles can omit the peak.
+
 Every time in a V6 Bundle is a Unix millisecond integer. The manifest carries `created_at_ms`, `recorded_at_ms`, and `captured_at_ms`, `bundle_version: 6`, `run_format_version: 6`, and the Run media type `application/x-bpp-run-v6`. The Run segment is defined by [`run-payload-v6.md`](../../../bazaarplusplus-mod/docs/contracts/run-payload-v6.md).
 
 A V6 reader rejects every other Bundle version (`unsupported_bundle_version` or `invalid_prefix`).

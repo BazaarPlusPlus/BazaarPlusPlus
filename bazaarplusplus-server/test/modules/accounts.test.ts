@@ -339,7 +339,8 @@ const RUN_PROJECTION = {
   prestige: 20,
   final_player_rank: 'Legend',
   final_player_rating: 1450,
-  final_player_rating_delta: 28
+  final_player_rating_delta: 28,
+  final_player_peak_rating: 1490
 };
 
 afterEach(() => {
@@ -1162,7 +1163,7 @@ describe('records read from Bundles', () => {
 
     const rows = await env.DB.prepare(
       `SELECT run_id, hero, victories, losses, prestige, final_player_rank, final_player_rating,
-              final_player_rating_delta, ended_at_ms, object_key, run_offset, run_length
+              final_player_rating_delta, final_player_peak_rating, ended_at_ms, object_key, run_offset, run_length
        FROM bundles WHERE uploader_account_id = 'acct-anyone' ORDER BY run_id`
     ).all<Record<string, unknown> & { object_key: string }>();
     expect(rows.results.map(({ object_key: _key, ...row }) => row)).toEqual([
@@ -1175,6 +1176,7 @@ describe('records read from Bundles', () => {
         final_player_rank: 'Legend',
         final_player_rating: 1450,
         final_player_rating_delta: 28,
+        final_player_peak_rating: 1490,
         ended_at_ms: 1_785_625_000_000,
         run_offset: expect.any(Number),
         run_length: runBytes.byteLength
@@ -1188,6 +1190,7 @@ describe('records read from Bundles', () => {
         final_player_rank: null,
         final_player_rating: null,
         final_player_rating_delta: null,
+        final_player_peak_rating: null,
         ended_at_ms: null,
         run_offset: expect.any(Number),
         run_length: expect.any(Number)
@@ -1210,7 +1213,10 @@ describe('records read from Bundles', () => {
       bundleId: '01J00000000000000000002001',
       runId: 'run-before-link',
       uploaderAccountId: 'acct-player',
-      runProjection: RUN_PROJECTION,
+      runProjection: {
+        ended_at_ms: RUN_PROJECTION.ended_at_ms,
+        final_player_rating: 1422
+      },
       runBytes
     });
     const { cookie } = await linkedAccount(
@@ -1256,6 +1262,12 @@ describe('records read from Bundles', () => {
       'run-after-link',
       'run-before-link'
     ]);
+    expect(
+      runs.find(({ run_id }) => run_id === 'run-before-link')
+    ).toMatchObject({
+      final_player_rating: 1422,
+      final_player_peak_rating: null
+    });
     expect(runs.find(({ run_id }) => run_id === 'run-after-link')).toEqual({
       run_id: 'run-after-link',
       hero: 'Dooley',
@@ -1265,6 +1277,7 @@ describe('records read from Bundles', () => {
       final_player_rank: 'Legend',
       final_player_rating: 1450,
       final_player_rating_delta: 28,
+      final_player_peak_rating: 1490,
       ended_at_ms: 1_785_625_000_000
     });
 
@@ -1426,6 +1439,7 @@ describe('website account API', () => {
         final_player_rank: 'Legend',
         final_player_rating: 1450,
         final_player_rating_delta: 28,
+        final_player_peak_rating: 1490,
         ended_at_ms: 1_785_625_000_000
       }
     });

@@ -5,6 +5,7 @@ const TEN_WINS = 10;
 
 export type HeroRecord = {
   hero: string;
+  latestRating: number | null;
   runs: number;
   avgVictories: number;
   tenWins: number;
@@ -23,7 +24,10 @@ export type RecordStats = {
   /** The sum of each Run's rating change: the net change over the window. */
   ratingChange: number | null;
   heroes: HeroRecord[];
-  /** Each Run's final rating, oldest first. */
+  days: RecordDay[];
+  peakRating: number | null;
+  ratingMode: 'peak' | 'hero';
+  /** Season peaks or a single hero's live ratings, oldest first. */
   rating: RatingPoint[];
 };
 
@@ -45,12 +49,31 @@ function wins(run: AccountRecord): number {
   return run.victories ?? 0;
 }
 
-export function recordStats(runs: readonly AccountRecord[]): RecordStats {
+function runPeak(run: AccountRecord): number | null {
+  return run.final_player_peak_rating ?? run.final_player_rating;
+}
+
+export function recordStats(
+  allRuns: readonly AccountRecord[],
+  selectedHero: string | null = null
+): RecordStats {
+  // Upload order can differ from play order. Keep the account peak and hero
+  // comparison independent of the selected hero.
+  const ordered = newestFirst(allRuns);
   const byHero = new Map<string, AccountRecord[]>();
-  for (const run of runs) {
+  let peakRating: number | null = null;
+  for (const run of ordered) {
+    const peak = runPeak(run);
+    if (peak != null && (peakRating == null || peak > peakRating))
+      peakRating = peak;
     if (run.hero == null) continue;
-    byHero.set(run.hero, [...(byHero.get(run.hero) ?? []), run]);
+    const heroRuns = byHero.get(run.hero);
+    if (heroRuns) heroRuns.push(run);
+    else byHero.set(run.hero, [run]);
   }
+  const runs =
+    selectedHero == null ? ordered : (byHero.get(selectedHero) ?? []);
+  const ratingMode = selectedHero == null ? 'peak' : 'hero';
   const deltas = runs.flatMap((run) =>
     run.final_player_rating_delta == null ? [] : [run.final_player_rating_delta]
   );
@@ -63,30 +86,30 @@ export function recordStats(runs: readonly AccountRecord[]): RecordStats {
     heroes: [...byHero]
       .map(([hero, heroRuns]) => ({
         hero,
+        latestRating:
+          heroRuns.find((run) => run.final_player_rating != null)
+            ?.final_player_rating ?? null,
         runs: heroRuns.length,
         avgVictories: average(heroRuns.map(wins)),
         tenWins: heroRuns.filter((run) => wins(run) >= TEN_WINS).length
       }))
       .sort((a, b) => b.runs - a.runs || a.hero.localeCompare(b.hero)),
-    rating: newestFirst(runs)
-      .reverse()
-      .flatMap((run) =>
-        run.final_player_rating == null
-          ? []
-          : [
-              {
-                endedAtMs: run.ended_at_ms,
-                rating: run.final_player_rating,
-                rank: run.final_player_rank
-              }
-            ]
-      )
+    days: groupByDay(runs),
+    peakRating,
+    ratingMode,
+    rating: runs.toReversed().flatMap((run) => {
+      const rating =
+        ratingMode === 'peak' ? runPeak(run) : run.final_player_rating;
+      return rating == null
+        ? []
+        : [{ endedAtMs: run.ended_at_ms, rating, rank: run.final_player_rank }];
+    })
   };
 }
 
-export function groupByDay(runs: readonly AccountRecord[]): RecordDay[] {
+function groupByDay(runs: readonly AccountRecord[]): RecordDay[] {
   const days: RecordDay[] = [];
-  for (const run of newestFirst(runs)) {
+  for (const run of runs) {
     const ended = new Date(run.ended_at_ms);
     const dayStartMs = new Date(
       ended.getFullYear(),
