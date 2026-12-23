@@ -1,5 +1,4 @@
 #nullable enable
-using BazaarPlusPlus.GameInterop.HeroPortraits;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -21,20 +20,14 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
         internal ExposedList<ExposedList<int>> Indices => submeshes;
     }
 
-    private readonly record struct Key(Layout Layout, Vector2 A, Vector2 B, Vector2 C);
-
-    private readonly record struct Weighted(Vector3 Weights, Vector2 Uv);
-
-    private sealed record Template(Key Key, Weighted[] Vertices);
-
     private readonly SkeletonAnimation _skeleton;
+    private readonly Slot[] _hidden;
+    private readonly (Slot Slot, string Name, float Alpha)[] _reveal;
     private readonly Generator _generator = new();
     private readonly SkeletonRendererInstruction _instruction = new();
     private readonly List<Slot> _separators = new();
-    private readonly List<(SubmeshInstruction Instruction, Layout Layout)> _items = new();
+    private readonly List<SubmeshInstruction> _items = new();
     private readonly Dictionary<Material, Material> _materialsBySource = new();
-    private readonly Dictionary<Key, LinkedListNode<Template>> _cache = new();
-    private readonly LinkedList<Template> _recent = new();
     private readonly Mesh _source = new() { name = "BPP_PortraitNativeGeometry" };
     private readonly Mesh _mesh = new()
     {
@@ -45,10 +38,7 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
     private readonly GameObject _object,
         _ringObject;
     private readonly Sprite _ring;
-    private readonly Dictionary<string, Layout> _regions;
-    private readonly Dictionary<AtlasPage, int> _pages;
-    private readonly Dictionary<(Attachment, int), Layout?> _attachments = new();
-    private readonly Plane _bottom;
+    private readonly bool[] _foreground;
     private readonly PortraitFrameGeometry _opening;
     private readonly PortraitComposition _fit;
     private readonly List<Vector3> _positions = new(),
@@ -62,26 +52,21 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
     private readonly List<Color32> _colors = new();
     private readonly List<Material> _materials = new();
     private readonly List<List<int>> _triangles = new();
-    private readonly List<Weighted> _weights = new();
     private readonly MaterialPropertyBlock _properties = new();
     private readonly Vertex[] _a = new Vertex[64],
         _b = new Vertex[64],
         _outside = new Vertex[64];
-    private readonly Vertex[] _boxA = new Vertex[64],
-        _boxB = new Vertex[64];
     private int _submesh,
-        _work,
-        _cachedVertices;
+        _work;
     private bool _disposed,
         _suppressed = true;
 
     internal bool Failed { get; private set; }
     internal int PartCount => _positions.Count == 0 ? 1 : 2;
 
-    private readonly struct Plane(float a, float b, float c, bool uv = false)
+    private readonly struct Plane(float a, float b, float c)
     {
-        internal float Distance(Vertex p) =>
-            uv ? a * p.Uv.x + b * p.Uv.y + c : a * p.Position.x + b * p.Position.y + c;
+        internal float Distance(Vertex p) => a * p.Position.x + b * p.Position.y + c;
     }
 
     private struct Vertex
@@ -105,75 +90,25 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
                 Tangent = Vector4.LerpUnclamped(a.Tangent, b.Tangent, t),
                 Color = Color.LerpUnclamped(a.Color, b.Color, t),
             };
-
-        internal static Vertex Apply(
-            Weighted p,
-            Vertex a,
-            Vertex b,
-            Vertex c,
-            bool tint,
-            bool normals,
-            bool tangents
-        )
-        {
-            var w = p.Weights;
-            return new Vertex
-            {
-                Position = a.Position * w.x + b.Position * w.y + c.Position * w.z,
-                Uv = p.Uv,
-                Color = a.Color * w.x + b.Color * w.y + c.Color * w.z,
-                Uv2 = tint ? a.Uv2 * w.x + b.Uv2 * w.y + c.Uv2 * w.z : default,
-                Uv3 = tint ? a.Uv3 * w.x + b.Uv3 * w.y + c.Uv3 * w.z : default,
-                Normal = normals ? a.Normal * w.x + b.Normal * w.y + c.Normal * w.z : default,
-                Tangent = tangents ? a.Tangent * w.x + b.Tangent * w.y + c.Tangent * w.z : default,
-            };
-        }
-    }
-
-    private sealed class Layout
-    {
-        internal readonly PortraitBreakoutRegion Region;
-        internal readonly PortraitFrameGeometry[] Rectangles;
-        internal readonly List<int>[] Rows = Enumerable
-            .Range(0, 16)
-            .Select(_ => new List<int>())
-            .ToArray();
-        internal readonly uint[] Seen;
-        internal uint Stamp;
-
-        internal Layout(PortraitBreakoutRegion region)
-        {
-            Region = region;
-            Rectangles = region.Rectangles();
-            Seen = new uint[Rectangles.Length];
-            for (var i = 0; i < Rectangles.Length; i++)
-            for (var row = Row(Rectangles[i].Bottom); row <= Row(Rectangles[i].Top); row++)
-                Rows[row].Add(i);
-        }
-
-        internal int Row(float v) =>
-            Math.Max(0, Math.Min(15, (int)((v - Region.Uv.Bottom) * 16 / Region.Uv.Height)));
     }
 
     private NativePortraitLayeredRenderer(
         SkeletonAnimation skeleton,
-        PortraitBreakoutPlan plan,
+        PortraitSlotPlan plan,
         PortraitComposition fit
     )
     {
         _skeleton = skeleton;
+        _hidden = (plan.Hidden ?? []).Select(name => skeleton.Skeleton.FindSlot(name)).ToArray();
+        _reveal = (plan.Reveal ?? new())
+            .Select(pair => (skeleton.Skeleton.FindSlot(pair.Key), pair.Key, pair.Value))
+            .ToArray();
         _opening = plan.Frame;
         _fit = fit;
-        _regions = plan.Regions.ToDictionary(
-            r => r.Part,
-            r => new Layout(r),
-            StringComparer.Ordinal
-        );
-        _pages = NativePortraitPoseCapture
-            .Pages(skeleton)
-            .Select((page, i) => (page, i))
-            .ToDictionary(p => p.page, p => p.i);
-        _bottom = new Plane(0, fit.Scale, fit.Y - plan.Frame.Bottom - plan.Frame.Height * 0.08f);
+        // Slot indices are stable across attachment swaps and draw-order changes.
+        _foreground = new bool[skeleton.Skeleton.Slots.Count];
+        foreach (var name in plan.Parts)
+            _foreground[skeleton.Skeleton.FindSlot(name).Data.Index] = true;
         _object = new GameObject("BPP_PortraitRegions");
         _object.layer = skeleton.gameObject.layer;
         _object.transform.SetParent(skeleton.transform, false);
@@ -184,7 +119,7 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
         _renderer.sortingLayerID = 0;
         _renderer.sortingOrder = 2;
         _renderer.forceRenderingOff = true;
-        _ring = CreateRing(plan.Frame, fit, out var bounds);
+        _ring = CreateRing(plan, fit, out var bounds);
         _ringObject = new GameObject("BPP_PortraitExteriorMask");
         _ringObject.layer = skeleton.gameObject.layer;
         _ringObject.transform.SetParent(skeleton.transform, false);
@@ -203,11 +138,11 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
 
     internal static NativePortraitLayeredRenderer? TryCreate(
         SkeletonAnimation skeleton,
-        PortraitBreakoutPlan plan,
+        PortraitSlotPlan plan,
         PortraitComposition fit
     )
     {
-        if (plan.Regions.Length == 0)
+        if (plan.Parts.Length == 0 && plan.Hidden == null && plan.Reveal == null)
             return null;
         var view = new NativePortraitLayeredRenderer(skeleton, plan, fit);
         try
@@ -247,45 +182,28 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
 
     private void UpdateRoles(ISkeletonAnimation animation)
     {
+        // Animation timelines can reattach hidden art on every update. Modify
+        // only this portrait instance, before either mesh is generated.
+        foreach (var slot in _hidden)
+            slot.Attachment = null;
+        foreach (var (slot, name, alpha) in _reveal)
+        {
+            if (slot.Attachment == null)
+                _skeleton.Skeleton.SetAttachment(name, name);
+            slot.A = alpha;
+        }
         _separators.Clear();
-        Layout? previous = null;
+        var previous = false;
         var first = true;
         foreach (var slot in _skeleton.Skeleton.DrawOrder)
             if (Drawable(slot))
             {
-                var current = Region(slot);
-                if (!first && !ReferenceEquals(previous, current))
+                var current = _foreground[slot.Data.Index];
+                if (!first && previous != current)
                     _separators.Add(slot);
                 previous = current;
                 first = false;
             }
-    }
-
-    private Layout? Region(Slot slot)
-    {
-        var key = (slot.Attachment, slot.Data.Index);
-        if (!_attachments.TryGetValue(key, out var layout))
-        {
-            _regions.TryGetValue(
-                NativePortraitPoseCapture.PartKey(slot.Data.Index, slot.Attachment.Name),
-                out layout
-            );
-            _attachments.Add(key, layout);
-        }
-        if (layout == null)
-            return null;
-        var region = slot.Attachment switch
-        {
-            RegionAttachment r when r.Sequence == null => r.Region as AtlasRegion,
-            MeshAttachment m when m.Sequence == null => m.Region as AtlasRegion,
-            _ => null,
-        };
-        return
-            region != null
-            && _pages.TryGetValue(region.page, out var page)
-            && page == layout.Region.Page
-            ? layout
-            : null;
     }
 
     private void Render(SkeletonRendererInstruction _)
@@ -322,18 +240,17 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
                 var item = _instruction.submeshInstructions.Items[i];
                 if (item.rawVertexCount == 0 || item.material == null)
                     continue;
-                Layout? layout = null;
-                var count = 0;
+                var selected = false;
                 for (var slot = item.startSlot; slot < item.endSlot; slot++)
                     if (Drawable(item.skeleton.DrawOrder.Items[slot]))
                     {
-                        layout = Region(item.skeleton.DrawOrder.Items[slot]);
-                        count++;
+                        selected = _foreground[item.skeleton.DrawOrder.Items[slot].Data.Index];
+                        break;
                     }
-                if (count != 1 || layout == null)
+                if (!selected)
                     continue;
                 _generator.AddSubmesh(item, true);
-                _items.Add((item, layout));
+                _items.Add(item);
             }
             if (_items.Count == 0)
             {
@@ -379,7 +296,7 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
                 };
             for (var sub = 0; sub < _items.Count; sub++)
             {
-                var (item, layout) = _items[sub];
+                var item = _items[sub];
                 var indices = _generator.Indices.Items[sub];
                 if (indices.Count == 0)
                     continue;
@@ -402,39 +319,10 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
                     var a = Read(indices.Items[i]);
                     var b = Read(indices.Items[i + 1]);
                     var c = Read(indices.Items[i + 2]);
-                    var template = GetTemplate(new Key(layout, a.Uv, b.Uv, c.Uv));
-                    for (var vertex = 0; vertex < template.Length; vertex += 3)
-                    {
-                        _a[0] = Vertex.Apply(
-                            template[vertex],
-                            a,
-                            b,
-                            c,
-                            _skeleton.tintBlack,
-                            _skeleton.addNormals,
-                            _skeleton.calculateTangents
-                        );
-                        _a[1] = Vertex.Apply(
-                            template[vertex + 1],
-                            a,
-                            b,
-                            c,
-                            _skeleton.tintBlack,
-                            _skeleton.addNormals,
-                            _skeleton.calculateTangents
-                        );
-                        _a[2] = Vertex.Apply(
-                            template[vertex + 2],
-                            a,
-                            b,
-                            c,
-                            _skeleton.tintBlack,
-                            _skeleton.addNormals,
-                            _skeleton.calculateTangents
-                        );
-                        var count = layout.Region.BottomCrop ? Clip(_a, 3, _b, _bottom, true) : 3;
-                        Emit(layout.Region.BottomCrop ? _b : _a, count);
-                    }
+                    _a[0] = a;
+                    _a[1] = b;
+                    _a[2] = c;
+                    Emit(_a, 3);
                 }
             }
             _mesh.Clear();
@@ -485,72 +373,9 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
     private bool Inside(Vector3 position) =>
         _opening.Contains(position.x * _fit.Scale + _fit.X, position.y * _fit.Scale + _fit.Y);
 
-    private Weighted[] GetTemplate(Key key)
+    private Sprite CreateRing(PortraitSlotPlan plan, PortraitComposition fit, out Rect bounds)
     {
-        if (_cache.TryGetValue(key, out var node))
-        {
-            _recent.Remove(node);
-            _recent.AddFirst(node);
-            return node.Value.Vertices;
-        }
-        _weights.Clear();
-        _a[0] = new Vertex { Position = Vector3.right, Uv = key.A };
-        _a[1] = new Vertex { Position = Vector3.up, Uv = key.B };
-        _a[2] = new Vertex { Position = Vector3.forward, Uv = key.C };
-        var minX = Math.Min(key.A.x, Math.Min(key.B.x, key.C.x));
-        var maxX = Math.Max(key.A.x, Math.Max(key.B.x, key.C.x));
-        var minY = Math.Min(key.A.y, Math.Min(key.B.y, key.C.y));
-        var maxY = Math.Max(key.A.y, Math.Max(key.B.y, key.C.y));
-        var layout = key.Layout;
-        if (++layout.Stamp == 0)
-        {
-            Array.Clear(layout.Seen, 0, layout.Seen.Length);
-            layout.Stamp = 1;
-        }
-        for (var row = layout.Row(minY); row <= layout.Row(maxY); row++)
-            foreach (var id in layout.Rows[row])
-            {
-                if (++_work > 500_000)
-                    throw new InvalidOperationException(
-                        "Portrait clipping work exceeds its limit."
-                    );
-                if (layout.Seen[id] == layout.Stamp)
-                    continue;
-                layout.Seen[id] = layout.Stamp;
-                var r = layout.Rectangles[id];
-                if (r.Right <= minX || r.Left >= maxX || r.Top <= minY || r.Bottom >= maxY)
-                    continue;
-                Array.Copy(_a, _boxA, 3);
-                var count = Clip(_boxA, 3, _boxB, new Plane(1, 0, -r.Left, true), true);
-                count = Clip(_boxB, count, _boxA, new Plane(-1, 0, r.Right, true), true);
-                count = Clip(_boxA, count, _boxB, new Plane(0, 1, -r.Bottom, true), true);
-                count = Clip(_boxB, count, _boxA, new Plane(0, -1, r.Top, true), true);
-                for (var i = 1; i < count - 1; i++)
-                {
-                    _weights.Add(new(_boxA[0].Position, _boxA[0].Uv));
-                    _weights.Add(new(_boxA[i].Position, _boxA[i].Uv));
-                    _weights.Add(new(_boxA[i + 1].Position, _boxA[i + 1].Uv));
-                }
-            }
-        var vertices = _weights.ToArray();
-        // A moving native clip can keep producing new UV keys, so evict old templates to keep animation running.
-        if (vertices.Length <= MaxVertices)
-        {
-            while (_recent.Count >= 8192 || _cachedVertices + vertices.Length > MaxVertices)
-            {
-                var last = _recent.Last!;
-                _cachedVertices -= last.Value.Vertices.Length;
-                _cache.Remove(last.Value.Key);
-                _recent.RemoveLast();
-            }
-            _cachedVertices += vertices.Length;
-            _cache.Add(key, _recent.AddFirst(new Template(key, vertices)));
-        }
-        return vertices;
-    }
-
-    private Sprite CreateRing(PortraitFrameGeometry frame, PortraitComposition fit, out Rect bounds)
-    {
+        var frame = plan.Frame;
         var points = new List<PortraitPoint>
         {
             new(frame.Left + frame.Bevel, frame.Bottom),
@@ -579,10 +404,10 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
             )
             .ToArray();
         bounds = Rect.MinMaxRect(
-            (frame.Left - frame.Width * PortraitBreakoutPlan.SideLimit - fit.X) / fit.Scale,
-            (frame.Bottom - fit.Y) / fit.Scale,
-            (frame.Right + frame.Width * PortraitBreakoutPlan.SideLimit - fit.X) / fit.Scale,
-            (frame.Top + frame.Height * PortraitBreakoutPlan.TopLimit - fit.Y) / fit.Scale
+            (plan.ExteriorLeft - fit.X) / fit.Scale,
+            (plan.ExteriorBottom - fit.Y) / fit.Scale,
+            (plan.ExteriorRight - fit.X) / fit.Scale,
+            (frame.Top + frame.Height * PortraitFrameGeometry.TopLimit - fit.Y) / fit.Scale
         );
         var rectangle = bounds;
         var vertices = new List<Vector2>();
@@ -736,8 +561,6 @@ internal sealed class NativePortraitLayeredRenderer : IDisposable
             Object.Destroy(_ringObject);
         foreach (var material in _materialsBySource.Values)
             Object.Destroy(material);
-        _cache.Clear();
-        _recent.Clear();
         _materialsBySource.Clear();
         Object.Destroy(_ring);
         Object.Destroy(_mesh);

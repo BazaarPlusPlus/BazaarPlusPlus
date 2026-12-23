@@ -119,15 +119,15 @@ public sealed class SettingsDockRowTests
         var row = AnimatedHeroPortraitsSettingsDockEntry.Create().Build(settings);
 
         Assert.Equal("AnimatedHeroPortraits", row.Key);
-        Assert.False(row.ReadToggle!());
-        row.WriteToggle!(true);
-        Assert.True(settings.EnableAnimatedHeroPortraitsConfig.Value);
-        Assert.True(row.ReadToggle());
+        Assert.True(row.ReadToggle!());
+        row.WriteToggle!(false);
+        Assert.False(settings.EnableAnimatedHeroPortraitsConfig.Value);
+        Assert.False(row.ReadToggle());
     }
 
     [Fact]
-    public void Animated_portraits_start_disabled_in_a_new_configuration() =>
-        Assert.False(Settings().EnableAnimatedHeroPortraitsConfig.Value);
+    public void Animated_portraits_start_enabled_in_a_new_configuration() =>
+        Assert.True(Settings().EnableAnimatedHeroPortraitsConfig.Value);
 
     [Theory]
     [InlineData(true)]

@@ -166,8 +166,8 @@ public sealed class BppSettings
         EnableAnimatedHeroPortraitsConfig = config.Bind(
             "AnimatedHeroPortraits",
             "Enabled",
-            false,
-            "Desktop: animate static hero portraits using each skin's character animation. Turn off to restore the original portraits."
+            true,
+            "Animate supported static hero portraits. Turn off to restore the original portraits."
         );
         EnableClassicHeroSelectionConfig = config.Bind(
             "ClassicHeroSelection",

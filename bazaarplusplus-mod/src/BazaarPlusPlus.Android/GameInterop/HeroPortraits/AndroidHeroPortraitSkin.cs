@@ -25,6 +25,6 @@ internal sealed record AndroidHeroPortraitSkin(
                 : skin.animatedPortraitIdleAnimationName,
             skin.animatedPortraitPrefabReference != null
                 && skin.animatedPortraitPrefabReference.RuntimeKeyIsValid(),
-            skin.portraitTextureReference?.RuntimeKey?.ToString() ?? ""
+            skin.portraitTextureReference?.AssetGUID ?? ""
         );
 }

@@ -22,32 +22,23 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
 {
     private const int MaxVertices = 100_000;
 
-    private readonly record struct Key(Layout Layout, Float2 A, Float2 B, Float2 C);
-
-    private readonly record struct Weighted(Float3 Weights, Float2 Uv);
-
-    private sealed record Template(Key Key, Weighted[] Vertices);
-
     private readonly SkeletonAnimation _skeleton;
+    private readonly Slot[] _hidden;
+    private readonly (Slot Slot, string Name, float Alpha)[] _reveal;
     private readonly UpdateBonesDelegate _updateRoles;
     private readonly SkeletonRenderer.InstructionDelegate _render;
     private readonly MeshGenerator _generator = new();
     private readonly SkeletonRendererInstruction _instruction = new();
     private readonly NativeCollections.List<Slot> _separators = new();
-    private readonly List<(SubmeshInstruction Instruction, Layout Layout)> _items = new();
+    private readonly List<SubmeshInstruction> _items = new();
     private readonly Dictionary<int, Material> _materialsBySource = new();
-    private readonly Dictionary<Key, LinkedListNode<Template>> _cache = new();
-    private readonly LinkedList<Template> _recent = new();
     private readonly Mesh _source;
     private readonly Mesh _mesh;
     private readonly MeshRenderer _renderer;
     private readonly GameObject _object,
         _ringObject;
     private readonly Sprite _ring;
-    private readonly Dictionary<string, Layout> _regions;
-    private readonly Dictionary<IntPtr, int> _pages;
-    private readonly Dictionary<(IntPtr, int), Layout?> _attachments = new();
-    private readonly Plane _bottom;
+    private readonly bool[] _foreground;
     private readonly PortraitFrameGeometry _opening;
     private readonly PortraitComposition _fit;
     private readonly NativeCollections.List<Vector3> _positions = new(),
@@ -61,16 +52,12 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
     private readonly NativeCollections.List<Color32> _colors = new();
     private readonly NativeCollections.List<Material> _materials = new();
     private readonly List<NativeCollections.List<int>> _triangles = new();
-    private readonly List<Weighted> _weights = new();
     private readonly MaterialPropertyBlock _properties = new();
     private readonly Vertex[] _a = new Vertex[64],
         _b = new Vertex[64],
         _outside = new Vertex[64];
-    private readonly Vertex[] _boxA = new Vertex[64],
-        _boxB = new Vertex[64];
     private int _submesh,
-        _work,
-        _cachedVertices;
+        _work;
     private bool _disposed,
         _suppressed = true;
 
@@ -118,10 +105,9 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
         };
     }
 
-    private readonly struct Plane(float a, float b, float c, bool uv = false)
+    private readonly struct Plane(float a, float b, float c)
     {
-        internal float Distance(Vertex p) =>
-            uv ? a * p.Uv.X + b * p.Uv.Y + c : a * p.Position.X + b * p.Position.Y + c;
+        internal float Distance(Vertex p) => a * p.Position.X + b * p.Position.Y + c;
     }
 
     private struct Vertex
@@ -145,65 +131,19 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
                 Tangent = Float4.Lerp(a.Tangent, b.Tangent, t),
                 Color = Float4.Lerp(a.Color, b.Color, t),
             };
-
-        internal static Vertex Apply(
-            Weighted p,
-            Vertex a,
-            Vertex b,
-            Vertex c,
-            MeshGenerator.Settings settings
-        )
-        {
-            var w = p.Weights;
-            return new Vertex
-            {
-                Position = a.Position * w.X + b.Position * w.Y + c.Position * w.Z,
-                Uv = p.Uv,
-                Color = a.Color * w.X + b.Color * w.Y + c.Color * w.Z,
-                Uv2 = settings.tintBlack ? a.Uv2 * w.X + b.Uv2 * w.Y + c.Uv2 * w.Z : default,
-                Uv3 = settings.tintBlack ? a.Uv3 * w.X + b.Uv3 * w.Y + c.Uv3 * w.Z : default,
-                Normal = settings.addNormals
-                    ? a.Normal * w.X + b.Normal * w.Y + c.Normal * w.Z
-                    : default,
-                Tangent = settings.calculateTangents
-                    ? a.Tangent * w.X + b.Tangent * w.Y + c.Tangent * w.Z
-                    : default,
-            };
-        }
-    }
-
-    private sealed class Layout
-    {
-        internal readonly PortraitBreakoutRegion Region;
-        internal readonly PortraitFrameGeometry[] Rectangles;
-        internal readonly List<int>[] Rows = Enumerable
-            .Range(0, 16)
-            .Select(_ => new List<int>())
-            .ToArray();
-        internal readonly uint[] Seen;
-        internal uint Stamp;
-
-        internal Layout(PortraitBreakoutRegion region)
-        {
-            Region = region;
-            Rectangles = region.Rectangles();
-            Seen = new uint[Rectangles.Length];
-            for (var i = 0; i < Rectangles.Length; i++)
-            for (var row = Row(Rectangles[i].Bottom); row <= Row(Rectangles[i].Top); row++)
-                Rows[row].Add(i);
-        }
-
-        internal int Row(float v) =>
-            Math.Max(0, Math.Min(15, (int)((v - Region.Uv.Bottom) * 16 / Region.Uv.Height)));
     }
 
     private AndroidPortraitLayeredRenderer(
         SkeletonAnimation skeleton,
-        PortraitBreakoutPlan plan,
+        PortraitSlotPlan plan,
         PortraitComposition fit
     )
     {
         _skeleton = skeleton;
+        _hidden = (plan.Hidden ?? []).Select(name => skeleton.Skeleton.FindSlot(name)).ToArray();
+        _reveal = (plan.Reveal ?? new())
+            .Select(pair => (skeleton.Skeleton.FindSlot(pair.Key), pair.Key, pair.Value))
+            .ToArray();
         _updateRoles =
             DelegateSupport.ConvertDelegate<UpdateBonesDelegate>(
                 (Action<ISkeletonAnimation>)UpdateRoles
@@ -215,16 +155,10 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             ) ?? throw new InvalidOperationException("Could not bind the portrait mesh callback.");
         _opening = plan.Frame;
         _fit = fit;
-        _regions = plan.Regions.ToDictionary(
-            r => r.Part,
-            r => new Layout(r),
-            StringComparer.Ordinal
-        );
-        _pages = AndroidPortraitPoseCapture
-            .Pages(skeleton)
-            .Select((page, i) => (page, i))
-            .ToDictionary(p => p.page.Pointer, p => p.i);
-        _bottom = new Plane(0, fit.Scale, fit.Y - plan.Frame.Bottom - plan.Frame.Height * 0.08f);
+        // Slot indices are stable across attachment swaps and draw-order changes.
+        _foreground = new bool[skeleton.Skeleton.Slots.Count];
+        foreach (var name in plan.Parts)
+            _foreground[skeleton.Skeleton.FindSlot(name).Data.Index] = true;
         try
         {
             _source = new Mesh { name = "BPP_PortraitNativeGeometry" };
@@ -243,7 +177,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             _renderer.sortingLayerID = 0;
             _renderer.sortingOrder = 2;
             _renderer.enabled = false;
-            _ring = CreateRing(plan.Frame, fit, out var bounds);
+            _ring = CreateRing(plan, fit, out var bounds);
             _ringObject = new GameObject("BPP_PortraitExteriorMask");
             _ringObject.layer = skeleton.gameObject.layer;
             _ringObject.transform.SetParent(skeleton.transform, false);
@@ -268,11 +202,11 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
 
     internal static AndroidPortraitLayeredRenderer? TryCreate(
         SkeletonAnimation skeleton,
-        PortraitBreakoutPlan plan,
+        PortraitSlotPlan plan,
         PortraitComposition fit
     )
     {
-        if (plan.Regions.Length == 0)
+        if (plan.Parts.Length == 0 && plan.Hidden == null && plan.Reveal == null)
             return null;
         var view = new AndroidPortraitLayeredRenderer(skeleton, plan, fit);
         try
@@ -305,6 +239,15 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             _renderer.enabled = !(suppress || Failed);
     }
 
+    private static bool Drawable(Slot slot)
+    {
+        if (!slot.Bone.Active || slot.A <= 0)
+            return false;
+        var attachment = slot.Attachment;
+        return attachment?.TryCast<RegionAttachment>()?.A > 0
+            || attachment?.TryCast<MeshAttachment>()?.A > 0;
+    }
+
     private void UpdateRoles(ISkeletonAnimation animation)
     {
         if (_disposed || Failed)
@@ -321,50 +264,33 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
 
     private void RefreshRoles()
     {
+        // Animation timelines can reattach hidden art on every update. Modify
+        // only this portrait instance, before either mesh is generated.
+        foreach (var slot in _hidden)
+            slot.Attachment = null;
+        foreach (var (slot, name, alpha) in _reveal)
+        {
+            if (slot.Attachment == null)
+                _skeleton.Skeleton.SetAttachment(name, name);
+            slot.A = alpha;
+        }
         _separators.Clear();
-        Layout? previous = null;
+        var previous = false;
         var first = true;
         var order = _skeleton.Skeleton.DrawOrder;
         var items = order.Items;
         for (var i = 0; i < order.Count; i++)
         {
             var slot = items[i];
-            if (AndroidPortraitPoseCapture.Drawable(slot))
+            if (Drawable(slot))
             {
-                var current = Region(slot);
-                if (!first && !ReferenceEquals(previous, current))
+                var current = _foreground[slot.Data.Index];
+                if (!first && previous != current)
                     _separators.Add(slot);
                 previous = current;
                 first = false;
             }
         }
-    }
-
-    private Layout? Region(Slot slot)
-    {
-        var key = (slot.Attachment.Pointer, slot.Data.Index);
-        if (!_attachments.TryGetValue(key, out var layout))
-        {
-            _regions.TryGetValue(
-                AndroidPortraitPoseCapture.PartKey(slot.Data.Index, slot.Attachment.Name),
-                out layout
-            );
-            _attachments.Add(key, layout);
-        }
-        if (layout == null)
-            return null;
-        var attachment = slot.Attachment;
-        var quad = attachment.TryCast<RegionAttachment>();
-        var mesh = attachment.TryCast<MeshAttachment>();
-        if (quad?.Sequence != null || mesh?.Sequence != null)
-            return null;
-        var region = (quad?.Region ?? mesh?.Region)?.TryCast<AtlasRegion>();
-        return
-            region != null
-            && _pages.TryGetValue(region.page.Pointer, out var page)
-            && page == layout.Region.Page
-            ? layout
-            : null;
     }
 
     private void Render(SkeletonRendererInstruction _)
@@ -405,18 +331,17 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
                 var item = instructionItems[i];
                 if (item.rawVertexCount == 0 || !PortraitObject.Alive(item.material))
                     continue;
-                Layout? layout = null;
-                var count = 0;
+                var selected = false;
                 for (var slot = item.startSlot; slot < item.endSlot; slot++)
-                    if (AndroidPortraitPoseCapture.Drawable(slots[slot]))
+                    if (Drawable(slots[slot]))
                     {
-                        layout = Region(slots[slot]);
-                        count++;
+                        selected = _foreground[slots[slot].Data.Index];
+                        break;
                     }
-                if (count != 1 || layout == null)
+                if (!selected)
                     continue;
                 _generator.AddSubmesh(item, true);
-                _items.Add((item, layout));
+                _items.Add(item);
             }
             if (_items.Count == 0)
             {
@@ -467,7 +392,7 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
                 };
             for (var sub = 0; sub < _items.Count; sub++)
             {
-                var (item, layout) = _items[sub];
+                var item = _items[sub];
                 var indices = _generator.submeshes.Items[sub];
                 var indexCount = indices.Count;
                 if (indexCount == 0)
@@ -495,14 +420,10 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
                     var a = ReadVertex(faces[i]);
                     var b = ReadVertex(faces[i + 1]);
                     var c = ReadVertex(faces[i + 2]);
-                    var template = GetTemplate(new Key(layout, a.Uv, b.Uv, c.Uv));
-                    for (var vertex = 0; vertex < template.Length; vertex += 3)
-                    {
-                        for (var corner = 0; corner < 3; corner++)
-                            _a[corner] = Vertex.Apply(template[vertex + corner], a, b, c, settings);
-                        var count = layout.Region.BottomCrop ? Clip(_a, 3, _b, _bottom, true) : 3;
-                        Emit(layout.Region.BottomCrop ? _b : _a, count, settings);
-                    }
+                    _a[0] = a;
+                    _a[1] = b;
+                    _a[2] = c;
+                    Emit(_a, 3, settings);
                 }
             }
             _mesh.Clear();
@@ -560,72 +481,9 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
     private bool Inside(Vector3 position) =>
         _opening.Contains(position.x * _fit.Scale + _fit.X, position.y * _fit.Scale + _fit.Y);
 
-    private Weighted[] GetTemplate(Key key)
+    private Sprite CreateRing(PortraitSlotPlan plan, PortraitComposition fit, out Rect bounds)
     {
-        if (_cache.TryGetValue(key, out var node))
-        {
-            _recent.Remove(node);
-            _recent.AddFirst(node);
-            return node.Value.Vertices;
-        }
-        _weights.Clear();
-        _a[0] = new Vertex { Position = Float3.UnitX, Uv = key.A };
-        _a[1] = new Vertex { Position = Float3.UnitY, Uv = key.B };
-        _a[2] = new Vertex { Position = Float3.UnitZ, Uv = key.C };
-        var minX = Math.Min(key.A.X, Math.Min(key.B.X, key.C.X));
-        var maxX = Math.Max(key.A.X, Math.Max(key.B.X, key.C.X));
-        var minY = Math.Min(key.A.Y, Math.Min(key.B.Y, key.C.Y));
-        var maxY = Math.Max(key.A.Y, Math.Max(key.B.Y, key.C.Y));
-        var layout = key.Layout;
-        if (++layout.Stamp == 0)
-        {
-            Array.Clear(layout.Seen, 0, layout.Seen.Length);
-            layout.Stamp = 1;
-        }
-        for (var row = layout.Row(minY); row <= layout.Row(maxY); row++)
-            foreach (var id in layout.Rows[row])
-            {
-                if (++_work > 500_000)
-                    throw new InvalidOperationException(
-                        "Portrait clipping work exceeds its limit."
-                    );
-                if (layout.Seen[id] == layout.Stamp)
-                    continue;
-                layout.Seen[id] = layout.Stamp;
-                var r = layout.Rectangles[id];
-                if (r.Right <= minX || r.Left >= maxX || r.Top <= minY || r.Bottom >= maxY)
-                    continue;
-                Array.Copy(_a, _boxA, 3);
-                var count = Clip(_boxA, 3, _boxB, new Plane(1, 0, -r.Left, true), true);
-                count = Clip(_boxB, count, _boxA, new Plane(-1, 0, r.Right, true), true);
-                count = Clip(_boxA, count, _boxB, new Plane(0, 1, -r.Bottom, true), true);
-                count = Clip(_boxB, count, _boxA, new Plane(0, -1, r.Top, true), true);
-                for (var i = 1; i < count - 1; i++)
-                {
-                    _weights.Add(new(_boxA[0].Position, _boxA[0].Uv));
-                    _weights.Add(new(_boxA[i].Position, _boxA[i].Uv));
-                    _weights.Add(new(_boxA[i + 1].Position, _boxA[i + 1].Uv));
-                }
-            }
-        var vertices = _weights.ToArray();
-        // A moving native clip can keep producing new UV keys, so evict old templates to keep animation running.
-        if (vertices.Length <= MaxVertices)
-        {
-            while (_recent.Count >= 8192 || _cachedVertices + vertices.Length > MaxVertices)
-            {
-                var last = _recent.Last!;
-                _cachedVertices -= last.Value.Vertices.Length;
-                _cache.Remove(last.Value.Key);
-                _recent.RemoveLast();
-            }
-            _cachedVertices += vertices.Length;
-            _cache.Add(key, _recent.AddFirst(new Template(key, vertices)));
-        }
-        return vertices;
-    }
-
-    private Sprite CreateRing(PortraitFrameGeometry frame, PortraitComposition fit, out Rect bounds)
-    {
+        var frame = plan.Frame;
         var points = new List<PortraitPoint>
         {
             new(frame.Left + frame.Bevel, frame.Bottom),
@@ -654,10 +512,10 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
             )
             .ToArray();
         bounds = Rect.MinMaxRect(
-            (frame.Left - frame.Width * PortraitBreakoutPlan.SideLimit - fit.X) / fit.Scale,
-            (frame.Bottom - fit.Y) / fit.Scale,
-            (frame.Right + frame.Width * PortraitBreakoutPlan.SideLimit - fit.X) / fit.Scale,
-            (frame.Top + frame.Height * PortraitBreakoutPlan.TopLimit - fit.Y) / fit.Scale
+            (plan.ExteriorLeft - fit.X) / fit.Scale,
+            (plan.ExteriorBottom - fit.Y) / fit.Scale,
+            (plan.ExteriorRight - fit.X) / fit.Scale,
+            (frame.Top + frame.Height * PortraitFrameGeometry.TopLimit - fit.Y) / fit.Scale
         );
         var rectangle = bounds;
         var vertices = new List<Vector2>();
@@ -815,8 +673,6 @@ internal sealed class AndroidPortraitLayeredRenderer : IDisposable
         DestroyGeometry();
         foreach (var material in _materialsBySource.Values)
             PortraitObject.Destroy(material);
-        _cache.Clear();
-        _recent.Clear();
         _materialsBySource.Clear();
     }
 

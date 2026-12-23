@@ -32,18 +32,15 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
     private bool _directAppearance;
     private bool _ownsInitialSuppression;
 
-    internal PortraitComposition Composition { get; }
     internal bool Layered => _layers != null;
     internal int RenderParts => _layers?.PartCount ?? 1;
 
     private AndroidAnimatedHeroPortrait(
         SpriteRenderer portrait,
-        PortraitComposition composition,
         bool? originalPortraitEnabled,
         bool directAppearance
     )
     {
-        Composition = composition;
         _portrait = portrait;
         _sprite = portrait.sprite;
         _originalPortraitEnabled = originalPortraitEnabled ?? portrait.enabled;
@@ -73,14 +70,16 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
     {
         var view = new AndroidAnimatedHeroPortrait(
             portrait,
-            prepared.Composition,
             originalPortraitEnabled,
             keepStaticHidden?.Invoke() == true
         );
         try
         {
             view.Build(
-                skin,
+                skin with
+                {
+                    IdleAnimation = prepared.Animation,
+                },
                 prepared.Source,
                 prepared.Composition,
                 prepared.Opening,
@@ -100,7 +99,7 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         SkeletonAnimation source,
         PortraitComposition composition,
         Rect opening,
-        PortraitBreakoutPlan plan
+        PortraitSlotPlan plan
     )
     {
         SkinName = skin.Name;
@@ -132,7 +131,8 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         if (idle == null)
             throw new InvalidOperationException("The skin has no display idle animation.");
         var track = _skeleton.AnimationState.SetAnimation(0, idle, true);
-        track.TrackTime = composition.PoseTime;
+        if (plan.LoopEnd > 0 && plan.LoopEnd < idle.Duration)
+            track.AnimationEnd = plan.LoopEnd;
         _skeleton.Update(0f);
         _skeleton.LateUpdate();
         _renderer = character.GetComponent<MeshRenderer>();
@@ -148,7 +148,7 @@ internal sealed class AndroidAnimatedHeroPortrait : IDisposable
         // The fit is in reference-image-height units. Convert once into the Sprite's own
         // coordinates; its parent already carries the game's authored skin offsets/scale.
         var height = _sprite.rect.height / _sprite.pixelsPerUnit;
-        var applied = plan.Apply(composition);
+        var applied = composition;
         var scale = applied.Scale * height;
         character.transform.localRotation = Quaternion.identity;
         character.transform.localScale = Vector3.one * scale;

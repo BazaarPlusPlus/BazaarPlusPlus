@@ -10,7 +10,8 @@ internal static class NativePortraitFrameMask
     // our own silhouette in the portrait plane instead of copying the game's mesh vertices.
     internal static Rect ReadOpening(SpriteRenderer portrait)
     {
-        var encounter = portrait.GetComponentInParent<EncounterController>();
+        // BoardBuilder activates the frame only after setup. A cached rig can be ready earlier.
+        var encounter = portrait.GetComponentInParent<EncounterController>(true);
         var background = encounter != null ? encounter.backgroundRenderer : null;
         if (
             background == null
@@ -54,34 +55,6 @@ internal static class NativePortraitFrameMask
             (opening.xMax + pivot.x) / height,
             (opening.yMax + pivot.y) / height
         );
-    }
-
-    internal static Sprite Create(PortraitImage image, out Texture2D texture)
-    {
-        texture = new Texture2D(image.Width, image.Height, TextureFormat.RGBA32, false, true)
-        {
-            name = "BPP_PortraitAdmissionMask",
-            filterMode = FilterMode.Point,
-            wrapMode = TextureWrapMode.Clamp,
-        };
-        try
-        {
-            texture.LoadRawTextureData(image.Rgba);
-            texture.Apply(false, true);
-            return Sprite.Create(
-                texture,
-                new Rect(0, 0, image.Width, image.Height),
-                new Vector2(0.5f, 0.5f),
-                image.Width,
-                0,
-                SpriteMeshType.FullRect
-            );
-        }
-        catch
-        {
-            UnityEngine.Object.Destroy(texture);
-            throw;
-        }
     }
 
     internal static Sprite Create(Rect opening, out Rect maskBounds)

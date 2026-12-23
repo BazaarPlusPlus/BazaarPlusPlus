@@ -11,7 +11,8 @@ internal static class AndroidPortraitFrameMask
     // our own silhouette in the portrait plane instead of copying the game's mesh vertices.
     internal static Rect ReadOpening(SpriteRenderer portrait)
     {
-        var encounter = portrait.GetComponentInParent<EncounterController>();
+        // BoardBuilder activates the frame only after setup. A cached rig can be ready earlier.
+        var encounter = portrait.GetComponentInParent<EncounterController>(true);
         var background = PortraitObject.Alive(encounter) ? encounter.backgroundRenderer : null;
         var filter = PortraitObject.Alive(background)
             ? background.GetComponent<MeshFilter>()

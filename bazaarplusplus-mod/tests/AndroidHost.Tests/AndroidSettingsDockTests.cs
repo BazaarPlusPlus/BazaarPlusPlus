@@ -378,19 +378,19 @@ public sealed class AndroidSettingsDockTests
         Assert.Equal(expected, TouchPreviewTextSize.Wrap("x", percent));
 
     [Fact]
-    public void Animated_portraits_start_off_and_follow_the_shared_setting()
+    public void Animated_portraits_start_on_and_follow_the_shared_setting()
     {
         var dock = new Dock();
         var row = dock.Row("AnimatedHeroPortraits");
         Assert.Equal("Animated Portraits", row.ResolveLabel("en"));
         Assert.Equal("动态英雄头像", row.ResolveLabel("zh-Hans"));
-        Assert.False(row.ReadToggle!());
+        Assert.True(row.ReadToggle!());
 
-        row.WriteToggle!(true);
-        Assert.True(dock.Store.Bool("AnimatedHeroPortraits", "Enabled").Value);
-        Assert.True(row.ReadToggle());
-        dock.Shared.EnableAnimatedHeroPortraitsConfig.Value = false;
+        row.WriteToggle!(false);
+        Assert.False(dock.Store.Bool("AnimatedHeroPortraits", "Enabled").Value);
         Assert.False(row.ReadToggle());
+        dock.Shared.EnableAnimatedHeroPortraitsConfig.Value = true;
+        Assert.True(row.ReadToggle());
         Assert.Empty(dock.Calls);
     }
 
