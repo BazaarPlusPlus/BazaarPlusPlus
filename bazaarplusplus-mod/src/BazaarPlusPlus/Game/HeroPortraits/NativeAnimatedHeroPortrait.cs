@@ -29,18 +29,15 @@ internal sealed class NativeAnimatedHeroPortrait : IDisposable
     private bool _directAppearance;
     private bool _ownsInitialSuppression;
 
-    internal PortraitComposition Composition { get; }
     internal bool Layered => _layers != null;
     internal int RenderParts => _layers?.PartCount ?? 1;
 
     private NativeAnimatedHeroPortrait(
         SpriteRenderer portrait,
-        PortraitComposition composition,
         bool? originalForceOff,
         bool directAppearance
     )
     {
-        Composition = composition;
         _portrait = portrait;
         _sprite = portrait.sprite;
         _originalForceRenderingOff = originalForceOff ?? portrait.forceRenderingOff;
@@ -62,14 +59,16 @@ internal sealed class NativeAnimatedHeroPortrait : IDisposable
     {
         var view = new NativeAnimatedHeroPortrait(
             portrait,
-            prepared.Composition,
             originalForceOff,
             keepStaticHidden?.Invoke() == true
         );
         try
         {
             view.Build(
-                skin,
+                skin with
+                {
+                    IdleAnimation = prepared.Animation,
+                },
                 prepared.Source,
                 prepared.Composition,
                 prepared.Opening,
@@ -89,7 +88,7 @@ internal sealed class NativeAnimatedHeroPortrait : IDisposable
         SkeletonAnimation source,
         PortraitComposition composition,
         Rect opening,
-        PortraitBreakoutPlan plan
+        PortraitSlotPlan plan
     )
     {
         var character = Object.Instantiate(source.gameObject, _root.transform, false);
@@ -115,7 +114,8 @@ internal sealed class NativeAnimatedHeroPortrait : IDisposable
         if (idle == null)
             throw new InvalidOperationException("The skin has no display idle animation.");
         var track = _skeleton.AnimationState.SetAnimation(0, idle, true);
-        track.TrackTime = composition.PoseTime;
+        if (plan.LoopEnd > 0 && plan.LoopEnd < idle.Duration)
+            track.AnimationEnd = plan.LoopEnd;
         _skeleton.Update(0f);
         _skeleton.LateUpdate();
         _renderer = character.GetComponent<MeshRenderer>();
@@ -132,7 +132,7 @@ internal sealed class NativeAnimatedHeroPortrait : IDisposable
         // The fit is in reference-image-height units. Convert once into the Sprite's own
         // coordinates; its parent already carries the game's authored skin offsets/scale.
         var height = _sprite.rect.height / _sprite.pixelsPerUnit;
-        var applied = plan.Apply(composition);
+        var applied = composition;
         var scale = applied.Scale * height;
         character.transform.localRotation = Quaternion.identity;
         character.transform.localScale = Vector3.one * scale;

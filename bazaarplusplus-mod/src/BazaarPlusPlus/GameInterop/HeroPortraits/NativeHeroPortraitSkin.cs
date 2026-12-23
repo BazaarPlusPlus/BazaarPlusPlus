@@ -26,6 +26,6 @@ internal sealed record NativeHeroPortraitSkin(
                 : skin.animatedPortraitIdleAnimationName,
             skin.animatedPortraitPrefabReference != null
                 && skin.animatedPortraitPrefabReference.RuntimeKeyIsValid(),
-            skin.portraitTextureReference?.RuntimeKey?.ToString() ?? ""
+            skin.portraitTextureReference?.AssetGUID ?? ""
         );
 }

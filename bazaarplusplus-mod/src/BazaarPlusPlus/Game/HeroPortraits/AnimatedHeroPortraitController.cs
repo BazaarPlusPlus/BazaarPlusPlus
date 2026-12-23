@@ -21,15 +21,11 @@ internal sealed class AnimatedHeroPortraitController : MonoBehaviour
     private PortraitPreparation? _preparation;
     private long _setupGeneration;
 
-    internal void Initialize(
-        BppSettings config,
-        NativeHeroPortraitCatalog catalog,
-        string cacheDirectory
-    )
+    internal void Initialize(BppSettings config, NativeHeroPortraitCatalog catalog)
     {
         _config = config;
         _catalog = catalog;
-        _preparation = new PortraitPreparation(cacheDirectory);
+        _preparation = new PortraitPreparation();
     }
 
     private void Update()
@@ -72,7 +68,7 @@ internal sealed class AnimatedHeroPortraitController : MonoBehaviour
                 continue;
             if (!Services.TryGet<AssetLoader>(out var loader) || loader == null)
                 continue;
-            if (_preparation == null)
+            if (_preparation == null || !_preparation.HasPreparedCandidate(skin))
                 continue;
             var slot = new Slot(this, portrait, portrait.sprite, _preparation);
             _slots.Add(portrait, slot);
@@ -125,7 +121,7 @@ internal sealed class AnimatedHeroPortraitController : MonoBehaviour
         if (
             sprite == null
             || !_catalog.TryResolve(sprite, out var skin, out _)
-            || !_preparation.HasPreparedCandidate(sprite, skin)
+            || !_preparation.HasPreparedCandidate(skin)
             || !Services.TryGet<AssetLoader>(out var loader)
             || loader == null
         )
@@ -269,13 +265,7 @@ internal sealed class AnimatedHeroPortraitController : MonoBehaviour
                     || !_owner.IsCurrent(this, _portrait)
                 )
                     return;
-                var prepared = await _preparation.PrepareAsync(
-                    _portrait,
-                    skin,
-                    prefab,
-                    _cancellation.Token,
-                    ReleaseStatic
-                );
+                var prepared = _preparation.Prepare(_portrait, skin, prefab, _cancellation.Token);
                 if (
                     _disposed
                     || _portrait == null
@@ -317,8 +307,6 @@ internal sealed class AnimatedHeroPortraitController : MonoBehaviour
                             ("skin", skinName),
                             ("sprite", Sprite.name),
                             ("matched", view != null),
-                            ("inliers", view?.Composition.Inliers ?? 0),
-                            ("fit_error", view?.Composition.Error ?? 0f),
                             ("layered", view?.Layered ?? false),
                             ("render_parts", view?.RenderParts ?? 0),
                         ]

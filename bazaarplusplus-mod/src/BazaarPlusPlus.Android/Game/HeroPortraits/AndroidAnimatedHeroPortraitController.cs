@@ -12,14 +12,11 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Android.Game.HeroPortraits;
 
-internal sealed class AndroidAnimatedHeroPortraitController(
-    BppSettings config,
-    string cacheDirectory
-) : IDisposable
+internal sealed class AndroidAnimatedHeroPortraitController(BppSettings config) : IDisposable
 {
     private readonly Dictionary<int, Slot> _slots = new();
     private readonly List<int> _removed = new();
-    private readonly AndroidPortraitPreparation _preparation = new(cacheDirectory);
+    private readonly AndroidPortraitPreparation _preparation = new();
     private readonly PortraitPlaybackPolicy _policy = new(
         AndroidMotion.AnimationsEnabled,
         static () =>
@@ -76,7 +73,6 @@ internal sealed class AndroidAnimatedHeroPortraitController(
             return;
         _nextRefresh = Time.unscaledTime + 0.25f;
         Catalog.Prune();
-        _preparation.Prune();
         if (!enabled)
             return;
         using var scope = AndroidMainThread.Host.Enter();
@@ -95,6 +91,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
             var sprite = portrait.sprite;
             if (
                 !Catalog.TryResolve(sprite, out var skin)
+                || !_preparation.HasPreparedCandidate(skin)
                 || !Services.TryGet<AssetLoader>(out var loader)
                 || loader == null
                 || loader.WasCollected
@@ -127,7 +124,6 @@ internal sealed class AndroidAnimatedHeroPortraitController(
         // additive loads (such as GameplayLoading) must not drop live portraits or in-flight setup.
         ClearSlots();
         Catalog.Prune();
-        _preparation.Prune();
         _nextRefresh = 0;
     }
 
@@ -140,7 +136,6 @@ internal sealed class AndroidAnimatedHeroPortraitController(
         _disposedCts.Dispose();
         ClearSlots();
         Catalog.Clear();
-        _preparation.Clear();
         _nextRefresh = 0;
     }
 
@@ -160,7 +155,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
             || !PortraitObject.Alive(sprite)
             || !PortraitObject.Alive(sprite.texture)
             || sprite.packed
-            || !_preparation.HasPreparedCandidate(sprite, skin)
+            || !_preparation.HasPreparedCandidate(skin)
             || !Services.TryGet<AssetLoader>(out var loader)
             || loader == null
             || loader.WasCollected
@@ -311,13 +306,7 @@ internal sealed class AndroidAnimatedHeroPortraitController(
                     await _nativeReady.Task;
                 if (!Current || !PortraitObject.Alive(prefab))
                     return;
-                var prepared = await _owner._preparation.PrepareAsync(
-                    _portrait,
-                    skin,
-                    prefab,
-                    token,
-                    ReleaseStatic
-                );
+                var prepared = _owner._preparation.Prepare(_portrait, skin, prefab, token);
                 if (prepared == null || !Current || !_owner.Enabled)
                     return;
                 var view = AndroidAnimatedHeroPortrait.Create(
@@ -344,7 +333,6 @@ internal sealed class AndroidAnimatedHeroPortraitController(
                     () =>
                         [
                             ("skin", skin.Name),
-                            ("inliers", view.Composition.Inliers),
                             ("layered", view.Layered),
                             ("render_parts", view.RenderParts),
                         ]

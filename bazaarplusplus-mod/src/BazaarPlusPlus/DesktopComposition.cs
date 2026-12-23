@@ -326,14 +326,7 @@ internal sealed class DesktopComposition : IDisposable
                 (controller, services) =>
                 {
                     _patchFeatures.PortraitAnimation = controller;
-                    controller.Initialize(
-                        services.Config,
-                        _patchFeatures.HeroPortraits,
-                        System.IO.Path.Combine(
-                            services.Paths.RequireDataRoot(),
-                            "PortraitCompositions"
-                        )
-                    );
+                    controller.Initialize(services.Config, _patchFeatures.HeroPortraits);
                 }
             )
         );

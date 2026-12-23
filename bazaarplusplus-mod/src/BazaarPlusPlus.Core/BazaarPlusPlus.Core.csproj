@@ -53,6 +53,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource
+      Include="Game/HeroPortraits/PortraitPresets.json"
+      LogicalName="PortraitPresets.json"
+    />
     <EmbeddedResource Include="Data/CollectionSources/collection-sources.json" />
   </ItemGroup>
 

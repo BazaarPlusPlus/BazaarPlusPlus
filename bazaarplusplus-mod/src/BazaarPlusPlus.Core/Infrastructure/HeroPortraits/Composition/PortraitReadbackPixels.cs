@@ -2,6 +2,9 @@
 
 namespace BazaarPlusPlus.Infrastructure.HeroPortraits.Composition;
 
+// RGBA rows start at the bottom of the texture, matching Unity UVs.
+public sealed record PortraitImage(int Width, int Height, byte[] Rgba);
+
 public static class PortraitReadbackPixels
 {
     // The calibration texture has an opaque red lower row and blue upper row. Probe the

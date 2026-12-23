@@ -438,10 +438,7 @@ internal sealed class AndroidHostRuntime
                         enchantPreview,
                         screenFill,
                         encounterPreview,
-                        new Game.HeroPortraits.AndroidAnimatedHeroPortraitController(
-                            shared,
-                            Path.Combine(AndroidPaths.DataRoot(melonBase), "PortraitCompositions")
-                        ),
+                        new Game.HeroPortraits.AndroidAnimatedHeroPortraitController(shared),
                         previewTextSize,
                         shared.EnableBilingualItemNamesConfig,
                         aggregateItemPreview,
