@@ -382,9 +382,22 @@ describe('the review on the page', () => {
               heroes: {},
               icons: {},
               names: { [CRAB]: 'Coconut Crab' },
+              encounterSteps: ['start-a'],
+              encounters: { en: 'encounters-en-11111111111111111111.json' },
               text: {}
             })
-          : new Response(null, { status: 404 })
+          : url.includes('encounters-en-')
+            ? Response.json({
+                version: 1,
+                encounters: {
+                  event: {
+                    kind: 'event',
+                    title: 'Event',
+                    options: [{ id: 'start-b', title: 'Reward' }]
+                  }
+                }
+              })
+            : new Response(null, { status: 404 })
       )
     );
     container = document.createElement('div');
@@ -499,6 +512,14 @@ describe('the review on the page', () => {
     expect(
       container.querySelector('.bpp-review-choice[data-active]')
     ).toBeNull();
+  });
+
+  test('shows indexed and legacy step offers as rewards without changing monster frames', async () => {
+    await render(payload(), 'en');
+    const [start, monster] = container.querySelectorAll('.bpp-review-choice');
+    expect(start.querySelectorAll('.bpp-reward-art')).toHaveLength(2);
+    expect(start.querySelectorAll('.bpp-encounter-scene')).toHaveLength(1);
+    expect(monster.querySelectorAll('.bpp-encounter-scene')).toHaveLength(2);
   });
 
   test('names an encounter from the catalog and falls back to a short id', async () => {

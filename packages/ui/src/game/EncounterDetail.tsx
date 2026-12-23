@@ -328,13 +328,14 @@ function NonMonsterEncounterDetail({
                   return (
                     <li key={opt.id} className="bpp-encounter-option">
                       {stepArt && (
-                        <img
+                        <EncounterArt
+                          compact
                           className="bpp-encounter-option-art"
-                          src={stepArt}
-                          alt=""
-                          width={40}
-                          height={40}
-                          loading="lazy"
+                          encounter={{
+                            art: stepArt,
+                            encounterKind: 'step',
+                            tier: null
+                          }}
                         />
                       )}
                       <div className="bpp-encounter-option-body">

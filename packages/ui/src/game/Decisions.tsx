@@ -145,21 +145,24 @@ export function DecisionReplay({
   annotateStep?: (context: ReplayStepContext) => ReplayStepAnnotation | null;
   className?: string;
 }) {
-  const { card, chrome, heroIcon, terms } = useCardCatalog();
+  const { card, heroIcon, terms } = useCardCatalog();
   // Battle snapshots and older runs can identify an encounter only by template ID.
-  const { encounters } = useEncounterCatalog(!!chrome('frame-encounter-mask'));
+  const { encounters, stepIds } = useEncounterCatalog();
   const labels = terms.replay;
   const display = useMemo(
-    () => (c: ReplayCardRef) =>
-      card({
+    () => (c: ReplayCardRef) => {
+      const id = c.templateId?.toLowerCase() ?? '';
+      return card({
         ...c,
-        tier:
-          c.tier ??
-          encounters?.[c.templateId?.toLowerCase() ?? '']?.tier ??
-          null,
+        type:
+          (!c.type || c.type === 'EventEncounter') && stepIds?.has(id)
+            ? 'EncounterStep'
+            : c.type,
+        tier: c.tier ?? encounters?.[id]?.tier ?? null,
         name: c.templateId ? names?.(c.templateId) : null
-      }),
-    [card, encounters, names]
+      });
+    },
+    [card, encounters, names, stepIds]
   );
   const monsterCard = useMemo(
     () => (battle: ReplayBattle | undefined) => {
@@ -263,7 +266,7 @@ export function DecisionReplay({
       const battle = battles.get(visit.battleId ?? '');
       const encounter = visit.encounter
         ? display(
-            visit.kind === 'monster'
+            visit.kind === 'monster' && visit.encounter.type !== 'EncounterStep'
               ? { ...visit.encounter, type: 'CombatEncounter' }
               : visit.encounter
           )

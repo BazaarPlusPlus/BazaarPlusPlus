@@ -277,6 +277,7 @@ export async function loadIndex(fetcher: CardCatalogFetch, source: CardSource) {
     fx: lookup(index.fx),
     heroes: lookup(index.heroes, canonicalHeroKey),
     encounterArt: lookup(index.encounterArt),
+    encounterSteps: new Set(index.encounterSteps.map((id) => id.toLowerCase())),
     icons: lookup(index.icons),
     cardChrome: lookup(index.cardChrome),
     text: index.text,
@@ -398,7 +399,7 @@ export async function loadText(
 export async function loadEncounters(
   fetcher: CardCatalogFetch,
   url: string
-): Promise<EncounterCatalogData> {
+): Promise<EncounterCatalogData & { stepIds: ReadonlySet<string> }> {
   const body = await fetchJson(fetcher, url);
   if (!isCatalogRecord(body)) throw new Error('Invalid Encounter Catalog');
   if (
@@ -422,7 +423,14 @@ export async function loadEncounters(
       cardMeta[id.toLowerCase()] = meta;
     }
   }
-  return { encounters, cardMeta };
+  // Before encounterSteps was indexed, only static options carried step IDs.
+  const stepIds = new Set<string>();
+  for (const encounter of Object.values(encounters)) {
+    for (const option of encounter.options ?? []) {
+      if (typeof option?.id === 'string') stepIds.add(option.id.toLowerCase());
+    }
+  }
+  return { encounters, cardMeta, stepIds };
 }
 
 /** Stable cached `CardFx` handle per client, source base, material file, and size mode. */

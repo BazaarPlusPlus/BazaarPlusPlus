@@ -14,7 +14,7 @@ use crate::webp;
 use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value as Json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -34,7 +34,7 @@ const MIN_SKILL_SHARE: f64 = 0.90;
 const MIN_ENCOUNTER_SHARE: f64 = 0.90;
 const MIN_HERO_COUNT: usize = 8;
 const MIN_ICON_COUNT: usize = 30;
-const MIN_CARD_CHROME_COUNT: usize = 37;
+const MIN_CARD_CHROME_COUNT: usize = 39;
 
 const CARD_CHROME_BUNDLE: &str = "cardframes_assets_all.bundle";
 
@@ -62,6 +62,10 @@ const ENCOUNTER_FRAME_WIDTH: usize = 729;
 const ENCOUNTER_FRAME_HEIGHT: usize = 647;
 const ENCOUNTER_MASK_SPRITE: &str = "EncounterFrame_Interior_TUI";
 const ENCOUNTER_MASK_KEY: &str = "frame-encounter-mask";
+const REWARD_BUNDLE: &str = "rewards_assets_all.bundle";
+const REWARD_FRAME_KEY: &str = "frame-reward";
+const REWARD_MASK_KEY: &str = "frame-reward-mask";
+const REWARD_SIZE: usize = 256;
 const AMMO_PIP_OUTPUT_SIZE: usize = 64;
 const MULTICAST_OUTPUT_WIDTH: usize = 134;
 const MULTICAST_OUTPUT_HEIGHT: usize = 128;
@@ -301,7 +305,7 @@ const ENCOUNTER_BUNDLES: &[&str] = &[
     "merchant_assets_all.bundle",
     "quest_assets_all.bundle",
     "encounter_assets_all.bundle",
-    "rewards_assets_all.bundle",
+    REWARD_BUNDLE,
     // Merchant portraits and backgrounds shared with the Dooley and Vanessa skins.
     "skin_doo_01_assets_all.bundle",
     "skin_dooley_assets_all.bundle",
@@ -876,6 +880,69 @@ fn hollow_encounter_frame(frame: &mut Image, mask: &Image) -> Result<()> {
             {
                 frame.rgba[(y * w + x) * 4 + 3] = 0;
             }
+        }
+    }
+    Ok(())
+}
+
+// ParentReward_Silver_PV draws a particle bubble. FX_Icon_M multiplies the art by
+// FX_CircleDdeform_02_2. Its half-alpha diameter is 80% of the texture. Register
+// that circle to the bright ring of FX_Circle_13 (~94%), keeping the soft edge.
+fn normalize_reward_texture(image: &Image, mask: bool) -> Result<Vec<u8>> {
+    let side = image.width;
+    if side != image.height || side < 16 {
+        bail!("unexpected reward texture dimensions");
+    }
+    let inset = if mask { side * 19 / 256 } else { 0 };
+    let crop = side - 2 * inset;
+    let mut pixels = blit_rgba_signed(image, crop, crop, -(inset as isize), -(inset as isize));
+    // These are intensity maps. Keep intensity in alpha only for CSS compositing.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel[..3].fill(255);
+    }
+    Ok(resize_rgba(
+        &pixels,
+        crop,
+        crop,
+        REWARD_SIZE,
+        REWARD_SIZE,
+        Filter::Lanczos,
+    ))
+}
+
+fn reward_chrome(
+    env: &Env,
+    files: &[String],
+    out: &Path,
+    chrome: &mut BTreeMap<String, String>,
+) -> Result<()> {
+    for name in files {
+        let file = env.file(name)?;
+        for &pid in file
+            .objects
+            .keys()
+            .filter(|&&id| file.class_id(id) == Some(21))
+        {
+            let material = file.read(pid)?;
+            // Follow material references: textures_fx contains two different FX_Circle_13s.
+            let (key, slot) = match material.at("m_Name")?.str()? {
+                "FX_Icon_M" => (REWARD_MASK_KEY, "_OverlayTexture1"),
+                "FX_BubbleCircleAll_M" => (REWARD_FRAME_KEY, "_MainTex"),
+                _ => continue,
+            };
+            let textures = material.at("m_SavedProperties.m_TexEnvs")?.list()?;
+            let Some(texture) = textures
+                .iter()
+                .find(|t| t.at("first").and_then(|v| v.str()).ok() == Some(slot))
+            else {
+                continue;
+            };
+            let Some(raw) = decode_pptr_raw(env, &file, texture.at("second.m_Texture")?)? else {
+                continue;
+            };
+            let pixels = normalize_reward_texture(&raw.decode()?, key == REWARD_MASK_KEY)?;
+            let data = encode_chrome_webp(&pixels, REWARD_SIZE, REWARD_SIZE)?;
+            chrome.insert(key.to_owned(), Asset::Art.write(out, &data)?);
         }
     }
     Ok(())
@@ -1458,6 +1525,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
+    let mut card_chrome = BTreeMap::new();
     let mut layers_by_art = HashMap::new();
     {
         let enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
@@ -1465,7 +1533,18 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             let mut env = Env::new();
             let mut files = Vec::new();
             for path in &enc_bundle_paths {
-                files.extend(env.add(path)?);
+                let added = env.add(path)?;
+                if path.file_name().is_some_and(|name| name == REWARD_BUNDLE) {
+                    for fx in aa_bundles(inputs.data_dir, |name| {
+                        name == "textures_fx_assets_all.bundle"
+                    })? {
+                        env.add(&fx)?;
+                    }
+                    if let Err(error) = reward_chrome(&env, &added, out_dir, &mut card_chrome) {
+                        eprintln!("skip reward chrome: {error:#}");
+                    }
+                }
+                files.extend(added);
             }
             let mut objects = HashMap::new();
             containers(&env, &files, &mut objects)?;
@@ -1841,7 +1920,6 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    let mut card_chrome: BTreeMap<String, String> = BTreeMap::new();
     {
         let chrome_bundles = card_chrome_bundles(inputs.data_dir)?;
         if !chrome_bundles.is_empty() {
@@ -2235,6 +2313,20 @@ fn card_index(
                 .map(|(k, v)| (k.as_str(), json_string(v, true))),
         ),
     ));
+    // Some steps (including musical notes) are offered dynamically and never
+    // appear in the localized encounter definitions' static options.
+    let mut steps: BTreeSet<&str> = rows.steps.keys().map(String::as_str).collect();
+    if let Some(retired) = previous.and_then(|p| p["encounterSteps"].as_array()) {
+        steps.extend(
+            retired
+                .iter()
+                .filter_map(Json::as_str)
+                .filter(|id| !rows.current.contains(*id)),
+        );
+    }
+    if !steps.is_empty() {
+        parts.push(("encounterSteps", json!(steps).to_string()));
+    }
     if !encounters.is_empty() {
         parts.push((
             "encounterArt",
@@ -2314,7 +2406,7 @@ mod tests {
         };
         check("icons", &UI_ICONS.map(|(key, _)| key));
         let mut chrome = CARD_CHROME_SPRITES.map(|(key, _, _)| key).to_vec();
-        chrome.push(ENCOUNTER_MASK_KEY);
+        chrome.extend([ENCOUNTER_MASK_KEY, REWARD_FRAME_KEY, REWARD_MASK_KEY]);
         assert_eq!(chrome.len(), MIN_CARD_CHROME_COUNT);
         check("cardChrome", &chrome);
         assert_eq!(schema["heroCodes"], json!(BTreeMap::from(HERO_CODES)));
@@ -2397,6 +2489,7 @@ mod tests {
         let previous = json!({
             "cards": { "old": "1.webp", "aaaa": "stale.webp" },
             "names": { "old": "Old Card", "aaaa": "Stale" },
+            "encounterSteps": ["retired-step", "aaaa"],
             "encounterArt": {
                 "old": { "background": background, "portrait": portrait },
                 "aaaa": { "background": background, "portrait": portrait }
@@ -2434,6 +2527,11 @@ mod tests {
             ("zh".to_owned(), "enc-zh.json".to_owned()),
         ]);
         let (b, g, z) = ("7".to_owned(), "e1".to_owned(), "zh1".to_owned());
+        let mut game_cards = rows(
+            &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
+            &["aaaa", "cccc", "note"],
+        );
+        game_cards.steps.insert("note".to_owned(), json!({}));
         let render = |fx| {
             card_index(
                 &ExtractedArt {
@@ -2443,10 +2541,7 @@ mod tests {
                     card_chrome: &card_chrome,
                     encounters: &BTreeMap::new(),
                 },
-                &rows(
-                    &[("aaaa", "Mantis Shrimp"), ("cccc", "Ande")],
-                    &["aaaa", "cccc"],
-                ),
+                &game_cards,
                 Some(&previous),
                 [Some(&b), Some(&g), Some(&z)],
                 &text,
@@ -2456,7 +2551,7 @@ mod tests {
         };
         assert_eq!(
             render(None),
-            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
+            r#"{"version":4,"text":{"en":"en.json","zh":"zh.json"},"encounters":{"en":"enc-en.json","zh":"enc-zh.json"},"game":{"buildid":"7","gameData":"e1","zh":"zh1"},"cards":{"aaaa":"2.webp","old":"1.webp"},"encounterSteps":["note","retired-step"],"encounterArt":{"old":{"background":"aaaaaaaaaaaaaaaaaaaa.webp","portrait":"bbbbbbbbbbbbbbbbbbbb.webp"}},"heroes":{"Retired":{"portrait":"ret-p.webp","emblem":"ret-e.webp"},"Vanessa":{"portrait":"new-p.webp","emblem":"new-e.webp"}},"icons":{"burn":"new-burn.webp","legacy":"legacy.webp"},"cardChrome":{"frame-bronze-1":"eeeeeeeeeeeeeeeeeeee.webp","gem-damage":"dddddddddddddddddddd.webp"},"names":{"aaaa":"Mantis Shrimp","cccc":"Ande","old":"Old Card"}}"#
         );
 
         // The complete export must describe exactly the fields in the shared schema.
@@ -2530,6 +2625,27 @@ mod tests {
             libwebp_sys::WebPFree(pixels.cast());
         }
         (width as u32, height as u32)
+    }
+
+    #[test]
+    fn reward_mask_matches_the_ring_without_losing_its_feather() {
+        let mut image = frame_fixture(256, 256, 0, 0, 255, 255);
+        for y in 0..256 {
+            for x in 0..256 {
+                let distance = (x as f64 - 127.5).hypot(y as f64 - 127.5);
+                image.rgba[(y * 256 + x) * 4 + 3] = ((110.0 - distance) * 16.0) as u8;
+            }
+        }
+        let mask = normalize_reward_texture(&image, true).unwrap();
+        assert_eq!(mask.len(), 256 * 256 * 4);
+        let alpha = |x: usize| mask[(128 * 256 + x) * 4 + 3];
+        assert_eq!(alpha(128), 255);
+        assert!((90..170).contains(&alpha(8)));
+        assert!(alpha(0) < 32);
+        let center = (128 * 256 + 128) * 4;
+        assert_eq!(&mask[center..center + 3], &[255; 3]);
+        let ring = normalize_reward_texture(&image, false).unwrap();
+        assert_eq!(ring[(128 * 256 + 8) * 4 + 3], 0);
     }
 
     #[test]

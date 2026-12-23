@@ -23,6 +23,7 @@ import {
   Select,
   StatusBanner
 } from '../src/index';
+import { DecisionOptions, DecisionRow } from '../src/game/Decision';
 import {
   CardCatalog,
   CardTile,
@@ -263,10 +264,129 @@ function CardStatsProbe() {
   );
 }
 
+function RewardChoices() {
+  const { card } = useCardCatalog();
+  const input = {
+    templateId: 'Note',
+    tier: 'Gold',
+    enchant: null,
+    name: 'C'
+  };
+  const explicit = card({
+    ...input,
+    templateId: null,
+    type: 'EncounterStep'
+  });
+  const inferred = card(input);
+  const generic = card({ ...input, type: 'EventEncounter' });
+  return (
+    <>
+      <EncounterTile encounter={explicit} />
+      <DecisionRow
+        step={{
+          card: { card: inferred, title: 'C' },
+          verb: 'Pick',
+          result: null,
+          status: null,
+          amount: null
+        }}
+      />
+      <DecisionOptions
+        label="Options"
+        options={[{ id: 'c', card: generic, price: null }]}
+        formatPrice={String}
+      />
+    </>
+  );
+}
+
 describe('EncounterArt native frames', () => {
   const frame = '11111111111111111111.webp';
   const mask = '22222222222222222222.webp';
   const encounter = { art: '/scene.webp', tier: 'Gold' } as const;
+
+  it('keeps explicit and indexed rewards out of arches, item tiles and layered art', async () => {
+    const reward = '33333333333333333333.webp';
+    const rewardMask = '44444444444444444444.webp';
+    const client = createCardCatalogClient({
+      fetch: async () =>
+        Response.json({
+          version: 4,
+          cards: { note: 'aaaaaaaaaaaaaaaaaaaa.webp' },
+          encounterSteps: ['NOTE'],
+          encounterArt: { note: { background: frame, portrait: mask } },
+          cardChrome: {
+            'frame-gold-encounter': frame,
+            'frame-encounter-mask': mask,
+            'frame-reward': reward,
+            'frame-reward-mask': rewardMask
+          }
+        })
+    });
+    await render(
+      <CardCatalog source={{ base: '/c/' }} locale="en" client={client}>
+        <RewardChoices />
+      </CardCatalog>
+    );
+    expect(container.querySelectorAll('.bpp-reward-frame')).toHaveLength(3);
+    expect(
+      container.querySelectorAll('.bpp-reward-art[data-compact]')
+    ).toHaveLength(2);
+    expect(
+      container.querySelector(
+        '.bpp-card, .bpp-encounter-scene, .bpp-encounter-portrait'
+      )
+    ).toBeNull();
+    expect(container.querySelector('.bpp-card-fallback')).not.toBeNull();
+    expect(container.querySelector('img[src="/c/' + mask + '"]')).toBeNull();
+    const option = container.querySelector<HTMLElement>(
+      '.bpp-moment-offers button'
+    )!;
+    expect(
+      option.querySelector<HTMLElement>('.bpp-reward-icon')!.style.maskImage
+    ).toContain(rewardMask);
+    await act(async () => option.click());
+    expect(
+      document.body.querySelector('.bpp-card-detail .bpp-reward-frame')
+    ).not.toBeNull();
+    await act(async () => {
+      option.querySelector('img[hidden]')!.dispatchEvent(new Event('error'));
+    });
+    expect(
+      option.querySelector('.bpp-reward-frame, .bpp-encounter-scene')
+    ).toBeNull();
+    expect(
+      option.querySelector<HTMLElement>('.bpp-reward-icon')!.style.maskImage
+    ).toBe('');
+    expect(option.querySelector('.bpp-card-art')).not.toBeNull();
+  });
+
+  it('falls back to a round reward when only doorway chrome is available', async () => {
+    const client = createCardCatalogClient({
+      fetch: async () =>
+        Response.json({
+          version: 4,
+          cards: {},
+          cardChrome: {
+            'frame-gold-encounter': frame,
+            'frame-encounter-mask': mask
+          }
+        })
+    });
+    await render(
+      <CardCatalog source={{ base: '/c/' }} locale="en" client={client}>
+        <EncounterArt encounter={{ ...encounter, encounterKind: 'step' }} />
+        <EncounterArt encounter={{ ...encounter, encounterKind: 'monster' }} />
+      </CardCatalog>
+    );
+    expect(container.querySelectorAll('.bpp-encounter-frame')).toHaveLength(1);
+    expect(
+      container
+        .querySelector('.bpp-reward-art .bpp-card-art')
+        ?.getAttribute('src')
+    ).toBe(encounter.art);
+    expect(container.querySelector('.bpp-reward-art img[hidden]')).toBeNull();
+  });
 
   it('resolves a tierless PvE battle from its encounter definition', async () => {
     const client = createCardCatalogClient({

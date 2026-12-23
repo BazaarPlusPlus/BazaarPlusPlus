@@ -275,6 +275,12 @@ for (const [key, title, en] of pages) {
     }
     if (key === 'encounters') {
       const demo = page.getByRole('region', { name: '独立展示' });
+      const rewards = demo.locator('.bpp-reward-art');
+      await expect(rewards).toHaveCount(3);
+      await expect(rewards.first().locator('.bpp-card-art')).toBeVisible();
+      await expect(
+        page.locator('#encounter-compact + ul .bpp-reward-art[data-compact]')
+      ).toHaveCount(3);
       const pyro = demo.getByRole('button', { name: /^火灵/ });
       const art = pyro.locator('.bpp-encounter-art');
       await expect(art).toHaveAttribute('data-layered', 'true');

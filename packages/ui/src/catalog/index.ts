@@ -184,6 +184,15 @@ function parseIndex(value: unknown, strict: boolean) {
     }
     return result;
   }
+  const encounterSteps: string[] = [];
+  if (Array.isArray(value.encounterSteps)) {
+    for (const id of value.encounterSteps) {
+      if (typeof id === 'string' && id) encounterSteps.push(id);
+      else if (strict) throw new Error('invalid encounter step id');
+    }
+  } else if (strict && value.encounterSteps !== undefined) {
+    throw new Error('invalid encounter steps');
+  }
   const game = record(value.game) ? value.game : {};
   const source = (key: keyof typeof schema.properties.game.properties) => {
     const field = game[key];
@@ -216,6 +225,7 @@ function parseIndex(value: unknown, strict: boolean) {
     heroes: entries(value.heroes, hero, 'hero icons'),
     icons: entries(value.icons, image, 'UI icons'),
     cardChrome: entries(value.cardChrome, image, 'card chrome'),
+    encounterSteps,
     encounterArt: entries(value.encounterArt, layers, 'encounter art layers'),
     text: localeFiles(value.text, 'text', strict),
     encounters: localeFiles(value.encounters, 'encounters', strict)

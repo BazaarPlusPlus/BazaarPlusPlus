@@ -233,15 +233,20 @@ function Overview({
 }
 
 function useOfferCard(kind: ReviewChoice['kind']) {
-  const { card, chrome } = useCardCatalog();
-  const { encounters } = useEncounterCatalog(
-    kind !== 'pvp' && !!chrome('frame-encounter-mask')
-  );
-  return (offer: ReviewOffer) =>
-    card({
-      ...offerCardInput(kind, offer),
-      tier: encounters?.[offer.templateId.toLowerCase()]?.tier ?? null
+  const { card } = useCardCatalog();
+  const { encounters, stepIds } = useEncounterCatalog(kind !== 'pvp');
+  return (offer: ReviewOffer) => {
+    const id = offer.templateId.toLowerCase();
+    const input = offerCardInput(kind, offer);
+    return card({
+      ...input,
+      type:
+        input.type === 'EventEncounter' && stepIds?.has(id)
+          ? 'EncounterStep'
+          : input.type,
+      tier: encounters?.[id]?.tier ?? null
     });
+  };
 }
 
 function Offer({

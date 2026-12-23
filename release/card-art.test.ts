@@ -65,7 +65,9 @@ function artDirectory(files: string[]) {
       'frame-gold-encounter',
       'frame-diamond-encounter',
       'frame-legendary-encounter',
-      'frame-encounter-mask'
+      'frame-encounter-mask',
+      'frame-reward',
+      'frame-reward-mask'
     ].map((key) => [key, digest(key) + '.webp'])
   );
   const gemDamage = digest('gem-damage') + '.webp';
@@ -174,7 +176,7 @@ test('previous-files prints only validated locale names from a stale export', ()
 
 test('a publish writes each art file, then the index last', async () => {
   const store = memoryStore();
-  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(22);
+  await expect(publishCardArt(artDirectory([]), store)).resolves.toBe(24);
   expect(store.order.at(-1)).toBe('index.json');
 });
 
@@ -183,7 +185,7 @@ test('a second publish skips unchanged content-addressed objects without PUTs', 
   const dir = artDirectory([]);
   await publishCardArt(dir, store);
   store.order.length = 0;
-  await expect(publishCardArt(dir, store)).resolves.toBe(22);
+  await expect(publishCardArt(dir, store)).resolves.toBe(24);
   expect(store.order).toEqual([]);
 });
 
@@ -424,7 +426,7 @@ test('a retained encounter needs both layers before the index is replaced', asyn
   index.encounterArt = { retired: { background, portrait } };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(22);
+  await expect(publishCardArt(dir, store)).resolves.toBe(24);
   expect(store.order.at(-1)).toBe('index.json');
   store.order.length = 0;
   store.objects.delete(portrait);
@@ -453,7 +455,7 @@ test('encounterArt preserves optional boolean fullBleed and rejects non-boolean 
   };
   fs.writeFileSync(file, JSON.stringify(index));
 
-  await expect(publishCardArt(dir, store)).resolves.toBe(22);
+  await expect(publishCardArt(dir, store)).resolves.toBe(24);
   const published = JSON.parse(
     store.objects.get('index.json')!.bytes.toString('utf8')
   );

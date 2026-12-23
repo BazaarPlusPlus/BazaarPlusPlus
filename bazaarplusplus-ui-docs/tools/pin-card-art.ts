@@ -321,6 +321,7 @@ writeFileSync(
       game: index.game,
       cards: art,
       encounterArt,
+      encounterSteps: index.encounterSteps.filter((id) => catalogIds.has(id)),
       names: subset(index.names, catalogIds),
       fx,
       icons,
