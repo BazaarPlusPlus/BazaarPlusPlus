@@ -1107,7 +1107,10 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         };
 
     private static string RatingText(HistoryArchiveRow row) =>
-        row.FormatRating((value, tone) => Tinted(value, OutcomeColor(tone)));
+        row.FormatRating(
+            static (value, tone) => Tinted(value, OutcomeColor(tone)),
+            static value => Tinted(value, TouchHistoryUi.Accent)
+        );
 
     private static Color OutcomeColor(HistoryOutcomeTone tone) =>
         tone switch

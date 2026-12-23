@@ -80,7 +80,7 @@ public sealed class HistoryRunRowTests : IDisposable
         var row = HistoryPanelRows.Run(run, hero => hero!, DateTimeOffset.UnixEpoch);
         Assert.Equal(peak, row.PlayerPeakRating);
         Assert.Equal(expected, row.IsNewPeak);
-        var text = row.FormatRating((value, _) => value);
+        var text = row.FormatRating((value, _) => value, value => value);
         Assert.Equal(expected, text.Contains('★'));
         if (delta < 0)
             Assert.Equal("930 -7", text);

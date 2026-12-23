@@ -44,11 +44,14 @@ public sealed record HistoryArchiveRow(
     bool IsNewPeak = false
 )
 {
-    public string FormatRating(Func<string, HistoryOutcomeTone, string> tint)
+    public string FormatRating(
+        Func<string, HistoryOutcomeTone, string> tint,
+        Func<string, string> accent
+    )
     {
         if (Rating.Length == 0)
             return string.Empty;
-        var score = IsNewPeak ? $"{Rating} <color=#D9B86C>★</color>" : Rating;
+        var score = IsNewPeak ? $"{Rating} {accent("★")}" : Rating;
         if (RatingDelta.Length == 0)
             return score;
         var delta =
