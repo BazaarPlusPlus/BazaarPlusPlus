@@ -1,4 +1,9 @@
-import { FilterPill, Select } from '@bazaarplusplus/ui';
+import {
+  Button,
+  FilterPill,
+  SegmentedControl,
+  Select
+} from '@bazaarplusplus/ui';
 import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { MessageKey } from '../../i18n/messages';
@@ -9,7 +14,12 @@ import type {
   HistoryResultFilter,
   HistoryRunFilter
 } from '../../types/backend';
-import { HISTORY_PERIODS, HISTORY_RESULTS } from './pagination';
+import {
+  HISTORY_PERIODS,
+  HISTORY_RESULTS,
+  isFiltered,
+  UNFILTERED
+} from './pagination';
 
 const PERIOD_LABELS: Record<HistoryPeriod, MessageKey> = {
   all: 'historyPeriodAll',
@@ -23,8 +33,6 @@ const RESULT_LABELS: Record<HistoryResultFilter, MessageKey> = {
   win: 'historyResultWin',
   loss: 'historyResultLoss'
 };
-
-const ALL = '';
 
 export function HistoryFilters({
   filter,
@@ -89,68 +97,53 @@ export function HistoryFilters({
           </FilterPill>
         ))}
       </div>
-      <FilterSelect
+      <SegmentedControl
+        name="history-period"
         label={t('historyFilterPeriod')}
         value={filter.period}
         options={HISTORY_PERIODS.map((period) => ({
           value: period,
           label: t(PERIOD_LABELS[period])
         }))}
-        onChange={(period) =>
-          onChange({ ...filter, period: period as HistoryPeriod })
-        }
+        onChange={(period) => onChange({ ...filter, period })}
       />
-      <FilterSelect
+      <SegmentedControl
+        name="history-result"
         label={t('historyFilterResult')}
         value={filter.result}
         options={HISTORY_RESULTS.map((result) => ({
           value: result,
           label: t(RESULT_LABELS[result])
         }))}
-        onChange={(result) =>
-          onChange({ ...filter, result: result as HistoryResultFilter })
-        }
+        onChange={(result) => onChange({ ...filter, result })}
       />
-      <FilterSelect
-        label={t('historyFilterKeyCard')}
-        value={filter.key_card ?? ALL}
-        options={[
-          { value: ALL, label: t('historyFilterAllKeyCards') },
-          ...keyCards.map((card) => ({
-            value: card.template_id,
-            label: (locale === 'zh' && card.name_zh) || card.name
-          }))
-        ]}
-        onChange={(keyCard) =>
-          onChange({ ...filter, key_card: keyCard === ALL ? null : keyCard })
-        }
-      />
+      <div className="bpp-history-card-filter">
+        <Select
+          aria-label={t('historyFilterKeyCard')}
+          value={filter.key_card ?? ''}
+          data-active={filter.key_card !== null || undefined}
+          disabled={keyCards.length === 0}
+          onChange={(event) =>
+            onChange({ ...filter, key_card: event.target.value || null })
+          }
+        >
+          <option value="">{t('historyFilterAllKeyCards')}</option>
+          {keyCards.map((card) => (
+            <option key={card.template_id} value={card.template_id}>
+              {(locale === 'zh' && card.name_zh) || card.name}
+            </option>
+          ))}
+        </Select>
+        {isFiltered(filter) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onChange(UNFILTERED)}
+          >
+            {t('historyClearFilters')}
+          </Button>
+        )}
+      </div>
     </div>
-  );
-}
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange
-}: {
-  label: string;
-  value: string;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </Select>
   );
 }

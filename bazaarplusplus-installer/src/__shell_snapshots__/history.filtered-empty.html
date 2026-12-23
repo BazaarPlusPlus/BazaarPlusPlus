@@ -245,31 +245,41 @@
 </span>
 </button>
 </div>
+<div role="radiogroup" aria-label="时间" class="bpp-segmented-control">
+<label for="«id»-all" class="bpp-segmented-label">
+<input id="«id»-all" class="bpp-segmented-input" type="radio" value="all" checked="" name="history-period">
+<span class="bpp-segmented-option">全部</span>
+</label>
+<label for="«id»-today" class="bpp-segmented-label">
+<input id="«id»-today" class="bpp-segmented-input" type="radio" value="today" name="history-period">
+<span class="bpp-segmented-option">今天</span>
+</label>
+<label for="«id»-last_7_days" class="bpp-segmented-label">
+<input id="«id»-last_7_days" class="bpp-segmented-input" type="radio" value="last_7_days" name="history-period">
+<span class="bpp-segmented-option">7天</span>
+</label>
+<label for="«id»-last_30_days" class="bpp-segmented-label">
+<input id="«id»-last_30_days" class="bpp-segmented-input" type="radio" value="last_30_days" name="history-period">
+<span class="bpp-segmented-option">30天</span>
+</label>
+</div>
+<div role="radiogroup" aria-label="结果" class="bpp-segmented-control">
+<label for="«id»-all" class="bpp-segmented-label">
+<input id="«id»-all" class="bpp-segmented-input" type="radio" value="all" name="history-result">
+<span class="bpp-segmented-option">全部</span>
+</label>
+<label for="«id»-win" class="bpp-segmented-label">
+<input id="«id»-win" class="bpp-segmented-input" type="radio" value="win" checked="" name="history-result">
+<span class="bpp-segmented-option">十胜</span>
+</label>
+<label for="«id»-loss" class="bpp-segmented-label">
+<input id="«id»-loss" class="bpp-segmented-input" type="radio" value="loss" name="history-result">
+<span class="bpp-segmented-option">未达十胜</span>
+</label>
+</div>
+<div class="bpp-history-card-filter">
 <span class="bpp-select-wrap">
-<select aria-label="时间" class="bpp-select">
-<option value="all">全部时间</option>
-<option value="today">今天</option>
-<option value="last_7_days">近 7 天</option>
-<option value="last_30_days">近 30 天</option>
-</select>
-<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</span>
-<span class="bpp-select-wrap">
-<select aria-label="结果" class="bpp-select">
-<option value="all">全部结果</option>
-<option value="win">十胜</option>
-<option value="loss">未达十胜</option>
-</select>
-<svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</span>
-<span class="bpp-select-wrap">
-<select aria-label="关键卡" class="bpp-select">
+<select aria-label="关键卡" disabled="" class="bpp-select">
 <option value="">全部关键卡</option>
 </select>
 <svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
@@ -277,6 +287,8 @@
 </path>
 </svg>
 </span>
+<button type="button" class="bpp-btn bpp-btn-ghost bpp-btn-sm">清除筛选</button>
+</div>
 </div>
 <div class="bpp-history-run-list">
 <section class="bpp-status-panel bpp-panel">
@@ -285,9 +297,6 @@
 </svg>
 </span>
 <h3 class="bpp-status-panel-title">没有符合条件的对局</h3>
-<div class="bpp-status-panel-actions">
-<button type="button" class="bpp-btn bpp-btn-secondary bpp-btn-sm">清除筛选</button>
-</div>
 </section>
 </div>
 </div>

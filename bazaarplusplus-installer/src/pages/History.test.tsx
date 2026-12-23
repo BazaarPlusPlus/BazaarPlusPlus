@@ -138,14 +138,16 @@ function route() {
   return container.querySelector('[data-testid="route"]')?.textContent;
 }
 
-async function choose(label: string, value: string) {
-  const select = container.querySelector<HTMLSelectElement>(
-    `select[aria-label="${label}"]`
-  );
-  expect(select).not.toBeNull();
+function segment(group: string, value: string) {
+  return container.querySelector<HTMLInputElement>(
+    `[role="radiogroup"][aria-label="${group}"] input[type="radio"][value="${value}"]`
+  )!;
+}
+
+async function chooseCard(select: HTMLSelectElement, value: string) {
   await act(async () => {
-    select!.value = value;
-    select!.dispatchEvent(new Event('change', { bubbles: true }));
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 }
 
@@ -383,6 +385,79 @@ describe('history run summaries', () => {
 });
 
 describe('history filters', () => {
+  it.each([
+    [
+      'zh',
+      '时间',
+      '结果',
+      ['全部', '今天', '7天', '30天'],
+      ['全部', '十胜', '未达十胜'],
+      '清除筛选'
+    ],
+    [
+      'en',
+      'Time',
+      'Result',
+      ['All', 'Today', '7d', '30d'],
+      ['All', '10 wins', '<10 wins'],
+      'Clear filters'
+    ]
+  ] as const)(
+    'shows compact %s segments and clears every active filter inline',
+    async (locale, period, result, times, results, clear) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      await render('/history');
+      const bar = container.querySelector('.bpp-history-filters')!;
+      const labels = (group: string) =>
+        [
+          ...bar.querySelectorAll(
+            `[role="radiogroup"][aria-label="${group}"] label`
+          )
+        ].map((label) => label.textContent);
+      expect(labels(period)).toEqual(times);
+      expect(labels(result)).toEqual(results);
+      expect(segment(period, 'all').checked).toBe(true);
+      expect(segment(result, 'all').checked).toBe(true);
+      expect(bar.textContent).not.toContain(clear);
+
+      await act(async () => segment(period, 'last_7_days').click());
+      expect(bar.querySelector('.bpp-btn-ghost')?.textContent).toBe(clear);
+      await act(async () => segment(result, 'loss').click());
+      await act(async () => heroButton('Vanessa').click());
+      const card = bar.querySelector('select')!;
+      await chooseCard(card, 'card-marlon');
+      expect(route()).toBe(
+        '/history?hero=Vanessa&period=last_7_days&result=loss&card=card-marlon'
+      );
+      expect(segment(period, 'last_7_days').checked).toBe(true);
+      expect(segment(result, 'loss').checked).toBe(true);
+      await click(clear);
+      expect(route()).toBe('/history');
+      expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, UNFILTERED);
+      expect(segment(period, 'all').checked).toBe(true);
+      expect(segment(result, 'all').checked).toBe(true);
+      expect(card.value).toBe('');
+      expect(bar.textContent).not.toContain(clear);
+    }
+  );
+
+  it('disables an empty key card pool without disabling result filters', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(),
+      key_cards: []
+    });
+    await render('/history');
+    const card = container.querySelector('select')!;
+    expect(card.disabled).toBe(true);
+    expect(card.options).toHaveLength(1);
+    await act(async () => segment('结果', 'win').click());
+    expect(route()).toBe('/history?result=win');
+    expect(
+      container.querySelector('.bpp-history-filters .bpp-btn-ghost')
+        ?.textContent
+    ).toBe('清除筛选');
+  });
+
   it('reads the first page of a new filter and keeps the filter in the URL', async () => {
     await render('/history?page=3');
     await act(async () => heroButton('Vanessa').click());
@@ -393,8 +468,8 @@ describe('history filters', () => {
       result: 'all',
       key_card: null
     });
-    await choose('结果', 'win');
-    await choose('时间', 'today');
+    await act(async () => segment('结果', 'win').click());
+    await act(async () => segment('时间', 'today').click());
     expect(route()).toBe('/history?hero=Vanessa&period=today&result=win');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
       hero: 'Vanessa',
@@ -411,7 +486,11 @@ describe('history filters', () => {
         (option) => option.textContent
       )
     ).toEqual(['全部关键卡', '马龙鱼', 'Pufferfish']);
-    await choose('关键卡', 'card-marlon');
+    const card = container.querySelector('select')!;
+    expect(card.hasAttribute('data-active')).toBe(false);
+    await chooseCard(card, 'card-marlon');
+    expect(card.dataset.active).toBe('true');
+    expect(card.value).toBe('card-marlon');
     expect(route()).toBe('/history?card=card-marlon');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
       hero: null,
@@ -419,6 +498,13 @@ describe('history filters', () => {
       result: 'all',
       key_card: 'card-marlon'
     });
+    expect(
+      container.querySelector('.bpp-history-filters .bpp-btn-ghost')
+        ?.textContent
+    ).toBe('清除筛选');
+    await chooseCard(card, '');
+    expect(card.hasAttribute('data-active')).toBe(false);
+    expect(route()).toBe('/history');
   });
 
   it('pages within the filter', async () => {
@@ -441,6 +527,11 @@ describe('history filters', () => {
     await render('/history?hero=Mak');
     expect(container.textContent).toContain('没有符合条件的对局');
     expect(container.textContent).not.toContain('暂无本地战绩');
+    const resets = [...container.querySelectorAll('button')].filter(
+      (button) => button.textContent === '清除筛选'
+    );
+    expect(resets).toHaveLength(1);
+    expect(resets[0].closest('.bpp-history-filters')).not.toBeNull();
     await click('清除筛选');
     expect(route()).toBe('/history');
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(
@@ -460,7 +551,7 @@ describe('history filters', () => {
           finish = () => resolve(loadedPage(offset, 3));
         })
     );
-    await choose('结果', 'win');
+    await act(async () => segment('结果', 'win').click());
     expect(container.querySelector('[role="group"][aria-label="英雄"]')).toBe(
       heroGroup
     );

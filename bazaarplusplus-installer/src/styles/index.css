@@ -176,10 +176,42 @@ body {
   color: var(--bpp-success);
   font-size: var(--bpp-type-caption);
 }
-.bpp-history-filters {
+.bpp-history-filters,
+.bpp-history-card-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: var(--bpp-space-8);
+  min-width: 0;
+}
+.bpp-history-filters .bpp-segmented-option {
+  height: 24px;
+  padding-inline: var(--bpp-space-8);
+  font-size: var(--bpp-type-micro);
+}
+.bpp-history-card-filter .bpp-select-wrap {
+  width: 8.5rem;
+  max-width: 100%;
+}
+.bpp-history-card-filter .bpp-select {
+  height: var(--bpp-control-sm);
+  padding-inline-start: var(--bpp-space-8);
+  border-color: var(--bpp-line);
+  color: var(--bpp-text-2);
+  font-size: var(--bpp-type-micro);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.bpp-history-card-filter .bpp-select[data-active] {
+  border-color: var(--bpp-accent-line);
+  background: var(--bpp-accent-subtle);
+  color: var(--bpp-text-1);
+}
+.bpp-history-card-filter .bpp-select:focus {
+  border-color: var(--bpp-accent);
+}
+.bpp-history-card-filter .bpp-btn {
+  font-size: var(--bpp-type-micro);
 }
 .bpp-history-heroes {
   display: flex;
