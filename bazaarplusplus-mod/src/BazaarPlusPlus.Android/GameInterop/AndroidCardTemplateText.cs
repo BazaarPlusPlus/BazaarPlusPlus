@@ -14,29 +14,35 @@ namespace BazaarPlusPlus.Android.GameInterop;
 
 internal static class AndroidCardTemplateText
 {
-    public static string? Title(Guid templateId)
+    public static string? Title(Guid templateId) => Title(Template(templateId));
+
+    private static string? Title(TCardBase? template)
     {
-        var template = Template(templateId);
         if (template == null)
             return null;
         return Text(template.Localization?.Title)
             ?? (string.IsNullOrWhiteSpace(template.InternalName) ? null : template.InternalName);
     }
 
-    public static string? Description(Guid templateId)
+    public static (string? Title, string? Description) Read(
+        Guid templateId,
+        bool includeDescription = true
+    )
     {
         var template = Template(templateId);
-        if (template == null)
-            return null;
+        if (template == null || !includeDescription)
+            return (Title(template), null);
         var tier = AndroidCardFacets.Tier.TryToFacet(template.StartingTier, out var facet)
             ? facet
             : CardTier.Bronze;
-        return Description(new CardRentalSubject(templateId, tier));
+        return (Title(template), Description(template, new CardRentalSubject(templateId, tier)));
     }
 
-    public static string? Description(CardRentalSubject subject)
+    public static string? Description(CardRentalSubject subject) =>
+        Description(Template(subject.TemplateId), subject);
+
+    private static string? Description(TCardBase? template, CardRentalSubject subject)
     {
-        var template = Template(subject.TemplateId);
         if (template == null)
             return null;
         var tooltip = Guarded("tooltip_data", () => TooltipData(template, subject));

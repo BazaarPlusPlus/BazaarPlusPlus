@@ -78,18 +78,17 @@ internal sealed class AndroidEncounterPreviewReads(AndroidEncounterPreview previ
     public EncounterPreviewTemplatePlan Present(EncounterPreviewTemplatePlan template)
     {
         var id = template.TemplateId;
-        var title = AndroidCardTemplateText.Title(id) ?? template.Title.FallbackText;
-        var description =
-            template.Kind == EncounterPreviewTemplateKind.CombatEncounter
-                ? template.Description.FallbackText
-                : AndroidCardTemplateText.Description(id) ?? template.Description.FallbackText;
+        var (title, description) = AndroidCardTemplateText.Read(
+            id,
+            includeDescription: template.Kind != EncounterPreviewTemplateKind.CombatEncounter
+        );
         return new(
             id,
             template.Kind,
             template.Heroes,
             template.InternalName,
-            new(null, title),
-            new(null, description),
+            new(null, title ?? template.Title.FallbackText),
+            new(null, description ?? template.Description.FallbackText),
             null,
             template.RewardFilter
         );

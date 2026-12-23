@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Android.GameInterop;
+using BazaarPlusPlus.Core.Mobile.Previews;
 using BazaarPlusPlus.Mobile.Previews;
 using Il2CppTheBazaar.UI.Tooltips;
 using UnityEngine;
@@ -69,33 +70,65 @@ internal static partial class TooltipPositionPatch
     internal static void BeginShow(
         CardTooltipController controller,
         Transform? parent,
-        bool screenSpace
+        bool screenSpace,
+        CardTooltipController? primary
     )
     {
         try
         {
             if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
                 return;
+            if (NativeLeftLayout())
+                return;
             var dock = DockOf(controller);
             ClearStaleLock(controller, dock);
             dock.Closing = false;
 
-            SampleTap();
-            dock.OpeningX = TooltipTap.Resolve(
-                dock.LockedX,
-                _tap.Recent(UnityEngine.Time.unscaledTime)
-            );
+            // CardPreviewBase passes its transform and the locked primary when a
+            // monster item or skill opens a second column. Keep the encounter's
+            // side even when consecutive taps straddle the screen centre.
             if (
-                double.IsNaN(dock.LockedX)
+                primary != null
                 && parent != null
-                && !screenSpace
-                && Camera.main is { } camera
+                && primary._monsterBoardTooltip is { } board
+                && board.gameObject.activeInHierarchy
+                && parent.IsChildOf(board.transform)
+                && _docks.TryGetValue(primary.Pointer, out var owner)
             )
             {
-                var projected = camera.WorldToScreenPoint(parent.position);
-                if (projected.z > 0f)
-                    dock.OpeningX = TooltipTap.SelectionX(dock.OpeningX, projected.x, Screen.width);
+                dock.OpeningX = TooltipTap.BoardSelection(
+                    owner.LockedX,
+                    owner.OpeningX,
+                    owner.Left,
+                    Screen.width
+                );
             }
+            else
+            {
+                SampleTap();
+                dock.OpeningX = TooltipTap.Resolve(
+                    dock.LockedX,
+                    _tap.Recent(UnityEngine.Time.unscaledTime)
+                );
+                if (
+                    double.IsNaN(dock.LockedX)
+                    && parent != null
+                    && !screenSpace
+                    && Camera.main is { } camera
+                )
+                {
+                    var projected = camera.WorldToScreenPoint(parent.position);
+                    if (projected.z > 0f)
+                        dock.OpeningX = TooltipTap.SelectionX(
+                            dock.OpeningX,
+                            projected.x,
+                            Screen.width
+                        );
+                }
+            }
+
+            // The secondary column has its own slide-in and cooldown clock.
+            // Only the selection is inherited, not the primary's render guard.
             ArmSettle();
             if (!_presetKnown && !ReadPreset())
                 return;
@@ -177,6 +210,26 @@ internal static partial class TooltipPositionPatch
             // A column destroyed between frames is not docked any more.
         }
         return false;
+    }
+
+    // The game swaps both tooltip prefabs for its left-side setting. They
+    // already include a repositioned board and lock target.
+    private static bool NativeLeftLayout() =>
+        Il2CppTheBazaar.Data.TooltipParentComponent?._loadedLeftSideMobileTooltip == true;
+
+    internal static bool TryLeftColumn(CardTooltipController controller, out float right)
+    {
+        right = 0;
+        if (!_docks.TryGetValue(controller.Pointer, out var dock) || !IsInteractive(dock))
+            return false;
+        var node = dock.Node!;
+        if (
+            !TryScreenRect(node, CanvasOf(node), out var rect)
+            || !MonsterBoardLayout.IsLeftColumn(Screen.width, rect.xMin, rect.xMax)
+        )
+            return false;
+        right = rect.xMax;
+        return true;
     }
 
     private sealed class Dock
@@ -433,6 +486,8 @@ internal static partial class TooltipPositionPatch
     )
     {
         if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled || controller == null)
+            return;
+        if (NativeLeftLayout())
             return;
         // Native placements can arrive before the first tick; read once, then reuse.
         if (!_presetKnown && !ReadPreset())

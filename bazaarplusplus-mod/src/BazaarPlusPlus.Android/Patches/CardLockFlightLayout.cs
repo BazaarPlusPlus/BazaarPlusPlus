@@ -19,7 +19,7 @@ internal static partial class TooltipPositionPatch
         originalOffset = null;
         try
         {
-            if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+            if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled || NativeLeftLayout())
                 return;
             var dock = DockOf(controller);
             if (!double.IsNaN(dock.LockedX) || controller.IsPositioningSecondaryTooltip)

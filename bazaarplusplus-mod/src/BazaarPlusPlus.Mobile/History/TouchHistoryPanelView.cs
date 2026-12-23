@@ -142,7 +142,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             _supporters?.Warm();
             _headerSupporters = _supporters?.Next(1) ?? Array.Empty<BPPSupporterSample>();
             RefreshSupporter();
-            UpdateContent();
+            // Open and Relayout immediately flush the fresh model through Refresh.
         }
     }
 
