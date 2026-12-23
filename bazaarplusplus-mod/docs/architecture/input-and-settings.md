@@ -18,7 +18,7 @@ The desktop **Random Cosmetic Pool** (`GLOSSARY.md`) has no settings row: the ga
 
 **Animated Portraits** defaults to enabled on both hosts. A saved `[AnimatedHeroPortraits] Enabled` value takes precedence, including `false` written by earlier versions. Android also respects the system’s Remove animations setting.
 
-Core embeds `Game/HeroPortraits/PortraitPresets.json`. Both hosts look up the rig and portrait GUIDs, validate the slot count, slot names and animation, and retain the original sprite for unsupported assets. Native animated portraits keep their own rendering. The controllers check setup generation and ownership before publishing a prepared portrait. Disabling the feature restores the sprite.
+Core embeds `src/BazaarPlusPlus.Core/Game/HeroPortraits/PortraitPresets.json`. Both hosts look up the rig and portrait GUIDs, validate the slot count, slot names and animation, and retain the original sprite for unsupported assets. Native animated portraits keep their own rendering. The controllers check setup generation and ownership before publishing a prepared portrait. Disabling the feature restores the sprite.
 
 The preset supplies the pose, loop duration and foreground slots. Only the portrait clone receives attachment overrides. The interior and exterior masks share an inset opening. The exterior mesh keeps native draw order and can extend below the sill or stop at either side. Only the numeric parameters and slot bindings ship with the Mod. Extracted art and capture tooling stay local.
 
