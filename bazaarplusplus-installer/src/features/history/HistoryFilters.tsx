@@ -41,10 +41,22 @@ export function HistoryFilters({
 }) {
   const { locale, t } = useI18n();
   // A hero from the URL stays selectable even when no Run has it.
-  const heroOptions =
-    filter.hero && !heroes.includes(filter.hero)
-      ? [...heroes, filter.hero]
-      : heroes;
+  const heroOptions = [...heroes];
+  if (filter.hero && !heroes.includes(filter.hero))
+    heroOptions.push(filter.hero);
+
+  const ratings = new Map(
+    heroRatings.map(({ hero, rating }) => [hero, rating])
+  );
+  // Stable sort keeps the backend order for ties and unrated heroes.
+  heroOptions.sort((left, right) => {
+    const a = ratings.get(left);
+    const b = ratings.get(right);
+    if (a === b) return 0;
+    if (a === undefined) return 1;
+    if (b === undefined) return -1;
+    return b - a;
+  });
 
   return (
     <div className="bpp-history-filters">
@@ -72,7 +84,7 @@ export function HistoryFilters({
               heroKey={hero}
               variant="portrait"
             >
-              {heroRatings.find((item) => item.hero === hero)?.rating}
+              {ratings.get(hero)}
             </HeroBadge>
           </FilterPill>
         ))}

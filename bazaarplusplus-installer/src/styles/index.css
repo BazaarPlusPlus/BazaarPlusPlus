@@ -184,12 +184,22 @@ body {
 .bpp-history-heroes {
   display: flex;
   flex: 0 0 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--bpp-space-4);
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bpp-history-heroes::-webkit-scrollbar {
+  display: none;
 }
 .bpp-history-heroes .bpp-filter-pill {
+  flex-shrink: 0;
   max-width: 100%;
+}
+.bpp-history-heroes .bpp-filter-pill:focus-visible {
+  outline-offset: -2px;
 }
 .bpp-history-heroes .bpp-filter-pill:has(.bpp-hero-badge) {
   padding: 0;

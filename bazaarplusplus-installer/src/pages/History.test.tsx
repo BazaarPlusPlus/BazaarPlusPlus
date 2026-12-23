@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -154,6 +156,51 @@ function heroButton(hero: string) {
 }
 
 describe('history run summaries', () => {
+  it('orders only local heroes by descending live rating, keeping ties and unrated heroes stable', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(),
+      heroes: ['Stelle', 'Vanessa', 'Mak', 'Dooley', 'Jules', 'Karnok'],
+      hero_ratings: [
+        { hero: 'Pygmalien', rating: 999 },
+        { hero: 'Mak', rating: 938 },
+        { hero: 'Karnok', rating: 0 },
+        { hero: 'Vanessa', rating: 938 },
+        { hero: 'Dooley', rating: 961 }
+      ]
+    });
+    await render('/history');
+    const strip = container.querySelector('.bpp-history-heroes')!;
+    const [all, ...heroes] = strip.querySelectorAll('button');
+    expect(all.textContent).toBe('全部英雄');
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      heroes.map((button) =>
+        button
+          .querySelector('[data-hero-badge]')
+          ?.getAttribute('data-hero-badge')
+      )
+    ).toEqual(['Dooley', 'Vanessa', 'Mak', 'Karnok', 'Stelle', 'Jules']);
+  });
+
+  it('keeps the hero filter in a single scrollable row with non-shrinking pills', async () => {
+    await render('/history');
+    const sheet = document.createElement('style');
+    sheet.textContent = readFileSync(
+      resolvePath(import.meta.dirname, '../styles/index.css'),
+      'utf8'
+    );
+    container.append(sheet);
+    const strip = container.querySelector('[role="group"][aria-label="英雄"]')!;
+    expect(strip.classList.contains('bpp-history-heroes')).toBe(true);
+    const layout = getComputedStyle(strip);
+    expect(layout.flexWrap).toBe('nowrap');
+    expect(layout.overflowX).toBe('auto');
+    expect(layout.maxWidth).toBe('100%');
+    for (const button of strip.querySelectorAll('button')) {
+      expect(getComputedStyle(button).flexShrink).toBe('0');
+    }
+  });
+
   it('keeps a URL-only hero and toggles hero ratings independently of other filters', async () => {
     await render('/history?hero=Jules&result=win');
     expect(heroButton('Jules').getAttribute('aria-pressed')).toBe('true');
@@ -165,6 +212,9 @@ describe('history run summaries', () => {
     ).toBe('938');
     await act(async () => heroButton('Jules').click());
     expect(route()).toBe('/history?result=win');
+    expect(
+      container.querySelector('.bpp-history-heroes [data-hero-badge="Jules"]')
+    ).toBeNull();
     await act(async () => heroButton('Vanessa').click());
     expect(heroButton('Vanessa').getAttribute('aria-pressed')).toBe('true');
     await click('全部英雄');
