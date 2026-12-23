@@ -105,11 +105,20 @@ public sealed class EncounterPreviewModule(BppSettings settings, IEncounterPrevi
                 )
                 : Result(EncounterPreviewAvailability.Unsupported);
 
+        // Present can load and deserialize a native card. Apply the resolver's
+        // day gate before that work (delivery events have over 100 candidates).
+        bool Active(EncounterDayCondition? condition) =>
+            day == null || condition == null || condition.Value.Matches(day.Value);
+
         var templates = new List<EncounterPreviewTemplatePlan>();
         foreach (
             var id in plan
-                .ChoiceGroups.SelectMany(group => group.Members.Select(member => member.TemplateId))
-                .Concat(plan.OutcomeGroups.SelectMany(group => group.Ids))
+                .ChoiceGroups.Where(group => Active(group.DayCondition))
+                .SelectMany(group => group.Members.Select(member => member.TemplateId))
+                .Concat(
+                    plan.OutcomeGroups.Where(group => Active(group.DayCondition))
+                        .SelectMany(group => group.Ids)
+                )
                 .Append(templateId)
                 .Distinct()
         )

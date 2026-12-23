@@ -52,6 +52,9 @@ internal struct TooltipTap
         return Math.Abs(projected - width / 2) <= width * 0.015 ? width / 2 - 1 : projected;
     }
 
+    public static double BoardSelection(double locked, double opening, bool left, double width) =>
+        Resolve(locked, Resolve(opening, left ? width : 0));
+
     public static double Resolve(double opening, double anchor) =>
         double.IsNaN(opening) ? anchor : opening;
 }

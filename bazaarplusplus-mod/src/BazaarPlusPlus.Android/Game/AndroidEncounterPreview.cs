@@ -20,7 +20,7 @@ internal sealed class AndroidEncounterPreview
     private IntPtr _source;
     private Task<AndroidEncounterPlans>? _load;
     private AndroidEncounterPlans? _plans;
-    private readonly Dictionary<(Guid Package, string Language), string> _packageSummaries = new();
+    private readonly Dictionary<(Guid Merchant, string Language), string> _packageSummaries = new();
     private static readonly EncounterChoicePlanParser Parser = new(Normalize);
     private static readonly EncounterPreviewCardReader Reader = new(Normalize, Hero);
 
@@ -83,13 +83,11 @@ internal sealed class AndroidEncounterPreview
         )
             return null;
 
-        var key = (id, L.CurrentLanguageCode);
+        var key = (merchant, L.CurrentLanguageCode);
         if (!_packageSummaries.TryGetValue(key, out var summary))
         {
-            summary = PackageMerchantSummaryText.Format(
-                AndroidCardTemplateText.Title(merchant),
-                AndroidCardTemplateText.Description(merchant)
-            );
+            var (title, description) = AndroidCardTemplateText.Read(merchant);
+            summary = PackageMerchantSummaryText.Format(title, description);
             // A text that did not render yet may render later, so only a real one stays.
             if (string.IsNullOrWhiteSpace(summary))
                 return null;

@@ -107,6 +107,19 @@ public sealed class AndroidTouchViewBuildGuardTests
         );
     }
 
+    [Fact]
+    public void Showing_history_waits_for_refresh_instead_of_binding_the_previous_page_again()
+    {
+        Assert.DoesNotContain(
+            Method(HistoryView, "SetVisible").Instructions,
+            op => op.Targets(HistoryView, "UpdateContent")
+        );
+        Assert.Contains(
+            Method(HistoryView, "Refresh").Instructions,
+            op => op.Targets(HistoryView, "UpdateContent")
+        );
+    }
+
     private static CompiledMethod Method(string type, string name) =>
         Host
             .Value.Types.Single(candidate => candidate.FullName == type)

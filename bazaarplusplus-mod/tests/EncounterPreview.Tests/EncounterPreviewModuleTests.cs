@@ -113,6 +113,54 @@ public sealed class EncounterPreviewModuleTests : IDisposable
     }
 
     [Fact]
+    public void Delivery_outcomes_outside_the_current_day_do_not_load_native_cards()
+    {
+        var packages = Enumerable.Range(0, 119).Select(_ => Guid.NewGuid()).ToArray();
+        var plan = new EncounterPreviewEventPlan(
+            EventId,
+            true,
+            null,
+            1,
+            [
+                new(1, [StepId], [], [], null),
+                new(
+                    1,
+                    [.. packages, StepId],
+                    [],
+                    [],
+                    new EncounterDayCondition(5, "GreaterThanOrEqual")
+                ),
+            ],
+            null
+        );
+        var reads = new FakeReads
+        {
+            CurrentHero = CardHero.Jules,
+            Data = new EncounterPreviewSnapshot(
+                [plan],
+                Snapshot()
+                    .Templates.Concat(
+                        packages.Select(id => new EncounterPreviewTemplatePlan(
+                            id,
+                            EncounterPreviewTemplateKind.Item,
+                            null,
+                            "package",
+                            null,
+                            null,
+                            null,
+                            null
+                        ))
+                    )
+            ),
+        };
+
+        var result = Event(Module(reads).Module, EventId);
+        Assert.Equal(EncounterPreviewAvailability.Available, result.Availability);
+        Assert.Contains("Presented Step", result.Content);
+        Assert.Equal(new[] { StepId, EventId }, reads.Presented);
+    }
+
+    [Fact]
     public void A_step_shows_the_days_odds_of_the_reward_the_table_decides()
     {
         var result = Module(new FakeReads())
@@ -249,7 +297,8 @@ public sealed class EncounterPreviewModuleTests : IDisposable
 
     private sealed class FakeReads : IEncounterPreviewReads
     {
-        private readonly EncounterPreviewSnapshot _snapshot = Snapshot();
+        public EncounterPreviewSnapshot Data { get; init; } = Snapshot();
+        public List<Guid> Presented { get; } = new();
 
         public bool IsInCombat { get; set; }
         public bool HasPlans { get; init; } = true;
@@ -260,7 +309,7 @@ public sealed class EncounterPreviewModuleTests : IDisposable
         public IEncounterPreviewPlans? TryGetPlans(out EncounterPreviewAvailability unavailable)
         {
             unavailable = Unavailable;
-            return HasPlans ? new Plans(_snapshot, ThrowOnDayTiers) : null;
+            return HasPlans ? new Plans(Data, ThrowOnDayTiers) : null;
         }
 
         public CardHero? ReadCurrentHero() => CurrentHero;
@@ -271,6 +320,7 @@ public sealed class EncounterPreviewModuleTests : IDisposable
 
         public EncounterPreviewTemplatePlan Present(EncounterPreviewTemplatePlan template)
         {
+            Presented.Add(template.TemplateId);
             return template.Kind == EncounterPreviewTemplateKind.EncounterStep
                 ? new(
                     template.TemplateId,

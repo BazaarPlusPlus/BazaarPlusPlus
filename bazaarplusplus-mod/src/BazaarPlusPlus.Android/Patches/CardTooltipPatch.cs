@@ -110,7 +110,8 @@ internal static class CardTooltipShowPatch
         CardTooltipController __instance,
         UnityEngine.Transform __0,
         Il2CppTheBazaar.Tooltips.ITooltipData __2,
-        bool __3
+        bool __3,
+        CardTooltipController? __4
     )
     {
         if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
@@ -118,7 +119,7 @@ internal static class CardTooltipShowPatch
         var current = __instance.CurrentTooltipData;
         if ((current?.Pointer ?? IntPtr.Zero) == (__2?.Pointer ?? IntPtr.Zero))
             return;
-        TooltipPositionPatch.BeginShow(__instance, __0, __3);
+        TooltipPositionPatch.BeginShow(__instance, __0, __3, __4);
     }
 }
 
