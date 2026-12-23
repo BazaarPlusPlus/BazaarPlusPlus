@@ -102,26 +102,33 @@ internal static partial class TooltipPositionPatch
                     owner.Left,
                     Screen.width
                 );
-                ArmSettle();
-                return;
+            }
+            else
+            {
+                SampleTap();
+                dock.OpeningX = TooltipTap.Resolve(
+                    dock.LockedX,
+                    _tap.Recent(UnityEngine.Time.unscaledTime)
+                );
+                if (
+                    double.IsNaN(dock.LockedX)
+                    && parent != null
+                    && !screenSpace
+                    && Camera.main is { } camera
+                )
+                {
+                    var projected = camera.WorldToScreenPoint(parent.position);
+                    if (projected.z > 0f)
+                        dock.OpeningX = TooltipTap.SelectionX(
+                            dock.OpeningX,
+                            projected.x,
+                            Screen.width
+                        );
+                }
             }
 
-            SampleTap();
-            dock.OpeningX = TooltipTap.Resolve(
-                dock.LockedX,
-                _tap.Recent(UnityEngine.Time.unscaledTime)
-            );
-            if (
-                double.IsNaN(dock.LockedX)
-                && parent != null
-                && !screenSpace
-                && Camera.main is { } camera
-            )
-            {
-                var projected = camera.WorldToScreenPoint(parent.position);
-                if (projected.z > 0f)
-                    dock.OpeningX = TooltipTap.SelectionX(dock.OpeningX, projected.x, Screen.width);
-            }
+            // The secondary column has its own slide-in and cooldown clock.
+            // Only the selection is inherited, not the primary's render guard.
             ArmSettle();
             if (!_presetKnown && !ReadPreset())
                 return;
