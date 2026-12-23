@@ -1,4 +1,5 @@
 #nullable enable
+using System.Globalization;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Storage.BundleQueue;
@@ -595,4 +596,29 @@ public sealed record GhostBundleReference(
     long DownloadExpiresAtMs,
     ReplayAvailability ReplayState,
     string LocalPlayerAccountId
-);
+)
+{
+    internal static bool IsSdkAccount(string? account) =>
+        account is { Length: > 0 and <= 19 }
+        && account[0] != '0'
+        && long.TryParse(account, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+        && id > 0;
+
+    public bool CanRead(string? account)
+    {
+        if (string.IsNullOrWhiteSpace(account))
+            return false;
+        if (LocalPlayerAccountId == account)
+            return true;
+
+        // Patch 21 replaced Tempo UUIDs with SDK IDs. Only completed local downloads are shared.
+        return ReplayState == ReplayAvailability.Saved
+            && IsSdkAccount(account)
+            && Guid.TryParseExact(LocalPlayerAccountId, "D", out var uuid)
+            && string.Equals(
+                uuid.ToString("D"),
+                LocalPlayerAccountId,
+                StringComparison.OrdinalIgnoreCase
+            );
+    }
+}

@@ -125,7 +125,7 @@ public sealed class GhostBattleSyncService
         if (reference == null)
             return Failure("ghost_battle_missing", HistoryPanelReplayReasonCode.ReplayUnavailable);
 
-        if (string.IsNullOrWhiteSpace(account) || reference.LocalPlayerAccountId != account)
+        if (!reference.CanRead(account))
             return Failure(
                 "ghost_account_mismatch",
                 HistoryPanelReplayReasonCode.ReplayUnavailable
@@ -145,11 +145,18 @@ public sealed class GhostBattleSyncService
                 && GhostBattlePayloadReader.MatchesIdentity(
                     cached.Payload,
                     reference.LocalBattleId,
-                    account!,
+                    reference.LocalPlayerAccountId,
                     reference.UploaderAccountId
                 )
             )
-                return GhostBattleReplayDownloadResult.Success(cached.Payload!);
+                return GhostBattleReplayDownloadResult.Success(cached.Payload!, reference);
+
+            // A Tempo download is local history only. Never refresh its URL under an SDK login.
+            if (reference.LocalPlayerAccountId != account)
+                return Failure(
+                    "ghost_local_payload_invalid",
+                    HistoryPanelReplayReasonCode.GhostBattleMismatch
+                );
         }
         if (reference.ReplayState is ReplayAvailability.Expired or ReplayAvailability.Unavailable)
             return AvailabilityFailure(reference.ReplayState);
@@ -225,7 +232,7 @@ public sealed class GhostBattleSyncService
                 _hasCardTemplate
             )
         );
-        return GhostBattleReplayDownloadResult.Success(extraction.Payload);
+        return GhostBattleReplayDownloadResult.Success(extraction.Payload, reference!);
     }
 
     private async Task<GhostBattleSyncResult> QueryAndPersistAsync(
@@ -734,6 +741,7 @@ public readonly struct GhostBattleReplayDownloadResult
 {
     private GhostBattleReplayDownloadResult(
         GhostBattlePayload? payload,
+        GhostBundleReference? reference,
         string? error,
         HistoryPanelReplayReasonCode reasonCode,
         Exception? exception,
@@ -741,6 +749,7 @@ public readonly struct GhostBattleReplayDownloadResult
     )
     {
         Payload = payload;
+        Reference = reference;
         Error = error;
         ReasonCode = reasonCode;
         Exception = exception;
@@ -750,15 +759,20 @@ public readonly struct GhostBattleReplayDownloadResult
     public bool Succeeded => Payload != null;
 
     public GhostBattlePayload? Payload { get; }
+    internal GhostBundleReference? Reference { get; }
     public string? Error { get; }
     public HistoryPanelReplayReasonCode ReasonCode { get; }
     public Exception? Exception { get; }
 
     public ReplayAvailability? Availability { get; }
 
-    public static GhostBattleReplayDownloadResult Success(GhostBattlePayload payload) =>
+    public static GhostBattleReplayDownloadResult Success(
+        GhostBattlePayload payload,
+        GhostBundleReference reference
+    ) =>
         new(
             payload ?? throw new ArgumentNullException(nameof(payload)),
+            reference,
             null,
             HistoryPanelReplayReasonCode.Completed,
             null,
@@ -770,7 +784,7 @@ public readonly struct GhostBattleReplayDownloadResult
         HistoryPanelReplayReasonCode reasonCode,
         Exception? exception = null,
         ReplayAvailability? availability = null
-    ) => new(null, error, reasonCode, exception, availability);
+    ) => new(null, null, error, reasonCode, exception, availability);
 }
 
 internal readonly struct GhostPayloadExtraction

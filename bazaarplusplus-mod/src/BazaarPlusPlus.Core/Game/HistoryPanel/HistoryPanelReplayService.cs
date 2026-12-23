@@ -255,10 +255,12 @@ public sealed class HistoryPanelReplayService : IHistoryPanelReplay
             );
 
         if (
-            !GhostBattlePayloadReader.MatchesIdentity(
+            downloadResult.Reference is not { } reference
+            || !reference.CanRead(account)
+            || !GhostBattlePayloadReader.MatchesIdentity(
                 ghostPayload,
                 battle.BattleId,
-                account,
+                reference.LocalPlayerAccountId,
                 battle.OpponentAccountId ?? string.Empty
             )
         )

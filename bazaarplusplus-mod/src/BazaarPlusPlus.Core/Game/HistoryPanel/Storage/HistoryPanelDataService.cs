@@ -80,7 +80,7 @@ public sealed class HistoryPanelDataService
                 ? PvpBattleSnapshotsCodec.FromDocuments(documents)
                 : null;
         var reference = _repository.TryGetGhostBundleReference(battle.BattleId);
-        if (reference == null || reference.LocalPlayerAccountId != account)
+        if (reference == null || !reference.CanRead(account))
             return null;
         var path = _replayDirectoryPathAccessor?.Invoke();
         if (string.IsNullOrWhiteSpace(path))
@@ -98,7 +98,7 @@ public sealed class HistoryPanelDataService
             !GhostBattlePayloadReader.MatchesIdentity(
                 payload,
                 battle.BattleId,
-                account,
+                reference.LocalPlayerAccountId,
                 reference.UploaderAccountId
             )
         )
@@ -153,7 +153,7 @@ public sealed class HistoryPanelDataService
                     && GhostBattlePayloadReader.MatchesIdentity(
                         payload,
                         candidate.Cursor.Id,
-                        account,
+                        candidate.Account,
                         candidate.Uploader
                     )
                     && payload!.ReplayPayload
