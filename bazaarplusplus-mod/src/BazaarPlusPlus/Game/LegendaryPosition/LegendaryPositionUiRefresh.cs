@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarGameShared.TempoNet.Enums;
 using BazaarPlusPlus.GameInterop;
+using BazaarPlusPlus.Patches;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.UI.EndOfRun;
@@ -12,13 +13,17 @@ internal static class LegendaryPositionUiRefresh
 {
     internal static void TryRefreshVisibleDisplays()
     {
+        MainMenuRankPlaqueController.RequestRefresh();
         TryRefreshVisibleHeroBanners();
         TryRefreshVisibleEndOfRunRanks();
     }
 
-    private static void TryRefreshVisibleHeroBanners()
+    internal static void TryRefreshVisibleHeroBanners()
     {
+        BppClientCacheBridge.TryGetPlayerRankSnapshot(out _, out _, out var rankEnum);
         BppClientCacheBridge.TryGetPlayerLeaderboardPosition(out var leaderboardPosition);
+        var data = DesktopRankDisplayService.ReadMainMenuRankData();
+        var division = data?.Division ?? 0;
 
         var banners = Object.FindObjectsByType<HeroBannerController>(
             UnityEngine.FindObjectsInactive.Include,
@@ -27,25 +32,38 @@ internal static class LegendaryPositionUiRefresh
         if (banners == null || banners.Length == 0)
             return;
 
+        var updateRank = AccessTools.Method(
+            typeof(HeroBannerController),
+            "UpdateRank",
+            [typeof(ERank), typeof(int), typeof(int?)]
+        );
         var setLeaderboardPosition = AccessTools.Method(
             typeof(HeroBannerController),
             "SetLeaderboardPosition",
             [typeof(int?)]
         );
-        if (setLeaderboardPosition == null)
-            return;
 
         foreach (var banner in banners)
         {
-            if (banner == null || !banner.isActiveAndEnabled)
+            if (
+                banner == null
+                || !banner.isActiveAndEnabled
+                || DesktopRankDisplayService.IsOpponentBanner(banner)
+            )
                 continue;
 
-            setLeaderboardPosition.Invoke(banner, [leaderboardPosition]);
+            if (updateRank != null && rankEnum.HasValue)
+                updateRank.Invoke(banner, [rankEnum.Value, division, leaderboardPosition]);
+            else
+                setLeaderboardPosition?.Invoke(banner, [leaderboardPosition]);
         }
     }
 
     private static void TryRefreshVisibleEndOfRunRanks()
     {
+        if (!BppPatchHost.TryGetFeatures(out var features) || features == null)
+            return;
+
         var controllers = Object.FindObjectsByType<EndOfRunRankController>(
             UnityEngine.FindObjectsInactive.Include,
             UnityEngine.FindObjectsSortMode.None
@@ -63,19 +81,21 @@ internal static class LegendaryPositionUiRefresh
             var postRunRank = traverse.Field("postRunRank").GetValue<ERank>();
             var currentPosition = traverse.Field("currentLeaderboardPosition").GetValue<int>();
             var postRunPosition = traverse.Field("postRunLeaderboardPosition").GetValue<int>();
+            var currentDivision = traverse.Field("currentRankDivision").GetValue<int>();
+            var postRunDivision = traverse.Field("postRunRankDivision").GetValue<int>();
 
-            int? visiblePosition =
-                currentRank == ERank.Legendary ? currentPosition
-                : postRunRank == ERank.Legendary ? postRunPosition
-                : null;
-
-            if (!visiblePosition.HasValue)
-                continue;
-
-            Patches.LegendaryPosition.EndOfRunSetLeaderboardPositionPatch.ApplyRankLabelOverrides(
-                controller,
-                visiblePosition
-            );
+            if (currentRank == ERank.Legendary || postRunRank == ERank.Legendary)
+            {
+                var visiblePosition =
+                    currentRank == ERank.Legendary ? currentPosition : postRunPosition;
+                features.RankDisplay.ApplyEndOfRunLeaderboardPosition(controller, visiblePosition);
+            }
+            else
+            {
+                var visibleDivision = postRunDivision > 0 ? postRunDivision : currentDivision;
+                if (visibleDivision > 0)
+                    features.RankDisplay.ApplyEndOfRunDivision(controller, visibleDivision);
+            }
         }
     }
 }

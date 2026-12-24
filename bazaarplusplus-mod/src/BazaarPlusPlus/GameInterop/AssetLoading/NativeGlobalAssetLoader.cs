@@ -10,6 +10,7 @@ internal static class NativeGlobalAssetLoader
 {
     private const string LoadByAddressMethodName = "LoadAssetAsyncByAddress";
     private const string LoadByReferenceMethodName = "LoadAssetAsyncByReference";
+    private const string LoadSpriteByReferenceMethodName = "LoadSpriteAsyncByReference";
     private const string InRunScopeName = "InRun";
 
     private static readonly MethodInfo? LoadByAddressMethod = ResolveGenericMethod(
@@ -19,6 +20,10 @@ internal static class NativeGlobalAssetLoader
     private static readonly MethodInfo? LoadByReferenceMethod = ResolveGenericMethod(
         LoadByReferenceMethodName,
         typeof(AssetReference)
+    );
+    private static readonly MethodInfo? LoadSpriteByReferenceMethod = ResolveNonGenericMethod(
+        LoadSpriteByReferenceMethodName,
+        typeof(AssetReferenceSprite)
     );
     private static readonly PropertyInfo? CurrentScopeProperty = typeof(AssetLoader).GetProperty(
         "CurrentScope",
@@ -47,6 +52,53 @@ internal static class NativeGlobalAssetLoader
             assetReference,
             scope
         );
+
+    // Sub-object sprites (such as atlas-backed hero metal emblems) share an AssetGUID and differ
+    // only by SubObjectName; LoadSpriteAsyncByReference keys the cache on AssetGUID + SubObjectName.
+    internal static async Task<UnityEngine.Sprite?> LoadSpriteByReferenceAsync(
+        AssetLoader assetLoader,
+        AssetReferenceSprite assetReference,
+        NativeAssetScopeIntent scope = NativeAssetScopeIntent.Global
+    )
+    {
+        if (assetLoader == null || assetReference == null || !assetReference.RuntimeKeyIsValid())
+            return null;
+        if (LoadSpriteByReferenceMethod == null)
+            return await LoadByReferenceAsync<UnityEngine.Sprite>(
+                assetLoader,
+                assetReference,
+                scope
+            );
+
+        if (
+            !NativeAssetLoaderInvocation.TryBuildArguments(
+                LoadSpriteByReferenceMethod,
+                assetReference,
+                scope,
+                out var arguments
+            )
+        )
+            return await LoadByReferenceAsync<UnityEngine.Sprite>(
+                assetLoader,
+                assetReference,
+                scope
+            );
+
+        try
+        {
+            var raw = LoadSpriteByReferenceMethod.Invoke(assetLoader, arguments);
+            if (raw is not Task<UnityEngine.Sprite> task)
+                throw new InvalidOperationException(
+                    $"{typeof(AssetLoader).FullName}.{LoadSpriteByReferenceMethodName} returned an unexpected task type."
+                );
+            return await task;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException != null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+    }
 
     internal static bool CanRunNativeSharedPreload(AssetLoader assetLoader)
     {
@@ -125,6 +177,18 @@ internal static class NativeGlobalAssetLoader
                 && method.IsGenericMethodDefinition
                 && method.GetGenericArguments().Length == 1
             )
+            .Where(method =>
+                NativeAssetLoaderInvocation.SupportsSignature(method, firstParameterType)
+            )
+            .FirstOrDefault();
+
+    private static MethodInfo? ResolveNonGenericMethod(
+        string methodName,
+        Type firstParameterType
+    ) =>
+        typeof(AssetLoader)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(method => method.Name == methodName && !method.IsGenericMethodDefinition)
             .Where(method =>
                 NativeAssetLoaderInvocation.SupportsSignature(method, firstParameterType)
             )

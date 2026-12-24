@@ -8,6 +8,7 @@ using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
+using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.NameOverride;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
@@ -29,7 +30,8 @@ internal sealed record AndroidSettingsDockHooks(
     Action? RefreshPreviews = null,
     Action? ChineseLocaleModeChanged = null,
     Action? TooltipPositionChanged = null,
-    Action? RefreshNameOverride = null
+    Action? RefreshNameOverride = null,
+    Action? RefreshRankDisplay = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -176,6 +178,13 @@ internal static class AndroidSettingsDock
             {
                 LogChanged("EnchantPreview", "Mode", mode);
                 hooks.RefreshPreviews?.Invoke();
+            })
+        );
+        registry.Register(
+            LegendaryPositionSettingsDockEntry.Create(mode =>
+            {
+                LogChanged("LegendaryPositionDisplay", "Mode", mode);
+                hooks.RefreshRankDisplay?.Invoke();
             })
         );
         registry.Register(

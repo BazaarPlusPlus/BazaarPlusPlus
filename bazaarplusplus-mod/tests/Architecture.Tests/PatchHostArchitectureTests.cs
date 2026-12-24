@@ -33,8 +33,6 @@ public sealed class PatchHostArchitectureTests
         "Patches.Combat.CurrentReplayRecordingButtonPatch -> Game.CombatReplay.CombatReplayRuntime",
         "Patches.Combat.CurrentReplayRecordingButtonPatch -> Game.CombatReplay.CurrentReplayRecordingButtonController",
         "Patches.Combat.CurrentReplayRecordingDockButtonPatch -> Game.CombatReplay.CurrentReplayRecordingButtonController",
-        "Patches.LegendaryPosition.EndOfRunSetLeaderboardPositionPatch -> Game.LegendaryPosition.LegendaryPositionDisplayFormatter",
-        "Patches.LegendaryPosition.HeroBannerSetLeaderboardPositionPatch -> Game.LegendaryPosition.LegendaryPositionDisplayFormatter",
         "Patches.Lobby.MainMenuVersionLabelBuildPatch -> Game.Lobby.MainMenuVersionLabelUpdater",
         "Patches.Settings.BppNativeSettingsOnEnablePatch -> Game.Settings.BppNativeSettingsSectionController",
         "Patches.Settings.BppNativeSettingsScrollSpyAwakePatch -> Game.Settings.BppNativeSettingsSectionController",

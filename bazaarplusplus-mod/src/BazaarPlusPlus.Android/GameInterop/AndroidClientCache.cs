@@ -78,6 +78,120 @@ internal static class AndroidClientCache
         }
     }
 
+    public static bool TryGetRankDisplayData(
+        string? selectedHeroId,
+        bool isRandomHero,
+        out RankDisplayData data
+    )
+    {
+        data = null!;
+        try
+        {
+            var session = Session;
+            if (session == null)
+                return false;
+
+            string? rank = null;
+            var division = 0;
+            var standing = session.RankStanding;
+            if (standing != null)
+            {
+                if (standing.Rank != Il2CppBazaar.Rank.Unknown)
+                    rank = standing.Rank.ToString();
+                division = standing.Progress?.Division ?? 0;
+            }
+
+            var ratingRanking = session.RatingRanking;
+            int? overallPeak = ratingRanking?.Score;
+            int? overallPosition =
+                ratingRanking == null ? null : AndroidGameIds.Unboxed(() => ratingRanking.Position);
+
+            var normalizedSelected = RankSnapshot.SdkHeroName(selectedHeroId);
+            var heroes = new List<HeroRankingRecord>();
+            HeroRankingRecord? selectedHero = null;
+            var sdk = session._sdk;
+
+            var rankings = sdk?.ListRankings();
+            if (rankings != null)
+            {
+                var count =
+                    rankings
+                        .TryCast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<Il2CppBazaar.Ranking>>()
+                        ?.Count
+                    ?? 0;
+                for (var i = 0; i < count; i++)
+                {
+                    var heroRanking = rankings[i]?.TryCast<Il2CppBazaar.HeroRanking>();
+                    if (heroRanking == null)
+                        continue;
+                    var canonical = RankSnapshot.SdkHeroName(heroRanking.Hero.ToString());
+                    if (string.IsNullOrWhiteSpace(canonical))
+                        continue;
+                    int? heroPos = AndroidGameIds.Unboxed(() => heroRanking.Position);
+                    var record = new HeroRankingRecord(canonical!, heroRanking.Score, heroPos);
+                    heroes.Add(record);
+                    if (
+                        !isRandomHero
+                        && normalizedSelected != null
+                        && string.Equals(
+                            canonical,
+                            normalizedSelected,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                        selectedHero = record;
+                }
+            }
+
+            if (
+                !isRandomHero
+                && selectedHero == null
+                && normalizedSelected != null
+                && sdk != null
+                && Enum.TryParse<Il2CppBazaar.Hero>(normalizedSelected, out var sdkHero)
+            )
+            {
+                var heroRanking = sdk.GetHeroRanking(sdkHero);
+                if (heroRanking != null)
+                {
+                    int? heroPos = AndroidGameIds.Unboxed(() => heroRanking.Position);
+                    selectedHero = new HeroRankingRecord(
+                        normalizedSelected,
+                        heroRanking.Score,
+                        heroPos
+                    );
+                    if (heroRanking.Score > 0)
+                        heroes.Add(selectedHero);
+                }
+            }
+
+            if (
+                rank == null
+                && !overallPeak.HasValue
+                && !overallPosition.HasValue
+                && heroes.Count == 0
+            )
+                return false;
+
+            data = new RankDisplayData(
+                rank,
+                division,
+                overallPosition,
+                overallPeak,
+                normalizedSelected ?? selectedHeroId,
+                selectedHero,
+                heroes,
+                isRandomHero
+            );
+            return true;
+        }
+        catch
+        {
+            data = null!;
+            return false;
+        }
+    }
+
     // The end-of-run screen refreshes the cached rank after the server applies the Run's rating
     // change.
     public static IDisposable SubscribeRankRefreshed(Action onRefreshed)

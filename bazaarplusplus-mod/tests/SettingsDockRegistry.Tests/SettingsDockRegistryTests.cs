@@ -918,10 +918,10 @@ public class SettingsDockRegistryTests
     [InlineData(
         "LegendaryPositionDisplay",
         BppSettingsDockOrder.LegendaryPosition,
-        "Legendary Position",
-        "传奇名次",
-        "DEF>BLANK>999999>P|R>DEF",
-        "false>true>true>true>false"
+        "Rank Display",
+        "排位显示",
+        "DEF>DUAL>P|R>HERO>BLANK>999999>DEF",
+        "false>true>true>true>true>true>false"
     )]
     [InlineData(
         "EnchantPreview",

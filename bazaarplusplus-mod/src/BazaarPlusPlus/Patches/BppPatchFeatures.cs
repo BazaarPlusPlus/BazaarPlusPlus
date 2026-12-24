@@ -2,6 +2,7 @@
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.HistoryPanel;
+using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.PostCombatImpact;
 using BazaarPlusPlus.Game.RandomCosmetics;
 using BazaarPlusPlus.Game.RunSkillImpact;
@@ -16,7 +17,8 @@ internal sealed class BppPatchFeatures
         EncounterPreviewModule encounterPreview,
         IEndOfRunCaptureWorkflow endOfRunCaptureWorkflow,
         PostCombatImpactModule postCombatImpact,
-        DesktopRunSkillImpactFeed runSkillImpact
+        DesktopRunSkillImpactFeed runSkillImpact,
+        DesktopRankDisplayService rankDisplay
     )
     {
         EncounterPreview =
@@ -27,6 +29,7 @@ internal sealed class BppPatchFeatures
         RunSkillImpact = runSkillImpact ?? throw new ArgumentNullException(nameof(runSkillImpact));
         PostCombatImpact =
             postCombatImpact ?? throw new ArgumentNullException(nameof(postCombatImpact));
+        RankDisplay = rankDisplay ?? throw new ArgumentNullException(nameof(rankDisplay));
     }
 
     internal HistoryPanelMenuEntry HistoryMenu { get; } = new();
@@ -40,4 +43,5 @@ internal sealed class BppPatchFeatures
     internal IEndOfRunCaptureWorkflow EndOfRunCaptureWorkflow { get; }
     internal DesktopRunSkillImpactFeed RunSkillImpact { get; }
     internal PostCombatImpactModule PostCombatImpact { get; }
+    internal DesktopRankDisplayService RankDisplay { get; }
 }

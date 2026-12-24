@@ -1,7 +1,9 @@
+using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2Cpp;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.TempoNet.Enums;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
@@ -14,6 +16,7 @@ internal static class AndroidRankArt
     private const string RankBadges = "Assets/ScriptableObjects/Rank/RankBadge.asset";
     private static readonly AsyncLoadCache<ERank, Sprite> Ranks = new(LoadRank);
     private static readonly AsyncLoadCache<RunOutcomeTier, Sprite> Trophies = new(LoadTrophy);
+    private static readonly AsyncLoadCache<EHero, Sprite> HeroEmblems = new(LoadHeroEmblem);
 
     public static Task<Sprite?>? Rank(string? rank) =>
         Enum.TryParse<ERank>(rank?.Trim(), true, out var value)
@@ -23,6 +26,38 @@ internal static class AndroidRankArt
 
     public static Task<Sprite?>? Trophy(RunOutcomeTier tier) =>
         tier == RunOutcomeTier.Misfortune ? null : Trophies.GetOrLoadAsync(tier);
+
+    public static Task<Sprite?>? HeroEmblem(string? heroId) =>
+        TryParseHero(heroId, out var hero) ? HeroEmblems.GetOrLoadAsync(hero) : null;
+
+    private static bool TryParseHero(string? heroId, out EHero hero)
+    {
+        hero = EHero.Common;
+        if (string.IsNullOrWhiteSpace(heroId))
+            return false;
+        var canonical = RankSnapshot.SdkHeroName(heroId);
+        if (
+            string.Equals(
+                canonical,
+                TheDragonsHeroId.CanonicalId,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+        {
+            hero = EHero.Hero8;
+            return true;
+        }
+        if (
+            Enum.TryParse<EHero>(canonical ?? heroId!.Trim(), true, out var parsed)
+            && Enum.IsDefined(typeof(EHero), parsed)
+            && parsed != EHero.Common
+        )
+        {
+            hero = parsed;
+            return true;
+        }
+        return false;
+    }
 
     private static async Task<AsyncLoadResult<Sprite>> LoadRank(ERank rank)
     {
@@ -73,6 +108,35 @@ internal static class AndroidRankArt
         catch (Exception exception)
         {
             Failed(tier.ToString(), exception);
+            return new(null, true);
+        }
+    }
+
+    private static async Task<AsyncLoadResult<Sprite>> LoadHeroEmblem(EHero hero)
+    {
+        try
+        {
+            if (
+                !Services.TryGet<HeroManager>(out var heroManager)
+                || heroManager == null
+                || !Services.TryGet<AssetLoader>(out var loader)
+                || loader == null
+            )
+                return new(null, false);
+            if (!heroManager.GetHeroMetalImage(hero, out var reference) || reference == null)
+                return new(null, false);
+            var sprite = await Il2CppTasks.AwaitAsync(
+                loader.LoadSpriteAsyncByReference(
+                    reference,
+                    new Il2CppSystem.Nullable<AssetScope>(AssetScope.Global)
+                ),
+                "hero emblem"
+            );
+            return new(sprite, sprite != null);
+        }
+        catch (Exception exception)
+        {
+            Failed(hero.ToString(), exception);
             return new(null, true);
         }
     }
