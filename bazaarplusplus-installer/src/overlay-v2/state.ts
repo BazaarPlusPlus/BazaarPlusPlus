@@ -1,6 +1,9 @@
 import type { CardSize } from '@bazaarplusplus/ui/game';
 import { useEffect, useState } from 'react';
-import type { StreamOverlayDisplayMode } from '../types/backend';
+import type {
+  StreamOverlayDisplayMode,
+  StreamOverlayVersion
+} from '../types/backend';
 
 export type OverlayCard = {
   instance_id: string;
@@ -44,6 +47,7 @@ export type HistoryRun = {
 };
 
 export type EffectiveOverlaySettings = {
+  overlay_version: StreamOverlayVersion;
   display_mode: StreamOverlayDisplayMode;
   show_stash: boolean;
   show_days: boolean;
@@ -51,6 +55,7 @@ export type EffectiveOverlaySettings = {
 };
 
 export const defaultEffectiveSettings: EffectiveOverlaySettings = {
+  overlay_version: 'v2',
   display_mode: 'current',
   show_stash: true,
   show_days: true,
@@ -73,6 +78,7 @@ export function resolveSettings(
   settings?: Partial<EffectiveOverlaySettings>
 ): EffectiveOverlaySettings {
   return {
+    overlay_version: settings?.overlay_version === 'v1' ? 'v1' : 'v2',
     display_mode:
       settings?.display_mode === 'hero' || settings?.display_mode === 'herohalf'
         ? settings.display_mode

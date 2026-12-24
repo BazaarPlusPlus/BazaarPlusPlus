@@ -28,6 +28,15 @@ pub enum StreamOverlayDisplayMode {
     Herohalf,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default, specta::Type)]
+#[serde(rename = "StreamOverlayVersion")]
+#[serde(rename_all = "snake_case")]
+pub enum StreamOverlayVersion {
+    #[default]
+    V2,
+    V1,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(rename = "StreamOverlayV2Settings")]
 pub struct OverlayV2Settings {
@@ -58,6 +67,8 @@ pub struct OverlaySettings {
     pub crop: OverlayCropSettings,
     pub display_mode: StreamOverlayDisplayMode,
     #[serde(default)]
+    pub overlay_version: StreamOverlayVersion,
+    #[serde(default)]
     pub v2: OverlayV2Settings,
 }
 
@@ -85,6 +96,7 @@ pub struct OverlayCropSettingsPayload {
     pub crop: OverlayCropSettings,
     pub code: String,
     pub display_mode: StreamOverlayDisplayMode,
+    pub overlay_version: StreamOverlayVersion,
     pub v2: OverlayV2Settings,
 }
 
@@ -204,6 +216,7 @@ impl OverlaySettingsStore {
         OverlaySettings {
             crop,
             display_mode: document.settings.display_mode,
+            overlay_version: document.settings.overlay_version,
             v2: document.settings.v2,
         }
     }
@@ -221,6 +234,17 @@ impl OverlaySettingsStore {
         let current = self.load().unwrap_or_default();
         self.write_settings(OverlaySettings {
             display_mode,
+            ..current
+        })
+    }
+
+    pub fn save_overlay_version(
+        &self,
+        overlay_version: StreamOverlayVersion,
+    ) -> anyhow::Result<OverlayCropSettingsPayload> {
+        let current = self.load().unwrap_or_default();
+        self.write_settings(OverlaySettings {
+            overlay_version,
             ..current
         })
     }
@@ -272,6 +296,7 @@ impl OverlaySettingsStore {
             crop: settings.crop,
             code: encode_crop_code(settings.crop),
             display_mode: settings.display_mode,
+            overlay_version: settings.overlay_version,
             v2: settings.v2,
         }
     }
@@ -358,7 +383,7 @@ pub fn decode_crop_code(code: &str) -> anyhow::Result<OverlayCropSettings> {
 mod tests {
     use super::{
         decode_crop_code, encode_crop_code, OverlayCropSettings, OverlaySettingsStore,
-        OverlayV2Settings, StreamOverlayDisplayMode,
+        OverlayV2Settings, StreamOverlayDisplayMode, StreamOverlayVersion,
     };
 
     fn sample_crop() -> OverlayCropSettings {
@@ -566,6 +591,7 @@ mod tests {
         .unwrap();
 
         let loaded = store.load_payload().unwrap();
+        assert_eq!(loaded.overlay_version, StreamOverlayVersion::V2);
         assert_eq!(loaded.v2, OverlayV2Settings::default());
         assert_eq!(loaded.display_mode, StreamOverlayDisplayMode::Hero);
 
@@ -577,8 +603,19 @@ mod tests {
         let saved = store.save_v2_settings(custom).unwrap();
         let reloaded = store.load_payload().unwrap();
         assert_eq!(saved, reloaded);
+        assert_eq!(reloaded.overlay_version, StreamOverlayVersion::V2);
         assert_eq!(reloaded.v2, custom);
         assert_eq!(reloaded.crop, sample_crop());
         assert_eq!(reloaded.display_mode, StreamOverlayDisplayMode::Hero);
+
+        let switched = store
+            .save_overlay_version(StreamOverlayVersion::V1)
+            .unwrap();
+        assert_eq!(switched.overlay_version, StreamOverlayVersion::V1);
+        assert_eq!(
+            store.load_payload().unwrap().overlay_version,
+            StreamOverlayVersion::V1
+        );
+        assert_eq!(store.load_payload().unwrap().v2, custom);
     }
 }

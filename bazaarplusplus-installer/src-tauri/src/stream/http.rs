@@ -1,8 +1,11 @@
 use super::history_thumbnails::{self, HistoryThumbnails};
-use super::overlay_settings::{validate_crop_settings, OverlayCropSettings, OverlaySettingsStore};
+use super::overlay_settings::{
+    validate_crop_settings, OverlayCropSettings, OverlaySettingsStore, StreamOverlayVersion,
+};
 use super::records::{NoRecordInstallation, OverlayRecordRepository};
 use super::runtime::StreamRuntime;
 use super::strip::{render_strip, SourcePaths, StripRequest};
+use crate::services::game_process::{GameProcessProbe, SystemGameProcessProbe};
 use anyhow::Context as _;
 use axum::http::StatusCode;
 use axum::{
@@ -15,7 +18,8 @@ use axum::{
 use include_dir::{include_dir, Dir};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use std::{
     borrow::Cow,
     path::{Path as FsPath, PathBuf},
@@ -31,6 +35,8 @@ const SETTINGS_JS: &str = include_str!("../../resources/stream/settings.js");
 static BADGES_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/resources/stream/badges");
 const CINZEL_FONT: &[u8] = include_bytes!("../../resources/stream/fonts/cinzel-latin.woff2");
 const OVERLAY_ROUTE: &str = "/overlay";
+const OVERLAY_V1_ROUTE: &str = "/overlay/v1";
+const OVERLAY_V2_ROUTE: &str = "/overlay/v2";
 const SETTINGS_ROUTE: &str = "/settings";
 const LATEST_RECORD_ROUTE: &str = "/api/stream/records/latest";
 const RECORD_LIST_ROUTE: &str = "/api/stream/records";
@@ -103,7 +109,7 @@ pub(super) fn router(
     );
 
     Router::new()
-        .route(OVERLAY_ROUTE, get(overlay_page))
+        .route(OVERLAY_V1_ROUTE, get(overlay_page))
         .route(SETTINGS_ROUTE, get(settings_page))
         .route(LATEST_RECORD_ROUTE, get(latest_record))
         .route(RECORD_LIST_ROUTE, get(record_list))
@@ -132,6 +138,8 @@ pub(super) fn router(
 
 pub(super) type FrontendAssets = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
+const GAME_RUNNING_CACHE_TTL: Duration = Duration::from_secs(2);
+
 #[derive(Clone)]
 struct V2HttpState {
     game: Option<PathBuf>,
@@ -139,6 +147,28 @@ struct V2HttpState {
     runtime: StreamRuntime,
     overlay_settings: OverlaySettingsStore,
     assets: FrontendAssets,
+    game_running_cache: Arc<Mutex<Option<(Instant, bool)>>>,
+}
+
+impl V2HttpState {
+    fn is_game_running(&self) -> bool {
+        let Some(game) = self.game.as_deref() else {
+            return false;
+        };
+        let now = Instant::now();
+        if let Ok(guard) = self.game_running_cache.lock() {
+            if let Some((checked_at, running)) = *guard {
+                if now.duration_since(checked_at) < GAME_RUNNING_CACHE_TTL {
+                    return running;
+                }
+            }
+        }
+        let running = SystemGameProcessProbe.is_running(game).unwrap_or(true);
+        if let Ok(mut guard) = self.game_running_cache.lock() {
+            *guard = Some((now, running));
+        }
+        running
+    }
 }
 
 pub(super) fn v2_router(
@@ -158,7 +188,8 @@ pub(super) fn v2_router(
     Router::new()
         .route("/api/overlay/v2/state", get(v2_state).layer(cors))
         .route("/card-catalog/{*path}", get(catalog_asset))
-        .route("/overlay/v2", get(v2_page))
+        .route(OVERLAY_ROUTE, get(active_overlay_page))
+        .route(OVERLAY_V2_ROUTE, get(v2_page))
         .route("/assets/{*path}", get(v2_asset))
         .with_state(V2HttpState {
             game,
@@ -166,19 +197,47 @@ pub(super) fn v2_router(
             runtime,
             overlay_settings,
             assets,
+            game_running_cache: Arc::new(Mutex::new(None)),
         })
+}
+
+async fn active_overlay_page(State(state): State<V2HttpState>) -> Response {
+    let settings = state.overlay_settings.clone();
+    let version = run_record_task(move || Ok(settings.load().unwrap_or_default().overlay_version))
+        .await
+        .unwrap_or_default();
+    if version == StreamOverlayVersion::V2 {
+        let assets = state.assets.clone();
+        if let Ok(Some(bytes)) = run_record_task(move || Ok(assets("overlay-v2.html"))).await {
+            return (
+                [
+                    (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response();
+        }
+    }
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        overlay_page().await,
+    )
+        .into_response()
 }
 
 async fn v2_state(State(state): State<V2HttpState>, headers: axum::http::HeaderMap) -> Response {
     let from = state.runtime.snapshot().active_from;
     let result = run_record_task(move || {
         let settings = state.overlay_settings.load().unwrap_or_default();
+        let game_running = state.is_game_running();
         let snapshot = super::v2::snapshot(
             state.game.as_deref(),
             &state.catalog,
             &crate::history::card_names::GameCardNames::installed(),
             from.as_deref(),
             settings,
+            game_running,
         )?;
         let bytes = serde_json::to_vec(&snapshot)?;
         let digest: String = Sha256::digest(&bytes)
@@ -1050,7 +1109,8 @@ mod v2_tests {
         std::fs::write(dir.path().join("index.json"), "{}").unwrap();
         let app = app(dir.path());
         for (uri, mime) in [
-            ("/overlay/v2", "text/html"),
+            (OVERLAY_V2_ROUTE, "text/html"),
+            (OVERLAY_V1_ROUTE, "text/html"),
             ("/assets/overlay-v2-ab.js", "application/javascript"),
             ("/assets/shared-ab.css", "text/css"),
             ("/card-catalog/index.json", "application/json"),
@@ -1089,5 +1149,62 @@ mod v2_tests {
                 "{uri}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn root_overlay_route_defaults_to_v2_and_switches_live_to_v1_while_pinned_routes_stay_fixed(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = OverlaySettingsStore::new(dir.path().join("settings.json"));
+        let runtime = StreamRuntime::default();
+        let app = router(
+            OverlayRecordRepository::new(None),
+            runtime.clone(),
+            HistoryThumbnails::default(),
+            settings.clone(),
+            dir.path().join("cache"),
+        )
+        .merge(v2_router(
+            None,
+            dir.path().to_owned(),
+            runtime,
+            settings.clone(),
+            Arc::new(|path| match path {
+                "overlay-v2.html" => Some(b"<!-- v2-marker -->".to_vec()),
+                _ => None,
+            }),
+        ));
+
+        let body_of = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let res = request(&app, uri, "").await;
+                assert_eq!(res.status(), StatusCode::OK, "{uri}");
+                String::from_utf8(
+                    to_bytes(res.into_body(), usize::MAX)
+                        .await
+                        .unwrap()
+                        .to_vec(),
+                )
+                .unwrap()
+            }
+        };
+
+        // Default: /overlay serves v2, /overlay/v1 serves v1, /overlay/v2 serves v2
+        assert!(body_of(OVERLAY_ROUTE).await.contains("v2-marker"));
+        assert!(body_of(OVERLAY_V1_ROUTE)
+            .await
+            .contains("/assets/overlay.js"));
+        assert!(body_of(OVERLAY_V2_ROUTE).await.contains("v2-marker"));
+
+        // Switch to v1: /overlay now serves v1, while /overlay/v2 stays pinned to v2
+        settings
+            .save_overlay_version(StreamOverlayVersion::V1)
+            .unwrap();
+        assert!(body_of(OVERLAY_ROUTE).await.contains("/assets/overlay.js"));
+        assert!(body_of(OVERLAY_V1_ROUTE)
+            .await
+            .contains("/assets/overlay.js"));
+        assert!(body_of(OVERLAY_V2_ROUTE).await.contains("v2-marker"));
     }
 }

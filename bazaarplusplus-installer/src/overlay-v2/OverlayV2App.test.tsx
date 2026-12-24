@@ -345,3 +345,44 @@ it('revalidates every 350ms, keeps the frame on 304 and transient errors, and ab
   await tick();
   expect(fetchState).toHaveBeenCalledTimes(5);
 });
+
+it('omits tier bars on both boards', async () => {
+  await render();
+  expect(container.querySelectorAll('.bpp-board')).toHaveLength(2);
+  expect(container.querySelector('.bpp-board-span')).toBeNull();
+});
+
+it('hides unavailable stash without a placeholder and keeps days and history', async () => {
+  await render('', { ...live, stash_available: false, stash_cards: [] });
+  expect(container.querySelector('.v2-stash-row')).toBeNull();
+  expect(container.textContent).not.toContain('等待背包数据');
+  expect(container.querySelector('.v2-day-strip')).not.toBeNull();
+  expect(container.querySelector('.v2-run-row')).not.toBeNull();
+});
+
+it.each([
+  ['/overlay', 1],
+  ['/overlay/v2', 0]
+] as const)('handles a switch to classic on %s', async (path, count) => {
+  const original = window.location.href;
+  window.history.replaceState(null, '', path);
+  try {
+    const onVersionSwitch = vi.fn();
+    fetchState
+      .mockReset()
+      .mockResolvedValueOnce(
+        response({ ...live, settings: { overlay_version: 'v1' } })
+      );
+    await act(async () =>
+      root.render(
+        <OverlayV2App
+          options={readOptions('')}
+          onVersionSwitch={onVersionSwitch}
+        />
+      )
+    );
+    expect(onVersionSwitch).toHaveBeenCalledTimes(count);
+  } finally {
+    window.history.replaceState(null, '', original);
+  }
+});

@@ -41,6 +41,7 @@ export const commands = {
 	setStreamWindow: (offset: number) => __TAURI_INVOKE<StreamServiceStatus>("set_stream_window", { offset }),
 	getOverlaySettings: () => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("get_overlay_settings"),
 	saveOverlayDisplayMode: (displayMode: StreamOverlayDisplayMode) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("save_overlay_display_mode", { displayMode }),
+	saveOverlayVersion: (overlayVersion: StreamOverlayVersion) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("save_overlay_version", { overlayVersion }),
 	saveOverlayV2Settings: (v2: StreamOverlayV2Settings) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("save_overlay_v2_settings", { v2 }),
 	applyOverlayCropCode: (code: string) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("apply_overlay_crop_code", { code }),
 	resetOverlayCrop: () => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("reset_overlay_crop"),
@@ -474,6 +475,7 @@ export type StreamOverlayCropSettingsPayload = {
 	crop: StreamOverlayCropSettings,
 	code: string,
 	display_mode: StreamOverlayDisplayMode,
+	overlay_version: StreamOverlayVersion,
 	v2: StreamOverlayV2Settings,
 };
 
@@ -484,6 +486,8 @@ export type StreamOverlayV2Settings = {
 	show_days?: boolean,
 	show_history?: boolean,
 };
+
+export type StreamOverlayVersion = "v2" | "v1";
 
 export type StreamServiceStatus = {
 	running: boolean,

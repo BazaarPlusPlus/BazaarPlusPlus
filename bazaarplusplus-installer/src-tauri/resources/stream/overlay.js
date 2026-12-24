@@ -370,6 +370,13 @@ async function loadOverlaySettings() {
   }
 
   const payload = await response.json();
+  if (
+    payload?.overlay_version === 'v2' &&
+    window.location.pathname === '/overlay'
+  ) {
+    window.location.reload();
+    return currentDisplayMode;
+  }
   return normalizeDisplayMode(payload?.display_mode);
 }
 

@@ -84,6 +84,7 @@ function fakeCommands(
     getOverlaySettings: vi.fn().mockResolvedValue(defaultCropSettings),
     applyOverlayCropCode: vi.fn().mockResolvedValue(defaultCropSettings),
     saveOverlayDisplayMode: vi.fn().mockResolvedValue(defaultCropSettings),
+    saveOverlayVersion: vi.fn().mockResolvedValue(defaultCropSettings),
     saveOverlayV2Settings: vi.fn().mockResolvedValue(defaultCropSettings),
     resetOverlayCrop: vi.fn().mockResolvedValue(defaultCropSettings),
     ...overrides
@@ -350,4 +351,19 @@ describe('stream workflow lifecycle and effects', () => {
     expect(workflow.getSnapshot().crop.code).toBe('current');
     expect(scheduler.intervals.size).toBe(1);
   });
+});
+
+it('applies the saved overlay version without changing the OBS URL', async () => {
+  const { workflow, commands } = setup({
+    saveOverlayVersion: vi
+      .fn()
+      .mockResolvedValue({ ...defaultCropSettings, overlay_version: 'v1' })
+  });
+  await workflow.start();
+  expect(await workflow.intents.changeOverlayVersion('v1')).toBe(true);
+  expect(commands.saveOverlayVersion).toHaveBeenCalledWith('v1');
+  expect(workflow.getSnapshot().crop.settings.overlay_version).toBe('v1');
+  expect(workflow.getSnapshot().oneOff.obsUrl).toBe(
+    runningStatus().overlay_url
+  );
 });

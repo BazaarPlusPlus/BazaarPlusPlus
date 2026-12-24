@@ -73,6 +73,7 @@ export const defaultCropSettings: StreamOverlayCropSettingsPayload = {
   },
   code: '',
   display_mode: 'current',
+  overlay_version: 'v2',
   v2: {
     show_stash: true,
     show_days: true,

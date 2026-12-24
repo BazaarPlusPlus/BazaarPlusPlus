@@ -2,7 +2,7 @@ use crate::problem::{run_blocking, SemanticProblem, SemanticProblemCode};
 use crate::stream::{
     overlay_settings::{
         OverlayCropSettings, OverlayCropSettingsPayload, OverlaySettingsStore, OverlayV2Settings,
-        StreamOverlayDisplayMode,
+        StreamOverlayDisplayMode, StreamOverlayVersion,
     },
     runtime::StreamRuntime,
     state::StreamServiceStatus,
@@ -85,6 +85,17 @@ pub async fn save_overlay_display_mode(
 ) -> Result<OverlayCropSettingsPayload, SemanticProblem> {
     with_overlay_settings("save_display_mode", move |store| {
         store.save_display_mode(display_mode)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_overlay_version(
+    overlay_version: StreamOverlayVersion,
+) -> Result<OverlayCropSettingsPayload, SemanticProblem> {
+    with_overlay_settings("save_overlay_version", move |store| {
+        store.save_overlay_version(overlay_version)
     })
     .await
 }

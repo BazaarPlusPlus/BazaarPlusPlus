@@ -52,3 +52,31 @@ test('ten-win badges follow final prestige even when only prestige changes', asy
     vi.unstubAllGlobals();
   }
 });
+
+test.each([
+  ['/overlay', 1],
+  ['/overlay/v1', 0]
+])('handles a switch to v2 on %s', async (pathname, count) => {
+  vi.resetModules();
+  const reload = vi.fn();
+  const setInterval = vi.fn();
+  vi.stubGlobal('window', {
+    location: { pathname, origin: location.origin, reload },
+    setInterval,
+    addEventListener: vi.fn()
+  });
+  let version = 'v1';
+  vi.stubGlobal('fetch', async (url) =>
+    Response.json(
+      String(url).includes('crop-config') ? { overlay_version: version } : []
+    )
+  );
+  try {
+    await import('./overlay.js');
+    version = 'v2';
+    await setInterval.mock.calls[0][0]();
+    expect(reload).toHaveBeenCalledTimes(count);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -25,6 +25,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::stream::set_stream_window,
             crate::commands::stream::get_overlay_settings,
             crate::commands::stream::save_overlay_display_mode,
+            crate::commands::stream::save_overlay_version,
             crate::commands::stream::save_overlay_v2_settings,
             crate::commands::stream::apply_overlay_crop_code,
             crate::commands::stream::reset_overlay_crop,
