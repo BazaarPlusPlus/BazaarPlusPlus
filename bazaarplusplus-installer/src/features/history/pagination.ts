@@ -4,7 +4,7 @@ import type {
   HistoryRunFilter
 } from '../../types/backend';
 
-export const HISTORY_PAGE_SIZE = 50;
+export const HISTORY_PAGE_SIZE = 10;
 
 export const HISTORY_PERIODS: HistoryPeriod[] = [
   'all',

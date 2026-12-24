@@ -43,6 +43,7 @@ export { MonsterDetail } from './MonsterDetail';
 export { EncounterDetail, formatEncounterText } from './EncounterDetail';
 export {
   cardStatsFromAttributes,
+  liveCardStats,
   resolveShopOfferPool,
   type ResolvedPoolEntry
 } from './encounter-logic';

@@ -216,6 +216,28 @@ fn has_peak_ratings(conn: &Connection) -> rusqlite::Result<bool> {
     })
 }
 
+pub(super) fn load_page_boards(
+    conn: &Connection,
+    run_ids: &[String],
+) -> anyhow::Result<BTreeMap<String, Vec<super::dto::HistoryBattleCard>>> {
+    let mut stmt = conn.prepare(
+        "select s.player_hand_json
+         from battles b join battle_snapshots s on s.battle_id = b.battle_id
+         where b.run_id = ?1 and b.source = 'LOCAL' and b.deleted_at_ms is null
+           and case when json_valid(s.player_hand_json)
+             then json_extract(s.player_hand_json, '$.status') end in ('Captured', 'CapturedEmpty')
+         order by b.recorded_at_ms desc, b.battle_id desc limit 1",
+    )?;
+    let mut boards = BTreeMap::new();
+    for id in run_ids {
+        let json = stmt.query_row([id], |row| row.get(0)).optional()?;
+        if let Some(cards) = super::battle_cards::read_set(json, "Item") {
+            boards.insert(id.clone(), cards);
+        }
+    }
+    Ok(boards)
+}
+
 pub fn load_final_boards(conn: &Connection) -> anyhow::Result<FinalBoards> {
     let mut stmt = conn.prepare(&format!(
         "select run_id, template_id, name from ({FINAL_BOARD_ITEMS})"

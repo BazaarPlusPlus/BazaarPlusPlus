@@ -11,6 +11,7 @@ export {
 
 function cardRef(card: RunCard) {
   return {
+    attributes: card.attributes,
     instanceId: card.instanceId,
     templateId: card.templateId,
     size: card.size,

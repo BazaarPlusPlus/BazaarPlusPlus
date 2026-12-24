@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { publishedCardSource } from '@bazaarplusplus/ui/game';
 import { OverlayV2App } from './OverlayV2App';
-import { liveStats } from './LiveStashBoard';
+import { liveCardStats as liveStats } from '@bazaarplusplus/ui/game';
 import { readOptions } from './options';
 import type { OverlayState } from './state';
 

@@ -10,6 +10,7 @@ const MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 type CardSetStatus = 'captured' | 'empty' | 'missing';
 
 export type RunCard = {
+  attributes?: Record<string, number>;
   instanceId: string;
   templateId: string;
   /** The game's card type; 0 is an item and 7 is a socket effect. */

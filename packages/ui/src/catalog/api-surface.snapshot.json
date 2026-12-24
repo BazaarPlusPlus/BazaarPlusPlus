@@ -158,6 +158,7 @@
       "heroColor",
       "heroDisplayKey",
       "heroName",
+      "liveCardStats",
       "playbackSteps",
       "publishedCardSource",
       "resolveShopOfferPool",

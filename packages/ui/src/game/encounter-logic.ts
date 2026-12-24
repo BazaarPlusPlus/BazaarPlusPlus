@@ -16,6 +16,16 @@ const TIER_RANK: Record<string, number> = Object.fromEntries(
   cardTiers.map((tier, index) => [tier, index])
 );
 
+export function liveCardStats(
+  attributes: Record<string, number> = {}
+): CardStats | undefined {
+  const stats = cardStatsFromAttributes(attributes);
+  const max = attributes.AmmoMax;
+  return max > 0
+    ? { ...stats, ammo: { current: attributes.Ammo ?? max, max } }
+    : stats;
+}
+
 /** Derive native 2D board stats (gems, multicast, ammo) from one tier's GameData attributes. */
 export function cardStatsFromAttributes(
   attributes: Record<string, number | undefined> | null | undefined

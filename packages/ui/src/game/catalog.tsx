@@ -167,6 +167,7 @@ type Display = Omit<GameCard, 'preview' | 'onOpen'>;
 type Selection = { templateId: string | null; card: Display };
 
 type Catalog = {
+  ready: boolean;
   source: CardSource | null;
   locale: GameLocale;
   terms: GameTerms;
@@ -586,6 +587,7 @@ export function CardCatalog({
     };
     return {
       source,
+      ready: index != null,
       locale,
       terms,
       art: assets.art,
@@ -596,7 +598,16 @@ export function CardCatalog({
       chrome: assets.chrome,
       card
     };
-  }, [source, locale, terms, assets, titles, extraTitles, socketEffects]);
+  }, [
+    source,
+    index,
+    locale,
+    terms,
+    assets,
+    titles,
+    extraTitles,
+    socketEffects
+  ]);
 
   const close = () => setSelectionStack([]);
   const back = () => setSelectionStack((prev) => prev.slice(0, -1));

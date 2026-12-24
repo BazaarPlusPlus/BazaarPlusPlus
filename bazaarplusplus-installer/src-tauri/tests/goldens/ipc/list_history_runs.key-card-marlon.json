@@ -23,7 +23,29 @@
       "is_new_peak": true,
       "final_player_rating_delta": 16,
       "screenshot_id": "shot-1",
-      "thumbnail_url": "http://127.0.0.1:17654/history/0/images/shot-1/strip"
+      "thumbnail_url": "http://127.0.0.1:17654/history/0/images/shot-1/strip",
+      "final_board": [
+        {
+          "instance_id": "itm_Marlon",
+          "template_id": "00000000-0000-4000-8000-00000000a001",
+          "name": "Marlon",
+          "name_zh": "马龙鱼",
+          "size": 1,
+          "slot": 0,
+          "tier": "Bronze",
+          "enchant": null
+        },
+        {
+          "instance_id": "itm_Pufferfish",
+          "template_id": "00000000-0000-4000-8000-00000000a002",
+          "name": "Pufferfish",
+          "name_zh": "Pufferfish",
+          "size": 1,
+          "slot": 0,
+          "tier": "Bronze",
+          "enchant": null
+        }
+      ]
     }
   ],
   "heroes": [
