@@ -1,131 +1,528 @@
 @import '@bazaarplusplus/ui/tokens.css';
 @import '@bazaarplusplus/ui/game.css';
 
+/* Reuse the bundled Latin Cinzel face served by the local stream server. */
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('/assets/fonts/cinzel-latin.woff2') format('woff2');
+}
+
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
+
+:root {
+  color-scheme: dark;
+  --v2-text: #f2e3bf;
+  --v2-soft: rgba(236, 219, 184, 0.72);
+  --v2-accent: #d9aa58;
+  --v2-panel-edge: rgba(178, 134, 64, 0.22);
+  --v2-card-edge: rgba(178, 134, 64, 0.16);
+  --v2-live: #7fc267;
+  --v2-stale: #dd6f62;
+  --v2-win: #5ee39b;
+  --v2-loss: #ef5e68;
+}
+
 html,
 body {
-  background: transparent;
   margin: 0;
+  width: 100%;
+  min-height: 100%;
   overflow: hidden;
-  color: var(--bpp-text-1);
+  background: transparent;
+  color: var(--v2-text);
   font: 16px/1.25 var(--bpp-font-ui);
   font-variant-numeric: tabular-nums;
 }
 
-.overlay {
-  display: grid;
-  gap: 6px;
-  width: min(100%, 880px);
+.v2-overlay {
+  width: 100%;
+  padding: 4px;
   container-type: inline-size;
 }
-.glass {
-  background: rgba(17, 16, 15, 0.88);
-  border: 1px solid var(--bpp-line-strong);
-  border-radius: 12px;
+
+.v2-shell {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid var(--v2-panel-edge);
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(20, 13, 7, 0.92), rgba(9, 7, 4, 0.92)),
+    radial-gradient(circle at 100% 0, rgba(217, 170, 88, 0.08), transparent 28%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+}
+
+/* --- V1 Heritage Header --- */
+.v2-header {
+  display: flex;
+  justify-content: center;
+  padding: 2px 4px 1px;
+}
+
+.v2-header-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.15em;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: clamp(1.35rem, 3.6cqi, 2.35rem);
+}
+
+.v2-header-brand {
+  font-family: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 1em;
+  line-height: 1.05;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(242, 227, 191, 0.94);
+  text-align: center;
+  white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.v2-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48em;
+  flex: 0 0 auto;
+  padding: 0.24em 0.62em;
+  border: 1px solid rgba(178, 134, 64, 0.16);
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 13, 8, 0.8),
+    rgba(10, 8, 5, 0.76)
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 162, 0.03);
+}
+
+.v2-status-dot {
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 999px;
+  background: rgba(201, 176, 132, 0.42);
+  box-shadow: 0 0 0 1px rgba(255, 244, 214, 0.08);
+}
+
+.v2-status-line {
+  margin: 0;
+  font-family: 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 0.36em;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(221, 236, 212, 0.84);
+  white-space: nowrap;
+}
+
+.v2-overlay.live .v2-status-dot {
+  background: var(--v2-live);
   box-shadow:
-    0 4px 14px rgb(0 0 0 / 20%),
-    inset 0 1px rgb(255 255 255 / 4%);
+    0 0 0 1px rgba(175, 227, 156, 0.24),
+    0 0 10px rgba(127, 194, 103, 0.28);
 }
-.notice {
-  width: fit-content;
-  padding: 12px 18px;
+
+.v2-overlay.live .v2-status-line {
+  color: rgba(213, 234, 200, 0.94);
 }
-.bpp-board {
-  padding: 14px 10px 8px;
+
+.v2-overlay.stale .v2-status-dot {
+  background: var(--v2-stale);
+  box-shadow:
+    0 0 0 1px rgba(255, 204, 194, 0.2),
+    0 0 10px rgba(221, 111, 98, 0.24);
+}
+
+.v2-overlay.stale .v2-status-line {
+  color: rgba(255, 204, 194, 0.94);
+}
+
+/* --- Shared Warm Obsidian Card Surface --- */
+.v2-panel {
+  border: 1px solid var(--v2-card-edge);
+  border-radius: 7px;
+  background:
+    linear-gradient(180deg, rgba(15, 11, 7, 0.95), rgba(7, 5, 3, 0.95)),
+    radial-gradient(
+      circle at top right,
+      rgba(217, 170, 88, 0.05),
+      transparent 42%
+    );
+}
+
+/* --- Empty / Waiting State --- */
+.v2-empty-state {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid rgba(178, 134, 64, 0.14);
+  border-radius: 7px;
+  background: rgba(12, 9, 5, 0.92);
+}
+
+.v2-empty-title,
+.v2-empty-detail {
+  margin: 0;
+}
+
+.v2-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--v2-text);
+}
+
+.v2-empty-detail {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--v2-soft);
+}
+
+/* --- 10-slot Card Boards (Live Stash + History Final Boards) --- */
+.bpp-v2-board {
+  width: 100%;
+  padding: 13px 8px 6px;
   column-gap: 4px;
 }
+
+.v2-board-embedded {
+  width: 100%;
+  padding: 12px 6px 5px;
+  column-gap: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(6, 5, 3, 0.72);
+}
+
 .bpp-board-slot::before,
 .bpp-board-slot > svg {
   grid-area: 1 / 1;
 }
+
 .bpp-board-slot[data-locked='true']::before {
-  background: rgb(0 0 0 / 24%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+  background: rgb(0 0 0 / 28%);
+  box-shadow: inset 0 0 0 1px rgb(255 235 190 / 6%);
 }
+
 .bpp-board-slot > svg {
   place-self: center;
-  color: var(--bpp-line-control);
+  color: rgba(217, 170, 88, 0.34);
 }
+
 .bpp-board-empty {
   z-index: 1;
-  font-size: 16px;
-  color: var(--bpp-text-1);
+  font-size: 14px;
+  color: var(--v2-soft);
 }
-.day-strip {
-  width: fit-content;
-  max-width: 100%;
-  padding: 8px 10px;
+
+/* --- Current-Run Rows (STASH + VS aligned leading rails) --- */
+.v2-current-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 5px;
+  align-items: stretch;
+  width: 100%;
+  padding: 4px;
+  border-color: rgba(217, 170, 88, 0.24);
 }
-.day-strip .bpp-hero-badge {
-  background: none;
-  border: 0;
-  height: auto;
-  padding: 0;
+
+.v2-current-main {
+  min-width: 0;
+  width: 100%;
 }
-.day-strip .bpp-hero-badge-mark {
-  inline-size: 29px;
-  block-size: 29px;
-  border-radius: 50%;
-  overflow: hidden;
+
+.v2-rail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  border: 1px solid rgba(217, 170, 88, 0.22);
+  background: linear-gradient(
+    180deg,
+    rgba(217, 170, 88, 0.14),
+    rgba(217, 170, 88, 0.05)
+  );
+  user-select: none;
 }
-.days {
+
+.v2-rail-label {
+  font-family: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(242, 227, 191, 0.88);
+}
+
+.v2-rail-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+}
+
+.v2-section-divider {
+  height: 1px;
+  margin: 1px 8px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(217, 170, 88, 0.34) 16%,
+    rgba(217, 170, 88, 0.34) 84%,
+    transparent
+  );
+}
+
+/* --- Current-Run Daily PvP Strip (13-col fluid grid, expands cleanly for Day 14+) --- */
+.v2-day-strip {
+  padding: 5px 5px 5px 4px;
+}
+
+.v2-days {
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(var(--v2-day-cols, 13), minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
 }
-.day {
-  --result: #efc078;
+
+.v2-day {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  min-height: 58px;
-  gap: 2px;
-  padding: 3px 0;
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 8px;
-  border: 1px solid var(--result);
-  color: var(--result);
-  background: color-mix(in srgb, var(--result) 9%, #151413);
-  font-size: 14px;
-  font-weight: 700;
-}
-.day[data-result='win'] {
-  --result: #72e1ad;
-}
-.day[data-result='loss'] {
-  --result: #ff717b;
-}
-.day .bpp-hero-badge-name {
-  display: none;
-}
-.mark {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  display: grid;
-  place-items: center;
-  background: var(--result);
-  border: 1px solid #151413;
-  border-radius: 50%;
-  color: #151413;
-}
-.mark svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 3.5;
-}
-.day[aria-current] {
-  border-style: dashed;
+  overflow: hidden;
+  border: 1.5px solid rgba(178, 134, 64, 0.42);
+  background: linear-gradient(
+    180deg,
+    rgba(24, 18, 12, 0.96),
+    rgba(11, 9, 6, 0.96)
+  );
 }
 
-/* Show text enchantment pill only in static mode (fx=0) or when a card has no WebGL shader canvas. */
+.v2-day[data-result='win'] {
+  border-color: rgba(217, 170, 88, 0.82);
+  background: radial-gradient(
+    circle at 50% 48%,
+    color-mix(in srgb, var(--v2-hero-color, var(--v2-accent)) 50%, transparent)
+      0%,
+    color-mix(
+        in srgb,
+        var(--v2-hero-color, var(--v2-accent)) 22%,
+        rgba(15, 13, 9, 0.96)
+      )
+      72%,
+    rgba(12, 10, 7, 0.98) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 224, 154, 0.2);
+}
+
+.v2-day[data-result='loss'] {
+  border-color: rgba(239, 94, 104, 0.82);
+  background: radial-gradient(
+    circle at 50% 48%,
+    color-mix(
+        in srgb,
+        var(--v2-hero-color, var(--v2-loss)) 34%,
+        rgba(34, 12, 15, 0.94)
+      )
+      0%,
+    rgba(22, 9, 11, 0.97) 78%
+  );
+}
+
+.v2-day-num {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  z-index: 3;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #f5d896;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.98),
+    0 0 4px rgba(0, 0, 0, 0.95);
+}
+
+.v2-day[data-result='loss'] .v2-day-num {
+  color: #ff9ca4;
+}
+
+.v2-day-portrait {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 78%;
+  height: 78%;
+  margin-top: 1px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.62));
+}
+
+.v2-day[data-result='loss'] .v2-day-portrait {
+  filter: saturate(0.82) brightness(0.9)
+    drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+}
+
+.v2-day-portrait .bpp-hero-badge {
+  background: none;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+
+.v2-day-portrait .bpp-hero-badge-mark {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.v2-day-portrait .bpp-hero-badge-name {
+  display: none;
+}
+
+.v2-day-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  z-index: 3;
+}
+
+.v2-day[data-result='win'] .v2-day-bar {
+  background: var(--v2-win);
+  box-shadow: 0 0 8px rgba(94, 227, 155, 0.52);
+}
+
+.v2-day[data-result='loss'] .v2-day-bar {
+  background: var(--v2-loss);
+}
+
+.v2-day-pending {
+  border-style: dashed;
+  border-color: rgba(217, 170, 88, 0.56);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(217, 170, 88, 0.12),
+    rgba(16, 12, 7, 0.86)
+  );
+}
+
+.v2-day-current-num {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  color: #efc078;
+}
+
+/* --- Session History Run List (V1 Heritage + UI-Kit Boards) --- */
+.v2-run-list {
+  display: grid;
+  gap: 5px;
+}
+
+.v2-run-row {
+  min-width: 0;
+}
+
+.v2-run-card {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--v2-card-edge);
+  border-radius: 7px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(15, 11, 7, 0.95), rgba(7, 5, 3, 0.95)),
+    radial-gradient(
+      circle at top right,
+      rgba(217, 170, 88, 0.05),
+      transparent 42%
+    );
+}
+
+.v2-run-meta {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.v2-meta-stack {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+
+.v2-meta-stack.mode-current,
+.v2-meta-stack.mode-hero {
+  grid-template-rows: 1fr 1fr;
+}
+
+.v2-meta-stack.mode-herohalf {
+  grid-template-rows: 2fr 1fr;
+}
+
+.v2-metric-tile {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: block;
+  overflow: hidden;
+}
+
+.v2-metric-badge-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.v2-run-visual {
+  min-width: 0;
+  width: 100%;
+}
+
+.v2-strip-stage {
+  overflow: hidden;
+  width: 100%;
+  border-radius: 6px;
+  background: rgba(3, 3, 3, 0.65);
+}
+
+.v2-strip-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* --- Enchantment Pills: unobstructed WebGL FX by default, text pill only when static or shader absent --- */
 .bpp-board[data-fx='0'] .bpp-card > .bpp-enchant,
 .bpp-board .bpp-card:not(:has(.bpp-card-fx)) > .bpp-enchant {
   clip-path: none;
@@ -142,6 +539,7 @@ body {
   line-height: 1.3;
   background: rgb(17 16 15 / 94%);
 }
+
 .bpp-board[data-fx='0']
   .bpp-card:has(.bpp-card-ammo, .bpp-card-stats-flat-bottom)
   > .bpp-enchant,
@@ -164,6 +562,7 @@ body {
   overflow-wrap: anywhere;
   text-align: center;
 }
+
 .bpp-board[data-fx='0']
   .bpp-card[data-size='1']:lang(en)
   > .bpp-enchant::before,

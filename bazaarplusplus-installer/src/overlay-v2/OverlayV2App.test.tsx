@@ -15,12 +15,37 @@ const index = {
   names: { fish: 'Pufferfish' },
   cards: { fish: art },
   heroes: { TheDragons: { portrait: art }, Vanessa: { portrait: art } },
-  cardChrome: { 'frame-gold-2': art },
+  cardChrome: { 'frame-gold-2': art, 'frame-diamond-2': art },
   fx: { fish: 'fx-0123456789abcdef0123.json' },
   text: { zh: 'text-zh-11111111111111111111.json' }
 };
+
+const sampleCard = {
+  instance_id: 'a',
+  template_id: 'fish',
+  name: 'Pufferfish',
+  name_zh: '河豚',
+  size: 2 as const,
+  slot: 0,
+  tier: 'Gold',
+  enchant: 'Fiery',
+  attributes: {
+    DamageAmount: 120,
+    BurnApplyAmount: 18,
+    Multicast: 2,
+    AmmoMax: 4,
+    Ammo: 0
+  }
+};
+
 const live: OverlayState = {
   mode: 'live',
+  settings: {
+    display_mode: 'current',
+    show_stash: true,
+    show_days: true,
+    show_history: true
+  },
   run: {
     hero: 'Vanessa',
     day: 3,
@@ -35,23 +60,24 @@ const live: OverlayState = {
   ],
   stash_available: true,
   unlocked_stash_sockets_mask: 515,
-  stash_cards: [
+  stash_cards: [sampleCard],
+  history_runs: [
     {
-      instance_id: 'a',
-      template_id: 'fish',
-      name: 'Pufferfish',
-      name_zh: '河豚',
-      size: 2,
-      slot: 0,
-      tier: 'Gold',
-      enchant: 'Fiery',
-      attributes: {
-        DamageAmount: 120,
-        BurnApplyAmount: 18,
-        Multicast: 2,
-        AmmoMax: 4,
-        Ammo: 0
-      }
+      run_id: 'hist-1',
+      hero: 'TheDragons',
+      victories: 10,
+      losses: 0,
+      prestige: 20,
+      battle_count: 10,
+      board_cards: [
+        {
+          ...sampleCard,
+          instance_id: 'h1',
+          tier: 'Diamond',
+          enchant: 'Obsidian'
+        }
+      ],
+      strip_url: '/images/shot-1/strip'
     }
   ],
   catalog_revision: 'local'
@@ -108,42 +134,88 @@ it('keeps empty and partially spent ammo together with live gems and multicast',
   expect(liveStats({ AmmoMax: 0 })).toBeUndefined();
 });
 
-it('defaults to both modules and renders local art, native frames, FX and non-contiguous socket bits', async () => {
+it('renders the v1 shell, full-width live stash, clean daily strip, and ui-kit session history', async () => {
   await render('', { ...live, catalog_revision: 'native' });
   expect(fetchCatalog).toHaveBeenCalledExactlyOnceWith(
     '/card-catalog/index.json'
   );
-  expect(container.querySelector('.run-header')).toBeNull();
-  expect(container.querySelectorAll('.day')).toHaveLength(3);
-  const slots = container.querySelectorAll('.bpp-board-slot');
-  expect(slots).toHaveLength(10);
-  expect(container.querySelector('.bpp-board')?.getAttribute('data-fx')).toBe(
-    '1'
+  expect(container.querySelector('.v2-header-brand')?.textContent).toBe(
+    'BazaarPlusPlus'
   );
-  expect(container.querySelectorAll('[data-occupied="true"]')).toHaveLength(2);
-  expect(container.querySelectorAll('[data-locked="true"] svg')).toHaveLength(
+  expect(container.querySelector('.v2-status-line')?.textContent).toBe('Live');
+  expect(container.querySelector('.run-header')).toBeNull();
+
+  // Live Stash has leading STASH rail, 10 slots with locks & WebGL FX always on
+  const stashRow = container.querySelector('.v2-stash-row')!;
+  expect(stashRow.querySelector('.v2-rail-label')?.textContent).toBe('STASH');
+  const stashBoard = stashRow.querySelector('.bpp-board')!;
+  expect(stashBoard.getAttribute('data-fx')).toBe('1');
+  const slots = stashBoard.querySelectorAll('.bpp-board-slot');
+  expect(slots).toHaveLength(10);
+  expect(stashBoard.querySelectorAll('[data-occupied="true"]')).toHaveLength(2);
+  expect(stashBoard.querySelectorAll('[data-locked="true"] svg')).toHaveLength(
     7
   );
   expect(slots[9].getAttribute('data-locked')).toBe('false');
   expect(
-    container.querySelector('.bpp-board-card')?.getAttribute('style')
-  ).toContain('1 / span 2');
-  expect(
-    container
+    stashBoard
       .querySelector('.bpp-tier-gold[data-frame="native"] img[alt="河豚"]')
       ?.getAttribute('src')
   ).toBe('/card-catalog/' + art);
-  expect(container.querySelector('canvas.bpp-card-fx')).not.toBeNull();
-  expect(container.querySelector('.bpp-card-stats')).not.toBeNull();
+  expect(stashBoard.querySelector('canvas.bpp-card-fx')).not.toBeNull();
+
+  // Daily PvP strip has VS rail, 13-col fluid grid, pure day numbers (no D/check/X)
+  expect(
+    container.querySelector('.v2-day-strip .v2-rail-label')?.textContent
+  ).toBe('VS');
+  expect(container.querySelector('.v2-days')?.getAttribute('style')).toContain(
+    '--v2-day-cols: 13'
+  );
+  const dayTiles = container.querySelectorAll('.v2-day');
+  expect(dayTiles).toHaveLength(3);
+  expect(dayTiles[0].querySelector('.v2-day-num')?.textContent).toBe('1');
+  expect(dayTiles[2].getAttribute('aria-current')).toBe('step');
+  expect(dayTiles[2].textContent).toBe('3');
+  expect(container.querySelector('.mark')).toBeNull();
+  expect(container.querySelector('.v2-section-divider')).not.toBeNull();
+
+  // Session history uses authentic v1 SVG badges + ui-kit board
+  const historyRows = container.querySelectorAll('.v2-run-row');
+  expect(historyRows).toHaveLength(1);
+  const badgeImgs = historyRows[0].querySelectorAll<HTMLImageElement>(
+    '.v2-metric-badge-svg'
+  );
+  expect(badgeImgs).toHaveLength(2);
+  expect(badgeImgs[0].getAttribute('src')).toBe(
+    '/assets/badges/wins/wins-10-dia.svg'
+  );
+  expect(badgeImgs[1].getAttribute('src')).toBe(
+    '/assets/badges/info/info-dra-10.svg'
+  );
+  expect(historyRows[0].querySelector('.v2-board-embedded')).not.toBeNull();
 });
 
-it('disables shaders independently of enchantments and supports flat frames in a stash-only source', async () => {
-  await render('?view=stash&lang=en&fx=0&frame=css');
-  expect(container.querySelector('.day-strip')).toBeNull();
-  expect(container.querySelector('.bpp-board')?.getAttribute('data-fx')).toBe(
-    '0'
-  );
-  expect(container.querySelector('.bpp-card-fx')).toBeNull();
+it('honors persisted server-side module switches, display_mode, and css frame fallback', async () => {
+  await render('?lang=en&frame=css', {
+    ...live,
+    settings: {
+      display_mode: 'herohalf',
+      show_stash: true,
+      show_days: false,
+      show_history: true
+    },
+    history_runs: [
+      {
+        ...live.history_runs![0],
+        board_cards: [],
+        strip_url: '/images/shot-1/strip'
+      }
+    ]
+  });
+  expect(container.querySelector('.v2-day-strip')).toBeNull();
+  expect(
+    container.querySelector('.v2-stash-row .bpp-board')?.getAttribute('data-fx')
+  ).toBe('1');
   expect(container.querySelector('.bpp-card-frame')).toBeNull();
   expect(container.querySelector('.bpp-card')?.getAttribute('title')).toContain(
     'Pufferfish'
@@ -155,25 +227,48 @@ it('disables shaders independently of enchantments and supports flat frames in a
   expect(container.querySelector('[data-stat="damage"]')?.textContent).toBe(
     '120'
   );
+  // History row obeys display_mode='herohalf' and falls back to strip_url when board_cards is empty
+  expect(
+    container.querySelector('.v2-meta-stack.mode-herohalf')
+  ).not.toBeNull();
+  expect(
+    container
+      .querySelectorAll<HTMLImageElement>('.v2-metric-badge-svg')[1]
+      .getAttribute('src')
+  ).toBe('/assets/badges/herohalf/herohalf-dra.svg');
+  expect(
+    container
+      .querySelector<HTMLImageElement>('.v2-strip-stage img')
+      ?.getAttribute('src')
+  ).toBe('/images/shot-1/strip');
 });
 
-it('shows localized opponent portraits and a pending chip only until the current day is recorded', async () => {
-  await render('?view=days&lang=en');
-  expect(container.querySelector('.bpp-board')).toBeNull();
-  expect(container.querySelector('.run-header')).toBeNull();
+it('clears the current-day pending tile once that day settles and hides current-run modules when not live', async () => {
+  await render('?lang=en', {
+    ...live,
+    settings: {
+      display_mode: 'current',
+      show_stash: false,
+      show_days: true,
+      show_history: true
+    }
+  });
+  expect(container.querySelector('.v2-stash-row')).toBeNull();
   expect(
-    container.querySelector('[data-result="win"]')?.getAttribute('aria-label')
-  ).toBe('D1 · The Dragons · Win');
-  expect(
-    container.querySelector('[data-result="win"] [data-variant="portrait"] img')
-  ).not.toBeNull();
-  expect(
-    container.querySelector('[data-result="loss"] [title="Dooley"]')
-  ).not.toBeNull();
-  expect(container.querySelector('[aria-current]')?.textContent).toBe('D3');
+    container
+      .querySelector('.v2-day[data-result="win"]')
+      ?.getAttribute('aria-label')
+  ).toBe('Day 1 · The Dragons · Win');
+  expect(container.querySelector('[aria-current]')?.textContent).toBe('3');
   fetchState.mockResolvedValueOnce(
     response({
       ...live,
+      settings: {
+        display_mode: 'current',
+        show_stash: false,
+        show_days: true,
+        show_history: true
+      },
       battles: [
         ...live.battles,
         { battle_id: 'b3', day: 3, result: 'win', opponent_hero: 'Mak' }
@@ -182,39 +277,40 @@ it('shows localized opponent portraits and a pending chip only until the current
   );
   await tick();
   expect(container.querySelector('[aria-current]')).toBeNull();
-  expect(container.querySelectorAll('.day')).toHaveLength(3);
-});
+  expect(container.querySelectorAll('.v2-day')).toHaveLength(3);
 
-it('falls back to published assets and keeps only the finished record after settlement', async () => {
-  await render('?view=all&fx=1', {
-    ...live,
-    mode: 'recent',
-    catalog_revision: null
-  });
+  // Between runs (mode === 'recent'): only session history remains, current-run modules disappear
+  fetchState.mockResolvedValueOnce(
+    response({
+      ...live,
+      mode: 'recent',
+      catalog_revision: null
+    })
+  );
+  await tick();
   expect(fetchCatalog).toHaveBeenCalledWith(
     publishedCardSource.base + 'index.json'
   );
-  expect(container.querySelectorAll('.day')).toHaveLength(2);
-  expect(container.querySelector('[title="双龙"]')).not.toBeNull();
-  expect(container.querySelector('[aria-current], .bpp-board')).toBeNull();
+  expect(container.querySelector('.v2-stash-row')).toBeNull();
+  expect(container.querySelector('.v2-day-strip')).toBeNull();
+  expect(container.querySelector('.v2-section-divider')).toBeNull();
+  expect(container.querySelectorAll('.v2-run-row')).toHaveLength(1);
 });
 
-it.each([
-  [
-    '?lang=en',
-    { ...live, mode: 'idle' as const, run: null },
+it('shows waiting status in the v1 shell when idle and no session history exists', async () => {
+  await render('?lang=en', {
+    ...live,
+    mode: 'idle',
+    run: null,
+    history_runs: []
+  });
+  expect(container.querySelector('.v2-status-line')?.textContent).toBe(
+    'Waiting'
+  );
+  expect(container.querySelector('.v2-empty-title')?.textContent).toBe(
     'Waiting for match…'
-  ],
-  ['?view=stash', { ...live, mode: 'recent' as const }, '等待对局开始…'],
-  ['?view=stash', { ...live, stash_available: false }, '等待背包数据…'],
-  ['?view=stash&lang=en', { ...live, stash_cards: [] }, 'Empty stash']
-] satisfies [string, OverlayState, string][])(
-  'displays the correct waiting or empty message for case %#',
-  async (search, state, message) => {
-    await render(search, state);
-    expect(container.textContent).toBe(message);
-  }
-);
+  );
+});
 
 async function tick() {
   await act(async () => {
@@ -224,21 +320,25 @@ async function tick() {
 
 it('revalidates every 350ms, keeps the frame on 304 and transient errors, and aborts on unmount', async () => {
   await render();
-  const tile = container.querySelector('.bpp-card');
+  const tile = container.querySelector('.v2-stash-row .bpp-card');
   fetchState
     .mockResolvedValueOnce(new Response(null, { status: 304 }))
     .mockRejectedValueOnce(new Error('restart'))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(response({ ...live, mode: 'idle', run: null }));
+    .mockResolvedValueOnce(
+      response({ ...live, mode: 'idle', run: null, history_runs: [] })
+    );
   for (let i = 0; i < 3; i += 1) {
     await tick();
     expect(fetchState).toHaveBeenLastCalledWith(
       expect.objectContaining({ headers: { 'If-None-Match': '"first"' } })
     );
-    expect(container.querySelector('.bpp-card')).toBe(tile);
+    expect(container.querySelector('.v2-stash-row .bpp-card')).toBe(tile);
   }
   await tick();
-  expect(container.textContent).toBe('等待对局开始…');
+  expect(container.querySelector('.v2-empty-title')?.textContent).toBe(
+    '等待对局开始…'
+  );
   const signal = fetchState.mock.calls[0][0].signal;
   await act(async () => root.render(null));
   expect(signal?.aborted).toBe(true);

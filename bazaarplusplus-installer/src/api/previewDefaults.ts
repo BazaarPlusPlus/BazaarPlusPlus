@@ -72,7 +72,12 @@ export const defaultCropSettings: StreamOverlayCropSettingsPayload = {
     height: 0.22
   },
   code: '',
-  display_mode: 'current'
+  display_mode: 'current',
+  v2: {
+    show_stash: true,
+    show_days: true,
+    show_history: true
+  }
 };
 
 export const emptyHistoryRunList: HistoryRunList = {

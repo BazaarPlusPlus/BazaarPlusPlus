@@ -2,14 +2,14 @@ import {
   CardTile,
   cardStatsFromAttributes,
   useCardCatalog,
+  type CardFrameMode,
   type CardStats
 } from '@bazaarplusplus/ui/game';
 import { LockKeyhole } from 'lucide-react';
-import type { OverlayOptions } from './options';
-import type { OverlayState, StashCard } from './state';
+import type { OverlayCard, OverlayState } from './state';
 
 export function liveStats(
-  attributes: StashCard['attributes']
+  attributes: OverlayCard['attributes']
 ): CardStats | undefined {
   const stats = cardStatsFromAttributes(attributes);
   const max = attributes.AmmoMax;
@@ -18,34 +18,36 @@ export function liveStats(
     : stats;
 }
 
-export function LiveStashBoard({
-  state,
-  options
+export function CardBoard({
+  cards,
+  frame,
+  unlockedSocketsMask,
+  ariaLabel,
+  emptyLabel,
+  embedded = false
 }: {
-  state: OverlayState;
-  options: OverlayOptions;
+  cards: OverlayCard[];
+  frame: CardFrameMode;
+  unlockedSocketsMask?: number | null;
+  ariaLabel: string;
+  emptyLabel?: string;
+  embedded?: boolean;
 }) {
   const catalog = useCardCatalog();
   const zh = catalog.locale === 'zh';
-  const { stash_cards: cards, unlocked_stash_sockets_mask: mask } = state;
-  if (!state.stash_available || mask == null) {
-    return (
-      <div className="glass notice">
-        {zh ? '等待背包数据…' : 'Waiting for stash…'}
-      </div>
-    );
-  }
   return (
     <section
-      className="glass bpp-board"
-      data-fx={options.fx}
-      aria-label={zh ? '背包' : 'Stash'}
+      className={`bpp-board ${embedded ? 'v2-board-embedded' : 'v2-panel bpp-v2-board'}`}
+      data-fx="1"
+      aria-label={ariaLabel}
     >
       {Array.from({ length: 10 }, (_, slot) => {
         const occupied = cards.some(
           (card) => slot >= card.slot && slot < card.slot + card.size
         );
-        const locked = (mask & (1 << slot)) === 0;
+        const locked =
+          unlockedSocketsMask != null &&
+          (unlockedSocketsMask & (1 << slot)) === 0;
         return (
           <span
             key={slot}
@@ -75,12 +77,12 @@ export function LiveStashBoard({
             style={{ gridColumn: `${item.slot + 1} / span ${item.size}` }}
           >
             <CardTile
-              frame={options.frame}
+              frame={frame}
               card={{
                 ...card,
                 name: zh && item.name_zh ? item.name_zh : card.name,
                 stats: liveStats(item.attributes),
-                fx: options.fx === '1' ? card.fx : undefined,
+                fx: card.fx,
                 onOpen: undefined,
                 preview: undefined
               }}
@@ -89,11 +91,47 @@ export function LiveStashBoard({
           </div>
         );
       })}
-      {!cards.length && (
-        <span className="bpp-board-empty">
-          {zh ? '背包为空' : 'Empty stash'}
-        </span>
+      {!cards.length && emptyLabel && (
+        <span className="bpp-board-empty">{emptyLabel}</span>
       )}
     </section>
+  );
+}
+
+export function LiveStashBoard({
+  state,
+  frame
+}: {
+  state: OverlayState;
+  frame: CardFrameMode;
+}) {
+  const catalog = useCardCatalog();
+  const zh = catalog.locale === 'zh';
+  const { stash_cards: cards, unlocked_stash_sockets_mask: mask } = state;
+  if (!state.stash_available || mask == null) {
+    return (
+      <div className="v2-empty-state">
+        <p className="v2-empty-detail">
+          {zh ? '等待背包数据…' : 'Waiting for stash…'}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="v2-panel v2-current-row v2-stash-row">
+      <div className="v2-rail" aria-hidden="true">
+        <span className="v2-rail-label v2-rail-vertical">STASH</span>
+      </div>
+      <div className="v2-current-main">
+        <CardBoard
+          cards={cards}
+          frame={frame}
+          unlockedSocketsMask={mask}
+          ariaLabel={zh ? '背包' : 'Stash'}
+          emptyLabel={zh ? '背包为空' : 'Empty stash'}
+          embedded
+        />
+      </div>
+    </div>
   );
 }

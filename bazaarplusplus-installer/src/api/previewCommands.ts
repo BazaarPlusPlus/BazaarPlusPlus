@@ -63,6 +63,10 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
       ...defaultCropSettings,
       display_mode: displayMode
     }),
+    saveOverlayV2Settings: async (v2) => ({
+      ...defaultCropSettings,
+      v2
+    }),
     applyOverlayCropCode: async (code) => ({ ...defaultCropSettings, code }),
     resetOverlayCrop: async () => defaultCropSettings,
     listHistoryRuns: async () => {

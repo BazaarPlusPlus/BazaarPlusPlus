@@ -28,10 +28,37 @@ pub enum StreamOverlayDisplayMode {
     Herohalf,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
+#[serde(rename = "StreamOverlayV2Settings")]
+pub struct OverlayV2Settings {
+    #[serde(default = "default_true")]
+    pub show_stash: bool,
+    #[serde(default = "default_true")]
+    pub show_days: bool,
+    #[serde(default = "default_true")]
+    pub show_history: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for OverlayV2Settings {
+    fn default() -> Self {
+        Self {
+            show_stash: true,
+            show_days: true,
+            show_history: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct OverlaySettings {
     pub crop: OverlayCropSettings,
     pub display_mode: StreamOverlayDisplayMode,
+    #[serde(default)]
+    pub v2: OverlayV2Settings,
 }
 
 impl Default for OverlayCropSettings {
@@ -58,6 +85,7 @@ pub struct OverlayCropSettingsPayload {
     pub crop: OverlayCropSettings,
     pub code: String,
     pub display_mode: StreamOverlayDisplayMode,
+    pub v2: OverlayV2Settings,
 }
 
 /// Share one memo across default stores so Tauri writes invalidate the OBS HTTP reader's cache.
@@ -176,27 +204,33 @@ impl OverlaySettingsStore {
         OverlaySettings {
             crop,
             display_mode: document.settings.display_mode,
+            v2: document.settings.v2,
         }
     }
 
     pub fn save(&self, crop: OverlayCropSettings) -> anyhow::Result<OverlayCropSettingsPayload> {
         let crop = validate_crop_settings(crop)?;
-        let display_mode = self
-            .load()
-            .map(|settings| settings.display_mode)
-            .unwrap_or_default();
-        self.write_settings(OverlaySettings { crop, display_mode })
+        let current = self.load().unwrap_or_default();
+        self.write_settings(OverlaySettings { crop, ..current })
     }
 
     pub fn save_display_mode(
         &self,
         display_mode: StreamOverlayDisplayMode,
     ) -> anyhow::Result<OverlayCropSettingsPayload> {
-        let crop = self
-            .load()
-            .map(|settings| settings.crop)
-            .unwrap_or_default();
-        self.write_settings(OverlaySettings { crop, display_mode })
+        let current = self.load().unwrap_or_default();
+        self.write_settings(OverlaySettings {
+            display_mode,
+            ..current
+        })
+    }
+
+    pub fn save_v2_settings(
+        &self,
+        v2: OverlayV2Settings,
+    ) -> anyhow::Result<OverlayCropSettingsPayload> {
+        let current = self.load().unwrap_or_default();
+        self.write_settings(OverlaySettings { v2, ..current })
     }
 
     fn write_settings(
@@ -238,6 +272,7 @@ impl OverlaySettingsStore {
             crop: settings.crop,
             code: encode_crop_code(settings.crop),
             display_mode: settings.display_mode,
+            v2: settings.v2,
         }
     }
 
@@ -284,12 +319,16 @@ pub fn validate_crop_settings(crop: OverlayCropSettings) -> anyhow::Result<Overl
 }
 
 pub fn encode_crop_code(crop: OverlayCropSettings) -> String {
-    let document = OverlayCropDocument {
+    #[derive(Serialize)]
+    struct CropCodeDocument {
+        v: u8,
+        crop: OverlayCropSettings,
+        display_mode: StreamOverlayDisplayMode,
+    }
+    let document = CropCodeDocument {
         v: OVERLAY_SETTINGS_VERSION,
-        settings: OverlaySettings {
-            crop,
-            display_mode: StreamOverlayDisplayMode::Current,
-        },
+        crop,
+        display_mode: StreamOverlayDisplayMode::Current,
     };
     let raw =
         serde_json::to_vec(&document).expect("overlay crop document should serialize to JSON");
@@ -319,7 +358,7 @@ pub fn decode_crop_code(code: &str) -> anyhow::Result<OverlayCropSettings> {
 mod tests {
     use super::{
         decode_crop_code, encode_crop_code, OverlayCropSettings, OverlaySettingsStore,
-        StreamOverlayDisplayMode,
+        OverlayV2Settings, StreamOverlayDisplayMode,
     };
 
     fn sample_crop() -> OverlayCropSettings {
@@ -507,5 +546,39 @@ mod tests {
             .unwrap();
 
         assert_eq!(reader.load().unwrap().crop, moved);
+    }
+
+    #[test]
+    fn store_can_save_and_reload_v2_settings_and_defaults_legacy_v4_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("overlay.json");
+        let store = OverlaySettingsStore::new(path.clone());
+
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "v": 4,
+                "crop": sample_crop(),
+                "display_mode": "hero"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let loaded = store.load_payload().unwrap();
+        assert_eq!(loaded.v2, OverlayV2Settings::default());
+        assert_eq!(loaded.display_mode, StreamOverlayDisplayMode::Hero);
+
+        let custom = OverlayV2Settings {
+            show_stash: true,
+            show_days: false,
+            show_history: true,
+        };
+        let saved = store.save_v2_settings(custom).unwrap();
+        let reloaded = store.load_payload().unwrap();
+        assert_eq!(saved, reloaded);
+        assert_eq!(reloaded.v2, custom);
+        assert_eq!(reloaded.crop, sample_crop());
+        assert_eq!(reloaded.display_mode, StreamOverlayDisplayMode::Hero);
     }
 }
