@@ -960,11 +960,12 @@ const zh: LocalizedSiteCopy = {
         ]
       },
       {
-        title: '传奇名次显示',
-        description: '支持默认、无人知晓、战力爆表和双显模式。',
+        title: '排位与英雄分显示',
+        description:
+          '支持双徽章条、当前英雄分、名次加分数及隐私隐藏等多种展示模式。',
         details: [
-          '可按需要隐藏名次、夸张展示战力，或同时显示名次与分数。',
-          '切换后会刷新当前可见的传说段位排名文本。'
+          '主菜单可同时展示总榜与当前英雄的实时名次与分数，桌面版悬停可查看全部已打排位英雄的明细。',
+          '对局历史同步展示青铜至传奇各段位的实时分数与分差，桌面版与 Android 版均支持。'
         ]
       },
       {
@@ -981,6 +982,24 @@ const zh: LocalizedSiteCopy = {
         details: [
           '支持简体中文和台湾繁体的术语习惯，对局历史、设置与提示文案同步生效。',
           '桌面版与 Android 版均支持局内语音字幕。'
+        ]
+      },
+      {
+        title: '藏品拥有筛选',
+        description:
+          '在游戏藏品界面按拥有状态筛选外观，快速找出尚未入手的藏品。',
+        details: [
+          '在全部、未拥有与已拥有之间一键切换，覆盖英雄皮肤、棋盘、卡背与图鉴等全部藏品分类。',
+          '支持与原生英雄筛选联动，桌面版与 Android 版均可用。'
+        ]
+      },
+      {
+        title: '回放录像与 OBS 直播叠层',
+        description:
+          '桌面版支持自动录制战斗回放，并提供开箱即用的 OBS 直播叠层。',
+        details: [
+          '自动将关键战斗保存为本地视频，在对局历史中一键回看或清理占用空间。',
+          '支持在桌面端安装器中配置 OBS 浏览器叠层，实时展示当前对局与战绩信息。'
         ]
       }
     ],
@@ -1682,12 +1701,12 @@ const en: LocalizedSiteCopy = {
         ]
       },
       {
-        title: 'Legendary rank display',
+        title: 'Rank and hero rating display',
         description:
-          'Supports normal, privacy-friendly, high-power, and rank-plus-rating views.',
+          'Choose from dual-emblem plaque, hero rank and rating, overall rank and rating, or privacy-friendly modes.',
         details: [
-          'Hide the rank, use a high-power display, or show rank and rating together.',
-          'Your rank display updates immediately after switching modes.'
+          'Show overall and selected-hero ranks side by side on the main menu, with a desktop hover card listing every played hero.',
+          'Run history displays live ratings and deltas from Bronze through Legendary on both desktop and Android.'
         ]
       },
       {
@@ -1706,6 +1725,24 @@ const en: LocalizedSiteCopy = {
         details: [
           'Supports Mainland and Taiwan terminology styles across history, settings, and item tips.',
           'In-run voice subtitles are available on both desktop and Android.'
+        ]
+      },
+      {
+        title: 'Collections ownership filter',
+        description:
+          'Filter the in-game Collections screen by ownership to quickly spot items you do not own yet.',
+        details: [
+          'Switch between All, Unowned, and Owned across hero skins, boards, card backs, albums, and every other tab.',
+          'Works alongside the native hero filter on both desktop and Android.'
+        ]
+      },
+      {
+        title: 'Replay recording and OBS overlay',
+        description:
+          'Record combat replays automatically on desktop and configure an OBS browser overlay from the desktop app.',
+        details: [
+          'Save key battles as local videos that you can review or clean up directly from run history.',
+          'Display live run and stats progress in OBS for streaming and recording.'
         ]
       }
     ],
