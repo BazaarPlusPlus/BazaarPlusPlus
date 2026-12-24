@@ -33,6 +33,7 @@ internal sealed class BppPatchFeatures
     }
 
     internal HistoryPanelMenuEntry HistoryMenu { get; } = new();
+    internal Game.Collections.CollectionOwnershipFilter CollectionOwnership { get; } = new();
     internal CollectionInspectionModule CollectionInspection { get; } = new();
     internal RandomCosmeticPoolService RandomCosmeticPool { get; } = new();
     internal DesktopSkillOverlayLayout SkillOverlayLayout { get; } = new();

@@ -26,4 +26,7 @@ internal sealed record AndroidInteractionFeatures(
     ISetting<TooltipPositionPreset> TooltipPosition,
     ISetting<bool> EnableNameOverride,
     Game.AndroidRankDisplay? RankDisplay = null
-);
+)
+{
+    internal Game.Collections.CollectionOwnershipFilter CollectionOwnership { get; } = new();
+}

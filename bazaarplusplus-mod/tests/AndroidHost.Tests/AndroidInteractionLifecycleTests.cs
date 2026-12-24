@@ -76,7 +76,14 @@ public sealed class AndroidInteractionLifecycleTests
         lifecycle.LateFrame();
 
         Assert.Equal(
-            new[] { "late_tooltip", "guard:hero_portraits_late", "late_portraits" },
+            new[]
+            {
+                "guard:collection_ownership",
+                "late_ownership",
+                "late_tooltip",
+                "guard:hero_portraits_late",
+                "late_portraits",
+            },
             events
         );
     }
@@ -269,6 +276,7 @@ public sealed class AndroidInteractionLifecycleTests
             Encounter = Named("encounter"),
             HeroPortraits = Named("portraits"),
             LateTooltip = Named("late_tooltip"),
+            LateCollectionOwnership = Named("late_ownership"),
             LateHeroPortraits = Named("late_portraits"),
             SceneHeroPortraits = Named("scene_portraits"),
             EndOfRun = Named("end_of_run"),
