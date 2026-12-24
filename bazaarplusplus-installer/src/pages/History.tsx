@@ -14,11 +14,13 @@ import {
   StatusBanner
 } from '@bazaarplusplus/ui';
 import {
+  useCardCatalog,
   HeroBadge,
   heroName,
   RankBadge,
   RunOutcomeBadge
 } from '@bazaarplusplus/ui/game';
+import { CardBoard } from '../features/shared/CardBoard';
 import { PageShell } from '../components/ui/PageShell';
 import { ProblemBanner } from '../components/ui/ProblemBanner';
 import {
@@ -105,15 +107,7 @@ export default function History() {
 
           {page.state.phase === 'ready-content' &&
             page.thumbnailsUnavailable && (
-              <StatusBanner
-                tone="warning"
-                icon={<ImageOff size={16} />}
-                message={
-                  <p className="m-0">
-                    {t('historyProblemThumbnailsUnavailable')}
-                  </p>
-                }
-              />
+              <ThumbnailWarning runs={page.state.data.runs} />
             )}
 
           {(page.state.data.heroes.length > 0 || isFiltered(page.filter)) && (
@@ -218,6 +212,26 @@ export default function History() {
   );
 }
 
+function needsThumbnail(run: HistoryRunRow, available: boolean) {
+  return run.final_board === null || (!available && run.thumbnail_url !== null);
+}
+
+function ThumbnailWarning({ runs }: { runs: HistoryRunRow[] }) {
+  const { t } = useI18n();
+  const { ready } = useCardCatalog();
+  if (!runs.some((run) => run.screenshot_id && needsThumbnail(run, ready)))
+    return null;
+  return (
+    <StatusBanner
+      tone="warning"
+      icon={<ImageOff size={16} />}
+      message={
+        <p className="m-0">{t('historyProblemThumbnailsUnavailable')}</p>
+      }
+    />
+  );
+}
+
 function RunRow({
   run,
   historySearch,
@@ -232,6 +246,7 @@ function RunRow({
   thumbnails: HistoryThumbnails;
 }) {
   const { locale, t } = useI18n();
+  const { ready, terms } = useCardCatalog();
   const result = formatRunResultLabel(run);
   const ratingDelta = formatRatingDelta(run.final_player_rating_delta);
   const rankName =
@@ -260,12 +275,24 @@ function RunRow({
       state={{ historySearch }}
       className="bpp-history-run-card"
     >
-      <RunThumbnail
-        key={thumbnailUrl ?? 'thumbnail-unavailable'}
-        thumbnailUrl={thumbnailUrl}
-        thumbnailAttempt={thumbnailAttempt}
-        fallbackLabel={fallbackLabel}
-      />
+      {run.final_board && !needsThumbnail(run, ready) ? (
+        <div className="bpp-history-run-preview">
+          <CardBoard
+            cards={run.final_board}
+            frame="auto"
+            className="bpp-history-board"
+            ariaLabel={terms.replay.board}
+            emptyLabel={terms.emptyBoard}
+          />
+        </div>
+      ) : (
+        <RunThumbnail
+          key={thumbnailUrl ?? 'thumbnail-unavailable'}
+          thumbnailUrl={thumbnailUrl}
+          thumbnailAttempt={thumbnailAttempt}
+          fallbackLabel={fallbackLabel}
+        />
+      )}
       <span className="bpp-history-run-info">
         <span className="bpp-history-run-main">
           <span className="bpp-history-run-title">

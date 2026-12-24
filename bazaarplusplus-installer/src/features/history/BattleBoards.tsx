@@ -1,5 +1,10 @@
 import { ChevronRight } from 'lucide-react';
-import { Board, SkillStrip, useCardCatalog } from '@bazaarplusplus/ui/game';
+import {
+  liveCardStats,
+  Board,
+  SkillStrip,
+  useCardCatalog
+} from '@bazaarplusplus/ui/game';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { HistoryBattleCard, HistoryBattleRow } from '../../types/backend';
 
@@ -17,6 +22,7 @@ export function BattleBoards({ battle }: { battle: HistoryBattleRow }) {
         name: locale === 'zh' ? (c.name_zh ?? c.name) : c.name
       }),
       id: c.instance_id,
+      stats: liveCardStats(c.attributes),
       slot: c.slot,
       size: c.size === 3 || c.size === 2 ? c.size : 1
     } as const;

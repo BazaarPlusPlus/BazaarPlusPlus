@@ -61,6 +61,7 @@ pub struct HistoryRunRow {
     pub screenshot_id: Option<String>,
     /// The absolute URL of the run's History Thumbnail.
     pub thumbnail_url: Option<String>,
+    pub final_board: Option<Vec<HistoryBattleCard>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -153,6 +154,8 @@ pub struct HistoryBattleVideo {
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
 pub struct HistoryBattleCard {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub attributes: std::collections::BTreeMap<String, i64>,
     pub instance_id: String,
     pub template_id: String,
     pub name: String,

@@ -13,13 +13,13 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function pageData(page = 1, total = 101): HistoryRunList {
-  const offset = (page - 1) * 50;
+function pageData(page = 1, total = 21): HistoryRunList {
+  const offset = (page - 1) * 10;
   return {
     ...emptyHistoryRunList,
     summary: { ...emptyHistoryRunList.summary, runs: total },
     runs: Array.from(
-      { length: Math.max(0, Math.min(50, total - offset)) },
+      { length: Math.max(0, Math.min(10, total - offset)) },
       (_, index) => ({
         run_id: `run-${offset + index + 1}`,
         hero: 'Vanessa',
@@ -37,6 +37,7 @@ function pageData(page = 1, total = 101): HistoryRunList {
         final_player_peak_rating: null,
         is_new_peak: false,
         screenshot_id: null,
+        final_board: null,
         thumbnail_url: null
       })
     )
@@ -69,8 +70,8 @@ const thumbnailRun = {
 
 function fixture(initialPage = 1) {
   const commands = {
-    listHistoryRuns: vi.fn(async (_limit = 50, offset = 0) =>
-      pageData(offset / 50 + 1)
+    listHistoryRuns: vi.fn(async (_limit = 10, offset = 0) =>
+      pageData(offset / 10 + 1)
     ),
     endGameProcess: vi.fn(async () => true),
     prepareHistoryThumbnails: vi.fn(async (): Promise<null> => null)
@@ -90,7 +91,7 @@ describe('History List workflow', () => {
     const onCleanupCompleted = workflow.intents.refresh;
     await workflow.selectPage(2);
     await onCleanupCompleted();
-    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(50, 50, all);
+    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(10, 10, all);
     expect(workflow.getSnapshot().state).toMatchObject({ data: pageData(2) });
   });
 
@@ -159,7 +160,7 @@ describe('History List workflow', () => {
       await oldRefresh;
       expect(workflow.getSnapshot()).toMatchObject({
         state: { phase: 'ready-content', data: pageData(2) },
-        pagination: { page: 2, start: 51, end: 100, total: 101 }
+        pagination: { page: 2, start: 11, end: 20, total: 21 }
       });
       expect(replacePage).not.toHaveBeenCalled();
     }
@@ -196,7 +197,7 @@ describe('History List workflow', () => {
     await workflow.selectPage(1, tenWins);
     oldRequest.resolve(pageData(1, 120));
     await oldRefresh;
-    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(50, 0, tenWins);
+    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(10, 0, tenWins);
     expect(workflow.getSnapshot()).toMatchObject({
       state: { phase: 'ready-content', data: pageData(1, 3) },
       pagination: { page: 1, total: 3 }
@@ -231,8 +232,8 @@ describe('History List workflow', () => {
     await workflow.start();
     expect(replacePage).toHaveBeenCalledExactlyOnceWith(1);
     expect(commands.listHistoryRuns.mock.calls).toEqual([
-      [50, 100, all],
-      [50, 0, all]
+      [10, 20, all],
+      [10, 0, all]
     ]);
     expect(workflow.getSnapshot()).toMatchObject({
       state: { phase: 'ready-empty' },
@@ -243,18 +244,18 @@ describe('History List workflow', () => {
   it('retries the corrected page if its read fails after a total-count change', async () => {
     const { commands, workflow } = fixture(5);
     commands.listHistoryRuns
-      .mockResolvedValueOnce(pageData(5, 52))
+      .mockResolvedValueOnce(pageData(5, 12))
       .mockRejectedValueOnce(readFailure);
     await workflow.start();
     expect(workflow.getSnapshot()).toMatchObject({
       state: { phase: 'blocking-failure' },
       pagination: { page: 2 }
     });
-    commands.listHistoryRuns.mockResolvedValueOnce(pageData(2, 52));
+    commands.listHistoryRuns.mockResolvedValueOnce(pageData(2, 12));
     await workflow.intents.refresh();
-    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(50, 50, all);
+    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(10, 10, all);
     expect(workflow.getSnapshot().state).toMatchObject({
-      data: pageData(2, 52)
+      data: pageData(2, 12)
     });
   });
 
@@ -278,11 +279,11 @@ describe('History List workflow', () => {
       else request.resolve(result);
       await expect(recovery).resolves.toBe(outcome);
       expect(commands.endGameProcess).toHaveBeenCalledOnce();
-      expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(50, 100, all);
+      expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(10, 20, all);
       expect(workflow.getSnapshot()).toMatchObject({
         state: { data: pageData(3) },
         endingGameProcess: false,
-        pagination: { page: 3, start: 101, end: 101 }
+        pagination: { page: 3, start: 21, end: 21 }
       });
     }
   );
@@ -403,7 +404,7 @@ describe('History List workflow', () => {
     newProcess.resolve(true);
     await newRecovery;
     expect(changed).toHaveBeenCalled();
-    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(50, 50, all);
+    expect(commands.listHistoryRuns).toHaveBeenLastCalledWith(10, 10, all);
     expect(workflow.getSnapshot().endingGameProcess).toBe(false);
     unsubscribe();
     changed.mockClear();

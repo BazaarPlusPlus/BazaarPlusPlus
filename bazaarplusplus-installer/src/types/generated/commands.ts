@@ -45,10 +45,10 @@ export const commands = {
 	saveOverlayV2Settings: (v2: StreamOverlayV2Settings) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("save_overlay_v2_settings", { v2 }),
 	applyOverlayCropCode: (code: string) => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("apply_overlay_crop_code", { code }),
 	resetOverlayCrop: () => __TAURI_INVOKE<StreamOverlayCropSettingsPayload>("reset_overlay_crop"),
-	listHistoryRuns: (limit: number, offset: number, filter: HistoryRunFilter) => __TAURI_INVOKE<HistoryRunList>("list_history_runs", { limit, offset, filter }),
+	listHistoryRuns: (limit: number, offset: number, filter: HistoryRunFilter) => __TAURI_INVOKE<HistoryRunList_Serialize>("list_history_runs", { limit, offset, filter }),
 	getHistoryRunDetail: (runId: string) => __TAURI_INVOKE<{
 	run: HistoryRunDetailRow,
-	battles: HistoryBattleRow[],
+	battles: HistoryBattleRow_Serialize[],
 	decision_path: DecisionPathSection,
 } | null>("get_history_run_detail", { runId }),
 	getCardCatalog: () => __TAURI_INVOKE<CardCatalogStatus>("get_card_catalog"),
@@ -56,7 +56,7 @@ export const commands = {
 	rebuildCardCatalog: () => __TAURI_INVOKE<CardCatalogStatus>("rebuild_card_catalog"),
 	revealRunScreenshot: (runId: string) => __TAURI_INVOKE<null>("reveal_run_screenshot", { runId }),
 	revealBattleVideo: (battleId: string, videoId: string) => __TAURI_INVOKE<null>("reveal_battle_video", { battleId, videoId }),
-	deleteBattleVideo: (battleId: string, videoId: string) => __TAURI_INVOKE<HistoryRunDetail>("delete_battle_video", { battleId, videoId }),
+	deleteBattleVideo: (battleId: string, videoId: string) => __TAURI_INVOKE<HistoryRunDetail_Serialize>("delete_battle_video", { battleId, videoId }),
 	previewStorageCleanup: (scope: StorageCleanupScope, preset: StorageCleanupPreset) => __TAURI_INVOKE<StorageCleanupPreview>("preview_storage_cleanup", { scope, preset }),
 	/**
 	 *  Executes the cleanup the user confirmed. `plan_id` is the id the preview
@@ -140,7 +140,10 @@ export type GameDirectorySelection = {
 	game_path: string | null,
 };
 
-export type HistoryBattleCard = {
+export type HistoryBattleCard = HistoryBattleCard_Serialize | HistoryBattleCard_Deserialize;
+
+export type HistoryBattleCard_Deserialize = {
+	attributes?: { [key in string]: number },
 	instance_id: string,
 	template_id: string,
 	name: string,
@@ -151,7 +154,21 @@ export type HistoryBattleCard = {
 	enchant: string | null,
 };
 
-export type HistoryBattleRow = {
+export type HistoryBattleCard_Serialize = {
+	attributes?: { [key in string]: number },
+	instance_id: string,
+	template_id: string,
+	name: string,
+	name_zh: string | null,
+	size: number,
+	slot: number | null,
+	tier: string | null,
+	enchant: string | null,
+};
+
+export type HistoryBattleRow = HistoryBattleRow_Serialize | HistoryBattleRow_Deserialize;
+
+export type HistoryBattleRow_Deserialize = {
 	recorded_at_ms: number,
 	encounter_id: string | null,
 	combat_kind: string,
@@ -163,10 +180,29 @@ export type HistoryBattleRow = {
 	opponent_name: string | null,
 	opponent_rank: string | null,
 	opponent_rating: number | null,
-	player_board: HistoryBattleCard[] | null,
-	player_skills: HistoryBattleCard[] | null,
-	opponent_board: HistoryBattleCard[] | null,
-	opponent_skills: HistoryBattleCard[] | null,
+	player_board: HistoryBattleCard_Deserialize[] | null,
+	player_skills: HistoryBattleCard_Deserialize[] | null,
+	opponent_board: HistoryBattleCard_Deserialize[] | null,
+	opponent_skills: HistoryBattleCard_Deserialize[] | null,
+	video: HistoryBattleVideo | null,
+};
+
+export type HistoryBattleRow_Serialize = {
+	recorded_at_ms: number,
+	encounter_id: string | null,
+	combat_kind: string,
+	battle_id: string,
+	day: number | null,
+	hour: number | null,
+	result: string,
+	opponent_hero: string | null,
+	opponent_name: string | null,
+	opponent_rank: string | null,
+	opponent_rating: number | null,
+	player_board: HistoryBattleCard_Serialize[] | null,
+	player_skills: HistoryBattleCard_Serialize[] | null,
+	opponent_board: HistoryBattleCard_Serialize[] | null,
+	opponent_skills: HistoryBattleCard_Serialize[] | null,
 	video: HistoryBattleVideo | null,
 };
 
@@ -205,11 +241,7 @@ export type HistoryPeriod = "all" | "today" | "last_7_days" | "last_30_days";
  */
 export type HistoryResultFilter = "all" | "win" | "loss";
 
-export type HistoryRunDetail = {
-	run: HistoryRunDetailRow,
-	battles: HistoryBattleRow[],
-	decision_path: DecisionPathSection,
-};
+export type HistoryRunDetail = HistoryRunDetail_Serialize | HistoryRunDetail_Deserialize;
 
 export type HistoryRunDetailRow = {
 	run_id: string,
@@ -233,6 +265,18 @@ export type HistoryRunDetailRow = {
 	player_name: string | null,
 };
 
+export type HistoryRunDetail_Deserialize = {
+	run: HistoryRunDetailRow,
+	battles: HistoryBattleRow_Deserialize[],
+	decision_path: DecisionPathSection,
+};
+
+export type HistoryRunDetail_Serialize = {
+	run: HistoryRunDetailRow,
+	battles: HistoryBattleRow_Serialize[],
+	decision_path: DecisionPathSection,
+};
+
 /**  The History List filter the frontend sends. */
 export type HistoryRunFilter = {
 	/**  A canonical hero id from `HistoryRunList::heroes`. */
@@ -246,10 +290,12 @@ export type HistoryRunFilter = {
 	key_card: string | null,
 };
 
-export type HistoryRunList = {
+export type HistoryRunList = HistoryRunList_Serialize | HistoryRunList_Deserialize;
+
+export type HistoryRunList_Deserialize = {
 	/**  Totals over every Run the filter selects, not only this page. */
 	summary: HistorySummary,
-	runs: HistoryRunRow[],
+	runs: HistoryRunRow_Deserialize[],
 	/**  Canonical ids of every hero with a Run, whatever the filter. */
 	heroes: string[],
 	hero_ratings: HistoryHeroRating[],
@@ -260,7 +306,23 @@ export type HistoryRunList = {
 	key_cards: HistoryKeyCard[],
 };
 
-export type HistoryRunRow = {
+export type HistoryRunList_Serialize = {
+	/**  Totals over every Run the filter selects, not only this page. */
+	summary: HistorySummary,
+	runs: HistoryRunRow_Serialize[],
+	/**  Canonical ids of every hero with a Run, whatever the filter. */
+	heroes: string[],
+	hero_ratings: HistoryHeroRating[],
+	/**
+	 *  The items on the Final Boards of the Runs the other filters select,
+	 *  held by the most Runs first; a selected key card is always listed.
+	 */
+	key_cards: HistoryKeyCard[],
+};
+
+export type HistoryRunRow = HistoryRunRow_Serialize | HistoryRunRow_Deserialize;
+
+export type HistoryRunRow_Deserialize = {
 	run_id: string,
 	hero: string,
 	game_mode: string,
@@ -280,6 +342,30 @@ export type HistoryRunRow = {
 	screenshot_id: string | null,
 	/**  The absolute URL of the run's History Thumbnail. */
 	thumbnail_url: string | null,
+	final_board: HistoryBattleCard_Deserialize[] | null,
+};
+
+export type HistoryRunRow_Serialize = {
+	run_id: string,
+	hero: string,
+	game_mode: string,
+	started_at_utc: string,
+	ended_at_utc: string | null,
+	result: string,
+	victories: number | null,
+	losses: number | null,
+	prestige: number | null,
+	final_day: number | null,
+	final_player_rank: string | null,
+	final_player_rating: number | null,
+	final_player_peak_rating: number | null,
+	is_new_peak: boolean,
+	/**  The Run's rating change; `None` when the starting rating was not captured. */
+	final_player_rating_delta: number | null,
+	screenshot_id: string | null,
+	/**  The absolute URL of the run's History Thumbnail. */
+	thumbnail_url: string | null,
+	final_board: HistoryBattleCard_Serialize[] | null,
 };
 
 export type HistorySummary = {

@@ -89,7 +89,7 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
               run.run.final_player_rating === null
                 ? []
                 : [{ hero: run.run.hero, rating: run.run.final_player_rating }],
-            runs: [{ ...run.run, thumbnail_url: null }],
+            runs: [{ ...run.run, final_board: null, thumbnail_url: null }],
             heroes: [run.run.hero]
           }
         : emptyHistoryRunList;

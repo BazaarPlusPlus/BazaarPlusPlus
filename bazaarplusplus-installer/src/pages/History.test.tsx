@@ -29,6 +29,7 @@ import History from './History';
 vi.mock('../api/commandClient', () => ({
   commandClient: {
     listHistoryRuns: vi.fn(),
+    getCardCatalog: vi.fn(),
     endGameProcess: vi.fn(),
     prepareHistoryThumbnails: vi.fn(),
     getStreamStatus: vi.fn(),
@@ -58,12 +59,13 @@ const runs = Array.from({ length: 235 }, (_, index) => ({
   final_player_peak_rating: null,
   is_new_peak: false,
   screenshot_id: null,
+  final_board: null,
   thumbnail_url: null
 }));
 const loadedPage = (offset = 0, total = 235) => ({
   ...emptyHistoryRunList,
   summary: { ...emptyHistoryRunList.summary, runs: total },
-  runs: runs.slice(0, total).slice(offset, offset + 50),
+  runs: runs.slice(0, total).slice(offset, offset + 10),
   heroes: ['Mak', 'Vanessa'],
   hero_ratings: [{ hero: 'Vanessa', rating: 938 }],
   key_cards: [
@@ -97,6 +99,7 @@ function Route({ remountOnNavigation }: { remountOnNavigation: boolean }) {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh');
+  vi.mocked(commandClient.getCardCatalog).mockReset();
   vi.mocked(listHistoryRuns)
     .mockReset()
     .mockImplementation(async (_limit, offset) => loadedPage(offset ?? 0));
@@ -481,7 +484,7 @@ describe('history filters', () => {
       expect(segment(result, 'loss').checked).toBe(true);
       await click(clear);
       expect(route()).toBe('/history');
-      expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, UNFILTERED);
+      expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, UNFILTERED);
       expect(segment(period, 'all').checked).toBe(true);
       expect(segment(result, 'all').checked).toBe(true);
       expect(card.textContent).toBe(
@@ -514,7 +517,7 @@ describe('history filters', () => {
     await render('/history?page=3');
     await act(async () => heroButton('Vanessa').click());
     expect(route()).toBe('/history?hero=Vanessa');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
       hero: 'Vanessa',
       period: 'all',
       result: 'all',
@@ -523,7 +526,7 @@ describe('history filters', () => {
     await act(async () => segment('结果', 'win').click());
     await act(async () => segment('时间', 'today').click());
     expect(route()).toBe('/history?hero=Vanessa&period=today&result=win');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
       hero: 'Vanessa',
       period: 'today',
       result: 'win',
@@ -541,7 +544,7 @@ describe('history filters', () => {
     expect(card.textContent).toBe('马龙鱼');
     expect(document.activeElement).toBe(card);
     expect(route()).toBe('/history?result=win&card=card-marlon');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
       ...UNFILTERED,
       result: 'win',
       key_card: 'card-marlon'
@@ -716,7 +719,7 @@ describe('history filters', () => {
     await render('/history?result=win');
     await click('下一页');
     expect(route()).toBe('/history?result=win&page=2');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 50, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 10, {
       hero: null,
       period: 'all',
       result: 'win',
@@ -740,7 +743,7 @@ describe('history filters', () => {
     await click('清除筛选');
     expect(route()).toBe('/history');
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(
-      50
+      10
     );
   });
 
@@ -769,11 +772,11 @@ describe('history filters', () => {
 
   it('keeps the filter when it corrects a page beyond the filtered runs', async () => {
     vi.mocked(listHistoryRuns).mockImplementation(async (_limit, offset) =>
-      loadedPage(offset, 52)
+      loadedPage(offset, 12)
     );
     await render('/history?result=win&page=5');
     expect(route()).toBe('/history?result=win&page=2');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 50, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 10, {
       hero: null,
       period: 'all',
       result: 'win',
@@ -783,7 +786,7 @@ describe('history filters', () => {
 
   it('ignores filter values the list does not offer', async () => {
     await render('/history?period=forever&result=draw&hero=');
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
       hero: null,
       period: 'all',
       result: 'all',
@@ -794,23 +797,21 @@ describe('history filters', () => {
 
 describe('history pagination', () => {
   it('reaches records beyond 200 and keeps summary totals independent of the page', async () => {
-    await render('/history?page=5');
-    expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(
-      35
-    );
-    expect(container.textContent).toContain('第 201–235 局，共 235 局');
+    await render('/history?page=24');
+    expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(5);
+    expect(container.textContent).toContain('第 231–235 局，共 235 局');
     expect(
       container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-201');
+    ).toBe('/history/run-231');
     const next = [...container.querySelectorAll('button')].find(
       (button) => button.textContent === '下一页'
     );
     expect(next?.disabled).toBe(true);
     await click('上一页');
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(
-      50
+      10
     );
-    expect(container.textContent).toContain('第 151–200 局，共 235 局');
+    expect(container.textContent).toContain('第 221–230 局，共 235 局');
   });
 
   it('shows a page failure without stale rows and retries that same page', async () => {
@@ -824,16 +825,16 @@ describe('history pagination', () => {
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(0);
     expect(container.textContent).toContain('读取本地战绩失败');
     await click('重试');
-    expect(container.textContent).toContain('第 51–100 局，共 235 局');
+    expect(container.textContent).toContain('第 11–20 局，共 235 局');
   });
 
   it('moves to the last available page after the record count shrinks', async () => {
     vi.mocked(listHistoryRuns).mockImplementation(async (_limit, offset) =>
-      loadedPage(offset ?? 0, 52)
+      loadedPage(offset ?? 0, 12)
     );
     await render('/history?page=5');
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(2);
-    expect(container.textContent).toContain('第 51–52 局，共 52 局');
+    expect(container.textContent).toContain('第 11–12 局，共 12 局');
     expect(container.querySelector('[data-testid="route"]')?.textContent).toBe(
       '/history?page=2'
     );
@@ -858,20 +859,20 @@ describe('history pagination', () => {
     await click('下一页');
     expect(
       container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-51');
+    ).toBe('/history/run-11');
 
     await act(async () => finishRecovery(true));
 
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 50, UNFILTERED);
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 10, UNFILTERED);
     expect(
       container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-51');
-    expect(container.textContent).toContain('第 51–100 局，共 235 局');
+    ).toBe('/history/run-11');
+    expect(container.textContent).toContain('第 11–20 局，共 235 局');
   });
 
   it('treats an invalid page parameter as the first page', async () => {
     await render('/history?page=Infinity');
-    expect(container.textContent).toContain('第 1–50 局，共 235 局');
+    expect(container.textContent).toContain('第 1–10 局，共 235 局');
   });
 
   it('does not refresh an unmounted page when recovery completes after navigation', async () => {
@@ -894,15 +895,15 @@ describe('history pagination', () => {
     const callsAfterNavigation = vi.mocked(listHistoryRuns).mock.calls.length;
     expect(
       container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-51');
+    ).toBe('/history/run-11');
 
     await act(async () => finishRecovery(true));
 
     expect(listHistoryRuns).toHaveBeenCalledTimes(callsAfterNavigation);
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 50, UNFILTERED);
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 10, UNFILTERED);
     expect(
       container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-51');
+    ).toBe('/history/run-11');
   });
 });
 
@@ -921,6 +922,83 @@ const thumbnailPage = (source: number, hero: string) => ({
 });
 
 describe('History thumbnails', () => {
+  const item = {
+    instance_id: 'first',
+    template_id: 'card-marlon',
+    name: 'Marlon',
+    name_zh: '马龙鱼',
+    tier: 'Gold',
+    enchant: null,
+    size: 2,
+    slot: 4,
+    attributes: { DamageAmount: 75, Ammo: 1, AmmoMax: 4 }
+  };
+  it('renders ten noninteractive slots, including an empty capture, without a screenshot', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(0, 2),
+      runs: [
+        { ...runs[0], final_board: [item] },
+        { ...runs[1], final_board: [] }
+      ]
+    });
+    await render('/history');
+    expect(container.querySelectorAll('.bpp-board-slot')).toHaveLength(20);
+    expect(container.querySelector('.bpp-board-empty')).not.toBeNull();
+    expect(
+      container.querySelector('.bpp-history-run-card button, .bpp-board-span')
+    ).toBeNull();
+    const tile = container.querySelector('.bpp-board-card')!;
+    expect(tile.textContent).toContain('马龙鱼');
+    expect(tile.textContent).toContain('1/4');
+    expect(tile.textContent).toContain('75');
+    await act(async () => (tile as HTMLElement).click());
+    expect(route()).toBe('/history/run-1');
+  });
+
+  it('replaces the screenshot fallback and its warning only after the index loads', async () => {
+    const page = thumbnailPage(0, 'Vanessa');
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...page,
+      runs: [{ ...page.runs[0], final_board: [item] }]
+    });
+    vi.mocked(commandClient.getCardCatalog).mockResolvedValue({
+      revision: 'history-board',
+      current: true,
+      gameFound: true,
+      progress: null,
+      failed: false,
+      exportedAtMs: null,
+      files: 1,
+      bytes: 1
+    });
+    let finish!: (response: Response) => void;
+    const index = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => index)
+    );
+    vi.mocked(prepareHistoryThumbnails).mockRejectedValue({
+      code: 'history_thumbnails_unavailable',
+      params: {},
+      diagnostic: null
+    });
+    await render('/history');
+    expect(container.textContent).toContain('缩略图服务无法启动');
+    expect(container.querySelector('.bpp-board')).toBeNull();
+    await act(async () =>
+      finish(
+        Response.json({
+          version: 4,
+          cards: { 'card-marlon': '0123456789abcdef0123.webp' }
+        })
+      )
+    );
+    expect(container.querySelector('.bpp-board-card img')).not.toBeNull();
+    expect(container.textContent).not.toContain('缩略图服务无法启动');
+    expect(container.querySelector('.bpp-history-run-card button')).toBeNull();
+  });
   it('loads the list before preparation completes, then displays the prepared image', async () => {
     let ready!: () => void;
     const preparing = new Promise<null>((resolve) => {

@@ -50,6 +50,7 @@ pub fn map_battle_result(result: Option<&str>) -> String {
 pub fn map_run_to_list_row(
     row: RunRow,
     screenshot_id: Option<String>,
+    final_board: Option<Vec<super::dto::HistoryBattleCard>>,
     thumbnail_url: impl Fn(&str) -> String,
 ) -> HistoryRunRow {
     let derived = derive_run_fields(&row);
@@ -72,6 +73,7 @@ pub fn map_run_to_list_row(
         final_player_rating_delta: row.final_player_rating_delta,
         screenshot_id,
         thumbnail_url,
+        final_board,
     }
 }
 
@@ -216,7 +218,7 @@ mod tests {
                 ..run_row("Vanessa")
             };
             assert_eq!(
-                map_run_to_list_row(row, None, str::to_string).is_new_peak,
+                map_run_to_list_row(row, None, None, str::to_string).is_new_peak,
                 expected
             );
         }
@@ -224,7 +226,7 @@ mod tests {
 
     #[test]
     fn run_rows_use_the_dragons_display_name() {
-        let list_row = map_run_to_list_row(run_row("Hero8"), None, str::to_string);
+        let list_row = map_run_to_list_row(run_row("Hero8"), None, None, str::to_string);
         let detail_row = map_run_to_detail_row(run_row("Hero8"), None, None);
 
         assert_eq!(list_row.hero, "The Dragons");

@@ -277,6 +277,7 @@ describe('battle boards', () => {
       const data = detail();
       data.battles[0].player_board = [
         {
+          attributes: { DamageAmount: 87, Multicast: 3, Ammo: 0, AmmoMax: 4 },
           instance_id: 'instance-1',
           template_id: 'card-1',
           name: 'Example',
@@ -319,6 +320,13 @@ describe('battle boards', () => {
         );
         await act(async () => image.dispatchEvent(new Event('error')));
       }
+      expect(tile.querySelector('[data-stat="damage"]')?.textContent).toBe(
+        '87'
+      );
+      expect(
+        tile.querySelector('[data-stat="multicast"]')?.textContent
+      ).toContain('3');
+      expect(tile.querySelector('[data-stat="ammo"]')?.textContent).toBe('0/4');
       expect(tile.textContent).toContain('测试物品');
       expect(tile.textContent).toContain('白银');
       expect(tile.textContent).toContain('黄金');
@@ -337,6 +345,7 @@ describe('local decision path', () => {
       (c) => c.name === 'Mantis Shrimp'
     )!;
     shrimp.name_zh = '螳螂虾';
+    shrimp.attributes = { Ammo: 2, AmmoMax: 6 };
     const data: HistoryRunDetail = {
       run: previewRun.run,
       battles: [battle],
@@ -354,6 +363,7 @@ describe('local decision path', () => {
     const moment = container.querySelector('.bpp-moment')!;
     expect(moment.textContent).toContain('The Dragons');
     expect(moment.textContent).toContain('Mantis Shrimp');
+    expect(moment.querySelector('[data-stat="ammo"]')?.textContent).toBe('2/6');
 
     await click('button[aria-label="切换中文"]');
     expect(container.querySelector('.bpp-day-card')).toBeNull();

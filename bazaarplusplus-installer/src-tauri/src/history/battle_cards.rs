@@ -3,7 +3,7 @@ use super::{
     dto::{HistoryBattleCard, HistoryBattleRow},
 };
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 struct CardSet {
@@ -22,6 +22,7 @@ struct SnapshotCard {
     tier: Option<String>,
     enchant: Option<String>,
     name: Option<String>,
+    attributes: Option<BTreeMap<String, serde_json::Value>>,
 }
 
 pub(super) fn read_set(json: Option<String>, kind: &str) -> Option<Vec<HistoryBattleCard>> {
@@ -34,6 +35,12 @@ pub(super) fn read_set(json: Option<String>, kind: &str) -> Option<Vec<HistoryBa
                 .filter(|card| card.kind == kind)
                 .map(|card| HistoryBattleCard {
                     instance_id: card.instance_id,
+                    attributes: card
+                        .attributes
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|(key, value)| Some((key, value.as_i64()?)))
+                        .collect(),
                     name: card
                         .name
                         .filter(|name| !name.trim().is_empty())
@@ -62,20 +69,25 @@ pub(super) fn read_set(json: Option<String>, kind: &str) -> Option<Vec<HistoryBa
 }
 
 pub(super) fn resolve_titles(battles: &mut [HistoryBattleRow], names: &GameCardNames) {
-    let mut cards = battles
-        .iter_mut()
-        .flat_map(|battle| {
-            [
-                &mut battle.player_board,
-                &mut battle.player_skills,
-                &mut battle.opponent_board,
-                &mut battle.opponent_skills,
-            ]
-            .into_iter()
-            .flatten()
-            .flatten()
-        })
-        .collect::<Vec<_>>();
+    let cards = battles.iter_mut().flat_map(|battle| {
+        [
+            &mut battle.player_board,
+            &mut battle.player_skills,
+            &mut battle.opponent_board,
+            &mut battle.opponent_skills,
+        ]
+        .into_iter()
+        .flatten()
+        .flatten()
+    });
+    resolve_card_titles(cards, names);
+}
+
+pub(super) fn resolve_card_titles<'a>(
+    cards: impl Iterator<Item = &'a mut HistoryBattleCard>,
+    names: &GameCardNames,
+) {
+    let mut cards = cards.collect::<Vec<_>>();
     let ids = cards
         .iter()
         .map(|card| card.template_id.clone())

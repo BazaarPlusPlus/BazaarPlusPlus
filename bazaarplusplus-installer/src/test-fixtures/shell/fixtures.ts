@@ -114,13 +114,29 @@ function run(index: number): HistoryRunRow {
     final_player_rating: index % 2 === 0 ? 1500 + index : null,
     final_player_rating_delta: index % 2 === 0 ? 12 - index : null,
     final_player_peak_rating: index % 2 === 0 ? 1550 : null,
-    is_new_peak: index === 50,
+    is_new_peak: index === 10,
     screenshot_id: null,
+    final_board:
+      index === 1
+        ? [
+            {
+              instance_id: 'first',
+              template_id: 'card-marlon',
+              name: 'Marlon',
+              name_zh: '马龙鱼',
+              tier: 'Gold',
+              enchant: null,
+              size: 2,
+              slot: 4,
+              attributes: { DamageAmount: 75 }
+            }
+          ]
+        : null,
     thumbnail_url: null
   };
 }
 
-/** 120 runs: the first page of a three-page list. */
+/** 120 runs: the first page of a twelve-page list. */
 export const historyFirstPage: HistoryRunList = {
   summary: { runs: 120, videos: 7, win_rate: 0.67, peak_rating: 1550 },
   hero_ratings: [
@@ -128,7 +144,7 @@ export const historyFirstPage: HistoryRunList = {
     { hero: 'Dooley', rating: 1502 },
     { hero: 'Stelle', rating: 1504 }
   ],
-  runs: Array.from({ length: 50 }, (_, index) => run(index + 1)),
+  runs: Array.from({ length: 10 }, (_, index) => run(index + 1)),
   heroes: [...heroes].sort(),
   key_cards: [
     {

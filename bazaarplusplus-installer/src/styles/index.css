@@ -347,6 +347,16 @@ body {
   border-right: 1px solid var(--bpp-line);
   background: var(--bpp-bg-canvas);
 }
+.bpp-history-board {
+  width: 100%;
+  padding: 14px 8px 8px;
+  grid-template-rows: auto;
+  row-gap: 0;
+}
+.bpp-history-board .bpp-board-slot,
+.bpp-history-board .bpp-board-card {
+  grid-row: 1;
+}
 .bpp-history-run-preview-image {
   display: block;
   width: 100%;

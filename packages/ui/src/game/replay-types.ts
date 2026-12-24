@@ -2,6 +2,7 @@ import type { CardSize } from './types';
 
 /** A card reference recorded during a Run replay step or offer. */
 export type ReplayCardRef = {
+  attributes?: Record<string, number>;
   size: CardSize | null;
   tag: 'Merchant' | 'Event' | null;
   instanceId: string;

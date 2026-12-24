@@ -14,9 +14,9 @@ pub(crate) const FINAL_BOARD_ITEMS: &str = "
           from battles b
           join battle_snapshots s on s.battle_id = b.battle_id
           where b.run_id = r.run_id
-            and b.source = 'LOCAL'
+            and b.source = 'LOCAL' and b.deleted_at_ms is null
             and case when json_valid(s.player_hand_json)
-              then json_extract(s.player_hand_json, '$.status') end = 'Captured'
+              then json_extract(s.player_hand_json, '$.status') end in ('Captured', 'CapturedEmpty')
           order by b.recorded_at_ms desc, b.battle_id desc
           limit 1
         ) as battle_id
@@ -71,6 +71,22 @@ mod tests {
         )
         .unwrap();
 
+        let page = |ids: &[String]| super::super::queries::load_page_boards(&conn, ids).unwrap();
+        assert!(page(&["other".into()]).is_empty());
+        let cards = page(&["run-1".into()]);
+        let board = &cards["run-1"];
+        assert_eq!(board.len(), 1);
+        assert_eq!(board[0].attributes["DamageAmount"], 20);
+        assert_eq!(board[0].slot, Some(3));
+
+        conn.execute_batch(
+            "insert into battles (battle_id, source, run_id, recorded_at_ms, combat_kind, local_payload_state, deleted_at_ms)
+             values ('empty', 'LOCAL', 'run-1', 2, 'PVP', 'missing', 3);
+             insert into battle_snapshots (battle_id, player_hand_json, player_skills_json, opponent_hand_json, opponent_skills_json)
+             values ('empty', '{\"items\":[],\"status\":\"CapturedEmpty\"}', '{}', '{}', '{}');"
+        ).unwrap();
+        assert_eq!(page(&["run-1".into()]), cards);
+
         let mut stmt = conn
             .prepare(&format!(
                 "select run_id, template_id, name from ({FINAL_BOARD_ITEMS})"
@@ -95,5 +111,12 @@ mod tests {
                 Some("Pigomorph".to_string())
             )]
         );
+        conn.execute(
+            "update battles set deleted_at_ms = null where battle_id = 'empty'",
+            [],
+        )
+        .unwrap();
+        assert!(page(&["run-1".into()])["run-1"].is_empty());
+        assert!(!stmt.exists([]).unwrap());
     }
 }

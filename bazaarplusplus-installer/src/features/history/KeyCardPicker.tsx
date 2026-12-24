@@ -1,3 +1,4 @@
+import { useCardCatalog } from '@bazaarplusplus/ui/game';
 import { Input } from '@bazaarplusplus/ui';
 import { Check, ChevronDown } from 'lucide-react';
 import {
@@ -49,6 +50,7 @@ export function KeyCardPicker({
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
+  const { art } = useCardCatalog();
   const { locale, t } = useI18n();
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -205,6 +207,7 @@ export function KeyCardPicker({
           >
             {options.map((card, i) => {
               const id = card?.template_id ?? null;
+              const image = id && art(id);
               return (
                 <button
                   type="button"
@@ -219,6 +222,16 @@ export function KeyCardPicker({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(card)}
                 >
+                  {image && (
+                    <img
+                      src={image}
+                      alt=""
+                      className="size-7 shrink-0 rounded object-cover"
+                      onError={(event) => {
+                        event.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
                   <span className="truncate">
                     {card ? cardName(card, locale) : all}
                   </span>

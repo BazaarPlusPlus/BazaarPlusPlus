@@ -10,7 +10,7 @@ import {
   secondaryBadgeAsset,
   winsBadgeAsset
 } from './badges';
-import { CardBoard } from './LiveStashBoard';
+import { CardBoard } from '../features/shared/CardBoard';
 import type { HistoryRun } from './state';
 
 function HistoryRunRow({
@@ -93,10 +93,10 @@ function HistoryRunRow({
         <div className="v2-run-visual" ref={visualRef}>
           {run.board_cards.length > 0 ? (
             <CardBoard
+              className="v2-board-embedded"
               cards={run.board_cards}
               frame={frame}
               ariaLabel={zh ? `${title} 终局阵容` : `${title} final board`}
-              embedded
             />
           ) : run.strip_url ? (
             <div className="v2-strip-stage">
@@ -108,10 +108,10 @@ function HistoryRunRow({
             </div>
           ) : (
             <CardBoard
+              className="v2-board-embedded"
               cards={[]}
               frame={frame}
               ariaLabel={zh ? `${title} 终局阵容` : `${title} final board`}
-              embedded
             />
           )}
         </div>

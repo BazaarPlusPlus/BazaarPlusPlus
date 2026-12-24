@@ -23,7 +23,8 @@
       "is_new_peak": false,
       "final_player_rating_delta": null,
       "screenshot_id": "shot-2",
-      "thumbnail_url": "http://127.0.0.1:17654/history/0/images/shot-2/strip"
+      "thumbnail_url": "http://127.0.0.1:17654/history/0/images/shot-2/strip",
+      "final_board": null
     }
   ],
   "heroes": [

@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { EnchantLabel, type GameCard } from './Card';
+import { liveCardStats } from './encounter-logic';
 import { useCardCatalog, useEncounterCatalog } from './catalog';
 import type { ReplayDayDiffCard } from './DayChanges';
 import { FrameInspector } from './FrameInspector';
@@ -56,6 +57,7 @@ function presentPlaced(
   return (
     cards?.map((c) => ({
       ...display(c),
+      stats: liveCardStats(c.attributes),
       id: c.instanceId,
       slot: c.slot,
       size: c.size

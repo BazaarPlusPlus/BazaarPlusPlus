@@ -59,11 +59,14 @@ pub fn list_history_runs(
         .collect::<Vec<_>>();
     let screenshot_ids = primary_screenshot_ids(&conn, &run_ids)?;
 
+    let mut page_boards = queries::load_page_boards(&conn, &run_ids)?;
+    super::battle_cards::resolve_card_titles(page_boards.values_mut().flatten(), card_names);
     let runs = rows
         .into_iter()
         .map(|row| {
             let screenshot_id = screenshot_ids.get(&row.run_id).cloned();
-            map_run_to_list_row(row, screenshot_id, &thumbnail_url)
+            let final_board = page_boards.remove(&row.run_id);
+            map_run_to_list_row(row, screenshot_id, final_board, &thumbnail_url)
         })
         .collect();
 

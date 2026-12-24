@@ -24,6 +24,7 @@ export function localRun(detail: HistoryRunDetail) {
           slot: card.slot,
           tier: card.tier,
           enchant: card.enchant,
+          attributes: card.attributes,
           name: card.name
         };
       })
