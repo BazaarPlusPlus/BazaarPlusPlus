@@ -182,7 +182,8 @@ internal sealed class DesktopComposition : IDisposable
                 skillTemplates,
                 _services.Config,
                 _services.RunContext
-            )
+            ),
+            new DesktopRankDisplayService(_services.Config)
         );
         var battleCatalog = PvpBattleCatalog;
         var gameDataCache = GameBuildProbe.GameDataCacheDirectory();
@@ -263,7 +264,11 @@ internal sealed class DesktopComposition : IDisposable
                 AggregateItemMissingTypesTooltipPatch.ClearPooledPresentation();
             })
         );
-        _settingsDockRegistry.Register(LegendaryPositionSettingsDockEntry.Create());
+        _settingsDockRegistry.Register(
+            LegendaryPositionSettingsDockEntry.Create(_ =>
+                LegendaryPositionUiRefresh.TryRefreshVisibleDisplays()
+            )
+        );
         _settingsDockRegistry.Register(
             NameOverrideSettingsDockEntry.Create(_ =>
                 NameOverrideUiRefresh.TryRefreshVisibleHeroBanners()
@@ -281,6 +286,11 @@ internal sealed class DesktopComposition : IDisposable
         _mountables.Register(new UploadPumpMount());
         _mountables.Register(
             new ComponentMount<ClassicHeroSelectionController>(
+                (controller, services) => controller.Initialize(services.Config)
+            )
+        );
+        _mountables.Register(
+            new ComponentMount<MainMenuRankPlaqueController>(
                 (controller, services) => controller.Initialize(services.Config)
             )
         );

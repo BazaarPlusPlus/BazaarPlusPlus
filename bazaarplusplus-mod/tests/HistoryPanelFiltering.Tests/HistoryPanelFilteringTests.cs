@@ -1549,10 +1549,19 @@ public sealed class HistoryPanelFilteringTests : IDisposable
             even.RatingDelta == "±0" && even.RatingTone == HistoryOutcomeTone.None,
             "A known zero change must read as ±0, not vanish."
         );
+        var gold = Row("Gold", 16);
         Assert(
-            Row("Gold", 16).Rating.Length == 0,
-            "Only a Legendary rank shows a rating; got one for Gold."
+            gold.Rating == "1520"
+                && gold.RatingDelta == "+16"
+                && gold.RatingTone == HistoryOutcomeTone.Won,
+            $"Below-Legendary ranks with positive live ratings must also show rating and delta; got {gold.Rating} {gold.RatingDelta}."
         );
+        var zeroLegacy = HistoryPanelRows.Run(
+            Run(rank: "Gold", rating: 0, delta: null),
+            _ => "Vanessa",
+            default
+        );
+        Assert(zeroLegacy.Rating.Length == 0, "Legacy zero ratings must stay hidden.");
     }
 
     [Fact]

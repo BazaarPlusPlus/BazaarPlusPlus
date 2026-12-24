@@ -87,6 +87,7 @@ internal sealed class AndroidHostRuntime
                 Quest = () => AndroidPatchHost.Features?.QuestPreview.Tick(),
                 Encounter = () => AndroidPatchHost.Features?.EncounterPreview.Tick(),
                 HeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.Tick(),
+                RankDisplay = () => AndroidPatchHost.Features?.RankDisplay?.Tick(),
                 LateTooltip = TooltipPositionPatch.LateTick,
                 LateHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.LateTick(),
                 SceneHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.OnSceneLoaded(),
@@ -256,6 +257,7 @@ internal sealed class AndroidHostRuntime
         TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
         features?.HeroPortraits.Dispose();
+        features?.RankDisplay?.Dispose();
         features?.QuestPreview.Dispose();
         _endOfRunCapture?.Dispose();
         _endOfRunCapture = null;
@@ -303,6 +305,7 @@ internal sealed class AndroidHostRuntime
         if (settings == null || _overlayPanels is not { } panels)
             return;
         Game.AndroidQuestPreview? questPreview = null;
+        Game.AndroidRankDisplay? rankDisplay = null;
         _interaction.Start(
             () =>
             {
@@ -322,6 +325,7 @@ internal sealed class AndroidHostRuntime
                 var aggregateItemPreview = new Game.AndroidAggregateItemPreview(shared);
                 var encounterPreview = new Game.AndroidEncounterPreview(shared);
                 var combatStatus = new Game.AndroidCombatStatus(shared);
+                rankDisplay = new Game.AndroidRankDisplay(shared);
                 _combatStatus = combatStatus;
                 L.Install(
                     ReadGameLanguageCode,
@@ -416,6 +420,8 @@ internal sealed class AndroidHostRuntime
                                 "name_override_refresh",
                                 Game.AndroidNameOverride.TryRefreshVisibleHeroBanners
                             ),
+                        RefreshRankDisplay: () =>
+                            Guarded("rank_display_refresh", () => rankDisplay?.RequestRefresh()),
                         RefreshPreviews: () =>
                             Guarded("preview_settings_refresh", RefreshNativePreview),
                         ChineseLocaleModeChanged: () =>
@@ -456,7 +462,8 @@ internal sealed class AndroidHostRuntime
                         _updatePrompt,
                         _endOfRunCapture,
                         tooltipPosition,
-                        shared.EnableNameOverrideConfig
+                        shared.EnableNameOverrideConfig,
+                        rankDisplay
                     )
                 );
             },
@@ -470,6 +477,7 @@ internal sealed class AndroidHostRuntime
                 _replayRuntime?.Dispose();
                 _replayRuntime = null;
                 questPreview?.Dispose();
+                rankDisplay?.Dispose();
                 _endOfRunCapture?.Dispose();
                 _endOfRunCapture = null;
                 _combatStatus?.Dispose();

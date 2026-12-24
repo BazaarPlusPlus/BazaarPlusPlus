@@ -259,7 +259,7 @@ public sealed class BppSettings
             "LegendaryPositionDisplay",
             "Mode",
             LegendaryPositionDisplayMode.Default,
-            "How BazaarPlusPlus should rewrite native Legendary leaderboard position labels. Default keeps the original value, Blank clears it, Fixed999999 forces 999999, and PositionWithRating shows '#position | rating'."
+            "How BazaarPlusPlus displays rank and rating on the main menu and end-of-run banners. Default keeps the original game label, DualEmblemBar adds a compact overall + selected-hero plaque, PositionWithRating shows overall rank/division with peak rating, HeroPositionWithRating shows the selected hero's rank/live rating, Blank clears the label, and Fixed999999 forces 999999."
         );
         GraphicsUpscalingModeConfig = config.Bind(
             "Graphics",

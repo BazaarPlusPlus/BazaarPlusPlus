@@ -6,7 +6,6 @@ using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.Input;
-using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Game.Tooltips;
@@ -218,7 +217,6 @@ internal sealed class DesktopHostRuntime
         SettingsDockEntryRegistry settingsDockRegistry
     )
     {
-        LegendaryPositionDisplayFormatter.Install(services.Config);
         var config = services.Config;
         L.Install(
             ReadGameLanguageCode,
@@ -247,7 +245,6 @@ internal sealed class DesktopHostRuntime
 
     private static void UninstallStaticUtilities()
     {
-        LegendaryPositionDisplayFormatter.Reset();
         L.Reset();
         CollectionAbilityPlaceholders.AttributeUnitLocalizer = null;
         EncounterPreviewLocalization.AttributeUnitLocalizer = null;

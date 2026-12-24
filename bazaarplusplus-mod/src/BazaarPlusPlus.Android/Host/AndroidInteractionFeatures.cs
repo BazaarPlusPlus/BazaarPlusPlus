@@ -24,5 +24,6 @@ internal sealed record AndroidInteractionFeatures(
     AndroidUpdatePrompt UpdatePrompt,
     Game.Screenshots.AndroidEndOfRunCapture? EndOfRunCapture,
     ISetting<TooltipPositionPreset> TooltipPosition,
-    ISetting<bool> EnableNameOverride
+    ISetting<bool> EnableNameOverride,
+    Game.AndroidRankDisplay? RankDisplay = null
 );

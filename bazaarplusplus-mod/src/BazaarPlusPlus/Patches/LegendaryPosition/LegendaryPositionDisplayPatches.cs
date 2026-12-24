@@ -1,8 +1,5 @@
 #pragma warning disable CS0436
 #nullable enable
-using System.Globalization;
-using BazaarGameShared.TempoNet.Enums;
-using BazaarPlusPlus.Game.LegendaryPosition;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.UI.EndOfRun;
@@ -16,14 +13,22 @@ internal static class HeroBannerSetLeaderboardPositionPatch
     [HarmonyPostfix]
     private static void Postfix(HeroBannerController __instance, int? leaderboardPosition)
     {
-        var label = Traverse
-            .Create(__instance)
-            .Field("_leaderboardPositionLabel")
-            .GetValue<TMP_Text>();
-        if (label == null)
-            return;
+        if (BppPatchHost.TryGetFeatures(out var features) && features != null)
+            features.RankDisplay.ApplyHeroBannerLeaderboardPosition(
+                __instance,
+                leaderboardPosition
+            );
+    }
+}
 
-        label.text = LegendaryPositionDisplayFormatter.Format(label.text, leaderboardPosition);
+[HarmonyPatch(typeof(HeroBannerController), "SetRankDivision")]
+internal static class HeroBannerSetRankDivisionPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(HeroBannerController __instance, int division)
+    {
+        if (BppPatchHost.TryGetFeatures(out var features) && features != null)
+            features.RankDisplay.ApplyHeroBannerDivision(__instance, division);
     }
 }
 
@@ -33,36 +38,19 @@ internal static class EndOfRunSetLeaderboardPositionPatch
     [HarmonyPostfix]
     private static void Postfix(EndOfRunRankController __instance, int position)
     {
-        ApplyRankLabelOverrides(__instance, position);
+        if (BppPatchHost.TryGetFeatures(out var features) && features != null)
+            features.RankDisplay.ApplyEndOfRunLeaderboardPosition(__instance, position);
     }
+}
 
-    internal static void ApplyRankLabelOverrides(EndOfRunRankController controller, int? position)
+[HarmonyPatch(typeof(EndOfRunRankController), "SetRankDivision")]
+internal static class EndOfRunSetRankDivisionPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(EndOfRunRankController __instance, int division)
     {
-        var formatted = LegendaryPositionDisplayFormatter.Format(
-            position?.ToString(CultureInfo.CurrentCulture),
-            position
-        );
-        SetRankDisplayLabel(controller, "bigDisplay", formatted);
-        SetRankDisplayLabel(controller, "currentDisplay", formatted);
-        SetRankDisplayLabel(controller, "nextDisplay", formatted);
-        SetRankDisplayLabel(controller, "bigDisplaySwap", formatted);
-    }
-
-    private static void SetRankDisplayLabel(
-        EndOfRunRankController controller,
-        string fieldName,
-        string text
-    )
-    {
-        var display = Traverse.Create(controller).Field(fieldName).GetValue();
-        if (display == null)
-            return;
-
-        var label = Traverse.Create(display).Field("rankLabel").GetValue<TMP_Text>();
-        if (label == null)
-            return;
-
-        label.text = text;
+        if (BppPatchHost.TryGetFeatures(out var features) && features != null)
+            features.RankDisplay.ApplyEndOfRunDivision(__instance, division);
     }
 }
 
@@ -76,15 +64,7 @@ internal static class EndOfRunRankUpCompletedPatch
     )
     {
         _ = playableDirector;
-
-        var postRunRank = Traverse.Create(__instance).Field("postRunRank").GetValue<ERank>();
-        if (postRunRank != ERank.Legendary)
-            return;
-
-        var position = Traverse
-            .Create(__instance)
-            .Field("postRunLeaderboardPosition")
-            .GetValue<int>();
-        EndOfRunSetLeaderboardPositionPatch.ApplyRankLabelOverrides(__instance, position);
+        if (BppPatchHost.TryGetFeatures(out var features) && features != null)
+            features.RankDisplay.ApplyEndOfRunRankUpCompleted(__instance);
     }
 }

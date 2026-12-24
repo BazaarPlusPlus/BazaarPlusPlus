@@ -114,7 +114,7 @@ public static class HistoryPanelRows
             RunOutcomeTier.Diamond => HistoryRowBadge.Diamond,
             _ => StateBadge(run.RawStatus),
         };
-        var (rating, delta, tone) = Rating(run.PlayerRank, run.PlayerRating, run.PlayerRatingDelta);
+        var (rating, delta, tone) = Rating(run.PlayerRating, run.PlayerRatingDelta);
         return new HistoryArchiveRow(
             run.RunId,
             run.Hero,
@@ -187,7 +187,7 @@ public static class HistoryPanelRows
             OpponentName(battle),
             battle.OpponentHero,
             battle.OpponentRank,
-            Rating(battle.OpponentRank, battle.OpponentRating, null).Rating,
+            Rating(battle.OpponentRating, null).Rating,
             outcome,
             OutcomeText(outcome)
         );
@@ -237,7 +237,7 @@ public static class HistoryPanelRows
         var day = HistoryPanelText.DayBadge(battle.Day);
         if (battle.IsFinalBattle)
             day = $"{day} · {HistoryPanelText.FinalBattle()}";
-        var (rating, delta, tone) = Rating(battle.OpponentRank, battle.OpponentRating, null);
+        var (rating, delta, tone) = Rating(battle.OpponentRating, null);
         return new HistoryArchiveRow(
             battle.BattleId,
             battle.OpponentHero,
@@ -289,15 +289,11 @@ public static class HistoryPanelRows
         string.IsNullOrWhiteSpace(rank) ? "?" : HistoryPanelText.RankName(rank!);
 
     private static (string Rating, string Delta, HistoryOutcomeTone Tone) Rating(
-        string? rank,
         int? rating,
         int? delta
     )
     {
-        if (
-            !string.Equals(rank?.Trim(), "Legendary", StringComparison.OrdinalIgnoreCase)
-            || rating is not { } value
-        )
+        if (rating is not { } value || value <= 0)
             return (string.Empty, string.Empty, HistoryOutcomeTone.None);
         var text = value.ToString(CultureInfo.CurrentCulture);
         if (delta is not { } change)
