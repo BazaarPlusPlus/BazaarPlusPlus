@@ -1,3 +1,4 @@
+import { overlayV2Url, type OverlaySettings } from '../../overlay-v2/options';
 import type { CommandAdapter } from '../../api/commandAdapter';
 import type {
   StreamOverlayCropSettingsPayload,
@@ -81,8 +82,8 @@ export interface StreamWorkflowIntents {
   restart(): Promise<boolean>;
   retryStatus(): Promise<boolean>;
   reloadCropSettings(): Promise<boolean>;
-  copyObsUrl(): Promise<boolean>;
-  openOverlay(): Promise<boolean>;
+  copyObsUrl(options?: OverlaySettings): Promise<boolean>;
+  openOverlay(options?: OverlaySettings): Promise<boolean>;
   openSettings(): Promise<boolean>;
   changeDisplayMode(displayMode: StreamOverlayDisplayMode): Promise<boolean>;
   setCropCode(value: string): void;
@@ -151,8 +152,8 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     restart: () => this.restart(),
     retryStatus: () => this.poll(),
     reloadCropSettings: () => this.reloadCropSettings(),
-    copyObsUrl: () => this.copyObsUrl(),
-    openOverlay: () => this.openOverlay(),
+    copyObsUrl: (options) => this.copyObsUrl(options),
+    openOverlay: (options) => this.openOverlay(options),
     openSettings: () => this.openSettings(),
     changeDisplayMode: (displayMode) => this.changeDisplayMode(displayMode),
     setCropCode: (value) => this.setCropCode(value),
@@ -402,8 +403,13 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     }
   }
 
-  private copyObsUrl() {
+  private overlayUrl(options?: OverlaySettings) {
     const url = this.state.status?.overlay_url;
+    return url && options ? overlayV2Url(url, options) : url;
+  }
+
+  private copyObsUrl(options?: OverlaySettings) {
+    const url = this.overlayUrl(options);
     if (!url) return Promise.resolve(false);
     return this.runOneOff(
       'copy',
@@ -414,8 +420,8 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     );
   }
 
-  private openOverlay() {
-    const url = this.state.status?.overlay_url;
+  private openOverlay(options?: OverlaySettings) {
+    const url = this.overlayUrl(options);
     if (!url) return Promise.resolve(false);
     return this.runOneOff(
       'open_overlay',

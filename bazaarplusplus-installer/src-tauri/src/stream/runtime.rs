@@ -320,7 +320,24 @@ impl StreamRuntime {
 }
 
 fn production_server(app: &tauri::AppHandle) -> ProductionServer {
+    let resolver = app.asset_resolver();
     ProductionServer {
+        assets: Arc::new(move |path| {
+            #[cfg(debug_assertions)]
+            if let Ok(bytes) = std::fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../build")
+                    .join(path),
+            ) {
+                return Some(bytes);
+            }
+            let asset = resolver.get(path.to_owned())?;
+            // Tauri falls back to the installer index for unknown SPA paths.
+            if path.starts_with("assets/") && asset.bytes.starts_with(b"<!doctype html>") {
+                return None;
+            }
+            Some(asset.bytes)
+        }),
         thumbnails: app.state::<HistoryThumbnails>().inner().clone(),
     }
 }

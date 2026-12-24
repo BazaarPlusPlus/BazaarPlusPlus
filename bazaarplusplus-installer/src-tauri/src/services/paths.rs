@@ -88,6 +88,10 @@ pub(crate) fn migrate_tempo_data(game: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub fn live_overlay_path(game_path: &Path) -> PathBuf {
+    bpp_data_dir(game_path).join("live-overlay.json")
+}
+
 pub fn database_path(game_path: &Path) -> PathBuf {
     bpp_data_dir(game_path).join(DATABASE_FILE_NAME)
 }
