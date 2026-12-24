@@ -17,7 +17,6 @@
     <key>UIRequiresFullScreen</key><true/>
     <key>UILaunchScreen</key><dict/>
     <key>UIUserInterfaceStyle</key><string>Dark</string>
-    <key>Unity_LoadingActivityIndicatorStyle</key><integer>101</integer>
     <key>UIStatusBarHidden</key><true/>
     <key>UIViewControllerBasedStatusBarAppearance</key><true/>
     <key>CADisableMinimumFrameDurationOnPhone</key><false/>

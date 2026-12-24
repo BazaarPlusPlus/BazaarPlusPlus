@@ -13,6 +13,7 @@ static UnityFramework *engine;
 @interface GameScene : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) id<BPPFoldGuarding> foldGuard;
+@property(nonatomic, strong) UIActivityIndicatorView *loading;
 @end
 
 @implementation GameScene
@@ -20,7 +21,14 @@ static UnityFramework *engine;
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     UIViewController *splash = [UIViewController new];
     splash.view.backgroundColor = UIColor.blackColor;
+    self.loading = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    self.loading.center = splash.view.center;
+    self.loading.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                               UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [splash.view addSubview:self.loading];
+    [self.loading startAnimating];
     self.window.rootViewController = splash;
+    self.window.windowLevel = UIWindowLevelNormal + 1;
     [self.window makeKeyAndVisible];
 }
 
@@ -29,6 +37,11 @@ static UnityFramework *engine;
         [(id)engine.appController applicationDidBecomeActive:UIApplication.sharedApplication];
         return;
     }
+    // Allow UIKit to present the spinner before Unity loads its first scene synchronously.
+    [self performSelector:@selector(startUnity) withObject:nil afterDelay:0];
+}
+
+- (void)startUnity {
     NSBundle *app = NSBundle.mainBundle;
     NSString *root = [app.bundlePath stringByAppendingPathComponent:@"GameData"];
     setenv("BPP_GAME_ROOT", root.fileSystemRepresentation, 1);
@@ -45,8 +58,10 @@ static UnityFramework *engine;
     [engine setExecuteHeader:&_mh_execute_header];
     UIApplication.sharedApplication.idleTimerDisabled = YES;
     [engine runEmbeddedWithArgc:savedArgc argv:savedArgv appLaunchOpts:nil];
+    self.window.windowLevel = UIWindowLevelNormal - 1;
+    [self.loading stopAnimating];
     self.foldGuard = [(id<BPPFoldGuarding>)[NSClassFromString(@"BPPFoldGuard") alloc]
-        initWithScene:(UIWindowScene *)scene hingeView:self.window.rootViewController.view
+        initWithScene:self.window.windowScene hingeView:self.window.rootViewController.view
         pause:^(BOOL paused) { [engine pause:paused]; }];
 }
 - (void)sceneDidEnterBackground:(UIScene *)scene { [(id)engine.appController applicationDidEnterBackground:UIApplication.sharedApplication]; }
