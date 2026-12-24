@@ -131,8 +131,18 @@ export const historyFirstPage: HistoryRunList = {
   runs: Array.from({ length: 50 }, (_, index) => run(index + 1)),
   heroes: [...heroes].sort(),
   key_cards: [
-    { template_id: 'card-marlon', name: 'Marlon', name_zh: '马龙鱼' },
-    { template_id: 'card-pufferfish', name: 'Pufferfish', name_zh: null }
+    {
+      template_id: 'card-marlon',
+      name: 'Marlon',
+      name_zh: '马龙鱼',
+      run_count: 12
+    },
+    {
+      template_id: 'card-pufferfish',
+      name: 'Pufferfish',
+      name_zh: null,
+      run_count: 8
+    }
   ]
 };
 

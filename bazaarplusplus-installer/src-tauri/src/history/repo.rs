@@ -71,14 +71,15 @@ pub fn list_history_runs(
     let options = boards.key_card_options(&option_runs, query.key_card.as_deref());
     let ids = options
         .iter()
-        .map(|item| item.template_id.clone())
+        .map(|(_, item)| item.template_id.clone())
         .collect::<Vec<_>>();
     let mut titles = card_names.titles(&ids);
     let key_cards = options
         .into_iter()
-        .map(|item| {
+        .map(|(run_count, item)| {
             let titles = titles.remove(&item.template_id).unwrap_or_default();
             HistoryKeyCard {
+                run_count,
                 name: titles
                     .en
                     .or(item.name)

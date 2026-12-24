@@ -186,8 +186,8 @@ impl FinalBoards {
         &self,
         runs: &HashSet<String>,
         selected: Option<&str>,
-    ) -> Vec<BoardItem> {
-        let mut held = HashMap::<&str, (usize, &BoardItem)>::new();
+    ) -> Vec<(u32, BoardItem)> {
+        let mut held = HashMap::<&str, (u32, &BoardItem)>::new();
         for (run_id, items) in &self.0 {
             if !runs.contains(run_id) {
                 continue;
@@ -208,11 +208,12 @@ impl FinalBoards {
         });
         let mut options = options
             .into_iter()
-            .map(|(_, item)| item.clone())
+            .map(|(count, item)| (count, item.clone()))
             .collect::<Vec<_>>();
         if let Some(selected) = selected {
-            if !options.iter().any(|item| item.template_id == selected) {
-                options.push(
+            if !options.iter().any(|(_, item)| item.template_id == selected) {
+                options.push((
+                    0,
                     self.0
                         .values()
                         .flatten()
@@ -222,7 +223,7 @@ impl FinalBoards {
                             template_id: selected.to_string(),
                             name: None,
                         }),
-                );
+                ));
             }
         }
         options
@@ -246,5 +247,55 @@ impl HeroSpellings {
 
     pub(crate) fn heroes(&self) -> Vec<String> {
         self.0.keys().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_cards_count_distinct_matching_runs_then_sort_ties_by_name_and_id() {
+        let boards = FinalBoards::from_items(
+            [
+                ("one", "z", "Zinc"),
+                ("one", "z", "Zinc"),
+                ("one", "b", "Amber"),
+                ("one", "a", "Amber"),
+                ("two", "z", "Zinc"),
+                ("two", "c", "Aegis"),
+                ("other", "a", "Amber"),
+                ("other", "d", "Diamond"),
+            ]
+            .map(|(run, id, name)| {
+                (
+                    run.to_string(),
+                    BoardItem {
+                        template_id: id.to_string(),
+                        name: Some(name.to_string()),
+                    },
+                )
+            }),
+        );
+        let runs = HashSet::from(["one".to_string(), "two".to_string()]);
+        let options = boards.key_card_options(&runs, Some("d"));
+        assert_eq!(
+            options
+                .iter()
+                .map(|(count, item)| (item.template_id.as_str(), *count))
+                .collect::<Vec<_>>(),
+            [("z", 2), ("c", 1), ("a", 1), ("b", 1), ("d", 0)]
+        );
+        assert_eq!(options[4].1.name.as_deref(), Some("Diamond"));
+    }
+
+    #[test]
+    fn unknown_selected_key_card_remains_available_with_zero_runs() {
+        let options = FinalBoards::default().key_card_options(&HashSet::new(), Some("unknown"));
+        assert_eq!(options.len(), 1);
+        let (count, card) = &options[0];
+        assert_eq!(*count, 0);
+        assert_eq!(card.template_id, "unknown");
+        assert_eq!(card.name, None);
     }
 }

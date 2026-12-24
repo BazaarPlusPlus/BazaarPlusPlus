@@ -1,9 +1,4 @@
-import {
-  Button,
-  FilterPill,
-  SegmentedControl,
-  Select
-} from '@bazaarplusplus/ui';
+import { Button, FilterPill, SegmentedControl } from '@bazaarplusplus/ui';
 import { HeroBadge, heroName } from '@bazaarplusplus/ui/game';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { MessageKey } from '../../i18n/messages';
@@ -14,6 +9,7 @@ import type {
   HistoryResultFilter,
   HistoryRunFilter
 } from '../../types/backend';
+import { KeyCardPicker } from './KeyCardPicker';
 import {
   HISTORY_PERIODS,
   HISTORY_RESULTS,
@@ -118,22 +114,11 @@ export function HistoryFilters({
         onChange={(result) => onChange({ ...filter, result })}
       />
       <div className="bpp-history-card-filter">
-        <Select
-          aria-label={t('historyFilterKeyCard')}
-          value={filter.key_card ?? ''}
-          data-active={filter.key_card !== null || undefined}
-          disabled={keyCards.length === 0}
-          onChange={(event) =>
-            onChange({ ...filter, key_card: event.target.value || null })
-          }
-        >
-          <option value="">{t('historyFilterAllKeyCards')}</option>
-          {keyCards.map((card) => (
-            <option key={card.template_id} value={card.template_id}>
-              {(locale === 'zh' && card.name_zh) || card.name}
-            </option>
-          ))}
-        </Select>
+        <KeyCardPicker
+          keyCards={keyCards}
+          value={filter.key_card}
+          onChange={(key_card) => onChange({ ...filter, key_card })}
+        />
         {isFiltered(filter) && (
           <Button
             variant="ghost"
