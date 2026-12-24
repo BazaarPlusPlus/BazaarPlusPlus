@@ -24,6 +24,21 @@ public static class MainMenuVersionLabelFormatter
     public const string AndroidManualUpdateText = "install the new BPP App";
     public const string GameNotAdaptedText = "not adapted to this game version";
     public const string GameOlderText = "update the game";
+    public const string IosPlatformToken = "bppios";
+    private const string MacPlatformToken = "macos";
+
+    public static string IosGameVersion(string gameVersion)
+    {
+        if (string.IsNullOrWhiteSpace(gameVersion))
+            return gameVersion;
+        var tokens = gameVersion.Split('-');
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            if (string.Equals(tokens[i], MacPlatformToken, StringComparison.OrdinalIgnoreCase))
+                tokens[i] = IosPlatformToken;
+        }
+        return string.Join("-", tokens);
+    }
 
     public static string Build(
         string gameVersion,

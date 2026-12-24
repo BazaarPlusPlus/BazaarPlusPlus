@@ -49,6 +49,12 @@ internal sealed class TouchHud : IDisposable
 
     public TouchRect? ClockPanel => _clock?.VisiblePanel;
 
+    public void Hide()
+    {
+        Shortcuts.Hide();
+        _clock?.Hide();
+    }
+
     private void Tick()
     {
         // Screen Fill and preview switches isolate failures so one HUD adjustment cannot skip another.

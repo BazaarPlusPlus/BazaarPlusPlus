@@ -1,4 +1,6 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.Touch;
+
 namespace BazaarPlusPlus.Game.CombatReplay.Video;
 
 internal enum CombatReplayRecordingBlocker
@@ -36,6 +38,9 @@ internal static class CombatReplayRecordingGate
 
     public static CombatReplayRecordingGateResult Evaluate(string? videoDirectoryPath)
     {
+        if (TouchPlatform.IsMobile)
+            return new(CombatReplayRecordingBlocker.UnsupportedPlatform, null);
+
         var backend = ReplayVideoBackendPolicy.Current;
         var available = NativeRecorderAvailable(backend);
 

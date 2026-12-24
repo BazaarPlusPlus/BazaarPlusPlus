@@ -165,7 +165,7 @@ internal sealed class TouchCombatClock : IDisposable
         }
     }
 
-    private void Hide()
+    public void Hide()
     {
         if (_shown)
             _root?.SetActive(false);

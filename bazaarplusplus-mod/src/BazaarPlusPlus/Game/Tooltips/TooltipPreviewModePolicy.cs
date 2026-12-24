@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.Input;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
+using BazaarPlusPlus.GameInterop.Touch;
 
 namespace BazaarPlusPlus.Game.Tooltips;
 
@@ -60,6 +61,9 @@ internal static class TooltipPreviewModePolicy
             return TooltipPreviewMode.Upgrade;
         if (holdEnchant)
             return TooltipPreviewMode.Enchant;
+        if (TouchPlatform.IsMobile)
+            return TooltipPreviewMode.Normal;
+
         return EnchantPreviewVisibility.Shows(
             config?.EnchantPreviewModeConfig.Value ?? DefaultMode,
             choicePedestal

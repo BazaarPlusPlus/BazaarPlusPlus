@@ -3,6 +3,7 @@ using System.Globalization;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.HeroPortraits;
 using BazaarPlusPlus.GameInterop.NativeSkin;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Infrastructure.UiTokens;
@@ -42,6 +43,8 @@ internal sealed partial class CombatStatusBar
 
     private void EnsureUi()
     {
+        if (TouchPlatform.IsMobile)
+            return;
         if (_canvasObject != null)
             return;
         // ShouldDraw waits for a run, so using it here would defer one-time setup costs into the first run.

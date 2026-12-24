@@ -815,6 +815,8 @@ internal static class NativeGameTypography
             _preparedGeneration = preparedGeneration;
         }
 
+        internal TMP_FontAsset Font => _fontAsset;
+
         internal Outcome Apply(TMP_Text text)
         {
             EnsureMainThread();

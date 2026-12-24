@@ -128,6 +128,8 @@ internal sealed partial class HistoryPanel : MonoBehaviour
 
     internal static void OpenFromDockEntry()
     {
+        if (HistoryPanelMount.TryOpenTouchPanel("dock_entry"))
+            return;
         if (Instance == null)
         {
             BppLog.ErrorEvent(
@@ -142,6 +144,7 @@ internal sealed partial class HistoryPanel : MonoBehaviour
 
     internal static void RefreshLocalization()
     {
+        HistoryPanelMount.RefreshTouchLocalization();
         if (Instance == null || !IsVisible)
             return;
 

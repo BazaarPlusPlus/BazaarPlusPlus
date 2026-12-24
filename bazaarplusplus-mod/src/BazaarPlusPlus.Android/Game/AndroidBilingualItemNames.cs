@@ -1,9 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Game.BilingualItemNames;
 using Il2CppTheBazaar.UI.Tooltips;
 using UnityEngine;
 using UnityEngine.UI;
-using static BazaarPlusPlus.Mobile.Il2CppUi;
 
 namespace BazaarPlusPlus.Android.Game;
 
@@ -11,6 +11,9 @@ internal static class AndroidBilingualItemNames
 {
     private const string StackName = "BppBilingualItemNameStack";
     private const string LabelName = "BppBilingualItemNameSubtitle";
+
+    private static bool IsAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
+        value != null && !value.WasCollected;
 
     internal static bool TryShow(
         CardTooltipController controller,

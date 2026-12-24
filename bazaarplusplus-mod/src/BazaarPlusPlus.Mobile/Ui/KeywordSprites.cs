@@ -60,7 +60,7 @@ internal static class KeywordSprites
     }
 
     private static bool Holds(TMP_SpriteAsset? asset, string name) =>
-        Il2CppUi.IsAlive(asset) && asset.GetSpriteIndexFromName(name) >= 0;
+        MobilePlatform.Port.IsAlive(asset) && asset.GetSpriteIndexFromName(name) >= 0;
 
     private static TMP_SpriteAsset[] Scan()
     {

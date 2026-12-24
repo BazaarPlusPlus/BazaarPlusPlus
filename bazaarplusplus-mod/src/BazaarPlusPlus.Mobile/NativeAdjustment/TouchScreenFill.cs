@@ -68,7 +68,7 @@ internal sealed class TouchScreenFill
     // Reuse those values so the adjustment cannot compound.
     public void AfterCameraUpdate(Camera? camera)
     {
-        if (!Il2CppUi.IsAlive(camera))
+        if (!MobilePlatform.Port.IsAlive(camera))
             return;
         try
         {
@@ -136,7 +136,9 @@ internal sealed class TouchScreenFill
         topLeft = default;
         var port = MobilePlatform.Port;
         var center = _host.BoardCenter();
-        if (!Il2CppUi.IsAlive(center) || !port.TryReadVault(Screen.height, out var vault))
+        if (
+            !MobilePlatform.Port.IsAlive(center) || !port.TryReadVault(Screen.height, out var vault)
+        )
             return false;
         var transform = camera.transform;
         var key = camera.GetInstanceID();

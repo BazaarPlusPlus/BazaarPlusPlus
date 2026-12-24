@@ -293,13 +293,13 @@ internal sealed class TouchCollectionGrid
             TextAlignmentOptions.Top,
             UiKit.TextColor
         );
-        Il2CppUi.SetWordWrapping(caption, true);
+        MobilePlatform.Port.SetWordWrapping(caption, true);
         caption.overflowMode = TextOverflowModes.Ellipsis;
         var cell = new Cell(root, slot, caption);
         var button = root.gameObject.AddComponent<Button>();
         button.targetGraphic = hit;
         button.transition = Selectable.Transition.None;
-        Il2CppUi.OnClick(
+        MobilePlatform.Port.OnClick(
             button,
             () =>
             {

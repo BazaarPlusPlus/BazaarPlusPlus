@@ -63,7 +63,7 @@ internal sealed class ChipFlow
             onTap
         );
         _skin.Select(background, selected);
-        Il2CppUi.SetWordWrapping(text, false);
+        MobilePlatform.Port.SetWordWrapping(text, false);
         text.enableAutoSizing = true;
         text.fontSizeMin = _chrome.BodyFont;
         text.fontSizeMax = _chrome.ButtonFont;
@@ -103,7 +103,7 @@ internal sealed class ChipFlow
         );
         _skin.Select(background, selected);
         text.alignment = compact ? TextAlignmentOptions.Center : TextAlignmentOptions.Left;
-        Il2CppUi.SetWordWrapping(text, false);
+        MobilePlatform.Port.SetWordWrapping(text, false);
         text.enableAutoSizing = true;
         text.fontSizeMin = _chrome.BodyFont;
         text.fontSizeMax = compact ? _chrome.BodyFont : _chrome.ButtonFont;
@@ -192,7 +192,7 @@ internal sealed class ChipFlow
                 TextAlignmentOptions.Left,
                 Color.clear
             );
-            Il2CppUi.SetWordWrapping(_probe, false);
+            MobilePlatform.Port.SetWordWrapping(_probe, false);
         }
         return _probe.GetPreferredValues(label).x + 2f * _chrome.LabelInset;
     }
@@ -451,7 +451,7 @@ internal sealed class ChipFlow
             new(0f, -_y)
         );
         var label = UiKit.Text(rect, _font, text, size, alignment, color);
-        Il2CppUi.SetWordWrapping(label, false);
+        MobilePlatform.Port.SetWordWrapping(label, false);
         label.overflowMode = TextOverflowModes.Ellipsis;
         _y += height + Gap;
     }

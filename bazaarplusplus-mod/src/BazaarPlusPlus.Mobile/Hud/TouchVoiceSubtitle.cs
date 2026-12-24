@@ -32,7 +32,7 @@ internal sealed class TouchVoiceSubtitle
         if (_shown == null)
             return;
         _shown = null;
-        if (Il2CppUi.IsAlive(_root))
+        if (MobilePlatform.Port.IsAlive(_root))
             _root.gameObject.SetActive(false);
     }
 
@@ -96,7 +96,11 @@ internal sealed class TouchVoiceSubtitle
             SubtitlePosition.TopRight => TextAlignmentOptions.TopRight,
             _ => TextAlignmentOptions.Top,
         };
-        if (!Il2CppUi.IsAlive(_root) || !Il2CppUi.IsAlive(_english) || !Il2CppUi.IsAlive(_chinese))
+        if (
+            !MobilePlatform.Port.IsAlive(_root)
+            || !MobilePlatform.Port.IsAlive(_english)
+            || !MobilePlatform.Port.IsAlive(_chinese)
+        )
         {
             var font = MobilePlatform.Port.GameFont();
             if (font == null)
