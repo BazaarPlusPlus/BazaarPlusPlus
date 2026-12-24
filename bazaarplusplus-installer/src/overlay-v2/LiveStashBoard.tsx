@@ -36,7 +36,11 @@ export function LiveStashBoard({
     );
   }
   return (
-    <section className="glass bpp-board" aria-label={zh ? '背包' : 'Stash'}>
+    <section
+      className="glass bpp-board"
+      data-fx={options.fx}
+      aria-label={zh ? '背包' : 'Stash'}
+    >
       {Array.from({ length: 10 }, (_, slot) => {
         const occupied = cards.some(
           (card) => slot >= card.slot && slot < card.slot + card.size

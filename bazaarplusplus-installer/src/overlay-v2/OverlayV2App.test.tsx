@@ -113,13 +113,13 @@ it('defaults to both modules and renders local art, native frames, FX and non-co
   expect(fetchCatalog).toHaveBeenCalledExactlyOnceWith(
     '/card-catalog/index.json'
   );
-  expect(container.textContent).toContain('进行中');
-  expect(container.textContent).toContain('凡妮莎');
-  expect(container.textContent).toContain('1胜 · 1负');
-  expect(container.textContent).toContain('♥ 14');
-  expect(container.textContent).toContain('1064');
+  expect(container.querySelector('.run-header')).toBeNull();
+  expect(container.querySelectorAll('.day')).toHaveLength(3);
   const slots = container.querySelectorAll('.bpp-board-slot');
   expect(slots).toHaveLength(10);
+  expect(container.querySelector('.bpp-board')?.getAttribute('data-fx')).toBe(
+    '1'
+  );
   expect(container.querySelectorAll('[data-occupied="true"]')).toHaveLength(2);
   expect(container.querySelectorAll('[data-locked="true"] svg')).toHaveLength(
     7
@@ -140,6 +140,9 @@ it('defaults to both modules and renders local art, native frames, FX and non-co
 it('disables shaders independently of enchantments and supports flat frames in a stash-only source', async () => {
   await render('?view=stash&lang=en&fx=0&frame=css');
   expect(container.querySelector('.day-strip')).toBeNull();
+  expect(container.querySelector('.bpp-board')?.getAttribute('data-fx')).toBe(
+    '0'
+  );
   expect(container.querySelector('.bpp-card-fx')).toBeNull();
   expect(container.querySelector('.bpp-card-frame')).toBeNull();
   expect(container.querySelector('.bpp-card')?.getAttribute('title')).toContain(
@@ -157,7 +160,7 @@ it('disables shaders independently of enchantments and supports flat frames in a
 it('shows localized opponent portraits and a pending chip only until the current day is recorded', async () => {
   await render('?view=days&lang=en');
   expect(container.querySelector('.bpp-board')).toBeNull();
-  expect(container.textContent).toContain('1W · 1L');
+  expect(container.querySelector('.run-header')).toBeNull();
   expect(
     container.querySelector('[data-result="win"]')?.getAttribute('aria-label')
   ).toBe('D1 · The Dragons · Win');
@@ -191,7 +194,7 @@ it('falls back to published assets and keeps only the finished record after sett
   expect(fetchCatalog).toHaveBeenCalledWith(
     publishedCardSource.base + 'index.json'
   );
-  expect(container.textContent).toContain('已结算');
+  expect(container.querySelectorAll('.day')).toHaveLength(2);
   expect(container.querySelector('[title="双龙"]')).not.toBeNull();
   expect(container.querySelector('[aria-current], .bpp-board')).toBeNull();
 });

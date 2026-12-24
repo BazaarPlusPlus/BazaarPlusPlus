@@ -14,10 +14,14 @@ export function OverlayV2App({ options }: { options: OverlayOptions }) {
       revision ? { base: '/card-catalog', revision } : publishedCardSource,
     [revision]
   );
+  const hasDays =
+    (state?.battles.length ?? 0) > 0 ||
+    (state?.mode === 'live' && state.run?.day != null);
   if (
     !state?.run ||
     state.mode === 'idle' ||
-    (view === 'stash' && state.mode === 'recent')
+    (view === 'stash' && state.mode === 'recent') ||
+    (view === 'days' && !hasDays)
   ) {
     return (
       <div className="glass notice">
