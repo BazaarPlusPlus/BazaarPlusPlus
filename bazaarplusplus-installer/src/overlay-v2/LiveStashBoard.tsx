@@ -87,7 +87,6 @@ export function CardBoard({
                 preview: undefined
               }}
             />
-            <span className="bpp-board-span" aria-hidden="true" />
           </div>
         );
       })}

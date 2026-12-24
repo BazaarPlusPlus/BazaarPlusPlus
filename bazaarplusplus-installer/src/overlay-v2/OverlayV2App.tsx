@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { CardCatalog, publishedCardSource } from '@bazaarplusplus/ui/game';
 import { HistoryRunList } from './HistoryRunList';
 import { LiveStashBoard } from './LiveStashBoard';
@@ -25,10 +25,33 @@ function OverlayShellHeader({ statusLabel }: { statusLabel: string }) {
   );
 }
 
-export function OverlayV2App({ options }: { options: OverlayOptions }) {
+function reloadOverlay() {
+  window.location.reload();
+}
+
+export function OverlayV2App({
+  options,
+  onVersionSwitch = reloadOverlay
+}: {
+  options: OverlayOptions;
+  onVersionSwitch?: () => void;
+}) {
   const { lang, frame } = options;
   const { state, stale } = useOverlayState();
   const settings = resolveSettings(state?.settings);
+  const reloadedRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      !reloadedRef.current &&
+      state?.settings?.overlay_version === 'v1' &&
+      window.location.pathname === '/overlay'
+    ) {
+      reloadedRef.current = true;
+      onVersionSwitch();
+    }
+  }, [onVersionSwitch, state?.settings?.overlay_version]);
+
   const revision = state?.catalog_revision;
   const source = useMemo(
     () =>
@@ -37,7 +60,7 @@ export function OverlayV2App({ options }: { options: OverlayOptions }) {
   );
 
   const isLiveRun = state?.mode === 'live';
-  const showStash = isLiveRun && settings.show_stash;
+  const showStash = isLiveRun && settings.show_stash && state.stash_available;
   const hasDays =
     isLiveRun &&
     state?.run != null &&

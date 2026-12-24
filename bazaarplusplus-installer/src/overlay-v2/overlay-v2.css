@@ -189,6 +189,16 @@ body {
 }
 
 /* --- 10-slot Card Boards (Live Stash + History Final Boards) --- */
+.v2-overlay .bpp-board {
+  grid-template-rows: auto;
+  row-gap: 0;
+}
+
+.v2-overlay .bpp-board-slot,
+.v2-overlay .bpp-board-card {
+  grid-row: 1;
+}
+
 .bpp-v2-board {
   width: 100%;
   padding: 13px 8px 6px;
@@ -197,7 +207,7 @@ body {
 
 .v2-board-embedded {
   width: 100%;
-  padding: 12px 6px 5px;
+  padding: 12px 6px 6px;
   column-gap: 3px;
   border: 0;
   border-radius: 6px;

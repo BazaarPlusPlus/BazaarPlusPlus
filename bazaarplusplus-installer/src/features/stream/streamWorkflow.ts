@@ -1,12 +1,9 @@
-import {
-  overlayV2Url,
-  type OverlayV2UrlOptions
-} from '../../overlay-v2/options';
 import type { CommandAdapter } from '../../api/commandAdapter';
 import type {
   StreamOverlayCropSettingsPayload,
   StreamOverlayDisplayMode,
   StreamOverlayV2Settings,
+  StreamOverlayVersion,
   StreamServiceStatus
 } from '../../types/backend';
 import { defaultCropSettings } from '../../api/previewDefaults';
@@ -19,7 +16,13 @@ import {
 } from './streamProblems';
 
 type StatusOperation = 'restart' | 'window';
-type CropOperation = 'load' | 'crop' | 'display_mode' | 'v2' | 'reset';
+type CropOperation =
+  | 'load'
+  | 'crop'
+  | 'display_mode'
+  | 'overlay_version'
+  | 'v2'
+  | 'reset';
 type OneOffAction = 'copy' | 'open_overlay' | 'open_settings';
 
 export type StreamCommandPort = Pick<
@@ -31,6 +34,7 @@ export type StreamCommandPort = Pick<
   | 'getOverlaySettings'
   | 'applyOverlayCropCode'
   | 'saveOverlayDisplayMode'
+  | 'saveOverlayVersion'
   | 'saveOverlayV2Settings'
   | 'resetOverlayCrop'
 >;
@@ -87,10 +91,11 @@ export interface StreamWorkflowIntents {
   restart(): Promise<boolean>;
   retryStatus(): Promise<boolean>;
   reloadCropSettings(): Promise<boolean>;
-  copyObsUrl(options?: OverlayV2UrlOptions): Promise<boolean>;
-  openOverlay(options?: OverlayV2UrlOptions): Promise<boolean>;
+  copyObsUrl(): Promise<boolean>;
+  openOverlay(): Promise<boolean>;
   openSettings(): Promise<boolean>;
   changeDisplayMode(displayMode: StreamOverlayDisplayMode): Promise<boolean>;
+  changeOverlayVersion(overlayVersion: StreamOverlayVersion): Promise<boolean>;
   updateV2Settings(patch: Partial<StreamOverlayV2Settings>): Promise<boolean>;
   setCropCode(value: string): void;
   submitCropCode(): Promise<boolean>;
@@ -158,10 +163,12 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     restart: () => this.restart(),
     retryStatus: () => this.poll(),
     reloadCropSettings: () => this.reloadCropSettings(),
-    copyObsUrl: (options) => this.copyObsUrl(options),
-    openOverlay: (options) => this.openOverlay(options),
+    copyObsUrl: () => this.copyObsUrl(),
+    openOverlay: () => this.openOverlay(),
     openSettings: () => this.openSettings(),
     changeDisplayMode: (displayMode) => this.changeDisplayMode(displayMode),
+    changeOverlayVersion: (overlayVersion) =>
+      this.changeOverlayVersion(overlayVersion),
     updateV2Settings: (patch) => this.updateV2Settings(patch),
     setCropCode: (value) => this.setCropCode(value),
     submitCropCode: () => this.submitCropCode(),
@@ -410,13 +417,8 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     }
   }
 
-  private overlayUrl(options?: OverlayV2UrlOptions) {
+  private copyObsUrl() {
     const url = this.state.status?.overlay_url;
-    return url && options ? overlayV2Url(url, options) : url;
-  }
-
-  private copyObsUrl(options?: OverlayV2UrlOptions) {
-    const url = this.overlayUrl(options);
     if (!url) return Promise.resolve(false);
     return this.runOneOff(
       'copy',
@@ -427,8 +429,8 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     );
   }
 
-  private openOverlay(options?: OverlayV2UrlOptions) {
-    const url = this.overlayUrl(options);
+  private openOverlay() {
+    const url = this.state.status?.overlay_url;
     if (!url) return Promise.resolve(false);
     return this.runOneOff(
       'open_overlay',
@@ -455,6 +457,15 @@ class DefaultStreamWorkflow implements StreamWorkflow {
       'display_mode',
       () => this.ports.commands.saveOverlayDisplayMode(displayMode),
       { operation: 'save_display_mode' },
+      false
+    );
+  }
+
+  private changeOverlayVersion(overlayVersion: StreamOverlayVersion) {
+    return this.runCropAction(
+      'overlay_version',
+      () => this.ports.commands.saveOverlayVersion(overlayVersion),
+      { operation: 'save_overlay_version' },
       false
     );
   }

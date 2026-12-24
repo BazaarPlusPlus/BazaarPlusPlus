@@ -81,6 +81,7 @@ function commands(
     getOverlaySettings: vi.fn().mockResolvedValue(defaultCropSettings),
     applyOverlayCropCode: vi.fn().mockResolvedValue(defaultCropSettings),
     saveOverlayDisplayMode: vi.fn().mockResolvedValue(defaultCropSettings),
+    saveOverlayVersion: vi.fn().mockResolvedValue(defaultCropSettings),
     saveOverlayV2Settings: vi.fn().mockResolvedValue(defaultCropSettings),
     resetOverlayCrop: vi.fn().mockResolvedValue(defaultCropSettings),
     ...overrides

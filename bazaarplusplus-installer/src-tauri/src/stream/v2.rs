@@ -1,5 +1,5 @@
 //! A live + session-history snapshot for Stream Overlay v2.
-use super::overlay_settings::{OverlaySettings, StreamOverlayDisplayMode};
+use super::overlay_settings::{OverlaySettings, StreamOverlayDisplayMode, StreamOverlayVersion};
 use crate::{
     card_catalog,
     history::{
@@ -34,6 +34,12 @@ struct LiveOverlay {
     run: Run,
     unlocked_stash_sockets_mask: u16,
     stash_cards: Vec<OverlayCard>,
+}
+
+enum LiveFile {
+    Active(Box<LiveOverlay>),
+    Inactive,
+    Missing,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -106,6 +112,7 @@ struct HistoryRun {
 
 #[derive(Serialize)]
 struct EffectiveSettings {
+    overlay_version: StreamOverlayVersion,
     display_mode: StreamOverlayDisplayMode,
     show_stash: bool,
     show_days: bool,
@@ -148,11 +155,21 @@ struct SnapshotCard {
     attributes: BTreeMap<String, serde_json::Number>,
 }
 
-fn read_live(game: &Path) -> Option<LiveOverlay> {
-    let bytes = fs::read(paths::live_overlay_path(game)).ok()?;
-    let raw: RawLiveOverlay = serde_json::from_slice(&bytes).ok()?;
-    if raw.schema_version != 1 || !raw.in_run || raw.unlocked_stash_sockets_mask > 1023 {
-        return None;
+fn read_live(game: &Path) -> LiveFile {
+    let Ok(bytes) = fs::read(paths::live_overlay_path(game)) else {
+        return LiveFile::Missing;
+    };
+    let Ok(raw) = serde_json::from_slice::<RawLiveOverlay>(&bytes) else {
+        return LiveFile::Missing;
+    };
+    if raw.schema_version != 1 {
+        return LiveFile::Missing;
+    }
+    if !raw.in_run {
+        return LiveFile::Inactive;
+    }
+    if raw.unlocked_stash_sockets_mask > 1023 {
+        return LiveFile::Missing;
     }
     let stash_cards = raw
         .stash_cards
@@ -177,11 +194,11 @@ fn read_live(game: &Path) -> Option<LiveOverlay> {
             })
         })
         .collect();
-    Some(LiveOverlay {
+    LiveFile::Active(Box::new(LiveOverlay {
         run: raw.run,
         unlocked_stash_sockets_mask: raw.unlocked_stash_sockets_mask,
         stash_cards,
-    })
+    }))
 }
 
 fn parse_board_cards(json: Option<String>) -> Vec<OverlayCard> {
@@ -428,11 +445,13 @@ pub(super) fn snapshot(
     names: &GameCardNames,
     from: Option<&str>,
     overlay_settings: OverlaySettings,
+    game_running: bool,
 ) -> anyhow::Result<StreamOverlayV2State> {
     let mut state = StreamOverlayV2State {
         mode: "idle",
         in_run: false,
         settings: EffectiveSettings {
+            overlay_version: overlay_settings.overlay_version,
             display_mode: overlay_settings.display_mode,
             show_stash: overlay_settings.v2.show_stash,
             show_days: overlay_settings.v2.show_days,
@@ -447,40 +466,51 @@ pub(super) fn snapshot(
         catalog_revision: card_catalog::current_revision(catalog),
     };
     let Some(game) = game else { return Ok(state) };
-    let live = read_live(game);
     let db = paths::database_path(game);
     let connection = db.is_file().then(|| open_connection(&db)).transpose()?;
     if let Some(conn) = connection.as_ref() {
         state.history_runs = history_runs(conn, from)?;
     }
-    let stored = connection
-        .as_ref()
-        .map(|conn| stored_run(conn, live.as_ref()))
-        .transpose()?
-        .flatten();
-    let active = match (live, stored) {
-        (_, Some((false, run))) => Some((run, false)),
-        (Some(live), stored) => {
-            state.stash_available = true;
-            state.unlocked_stash_sockets_mask = Some(live.unlocked_stash_sockets_mask);
-            state.stash_cards = live.stash_cards;
-            Some((
-                live.run
-                    .with_fallback(stored.map(|(_, run)| run).unwrap_or_default()),
-                true,
-            ))
-        }
-        (None, Some((true, run))) => Some((run, true)),
-        (None, None) => None,
+
+    let live_file = if game_running {
+        read_live(game)
+    } else {
+        LiveFile::Inactive
     };
-    if let Some((mut run, in_run)) = active {
-        run.hero = run.hero.as_deref().map(canonical_hero_id);
-        if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
-            state.battles = battles(conn, id)?;
+    if !matches!(live_file, LiveFile::Inactive) {
+        let live = match live_file {
+            LiveFile::Active(live) => Some(live),
+            _ => None,
+        };
+        let stored = connection
+            .as_ref()
+            .map(|conn| stored_run(conn, live.as_deref()))
+            .transpose()?
+            .flatten();
+        let active = match (live, stored) {
+            (_, Some((false, run))) => Some((run, false)),
+            (Some(live), stored) => {
+                state.stash_available = true;
+                state.unlocked_stash_sockets_mask = Some(live.unlocked_stash_sockets_mask);
+                state.stash_cards = live.stash_cards;
+                Some((
+                    live.run
+                        .with_fallback(stored.map(|(_, run)| run).unwrap_or_default()),
+                    true,
+                ))
+            }
+            (None, Some((true, run))) => Some((run, true)),
+            (None, None) => None,
+        };
+        if let Some((mut run, in_run)) = active {
+            run.hero = run.hero.as_deref().map(canonical_hero_id);
+            if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
+                state.battles = battles(conn, id)?;
+            }
+            state.mode = if in_run { "live" } else { "recent" };
+            state.in_run = in_run;
+            state.run = Some(run);
         }
-        state.mode = if in_run { "live" } else { "recent" };
-        state.in_run = in_run;
-        state.run = Some(run);
     }
 
     let mut all_cards: Vec<&mut OverlayCard> = state
@@ -554,6 +584,7 @@ mod tests {
             &GameCardNames::at(game.to_owned()),
             None,
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert_eq!(state.catalog_revision.as_deref(), Some("abc"));
@@ -607,6 +638,7 @@ mod tests {
             &GameCardNames::none(),
             Some("2026-01-01T00:00:00Z"),
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert_eq!(before.history_runs.len(), 1);
@@ -616,6 +648,7 @@ mod tests {
             &GameCardNames::none(),
             Some("2026-01-02T00:00:00Z"),
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert!(after.history_runs.is_empty());
@@ -637,6 +670,7 @@ mod tests {
             &GameCardNames::none(),
             None,
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert_eq!(state.mode, "recent");
@@ -648,28 +682,48 @@ mod tests {
     }
 
     #[test]
-    fn missing_invalid_unsupported_or_inactive_file_prefers_active_then_most_recent() {
+    fn inactive_file_or_stopped_game_hides_live_stash_while_keeping_history() {
         let temp = tempfile::tempdir().unwrap();
         let game = temp.path();
         let db = seed(game);
-        let read = || {
+        let read = |running: bool| {
             snapshot(
                 Some(game),
                 game,
                 &GameCardNames::none(),
                 None,
                 OverlaySettings::default(),
+                running,
             )
             .unwrap()
         };
-        assert_eq!(read().mode, "live");
-        for contents in [
-            "{".to_owned(),
-            LIVE.replace(":1,", ":2,"),
+
+        // When the game process is stopped, even a stale inRun=true file and active SQLite row stay idle.
+        fs::write(paths::live_overlay_path(game), LIVE).unwrap();
+        let stopped = read(false);
+        assert_eq!(stopped.mode, "idle");
+        assert!(!stopped.in_run && !stopped.stash_available);
+        assert!(stopped.run.is_none());
+        assert!(stopped.battles.is_empty());
+        assert!(stopped.stash_cards.is_empty());
+        assert_eq!(stopped.history_runs.len(), 1);
+
+        // When the mod explicitly reports inRun=false (main menu / paused run), hide live stash & days.
+        fs::write(
+            paths::live_overlay_path(game),
             LIVE.replace("true", "false"),
-        ] {
+        )
+        .unwrap();
+        let inactive = read(true);
+        assert_eq!(inactive.mode, "idle");
+        assert!(!inactive.in_run && !inactive.stash_available);
+        assert!(inactive.run.is_none());
+        assert_eq!(inactive.history_runs.len(), 1);
+
+        // Invalid or unsupported live file falls back to SQLite while keeping stash hidden.
+        for contents in ["{".to_owned(), LIVE.replace(":1,", ":2,")] {
             fs::write(paths::live_overlay_path(game), contents).unwrap();
-            let state = read();
+            let state = read(true);
             assert!(state.in_run && !state.stash_available);
             assert_eq!(state.run.unwrap().run_id.as_deref(), Some("a"));
             assert!(state.stash_cards.is_empty());
@@ -677,12 +731,12 @@ mod tests {
         fs::remove_file(paths::live_overlay_path(game)).unwrap();
         db.execute_batch("update runs set status='completed' where run_id='a'")
             .unwrap();
-        let state = read();
+        let state = read(true);
         assert_eq!(state.mode, "recent");
         assert_eq!(state.run.unwrap().hero.as_deref(), Some("TheDragons"));
         assert_eq!(state.battles[0].battle_id, "other");
         db.execute_batch("delete from runs").unwrap();
-        assert_eq!(read().mode, "idle");
+        assert_eq!(read(true).mode, "idle");
     }
 
     #[test]
@@ -698,6 +752,7 @@ mod tests {
             &GameCardNames::none(),
             None,
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert!(state.stash_available && state.catalog_revision.is_none());
@@ -709,6 +764,7 @@ mod tests {
                 &GameCardNames::none(),
                 None,
                 OverlaySettings::default(),
+                true,
             )
             .unwrap()
             .mode,
@@ -732,6 +788,7 @@ mod tests {
             &GameCardNames::none(),
             None,
             OverlaySettings::default(),
+            true,
         )
         .unwrap();
         assert_eq!(state.mode, "live");

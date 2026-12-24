@@ -7,10 +7,11 @@ import {
   RotateCw,
   Settings2
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { GameLocale } from '@bazaarplusplus/ui/game';
-import { overlayV2Url } from '../overlay-v2/options';
-import type { StreamOverlayDisplayMode } from '../types/backend';
+import { useEffect, useMemo } from 'react';
+import type {
+  StreamOverlayDisplayMode,
+  StreamOverlayVersion
+} from '../types/backend';
 import {
   Badge,
   Button,
@@ -39,6 +40,14 @@ const displayModes: Array<{
   { value: 'herohalf', labelKey: 'streamModeHeroHalf' }
 ];
 
+const overlayVersions: Array<{
+  value: StreamOverlayVersion;
+  labelKey: MessageKey;
+}> = [
+  { value: 'v2', labelKey: 'streamVersionV2' },
+  { value: 'v1', labelKey: 'streamVersionV1' }
+];
+
 export default function Stream() {
   const { t } = useI18n();
   const { snapshot, intents } = useStreamPage();
@@ -48,6 +57,12 @@ export default function Stream() {
   );
   const status = snapshot.service.status;
   const cropSettings = snapshot.crop.settings;
+  const overlayVersion: StreamOverlayVersion =
+    cropSettings.overlay_version === 'v1' ? 'v1' : 'v2';
+  const v2 = cropSettings.v2;
+  const showStash = v2?.show_stash ?? true;
+  const showDays = v2?.show_days ?? true;
+  const showHistory = v2?.show_history ?? true;
   const statusTone = presentation.status.tone;
 
   useStreamProblemToast(
@@ -199,152 +214,107 @@ export default function Stream() {
 
       <section className="bpp-panel bpp-panel-pad">
         <h3 className="bpp-panel-title">{t('streamOverlayConfig')}</h3>
-        <Field label={t('streamDisplayModeLabel')}>
-          <SegmentedControl
-            className="self-start"
-            label={t('streamDisplayModeLabel')}
-            name="displayMode"
-            value={cropSettings.display_mode}
-            disabled={!snapshot.crop.canEdit}
-            options={displayModes.map((mode) => ({
-              value: mode.value,
-              label: t(mode.labelKey)
-            }))}
-            onChange={(mode) => void intents.changeDisplayMode(mode)}
-          />
-        </Field>
-        <Field label={t('streamCropCodeLabel')} htmlFor="stream-crop-code" row>
-          <Input
-            id="stream-crop-code"
-            type="text"
-            placeholder={t('streamCropCodePlaceholder')}
-            value={snapshot.crop.code}
-            disabled={!snapshot.crop.canEdit}
-            onChange={(event) => intents.setCropCode(event.target.value)}
-            className="bpp-mono min-w-[180px] flex-1"
-          />
-          <Button
-            variant="primary"
-            onClick={() => void intents.submitCropCode()}
-            disabled={!snapshot.crop.canEdit}
-          >
-            {t('streamApplyCrop')}
-          </Button>
-          <Button
-            onClick={() => void intents.resetCropCode()}
-            disabled={!snapshot.crop.canEdit}
-          >
-            {t('streamResetCrop')}
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={!snapshot.oneOff.canOpenSettings}
-            onClick={() => void intents.openSettings()}
-            icon={<Settings2 />}
-          >
-            {t('streamOpenSettings')}
-          </Button>
-        </Field>
-      </section>
-      <OverlayV2Panel
-        crop={snapshot.crop}
-        oneOff={snapshot.oneOff}
-        intents={intents}
-      />
-    </PageShell>
-  );
-}
-
-function OverlayV2Panel({
-  crop,
-  oneOff,
-  intents
-}: {
-  crop: ReturnType<typeof useStreamPage>['snapshot']['crop'];
-  oneOff: ReturnType<typeof useStreamPage>['snapshot']['oneOff'];
-  intents: ReturnType<typeof useStreamPage>['intents'];
-}) {
-  const { t, locale } = useI18n();
-  const [lang, setLang] = useState<GameLocale>(locale);
-  const v2 = crop.settings.v2;
-  const showStash = v2?.show_stash ?? true;
-  const showDays = v2?.show_days ?? true;
-  const showHistory = v2?.show_history ?? true;
-  const urlOptions = { lang };
-  const url = oneOff.obsUrl && overlayV2Url(oneOff.obsUrl, urlOptions);
-  return (
-    <section className="bpp-panel bpp-panel-pad" aria-labelledby="stream-v2">
-      <h3 className="bpp-panel-title" id="stream-v2">
-        {t('streamV2Title')}
-      </h3>
-      <Field label={t('streamV2Modules')}>
-        <div className="flex flex-wrap gap-2">
-          <FilterPill
-            pressed={showStash}
-            disabled={!crop.canEdit}
-            onClick={() =>
-              void intents.updateV2Settings({ show_stash: !showStash })
-            }
-          >
-            {t('streamV2ModuleStash')}
-          </FilterPill>
-          <FilterPill
-            pressed={showDays}
-            disabled={!crop.canEdit}
-            onClick={() =>
-              void intents.updateV2Settings({ show_days: !showDays })
-            }
-          >
-            {t('streamV2ModuleDays')}
-          </FilterPill>
-          <FilterPill
-            pressed={showHistory}
-            disabled={!crop.canEdit}
-            onClick={() =>
-              void intents.updateV2Settings({ show_history: !showHistory })
-            }
-          >
-            {t('streamV2ModuleHistory')}
-          </FilterPill>
+        <div className="flex flex-wrap gap-6">
+          <Field label={t('streamOverlayVersionLabel')}>
+            <SegmentedControl<StreamOverlayVersion>
+              label={t('streamOverlayVersionLabel')}
+              name="overlayVersion"
+              value={overlayVersion}
+              disabled={!snapshot.crop.canEdit}
+              options={overlayVersions.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey)
+              }))}
+              onChange={(version) => void intents.changeOverlayVersion(version)}
+            />
+          </Field>
+          <Field label={t('streamDisplayModeLabel')}>
+            <SegmentedControl
+              label={t('streamDisplayModeLabel')}
+              name="displayMode"
+              value={cropSettings.display_mode}
+              disabled={!snapshot.crop.canEdit}
+              options={displayModes.map((mode) => ({
+                value: mode.value,
+                label: t(mode.labelKey)
+              }))}
+              onChange={(mode) => void intents.changeDisplayMode(mode)}
+            />
+          </Field>
         </div>
-      </Field>
-      <Field label={t('streamV2Language')}>
-        <SegmentedControl<GameLocale>
-          className="self-start"
-          label={t('streamV2Language')}
-          name="lang"
-          value={lang}
-          options={[
-            { value: 'zh', label: '中文' },
-            { value: 'en', label: 'English' }
-          ]}
-          onChange={setLang}
-        />
-      </Field>
-      <div className="bpp-field-row">
-        <Input
-          readOnly
-          aria-label="Overlay v2 OBS URL"
-          className="bpp-mono min-w-0 flex-1"
-          value={url ?? ''}
-          placeholder={t('streamObsPlaceholder')}
-        />
-        <Button
-          disabled={!oneOff.canCopyObsUrl}
-          onClick={() => void intents.copyObsUrl(urlOptions)}
-          icon={<Copy />}
-        >
-          {t('streamV2Copy')}
-        </Button>
-        <Button
-          disabled={!oneOff.canOpenOverlay}
-          onClick={() => void intents.openOverlay(urlOptions)}
-          icon={<ExternalLink />}
-        >
-          {t('streamV2Open')}
-        </Button>
-      </div>
-    </section>
+
+        {overlayVersion === 'v2' ? (
+          <Field label={t('streamV2Modules')}>
+            <div className="flex flex-wrap gap-2">
+              <FilterPill
+                pressed={showStash}
+                disabled={!snapshot.crop.canEdit}
+                onClick={() =>
+                  void intents.updateV2Settings({ show_stash: !showStash })
+                }
+              >
+                {t('streamV2ModuleStash')}
+              </FilterPill>
+              <FilterPill
+                pressed={showDays}
+                disabled={!snapshot.crop.canEdit}
+                onClick={() =>
+                  void intents.updateV2Settings({ show_days: !showDays })
+                }
+              >
+                {t('streamV2ModuleDays')}
+              </FilterPill>
+              <FilterPill
+                pressed={showHistory}
+                disabled={!snapshot.crop.canEdit}
+                onClick={() =>
+                  void intents.updateV2Settings({ show_history: !showHistory })
+                }
+              >
+                {t('streamV2ModuleHistory')}
+              </FilterPill>
+            </div>
+          </Field>
+        ) : (
+          <Field
+            label={t('streamCropCodeLabel')}
+            htmlFor="stream-crop-code"
+            row
+          >
+            <Input
+              id="stream-crop-code"
+              type="text"
+              placeholder={t('streamCropCodePlaceholder')}
+              value={snapshot.crop.code}
+              disabled={!snapshot.crop.canEdit}
+              onChange={(event) => intents.setCropCode(event.target.value)}
+              className="bpp-mono min-w-[180px] flex-1"
+            />
+            <Button
+              variant="primary"
+              onClick={() => void intents.submitCropCode()}
+              disabled={!snapshot.crop.canEdit}
+            >
+              {t('streamApplyCrop')}
+            </Button>
+            <Button
+              onClick={() => void intents.resetCropCode()}
+              disabled={!snapshot.crop.canEdit}
+            >
+              {t('streamResetCrop')}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={!snapshot.oneOff.canOpenSettings}
+              onClick={() => void intents.openSettings()}
+              icon={<Settings2 />}
+            >
+              {t('streamOpenSettings')}
+            </Button>
+          </Field>
+        )}
+      </section>
+    </PageShell>
   );
 }
 

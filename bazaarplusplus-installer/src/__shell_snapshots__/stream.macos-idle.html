@@ -191,9 +191,23 @@
 </section>
 <section class="bpp-panel bpp-panel-pad">
 <h3 class="bpp-panel-title">叠加层配置</h3>
+<div class="flex flex-wrap gap-6">
+<div class="bpp-field">
+<span class="bpp-field-label">叠加层版本</span>
+<div role="radiogroup" aria-label="叠加层版本" class="bpp-segmented-control">
+<label for="«id»-v2" class="bpp-segmented-label">
+<input id="«id»-v2" class="bpp-segmented-input" type="radio" value="v2" checked="" name="overlayVersion">
+<span class="bpp-segmented-option">新版（默认）</span>
+</label>
+<label for="«id»-v1" class="bpp-segmented-label">
+<input id="«id»-v1" class="bpp-segmented-input" type="radio" value="v1" name="overlayVersion">
+<span class="bpp-segmented-option">经典版（v1）</span>
+</label>
+</div>
+</div>
 <div class="bpp-field">
 <span class="bpp-field-label">显示样式</span>
-<div role="radiogroup" aria-label="显示样式" class="bpp-segmented-control self-start">
+<div role="radiogroup" aria-label="显示样式" class="bpp-segmented-control">
 <label for="«id»-current" class="bpp-segmented-label">
 <input id="«id»-current" class="bpp-segmented-input" type="radio" value="current" checked="" name="displayMode">
 <span class="bpp-segmented-option">战斗场数</span>
@@ -208,20 +222,7 @@
 </label>
 </div>
 </div>
-<div class="bpp-field">
-<label for="stream-crop-code" class="bpp-field-label">裁切代码</label>
-<div class="bpp-field-row">
-<input id="stream-crop-code" placeholder="输入裁切代码…" class="bpp-input bpp-mono min-w-[180px] flex-1" type="text" value="">
-<button type="button" class="bpp-btn bpp-btn-primary bpp-btn-md">应用裁切代码</button>
-<button type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">恢复默认裁切</button>
-<button type="button" disabled="" class="bpp-btn bpp-btn-ghost bpp-btn-md">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings-2" aria-hidden="true">
-</svg>校准叠加层</button>
 </div>
-</div>
-</section>
-<section class="bpp-panel bpp-panel-pad" aria-labelledby="stream-v2">
-<h3 class="bpp-panel-title" id="stream-v2">Overlay v2</h3>
 <div class="bpp-field">
 <span class="bpp-field-label">显示模块（修改后 OBS 实时生效）</span>
 <div class="flex flex-wrap gap-2">
@@ -229,28 +230,6 @@
 <button type="button" aria-pressed="true" class="bpp-filter-pill">当前局每日对阵</button>
 <button type="button" aria-pressed="true" class="bpp-filter-pill">本场历史战绩</button>
 </div>
-</div>
-<div class="bpp-field">
-<span class="bpp-field-label">语言</span>
-<div role="radiogroup" aria-label="语言" class="bpp-segmented-control self-start">
-<label for="«id»-zh" class="bpp-segmented-label">
-<input id="«id»-zh" class="bpp-segmented-input" type="radio" value="zh" checked="" name="lang">
-<span class="bpp-segmented-option">中文</span>
-</label>
-<label for="«id»-en" class="bpp-segmented-label">
-<input id="«id»-en" class="bpp-segmented-input" type="radio" value="en" name="lang">
-<span class="bpp-segmented-option">English</span>
-</label>
-</div>
-</div>
-<div class="bpp-field-row">
-<input readonly="" aria-label="Overlay v2 OBS URL" placeholder="直播服务启动后显示 OBS 浏览器源地址" class="bpp-input bpp-mono min-w-0 flex-1" value="">
-<button type="button" disabled="" class="bpp-btn bpp-btn-secondary bpp-btn-md">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
-</svg>复制地址</button>
-<button type="button" disabled="" class="bpp-btn bpp-btn-secondary bpp-btn-md">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
-</svg>打开预览</button>
 </div>
 </section>
 </div>
