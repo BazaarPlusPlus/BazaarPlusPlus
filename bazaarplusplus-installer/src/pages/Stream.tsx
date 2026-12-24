@@ -8,12 +8,14 @@ import {
   Settings2
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { overlayV2Url, type OverlaySettings } from '../overlay-v2/options';
+import type { GameLocale } from '@bazaarplusplus/ui/game';
+import { overlayV2Url } from '../overlay-v2/options';
 import type { StreamOverlayDisplayMode } from '../types/backend';
 import {
   Badge,
   Button,
   Field,
+  FilterPill,
   Input,
   SegmentedControl
 } from '@bazaarplusplus/ui';
@@ -244,69 +246,81 @@ export default function Stream() {
           </Button>
         </Field>
       </section>
-      <OverlayV2Panel oneOff={snapshot.oneOff} intents={intents} />
+      <OverlayV2Panel
+        crop={snapshot.crop}
+        oneOff={snapshot.oneOff}
+        intents={intents}
+      />
     </PageShell>
   );
 }
 
 function OverlayV2Panel({
+  crop,
   oneOff,
   intents
 }: {
+  crop: ReturnType<typeof useStreamPage>['snapshot']['crop'];
   oneOff: ReturnType<typeof useStreamPage>['snapshot']['oneOff'];
   intents: ReturnType<typeof useStreamPage>['intents'];
 }) {
   const { t, locale } = useI18n();
-  const [view, setView] = useState<OverlaySettings['view']>('all');
-  const [lang, setLang] = useState<OverlaySettings['lang']>(locale);
-  const [fx, setFx] = useState<OverlaySettings['fx']>('1');
-  const options = { view, lang, fx };
-  const url = oneOff.obsUrl && overlayV2Url(oneOff.obsUrl, options);
+  const [lang, setLang] = useState<GameLocale>(locale);
+  const v2 = crop.settings.v2;
+  const showStash = v2?.show_stash ?? true;
+  const showDays = v2?.show_days ?? true;
+  const showHistory = v2?.show_history ?? true;
+  const urlOptions = { lang };
+  const url = oneOff.obsUrl && overlayV2Url(oneOff.obsUrl, urlOptions);
   return (
     <section className="bpp-panel bpp-panel-pad" aria-labelledby="stream-v2">
       <h3 className="bpp-panel-title" id="stream-v2">
         {t('streamV2Title')}
       </h3>
-      <Field label={t('streamV2View')}>
-        <SegmentedControl<OverlaySettings['view']>
-          label={t('streamV2View')}
+      <Field label={t('streamV2Modules')}>
+        <div className="flex flex-wrap gap-2">
+          <FilterPill
+            pressed={showStash}
+            disabled={!crop.canEdit}
+            onClick={() =>
+              void intents.updateV2Settings({ show_stash: !showStash })
+            }
+          >
+            {t('streamV2ModuleStash')}
+          </FilterPill>
+          <FilterPill
+            pressed={showDays}
+            disabled={!crop.canEdit}
+            onClick={() =>
+              void intents.updateV2Settings({ show_days: !showDays })
+            }
+          >
+            {t('streamV2ModuleDays')}
+          </FilterPill>
+          <FilterPill
+            pressed={showHistory}
+            disabled={!crop.canEdit}
+            onClick={() =>
+              void intents.updateV2Settings({ show_history: !showHistory })
+            }
+          >
+            {t('streamV2ModuleHistory')}
+          </FilterPill>
+        </div>
+      </Field>
+      <Field label={t('streamV2Language')}>
+        <SegmentedControl<GameLocale>
           className="self-start"
-          name="view"
-          value={view}
+          label={t('streamV2Language')}
+          name="lang"
+          value={lang}
           options={[
-            { value: 'all', label: t('streamV2All') },
-            { value: 'stash', label: t('streamV2Stash') },
-            { value: 'days', label: t('streamV2Days') }
+            { value: 'zh', label: '中文' },
+            { value: 'en', label: 'English' }
           ]}
-          onChange={setView}
+          onChange={setLang}
         />
       </Field>
-      <div className="flex flex-wrap gap-6">
-        <Field label={t('streamV2Language')}>
-          <SegmentedControl<OverlaySettings['lang']>
-            label={t('streamV2Language')}
-            name="lang"
-            value={lang}
-            options={[
-              { value: 'zh', label: '中文' },
-              { value: 'en', label: 'English' }
-            ]}
-            onChange={setLang}
-          />
-        </Field>
-        <Field label={t('streamV2Fx')}>
-          <SegmentedControl<OverlaySettings['fx']>
-            label={t('streamV2Fx')}
-            name="fx"
-            value={fx}
-            options={[
-              { value: '1', label: t('streamV2Animated') },
-              { value: '0', label: t('streamV2Static') }
-            ]}
-            onChange={setFx}
-          />
-        </Field>
-      </div>
       <div className="bpp-field-row">
         <Input
           readOnly
@@ -317,14 +331,14 @@ function OverlayV2Panel({
         />
         <Button
           disabled={!oneOff.canCopyObsUrl}
-          onClick={() => void intents.copyObsUrl(options)}
+          onClick={() => void intents.copyObsUrl(urlOptions)}
           icon={<Copy />}
         >
           {t('streamV2Copy')}
         </Button>
         <Button
           disabled={!oneOff.canOpenOverlay}
-          onClick={() => void intents.openOverlay(options)}
+          onClick={() => void intents.openOverlay(urlOptions)}
           icon={<ExternalLink />}
         >
           {t('streamV2Open')}

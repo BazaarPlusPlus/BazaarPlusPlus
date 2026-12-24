@@ -1,4 +1,5 @@
-//! A snapshot of the captured installation, independent of the v1 screenshot window.
+//! A live + session-history snapshot for Stream Overlay v2.
+use super::overlay_settings::{OverlaySettings, StreamOverlayDisplayMode};
 use crate::{
     card_catalog,
     history::{
@@ -7,9 +8,16 @@ use crate::{
     },
     services::paths,
 };
+use chrono::DateTime;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
+
+const HISTORY_RUN_LIMIT: i64 = 20;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,7 +33,7 @@ struct RawLiveOverlay {
 struct LiveOverlay {
     run: Run,
     unlocked_stash_sockets_mask: u16,
-    stash_cards: Vec<StashCard>,
+    stash_cards: Vec<OverlayCard>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -60,7 +68,7 @@ struct RawStashCard {
 }
 
 #[derive(Serialize)]
-struct StashCard {
+struct OverlayCard {
     instance_id: String,
     template_id: String,
     name: Option<String>,
@@ -85,15 +93,59 @@ struct Battle {
 }
 
 #[derive(Serialize)]
+struct HistoryRun {
+    run_id: String,
+    hero: String,
+    victories: Option<i64>,
+    losses: Option<i64>,
+    prestige: Option<i64>,
+    battle_count: Option<i64>,
+    board_cards: Vec<OverlayCard>,
+    strip_url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct EffectiveSettings {
+    display_mode: StreamOverlayDisplayMode,
+    show_stash: bool,
+    show_days: bool,
+    show_history: bool,
+}
+
+#[derive(Serialize)]
 pub(super) struct StreamOverlayV2State {
     mode: &'static str,
     in_run: bool,
+    settings: EffectiveSettings,
     run: Option<Run>,
     battles: Vec<Battle>,
     stash_available: bool,
     unlocked_stash_sockets_mask: Option<u16>,
-    stash_cards: Vec<StashCard>,
+    stash_cards: Vec<OverlayCard>,
+    history_runs: Vec<HistoryRun>,
     catalog_revision: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SnapshotCardSet {
+    status: String,
+    #[serde(default)]
+    items: Vec<SnapshotCard>,
+}
+
+#[derive(Deserialize)]
+struct SnapshotCard {
+    instance_id: String,
+    template_id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    size: Option<String>,
+    socket: Option<String>,
+    tier: Option<String>,
+    enchant: Option<String>,
+    name: Option<String>,
+    #[serde(default)]
+    attributes: BTreeMap<String, serde_json::Number>,
 }
 
 fn read_live(game: &Path) -> Option<LiveOverlay> {
@@ -110,7 +162,7 @@ fn read_live(game: &Path) -> Option<LiveOverlay> {
             if !(1..=3).contains(&card.size) || slot > 10 - card.size {
                 return None;
             }
-            Some(StashCard {
+            Some(OverlayCard {
                 instance_id: card.instance_id,
                 template_id: card.template_id,
                 name: card.name,
@@ -118,7 +170,9 @@ fn read_live(game: &Path) -> Option<LiveOverlay> {
                 size: card.size,
                 slot,
                 tier: card.tier,
-                enchant: card.enchant,
+                enchant: card
+                    .enchant
+                    .filter(|value| !value.trim().is_empty() && value.trim() != "None"),
                 attributes: card.attributes,
             })
         })
@@ -128,6 +182,56 @@ fn read_live(game: &Path) -> Option<LiveOverlay> {
         unlocked_stash_sockets_mask: raw.unlocked_stash_sockets_mask,
         stash_cards,
     })
+}
+
+fn parse_board_cards(json: Option<String>) -> Vec<OverlayCard> {
+    let Some(json) = json else {
+        return Vec::new();
+    };
+    let Ok(set) = serde_json::from_str::<SnapshotCardSet>(&json) else {
+        return Vec::new();
+    };
+    if set.status != "Captured" {
+        return Vec::new();
+    }
+    let mut cards: Vec<OverlayCard> = set
+        .items
+        .into_iter()
+        .filter(|card| card.kind == "Item")
+        .filter_map(|card| {
+            let size = match card.size.as_deref() {
+                Some("Medium") => 2,
+                Some("Large") => 3,
+                _ => 1,
+            };
+            let slot = card
+                .socket
+                .as_deref()
+                .and_then(|socket| socket.strip_prefix("Socket_")?.parse::<u8>().ok())?;
+            if slot > 10 - size {
+                return None;
+            }
+            Some(OverlayCard {
+                instance_id: card.instance_id,
+                template_id: card.template_id,
+                name: card.name.filter(|name| !name.trim().is_empty()),
+                name_zh: None,
+                size,
+                slot,
+                tier: card.tier,
+                enchant: card
+                    .enchant
+                    .filter(|value| !value.trim().is_empty() && value.trim() != "None"),
+                attributes: card.attributes,
+            })
+        })
+        .collect();
+    cards.sort_by(|left, right| {
+        left.slot
+            .cmp(&right.slot)
+            .then_with(|| left.instance_id.cmp(&right.instance_id))
+    });
+    cards
 }
 
 fn stored_run(
@@ -195,7 +299,7 @@ fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
     let mut statement = conn.prepare(
         "select battle_id, day, hour, result, lower(winner_combatant_id), opponent_hero,
                 opponent_name, opponent_rank, opponent_rating
-         from battles where run_id = ?1 and source = 'LOCAL' and upper(combat_kind) = 'PVP'
+         from battles where run_id = ?1 and source = 'LOCAL' and upper(combat_kind) like 'PVP%'
          order by coalesce(day, 0), coalesce(hour, 0), recorded_at_ms, battle_id",
     )?;
     let rows = statement.query_map([id], |row| {
@@ -225,66 +329,171 @@ fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
     rows.filter_map(Result::transpose).collect()
 }
 
+fn from_millis(value: &str) -> i64 {
+    DateTime::parse_from_rfc3339(value.trim())
+        .map(|parsed| parsed.timestamp_millis())
+        .unwrap_or(i64::MAX)
+}
+
+fn history_runs(conn: &Connection, from: Option<&str>) -> rusqlite::Result<Vec<HistoryRun>> {
+    let run_time = "coalesce(r.ended_at_ms, r.last_seen_at_ms, r.started_at_ms)";
+    let time_clause = if from.is_some() {
+        format!("and {run_time} >= ?1")
+    } else {
+        String::new()
+    };
+    let limit_param = if from.is_some() { "?2" } else { "?1" };
+    let sql = format!(
+        "select
+            r.run_id,
+            r.hero,
+            r.victories,
+            r.losses,
+            r.prestige,
+            coalesce(r.final_day, r.day) as battle_count,
+            (
+                select s.player_hand_json
+                from battles b
+                join battle_snapshots s on s.battle_id = b.battle_id
+                where b.run_id = r.run_id
+                  and b.source = 'LOCAL'
+                  and case when json_valid(s.player_hand_json)
+                    then json_extract(s.player_hand_json, '$.status') end = 'Captured'
+                order by b.recorded_at_ms desc, b.battle_id desc
+                limit 1
+            ) as final_hand_json,
+            (
+                select rs.screenshot_id
+                from run_screenshots rs
+                where rs.run_id = r.run_id and rs.capture_source = 'end_of_run_auto'
+                order by rs.is_primary desc, rs.captured_at_ms desc, rs.screenshot_id desc
+                limit 1
+            ) as screenshot_id
+        from runs r
+        where r.status = 'completed'
+          {time_clause}
+        order by {run_time} desc, r.run_id desc
+        limit {limit_param}"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<HistoryRun> {
+        let hero_raw: String = row.get(1)?;
+        let board_cards = parse_board_cards(row.get(6)?);
+        let screenshot_id: Option<String> = row.get(7)?;
+        Ok(HistoryRun {
+            run_id: row.get(0)?,
+            hero: canonical_hero_id(&hero_raw),
+            victories: row.get(2)?,
+            losses: row.get(3)?,
+            prestige: row.get(4)?,
+            battle_count: row.get(5)?,
+            board_cards,
+            strip_url: screenshot_id.map(|id| format!("/images/{id}/strip")),
+        })
+    };
+    let rows = if let Some(from) = from {
+        stmt.query_map((from_millis(from), HISTORY_RUN_LIMIT), map_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    } else {
+        stmt.query_map([HISTORY_RUN_LIMIT], map_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(rows)
+}
+
+fn enrich_card_names(cards: &mut [&mut OverlayCard], names: &GameCardNames) {
+    let ids: Vec<String> = cards
+        .iter()
+        .map(|card| card.template_id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let titles = names.titles(&ids);
+    for card in cards {
+        if let Some(title) = titles.get(&card.template_id) {
+            card.name_zh.clone_from(&title.zh);
+            if let Some(en) = title.en.as_deref().filter(|name| !name.trim().is_empty()) {
+                card.name = Some(en.to_owned());
+            }
+        }
+    }
+}
+
 pub(super) fn snapshot(
     game: Option<&Path>,
     catalog: &Path,
     names: &GameCardNames,
+    from: Option<&str>,
+    overlay_settings: OverlaySettings,
 ) -> anyhow::Result<StreamOverlayV2State> {
     let mut state = StreamOverlayV2State {
         mode: "idle",
         in_run: false,
+        settings: EffectiveSettings {
+            display_mode: overlay_settings.display_mode,
+            show_stash: overlay_settings.v2.show_stash,
+            show_days: overlay_settings.v2.show_days,
+            show_history: overlay_settings.v2.show_history,
+        },
         run: None,
         battles: Vec::new(),
         stash_available: false,
         unlocked_stash_sockets_mask: None,
         stash_cards: Vec::new(),
+        history_runs: Vec::new(),
         catalog_revision: card_catalog::current_revision(catalog),
     };
     let Some(game) = game else { return Ok(state) };
     let live = read_live(game);
     let db = paths::database_path(game);
     let connection = db.is_file().then(|| open_connection(&db)).transpose()?;
+    if let Some(conn) = connection.as_ref() {
+        state.history_runs = history_runs(conn, from)?;
+    }
     let stored = connection
         .as_ref()
         .map(|conn| stored_run(conn, live.as_ref()))
         .transpose()?
         .flatten();
-    let (mut run, in_run) = match (live, stored) {
-        (_, Some((false, run))) => (run, false),
+    let active = match (live, stored) {
+        (_, Some((false, run))) => Some((run, false)),
         (Some(live), stored) => {
             state.stash_available = true;
             state.unlocked_stash_sockets_mask = Some(live.unlocked_stash_sockets_mask);
             state.stash_cards = live.stash_cards;
-            let ids = state
-                .stash_cards
-                .iter()
-                .map(|card| card.template_id.clone())
-                .collect::<Vec<_>>();
-            let titles = names.titles(&ids);
-            for card in &mut state.stash_cards {
-                if let Some(title) = titles.get(&card.template_id) {
-                    card.name_zh.clone_from(&title.zh);
-                    if let Some(en) = title.en.as_deref().filter(|name| !name.trim().is_empty()) {
-                        card.name = Some(en.to_owned());
-                    }
-                }
-            }
-            (
+            Some((
                 live.run
                     .with_fallback(stored.map(|(_, run)| run).unwrap_or_default()),
                 true,
-            )
+            ))
         }
-        (None, Some((true, run))) => (run, true),
-        (None, None) => return Ok(state),
+        (None, Some((true, run))) => Some((run, true)),
+        (None, None) => None,
     };
-    run.hero = run.hero.as_deref().map(canonical_hero_id);
-    if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
-        state.battles = battles(conn, id)?;
+    if let Some((mut run, in_run)) = active {
+        run.hero = run.hero.as_deref().map(canonical_hero_id);
+        if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
+            state.battles = battles(conn, id)?;
+        }
+        state.mode = if in_run { "live" } else { "recent" };
+        state.in_run = in_run;
+        state.run = Some(run);
     }
-    state.mode = if in_run { "live" } else { "recent" };
-    state.in_run = in_run;
-    state.run = Some(run);
+
+    let mut all_cards: Vec<&mut OverlayCard> = state
+        .stash_cards
+        .iter_mut()
+        .chain(
+            state
+                .history_runs
+                .iter_mut()
+                .flat_map(|run| run.board_cards.iter_mut()),
+        )
+        .collect();
+    enrich_card_names(&mut all_cards, names);
     Ok(state)
 }
 
@@ -293,29 +502,31 @@ mod tests {
     use super::*;
     use crate::history::mod_schema::create_mod_schema;
 
-    const LIVE: &str = r#"{
-        "schemaVersion":1,"updatedAtMs":123,"inRun":true,"runId":"a","hero":"Vanessa",
-        "day":6,"gold":0,"victories":4,"playerRank":"Legendary",
-        "unlockedStashSocketsMask":515,"stashCards":[
-            {"instanceId":"i","templateId":"fish","name":"","size":2,"slot":0,
-             "tier":"Gold","enchant":"Fiery","attributes":{"Ammo":0,"AmmoMax":4,"DamageAmount":120}}
-        ]
-    }"#;
+    const LIVE: &str = r#"{"schemaVersion":1,"updatedAtMs":10,"inRun":true,"runId":"a","hero":"Vanessa","day":6,"victories":4,"losses":1,"gold":0,"playerRating":1064,"unlockedStashSocketsMask":515,"stashCards":[{"instanceId":"1","templateId":"fish","name":"Pufferfish","size":2,"slot":0,"tier":"Gold","enchant":"Fiery","attributes":{"DamageAmount":120,"AmmoMax":4,"Ammo":0}}]}"#;
 
     fn seed(game: &Path) -> Connection {
         fs::create_dir_all(paths::bpp_data_dir(game)).unwrap();
         let db = Connection::open(paths::database_path(game)).unwrap();
         create_mod_schema(&db);
-        db.execute_batch("
-            insert into runs (run_id,started_at_ms,last_seen_at_ms,status,hero,game_mode,day,gold,player_rating)
-            values ('a',1,2,'active','Mak','Ranked',5,20,1064),
-                   ('b',2,3,'abandoned','Hero8','Normal',1,1,null);
-            insert into battles (battle_id,source,run_id,recorded_at_ms,day,hour,combat_kind,result,winner_combatant_id,opponent_hero,local_payload_state)
-            values ('second','LOCAL','a',5,2,6,'pvp',null,'Opponent','Mak','ready'),
-                   ('first','LOCAL','a',9,1,6,'PVP',' Won ',null,'Hero8','ready'),
-                   ('monster','LOCAL','a',3,2,3,'PVE','Win',null,null,'ready'),
-                   ('other','LOCAL','b',1,1,6,'PVP','Lost',null,'Stelle','ready'),
-                   ('pending','LOCAL','a',10,6,6,'PVP',null,null,'Jules','ready');").unwrap();
+        db.execute_batch(
+            "insert into runs (run_id,started_at_ms,last_seen_at_ms,ended_at_ms,status,hero,game_mode,day,final_day,victories,losses,prestige,gold,player_rating)
+             values ('a',1,2,null,'active','Vanessa','Ranked',5,null,3,1,16,12,1000),
+                    ('b',1,1767260400000,1767260400000,'completed','Hero8','Ranked',10,10,10,0,20,0,1050);
+             insert into battles (battle_id,source,run_id,remote_battle_id,uploader_account_id,recorded_at_ms,day,hour,combat_kind,result,winner_combatant_id,opponent_hero,local_payload_state)
+             values ('pve','LOCAL','a',null,null,1,1,1,'PVECombat','Won','player','Mak','ready'),
+                    ('pvp2','LOCAL','a',null,null,3,2,5,'PVPCombat','Lost','opponent','Dooley','ready'),
+                    ('pvp1','LOCAL','a',null,null,2,1,5,'PVP',null,'Player','Hero8','ready'),
+                    ('ghost','GHOST',null,'r1','u1',4,3,5,'PVPCombat','Won','player','Stelle',null),
+                    ('other','LOCAL','b',null,null,5,10,5,'PVPCombat','Won','player','Dooley','ready'),
+                    ('pending','LOCAL','a',null,null,10,6,6,'PVPCombat',null,null,'Jules','ready');
+             insert into battle_snapshots (battle_id, player_hand_json, player_skills_json, opponent_hand_json, opponent_skills_json)
+             values ('other',
+                '{\"status\":\"Captured\",\"items\":[{\"instance_id\":\"h1\",\"template_id\":\"fish\",\"type\":\"Item\",\"size\":\"Medium\",\"socket\":\"Socket_0\",\"tier\":\"Diamond\",\"enchant\":\"Obsidian\",\"name\":\"Pufferfish\",\"attributes\":{\"DamageAmount\":420}}]}',
+                '{\"status\":\"CapturedEmpty\",\"items\":[]}',
+                '{\"status\":\"CapturedEmpty\",\"items\":[]}',
+                '{\"status\":\"CapturedEmpty\",\"items\":[]}');",
+        )
+        .unwrap();
         db
     }
 
@@ -331,12 +542,26 @@ mod tests {
             create table cards (Id text, Data blob);
             insert into cards values ('fish','{"Localization":{"Title":{"Key":"1","Text":"Pufferfish"}}}');"#).unwrap();
         fs::create_dir(game.join("translations")).unwrap();
-        Connection::open(game.join("translations/zh-CN.bytes")).unwrap().execute_batch(
-            "create table translation (hash text, text text); insert into translation values ('1','河豚');").unwrap();
-        let state = snapshot(Some(game), game, &GameCardNames::at(game.to_owned())).unwrap();
+        Connection::open(game.join("translations/zh-CN.bytes"))
+            .unwrap()
+            .execute_batch(
+                "create table translation (hash text, text text); insert into translation values ('1','河豚');",
+            )
+            .unwrap();
+        let state = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::at(game.to_owned()),
+            None,
+            OverlaySettings::default(),
+        )
+        .unwrap();
         assert_eq!(state.catalog_revision.as_deref(), Some("abc"));
         assert_eq!(state.mode, "live");
         assert!(state.in_run && state.stash_available);
+        assert!(
+            state.settings.show_stash && state.settings.show_days && state.settings.show_history
+        );
         assert_eq!(state.unlocked_stash_sockets_mask, Some(515));
         let card = &state.stash_cards[0];
         assert_eq!(card.name.as_deref(), Some("Pufferfish"));
@@ -355,15 +580,65 @@ mod tests {
         );
         assert_eq!(state.battles[0].result, "win");
         assert_eq!(state.battles[1].result, "loss");
+
+        assert_eq!(state.history_runs.len(), 1);
+        let hist = &state.history_runs[0];
+        assert_eq!(hist.run_id, "b");
+        assert_eq!(hist.hero, "TheDragons");
+        assert_eq!(hist.victories, Some(10));
+        assert_eq!(hist.prestige, Some(20));
+        assert_eq!(hist.battle_count, Some(10));
+        assert_eq!(hist.board_cards.len(), 1);
+        assert_eq!(hist.board_cards[0].name_zh.as_deref(), Some("河豚"));
+        assert_eq!(
+            hist.board_cards[0].attributes["DamageAmount"].as_i64(),
+            Some(420)
+        );
+    }
+
+    #[test]
+    fn session_from_window_filters_history_runs() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        seed(game);
+        let before = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            Some("2026-01-01T00:00:00Z"),
+            OverlaySettings::default(),
+        )
+        .unwrap();
+        assert_eq!(before.history_runs.len(), 1);
+        let after = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            Some("2026-01-02T00:00:00Z"),
+            OverlaySettings::default(),
+        )
+        .unwrap();
+        assert!(after.history_runs.is_empty());
     }
 
     #[test]
     fn completion_overrides_stale_live_stash_even_with_a_newer_unrelated_run() {
         let temp = tempfile::tempdir().unwrap();
         let game = temp.path();
-        seed(game).execute_batch("update runs set status='completed', final_day=7,final_player_rating=1100 where run_id='a'").unwrap();
+        seed(game)
+            .execute_batch(
+                "update runs set status='completed', final_day=7,final_player_rating=1100 where run_id='a'",
+            )
+            .unwrap();
         fs::write(paths::live_overlay_path(game), LIVE).unwrap();
-        let state = snapshot(Some(game), game, &GameCardNames::none()).unwrap();
+        let state = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            None,
+            OverlaySettings::default(),
+        )
+        .unwrap();
         assert_eq!(state.mode, "recent");
         assert!(!state.in_run && !state.stash_available);
         assert!(state.stash_cards.is_empty());
@@ -377,7 +652,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let game = temp.path();
         let db = seed(game);
-        let read = || snapshot(Some(game), game, &GameCardNames::none()).unwrap();
+        let read = || {
+            snapshot(
+                Some(game),
+                game,
+                &GameCardNames::none(),
+                None,
+                OverlaySettings::default(),
+            )
+            .unwrap()
+        };
         assert_eq!(read().mode, "live");
         for contents in [
             "{".to_owned(),
@@ -408,11 +692,26 @@ mod tests {
         fs::create_dir_all(paths::bpp_data_dir(game)).unwrap();
         fs::write(game.join("revision"), "abc").unwrap();
         fs::write(paths::live_overlay_path(game), LIVE).unwrap();
-        let state = snapshot(Some(game), game, &GameCardNames::none()).unwrap();
+        let state = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            None,
+            OverlaySettings::default(),
+        )
+        .unwrap();
         assert!(state.stash_available && state.catalog_revision.is_none());
         assert!(!paths::database_path(game).exists());
         assert_eq!(
-            snapshot(None, game, &GameCardNames::none()).unwrap().mode,
+            snapshot(
+                None,
+                game,
+                &GameCardNames::none(),
+                None,
+                OverlaySettings::default(),
+            )
+            .unwrap()
+            .mode,
             "idle"
         );
     }
@@ -427,7 +726,14 @@ mod tests {
           {"instanceId":"2","templateId":"dragged","name":"Dragged","size":1,"slot":null,"tier":"Bronze","enchant":null,"attributes":{}}
         ]}"#;
         fs::write(paths::live_overlay_path(game), payload).unwrap();
-        let state = snapshot(Some(game), game, &GameCardNames::none()).unwrap();
+        let state = snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            None,
+            OverlaySettings::default(),
+        )
+        .unwrap();
         assert_eq!(state.mode, "live");
         assert!(state.stash_available);
         assert_eq!(state.stash_cards.len(), 1);

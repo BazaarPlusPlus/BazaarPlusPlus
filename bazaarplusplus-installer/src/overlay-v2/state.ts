@@ -1,7 +1,8 @@
 import type { CardSize } from '@bazaarplusplus/ui/game';
 import { useEffect, useState } from 'react';
+import type { StreamOverlayDisplayMode } from '../types/backend';
 
-export type StashCard = {
+export type OverlayCard = {
   instance_id: string;
   template_id: string;
   name: string | null;
@@ -12,6 +13,8 @@ export type StashCard = {
   enchant: string | null;
   attributes: Record<string, number>;
 };
+
+export type StashCard = OverlayCard;
 
 export type Battle = {
   battle_id: string;
@@ -29,23 +32,66 @@ export type Run = {
   player_rating: number | null;
 };
 
+export type HistoryRun = {
+  run_id: string;
+  hero: string;
+  victories: number | null;
+  losses: number | null;
+  prestige: number | null;
+  battle_count: number | null;
+  board_cards: OverlayCard[];
+  strip_url: string | null;
+};
+
+export type EffectiveOverlaySettings = {
+  display_mode: StreamOverlayDisplayMode;
+  show_stash: boolean;
+  show_days: boolean;
+  show_history: boolean;
+};
+
+export const defaultEffectiveSettings: EffectiveOverlaySettings = {
+  display_mode: 'current',
+  show_stash: true,
+  show_days: true,
+  show_history: true
+};
+
 export type OverlayState = {
   mode: 'live' | 'recent' | 'idle';
+  settings?: Partial<EffectiveOverlaySettings>;
   run: Run | null;
   battles: Battle[];
   stash_available: boolean;
-  stash_cards: StashCard[];
+  stash_cards: OverlayCard[];
   unlocked_stash_sockets_mask: number | null;
+  history_runs?: HistoryRun[];
   catalog_revision: string | null;
 };
 
+export function resolveSettings(
+  settings?: Partial<EffectiveOverlaySettings>
+): EffectiveOverlaySettings {
+  return {
+    display_mode:
+      settings?.display_mode === 'hero' || settings?.display_mode === 'herohalf'
+        ? settings.display_mode
+        : 'current',
+    show_stash: settings?.show_stash ?? true,
+    show_days: settings?.show_days ?? true,
+    show_history: settings?.show_history ?? true
+  };
+}
+
 export function useOverlayState() {
   const [state, setState] = useState<OverlayState | null>(null);
+  const [stale, setStale] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     let tag: string | null = null;
     let pending = false;
+    let consecutiveFailures = 0;
     async function poll() {
       if (pending) return;
       pending = true;
@@ -54,13 +100,26 @@ export function useOverlayState() {
           signal,
           headers: tag ? { 'If-None-Match': tag } : {}
         });
-        if (response.status === 304 || !response.ok) return;
+        if (response.status === 304) {
+          consecutiveFailures = 0;
+          if (!signal.aborted) setStale(false);
+          return;
+        }
+        if (!response.ok) {
+          consecutiveFailures += 1;
+          if (!signal.aborted && consecutiveFailures >= 3) setStale(true);
+          return;
+        }
         const next: OverlayState = await response.json();
         if (signal.aborted) return;
+        consecutiveFailures = 0;
         tag = response.headers.get('ETag');
+        setStale(false);
         setState(next);
       } catch {
         // Keep the last frame while the local stream service restarts.
+        consecutiveFailures += 1;
+        if (!signal.aborted && consecutiveFailures >= 3) setStale(true);
       } finally {
         pending = false;
       }
@@ -72,5 +131,5 @@ export function useOverlayState() {
       controller.abort();
     };
   }, []);
-  return state;
+  return { state, stale };
 }

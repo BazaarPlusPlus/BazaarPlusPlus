@@ -38,14 +38,16 @@ impl StreamServerAdapter for ProductionServer {
             let overlay_settings = OverlaySettingsStore::default();
             let router = http::router(
                 overlay_record_repository,
-                runtime,
+                runtime.clone(),
                 self.thumbnails.clone(),
-                overlay_settings,
+                overlay_settings.clone(),
                 paths::overlay_cache_dir(),
             )
             .merge(http::v2_router(
                 installation.game_path.clone(),
                 paths::card_catalog_dir(),
+                runtime,
+                overlay_settings,
                 self.assets.clone(),
             ));
             let (shutdown_tx, shutdown_rx) = oneshot::channel();

@@ -136,10 +136,18 @@ pub(super) type FrontendAssets = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sy
 struct V2HttpState {
     game: Option<PathBuf>,
     catalog: PathBuf,
+    runtime: StreamRuntime,
+    overlay_settings: OverlaySettingsStore,
     assets: FrontendAssets,
 }
 
-pub(super) fn v2_router(game: Option<PathBuf>, catalog: PathBuf, assets: FrontendAssets) -> Router {
+pub(super) fn v2_router(
+    game: Option<PathBuf>,
+    catalog: PathBuf,
+    runtime: StreamRuntime,
+    overlay_settings: OverlaySettingsStore,
+    assets: FrontendAssets,
+) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(|origin, _| {
             is_allowed_cors_origin(origin)
@@ -155,16 +163,22 @@ pub(super) fn v2_router(game: Option<PathBuf>, catalog: PathBuf, assets: Fronten
         .with_state(V2HttpState {
             game,
             catalog,
+            runtime,
+            overlay_settings,
             assets,
         })
 }
 
 async fn v2_state(State(state): State<V2HttpState>, headers: axum::http::HeaderMap) -> Response {
+    let from = state.runtime.snapshot().active_from;
     let result = run_record_task(move || {
+        let settings = state.overlay_settings.load().unwrap_or_default();
         let snapshot = super::v2::snapshot(
             state.game.as_deref(),
             &state.catalog,
             &crate::history::card_names::GameCardNames::installed(),
+            from.as_deref(),
+            settings,
         )?;
         let bytes = serde_json::to_vec(&snapshot)?;
         let digest: String = Sha256::digest(&bytes)
@@ -947,16 +961,20 @@ mod v2_tests {
     use tower::ServiceExt;
 
     fn app(dir: &FsPath) -> Router {
+        let runtime = StreamRuntime::default();
+        let settings = OverlaySettingsStore::new(dir.join("settings.json"));
         router(
             OverlayRecordRepository::new(None),
-            StreamRuntime::default(),
+            runtime.clone(),
             HistoryThumbnails::default(),
-            OverlaySettingsStore::new(dir.join("settings.json")),
+            settings.clone(),
             dir.join("cache"),
         )
         .merge(v2_router(
             None,
             dir.to_owned(),
+            runtime,
+            settings,
             Arc::new(|path| match path {
                 "overlay-v2.html" => {
                     Some(br#"<script src="/assets/overlay-v2-ab.js"></script>"#.to_vec())
