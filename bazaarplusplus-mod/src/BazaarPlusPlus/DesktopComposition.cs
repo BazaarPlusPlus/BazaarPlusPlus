@@ -31,6 +31,7 @@ using BazaarPlusPlus.Game.RunLogging;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.Game.StreamOverlay;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.Game.VoiceSubtitles;
@@ -286,6 +287,11 @@ internal sealed class DesktopComposition : IDisposable
         _settingsDockRegistry.Register(ClassicHeroSelectionSettingsDockEntry.Create());
 
         _mountables.Register(new UploadPumpMount());
+        _mountables.Register(
+            new ComponentMount<LiveStreamOverlayObserver>(
+                (observer, services) => observer.Initialize(services)
+            )
+        );
         _mountables.Register(
             new ComponentMount<ClassicHeroSelectionController>(
                 (controller, services) => controller.Initialize(services.Config)

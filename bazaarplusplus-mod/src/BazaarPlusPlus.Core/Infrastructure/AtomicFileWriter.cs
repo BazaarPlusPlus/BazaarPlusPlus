@@ -8,13 +8,15 @@ public static class AtomicFileWriter
         Write(filePath, tempPath => File.WriteAllBytes(tempPath, bytes));
     }
 
-    public static void Write(string filePath, Action<string> writeToTempPath)
+    public static void Write(string filePath, Action<string> writeToTempPath) =>
+        Write(filePath, $"{filePath}.{Guid.NewGuid():N}.tmp", writeToTempPath);
+
+    internal static void Write(string filePath, string tempPath, Action<string> writeToTempPath)
     {
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(directory))
             Directory.CreateDirectory(directory);
 
-        var tempPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             writeToTempPath(tempPath);
