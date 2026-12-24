@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.GameInterop.Cards;
@@ -16,7 +17,8 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
 {
     private IBppServices _services = null!;
     private LiveStreamOverlayWriter? _writer;
-    private float _nextPoll;
+    private LiveStreamOverlayFeed? _feed;
+    private IDisposable? _captureSubscription;
 
     internal void Initialize(IBppServices services)
     {
@@ -26,28 +28,30 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
             static () => DateTimeOffset.UtcNow,
             onError: ex => Warn("write_failed", ex)
         );
+        _feed = new LiveStreamOverlayFeed(
+            _writer,
+            Capture,
+            static () => CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true
+        );
+        _captureSubscription = services.EventBus.Subscribe<PvpBattleCaptured>(_feed.OnPvpCaptured);
+        Events.CombatEnded.AddListener(OnCombatEnded, this);
+        Events.StateChanged.AddListener(OnStateChanged, this);
     }
+
+    private void OnStateChanged(StateChangedEvent change)
+    {
+        var inPvp = change.CurrentState is PVPCombatState;
+        if ((change.PreviousState is PVPCombatState) != inPvp)
+            _feed?.SetPvpCombat(inPvp);
+    }
+
+    private void OnCombatEnded() => _feed?.SetPvpCombat(false);
 
     private void Update()
     {
-        if (_writer == null)
-            return;
-
         try
         {
-            if (
-                CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true
-                || AppState.CurrentState is ReplayState
-            )
-                return;
-
-            var now = Time.unscaledTime;
-            if (now >= _nextPoll)
-            {
-                _nextPoll = now + 0.25f;
-                _writer.Observe(Capture());
-            }
-            _writer.FlushIfDue();
+            _feed?.Tick(Time.unscaledTime);
         }
         catch (Exception ex)
         {
@@ -117,7 +121,13 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
             ))
         );
 
-    private void OnDestroy() => _writer?.MarkInactive();
+    private void OnDestroy()
+    {
+        Events.StateChanged.RemoveListener(OnStateChanged);
+        Events.CombatEnded.RemoveListener(OnCombatEnded);
+        _captureSubscription?.Dispose();
+        _writer?.Dispose();
+    }
 
     private static void Warn(string reason, Exception ex) =>
         BppLog.WarnEvent(

@@ -17,7 +17,7 @@ public sealed class LiveStreamOverlayWriter(
     private bool? _inRun;
     private (LiveStreamOverlaySnapshot Snapshot, string Signature, DateTimeOffset Due)? _pending;
 
-    public void Observe(LiveStreamOverlaySnapshot snapshot)
+    public void Observe(LiveStreamOverlaySnapshot snapshot, bool immediate = false)
     {
         if (!snapshot.InRun)
         {
@@ -32,11 +32,11 @@ public sealed class LiveStreamOverlayWriter(
             _pending = null;
             return;
         }
-        if (signature == _pending?.Signature)
+        if (!immediate && signature == _pending?.Signature)
             return;
 
         var now = clock();
-        if (_inRun != true || _debounce <= TimeSpan.Zero)
+        if (immediate || _inRun != true || _debounce <= TimeSpan.Zero)
             Publish(snapshot, signature, now);
         else
             _pending = (snapshot, signature, now + _debounce);

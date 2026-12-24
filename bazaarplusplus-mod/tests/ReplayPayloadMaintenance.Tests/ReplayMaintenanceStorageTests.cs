@@ -1,11 +1,79 @@
 #nullable enable
+using System.Text.Json.Nodes;
+using BazaarPlusPlus.Core.Events;
+using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
+using BazaarPlusPlus.Game.StreamOverlay;
+using BazaarPlusPlus.Storage.Paths;
 using BazaarPlusPlus.Storage.RunLog;
+using BazaarPlusPlus.TestSupport;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
 public sealed class ReplayMaintenanceStorageTests
 {
+    [Fact]
+    public static void OverlayIsPublishedBeforeEnqueueAndBattlePersistsDuringPlayback()
+    {
+        var root = Directory.CreateTempSubdirectory("bpp-live-pvp-").FullName;
+        try
+        {
+            var database = PathConstants.RunLogDatabase(root);
+            using (var setup = new SqliteConnection($"Data Source={database}"))
+            {
+                setup.Open();
+                RunLogSchema.EnsureInitialized(setup);
+                InsertRun(setup, "run", "active");
+            }
+            var catalog = new PvpBattleCatalog(new PvpBattleSqliteStore(database));
+            var bus = new InMemoryBppEventBus();
+            using var persistence = new ReplayPersistenceOrchestrator(bus, root, catalog);
+            var path = PathConstants.LiveOverlayState(root);
+            using var writer = new LiveStreamOverlayWriter(path, () => DateTimeOffset.UtcNow);
+            var feed = new LiveStreamOverlayFeed(
+                writer,
+                () => new LiveStreamOverlaySnapshot { RunId = "run", Day = 10 },
+                () => false
+            );
+            feed.Tick(0);
+            var publishedBeforeEnqueue = false;
+            using var subscription = bus.Subscribe<PvpBattleCaptured>(battle =>
+            {
+                feed.OnPvpCaptured(battle);
+                var json = JsonNode.Parse(TestInputs.Scratch(path))!;
+                publishedBeforeEnqueue =
+                    !persistence.HasPendingPersistence
+                    && json["inPvpCombat"]!.GetValue<bool>()
+                    && json["activePvpBattleId"]!.GetValue<string>() == "pvp";
+            });
+            persistence.Enqueue(
+                new PvpReplayPayload { BattleId = "pvp" },
+                new PvpBattleManifest
+                {
+                    RunId = "run",
+                    BattleId = "pvp",
+                    CombatKind = "PVPCombat",
+                    RecordedAtUtc = DateTimeOffset.UtcNow,
+                    Day = 10,
+                }
+            );
+            Assert(
+                publishedBeforeEnqueue,
+                "The worker could see the result before the overlay gate."
+            );
+            Assert(
+                SpinWait.SpinUntil(() => catalog.Exists("pvp"), TimeSpan.FromSeconds(5)),
+                "Persistence waited for playback to finish."
+            );
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     // Replay maintenance also protects replays with a pending outbox entry.
     // Installer History cleanup can release those replays.
     [Fact]
