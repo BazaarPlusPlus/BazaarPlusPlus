@@ -33,6 +33,9 @@ class StageTests(unittest.TestCase):
                 if present:
                     (mod / 'BazaarPlusPlus.dll').touch()
                     (mod / 'Dependency.dll').touch()
+                    (mod / '0Harmony.dll').write_text('wrong')
+                    (mod / 'BepInEx.Preloader.dll').touch()
+                    (mod / 'BepInEx.Harmony.dll').touch()
                 data = root / str(present) / 'Data'
                 stager.stage_data(game, player, player, player / 'adapter.dll', player / 'helper.dll', mod, data)
                 stager.register_entries(data)
@@ -41,6 +44,13 @@ class StageTests(unittest.TestCase):
                 self.assertEqual((data / 'Managed/FMODUnity.dll').read_text(), 'patched')
                 self.assertEqual((game / 'Managed/FMODUnity.dll').read_text(), 'mac')
                 self.assertEqual((data / 'Managed/Dependency.dll').exists(), present)
+                for name in stager.CORE_LIBRARIES:
+                    dll = data / 'Managed' / name
+                    self.assertEqual(dll.is_file(), present)
+                    if present:
+                        self.assertEqual(dll.read_bytes(), (stager.CORE / name).read_bytes())
+                self.assertFalse((data / 'Managed/BepInEx.Preloader.dll').exists())
+                self.assertFalse((data / 'Managed/BepInEx.Harmony.dll').exists())
                 self.assertFalse((data / 'Raw/level').is_symlink())
                 self.assertEqual((data / 'Raw/level').read_text(), 'scene')
                 manifest = json.loads((data / 'ScriptingAssemblies.json').read_text())
@@ -49,5 +59,11 @@ class StageTests(unittest.TestCase):
                 entries = json.loads((data / 'RuntimeInitializeOnLoads.json').read_text())['root']
                 self.assertEqual(entries[0]['assemblyName'], 'Game')
                 self.assertFalse(any(e['assemblyName'] in ('Apple.GameKit', 'Apple.Core') for e in entries))
-                self.assertEqual(sum(e.get('className') == 'IosEntry' and e['methodName'] == 'Start'
-                                     and e['loadTypes'] == 1 for e in entries), int(present))
+                expected = {
+                    'assemblyName': 'BazaarPlusPlus', 'nameSpace': 'BazaarPlusPlus.Host.Ios',
+                    'className': 'IosEntry', 'methodName': 'Start', 'loadTypes': 1, 'isUnityClass': False,
+                }
+                self.assertEqual([e for e in entries if e['assemblyName'] == 'BazaarPlusPlus'],
+                                 [expected] if present else [])
+                if present:
+                    self.assertEqual(manifest['types'][manifest['names'].index('BazaarPlusPlus.dll')], 16)

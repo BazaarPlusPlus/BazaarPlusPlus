@@ -30,13 +30,14 @@ python3 tools/build.py device
 
 ## 替换模组
 
-`--mod-dir` 接收一个扁平目录，包含带有 iOS 入口的 BazaarPlusPlus.dll、它依赖的 DLL 和可选的 BazaarPlusPlus.Ios.Helper.dll。默认从源码编译 helper。模组缺席时仍可构建，游戏内的直接登录补丁也会缺席。
+`--mod-dir` 接收一个扁平目录，包含带有 iOS 入口的 BazaarPlusPlus.dll、它依赖的 DLL 和可选的 BazaarPlusPlus.Ios.Helper.dll。默认从源码编译 helper。检测到模组后，构建脚本从仓库内安装器的 macOS BepInEx/core 目录自动补齐 HarmonyX、Cecil、MonoMod 等运行库。游戏自带的托管依赖优先，UnityEngine 与 FMODUnity 使用 iOS 版本。模组缺席时仍可构建，游戏内的直接登录补丁也会缺席。
 
 ```sh
-python3 tools/build.py simulator --mod-dir "$MOD_DIR" --app-only --fmod-stub
-python3 tools/build.py device --mod-dir "$MOD_DIR" --app-only --fmod-stub
+MOD_DIR=../bazaarplusplus-mod/src/BazaarPlusPlus/bin/Release/netstandard2.1
+python3 tools/build.py simulator --mod-dir "$MOD_DIR"
+python3 tools/build.py device --mod-dir "$MOD_DIR" --unsigned
 ```
 
 `--app-only` 适用于只替换模组、复用同一游戏和音频模式的 UnityFramework。两端通过 APFS 写时复制快速装包，无需访问宿主机上的游戏目录。只准备资源可运行 `python3 tools/stage-bundled-game.py simulator --mod-dir "$MOD_DIR"`。
 
-运行 `just ios::check`、`just ios::test` 和 `just ios::audit-device` 验证补丁、测试和已构建的真机框架。架构和设备限制见 [架构](docs/architecture.md) 与 [静态运行时](docs/static-runtime.md)。构建产物含本机游戏文件，仅供本地验证，请勿提交。
+运行 `just ios::check` 和 `just ios::test` 验证补丁和打包逻辑。构建后用 `just ios::audit-simulator` 和 `just ios::audit-device` 检查应用内的 Unity 注册清单、模组版本和补丁类型、FMOD 适配器及原生导出。静态检查无法确认补丁是否在运行时生效。架构和设备限制见 [架构](docs/architecture.md) 与 [静态运行时](docs/static-runtime.md)。构建产物含本机游戏文件，仅供本地验证，请勿提交。

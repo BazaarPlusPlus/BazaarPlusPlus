@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE = json.loads((ROOT / 'game/game.json').read_text())
 DEFAULT_GAME = Path.home() / 'Library/Application Support/Steam/steamapps/common/The Bazaar/TheBazaar.app'
 HELPER = 'BazaarPlusPlus.Ios.Helper'
+CORE = ROOT.parent / 'bazaarplusplus-installer/src-tauri/resources/SourceForBuild/macos/BepInEx/core'
+# BepInEx types are referenced by the desktop host. The iOS host starts via IosEntry,
+# so the desktop preloader and BepInEx.Harmony bootstrap stay out of the player.
+CORE_LIBRARIES = json.loads((ROOT / 'tools/mod-core.json').read_text())
 
 
 def register_entries(data):
@@ -51,7 +55,11 @@ def stage_data(source, player, engine, adapter, helper, mod, data):
     for dll in (source / 'Managed').glob('*.dll'):
         shutil.copyfile(dll, managed / dll.name)
     if mod and (mod / 'BazaarPlusPlus.dll').is_file():
+        for name in CORE_LIBRARIES:
+            shutil.copyfile(CORE / name, managed / name)
         for dll in mod.glob('*.dll'):
+            if dll.name.startswith('BepInEx.'):
+                continue
             # Keep the game's own dependencies (including the exact corlib used for AOT).
             if not (managed / dll.name).exists():
                 shutil.copyfile(dll, managed / dll.name)

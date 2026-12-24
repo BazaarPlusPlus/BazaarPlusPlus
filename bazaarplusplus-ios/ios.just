@@ -9,6 +9,10 @@ build target *args:
 stage target *args:
     python3 tools/stage-bundled-game.py "$@"
 
+# Check the simulator bundle and native dependencies.
+audit-simulator:
+    python3 tools/audit-device.py --target simulator
+
 # Check the device build's native dependencies.
 audit-device:
     python3 tools/audit-device.py
