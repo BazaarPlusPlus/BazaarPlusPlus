@@ -128,7 +128,7 @@ fn usage(dir: &Path) -> (u32, u64, Option<i64>) {
     (files, bytes, exported)
 }
 
-fn current_revision(dir: &Path) -> Option<String> {
+pub(crate) fn current_revision(dir: &Path) -> Option<String> {
     let revision = std::fs::read_to_string(dir.join(REVISION_FILE)).ok()?;
     dir.join("index.json")
         .is_file()

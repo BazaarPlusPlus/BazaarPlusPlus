@@ -220,6 +220,63 @@
 </div>
 </div>
 </section>
+<section class="bpp-panel bpp-panel-pad" aria-labelledby="stream-v2">
+<h3 class="bpp-panel-title" id="stream-v2">Overlay v2</h3>
+<div class="bpp-field">
+<span class="bpp-field-label">展示内容</span>
+<div role="radiogroup" aria-label="展示内容" class="bpp-segmented-control self-start">
+<label for="«id»-all" class="bpp-segmented-label">
+<input id="«id»-all" class="bpp-segmented-input" type="radio" value="all" checked="" name="view">
+<span class="bpp-segmented-option">全部（背包 + 每日战绩）</span>
+</label>
+<label for="«id»-stash" class="bpp-segmented-label">
+<input id="«id»-stash" class="bpp-segmented-input" type="radio" value="stash" name="view">
+<span class="bpp-segmented-option">仅实时背包</span>
+</label>
+<label for="«id»-days" class="bpp-segmented-label">
+<input id="«id»-days" class="bpp-segmented-input" type="radio" value="days" name="view">
+<span class="bpp-segmented-option">仅每日战绩</span>
+</label>
+</div>
+</div>
+<div class="flex flex-wrap gap-6">
+<div class="bpp-field">
+<span class="bpp-field-label">语言</span>
+<div role="radiogroup" aria-label="语言" class="bpp-segmented-control">
+<label for="«id»-zh" class="bpp-segmented-label">
+<input id="«id»-zh" class="bpp-segmented-input" type="radio" value="zh" checked="" name="lang">
+<span class="bpp-segmented-option">中文</span>
+</label>
+<label for="«id»-en" class="bpp-segmented-label">
+<input id="«id»-en" class="bpp-segmented-input" type="radio" value="en" name="lang">
+<span class="bpp-segmented-option">English</span>
+</label>
+</div>
+</div>
+<div class="bpp-field">
+<span class="bpp-field-label">附魔特效</span>
+<div role="radiogroup" aria-label="附魔特效" class="bpp-segmented-control">
+<label for="«id»-1" class="bpp-segmented-label">
+<input id="«id»-1" class="bpp-segmented-input" type="radio" value="1" checked="" name="fx">
+<span class="bpp-segmented-option">动态</span>
+</label>
+<label for="«id»-0" class="bpp-segmented-label">
+<input id="«id»-0" class="bpp-segmented-input" type="radio" value="0" name="fx">
+<span class="bpp-segmented-option">静态</span>
+</label>
+</div>
+</div>
+</div>
+<div class="bpp-field-row">
+<input readonly="" aria-label="Overlay v2 OBS URL" placeholder="直播服务启动后显示 OBS 浏览器源地址" class="bpp-input bpp-mono min-w-0 flex-1" value="http://127.0.0.1:17654/overlay/v2?view=all&amp;lang=zh&amp;fx=1">
+<button type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
+</svg>复制地址</button>
+<button type="button" class="bpp-btn bpp-btn-secondary bpp-btn-md">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+</svg>打开预览</button>
+</div>
+</section>
 </div>
 </div>
 </div>

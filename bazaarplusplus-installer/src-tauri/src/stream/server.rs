@@ -21,6 +21,7 @@ const PREFERRED_PORT: u16 = 17654;
 
 pub(super) struct ProductionServer {
     pub(super) thumbnails: HistoryThumbnails,
+    pub(super) assets: http::FrontendAssets,
 }
 
 impl StreamServerAdapter for ProductionServer {
@@ -41,7 +42,12 @@ impl StreamServerAdapter for ProductionServer {
                 self.thumbnails.clone(),
                 overlay_settings,
                 paths::overlay_cache_dir(),
-            );
+            )
+            .merge(http::v2_router(
+                installation.game_path.clone(),
+                paths::card_catalog_dir(),
+                self.assets.clone(),
+            ));
             let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
             let join_handle = tauri::async_runtime::spawn(async move {
