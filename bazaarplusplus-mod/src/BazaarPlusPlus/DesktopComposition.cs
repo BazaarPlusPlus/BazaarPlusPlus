@@ -121,7 +121,8 @@ internal sealed class DesktopComposition : IDisposable
             new GameStateProbe(),
             new EncounterStateProbe(),
             new RunSnapshotProbe(),
-            gameBuild
+            gameBuild,
+            SettingsPlatform.Desktop
         );
         _services = _core.Services;
         var eventBus = _services.EventBus;

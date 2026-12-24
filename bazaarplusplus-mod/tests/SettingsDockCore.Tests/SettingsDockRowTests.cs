@@ -132,10 +132,12 @@ public sealed class SettingsDockRowTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Animated_portraits_preserve_the_saved_preference(bool enabled) =>
+    public void Mobile_animated_portraits_preserve_the_saved_preference(bool enabled) =>
         Assert.Equal(
             enabled,
-            new BppSettings(new MemoryStore(enabled)).EnableAnimatedHeroPortraitsConfig.Value
+            new BppSettings(new MemoryStore(enabled), SettingsPlatform.Mobile)
+                .EnableAnimatedHeroPortraitsConfig
+                .Value
         );
 
     private sealed class MemoryStore(bool? savedPortrait = null) : IBppSettingsStore

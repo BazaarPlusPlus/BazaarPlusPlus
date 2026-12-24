@@ -306,7 +306,8 @@ internal sealed class AndroidHostRuntime
         _interaction.Start(
             () =>
             {
-                var shared = _composition?.Settings ?? new BppSettings(settings);
+                var shared =
+                    _composition?.Settings ?? new BppSettings(settings, SettingsPlatform.Mobile);
                 var android = new AndroidSettings(settings);
                 var upgradePreview = TouchUpgradePreviewSetting.Bind(settings);
                 var previewTextSize = TouchPreviewTextSize.Bind(settings);

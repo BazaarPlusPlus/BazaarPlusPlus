@@ -3,6 +3,18 @@ using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Core.Config;
 
+public enum SettingsPlatform
+{
+    Desktop,
+    Mobile,
+}
+
+public static class SettingsPlatformExtensions
+{
+    public static T Choose<T>(this SettingsPlatform platform, T desktop, T mobile) =>
+        platform == SettingsPlatform.Mobile ? mobile : desktop;
+}
+
 public sealed class BppSettings
 {
     public const PreviewVisibilityMode DefaultEnchantPreviewMode = PreviewVisibilityMode.Always;
@@ -72,7 +84,10 @@ public sealed class BppSettings
 
     public ISetting<bool> UseFixedSupporterListConfig { get; }
 
-    public BppSettings(IBppSettingsStore config)
+    public BppSettings(
+        IBppSettingsStore config,
+        SettingsPlatform platform = SettingsPlatform.Desktop
+    )
     {
         if (config == null)
             throw new ArgumentNullException(nameof(config));
@@ -163,11 +178,13 @@ public sealed class BppSettings
             true,
             "Whether to show the Ten-Win Builds button beside the in-run settings button. Hotkeys remain available."
         );
-        EnableAnimatedHeroPortraitsConfig = config.Bind(
+        EnableAnimatedHeroPortraitsConfig = config.BindWithMigration(
             "AnimatedHeroPortraits",
             "Enabled",
-            true,
-            "Animate supported static hero portraits. Turn off to restore the original portraits."
+            platform.Choose(desktop: true, mobile: false),
+            "Animate supported static hero portraits. Turn off to restore the original portraits.",
+            platform,
+            version: platform.Choose(desktop: 1, mobile: 0)
         );
         EnableClassicHeroSelectionConfig = config.Bind(
             "ClassicHeroSelection",
@@ -235,9 +252,9 @@ public sealed class BppSettings
             BppChineseLocaleMode.Mainland,
             "Chinese locale variant for BazaarPlusPlus UI when the game language is Chinese. Cycles between Mainland and Taiwan."
         );
-        ChineseLocaleModeConfig.Value = ChineseScriptConverter.NormalizeMode(
-            ChineseLocaleModeConfig.Value
-        );
+        var normalized = ChineseScriptConverter.NormalizeMode(ChineseLocaleModeConfig.Value);
+        if (normalized != ChineseLocaleModeConfig.Value)
+            ChineseLocaleModeConfig.Value = normalized;
         LegendaryPositionDisplayModeConfig = config.Bind(
             "LegendaryPositionDisplay",
             "Mode",
