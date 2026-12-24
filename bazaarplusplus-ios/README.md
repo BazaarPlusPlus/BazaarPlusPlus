@@ -1,0 +1,42 @@
+# BazaarPlusPlus for iOS
+
+App 启动后直接横屏进入 Unity。本地 Mac 游戏、iOS 引擎资源和可选模组在构建时合并进签名包。游戏会话、PlayerPrefs 和模组数据仍由原来的沙盒保存。游戏登录由游戏和模组处理。
+
+## 首次构建
+
+需要 Apple Silicon Mac、Xcode、Unity 6000.3.27f2（含 iOS Build Support）、Python 3.9+、.NET 10、CMake、autoconf、automake 和 GNU libtool。在本目录执行以下命令。
+
+```sh
+python3 runtime/mono/bootstrap.py
+bash runtime/mono/build.sh host-aot
+bash runtime/mono/build.sh simulator-aot
+bash runtime/mono/build.sh device
+python3 runtime/engine/export.py simulator
+python3 runtime/engine/export.py device
+```
+
+默认读取 `~/Library/Application Support/Steam/steamapps/common/The Bazaar/TheBazaar.app`。用 `--game-app` 或 `BPP_IOS_GAME_APP` 指定其他副本。构建从本地游戏读取完整版本号，用它的 mscorlib 生成 AOT 并重新适配 FMODUnity。游戏更新后请做一次完整构建。
+
+将 FMOD for Unity 2.02.33 放到 `build/vendor/fmodstudio20233.unitypackage`。缺包时可以加 `--fmod-stub` 做静音演示。静音模式仅提供启动所需的句柄和空操作，无法验证音频功能。包存在时始终校验并使用真实库。
+
+```sh
+python3 tools/build.py simulator
+cp app/Signing.example.xcconfig app/Signing.local.xcconfig
+# 在本地配置里填入开发团队 ID，再构建真机版本。
+python3 tools/build.py device
+```
+
+真机自动签名需要 Apple Development 身份和支持 Increased Memory Limit、Extended Virtual Addressing 的描述文件。仅验证编译和链接可加 `--unsigned`。产物位于 `build/ios/<target>/app-derived/Build/Products/Release-<sdk>/BazaarPlusPlus.app`。首次构建后可直接打开 `app/BazaarPlusPlus.xcodeproj` 调试。已签名的真机包可用 `just ios::ipa` 打包。
+
+## 替换模组
+
+`--mod-dir` 接收一个扁平目录，包含带有 iOS 入口的 BazaarPlusPlus.dll、它依赖的 DLL 和可选的 BazaarPlusPlus.Ios.Helper.dll。默认从源码编译 helper。模组缺席时仍可构建，游戏内的直接登录补丁也会缺席。
+
+```sh
+python3 tools/build.py simulator --mod-dir "$MOD_DIR" --app-only --fmod-stub
+python3 tools/build.py device --mod-dir "$MOD_DIR" --app-only --fmod-stub
+```
+
+`--app-only` 适用于只替换模组、复用同一游戏和音频模式的 UnityFramework。两端通过 APFS 写时复制快速装包，无需访问宿主机上的游戏目录。只准备资源可运行 `python3 tools/stage-bundled-game.py simulator --mod-dir "$MOD_DIR"`。
+
+运行 `just ios::check`、`just ios::test` 和 `just ios::audit-device` 验证补丁、测试和已构建的真机框架。架构和设备限制见 [架构](docs/architecture.md) 与 [静态运行时](docs/static-runtime.md)。构建产物含本机游戏文件，仅供本地验证，请勿提交。

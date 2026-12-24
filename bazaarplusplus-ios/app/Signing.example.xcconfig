@@ -1,0 +1,3 @@
+// Copy to Signing.local.xcconfig and enter the Apple Development team's ID.
+DEVELOPMENT_TEAM[sdk=iphoneos*] = YOUR_TEAM_ID
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development

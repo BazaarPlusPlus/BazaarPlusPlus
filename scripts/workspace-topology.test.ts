@@ -4,6 +4,7 @@ import { expect, test } from 'vite-plus/test';
 import { classifyChanges, SCOPES } from '../.github/scripts/checks-scope.ts';
 import { runGit } from './git-command.ts';
 import {
+  LOCAL_PROJECTS,
   PROJECTS,
   PRODUCTS,
   SHARED_INPUTS,
@@ -47,7 +48,10 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
   ).toEqual(['JUSTFILE', ...modules].sort());
   for (const { name, dir } of PROJECTS) {
     expect(just).toContain(`mod ${name} '${dir}/${name}.just'`);
-    if (name !== 'governance')
+    if (
+      name !== 'governance' &&
+      !LOCAL_PROJECTS.some((item) => item.name === name)
+    )
       expect(just.match(/^check: .*$/m)![0].split(' ')).toContain(
         `${name}::check`
       );
@@ -56,7 +60,7 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
   const dirs = new Set(tracked.map((file) => file.split('/')[0]));
   expect(
     [...dirs].filter((dir) => dir.startsWith('bazaarplusplus-')).sort()
-  ).toEqual(PRODUCTS.map(({ dir }) => dir).sort());
+  ).toEqual([...PRODUCTS, ...LOCAL_PROJECTS].map(({ dir }) => dir).sort());
   const workspace = JSON.parse(read('package.json')).workspaces as string[];
   const members = workspace.map(
     (pattern) => new Bun.Glob(pattern + '/package.json')

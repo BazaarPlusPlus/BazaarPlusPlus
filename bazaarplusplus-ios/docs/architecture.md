@@ -1,0 +1,15 @@
+# 架构
+
+## 构建
+
+`tools/build.py` 先调用 `tools/stage-bundled-game.py`。它从 Mac 游戏的 Data 复制关卡、资源和托管 DLL，使用 iOS 导出的 Resources、boot.config 和引擎 DLL，把 StreamingAssets 复制为 Raw。FMOD 适配器在副本上核对方法签名并写入静态插件入口。模组和 helper 的入口来自 `runtime/helper/entrypoints.json`，仅为存在的程序集注册一次。Mac 的 Apple.Core 和 GameKit 初始化依赖桌面原生插件，打包时跳过这两组回调，保留程序集供其他类型引用。
+
+完整构建基于本次打包的 mscorlib 生成 ARM64 AOT 模块。元数据工具读取实际 P/Invoke 列表，生成离线 Steamworks 空实现。初始化成功，用户保持离线，没有票据、回调或请求。静音构建还生成 FMOD 空实现。正常构建使用经过校验的原生音频库。
+
+`tools/generate-xcodeproj.py` 生成宿主工程。Xcode 在签名前执行 `tools/package-app.py`，把 GameData、Mono 配置和许可文件打进应用。模拟器额外重定向 Burst 和修补 UnityRuntime。真机在链接前由 `runtime/engine/prepare-device.py` 处理引擎归档。
+
+## 启动
+
+`app/Host/main.mm` 在场景首次激活时设置 BPP_GAME_ROOT，向 Unity 暴露游戏完整版本号并调用 runEmbeddedWithArgc。导出工程的 UnityDataBundleDir 指向应用包内的 GameData。UnityDocumentsDir 沿用系统的 Documents。保持 bundle ID 不变才能在覆盖安装时保留已有数据。
+
+游戏和模组共用一个 Mono domain。模组入口 BazaarPlusPlus.Host.Ios.IosEntry.Start 在第一个场景加载前运行。HarmonyX 的解释器跳转由 Mono 补丁 0008 提供。游戏和模组通过引擎里的静态 SQLite 访问各自的数据。

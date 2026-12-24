@@ -81,6 +81,11 @@ test('every script path a launcher or a command in the docs names is tracked', (
 const ALLOWED_SHELL_SCRIPTS = [
   '.claude/hooks/session-start.sh',
   '.github/scripts/analyzer-state.sh',
+  'bazaarplusplus-ios/middleware/mac-plugins/retarget-macho.sh',
+  'bazaarplusplus-ios/runtime/build-static.sh',
+  'bazaarplusplus-ios/runtime/helper/build.sh',
+  'bazaarplusplus-ios/runtime/mono/build-aot.sh',
+  'bazaarplusplus-ios/runtime/mono/build.sh',
   'bazaarplusplus-mod/native/mac-audio-tap/build.sh',
   'bazaarplusplus-mod/native/macos/build.sh',
   'bazaarplusplus-mod/native/macos/verify.sh',
@@ -93,11 +98,13 @@ test('root tooling is TypeScript; no .mjs remains', () => {
   expect(tracked.filter((name) => name.endsWith('.mjs'))).toEqual([]);
 });
 
-test('no Python scripts exist outside bazaarplusplus-analyzer', () => {
+test('Python scripts stay within analyzer and native iOS tooling', () => {
   expect(
     tracked.filter(
       (name) =>
-        name.endsWith('.py') && !name.startsWith('bazaarplusplus-analyzer/')
+        name.endsWith('.py') &&
+        !name.startsWith('bazaarplusplus-analyzer/') &&
+        !/^bazaarplusplus-ios\/(middleware|runtime|tests|tools)\//.test(name)
     )
   ).toEqual([]);
 });
