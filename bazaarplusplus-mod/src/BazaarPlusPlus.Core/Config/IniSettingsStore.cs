@@ -4,49 +4,25 @@ using System.Text;
 namespace BazaarPlusPlus.Core.Config;
 
 // Use the BepInEx cfg syntax and preserve unbound keys so settings remain compatible across hosts.
-public sealed class IniSettingsStore : IBppSettingsStore
+public sealed class IniSettingsStore : IBppSettingsStore, ISettingOverrides
 {
     private readonly string _path;
     private readonly object _gate = new();
-    private readonly List<(string Section, string Key, string Value)> _persisted;
+    private readonly SettingsSnapshot _snapshot;
     private readonly List<IEntry> _bound = [];
 
-    private IniSettingsStore(
-        string path,
-        List<(string Section, string Key, string Value)> persisted
-    )
+    private IniSettingsStore(string path)
     {
         _path = path;
-        _persisted = persisted;
+        _snapshot = SettingsSnapshot.Read(path);
     }
 
-    public static IniSettingsStore Open(string path)
+    public static IniSettingsStore Open(string path) => new(path);
+
+    public void ClearOverride(string section, string key)
     {
-        var persisted = new List<(string Section, string Key, string Value)>();
-        if (File.Exists(path))
-        {
-            var section = string.Empty;
-            foreach (var raw in File.ReadAllLines(path))
-            {
-                var line = raw.Trim();
-                if (line.Length == 0 || line[0] == '#' || line[0] == ';')
-                    continue;
-                if (line[0] == '[' && line[^1] == ']')
-                {
-                    section = line[1..^1].Trim();
-                    continue;
-                }
-
-                var split = line.IndexOf('=', StringComparison.Ordinal);
-                if (split <= 0)
-                    continue;
-                var key = line[..split].Trim();
-                persisted.RemoveAll(entry => entry.Section == section && entry.Key == key);
-                persisted.Add((section, key, line[(split + 1)..].Trim()));
-            }
-        }
-
-        return new IniSettingsStore(path, persisted);
+        lock (_gate)
+            _snapshot.ClearOverride(section, key);
     }
 
     public ISetting<T> Bind<T>(
@@ -77,12 +53,16 @@ public sealed class IniSettingsStore : IBppSettingsStore
             if (_bound.Any(entry => entry.Section == section && entry.Key == key))
                 throw new InvalidOperationException($"Setting '{section}.{key}' is already bound.");
 
-            var stored = _persisted.FindIndex(entry =>
+            var stored = _snapshot.Entries.FindIndex(entry =>
                 entry.Section == section && entry.Key == key
             );
-            var storedText = stored >= 0 ? _persisted[stored].Value : null;
+            var storedText = stored >= 0 ? _snapshot.Entries[stored].Value : null;
             var value = defaultValue;
-            if (storedText != null && TryParse(storedText, out T parsed))
+            if (
+                storedText != null
+                && _snapshot.IsExplicit(section, key)
+                && TryParse(storedText, out T parsed)
+            )
                 value = parsed;
 
             var entry = new Entry<T>(this, section, key, description, defaultValue, acceptableRange)
@@ -91,7 +71,7 @@ public sealed class IniSettingsStore : IBppSettingsStore
             };
             _bound.Add(entry);
             if (stored >= 0)
-                _persisted.RemoveAt(stored);
+                _snapshot.Entries.RemoveAt(stored);
             if (entry.Serialized != storedText)
                 Save();
             return entry;
@@ -101,17 +81,32 @@ public sealed class IniSettingsStore : IBppSettingsStore
     private void Save()
     {
         var text = new StringBuilder();
+        text.Append('[')
+            .Append(SettingsSnapshot.OverrideSection)
+            .Append("]\n")
+            .Append(SettingsSnapshot.OverrideKey)
+            .Append(" = ")
+            .Append(_snapshot.ExplicitChoices)
+            .Append("\n\n");
         var sections = _bound
             .Select(entry => entry.Section)
-            .Concat(_persisted.Select(entry => entry.Section))
+            .Concat(_snapshot.Entries.Select(entry => entry.Section))
             .Distinct(StringComparer.Ordinal);
         foreach (var section in sections)
         {
             text.Append('[').Append(section).Append("]\n\n");
             foreach (var entry in _bound.Where(entry => entry.Section == section))
                 entry.Write(text);
-            foreach (var (_, key, value) in _persisted.Where(entry => entry.Section == section))
+            foreach (
+                var (_, key, value, previousDefault) in _snapshot.Entries.Where(entry =>
+                    entry.Section == section
+                )
+            )
+            {
+                if (previousDefault != null)
+                    text.Append("# Default value: ").Append(previousDefault).Append('\n');
                 text.Append(key).Append(" = ").Append(value).Append("\n\n");
+            }
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -226,7 +221,10 @@ public sealed class IniSettingsStore : IBppSettingsStore
                 lock (_store._gate)
                 {
                     var next = Clamp(value, _range);
-                    if (Serialize(next) == Serialized)
+                    if (
+                        !_store._snapshot.MarkExplicit(Section, Key)
+                        && Serialize(next) == Serialized
+                    )
                         return;
                     Current = next;
                     _store.Save();

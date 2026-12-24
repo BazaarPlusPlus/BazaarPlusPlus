@@ -9,6 +9,64 @@ namespace BazaarPlusPlus.Tests.SettingsDockRegistry;
 public class BppSettingsTests
 {
     [Fact]
+    public void Desktop_enables_portraits_once_even_after_an_explicit_opt_out()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            BepInExSettingsStore Open() => new(new ConfigFile(path, true));
+            var old = Open();
+            old.Bind("AnimatedHeroPortraits", "Enabled", true, "").Value = false;
+            old.Bind("CombatStatusBar", "Enabled", true, "").Value = false;
+
+            var upgraded = new BppSettings(Open(), SettingsPlatform.Desktop);
+            Assert.True(upgraded.EnableAnimatedHeroPortraitsConfig.Value);
+            Assert.False(upgraded.EnableCombatStatusBarConfig.Value);
+            Assert.False(
+                SettingsSnapshot.Read(path).IsExplicit("AnimatedHeroPortraits", "Enabled")
+            );
+
+            upgraded.EnableAnimatedHeroPortraitsConfig.Value = false;
+            var next = new BppSettings(Open(), SettingsPlatform.Desktop);
+            Assert.False(next.EnableAnimatedHeroPortraitsConfig.Value);
+            Assert.True(SettingsSnapshot.Read(path).IsExplicit("AnimatedHeroPortraits", "Enabled"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Desktop_migrates_legacy_defaults_and_retains_explicit_choices_across_hosts()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            var old = new ConfigFile(path, true);
+            old.Bind("Feature", "Untouched", false, "");
+            old.Bind("Feature", "Chosen", false, "");
+            old.Bind("Feature", "Edited", true, "").Value = false;
+
+            var store = new BepInExSettingsStore(new ConfigFile(path, true));
+            Assert.True(store.Bind("Feature", "Untouched", true, "").Value);
+            var chosen = store.Bind("Feature", "Chosen", false, "");
+            chosen.Value = true;
+            chosen.Value = false;
+            Assert.False(store.Bind("Feature", "Edited", true, "").Value);
+
+            store = new BepInExSettingsStore(new ConfigFile(path, true));
+            Assert.False(store.Bind("Feature", "Chosen", true, "").Value);
+            Assert.False(store.Bind("Feature", "Untouched", false, "").Value);
+            Assert.False(IniSettingsStore.Open(path).Bind("Feature", "Chosen", true, "").Value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void RunSkillImpact_defaults_on_and_persists_both_toggle_values()
     {
         var path = Path.Combine(Path.GetTempPath(), $"bpp-run-skill-{Guid.NewGuid():N}.cfg");

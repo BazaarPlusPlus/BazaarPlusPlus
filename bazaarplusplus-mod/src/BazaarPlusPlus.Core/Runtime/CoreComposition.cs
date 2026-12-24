@@ -18,7 +18,8 @@ public sealed class CoreComposition
         IGameStateProbe gameStateProbe,
         IEncounterStateProbe encounterState,
         IRunSnapshotProbe runSnapshot,
-        GameBuildInfo gameBuild
+        GameBuildInfo gameBuild,
+        SettingsPlatform platform
     )
     {
         if (settingsStore == null)
@@ -26,7 +27,7 @@ public sealed class CoreComposition
 
         Services = new BppRuntimeServices(
             new InMemoryBppEventBus(),
-            new BppSettings(settingsStore),
+            new BppSettings(settingsStore, platform),
             paths,
             new RunContextStore(),
             gameStateProbe,

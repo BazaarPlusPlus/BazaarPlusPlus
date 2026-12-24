@@ -79,7 +79,8 @@ internal sealed class AndroidComposition
             new AndroidGameStateProbe(),
             NoEncounterState.Instance,
             new AndroidRunSnapshotProbe(),
-            gameBuild
+            gameBuild,
+            SettingsPlatform.Mobile
         );
         var services = _core.Services;
         CombatReplayDirectory = PathConstants.CombatReplays(dataRoot);
