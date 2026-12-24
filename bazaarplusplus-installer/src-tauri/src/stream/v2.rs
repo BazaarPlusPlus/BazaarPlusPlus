@@ -13,10 +13,16 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct LiveOverlay {
+struct RawLiveOverlay {
     schema_version: u32,
     in_run: bool,
     #[serde(flatten)]
+    run: Run,
+    unlocked_stash_sockets_mask: u16,
+    stash_cards: Vec<RawStashCard>,
+}
+
+struct LiveOverlay {
     run: Run,
     unlocked_stash_sockets_mask: u16,
     stash_cards: Vec<StashCard>,
@@ -40,13 +46,24 @@ struct Run {
     player_rating: Option<i64>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all(deserialize = "camelCase"))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawStashCard {
+    instance_id: String,
+    template_id: String,
+    name: Option<String>,
+    size: u8,
+    slot: Option<u8>,
+    tier: Option<String>,
+    enchant: Option<String>,
+    attributes: BTreeMap<String, serde_json::Number>,
+}
+
+#[derive(Serialize)]
 struct StashCard {
     instance_id: String,
     template_id: String,
     name: Option<String>,
-    #[serde(skip_deserializing)]
     name_zh: Option<String>,
     size: u8,
     slot: u8,
@@ -81,15 +98,36 @@ pub(super) struct StreamOverlayV2State {
 
 fn read_live(game: &Path) -> Option<LiveOverlay> {
     let bytes = fs::read(paths::live_overlay_path(game)).ok()?;
-    let live: LiveOverlay = serde_json::from_slice(&bytes).ok()?;
-    (live.schema_version == 1
-        && live.in_run
-        && live.unlocked_stash_sockets_mask <= 1023
-        && live
-            .stash_cards
-            .iter()
-            .all(|card| (1..=3).contains(&card.size) && card.slot <= 10 - card.size))
-    .then_some(live)
+    let raw: RawLiveOverlay = serde_json::from_slice(&bytes).ok()?;
+    if raw.schema_version != 1 || !raw.in_run || raw.unlocked_stash_sockets_mask > 1023 {
+        return None;
+    }
+    let stash_cards = raw
+        .stash_cards
+        .into_iter()
+        .filter_map(|card| {
+            let slot = card.slot?;
+            if !(1..=3).contains(&card.size) || slot > 10 - card.size {
+                return None;
+            }
+            Some(StashCard {
+                instance_id: card.instance_id,
+                template_id: card.template_id,
+                name: card.name,
+                name_zh: None,
+                size: card.size,
+                slot,
+                tier: card.tier,
+                enchant: card.enchant,
+                attributes: card.attributes,
+            })
+        })
+        .collect();
+    Some(LiveOverlay {
+        run: raw.run,
+        unlocked_stash_sockets_mask: raw.unlocked_stash_sockets_mask,
+        stash_cards,
+    })
 }
 
 fn stored_run(
@@ -226,12 +264,8 @@ pub(super) fn snapshot(
             for card in &mut state.stash_cards {
                 if let Some(title) = titles.get(&card.template_id) {
                     card.name_zh.clone_from(&title.zh);
-                    if card
-                        .name
-                        .as_deref()
-                        .is_none_or(|name| name.trim().is_empty())
-                    {
-                        card.name.clone_from(&title.en);
+                    if let Some(en) = title.en.as_deref().filter(|name| !name.trim().is_empty()) {
+                        card.name = Some(en.to_owned());
                     }
                 }
             }
@@ -381,5 +415,22 @@ mod tests {
             snapshot(None, game, &GameCardNames::none()).unwrap().mode,
             "idle"
         );
+    }
+
+    #[test]
+    fn unslotted_mid_drag_card_is_skipped_without_dropping_live_stash() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        fs::create_dir_all(paths::bpp_data_dir(game)).unwrap();
+        let payload = r#"{"schemaVersion":1,"updatedAtMs":10,"inRun":true,"runId":"a","hero":"Vanessa","unlockedStashSocketsMask":515,"stashCards":[
+          {"instanceId":"1","templateId":"fish","name":"Pufferfish","size":2,"slot":0,"tier":"Gold","enchant":"Fiery","attributes":{"DamageAmount":120}},
+          {"instanceId":"2","templateId":"dragged","name":"Dragged","size":1,"slot":null,"tier":"Bronze","enchant":null,"attributes":{}}
+        ]}"#;
+        fs::write(paths::live_overlay_path(game), payload).unwrap();
+        let state = snapshot(Some(game), game, &GameCardNames::none()).unwrap();
+        assert_eq!(state.mode, "live");
+        assert!(state.stash_available);
+        assert_eq!(state.stash_cards.len(), 1);
+        assert_eq!(state.stash_cards[0].instance_id, "1");
     }
 }
