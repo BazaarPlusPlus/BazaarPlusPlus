@@ -1,0 +1,295 @@
+#nullable enable
+using System.Text.Json.Nodes;
+using BazaarPlusPlus.Game.StreamOverlay;
+using BazaarPlusPlus.Storage.Paths;
+using BazaarPlusPlus.TestSupport;
+using Xunit;
+
+public sealed class LiveStreamOverlayWriterTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("bpp-overlay-").FullName;
+    private DateTimeOffset _now = DateTimeOffset.FromUnixTimeMilliseconds(1798123456789);
+    private string StatePath => PathConstants.LiveOverlayState(_root);
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private JsonObject Read() => JsonNode.Parse(TestInputs.Scratch(StatePath))!.AsObject();
+
+    private static LiveStreamOverlayCard Card(
+        string id,
+        int? slot,
+        string? enchant = null,
+        IEnumerable<KeyValuePair<string, int>>? attributes = null
+    ) =>
+        new(
+            id,
+            "6a0c3f5e-0000-4000-8000-000000000001",
+            "Pufferfish",
+            2,
+            slot,
+            "Gold",
+            enchant,
+            attributes
+        );
+
+    [Fact]
+    public void PublishesExactContractWithLiveAttributesAndEmptyAmmo()
+    {
+        Assert.Equal(Path.Combine(_root, "live-overlay.json"), StatePath);
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var attributes = new Dictionary<string, int>
+        {
+            ["DamageAmount"] = 120,
+            ["Cooldown"] = 50,
+            ["Ammo"] = 0,
+            ["AmmoMax"] = 4,
+            ["BurnApplyAmount"] = 18,
+            ["Multicast"] = 2,
+            ["ShieldApplyAmount"] = 0,
+            ["HealAmount"] = -1,
+        };
+        writer.Observe(
+            new LiveStreamOverlaySnapshot
+            {
+                RunId = "run-1",
+                Hero = "Vanessa",
+                GameMode = "Ranked",
+                Day = 6,
+                Hour = 3,
+                Victories = 4,
+                Losses = 1,
+                Prestige = 14,
+                Level = 7,
+                Gold = 12,
+                Income = 8,
+                PlayerRank = "Legendary",
+                PlayerRating = 1064,
+                UnlockedStashSocketsMask = 513,
+                StashCards = [Card("inst-1", 0, "Fiery", attributes)],
+            }
+        );
+        var expected = JsonNode.Parse(
+            """
+            {
+              "schemaVersion":1,"updatedAtMs":1798123456789,"inRun":true,"runId":"run-1",
+              "hero":"Vanessa","gameMode":"Ranked","day":6,"hour":3,"victories":4,"losses":1,
+              "prestige":14,"level":7,"gold":12,"income":8,"playerRank":"Legendary","playerRating":1064,
+              "unlockedStashSocketsMask":513,"stashCards":[{
+                "instanceId":"inst-1","templateId":"6a0c3f5e-0000-4000-8000-000000000001",
+                "name":"Pufferfish","size":2,"slot":0,"tier":"Gold","enchant":"Fiery",
+                "attributes":{"Ammo":0,"AmmoMax":4,"BurnApplyAmount":18,"DamageAmount":120,"Multicast":2}
+              }]
+            }
+            """
+        );
+        var actual = Read();
+        Assert.True(JsonNode.DeepEquals(expected, actual), actual.ToJsonString());
+        Assert.Equal(
+            new[] { "Ammo", "AmmoMax", "BurnApplyAmount", "DamageAmount", "Multicast" },
+            actual["stashCards"]![0]!["attributes"]!.AsObject().Select(pair => pair.Key)
+        );
+    }
+
+    [Fact]
+    public void FiltersDisplayValuesWithoutInventingMissingAmmo()
+    {
+        string[] names =
+        [
+            "DamageAmount",
+            "Lifesteal",
+            "HealAmount",
+            "ShieldApplyAmount",
+            "BurnApplyAmount",
+            "PoisonApplyAmount",
+            "RegenApplyAmount",
+            "Multicast",
+            "AmmoMax",
+            "Ammo",
+            "CritChance",
+            "CooldownMax",
+            "SellPrice",
+        ];
+        var positive = names.ToDictionary(name => name, _ => 1);
+        Assert.Equal(
+            names.Order(StringComparer.Ordinal),
+            LiveStreamOverlayAttributeFilter.Filter(positive).Keys
+        );
+        Assert.Empty(
+            LiveStreamOverlayAttributeFilter.Filter(names.ToDictionary(name => name, _ => 0))
+        );
+        Assert.Empty(LiveStreamOverlayAttributeFilter.Filter(null));
+        Assert.DoesNotContain(
+            "Ammo",
+            LiveStreamOverlayAttributeFilter
+                .Filter(new Dictionary<string, int> { { "AmmoMax", 4 } })
+                .Keys
+        );
+    }
+
+    [Fact]
+    public void EquivalentReorderedInputDoesNotRewriteOrRefreshTimestamp()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var attributes = new Dictionary<string, int> { ["HealAmount"] = 3, ["AmmoMax"] = 2 };
+        var active = new LiveStreamOverlaySnapshot
+        {
+            StashCards =
+            [
+                Card("unknown", null),
+                Card("z", 3, ""),
+                Card("a", 3, "None"),
+                Card("Z", 3),
+                Card("first", 1, null, attributes),
+            ],
+        };
+        writer.Observe(active);
+        var first = Read();
+        Assert.Equal(1023, first["unlockedStashSocketsMask"]!.GetValue<int>());
+        var cards = first["stashCards"]!.AsArray();
+        Assert.Equal(
+            new[] { "first", "Z", "a", "z", "unknown" },
+            cards.Select(c => c!["instanceId"]!.GetValue<string>())
+        );
+        Assert.All(cards, c => Assert.Null(c!["enchant"]));
+        Assert.Null(cards.Last()!["slot"]);
+        File.SetLastWriteTimeUtc(StatePath, DateTime.UnixEpoch);
+        var originalWrite = File.GetLastWriteTimeUtc(StatePath);
+        _now = _now.AddSeconds(1);
+        writer.Observe(
+            active with
+            {
+                StashCards =
+                [
+                    Card("first", 1, null, attributes.Reverse()),
+                    Card("a", 3),
+                    Card("Z", 3),
+                    Card("unknown", null),
+                    Card("z", 3),
+                ],
+            }
+        );
+        _now = _now.AddSeconds(1);
+        writer.FlushIfDue();
+        Assert.Equal(originalWrite, File.GetLastWriteTimeUtc(StatePath));
+        Assert.True(JsonNode.DeepEquals(first, Read()));
+    }
+
+    [Fact]
+    public void DebouncesUntilLastDistinctEditAndCancelsARevertedEdit()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var empty = new LiveStreamOverlaySnapshot();
+        writer.Observe(empty);
+        writer.Observe(empty with { StashCards = [Card("a", 0)] });
+        _now = _now.AddMilliseconds(120);
+        var latest = empty with { StashCards = [Card("a", 4)] };
+        writer.Observe(latest);
+        _now = _now.AddMilliseconds(199);
+        writer.Observe(latest);
+        writer.FlushIfDue();
+        Assert.Empty(Read()["stashCards"]!.AsArray());
+        _now = _now.AddMilliseconds(1);
+        writer.FlushIfDue();
+        var published = Read();
+        Assert.Equal(4, published["stashCards"]![0]!["slot"]!.GetValue<int>());
+        Assert.Equal(_now.ToUnixTimeMilliseconds(), published["updatedAtMs"]!.GetValue<long>());
+        writer.Observe(empty);
+        writer.Observe(latest);
+        _now = _now.AddSeconds(1);
+        writer.FlushIfDue();
+        Assert.True(JsonNode.DeepEquals(published, Read()));
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+    }
+
+    [Fact]
+    public void MaskAndAttributeChangesPublishEvenWhenTheSameItemStaysInPlace()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var attributes = new Dictionary<string, int> { ["DamageAmount"] = 3 };
+        var active = new LiveStreamOverlaySnapshot
+        {
+            StashCards = [Card("a", 0, null, attributes)],
+        };
+        writer.Observe(active);
+        var unlocked = active with { UnlockedStashSocketsMask = 1 };
+        writer.Observe(unlocked);
+        _now = _now.AddMilliseconds(200);
+        writer.FlushIfDue();
+        Assert.Equal(1, Read()["unlockedStashSocketsMask"]!.GetValue<int>());
+        attributes["DamageAmount"] = 5;
+        writer.Observe(unlocked with { StashCards = [Card("a", 0, null, attributes)] });
+        attributes.Clear();
+        _now = _now.AddMilliseconds(200);
+        writer.FlushIfDue();
+        Assert.Equal(5, Read()["stashCards"]![0]!["attributes"]!["DamageAmount"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void TransitionsAndTeardownImmediatelyClearPendingAndRunFields()
+    {
+        using var writer = new LiveStreamOverlayWriter(
+            StatePath,
+            () => _now,
+            TimeSpan.FromMinutes(1)
+        );
+        var active = new LiveStreamOverlaySnapshot
+        {
+            RunId = "run",
+            Gold = 3,
+            StashCards = [Card("a", 1)],
+        };
+        writer.MarkInactive();
+        var inactive = Read();
+        var expected = JsonNode.Parse(
+            """
+            {
+              "schemaVersion":1,"updatedAtMs":1798123456789,"inRun":false,"runId":null,
+              "hero":null,"gameMode":null,"day":null,"hour":null,"victories":null,"losses":null,
+              "prestige":null,"level":null,"gold":null,"income":null,"playerRank":null,"playerRating":null,
+              "unlockedStashSocketsMask":0,"stashCards":[]
+            }
+            """
+        );
+        Assert.True(JsonNode.DeepEquals(expected, inactive), inactive.ToJsonString());
+        writer.Observe(active);
+        Assert.True(Read()["inRun"]!.GetValue<bool>());
+        writer.Observe(active with { Gold = 9 });
+        writer.Observe(active with { InRun = false });
+        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        writer.Observe(active);
+        writer.Observe(active with { Gold = 8 });
+        writer.MarkInactive();
+        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        _now = _now.AddMinutes(2);
+        writer.FlushIfDue();
+        writer.MarkInactive();
+        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        writer.Observe(active);
+        writer.Dispose();
+        Assert.False(Read()["inRun"]!.GetValue<bool>());
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+    }
+
+    [Fact]
+    public void FailedPromotionCleansStagingFileAndRetriesSameContent()
+    {
+        Directory.CreateDirectory(StatePath);
+        var errors = new List<Exception>();
+        using var writer = new LiveStreamOverlayWriter(
+            StatePath,
+            () => _now,
+            TimeSpan.Zero,
+            errors.Add
+        );
+        var active = new LiveStreamOverlaySnapshot { Gold = 3 };
+        writer.Observe(active);
+        Assert.Single(errors);
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+        Directory.Delete(StatePath);
+        writer.Observe(active);
+        Assert.Equal(3, Read()["gold"]!.GetValue<int>());
+        writer.Observe(active with { Gold = 4 });
+        Assert.Equal(4, Read()["gold"]!.GetValue<int>());
+        Assert.Single(errors);
+    }
+}
