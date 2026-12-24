@@ -408,7 +408,7 @@ describe('history run summaries', () => {
     );
     expect(
       loss.querySelector('.bpp-outcome[data-tier="misfortune"]')?.textContent
-    ).toBe('Defeat');
+    ).toBe('Misfortune journey');
     expect(loss.querySelector('.bpp-history-run-record')?.textContent).toBe(
       '0W 5L'
     );

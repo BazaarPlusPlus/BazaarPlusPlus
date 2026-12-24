@@ -302,12 +302,7 @@ function RunRow({
               variant="portrait"
             />
             {result.tier ? (
-              <RunOutcomeBadge
-                tier={result.tier}
-                label={t(
-                  result.tier === 'misfortune' ? 'historyDefeat' : result.key
-                )}
-              />
+              <RunOutcomeBadge tier={result.tier} label={t(result.key)} />
             ) : (
               <span className="bpp-outcome" data-state={result.state}>
                 {t(

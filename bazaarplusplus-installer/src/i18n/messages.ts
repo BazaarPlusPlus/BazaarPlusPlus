@@ -325,7 +325,6 @@ const zh = {
   historyWinUnit: '胜',
   historyLossUnit: '负',
   historyNoBattles: '尚无对战记录',
-  historyDefeat: '落败',
   runStatRating: '段位分',
 
   runDetailBack: '返回战绩列表',
@@ -856,7 +855,6 @@ const en: Record<MessageKey, string> = {
   historyWinUnit: 'W',
   historyLossUnit: 'L',
   historyNoBattles: 'No battles yet',
-  historyDefeat: 'Defeat',
   runStatRating: 'Rating',
 
   runDetailBack: 'Back to History',
