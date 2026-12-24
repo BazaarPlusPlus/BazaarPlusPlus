@@ -53,6 +53,7 @@ internal sealed class AndroidInteractionLifecycle
 
     public void LateFrame()
     {
+        _operations.Guarded("collection_ownership", _operations.LateCollectionOwnership);
         _operations.LateTooltip();
         _operations.Guarded("hero_portraits_late", _operations.LateHeroPortraits);
     }
@@ -112,6 +113,7 @@ internal sealed record AndroidInteractionOperations
     public required Action Encounter { get; init; }
     public required Action HeroPortraits { get; init; }
     public Action? RankDisplay { get; init; }
+    public required Action LateCollectionOwnership { get; init; }
     public required Action LateTooltip { get; init; }
     public required Action LateHeroPortraits { get; init; }
     public required Action SceneHeroPortraits { get; init; }

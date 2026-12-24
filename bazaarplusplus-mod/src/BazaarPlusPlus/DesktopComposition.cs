@@ -229,8 +229,10 @@ internal sealed class DesktopComposition : IDisposable
         VoiceSubtitlesSettingsDockEntry.RegisterAll(_settingsDockRegistry);
         _settingsDockRegistry.Register(
             ChineseLocaleModeSettingsDockEntry.Create(() =>
-                eventBus.Publish(new ChineseLocaleModeChanged())
-            )
+            {
+                eventBus.Publish(new ChineseLocaleModeChanged());
+                _patchFeatures.CollectionOwnership.Localize();
+            })
         );
         _settingsDockRegistry.Register(ChineseTranslationSettingsDockEntry.Create());
         _settingsDockRegistry.Register(BilingualItemNamesSettingsDockEntry.Create());

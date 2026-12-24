@@ -88,6 +88,8 @@ internal sealed class AndroidHostRuntime
                 Encounter = () => AndroidPatchHost.Features?.EncounterPreview.Tick(),
                 HeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.Tick(),
                 RankDisplay = () => AndroidPatchHost.Features?.RankDisplay?.Tick(),
+                LateCollectionOwnership = () =>
+                    AndroidPatchHost.Features?.CollectionOwnership.Layout(),
                 LateTooltip = TooltipPositionPatch.LateTick,
                 LateHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.LateTick(),
                 SceneHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.OnSceneLoaded(),
@@ -256,6 +258,7 @@ internal sealed class AndroidHostRuntime
         AndroidChineseTranslationCatalog.Reset();
         TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
+        features?.CollectionOwnership.Reset();
         features?.HeroPortraits.Dispose();
         features?.RankDisplay?.Dispose();
         features?.QuestPreview.Dispose();
@@ -427,7 +430,11 @@ internal sealed class AndroidHostRuntime
                         ChineseLocaleModeChanged: () =>
                             Guarded(
                                 "locale_settings_refresh",
-                                () => _historyPanel?.RefreshLocalization()
+                                () =>
+                                {
+                                    _historyPanel?.RefreshLocalization();
+                                    AndroidPatchHost.Features?.CollectionOwnership.Localize();
+                                }
                             )
                     )
                 );
