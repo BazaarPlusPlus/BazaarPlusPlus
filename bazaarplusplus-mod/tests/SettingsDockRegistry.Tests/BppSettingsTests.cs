@@ -1,6 +1,7 @@
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.TestSupport;
 using BepInEx.Configuration;
 using Xunit;
 
@@ -8,6 +9,31 @@ namespace BazaarPlusPlus.Tests.SettingsDockRegistry;
 
 public class BppSettingsTests
 {
+    [Fact]
+    public void Desktop_defers_migration_and_choice_writes_when_auto_save_is_disabled()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            const string legacy = "[AnimatedHeroPortraits]\nEnabled = false\n";
+            File.WriteAllText(path, legacy);
+            var file = new ConfigFile(path, saveOnInit: false) { SaveOnConfigSet = false };
+            var settings = new BppSettings(new BepInExSettingsStore(file));
+            Assert.True(settings.EnableAnimatedHeroPortraitsConfig.Value);
+            settings.EnableAnimatedHeroPortraitsConfig.Value = false;
+            Assert.Equal(legacy, TestInputs.Scratch(path));
+
+            file.Save();
+            Assert.True(SettingsSnapshot.Read(path).IsExplicit("AnimatedHeroPortraits", "Enabled"));
+            var next = new BppSettings(new BepInExSettingsStore(new ConfigFile(path, false)));
+            Assert.False(next.EnableAnimatedHeroPortraitsConfig.Value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Desktop_enables_portraits_once_even_after_an_explicit_opt_out()
     {

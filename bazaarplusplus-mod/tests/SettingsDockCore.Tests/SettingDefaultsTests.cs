@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.TestSupport;
 using Xunit;
 
 namespace SettingsDockCore.Tests;
@@ -10,6 +11,51 @@ public sealed class SettingDefaultsTests : IDisposable
     public void Dispose() => File.Delete(_path);
 
     [Fact]
+    public void Explicit_choices_ignore_whitespace_and_empty_tokens()
+    {
+        File.WriteAllText(
+            _path,
+            """
+            [BppSettings]
+            ExplicitChoices = Feature.Other
+            ExplicitChoices = , Feature.First, , Feature.Second ,,
+            [Feature]
+            # Default value: false
+            First = false
+            # Default value: false
+            Second = false
+            # Default value: false
+            Other = false
+            """
+        );
+
+        var store = IniSettingsStore.Open(_path);
+        Assert.False(store.Bind("Feature", "First", true, "").Value);
+        Assert.False(store.Bind("Feature", "Second", true, "").Value);
+        Assert.True(store.Bind("Feature", "Other", true, "").Value);
+        Assert.Equal(
+            "ExplicitChoices = Feature.First,Feature.Second",
+            Assert.Single(
+                TestInputs.Scratch(_path).Split('\n'),
+                line => line.StartsWith("ExplicitChoices")
+            )
+        );
+    }
+
+    [Fact]
+    public void Explicit_choices_share_one_section_with_bound_and_unbound_settings()
+    {
+        File.WriteAllText(_path, "[BppSettings]\nUnbound = 42\n");
+        var store = IniSettingsStore.Open(_path);
+        store.Bind("BppSettings", "Bound", false, "").Value = true;
+
+        Assert.Single(TestInputs.Scratch(_path).Split('\n'), line => line == "[BppSettings]");
+        var reloaded = IniSettingsStore.Open(_path);
+        Assert.True(reloaded.Bind("BppSettings", "Bound", false, "").Value);
+        Assert.Equal(42, reloaded.Bind("BppSettings", "Unbound", 0, "").Value);
+    }
+
+    [Fact]
     public void Mobile_portraits_default_off_and_keep_explicit_opt_in()
     {
         BppSettings Load() => new(IniSettingsStore.Open(_path), SettingsPlatform.Mobile);
@@ -19,6 +65,18 @@ public sealed class SettingDefaultsTests : IDisposable
         Load().EnableAnimatedHeroPortraitsConfig.Value = false;
         var desktop = new BppSettings(IniSettingsStore.Open(_path), SettingsPlatform.Desktop);
         Assert.True(desktop.EnableAnimatedHeroPortraitsConfig.Value);
+    }
+
+    [Theory]
+    [InlineData("# Default value: true", false)]
+    [InlineData("# Default value: false", true)]
+    [InlineData("", true)]
+    public void Mobile_portraits_keep_legacy_true_only_when_explicit(string comment, bool expected)
+    {
+        File.WriteAllText(_path, $"[AnimatedHeroPortraits]\n{comment}\nEnabled = true\n");
+        var settings = new BppSettings(IniSettingsStore.Open(_path), SettingsPlatform.Mobile);
+        Assert.Equal(expected, settings.EnableAnimatedHeroPortraitsConfig.Value);
+        Assert.DoesNotContain("[BppMigrations]", TestInputs.Scratch(_path));
     }
 
     [Fact]

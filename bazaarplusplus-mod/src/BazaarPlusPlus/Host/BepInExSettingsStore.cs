@@ -13,7 +13,8 @@ internal sealed class BepInExSettingsStore : IBppSettingsStore, ISettingOverride
     public BepInExSettingsStore(ConfigFile file)
     {
         _file = file ?? throw new ArgumentNullException(nameof(file));
-        // Bind rewrites the file, dropping comments on keys that have not been bound yet.
+        // Snapshot before the first Bind. Even with saveOnInit off, SaveOnConfigSet lets
+        // Bind strip default comments from unbound keys. Leave saving to ConfigFile.
         _origins = SettingsSnapshot.Read(file.ConfigFilePath);
         _choices = file.Bind(
             SettingsSnapshot.OverrideSection,

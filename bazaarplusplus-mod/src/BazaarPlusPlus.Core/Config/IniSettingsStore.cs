@@ -81,20 +81,19 @@ public sealed class IniSettingsStore : IBppSettingsStore, ISettingOverrides
     private void Save()
     {
         var text = new StringBuilder();
-        text.Append('[')
-            .Append(SettingsSnapshot.OverrideSection)
-            .Append("]\n")
-            .Append(SettingsSnapshot.OverrideKey)
-            .Append(" = ")
-            .Append(_snapshot.ExplicitChoices)
-            .Append("\n\n");
         var sections = _bound
             .Select(entry => entry.Section)
             .Concat(_snapshot.Entries.Select(entry => entry.Section))
+            .Prepend(SettingsSnapshot.OverrideSection)
             .Distinct(StringComparer.Ordinal);
         foreach (var section in sections)
         {
             text.Append('[').Append(section).Append("]\n\n");
+            if (section == SettingsSnapshot.OverrideSection)
+                text.Append(SettingsSnapshot.OverrideKey)
+                    .Append(" = ")
+                    .Append(_snapshot.ExplicitChoices)
+                    .Append("\n\n");
             foreach (var entry in _bound.Where(entry => entry.Section == section))
                 entry.Write(text);
             foreach (

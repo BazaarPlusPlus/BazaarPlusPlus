@@ -20,11 +20,16 @@ public sealed class SettingsSnapshot
     private SettingsSnapshot(List<Item> persisted)
     {
         Entries = persisted;
-        var choices = persisted.Find(entry =>
-            entry.Section == OverrideSection && entry.Key == OverrideKey
-        );
-        persisted.Remove(choices);
-        var explicitKeys = new HashSet<string>((choices.Value ?? "").Split(','));
+        static bool IsChoiceList(Item entry) =>
+            entry.Section == OverrideSection && entry.Key == OverrideKey;
+
+        var choices = persisted.FindLast(IsChoiceList).Value ?? string.Empty;
+        persisted.RemoveAll(IsChoiceList);
+        var explicitKeys = choices
+            .Split(',')
+            .Select(token => token.Trim())
+            .Where(token => token.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var entry in persisted)
         {
             if (entry.Section == SettingMigrations.Section)
