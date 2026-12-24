@@ -200,7 +200,10 @@ body {
   color: var(--bpp-text-2);
   font-size: var(--bpp-type-micro);
   font-weight: 500;
+  overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bpp-history-card-filter .bpp-select[data-active] {
   border-color: var(--bpp-accent-line);
@@ -212,6 +215,57 @@ body {
 }
 .bpp-history-card-filter .bpp-btn {
   font-size: var(--bpp-type-micro);
+}
+.bpp-key-card-picker {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bpp-space-6);
+  width: min(18rem, 100vw - 16px);
+  padding: var(--bpp-space-8);
+  background: var(--bpp-bg-panel);
+  font-size: var(--bpp-type-small);
+}
+.bpp-key-card-picker .bpp-input {
+  flex: none;
+  height: var(--bpp-control-sm);
+  padding-inline: var(--bpp-space-8);
+  font-size: inherit;
+}
+.bpp-key-card-picker [role='listbox'] {
+  max-height: 18rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bpp-key-card-picker [role='option'] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--bpp-space-8);
+  min-height: var(--bpp-control-sm);
+  padding-inline: var(--bpp-space-8);
+  border-radius: var(--bpp-r-inner);
+  cursor: var(--bpp-cursor-interactive);
+}
+.bpp-key-card-picker [data-highlighted] {
+  background: var(--bpp-bg-hover);
+}
+.bpp-key-card-picker [aria-selected='true'] {
+  color: var(--bpp-accent);
+}
+.bpp-key-card-picker [role='option'] svg {
+  flex: none;
+}
+.bpp-key-card-count {
+  margin-left: auto;
+  color: var(--bpp-text-2);
+  font-size: var(--bpp-type-micro);
+  font-variant-numeric: tabular-nums;
+}
+.bpp-key-card-picker [role='status'] {
+  padding: var(--bpp-space-12);
+  color: var(--bpp-text-2);
+  text-align: center;
 }
 .bpp-history-heroes {
   display: flex;

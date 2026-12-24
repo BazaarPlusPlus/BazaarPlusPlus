@@ -67,8 +67,18 @@ const loadedPage = (offset = 0, total = 235) => ({
   heroes: ['Mak', 'Vanessa'],
   hero_ratings: [{ hero: 'Vanessa', rating: 938 }],
   key_cards: [
-    { template_id: 'card-marlon', name: 'Marlon', name_zh: '马龙鱼' },
-    { template_id: 'card-pufferfish', name: 'Pufferfish', name_zh: null }
+    {
+      template_id: 'card-marlon',
+      name: 'Marlon',
+      name_zh: '马龙鱼',
+      run_count: 12
+    },
+    {
+      template_id: 'card-pufferfish',
+      name: 'Pufferfish',
+      name_zh: null,
+      run_count: 8
+    }
   ]
 });
 let container: HTMLDivElement;
@@ -144,10 +154,48 @@ function segment(group: string, value: string) {
   )!;
 }
 
-async function chooseCard(select: HTMLSelectElement, value: string) {
+function cardTrigger() {
+  return container.querySelector<HTMLButtonElement>(
+    'button[aria-haspopup="listbox"]'
+  )!;
+}
+
+function cardOptions() {
+  return [
+    ...container.querySelectorAll<HTMLElement>(
+      '[role="listbox"] [role="option"]'
+    )
+  ];
+}
+
+async function openCards() {
+  await act(async () => cardTrigger().click());
+  return container.querySelector<HTMLInputElement>('[role="combobox"]')!;
+}
+
+async function chooseCard(label: string) {
+  await openCards();
+  const option = cardOptions().find(
+    (item) => item.firstElementChild?.textContent === label
+  );
+  await act(async () => option!.click());
+}
+
+async function searchCards(input: HTMLInputElement, value: string) {
   await act(async () => {
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value'
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function press(target: HTMLElement, key: string, isComposing = false) {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, isComposing })
+    );
   });
 }
 
@@ -424,8 +472,8 @@ describe('history filters', () => {
       expect(bar.querySelector('.bpp-btn-ghost')?.textContent).toBe(clear);
       await act(async () => segment(result, 'loss').click());
       await act(async () => heroButton('Vanessa').click());
-      const card = bar.querySelector('select')!;
-      await chooseCard(card, 'card-marlon');
+      const card = cardTrigger();
+      await chooseCard(locale === 'zh' ? '马龙鱼' : 'Marlon');
       expect(route()).toBe(
         '/history?hero=Vanessa&period=last_7_days&result=loss&card=card-marlon'
       );
@@ -436,7 +484,9 @@ describe('history filters', () => {
       expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, UNFILTERED);
       expect(segment(period, 'all').checked).toBe(true);
       expect(segment(result, 'all').checked).toBe(true);
-      expect(card.value).toBe('');
+      expect(card.textContent).toBe(
+        formatMessage(locale, 'historyFilterAllKeyCards')
+      );
       expect(bar.textContent).not.toContain(clear);
     }
   );
@@ -447,9 +497,11 @@ describe('history filters', () => {
       key_cards: []
     });
     await render('/history');
-    const card = container.querySelector('select')!;
+    const card = cardTrigger();
     expect(card.disabled).toBe(true);
-    expect(card.options).toHaveLength(1);
+    await act(async () => card.click());
+    expect(card.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[role="combobox"]')).toBeNull();
     await act(async () => segment('结果', 'win').click());
     expect(route()).toBe('/history?result=win');
     expect(
@@ -479,32 +531,185 @@ describe('history filters', () => {
     });
   });
 
-  it('filters by a key card named in the current language', async () => {
-    await render('/history');
-    expect(
-      [...container.querySelectorAll('select[aria-label="关键卡"] option')].map(
-        (option) => option.textContent
-      )
-    ).toEqual(['全部关键卡', '马龙鱼', 'Pufferfish']);
-    const card = container.querySelector('select')!;
+  it('selects a localized card, resets pagination and clears just the card in the URL', async () => {
+    await render('/history?result=win&page=3');
+    const card = cardTrigger();
+    expect(card.textContent).toBe('全部关键卡');
     expect(card.hasAttribute('data-active')).toBe(false);
-    await chooseCard(card, 'card-marlon');
+    await chooseCard('马龙鱼');
     expect(card.dataset.active).toBe('true');
-    expect(card.value).toBe('card-marlon');
-    expect(route()).toBe('/history?card=card-marlon');
+    expect(card.textContent).toBe('马龙鱼');
+    expect(document.activeElement).toBe(card);
+    expect(route()).toBe('/history?result=win&card=card-marlon');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(50, 0, {
-      hero: null,
-      period: 'all',
-      result: 'all',
+      ...UNFILTERED,
+      result: 'win',
       key_card: 'card-marlon'
     });
-    expect(
-      container.querySelector('.bpp-history-filters .bpp-btn-ghost')
-        ?.textContent
-    ).toBe('清除筛选');
-    await chooseCard(card, '');
+    await chooseCard('全部关键卡');
     expect(card.hasAttribute('data-active')).toBe(false);
-    expect(route()).toBe('/history');
+    expect(route()).toBe('/history?result=win');
+  });
+
+  it.each([
+    ['zh', ['全部关键卡', '珍珠12', '冰刀5', '苹果5', '焰火5', 'Pufferfish1']],
+    [
+      'en',
+      [
+        'All key cards',
+        'Pearl12',
+        'Apple5',
+        'Flame5',
+        'Ice Blade5',
+        'Pufferfish1'
+      ]
+    ]
+  ] as const)(
+    'sorts by run count and then localized %s name',
+    async (locale, expected) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      vi.mocked(listHistoryRuns).mockResolvedValue({
+        ...loadedPage(),
+        key_cards: [
+          {
+            template_id: 'apple',
+            name: 'Apple',
+            name_zh: '苹果',
+            run_count: 5
+          },
+          {
+            template_id: 'puffer',
+            name: 'Pufferfish',
+            name_zh: null,
+            run_count: 1
+          },
+          {
+            template_id: 'blade',
+            name: 'Ice Blade',
+            name_zh: '冰刀',
+            run_count: 5
+          },
+          {
+            template_id: 'flame',
+            name: 'Flame',
+            name_zh: '焰火',
+            run_count: 5
+          },
+          {
+            template_id: 'pearl',
+            name: 'Pearl',
+            name_zh: '珍珠',
+            run_count: 12
+          }
+        ]
+      });
+      await render('/history');
+      await openCards();
+      expect(cardOptions().map((option) => option.textContent)).toEqual(
+        expected
+      );
+    }
+  );
+
+  it('uses template ID for identical localized names and preserves zero-count URL selections', async () => {
+    vi.mocked(listHistoryRuns).mockResolvedValue({
+      ...loadedPage(),
+      key_cards: [
+        { template_id: 'b', name: 'B', name_zh: '刀', run_count: 1 },
+        { template_id: 'a', name: 'A', name_zh: '刀', run_count: 1 },
+        { template_id: 'missing', name: 'Missing', name_zh: null, run_count: 0 }
+      ]
+    });
+    await render('/history?card=missing');
+    expect(cardTrigger().textContent).toBe('Missing');
+    const input = await openCards();
+    const selected = cardOptions().at(-1)!;
+    expect(selected.textContent).toBe('Missing');
+    expect(selected.getAttribute('aria-selected')).toBe('true');
+    expect(selected.querySelector('svg')).not.toBeNull();
+    expect(input.getAttribute('aria-activedescendant')).toBe(selected.id);
+    await act(async () => cardOptions()[1].click());
+    expect(route()).toBe('/history?card=a');
+  });
+
+  it.each([
+    ['zh', '马龙鱼12', '没有匹配的关键卡'],
+    ['en', 'Marlon12', 'No matching key cards']
+  ])(
+    'searches both languages in %s and requires every token',
+    async (locale, match, empty) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      await render('/history');
+      const input = await openCards();
+      for (const query of ['龙鱼', 'MaRL', '  鱼   LoN  ']) {
+        await searchCards(input, query);
+        expect(cardOptions().map((option) => option.textContent)).toEqual([
+          match
+        ]);
+      }
+      await searchCards(input, '马 puffer');
+      expect(cardOptions()).toHaveLength(0);
+      expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+      expect(
+        container.querySelector('.bpp-key-card-picker [role="status"]')
+          ?.textContent
+      ).toBe(empty);
+      await press(input, 'Enter');
+      expect(document.activeElement).toBe(input);
+      await searchCards(input, '   ');
+      expect(cardOptions()).toHaveLength(3);
+      await searchCards(input, '马');
+      await press(input, 'Enter', true);
+      expect(route()).toBe('/history');
+      await press(input, 'Enter');
+      expect(route()).toBe('/history?card=card-marlon');
+    }
+  );
+
+  it('navigates the list by keyboard and selects the active option', async () => {
+    await render('/history');
+    const trigger = cardTrigger();
+    await press(trigger, 'ArrowDown');
+    const input =
+      container.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    const list = container.querySelector('[role="listbox"]')!;
+    expect(document.activeElement).toBe(input);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-controls')).toBe(list.id);
+    const active = () =>
+      document.getElementById(input.getAttribute('aria-activedescendant')!);
+    const [all, marlon, puffer] = cardOptions();
+    expect(active()).toBe(all);
+    await press(input, 'ArrowDown');
+    expect(active()).toBe(marlon);
+    await press(input, 'End');
+    expect(active()).toBe(puffer);
+    await press(input, 'Home');
+    expect(active()).toBe(all);
+    await press(input, 'End');
+    await press(input, 'ArrowUp');
+    expect(active()).toBe(marlon);
+    await press(input, 'Enter');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(route()).toBe('/history?card=card-marlon');
+  });
+
+  it('dismisses on Escape or outside click and resets the query without changing filters', async () => {
+    await render('/history?card=card-pufferfish');
+    const trigger = cardTrigger();
+    const input = await openCards();
+    await searchCards(input, '马');
+    await press(input, 'Escape');
+    expect(document.activeElement).toBe(trigger);
+    expect(cardOptions()).toHaveLength(0);
+    expect((await openCards()).value).toBe('');
+    await act(async () => {
+      document.body.click();
+    });
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(route()).toBe('/history?card=card-pufferfish');
   });
 
   it('pages within the filter', async () => {

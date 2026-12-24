@@ -21,6 +21,8 @@ pub struct HistoryHeroRating {
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
 pub struct HistoryKeyCard {
+    /// Distinct Runs holding this card after applying the other filters.
+    pub run_count: u32,
     pub template_id: String,
     /// The English title, or the item's internal name when the game's data
     /// cache does not have it.

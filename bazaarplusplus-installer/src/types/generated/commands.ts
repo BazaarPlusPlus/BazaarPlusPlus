@@ -181,6 +181,8 @@ export type HistoryHeroRating = {
 };
 
 export type HistoryKeyCard = {
+	/**  Distinct Runs holding this card after applying the other filters. */
+	run_count: number,
 	template_id: string,
 	/**
 	 *  The English title, or the item's internal name when the game's data
