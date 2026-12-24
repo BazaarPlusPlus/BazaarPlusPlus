@@ -430,6 +430,7 @@ body {
 }
 
 .v2-day-pending {
+  container-type: inline-size;
   border-style: dashed;
   border-color: rgba(217, 170, 88, 0.56);
   background: radial-gradient(
@@ -440,8 +441,8 @@ body {
 }
 
 .v2-day-current-num {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: clamp(12px, 44cqi, 26px);
+  font-weight: 800;
   line-height: 1;
   color: #efc078;
 }

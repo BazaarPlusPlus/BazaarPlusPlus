@@ -16,6 +16,9 @@ public sealed record LiveStreamOverlaySnapshot
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public long? UpdatedAtMs { get; internal init; }
     public bool InRun { get; init; } = true;
+    public bool InPvpCombat { get; init; }
+    public string? ActivePvpBattleId { get; init; }
+    public int? ActivePvpDay { get; init; }
     public string? RunId { get; init; }
     public string? Hero { get; init; }
     public string? GameMode { get; init; }

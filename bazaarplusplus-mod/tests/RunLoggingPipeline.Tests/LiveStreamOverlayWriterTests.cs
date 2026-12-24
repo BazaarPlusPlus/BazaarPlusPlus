@@ -1,5 +1,6 @@
 #nullable enable
 using System.Text.Json.Nodes;
+using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.StreamOverlay;
 using BazaarPlusPlus.Storage.Paths;
 using BazaarPlusPlus.TestSupport;
@@ -72,6 +73,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             """
             {
               "schemaVersion":1,"updatedAtMs":1798123456789,"inRun":true,"runId":"run-1",
+              "inPvpCombat":false,"activePvpBattleId":null,"activePvpDay":null,
               "hero":"Vanessa","gameMode":"Ranked","day":6,"hour":3,"victories":4,"losses":1,
               "prestige":14,"level":7,"gold":12,"income":8,"playerRank":"Legendary","playerRating":1064,
               "unlockedStashSocketsMask":513,"stashCards":[{
@@ -88,6 +90,92 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             new[] { "Ammo", "AmmoMax", "BurnApplyAmount", "DamageAmount", "Multicast" },
             actual["stashCards"]![0]!["attributes"]!.AsObject().Select(pair => pair.Key)
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CapturePublishesBeforePersistenceAndLiveReplayRevealsImmediately(bool enterFirst)
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var bus = new InMemoryBppEventBus();
+        var snapshot = new LiveStreamOverlaySnapshot { RunId = "run", Day = 10 };
+        var feed = new LiveStreamOverlayFeed(writer, () => snapshot, () => false);
+        using var subscription = bus.Subscribe<PvpBattleCaptured>(feed.OnPvpCaptured);
+        feed.Tick(0);
+        if (enterFirst)
+            feed.SetPvpCombat(true);
+        snapshot = snapshot with { StashCards = [Card("a", 2)] };
+        feed.Tick(0.25f);
+        Assert.Empty(Read()["stashCards"]!.AsArray());
+
+        // Receive publishes before enqueue, without another frame or any elapsed debounce.
+        bus.Publish(new PvpBattleCaptured("run", "battle", 10));
+        var playing = Read();
+        Assert.True(playing["inPvpCombat"]!.GetValue<bool>());
+        Assert.Equal("battle", playing["activePvpBattleId"]!.GetValue<string>());
+        Assert.Equal(10, playing["activePvpDay"]!.GetValue<int>());
+        Assert.Single(playing["stashCards"]!.AsArray());
+        feed.SetPvpCombat(true);
+        _now = _now.AddMinutes(1);
+        feed.Tick(60);
+        Assert.True(JsonNode.DeepEquals(playing, Read()));
+
+        snapshot = snapshot with { Gold = 5 };
+        feed.Tick(60.25f);
+        Assert.Null(Read()["gold"]);
+        // CombatEnded or PVPCombatState -> live ReplayState, before Continue.
+        feed.SetPvpCombat(false);
+        var revealed = Read();
+        Assert.False(revealed["inPvpCombat"]!.GetValue<bool>());
+        Assert.Null(revealed["activePvpBattleId"]);
+        Assert.Null(revealed["activePvpDay"]);
+        Assert.Equal(5, revealed["gold"]!.GetValue<int>());
+        feed.SetPvpCombat(false);
+        _now = _now.AddSeconds(1);
+        feed.Tick(61);
+        Assert.True(JsonNode.DeepEquals(revealed, Read()));
+    }
+
+    [Fact]
+    public void CaptureBeforeFirstPollPublishesTheManifestWithoutReadingGameState()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var feed = new LiveStreamOverlayFeed(
+            writer,
+            () => throw new InvalidOperationException(),
+            () => false
+        );
+        feed.OnPvpCaptured(new PvpBattleCaptured("run", "battle", 10));
+        var playing = Read();
+        Assert.True(playing["inRun"]!.GetValue<bool>());
+        Assert.True(playing["inPvpCombat"]!.GetValue<bool>());
+        Assert.Equal("run", playing["runId"]!.GetValue<string>());
+        Assert.Equal(10, playing["day"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void SavedReplaySuppressesPollingCombatEventsAndPendingWrites()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var saved = false;
+        var snapshot = new LiveStreamOverlaySnapshot { Day = 10 };
+        var feed = new LiveStreamOverlayFeed(writer, () => snapshot, () => saved);
+        feed.Tick(0);
+        var original = Read();
+        snapshot = snapshot with { Gold = 42 };
+        feed.Tick(0.25f);
+        saved = true;
+        _now = _now.AddSeconds(1);
+        snapshot = LiveStreamOverlaySnapshot.Inactive;
+        feed.Tick(1);
+        feed.SetPvpCombat(true);
+        feed.OnPvpCaptured(new PvpBattleCaptured("saved", "replay", 3));
+        feed.SetPvpCombat(false);
+        Assert.True(JsonNode.DeepEquals(original, Read()));
+        saved = false;
+        feed.Tick(1);
+        Assert.False(Read()["inRun"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -244,6 +332,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             """
             {
               "schemaVersion":1,"updatedAtMs":1798123456789,"inRun":false,"runId":null,
+              "inPvpCombat":false,"activePvpBattleId":null,"activePvpDay":null,
               "hero":null,"gameMode":null,"day":null,"hour":null,"victories":null,"losses":null,
               "prestige":null,"level":null,"gold":null,"income":null,"playerRank":null,"playerRating":null,
               "unlockedStashSocketsMask":0,"stashCards":[]

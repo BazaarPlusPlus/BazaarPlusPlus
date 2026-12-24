@@ -16,6 +16,7 @@ using BazaarPlusPlus.GameInterop.Files;
 using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Storage.Paths;
 using TheBazaar;
 using UnityEngine;
 
@@ -81,7 +82,8 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
         _videoRecorder = videoRecorder ?? throw new ArgumentNullException(nameof(videoRecorder));
 
         _persistence = new ReplayPersistenceOrchestrator(
-            _services,
+            _services.EventBus,
+            _services.Paths.RequireDataRoot(),
             battleCatalog,
             OnReplayPersistenceCompleted
         );

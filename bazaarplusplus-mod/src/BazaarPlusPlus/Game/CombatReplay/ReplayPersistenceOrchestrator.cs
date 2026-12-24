@@ -1,6 +1,5 @@
 #nullable enable
 using BazaarPlusPlus.Core.Events;
-using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Infrastructure;
@@ -11,7 +10,7 @@ namespace BazaarPlusPlus.Game.CombatReplay;
 
 internal sealed class ReplayPersistenceOrchestrator : IDisposable
 {
-    private readonly IBppServices _services;
+    private readonly IBppEventBus _eventBus;
     private readonly IPvpBattleCatalog _battleCatalog;
     private readonly CombatReplayPayloadStore _payloadStore;
     private readonly CombatReplayPersistenceQueue _persistenceQueue;
@@ -23,20 +22,17 @@ internal sealed class ReplayPersistenceOrchestrator : IDisposable
     private bool _disposed;
 
     public ReplayPersistenceOrchestrator(
-        IBppServices services,
+        IBppEventBus eventBus,
+        string dataRoot,
         IPvpBattleCatalog battleCatalog,
         Action<PvpBattleManifest, bool, Exception?>? resultObserver = null
     )
     {
-        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
         _battleCatalog = battleCatalog ?? throw new ArgumentNullException(nameof(battleCatalog));
         _resultObserver = resultObserver;
 
-        var combatReplayDirectoryPath = PathConstants.CombatReplays(
-            services.Paths.RequireDataRoot()
-        );
-
-        _payloadStore = new CombatReplayPayloadStore(combatReplayDirectoryPath);
+        _payloadStore = new CombatReplayPayloadStore(PathConstants.CombatReplays(dataRoot));
         _persistenceQueue = new CombatReplayPersistenceQueue(
             _payloadStore.Save,
             _battleCatalog.Save,
@@ -66,6 +62,8 @@ internal sealed class ReplayPersistenceOrchestrator : IDisposable
         if (_disposed)
             return;
 
+        // The overlay must hide this result before the worker can insert the battle.
+        _eventBus.Publish(new PvpBattleCaptured(manifest.RunId, manifest.BattleId, manifest.Day));
         ReplayPersistenceStateTracker.Enqueued(manifest.RunId);
         try
         {
@@ -145,7 +143,7 @@ internal sealed class ReplayPersistenceOrchestrator : IDisposable
                 {
                     try
                     {
-                        _services.EventBus.Publish(PvpBattleCatalog.Recorded(result.Manifest));
+                        _eventBus.Publish(PvpBattleCatalog.Recorded(result.Manifest));
                     }
                     catch
                     {
@@ -172,7 +170,7 @@ internal sealed class ReplayPersistenceOrchestrator : IDisposable
             {
                 try
                 {
-                    _services.EventBus.Publish(new CombatReplayPersistenceDrained());
+                    _eventBus.Publish(new CombatReplayPersistenceDrained());
                 }
                 catch { }
             }

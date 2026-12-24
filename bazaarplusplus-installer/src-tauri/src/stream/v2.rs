@@ -18,6 +18,15 @@ use std::{
 };
 
 const HISTORY_RUN_LIMIT: i64 = 20;
+const LEGACY_COMBAT_DELAY_MS: i64 = 25_000;
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CombatPlayback {
+    in_pvp_combat: Option<bool>,
+    active_pvp_battle_id: Option<String>,
+    active_pvp_day: Option<i64>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,12 +35,15 @@ struct RawLiveOverlay {
     in_run: bool,
     #[serde(flatten)]
     run: Run,
+    #[serde(flatten)]
+    combat: CombatPlayback,
     unlocked_stash_sockets_mask: u16,
     stash_cards: Vec<RawStashCard>,
 }
 
 struct LiveOverlay {
     run: Run,
+    combat: CombatPlayback,
     unlocked_stash_sockets_mask: u16,
     stash_cards: Vec<OverlayCard>,
 }
@@ -89,6 +101,8 @@ struct OverlayCard {
 #[derive(Serialize)]
 struct Battle {
     battle_id: String,
+    #[serde(skip)]
+    recorded_at_ms: Option<i64>,
     day: Option<i64>,
     hour: Option<i64>,
     result: String,
@@ -196,6 +210,7 @@ fn read_live(game: &Path) -> LiveFile {
         .collect();
     LiveFile::Active(Box::new(LiveOverlay {
         run: raw.run,
+        combat: raw.combat,
         unlocked_stash_sockets_mask: raw.unlocked_stash_sockets_mask,
         stash_cards,
     }))
@@ -315,7 +330,7 @@ impl Run {
 fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
     let mut statement = conn.prepare(
         "select battle_id, day, hour, result, lower(winner_combatant_id), opponent_hero,
-                opponent_name, opponent_rank, opponent_rating
+                opponent_name, opponent_rank, opponent_rating, recorded_at_ms
          from battles where run_id = ?1 and source = 'LOCAL' and upper(combat_kind) like 'PVP%'
          order by coalesce(day, 0), coalesce(hour, 0), recorded_at_ms, battle_id",
     )?;
@@ -341,9 +356,44 @@ fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
             opponent_name: row.get(6)?,
             opponent_rank: row.get(7)?,
             opponent_rating: row.get(8)?,
+            recorded_at_ms: row.get(9)?,
         }))
     })?;
     rows.filter_map(Result::transpose).collect()
+}
+
+impl CombatPlayback {
+    fn hide_unplayed(&self, battles: &mut Vec<Battle>, current_day: Option<i64>, now_ms: i64) {
+        match self.in_pvp_combat {
+            Some(false) => {}
+            Some(true) => {
+                // Rows are ordered by day, hour and recording time. Never hide an
+                // earlier day when the new battle hasn't reached SQLite yet.
+                let active = self
+                    .active_pvp_battle_id
+                    .as_deref()
+                    .and_then(|id| battles.iter().position(|battle| battle.battle_id == id))
+                    .or_else(|| {
+                        self.active_pvp_day.and_then(|day| {
+                            battles.iter().rposition(|battle| battle.day == Some(day))
+                        })
+                    })
+                    .or_else(|| {
+                        current_day.and_then(|day| {
+                            battles.iter().rposition(|battle| battle.day >= Some(day))
+                        })
+                    });
+                if let Some(index) = active {
+                    battles.remove(index);
+                }
+            }
+            None => battles.retain(|battle| {
+                !battle.recorded_at_ms.is_some_and(|recorded| {
+                    (0..LEGACY_COMBAT_DELAY_MS).contains(&now_ms.saturating_sub(recorded))
+                })
+            }),
+        }
+    }
 }
 
 fn from_millis(value: &str) -> i64 {
@@ -467,7 +517,10 @@ pub(super) fn snapshot(
     };
     let Some(game) = game else { return Ok(state) };
     let db = paths::database_path(game);
-    let connection = db.is_file().then(|| open_connection(&db)).transpose()?;
+    let mut db = db.is_file().then(|| open_connection(&db)).transpose()?;
+    // Pin the SQLite snapshot with the history read before reading live-overlay.json.
+    // A poll spanning a capture must not combine the old flag with the new result.
+    let connection = db.as_mut().map(Connection::transaction).transpose()?;
     if let Some(conn) = connection.as_ref() {
         state.history_runs = history_runs(conn, from)?;
     }
@@ -487,9 +540,11 @@ pub(super) fn snapshot(
             .map(|conn| stored_run(conn, live.as_deref()))
             .transpose()?
             .flatten();
+        let mut combat = CombatPlayback::default();
         let active = match (live, stored) {
             (_, Some((false, run))) => Some((run, false)),
             (Some(live), stored) => {
+                combat = live.combat;
                 state.stash_available = true;
                 state.unlocked_stash_sockets_mask = Some(live.unlocked_stash_sockets_mask);
                 state.stash_cards = live.stash_cards;
@@ -506,12 +561,21 @@ pub(super) fn snapshot(
             run.hero = run.hero.as_deref().map(canonical_hero_id);
             if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
                 state.battles = battles(conn, id)?;
+                if in_run {
+                    combat.hide_unplayed(
+                        &mut state.battles,
+                        run.day,
+                        chrono::Utc::now().timestamp_millis(),
+                    );
+                }
             }
             state.mode = if in_run { "live" } else { "recent" };
             state.in_run = in_run;
             state.run = Some(run);
         }
     }
+
+    drop(connection);
 
     let mut all_cards: Vec<&mut OverlayCard> = state
         .stash_cards
@@ -558,6 +622,120 @@ mod tests {
         )
         .unwrap();
         db
+    }
+
+    fn live_state(game: &Path) -> StreamOverlayV2State {
+        snapshot(
+            Some(game),
+            game,
+            &GameCardNames::none(),
+            None,
+            OverlaySettings::default(),
+            true,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn playing_battle_is_hidden_by_id_even_after_the_legacy_window() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        db.execute_batch("update battles set result='Won' where battle_id='pending'")
+            .unwrap();
+        let mut live: serde_json::Value = serde_json::from_str(LIVE).unwrap();
+        live["inPvpCombat"] = true.into();
+        live["activePvpBattleId"] = "pending".into();
+        live["activePvpDay"] = 2.into(); // The ID takes precedence over a stale day.
+        fs::write(paths::live_overlay_path(game), live.to_string()).unwrap();
+        let state = live_state(game);
+        assert_eq!(state.run.unwrap().day, Some(6));
+        assert_eq!(state.battles.len(), 2);
+        assert_eq!(state.battles[1].battle_id, "pvp2");
+        assert_eq!(state.stash_cards.len(), 1);
+        assert_eq!(state.history_runs[0].run_id, "b");
+
+        db.execute(
+            "update battles set recorded_at_ms=?1 where battle_id='pending'",
+            [chrono::Utc::now().timestamp_millis()],
+        )
+        .unwrap();
+        live["inPvpCombat"] = false.into();
+        fs::write(paths::live_overlay_path(game), live.to_string()).unwrap();
+        let revealed = live_state(game);
+        assert_eq!(revealed.battles[2].battle_id, "pending");
+        assert!(serde_json::to_value(&revealed.battles[2])
+            .unwrap()
+            .get("recorded_at_ms")
+            .is_none());
+    }
+
+    #[test]
+    fn combat_without_a_matching_id_uses_active_day_then_latest_current_day() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        let mut combat = CombatPlayback {
+            in_pvp_combat: Some(true),
+            ..Default::default()
+        };
+        let visible = |combat: &CombatPlayback, day| {
+            let mut rows = battles(&db, "a").unwrap();
+            combat.hide_unplayed(&mut rows, Some(day), 100_000);
+            rows.into_iter()
+                .map(|battle| battle.battle_id)
+                .collect::<Vec<_>>()
+        };
+        // Capture can be published before the result exists.
+        assert_eq!(visible(&combat, 6), ["pvp1", "pvp2"]);
+        assert_eq!(visible(&combat, 2), ["pvp1"]);
+        assert_eq!(visible(&combat, 1), ["pvp1"]);
+        combat.active_pvp_day = Some(1);
+        assert_eq!(visible(&combat, 2), ["pvp2"]);
+        combat.active_pvp_battle_id = Some("missing".into());
+        assert_eq!(visible(&combat, 2), ["pvp2"]);
+        combat.active_pvp_day = Some(3);
+        assert_eq!(visible(&combat, 2), ["pvp1"]);
+    }
+
+    #[test]
+    fn legacy_delay_is_bounded_and_ignores_unknown_or_future_times() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        for (recorded, hidden) in [
+            (Some(50_000), true),
+            (Some(25_001), true),
+            (Some(25_000), false),
+            (Some(50_001), false),
+            (None, false),
+            (Some(i64::MIN), false),
+        ] {
+            let mut rows = battles(&db, "a").unwrap();
+            rows[1].recorded_at_ms = recorded;
+            CombatPlayback::default().hide_unplayed(&mut rows, Some(2), 50_000);
+            assert_eq!(rows.len(), if hidden { 1 } else { 2 }, "{recorded:?}");
+            assert_eq!(rows[0].battle_id, "pvp1");
+        }
+    }
+
+    #[test]
+    fn legacy_or_missing_file_delays_only_the_live_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        db.execute(
+            "update battles set recorded_at_ms=?1 where battle_id='pvp2'",
+            [chrono::Utc::now().timestamp_millis()],
+        )
+        .unwrap();
+        assert_eq!(live_state(game).battles.len(), 1);
+        fs::write(paths::live_overlay_path(game), LIVE).unwrap();
+        assert_eq!(live_state(game).battles.len(), 1);
+        db.execute_batch("update runs set status='completed' where run_id='a'")
+            .unwrap();
+        let settled = live_state(game);
+        assert_eq!(settled.mode, "recent");
+        assert_eq!(settled.battles.len(), 2);
+        assert_eq!(settled.history_runs.len(), 2);
     }
 
     #[test]
