@@ -56,7 +56,7 @@ static UnityFramework *engine;
     [framework load];
     engine = [framework.principalClass getInstance];
     [engine setExecuteHeader:&_mh_execute_header];
-    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    // Screen.sleepTimeout manages UIApplication.idleTimerDisabled so iOS can dim/lock when idle.
     [engine runEmbeddedWithArgc:savedArgc argv:savedArgv appLaunchOpts:nil];
     self.window.windowLevel = UIWindowLevelNormal - 1;
     [self.loading stopAnimating];

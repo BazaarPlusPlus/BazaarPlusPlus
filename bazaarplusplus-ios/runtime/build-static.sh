@@ -18,7 +18,7 @@ python3 middleware/steamworks/generate-stub.py "$ROOT/build/ios/$KIND/GameData/D
 if [ "${2:-}" = --fmod-stub ]; then
  SOURCES+=(middleware/fmod/fmod_stub.c)
 fi
-CC=(xcrun --sdk "$SDK" clang -target "$TARGET" -isysroot "$(xcrun --sdk "$SDK" --show-sdk-path)" -O1 -g -std=gnu11 -fvisibility=hidden -I"$MONO/include/mono-2.0")
+CC=(xcrun --sdk "$SDK" clang -target "$TARGET" -isysroot "$(xcrun --sdk "$SDK" --show-sdk-path)" -O2 -g -std=gnu11 -fvisibility=hidden -I"$MONO/include/mono-2.0")
 OBJECTS=()
 for SOURCE in "${SOURCES[@]}"; do
  OBJECT="$OUT/$(basename "$SOURCE").o"
