@@ -38,6 +38,39 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         );
 
     [Fact]
+    public async Task Inactive_publish_retries_at_poll_cadence_and_exit_is_immediate()
+    {
+        Directory.CreateDirectory(StatePath);
+        var failures = 0;
+        using var writer = new LiveStreamOverlayWriter(
+            StatePath,
+            () => _now,
+            onError: _ => failures++
+        );
+        var active = false;
+        var feed = new LiveStreamOverlayFeed(writer, () => new(), () => false, () => active);
+        feed.Tick(0);
+        Assert.False(await writer.PendingWrite);
+        for (var i = 1; i < 60; i++)
+        {
+            feed.Tick(i / 240f);
+            Assert.False(await writer.PendingWrite);
+        }
+        Assert.Equal(1, failures);
+        feed.Tick(0.25f);
+        Assert.False(await writer.PendingWrite);
+        Assert.Equal(2, failures);
+        Directory.Delete(StatePath);
+        active = true;
+        feed.Tick(0.5f);
+        Assert.True(await writer.PendingWrite);
+        Assert.True(Read(writer)["inRun"]!.GetValue<bool>());
+        active = false;
+        feed.Tick(0.51f);
+        Assert.False(Read(writer)["inRun"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Idle_feed_skips_capture_and_invalidations_coalesce()
     {
         using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);

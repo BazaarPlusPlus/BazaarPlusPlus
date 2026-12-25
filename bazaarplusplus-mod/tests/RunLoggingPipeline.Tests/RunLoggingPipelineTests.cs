@@ -41,6 +41,27 @@ public sealed class RunLoggingPipelineTests : IDisposable
         Directory.Delete(_root, recursive: true);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recreating_same_id_immediately_after_terminal_write_uses_collision_id(bool abandon)
+    {
+        var h = new Harness(Path.Combine(_root, "collision"));
+        using var queue = new QueuedRunLogStore(new RunLogStore(h.Paths));
+        var request = new RunLogCreateRequest { RunId = "same", StartedAtUtc = h.Clock.Now };
+        queue.CreateRun(request);
+        if (abandon)
+            queue.MarkRunAbandoned("same", new() { EndedAtUtc = h.Clock.Now });
+        else
+            queue.CompleteRun("same", new() { EndedAtUtc = h.Clock.Now });
+
+        var next = queue.CreateRun(request);
+        Assert.NotEqual("same", next.RunId);
+        Assert.True(RunLogRunIdentity.MatchesServerRunId(next.RunId, "same"));
+        Assert.Equal(abandon ? "abandoned" : "completed", h.CommittedStatus("same"));
+        Assert.Equal("active", h.CommittedStatus(next.RunId));
+    }
+
     [Fact]
     public void Pending_events_share_a_transaction_and_flush_observes_the_commit()
     {

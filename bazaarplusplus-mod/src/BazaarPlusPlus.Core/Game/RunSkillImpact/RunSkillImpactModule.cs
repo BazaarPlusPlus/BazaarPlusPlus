@@ -39,7 +39,7 @@ public sealed class RunSkillImpactModule(
     // Hosts pump this on the Unity thread. The worker never touches live tracker collections.
     public void Tick()
     {
-        if (!_dirty || _timestamp() < _due)
+        if (!_dirty || _timestamp() < Volatile.Read(ref _due))
             return;
         lock (_gate)
             if (_dirty && _timestamp() >= _due)
@@ -110,7 +110,9 @@ public sealed class RunSkillImpactModule(
         _lastSave = null;
         _runId = id;
         RunSkillImpactPersistedState? restored = null;
-        if (_store != null)
+        // A just-interrupted run may still be saving, or completion may be deleting it.
+        // On timeout prefer a fresh tracker to reading a stale file mid-replacement.
+        if (_store != null && _tail.Wait(500))
         {
             Access(() => _store.TryLoad(id!, out restored), "load");
             if (restored == null)
@@ -174,7 +176,7 @@ public sealed class RunSkillImpactModule(
         replay(_tracker);
         if (_store != null)
         {
-            _due = _timestamp() + 3 * Stopwatch.Frequency;
+            Volatile.Write(ref _due, _timestamp() + 3 * Stopwatch.Frequency);
             _dirty = true;
         }
     }

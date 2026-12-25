@@ -13,7 +13,7 @@ public sealed class LiveStreamOverlayFeed(
     private LiveStreamOverlaySnapshot _latest = LiveStreamOverlaySnapshot.Inactive;
     private float _nextPoll;
     private float _nextRefresh;
-    private bool _dirty = true;
+    private volatile bool _dirty = true;
 
     public void Invalidate() => _dirty = true;
 
@@ -24,8 +24,12 @@ public sealed class LiveStreamOverlayFeed(
 
         if (inRun != null && !inRun())
         {
-            _latest = LiveStreamOverlaySnapshot.Inactive;
-            writer.MarkInactive();
+            if (_latest.InRun || now >= _nextPoll)
+            {
+                _nextPoll = now + 0.25f;
+                _latest = LiveStreamOverlaySnapshot.Inactive;
+                writer.MarkInactive();
+            }
             return;
         }
 

@@ -5,11 +5,24 @@ internal sealed class BppDockLayoutSyncTracker
 {
     private static readonly float[] DelayedProbeSeconds = [0.25f, 0.5f, 1f, 2f, 4f, 8f];
     private float _interval = 2f;
-    private (float X, float Y, bool Available, bool Live)? _layout;
+    private (
+        float X,
+        float Y,
+        bool Available,
+        bool Live,
+        (float X, float Y)? LivePosition
+    )? _layout;
 
-    internal void ObserveLayout(float x, float y, bool available, bool live, float now)
+    internal void ObserveLayout(
+        float x,
+        float y,
+        bool available,
+        bool live,
+        float now,
+        (float X, float Y)? livePosition
+    )
     {
-        var layout = (x, y, available, live);
+        var layout = (x, y, available, live, livePosition);
         if (_layout == layout)
             return;
         _layout = layout;

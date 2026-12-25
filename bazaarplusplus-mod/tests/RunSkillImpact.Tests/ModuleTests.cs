@@ -30,6 +30,23 @@ public sealed class ModuleTests : Fixture, IDisposable
     }
 
     [Fact]
+    public void Reinitialization_after_completion_does_not_restore_the_deleted_ledger()
+    {
+        using var module = Start("run");
+        module.ObserveGameStateSync(new([Skill("s", Gain())], Attr("Gold", 0)));
+        module.ObserveGameSim(new([Execute("s")]));
+        module.Flush();
+        var store = new RunSkillImpactStateStore(DirectoryPath);
+        Assert.True(store.TryLoad("run", out var saved));
+        Assert.Single(saved!.Ledger["s"]);
+        Exit(RunExitKind.Completed);
+        _context.IsInGameRun = true;
+        _bus.Publish(new RunInitializedObserved { RunId = "run" });
+        Assert.Null(module.TryGetRecord("s"));
+        Assert.False(store.TryLoad("run", out _));
+    }
+
+    [Fact]
     public void Trailing_debounce_detaches_mutable_state_and_dispose_drains_the_last_revision()
     {
         long time = 0;

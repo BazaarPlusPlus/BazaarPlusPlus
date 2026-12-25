@@ -48,7 +48,27 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
 
     public RunLogSessionState CreateRun(RunLogCreateRequest request)
     {
-        return _innerStore.CreateRun(request);
+        // The caller needs the effective ID before it can append events. Resolve collisions
+        // on the same writer that commits the previous run's terminal status.
+        var created = new TaskCompletionSource<RunLogSessionState>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        EnqueueWrite(
+            RunLogStoreWriteOperation.CreateRun,
+            request.RunId,
+            () =>
+            {
+                try
+                {
+                    created.SetResult(_innerStore.CreateRun(request));
+                }
+                catch (Exception ex)
+                {
+                    created.SetException(ex);
+                }
+            }
+        );
+        return created.Task.GetAwaiter().GetResult();
     }
 
     // The terminal write follows account updates in FIFO order.

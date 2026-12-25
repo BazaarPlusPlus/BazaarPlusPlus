@@ -183,12 +183,15 @@ internal sealed class BppPanelDockButtonsController
             ObserveLiveBuildBlocker(_hasAvailableLiveBuildLayout ? null : liveBuildBlocker);
         }
         var position = _dockButtonRect.localPosition;
+        var livePosition =
+            _liveBuildButtonRect == null ? (Vector3?)null : _liveBuildButtonRect.localPosition;
         _layoutSync.ObserveLayout(
             position.x,
             position.y,
             available,
             _hasAvailableLiveBuildLayout,
-            Time.realtimeSinceStartup
+            Time.realtimeSinceStartup,
+            livePosition is { } live ? (live.x, live.y) : null
         );
         SetLayoutAvailable(available);
         _layoutLogState.Observe(ToLayoutObservation(available, blockerName));

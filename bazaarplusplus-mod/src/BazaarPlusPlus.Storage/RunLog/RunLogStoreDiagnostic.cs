@@ -17,6 +17,7 @@ public enum RunLogStoreWriteOperation
     CompleteRun,
     MarkRunAbandoned,
     AttachBattle,
+    CreateRun,
 }
 
 public sealed class RunLogStoreDiagnostic
