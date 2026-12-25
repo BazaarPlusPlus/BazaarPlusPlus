@@ -48,6 +48,9 @@ public sealed class IosDirectLoginPatchesTests
         typeof(IosBundledTranslationFallbackPatch),
         typeof(IosActiveLocaleDownloadPatch),
         typeof(IosOnDemandLocaleSwitchPatch),
+        typeof(IosFmodSoundManagerPatches),
+        typeof(IosSoundBankLoaderAsyncPatch),
+        typeof(IosSoundMenuMusicSweepPatch),
     ];
 
     static IosDirectLoginPatchesTests()
@@ -671,6 +674,217 @@ public sealed class IosDirectLoginPatchesTests
         Assert.Equal(3, started.Count);
 
         preloader.Stop();
+    }
+
+    [Fact]
+    public void Ios_fmod_bank_policy_protects_core_banks_and_maintains_two_track_sliding_window()
+    {
+        // 1. Built-in & manager-configured core/master/common/menu/SFX/UI banks are always protected
+        Assert.True(IosFmodBankPolicy.IsProtectedBank(null));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank(""));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("   "));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Master"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Master.strings"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Master.assets"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Common"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Common.assets"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Menu"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("Menu.assets"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("SFX"));
+        Assert.True(IosFmodBankPolicy.IsProtectedBank("UI"));
+        Assert.True(
+            IosFmodBankPolicy.IsProtectedBank("CustomCoreBank", ["CustomCoreBank", "OtherCore"])
+        );
+        Assert.False(IosFmodBankPolicy.IsProtectedBank("Music_Vanessa_01_AtTheHelm"));
+        Assert.False(IosFmodBankPolicy.IsProtectedBank("Music_Vanessa_01_AtTheHelm.assets"));
+
+        // 2. Multi-track album sliding window: Track 0 -> Track 1 -> wrap-around Track 3 -> Track 0
+        IosFmodBankPolicy.BankPair[] album =
+        [
+            new("Music_Van_01", "Music_Van_01.assets"),
+            new("Music_Van_02", "Music_Van_02.assets"),
+            new("Music_Van_03", "Music_Van_03.assets"),
+            new("Music_Van_04", "Music_Van_04.assets"),
+        ];
+
+        IosFmodBankPolicy.LoadedBankSnapshot[] coreAndNonMusic =
+        [
+            new("Master.strings", IosFmodBankPolicy.BankCategory.Master),
+            new("Master", IosFmodBankPolicy.BankCategory.Master),
+            new("Master.assets", IosFmodBankPolicy.BankCategory.Master),
+            new("Common", IosFmodBankPolicy.BankCategory.Sfx),
+            new("Common.assets", IosFmodBankPolicy.BankCategory.Sfx),
+            new("BoardIce", IosFmodBankPolicy.BankCategory.Sfx),
+            new("BoardIce.assets", IosFmodBankPolicy.BankCategory.Sfx),
+            new("VO_Heroes_Vanessa.assets", IosFmodBankPolicy.BankCategory.Vo),
+        ];
+
+        // On Track 0 with only Track 0 loaded: keep {0, 1}, unload nothing, preload Track 1
+        var plan0 = IosFmodBankPolicy.PlanMusicWindow(
+            album,
+            activeTrackIndex: 0,
+            [
+                .. coreAndNonMusic,
+                new("Music_Van_01", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_01.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal(0, plan0.ActiveTrackIndex);
+        Assert.Equal(1, plan0.NextTrackIndex);
+        Assert.Empty(plan0.InactiveTrackPairsToUnload);
+        Assert.Empty(plan0.OrphanedMusicBanksToUnload);
+        Assert.Equal(album[1], plan0.NextTrackToPreload);
+
+        // Transition to Track 1 (Tracks 0 & 1 loaded + an orphan from a previous board):
+        // keeps {1, 2}, unloads Track 0 pair + old board orphan, preloads Track 2, preserves all core/SFX/VO
+        var plan1 = IosFmodBankPolicy.PlanMusicWindow(
+            album,
+            activeTrackIndex: 1,
+            [
+                .. coreAndNonMusic,
+                new("Music_Van_01", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_01.assets", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_02", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_02.assets", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_OldBoard_01.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal(1, plan1.ActiveTrackIndex);
+        Assert.Equal(2, plan1.NextTrackIndex);
+        Assert.Equal([album[0]], plan1.InactiveTrackPairsToUnload);
+        Assert.Equal(["Music_OldBoard_01.assets"], plan1.OrphanedMusicBanksToUnload);
+        Assert.Equal(album[2], plan1.NextTrackToPreload);
+
+        // Wrap-around on last track (Track 3): next track is Track 0, Track 2 is unloaded
+        var planWrap = IosFmodBankPolicy.PlanMusicWindow(
+            album,
+            activeTrackIndex: 3,
+            [
+                .. coreAndNonMusic,
+                new("Music_Van_03", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_03.assets", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_04", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_04.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal(0, planWrap.NextTrackIndex);
+        Assert.Equal([album[2]], planWrap.InactiveTrackPairsToUnload);
+        Assert.Equal(album[0], planWrap.NextTrackToPreload);
+
+        // 3. Single-track and two-track soundtracks never unload active or next track
+        var singlePlan = IosFmodBankPolicy.PlanMusicWindow(
+            [album[0]],
+            activeTrackIndex: 0,
+            [
+                .. coreAndNonMusic,
+                new("Music_Van_01", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_01.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Null(singlePlan.NextTrackIndex);
+        Assert.Null(singlePlan.NextTrackToPreload);
+        Assert.Empty(singlePlan.InactiveTrackPairsToUnload);
+
+        var twoTrackPlan = IosFmodBankPolicy.PlanMusicWindow(
+            [album[0], album[1]],
+            activeTrackIndex: 1,
+            [
+                .. coreAndNonMusic,
+                new("Music_Van_01", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_01.assets", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_02", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Van_02.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal(0, twoTrackPlan.NextTrackIndex);
+        Assert.Null(twoTrackPlan.NextTrackToPreload);
+        Assert.Empty(twoTrackPlan.InactiveTrackPairsToUnload);
+
+        // 4. Real-world edge cases from 1.0.13639 catalog:
+        //    - Duplicate consecutive banks (Music_Soundtrack_Ice_SO repeats Music_Ice_05_Desolation)
+        //    - Trailing whitespace bank name (Music_Soundtrack_Mak_SO: "Music_Mak_06_YyhansProcession.assets ")
+        IosFmodBankPolicy.BankPair[] iceTracks =
+        [
+            new("Music_Ice_04_Auroras", "Music_Ice_04_Auroras.assets"),
+            new("Music_Ice_05_Desolation", "Music_Ice_05_Desolation.assets"),
+            new("Music_Ice_05_Desolation", "Music_Ice_05_Desolation.assets"),
+            new("Music_Mak_06_YyhansProcession", "Music_Mak_06_YyhansProcession.assets "),
+        ];
+        var dupPlan = IosFmodBankPolicy.PlanMusicWindow(
+            iceTracks,
+            activeTrackIndex: 1,
+            [
+                new("Music_Ice_04_Auroras", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Ice_04_Auroras.assets", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Ice_05_Desolation", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Ice_05_Desolation.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal([iceTracks[0]], dupPlan.InactiveTrackPairsToUnload);
+        Assert.Null(dupPlan.NextTrackToPreload); // track 2 shares loaded bank with track 1
+        Assert.DoesNotContain("Music_Ice_05_Desolation", dupPlan.OrphanedMusicBanksToUnload);
+
+        var trailingSpacePlan = IosFmodBankPolicy.PlanMusicWindow(
+            iceTracks,
+            activeTrackIndex: 2,
+            [
+                new("Music_Ice_05_Desolation", IosFmodBankPolicy.BankCategory.Music),
+                new("Music_Ice_05_Desolation.assets", IosFmodBankPolicy.BankCategory.Music),
+            ]
+        );
+        Assert.Equal(iceTracks[3], trailingSpacePlan.NextTrackToPreload);
+
+        // 5. Full music sweep (on UnloadSoundTrack / return to Main Menu) unloads ONLY non-protected Music banks
+        var swept = IosFmodBankPolicy.SelectMusicBanksForFullSweep([
+            .. coreAndNonMusic,
+            new("Master", IosFmodBankPolicy.BankCategory.Music),
+            new("Menu.assets", IosFmodBankPolicy.BankCategory.Music),
+            new("Music_Van_01", IosFmodBankPolicy.BankCategory.Music),
+            new("Music_Van_01.assets", IosFmodBankPolicy.BankCategory.Music),
+            new("Music_Van_02.assets", IosFmodBankPolicy.BankCategory.Music),
+        ]);
+        Assert.Equal(["Music_Van_01", "Music_Van_01.assets", "Music_Van_02.assets"], swept);
+
+        // 6. Null / empty / out-of-range inputs are safe and never throw
+        var nullPlan = IosFmodBankPolicy.PlanMusicWindow(null, -1, null);
+        Assert.Equal(-1, nullPlan.ActiveTrackIndex);
+        Assert.Empty(nullPlan.InactiveTrackPairsToUnload);
+        Assert.Empty(nullPlan.OrphanedMusicBanksToUnload);
+        Assert.Null(nullPlan.NextTrackToPreload);
+        Assert.Empty(IosFmodBankPolicy.SelectMusicBanksForFullSweep(null));
+    }
+
+    [Fact]
+    public void Ios_vo_bank_lru_capacity_evicts_inactive_banks_while_protecting_in_use_vo()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var lruType = runtime.GetType("VOBankLru", throwOnError: true)!;
+        var lru = Activator.CreateInstance(
+            lruType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            [IosFmodBankPolicy.IosVoBankCacheCapacity],
+            null
+        )!;
+        var touch = lruType.GetMethod("Touch", BindingFlags.Instance | BindingFlags.Public)!;
+        var takeEvictions = lruType.GetMethod(
+            "TakeEvictions",
+            BindingFlags.Instance | BindingFlags.Public
+        )!;
+        var contains = lruType.GetMethod("Contains", BindingFlags.Instance | BindingFlags.Public)!;
+        var countProp = lruType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public)!;
+
+        touch.Invoke(lru, ["VO_Heroes_Vanessa"]); // Player hero (always in use)
+        touch.Invoke(lru, ["VO_Heroes_Pyg"]); // Old opponent 1
+        touch.Invoke(lru, ["VO_Heroes_Mak"]); // Old opponent 2
+        touch.Invoke(lru, ["VO_Heroes_Karnok"]); // Active opponent (in use)
+
+        Predicate<string> inUse = name => name is "VO_Heroes_Vanessa" or "VO_Heroes_Karnok";
+        var evicted = (List<string>)takeEvictions.Invoke(lru, [inUse])!;
+        Assert.Equal(["VO_Heroes_Pyg"], evicted);
+        Assert.Equal(IosFmodBankPolicy.IosVoBankCacheCapacity, (int)countProp.GetValue(lru)!);
+        Assert.True((bool)contains.Invoke(lru, ["VO_Heroes_Vanessa"])!);
+        Assert.True((bool)contains.Invoke(lru, ["VO_Heroes_Karnok"])!);
     }
 
     private sealed class TrackingLease : IDisposable
