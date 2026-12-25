@@ -171,6 +171,7 @@ internal sealed partial class HistoryPanelView
         var detail = DesktopKit.Rect(_layout!, "Detail");
         detail.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
         var column = Column(detail, InGameSizes.Space8);
+        column.childAlignment = TextAnchor.LowerLeft;
         column.padding = new RectOffset(24, 24, 24, 20);
 
         var opponent = Line(detail, "OpponentHead", InGameSizes.Space8);
