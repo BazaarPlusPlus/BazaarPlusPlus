@@ -127,6 +127,48 @@ public class ReleaseCacheTest {
         assertNotNull(cache().manifest().manifest.app);
     }
 
+    @Test(timeout = 5000)
+    public void interruptBeforeTimeoutReadsDiskCacheAndRestoresInterrupt() throws Exception {
+        assertInterruptedFallback(true);
+    }
+
+    @Test(timeout = 5000)
+    public void interruptAfterTimeoutKeepsStaleCacheAndRestoresInterrupt() throws Exception {
+        assertInterruptedFallback(false);
+    }
+
+    private void assertInterruptedFallback(boolean beforeTimeout) throws Exception {
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        assertFalse(cache().manifest().fromCache);
+        Thread caller = Thread.currentThread();
+        CountDownLatch release = new CountDownLatch(1);
+        ReleaseCache slow = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, url -> () -> {
+            if (beforeTimeout) caller.interrupt();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            throw new IOException("offline");
+        }, () -> {
+            assertFalse("fallback reads must run before interrupt restoration", Thread.currentThread().isInterrupted());
+            return null;
+        });
+        try {
+            ReleaseCache.ManifestState result = slow.launchManifest(beforeTimeout ? 2500 : 0, manifest -> {
+                assertFalse(beforeTimeout);
+                caller.interrupt();
+                return false;
+            });
+            assertTrue(Thread.interrupted());
+            assertTrue(result.fromCache);
+            assertNotNull(result.manifest.app);
+        } finally {
+            Thread.interrupted();
+            release.countDown();
+        }
+    }
+
     private ReleaseCache.ManifestState launchWithStaleCache(Download.Source response) throws Exception {
         served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
         assertFalse(cache().manifest().fromCache);

@@ -5,6 +5,7 @@ import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -54,6 +55,7 @@ public final class ReleaseCache {
     }
 
     ManifestState launchManifest(long budgetMs, Predicate<PlatformManifest> admitsInstalled) throws IOException {
+        Objects.requireNonNull(admitsInstalled, "admitsInstalled");
         String key = new File(dir, "manifest.json").getAbsolutePath() + '\0' + origin.base;
         FutureTask<ManifestState> candidate = new FutureTask<>(this::manifest);
         FutureTask<ManifestState> refresh = REFRESHES.putIfAbsent(key, candidate);
@@ -80,8 +82,12 @@ public final class ReleaseCache {
                 return refresh.get();
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return refreshFailed(local, e);
+            try {
+                // Read the disk fallback before restoring the flag so NIO can open the cache.
+                return refreshFailed(local, e);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
         } catch (ExecutionException e) {
             return refreshFailed(local, e.getCause());
         }
