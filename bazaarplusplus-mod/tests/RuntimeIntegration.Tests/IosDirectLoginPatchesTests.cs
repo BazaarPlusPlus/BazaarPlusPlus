@@ -746,6 +746,102 @@ public sealed class IosDirectLoginPatchesTests
     }
 
     [Fact]
+    public void Preloader_backs_off_when_locators_throw_before_catalog_is_recorded()
+    {
+        var now = 0f;
+        var locatorCalls = 0;
+        var throwFromLocators = true;
+        var started = 0;
+        var preloader = new IosHeroCardBundlePreloader(
+            new InMemoryBppEventBus(),
+            () => true,
+            () => EHero.Vanessa,
+            () => 0,
+            (_, _, _) =>
+            {
+                started++;
+                return new TrackingLease();
+            },
+            () => now,
+            () => false,
+            () =>
+            {
+                locatorCalls++;
+                if (throwFromLocators)
+                    throw new InvalidOperationException("catalog not ready");
+                return [new object()];
+            }
+        );
+
+        // Initial throw backs off for 30s without re-invoking _locators() on every message
+        preloader.RefreshForActiveHero();
+        Assert.Equal(1, locatorCalls);
+        now = 10f;
+        preloader.RefreshForActiveHero();
+        now = 29f;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(1, locatorCalls);
+
+        // Retry at 30s throws again and backs off for 60s
+        now = 30f;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(2, locatorCalls);
+        now = 89f;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(2, locatorCalls);
+
+        // Retry at 90s succeeds cleanly
+        throwFromLocators = false;
+        now = 90f;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(3, locatorCalls);
+        Assert.Equal(1, started);
+    }
+
+    [Fact]
+    public void Preloader_release_for_memory_pressure_disposes_lease_without_breaking_next_hero_preload()
+    {
+        var hero = EHero.Vanessa;
+        var now = 10f;
+        var leases = new List<(string Label, TrackingLease Lease)>();
+        var preloader = new IosHeroCardBundlePreloader(
+            new InMemoryBppEventBus(),
+            () => true,
+            () => hero,
+            () => 0,
+            (label, _, _) =>
+            {
+                var lease = new TrackingLease();
+                leases.Add((label, lease));
+                return lease;
+            },
+            () => now,
+            () => false,
+            () => [new object()]
+        );
+
+        preloader.RefreshForActiveHero();
+        Assert.Single(leases);
+        Assert.False(leases[0].Lease.Disposed);
+
+        // Memory pressure releases active handle immediately and avoids immediate same-hero thrash
+        Assert.True(preloader.ReleaseForMemoryPressure());
+        Assert.True(leases[0].Lease.Disposed);
+        Assert.False(preloader.ReleaseForMemoryPressure());
+
+        now = 15f;
+        preloader.RefreshForActiveHero();
+        Assert.Single(leases);
+
+        // Switching to the next hero preloads immediately without waiting for cooldown
+        hero = EHero.Mak;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(2, leases.Count);
+        Assert.Equal("card_mak", leases[1].Label);
+        Assert.False(leases[1].Lease.Disposed);
+    }
+
+    [Fact]
     public void Ios_fmod_bank_policy_protects_core_banks_and_maintains_two_track_sliding_window()
     {
         // 1. Built-in & manager-configured core/master/common/menu/SFX/UI banks are always protected

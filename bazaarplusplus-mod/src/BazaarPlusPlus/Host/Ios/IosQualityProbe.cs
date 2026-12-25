@@ -8,48 +8,60 @@ namespace BazaarPlusPlus.Host.Ios;
 
 internal static class IosQualityProbe
 {
+    private static readonly string[] QualityProperties =
+    [
+        "antiAliasing",
+        "shadows",
+        "shadowCascades",
+        "shadowDistance",
+        "shadowResolution",
+        "vSyncCount",
+        "globalTextureMipmapLimit",
+    ];
+
+    internal static readonly string[] UrpProperties =
+    [
+        "renderScale",
+        "msaaSampleCount",
+        "supportsHDR",
+        "supportsCameraOpaqueTexture",
+        "supportsCameraDepthTexture",
+        "shadowDistance",
+        "shadowCascadeCount",
+        "mainLightShadowmapResolution",
+        "supportsSoftShadows",
+        "additionalLightsRenderingMode",
+    ];
+
     internal static bool Logged { get; private set; }
 
-    internal static void TryLog(RenderPipelineAsset? asset)
+    internal static string FormatQuality() =>
+        Format(typeof(QualitySettings), null, QualityProperties);
+
+    internal static string FormatUrp(RenderPipelineAsset asset) =>
+        Format(asset.GetType(), asset, UrpProperties);
+
+    internal static void TryLog(
+        RenderPipelineAsset? asset,
+        string? initialQuality = null,
+        string? initialUrp = null
+    )
     {
         if (Logged || asset == null)
             return;
         Logged = true;
         try
         {
+            var currentQuality = FormatQuality();
+            var currentUrp = FormatUrp(asset);
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Touch, "touch.ios.quality"),
                 ("screen", $"{Screen.width}x{Screen.height}"),
                 ("qualityLevel", QualitySettings.GetQualityLevel()),
-                (
-                    "quality",
-                    Format(
-                        typeof(QualitySettings),
-                        null,
-                        "antiAliasing",
-                        "shadowCascades",
-                        "shadowDistance",
-                        "shadowResolution",
-                        "vSyncCount",
-                        "globalTextureMipmapLimit"
-                    )
-                ),
-                (
-                    "urp",
-                    Format(
-                        asset.GetType(),
-                        asset,
-                        "renderScale",
-                        "msaaSampleCount",
-                        "supportsHDR",
-                        "supportsCameraOpaqueTexture",
-                        "supportsCameraDepthTexture",
-                        "shadowDistance",
-                        "shadowCascadeCount",
-                        "mainLightShadowmapResolution",
-                        "additionalLightsRenderingMode"
-                    )
-                )
+                ("quality", initialQuality ?? currentQuality),
+                ("urp", initialUrp ?? currentUrp),
+                ("appliedQuality", currentQuality),
+                ("appliedUrp", currentUrp)
             );
         }
         catch (Exception exception)

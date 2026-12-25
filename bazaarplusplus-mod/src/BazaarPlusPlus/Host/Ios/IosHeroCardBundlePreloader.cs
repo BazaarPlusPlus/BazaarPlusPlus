@@ -26,6 +26,7 @@ namespace BazaarPlusPlus.Host.Ios;
 internal sealed class IosHeroCardBundlePreloader : IBppFeature
 {
     private const int ThermalSkipThreshold = 2;
+    internal const float MemoryPressureCooldownSeconds = 30f;
 
     private readonly IBppEventBus _eventBus;
     private readonly Func<bool> _isEnabled;
@@ -42,7 +43,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
     private readonly Func<bool> _lowPower;
     private readonly Func<IEnumerable<object>> _locators;
     private object[]? _blockedCatalog;
-    private float _retryAt;
+    private float _retryAt = float.NegativeInfinity;
     private float _retryDelay = 30f;
 
     internal IosHeroCardBundlePreloader(IBppEventBus eventBus)
@@ -235,14 +236,20 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
 
         try
         {
-            if (_blockedCatalog != null)
+            if (_blockedCatalog == null)
+            {
+                if (_now() < _retryAt)
+                    return;
+            }
+            else if (!_blockedCatalog.SequenceEqual(_locators()))
             {
                 // Addressables replaces resource locators on catalog updates. Compare identities
                 // without looking up labels or traversing bundle dependencies on every message.
-                if (!_blockedCatalog.SequenceEqual(_locators()))
-                    ResetRetry();
-                else if (_now() < _retryAt)
-                    return;
+                ResetRetry();
+            }
+            else if (_now() < _retryAt)
+            {
+                return;
             }
             if (
                 _readThermalState() >= ThermalSkipThreshold
@@ -270,8 +277,26 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         }
         catch (Exception)
         {
+            _blockedCatalog = null;
             BackOff();
         }
+    }
+
+    internal bool ReleaseForMemoryPressure()
+    {
+        var handle = _activeHandle;
+        _activeHandle = null;
+        _blockedCatalog = null;
+        _retryAt = _now() + MemoryPressureCooldownSeconds;
+        _retryDelay = 30f;
+        if (handle == null)
+            return false;
+        try
+        {
+            handle.Dispose();
+        }
+        catch (Exception) { }
+        return true;
     }
 
     private void BackOff()
@@ -283,7 +308,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
     private void ResetRetry()
     {
         _blockedCatalog = null;
-        _retryAt = 0;
+        _retryAt = float.NegativeInfinity;
         _retryDelay = 30f;
     }
 

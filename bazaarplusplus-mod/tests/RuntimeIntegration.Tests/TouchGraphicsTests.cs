@@ -4,8 +4,11 @@ using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Patches.ScreenFill;
+using BazaarPlusPlus.TestSupport;
 using UnityEngine;
 using Xunit;
 
@@ -27,42 +30,82 @@ public sealed class TouchGraphicsTests : IDisposable
         L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
         var store = IniSettingsStore.Open(_path);
         var config = new BppSettings(store, SettingsPlatform.Mobile);
+        Assert.DoesNotContain("KeepScreenAwake", TestInputs.Scratch(_path));
+
         var graphics = new TouchGraphicsSettings(store);
         var registry = new SettingsDockEntryRegistry();
         graphics.Register(registry);
         var rows = registry
             .MaterializeWithOrder(config)
             .ToDictionary(x => x.Definition.Key, x => x.Definition);
-        Assert.False(config.KeepScreenAwakeConfig!.Value);
+        Assert.False(graphics.KeepScreenAwake);
         rows["KeepScreenAwake"].WriteToggle!(true);
-        Assert.True(
-            new BppSettings(IniSettingsStore.Open(_path), SettingsPlatform.Mobile)
-                .KeepScreenAwakeConfig!
-                .Value
-        );
+        Assert.True(new TouchGraphicsSettings(IniSettingsStore.Open(_path)).KeepScreenAwake);
+
         var rate = rows["FrameRatePriority"];
         var scale = rows["RenderScale"];
+        Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
         Assert.Equal(30, graphics.TargetFrameRate);
         Assert.Null(graphics.RenderScale);
         Assert.Equal(
             new[] { "100%", "80%", "67%", "50%" },
             scale.ResolveChoiceState!("en").Options
         );
-        Assert.Equal(2, rate.ResolveChoiceState!("en").Options.Count);
+        Assert.Equal(
+            new[] { "30 FPS · Battery saver", "Auto · Adaptive", "60 FPS · Smooth" },
+            rate.ResolveChoiceState!("en").Options
+        );
+        Assert.Equal(
+            new[] { "30 帧 · 省电", "自动 · 自适应", "60 帧 · 流畅" },
+            rate.ResolveChoiceState!("zh-CN").Options
+        );
+        L.Install(() => "zh-CN", () => BppChineseLocaleMode.Taiwan);
+        Assert.Equal(
+            new[] { "30 幀 · 省電", "自動 · 自適應", "60 幀 · 流暢" },
+            rate.ResolveChoiceState!("zh-CN").Options
+        );
+
         rate.SelectStandardChoice!(1);
+        Assert.Equal(TouchFrameRateMode.Auto, graphics.FrameRateMode);
+        Assert.Equal(30, graphics.TargetFrameRate);
+        Assert.Equal(
+            TouchFrameRateMode.Auto,
+            new TouchGraphicsSettings(IniSettingsStore.Open(_path)).FrameRateMode
+        );
+
+        rate.SelectStandardChoice!(2);
+        Assert.Equal(TouchFrameRateMode.Smooth60, graphics.FrameRateMode);
         Assert.Equal(60, graphics.TargetFrameRate);
         scale.SelectStandardChoice!(1);
         Assert.Equal(0.8f, graphics.RenderScale);
         scale.SelectStandardChoice(2);
         var restored = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
         Assert.Equal(0.67f, restored.RenderScale);
+        Assert.Equal(TouchFrameRateMode.Smooth60, restored.FrameRateMode);
         Assert.Equal(60, restored.TargetFrameRate);
         scale.SelectStandardChoice(3);
         Assert.Equal(0.5f, graphics.RenderScale);
         scale.SelectStandardChoice(0);
         rate.SelectStandardChoice(0);
         Assert.Null(graphics.RenderScale);
+        Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
         Assert.Equal(30, graphics.TargetFrameRate);
+    }
+
+    [Theory]
+    [InlineData("true", "Smooth60")]
+    [InlineData("false", "Battery30")]
+    [InlineData("Auto", "Auto")]
+    [InlineData("60", "Smooth60")]
+    [InlineData("30", "Battery30")]
+    public void Legacy_and_current_frame_rate_config_values_load_cleanly(
+        string raw,
+        string expectedMode
+    )
+    {
+        File.WriteAllText(_path, $"[Graphics]\nFrameRatePriority = {raw}\n");
+        var settings = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
+        Assert.Equal(Enum.Parse<TouchFrameRateMode>(expectedMode), settings.FrameRateMode);
     }
 
     [Theory]
@@ -285,10 +328,499 @@ public sealed class TouchGraphicsTests : IDisposable
     [InlineData("iPhone16,1", 1200, 1000, true)]
     [InlineData("iPad13,1", 2400, 1080, true)]
     [InlineData("Fold", 2400, 1080, true)]
+    [InlineData("", 2556, 1179, true)]
+    [InlineData(null, 2556, 1179, true)]
     public void Camera_hook_is_optional_only_on_wide_iphones(
-        string model,
+        string? model,
         int width,
         int height,
         bool required
     ) => Assert.Equal(required, TouchScreenFillCameraPatch.NeedsCameraHook(model, width, height));
+
+    private sealed class FakeQualitySettings : IQualitySettingsSurface
+    {
+        public int QualityLevel { get; set; } = 2;
+        public int AntiAliasing { get; set; } = 4;
+        public ShadowQuality Shadows { get; set; } = ShadowQuality.All;
+        public int ShadowCascades { get; set; } = 2;
+        public float ShadowDistance { get; set; } = 40f;
+    }
+
+    private sealed class MultiLevelQualitySettings : IQualitySettingsSurface
+    {
+        public sealed class LevelState
+        {
+            public int AntiAliasing { get; set; }
+            public ShadowQuality Shadows { get; set; }
+            public int ShadowCascades { get; set; }
+            public float ShadowDistance { get; set; }
+        }
+
+        private readonly Dictionary<int, LevelState> _levels;
+
+        public MultiLevelQualitySettings(int initialLevel, Dictionary<int, LevelState> levels)
+        {
+            QualityLevel = initialLevel;
+            _levels = levels;
+        }
+
+        public int QualityLevel { get; set; }
+
+        public LevelState Level(int level) => _levels[level];
+
+        public int AntiAliasing
+        {
+            get => _levels[QualityLevel].AntiAliasing;
+            set => _levels[QualityLevel].AntiAliasing = value;
+        }
+
+        public ShadowQuality Shadows
+        {
+            get => _levels[QualityLevel].Shadows;
+            set => _levels[QualityLevel].Shadows = value;
+        }
+
+        public int ShadowCascades
+        {
+            get => _levels[QualityLevel].ShadowCascades;
+            set => _levels[QualityLevel].ShadowCascades = value;
+        }
+
+        public float ShadowDistance
+        {
+            get => _levels[QualityLevel].ShadowDistance;
+            set => _levels[QualityLevel].ShadowDistance = value;
+        }
+    }
+
+    private sealed class FakeUrpAsset
+    {
+        public int msaaSampleCount { get; set; } = 4;
+        public int shadowCascadeCount { get; set; } = 2;
+        public float shadowDistance { get; set; } = 40f;
+        public int mainLightShadowmapResolution { get; set; } = 2048;
+        public bool supportsSoftShadows { get; internal set; } = true;
+        public bool supportsCameraOpaqueTexture { get; set; } = true;
+        public bool supportsCameraDepthTexture { get; set; } = true;
+    }
+
+    private sealed class FieldBackedSoftShadowsUrpAsset
+    {
+        private bool m_SoftShadowsSupported = true;
+        public bool supportsSoftShadows => m_SoftShadowsSupported;
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_cap_msaa_and_shadows_preserve_opaque_depth_and_restore_on_dispose()
+    {
+        var quality = new FakeQualitySettings();
+        var urp1 = new FakeUrpAsset();
+        var urp2 = new FakeUrpAsset { msaaSampleCount = 8, mainLightShadowmapResolution = 4096 };
+        var surface1 = ReflectedUrpQualitySurface.TryCreateUnchecked(urp1, 101, () => true)!;
+        var surface2 = ReflectedUrpQualitySurface.TryCreateUnchecked(urp2, 202, () => true)!;
+
+        var overrides = new IosQualityOverrides(quality);
+
+        // Normal mode caps MSAA to 2, disables URP soft shadows, and caps shadows to HardOnly / 1 cascade / 20m / 1024px
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        Assert.Equal(2, quality.AntiAliasing);
+        Assert.Equal(ShadowQuality.HardOnly, quality.Shadows);
+        Assert.Equal(1, quality.ShadowCascades);
+        Assert.Equal(20f, quality.ShadowDistance);
+        Assert.Equal(2, urp1.msaaSampleCount);
+        Assert.Equal(1, urp1.shadowCascadeCount);
+        Assert.Equal(20f, urp1.shadowDistance);
+        Assert.Equal(1024, urp1.mainLightShadowmapResolution);
+        Assert.False(urp1.supportsSoftShadows);
+        Assert.True(urp1.supportsCameraOpaqueTexture);
+        Assert.True(urp1.supportsCameraDepthTexture);
+
+        // Low Power Mode disables MSAA (QualitySettings=0, URP=1)
+        overrides.Apply(lowPowerMode: true, thermalTier: 0, surface1);
+        Assert.Equal(0, quality.AntiAliasing);
+        Assert.Equal(1, urp1.msaaSampleCount);
+        Assert.False(urp1.supportsSoftShadows);
+        Assert.True(urp1.supportsCameraOpaqueTexture);
+        Assert.True(urp1.supportsCameraDepthTexture);
+
+        // Exiting LPM restores normal 2x MSAA cap while keeping soft shadows disabled
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        Assert.Equal(2, quality.AntiAliasing);
+        Assert.Equal(2, urp1.msaaSampleCount);
+        Assert.False(urp1.supportsSoftShadows);
+
+        // Thermal tier >= Serious (2) disables MSAA again
+        overrides.Apply(lowPowerMode: false, thermalTier: 2, surface1);
+        Assert.Equal(0, quality.AntiAliasing);
+        Assert.Equal(1, urp1.msaaSampleCount);
+
+        // Switching URP asset restores the previous asset (including supportsSoftShadows) and applies overrides to the new asset
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        Assert.Equal(4, urp1.msaaSampleCount);
+        Assert.Equal(2, urp1.shadowCascadeCount);
+        Assert.Equal(40f, urp1.shadowDistance);
+        Assert.Equal(2048, urp1.mainLightShadowmapResolution);
+        Assert.True(urp1.supportsSoftShadows);
+        Assert.Equal(2, urp2.msaaSampleCount);
+        Assert.Equal(1, urp2.shadowCascadeCount);
+        Assert.Equal(20f, urp2.shadowDistance);
+        Assert.Equal(1024, urp2.mainLightShadowmapResolution);
+        Assert.False(urp2.supportsSoftShadows);
+
+        // Dispose restores QualitySettings and active URP asset (including supportsSoftShadows) to original defaults
+        overrides.Dispose();
+        Assert.Equal(4, quality.AntiAliasing);
+        Assert.Equal(ShadowQuality.All, quality.Shadows);
+        Assert.Equal(2, quality.ShadowCascades);
+        Assert.Equal(40f, quality.ShadowDistance);
+        Assert.Equal(8, urp2.msaaSampleCount);
+        Assert.Equal(2, urp2.shadowCascadeCount);
+        Assert.Equal(40f, urp2.shadowDistance);
+        Assert.Equal(4096, urp2.mainLightShadowmapResolution);
+        Assert.True(urp2.supportsSoftShadows);
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_never_raise_already_lower_values()
+    {
+        var quality = new FakeQualitySettings
+        {
+            AntiAliasing = 0,
+            Shadows = ShadowQuality.Disable,
+            ShadowCascades = 0,
+            ShadowDistance = 12f,
+        };
+        var urp = new FakeUrpAsset
+        {
+            msaaSampleCount = 1,
+            shadowCascadeCount = 1,
+            shadowDistance = 10f,
+            mainLightShadowmapResolution = 512,
+            supportsSoftShadows = false,
+        };
+        var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(urp, 1, () => true)!;
+        using var overrides = new IosQualityOverrides(quality);
+
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        Assert.Equal(0, quality.AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Shadows);
+        Assert.Equal(0, quality.ShadowCascades);
+        Assert.Equal(12f, quality.ShadowDistance);
+        Assert.Equal(1, urp.msaaSampleCount);
+        Assert.Equal(1, urp.shadowCascadeCount);
+        Assert.Equal(10f, urp.shadowDistance);
+        Assert.Equal(512, urp.mainLightShadowmapResolution);
+        Assert.False(urp.supportsSoftShadows);
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_track_per_level_baselines_across_high_to_low_switches_and_dispose()
+    {
+        var quality = new MultiLevelQualitySettings(
+            initialLevel: 2,
+            new Dictionary<int, MultiLevelQualitySettings.LevelState>
+            {
+                [2] = new()
+                {
+                    AntiAliasing = 4,
+                    Shadows = ShadowQuality.All,
+                    ShadowCascades = 2,
+                    ShadowDistance = 40f,
+                },
+                [0] = new()
+                {
+                    AntiAliasing = 0,
+                    Shadows = ShadowQuality.Disable,
+                    ShadowCascades = 0,
+                    ShadowDistance = 10f,
+                },
+            }
+        );
+        var overrides = new IosQualityOverrides(quality);
+
+        // Apply on PC High (level 2): caps 4x -> 2x MSAA and shadows
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(2, quality.Level(2).AntiAliasing);
+        Assert.Equal(ShadowQuality.HardOnly, quality.Level(2).Shadows);
+        Assert.Equal(1, quality.Level(2).ShadowCascades);
+        Assert.Equal(20f, quality.Level(2).ShadowDistance);
+
+        // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
+        quality.QualityLevel = 0;
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+
+        // Dispose while on PC Low restores PC Low's own baseline (never writes PC High into PC Low)
+        overrides.Dispose();
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+
+        // Switching from applied PC High to an unapplied PC Low and disposing also leaves PC Low untouched
+        quality.QualityLevel = 2;
+        quality.Level(2).AntiAliasing = 4;
+        var secondOverrides = new IosQualityOverrides(quality);
+        secondOverrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(2, quality.Level(2).AntiAliasing);
+        quality.QualityLevel = 0;
+        secondOverrides.Dispose();
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_supports_soft_shadows_via_field_fallback_and_probe_includes_it()
+    {
+        var quality = new FakeQualitySettings();
+        var fieldOnlyUrp = new FieldBackedSoftShadowsUrpAsset();
+        var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(fieldOnlyUrp, 77, () => true)!;
+        Assert.Contains("supportsSoftShadows", IosQualityProbe.UrpProperties);
+        Assert.Equal(
+            "supportsSoftShadows=True",
+            IosQualityProbe.Format(
+                typeof(FieldBackedSoftShadowsUrpAsset),
+                fieldOnlyUrp,
+                "supportsSoftShadows"
+            )
+        );
+
+        var overrides = new IosQualityOverrides(quality);
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        Assert.False(fieldOnlyUrp.supportsSoftShadows);
+
+        overrides.Dispose();
+        Assert.True(fieldOnlyUrp.supportsSoftShadows);
+    }
+
+    [Fact]
+    public void Auto_fps_mode_boosts_on_input_holds_300ms_drops_to_30_paces_idle_and_respects_thermal_and_lpm()
+    {
+        var governor = new TouchPowerGovernor();
+        var thermal = 0;
+        var lowPower = 0;
+        governor.PollThermal(0f, () => thermal, () => lowPower);
+
+        // No false boost before first input
+        Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, false));
+
+        // Input boosts immediately to 60 and holds for 300ms after last input
+        Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+        Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.10f, false));
+        Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.15f, false));
+        // 300ms elapsed -> drops cleanly to 30
+        Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.05f, false));
+        Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.10f, false));
+
+        // Idle pacing at 30 FPS steady state drops to 15 Hz (interval 2) then 10 Hz (interval 3)
+        Assert.Equal(2, governor.TickIdleFrameInterval(2.5f, true, false, 30));
+        Assert.Equal(3, governor.TickIdleFrameInterval(17.5f, true, false, 30));
+        // Input immediately wakes interval to 1 and boosts FPS to 60
+        Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+        Assert.Equal(1, governor.TickIdleFrameInterval(0.016f, true, true, 60));
+
+        // Low Power Mode suppresses the 60 FPS boost even at nominal thermal
+        lowPower = 1;
+        Assert.True(governor.PollThermal(2.5f, () => thermal, () => lowPower));
+        Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+
+        // Exiting LPM restores the 60 FPS boost on input
+        lowPower = 0;
+        Assert.True(governor.PollThermal(2.5f, () => thermal, () => lowPower));
+        Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+
+        // Thermal Serious (>= 2) suppresses the 60 FPS boost
+        thermal = 2;
+        Assert.True(governor.PollThermal(2.5f, () => thermal, () => lowPower));
+        Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+
+        // Thermal Critical (3) caps at 15 FPS
+        thermal = 3;
+        Assert.True(governor.PollThermal(2.5f, () => thermal, () => lowPower));
+        Assert.Equal(15, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
+    }
+
+    [Fact]
+    public void Auto_fps_transitions_bypass_the_one_hz_quality_gate()
+    {
+        var schedule = new TouchRenderSchedule();
+        var writes = new List<int>();
+
+        // Initial 1 Hz check applies 30 FPS
+        var due0 = schedule.ApplyIntervalAndCheckQuality(3f, false, 1, 1, writes.Add);
+        Assert.True(due0);
+        Assert.True(schedule.ShouldApplyFrameRateNow(30, due0));
+
+        // Same FPS inside 1 Hz window is skipped
+        var due1 = schedule.ApplyIntervalAndCheckQuality(3.05f, false, 1, 1, writes.Add);
+        Assert.False(due1);
+        Assert.False(schedule.ShouldApplyFrameRateNow(30, due1));
+
+        // Touch boost to 60 FPS bypasses the 1 Hz gate immediately
+        var due2 = schedule.ApplyIntervalAndCheckQuality(3.10f, false, 1, 1, writes.Add);
+        Assert.False(due2);
+        Assert.True(schedule.ShouldApplyFrameRateNow(60, due2));
+
+        // Continued 60 FPS inside the 1 Hz window does not re-apply redundantly
+        var due3 = schedule.ApplyIntervalAndCheckQuality(3.20f, false, 1, 1, writes.Add);
+        Assert.False(due3);
+        Assert.False(schedule.ShouldApplyFrameRateNow(60, due3));
+
+        // 300ms tail expiration drops back to 30 FPS immediately inside the same 1 Hz window
+        var due4 = schedule.ApplyIntervalAndCheckQuality(3.45f, false, 1, 1, writes.Add);
+        Assert.False(due4);
+        Assert.True(schedule.ShouldApplyFrameRateNow(30, due4));
+
+        // Next 1 Hz window reconciles normally
+        var due5 = schedule.ApplyIntervalAndCheckQuality(4.05f, false, 1, 1, writes.Add);
+        Assert.True(due5);
+        Assert.True(schedule.ShouldApplyFrameRateNow(30, due5));
+    }
+
+    [Fact]
+    public void Download_probe_guards_exceptions_and_uses_runtime_or_observed_concurrency_limit()
+    {
+        var count = 4;
+        var probe = new TouchDownloadProbe(() => count, reflectedMax: 4);
+        Assert.False(probe.IsDownloading());
+        count = 3;
+        Assert.True(probe.IsDownloading());
+        count = 4;
+        Assert.False(probe.IsDownloading());
+
+        // Different runtime constant (e.g. lowered to 2 in a future game update)
+        var smallerCount = 2;
+        var smaller = new TouchDownloadProbe(() => smallerCount, reflectedMax: 2);
+        Assert.False(smaller.IsDownloading());
+        smallerCount = 1;
+        Assert.True(smaller.IsDownloading());
+
+        // Missing reflected constant falls back safely to max observed CurrentCount
+        var dynamicCount = 6;
+        var observed = new TouchDownloadProbe(() => dynamicCount, reflectedMax: null);
+        Assert.False(observed.IsDownloading());
+        dynamicCount = 5;
+        Assert.True(observed.IsDownloading());
+
+        // Exceptions and null semaphore fall back safely to false
+        var throwing = new TouchDownloadProbe(
+            () => throw new InvalidOperationException("broken"),
+            reflectedMax: 4
+        );
+        Assert.False(throwing.IsDownloading());
+        var missing = new TouchDownloadProbe(() => null, reflectedMax: 4);
+        Assert.False(missing.IsDownloading());
+    }
+
+    private sealed class InfoLogSink : IBppLogSink
+    {
+        public List<string> Lines { get; } = [];
+
+        public void Write(BppLogSeverity severity, string message)
+        {
+            if (severity == BppLogSeverity.Info)
+                Lines.Add(message);
+        }
+    }
+
+    [Fact]
+    public void Low_memory_handler_releases_caches_skips_unload_in_combat_rate_limits_and_unsubscribes()
+    {
+        var sink = new InfoLogSink();
+        BppLog.Install(sink);
+        Application.LowMemoryCallback? subscribed = null;
+        var heroReleases = 0;
+        var collectionReleases = 0;
+        var unloads = 0;
+        var inCombat = true;
+        var now = 10f;
+
+        var handler = new TouchMemoryPressureHandler(
+            cb => subscribed = cb,
+            cb =>
+            {
+                if (ReferenceEquals(subscribed, cb))
+                    subscribed = null;
+            },
+            () =>
+            {
+                heroReleases++;
+                return true;
+            },
+            () =>
+            {
+                collectionReleases++;
+                return true;
+            },
+            () => inCombat,
+            () => now,
+            () => unloads++
+        );
+        Assert.NotNull(subscribed);
+
+        // In combat: releases caches immediately, skips Resources.UnloadUnusedAssets()
+        subscribed!();
+        Assert.Equal(1, heroReleases);
+        Assert.Equal(1, collectionReleases);
+        Assert.Equal(0, unloads);
+
+        // Outside combat: invokes Resources.UnloadUnusedAssets()
+        inCombat = false;
+        subscribed();
+        Assert.Equal(2, heroReleases);
+        Assert.Equal(2, collectionReleases);
+        Assert.Equal(1, unloads);
+
+        // Bursty warning within 30s cooldown: releases caches, rate-limits UnloadUnusedAssets
+        now = 25f;
+        subscribed();
+        Assert.Equal(3, heroReleases);
+        Assert.Equal(3, collectionReleases);
+        Assert.Equal(1, unloads);
+
+        // After 30s cooldown: UnloadUnusedAssets runs again
+        now = 40f;
+        subscribed();
+        Assert.Equal(2, unloads);
+
+        // Collection warmup pauses under memory pressure
+        Assert.False(
+            CollectionTouchLifecycle.CanWarm(
+                playing: false,
+                frameSeconds: 0.03f,
+                lowPower: false,
+                memoryPressurePaused: true
+            )
+        );
+
+        // Dispose unsubscribes cleanly and ignores any subsequent invocation
+        handler.Dispose();
+        Assert.Null(subscribed);
+        handler.OnLowMemory();
+        Assert.Equal(2, unloads);
+
+        BppLog.Flush();
+        Assert.Contains(
+            sink.Lines,
+            line =>
+                line.Contains("event=touch.memory.low")
+                && line.Contains("unload_unused=skipped_combat")
+        );
+        Assert.Contains(
+            sink.Lines,
+            line =>
+                line.Contains("event=touch.memory.low") && line.Contains("unload_unused=invoked")
+        );
+        Assert.Contains(
+            sink.Lines,
+            line =>
+                line.Contains("event=touch.memory.low")
+                && line.Contains("unload_unused=rate_limited")
+        );
+    }
 }

@@ -235,8 +235,12 @@ internal sealed class DesktopComposition : IDisposable
         _core.Register(_supporterCatalogModule);
         _core.Register(_runLoggingModule);
         _core.Register(_bundleSealCoordinator);
+        IosHeroCardBundlePreloader? heroBundlePreloader = null;
         if (HostPlatformKey.IsIos)
-            _core.Register(new IosHeroCardBundlePreloader(eventBus));
+        {
+            heroBundlePreloader = new IosHeroCardBundlePreloader(eventBus);
+            _core.Register(heroBundlePreloader);
+        }
 
         _settingsDockRegistry.Register(BazaarDbBundleSettingsDockEntry.Create());
         _settingsDockRegistry.Register(FixedSupporterListSettingsDockEntry.Create());
@@ -443,7 +447,9 @@ internal sealed class DesktopComposition : IDisposable
             )
         );
         if (graphics != null)
-            _mountables.Register(new TouchHudMount(graphics, _voiceSubtitlesModule));
+            _mountables.Register(
+                new TouchHudMount(graphics, _voiceSubtitlesModule, heroBundlePreloader)
+            );
         _mountables.Register(
             new ComponentMount<CosmeticNameOverlayObserver>(
                 (observer, services) => observer.Initialize(services.Config)

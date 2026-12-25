@@ -31,6 +31,7 @@ internal enum CollectionPanelLogReasonCode
     UnsupportedHero,
     IdentityUnavailable,
     LocaleChange,
+    MemoryPressure,
     RuntimeDispose,
     StaticDataManagerChanged,
     TierTooltipMergeException,

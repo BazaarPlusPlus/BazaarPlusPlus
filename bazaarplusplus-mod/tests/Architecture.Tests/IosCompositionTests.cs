@@ -223,6 +223,10 @@ public sealed class IosCompositionTests
                 op => op.Targets("BazaarPlusPlus.Host.TouchVoicePlayback", "Tick")
             );
             Assert.Contains(mount, op => op.Targets("BazaarPlusPlus.Host.TouchGraphics", "Tick"));
+            Assert.Contains(
+                mount,
+                op => op.Targets("BazaarPlusPlus.Host.TouchMemoryPressureHandler", "Dispose")
+            );
             var playback = build.Type("BazaarPlusPlus.Host.TouchVoicePlayback").Instructions;
             Assert.Contains(
                 playback,
@@ -242,9 +246,21 @@ public sealed class IosCompositionTests
                 op => op.Targets("UnityEngine.Application", "set_targetFrameRate")
             );
             Assert.Contains(graphics, op => op.TargetMember == "set_RenderScale");
+            Assert.Contains(
+                graphics,
+                op => op.Targets("BazaarPlusPlus.Host.Ios.IosQualityOverrides", "Apply")
+            );
             Assert.DoesNotContain(
                 graphics,
                 op => op.Targets("UnityEngine.Screen", "SetResolution")
+            );
+            var hasInput = build
+                .Type("BazaarPlusPlus.Host.TouchGraphics")
+                .Methods.Single(m => m.Name == "HasInput")
+                .Instructions;
+            Assert.True(
+                hasInput.Count(op => op.TargetMember == "get_wasPressedThisFrame") >= 3,
+                "Expected wasPressedThisFrame on Keyboard, Touchscreen primaryTouch, and Pointer."
             );
         }
     }

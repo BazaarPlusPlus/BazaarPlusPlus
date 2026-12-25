@@ -58,6 +58,8 @@ internal sealed class CollectionCatalog
         return true;
     }
 
+    public bool HasCachedOrPendingWork => _cache != null || _buildSession != null;
+
     public CollectionCatalogWarmupStatus WarmupStatus { get; private set; } =
         CollectionCatalogWarmupStatus.WaitingForStaticData;
 

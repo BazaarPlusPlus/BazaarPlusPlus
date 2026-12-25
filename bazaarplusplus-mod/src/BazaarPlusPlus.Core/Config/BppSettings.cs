@@ -54,7 +54,6 @@ public sealed class BppSettings
     public ISetting<bool> EnableCombatStatusBarConfig { get; }
 
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
-    public ISetting<bool>? KeepScreenAwakeConfig { get; }
     public ISetting<bool>? EnableClassicHeroSelectionConfig { get; }
 
     public ISetting<float> CombatStatusBarSpeedMultiplierConfig { get; }
@@ -193,13 +192,6 @@ public sealed class BppSettings
                 "Enabled",
                 false,
                 "Desktop: show a direct hero picker on the left of the lobby."
-            );
-        else
-            KeepScreenAwakeConfig = config.Bind(
-                "Graphics",
-                "KeepScreenAwake",
-                false,
-                "Prevent automatic screen lock while the game is open."
             );
         EnableCombatStatusBarConfig = config.Bind(
             "CombatStatusBar",

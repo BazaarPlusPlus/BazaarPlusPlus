@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using BazaarPlusPlus.Mobile.Previews;
@@ -24,17 +25,22 @@ namespace BazaarPlusPlus.Host;
 /// iPad's, instead of letterboxing it. It mounts after the Overlay Panel Host, which ticks it,
 /// and after those panels.
 /// </summary>
-internal sealed class TouchHudMount(TouchGraphicsSettings settings, VoiceSubtitlesModule subtitles)
-    : IBppMountable
+internal sealed class TouchHudMount(
+    TouchGraphicsSettings settings,
+    VoiceSubtitlesModule subtitles,
+    IosHeroCardBundlePreloader? heroBundlePreloader = null
+) : IBppMountable
 {
     private TouchHud? _hud;
     private TouchGraphics? _graphics;
     private TouchVoicePlayback? _subtitles;
+    private TouchMemoryPressureHandler? _memoryPressure;
 
     public void Mount(GameObject host, IBppServices services)
     {
         var screenFill = new TouchScreenFill(new TouchScreenFillHost());
-        _graphics = new TouchGraphics(settings, services.Config);
+        _graphics = new TouchGraphics(settings);
+        _memoryPressure = new TouchMemoryPressureHandler(heroBundlePreloader);
         _subtitles = new TouchVoicePlayback(services);
         _hud = new TouchHud(
             new TouchHudData(
@@ -77,6 +83,8 @@ internal sealed class TouchHudMount(TouchGraphicsSettings settings, VoiceSubtitl
         _hud = null;
         _subtitles?.Dispose();
         _subtitles = null;
+        _memoryPressure?.Dispose();
+        _memoryPressure = null;
         _graphics?.Dispose();
         _graphics = null;
     }
