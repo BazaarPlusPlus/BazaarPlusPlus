@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Concurrent;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
@@ -12,6 +13,8 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Localization;
 using TheBazaar;
 using TheBazaar.UI.Tooltips;
@@ -26,6 +29,10 @@ internal sealed class DesktopRunSkillImpactFeed(
     IRunContext runContext
 )
 {
+    private static readonly ConcurrentDictionary<EPlayerAttributeType, string> AttributeNames =
+        new();
+    private static readonly ConcurrentDictionary<EActionCommandType, string> ActionNames = new();
+
     private readonly Dictionary<string, Guid> _instanceTemplates = new();
     private bool? _lastEnteredCombatWasPve;
     private CardTier? _lastEncounterTier;
@@ -34,11 +41,15 @@ internal sealed class DesktopRunSkillImpactFeed(
     {
         if (CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true)
             return;
+        if (message is NetMessageRunInitialized)
+        {
+            Reset();
+            return;
+        }
+        if (!config.EnableRunSkillImpactConfig.Value && ShouldSkipCollectionWhenDisabled())
+            return;
         switch (message)
         {
-            case NetMessageRunInitialized:
-                Reset();
-                break;
             case NetMessageGameStateSync { Data: { } snapshot } sync:
                 module.ObserveGameStateSync(ProjectSnapshot(snapshot, sync.MessageId));
                 break;
@@ -50,6 +61,9 @@ internal sealed class DesktopRunSkillImpactFeed(
                 break;
         }
     }
+
+    private static bool ShouldSkipCollectionWhenDisabled() =>
+        HostPlatformKey.IsIos || TouchPlatform.IsMobile;
 
     public string? TryResolveTooltipText(CardTooltipController controller)
     {
@@ -317,9 +331,41 @@ internal sealed class DesktopRunSkillImpactFeed(
             _ => null,
         };
 
-    internal RunSkillCombatSimInput ProjectCombat(CombatSim combat, string messageId) =>
-        new(
-            (combat.Frames ?? []).Where(f => f != null).Select(ProjectFrame).ToArray(),
+    internal RunSkillCombatSimInput ProjectCombat(CombatSim combat, string messageId)
+    {
+        var rawFrames = combat.Frames;
+        RunSkillCombatSimFrame[] projectedFrames;
+        if (rawFrames == null || rawFrames.Count == 0)
+        {
+            projectedFrames = Array.Empty<RunSkillCombatSimFrame>();
+        }
+        else
+        {
+            var nonNullCount = 0;
+            for (var i = 0; i < rawFrames.Count; i++)
+            {
+                if (rawFrames[i] != null)
+                    nonNullCount++;
+            }
+
+            if (nonNullCount == 0)
+            {
+                projectedFrames = Array.Empty<RunSkillCombatSimFrame>();
+            }
+            else
+            {
+                projectedFrames = new RunSkillCombatSimFrame[nonNullCount];
+                var write = 0;
+                for (var i = 0; i < rawFrames.Count; i++)
+                {
+                    if (rawFrames[i] is { } frame)
+                        projectedFrames[write++] = ProjectFrame(frame);
+                }
+            }
+        }
+
+        return new(
+            projectedFrames,
             _lastEnteredCombatWasPve ?? true,
             combat.Winner switch
             {
@@ -330,38 +376,66 @@ internal sealed class DesktopRunSkillImpactFeed(
             messageId,
             _lastEncounterTier
         );
+    }
 
     private RunSkillCombatSimFrame ProjectFrame(CombatSimFrame frame)
     {
-        var effects = new List<RunSkillEffectExecutedEvent>();
-        var auras = new List<RunSkillEffectAuraExecutedEvent>();
-        foreach (var e in frame.Events ?? [])
+        List<RunSkillEffectExecutedEvent>? effects = null;
+        List<RunSkillEffectAuraExecutedEvent>? auras = null;
+        if (frame.Events is { Count: > 0 } rawEvents)
         {
-            switch (e)
+            for (var i = 0; i < rawEvents.Count; i++)
             {
-                case CombatSimEventEffectExecuted a:
-                    effects.Add(
-                        Effect(a.EffectId, a.ActionType, a.Source, a.TriggerSource, a.Target)
-                    );
-                    break;
-                case CombatSimEventEffectAuraExecuted a:
-                    auras.Add(Aura(a.EffectId, a.Source, a.AppliedTo, a.RemovedFrom));
-                    break;
+                switch (rawEvents[i])
+                {
+                    case CombatSimEventEffectExecuted a:
+                        (effects ??= new List<RunSkillEffectExecutedEvent>()).Add(
+                            Effect(a.EffectId, a.ActionType, a.Source, a.TriggerSource, a.Target)
+                        );
+                        break;
+                    case CombatSimEventEffectAuraExecuted a:
+                        (auras ??= new List<RunSkillEffectAuraExecutedEvent>()).Add(
+                            Aura(a.EffectId, a.Source, a.AppliedTo, a.RemovedFrom)
+                        );
+                        break;
+                }
             }
         }
+
+        RunSkillPlayerAttributeUpdate[] playerUpdates;
+        var rawAttributes = frame.PlayerUpdates?.Attributes;
+        if (rawAttributes == null || rawAttributes.Count == 0)
+        {
+            playerUpdates = Array.Empty<RunSkillPlayerAttributeUpdate>();
+        }
+        else
+        {
+            playerUpdates = new RunSkillPlayerAttributeUpdate[rawAttributes.Count];
+            var index = 0;
+            foreach (var update in rawAttributes.Values)
+            {
+                playerUpdates[index++] = new RunSkillPlayerAttributeUpdate(
+                    AttributeName(update.AttributeType),
+                    update.PreviousValue,
+                    update.CurrentValue
+                );
+            }
+        }
+
         return new(
-            frame
-                .PlayerUpdates?.Attributes?.Values.Select(a => new RunSkillPlayerAttributeUpdate(
-                    a.AttributeType.ToString(),
-                    a.PreviousValue,
-                    a.CurrentValue
-                ))
-                .ToArray()
-                ?? [],
-            effects,
-            auras
+            playerUpdates,
+            (IReadOnlyList<RunSkillEffectExecutedEvent>?)effects
+                ?? Array.Empty<RunSkillEffectExecutedEvent>(),
+            (IReadOnlyList<RunSkillEffectAuraExecutedEvent>?)auras
+                ?? Array.Empty<RunSkillEffectAuraExecutedEvent>()
         );
     }
+
+    private static string AttributeName(EPlayerAttributeType attributeType) =>
+        AttributeNames.GetOrAdd(attributeType, static value => value.ToString());
+
+    private static string ActionName(EActionCommandType actionType) =>
+        ActionNames.GetOrAdd(actionType, static value => value.ToString());
 
     private Guid? SourceTemplate(InstanceId? source)
     {
@@ -383,7 +457,7 @@ internal sealed class DesktopRunSkillImpactFeed(
     ) =>
         new(
             effect,
-            action.ToString(),
+            ActionName(action),
             source?.Value,
             trigger?.Value,
             target is EffectTargetPlayer { Target: ECombatantId.Player },

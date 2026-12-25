@@ -15,6 +15,8 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
     private readonly IRemoteEmbeddedCatalogObserver<TSnapshot> _observer;
     private readonly TimeSpan _cacheDuration;
     private CatalogSnapshot<TSnapshot>? _snapshot;
+    private string? _cachedETag;
+    private bool _hasPersistedCache;
     private WarmFlight? _warmFlight;
     private RefreshFlight? _refreshFlight;
     private int _nextBackgroundRefreshTicket;
@@ -117,6 +119,8 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                 _disposed = true;
                 _generation++;
                 _snapshot = null;
+                _cachedETag = null;
+                _hasPersistedCache = false;
                 _warmCompleted = false;
                 _scheduledBackgroundRefreshTicket = null;
                 warmFlight = _warmFlight;
@@ -233,6 +237,7 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                     !PublishInitial(
                         flight,
                         snapshot,
+                        cacheDocument.Value.ETag,
                         generation,
                         publicationVersion,
                         cancellationToken
@@ -289,6 +294,7 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                     !PublishInitial(
                         flight,
                         snapshot,
+                        cachedETag: null,
                         generation,
                         publicationVersion,
                         cancellationToken
@@ -323,6 +329,7 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
     private bool PublishInitial(
         WarmFlight flight,
         CatalogSnapshot<TSnapshot> snapshot,
+        string? cachedETag,
         int generation,
         int publicationVersion,
         CancellationToken cancellationToken
@@ -340,6 +347,11 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                 return false;
 
             _snapshot = snapshot;
+            _hasPersistedCache = snapshot.Source == CatalogSource.Cache;
+            _cachedETag =
+                _hasPersistedCache && !string.IsNullOrWhiteSpace(cachedETag)
+                    ? cachedETag!.Trim()
+                    : null;
         }
 
         return ObserveIfCurrent(
@@ -588,10 +600,14 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
         CancellationToken cancellationToken
     )
     {
-        string? document;
+        var ifNoneMatch = await ResolveConditionalETagAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        RemoteCatalogDownloadResult download;
         try
         {
-            document = await _remote.DownloadAsync(cancellationToken).ConfigureAwait(false);
+            download = await DownloadRemoteAsync(ifNoneMatch, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -604,6 +620,45 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
             );
         }
 
+        if (download.NotModified)
+        {
+            var notModified = await TryCompleteNotModifiedAsync(
+                    flight,
+                    generation,
+                    download.ETag ?? ifNoneMatch,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (notModified.HasValue)
+                return notModified.Value;
+
+            // Disk cache disappeared while the conditional request was in flight: fall back to an
+            // unconditional full fetch to repopulate the cache cleanly.
+            try
+            {
+                download = await DownloadRemoteAsync(ifNoneMatch: null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return CatalogRefreshResult<TSnapshot>.Failure(
+                    new CatalogIssue(CatalogIssueKind.RemoteDownloadFailed, ex)
+                );
+            }
+
+            if (download.NotModified)
+            {
+                return CatalogRefreshResult<TSnapshot>.Failure(
+                    new CatalogIssue(CatalogIssueKind.RemoteEmpty)
+                );
+            }
+        }
+
+        var document = download.Document;
         if (string.IsNullOrWhiteSpace(document))
         {
             return CatalogRefreshResult<TSnapshot>.Failure(
@@ -636,7 +691,16 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
             CatalogIssue? cacheIssue = null;
             try
             {
-                await _cache.WriteAsync(document!, cancellationToken).ConfigureAwait(false);
+                if (_cache is IETagLocalCatalogCache etagCache)
+                {
+                    await etagCache
+                        .WriteAsync(document!, download.ETag, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    await _cache.WriteAsync(document!, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -665,9 +729,200 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                     cacheIssue
                 );
                 _snapshot = snapshot;
+                // Only keep conditional ETag eligibility when the matching payload reached disk;
+                // otherwise a subsequent 304 would touch stale disk contents with the new ETag.
+                if (cacheIssue.HasValue)
+                {
+                    _hasPersistedCache = false;
+                    _cachedETag = null;
+                }
+                else
+                {
+                    _hasPersistedCache = true;
+                    _cachedETag = string.IsNullOrWhiteSpace(download.ETag)
+                        ? null
+                        : download.ETag!.Trim();
+                }
                 _publicationVersion++;
                 return CatalogRefreshResult<TSnapshot>.Published(
                     snapshot,
+                    degraded: cacheIssue.HasValue
+                );
+            }
+        }
+        finally
+        {
+            _remotePublishGate.Release();
+        }
+    }
+
+    private async ValueTask<string?> ResolveConditionalETagAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        string? candidate = null;
+        lock (_sync)
+        {
+            if (
+                !_disposed
+                && _snapshot.HasValue
+                && _snapshot.Value.Source != CatalogSource.Embedded
+                && _hasPersistedCache
+                && !string.IsNullOrWhiteSpace(_cachedETag)
+            )
+                candidate = _cachedETag;
+        }
+
+        if (candidate == null || _cache is not IETagLocalCatalogCache etagCache)
+            return candidate;
+
+        bool exists;
+        try
+        {
+            exists = await etagCache.ExistsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            exists = false;
+        }
+
+        if (exists)
+            return candidate;
+
+        lock (_sync)
+        {
+            _hasPersistedCache = false;
+            _cachedETag = null;
+        }
+        return null;
+    }
+
+    private async ValueTask<RemoteCatalogDownloadResult> DownloadRemoteAsync(
+        string? ifNoneMatch,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_remote is IConditionalRemoteCatalogSource conditionalRemote)
+            return await conditionalRemote
+                .DownloadAsync(ifNoneMatch, cancellationToken)
+                .ConfigureAwait(false);
+
+        var raw = await _remote.DownloadAsync(cancellationToken).ConfigureAwait(false);
+        return RemoteCatalogDownloadResult.Modified(raw);
+    }
+
+    private async Task<CatalogRefreshResult<TSnapshot>?> TryCompleteNotModifiedAsync(
+        RefreshFlight flight,
+        int generation,
+        string? eTag,
+        CancellationToken cancellationToken
+    )
+    {
+        await _remotePublishGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_sync)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_disposed || flight.Abandoned || generation != _generation)
+                {
+                    return CatalogRefreshResult<TSnapshot>.Failure(
+                        new CatalogIssue(CatalogIssueKind.Disposed)
+                    );
+                }
+
+                if (!_snapshot.HasValue)
+                {
+                    return CatalogRefreshResult<TSnapshot>.Failure(
+                        new CatalogIssue(CatalogIssueKind.RemoteEmpty)
+                    );
+                }
+            }
+
+            var now = _clock.UtcNow;
+            CatalogIssue? cacheIssue = null;
+            if (_cache is IETagLocalCatalogCache etagCache)
+            {
+                bool exists;
+                try
+                {
+                    exists = await etagCache.ExistsAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    exists = false;
+                }
+
+                if (!exists)
+                {
+                    lock (_sync)
+                    {
+                        _hasPersistedCache = false;
+                        _cachedETag = null;
+                    }
+                    return null;
+                }
+
+                try
+                {
+                    await etagCache.TouchAsync(eTag, now, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    cacheIssue = new CatalogIssue(CatalogIssueKind.CacheWriteFailed, ex);
+                }
+            }
+
+            lock (_sync)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_disposed || flight.Abandoned || generation != _generation)
+                {
+                    return CatalogRefreshResult<TSnapshot>.Failure(
+                        new CatalogIssue(CatalogIssueKind.Disposed)
+                    );
+                }
+
+                if (!_snapshot.HasValue)
+                {
+                    return CatalogRefreshResult<TSnapshot>.Failure(
+                        new CatalogIssue(CatalogIssueKind.RemoteEmpty)
+                    );
+                }
+
+                var refreshed = new CatalogSnapshot<TSnapshot>(
+                    _snapshot.Value.Value,
+                    _snapshot.Value.Source,
+                    now,
+                    IsStale: false,
+                    cacheIssue
+                );
+                _snapshot = refreshed;
+                if (cacheIssue.HasValue)
+                {
+                    _hasPersistedCache = false;
+                    _cachedETag = null;
+                }
+                else if (!string.IsNullOrWhiteSpace(eTag))
+                {
+                    _hasPersistedCache = true;
+                    _cachedETag = eTag!.Trim();
+                }
+                _publicationVersion++;
+                return CatalogRefreshResult<TSnapshot>.Published(
+                    refreshed,
                     degraded: cacheIssue.HasValue
                 );
             }

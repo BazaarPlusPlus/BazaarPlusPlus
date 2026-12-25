@@ -8,14 +8,15 @@ namespace BazaarPlusPlus.Mobile;
 internal static class TouchRenderScaleSetting
 {
     public const int NativePercent = 100;
+    public const int IosDefaultPercent = 80;
     private static readonly LocalizedTextSet Label = new("Render scale", "渲染比例", "渲染比例");
-    private static readonly int[] Ladder = { NativePercent, 80, 67, 50 };
+    private static readonly int[] Ladder = { NativePercent, IosDefaultPercent, 67, 50 };
 
-    public static ISetting<int> Bind(IBppSettingsStore store) =>
+    public static ISetting<int> Bind(IBppSettingsStore store, int defaultPercent = NativePercent) =>
         store.Bind(
             "Graphics",
             "RenderScale",
-            NativePercent,
+            defaultPercent,
             "Resolution the game's cameras render at, as a percent of the screen per axis. Lower values draw fewer pixels and can raise the frame rate on a slow GPU. 100 leaves the game's own value.",
             new SettingRange<int>(50, NativePercent)
         );
