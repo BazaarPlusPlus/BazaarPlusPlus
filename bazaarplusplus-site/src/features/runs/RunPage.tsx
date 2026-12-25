@@ -6,7 +6,7 @@ import {
   type RunDetail
 } from '@bpp/runs';
 import { decisionDays } from '@bpp/runs/decisions';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Badge, Button, StatusPanel } from '@bazaarplusplus/ui';
 import {
   Board,
@@ -331,30 +331,21 @@ function RunBody({
   );
 }
 
+type RunDetailData = {
+  run: RunDetail;
+  steps: TimelineStep[];
+};
+
 function Timeline({
-  runId,
+  detail,
   locale,
   share
 }: {
-  runId: string;
+  detail: UseQueryResult<RunDetailData>;
   locale: Locale;
   share: RunShare;
 }) {
   const copy = getSiteCopy(locale).account;
-  // Starts the review beside the payload; `RunBody` reads it from the cache.
-  useRunReview(runId);
-  const detail = useQuery({
-    queryKey: [...ACCOUNT_QUERY, 'run-detail', runId],
-    queryFn: async ({ signal }) => {
-      const run = await decodeRunPayload(
-        await loadRunPayload(runId, signal),
-        runId
-      );
-      return { run, steps: buildTimeline(run.battles) };
-    },
-    staleTime: Infinity,
-    retry: false
-  });
   if (detail.isPending) {
     return <StatusPanel kind="loading" compact title={copy.loading} />;
   }
@@ -377,13 +368,33 @@ export default function RunPage({ location, replacePage }: Props) {
   const { locale } = location;
   const copy = getSiteCopy(locale).account;
   const runId = location.route.page === 'run' ? location.route.runId : '';
+  const enabled = runId !== '';
   const summary = useQuery({
     queryKey: [...ACCOUNT_QUERY, 'run', runId],
+    enabled,
     queryFn: ({ signal }) => loadRun(runId, signal),
     staleTime: 0,
     retry: false
   });
-  const signedOut = useSignedOutRedirect([summary.error], replacePage);
+  const detail = useQuery<RunDetailData>({
+    queryKey: [...ACCOUNT_QUERY, 'run-detail', runId],
+    enabled,
+    queryFn: async ({ signal }) => {
+      const run = await decodeRunPayload(
+        await loadRunPayload(runId, signal),
+        runId
+      );
+      return { run, steps: buildTimeline(run.battles) };
+    },
+    staleTime: Infinity,
+    retry: false
+  });
+  // Starts the review alongside summary and payload; `RunBody` reads it from the cache.
+  const review = useRunReview(runId);
+  const signedOut = useSignedOutRedirect(
+    [summary.error, detail.error, review.error],
+    replacePage
+  );
   if (signedOut) return null;
   const notFound =
     summary.error instanceof AccountHttpError && summary.error.status === 404;
@@ -414,7 +425,13 @@ export default function RunPage({ location, replacePage }: Props) {
             kind="error"
             title={copy.loadError}
             actions={
-              <Button onClick={() => void summary.refetch()}>
+              <Button
+                onClick={() => {
+                  void summary.refetch();
+                  if (detail.isError) void detail.refetch();
+                  if (review.isError) void review.refetch();
+                }}
+              >
                 {copy.retry}
               </Button>
             }
@@ -442,7 +459,7 @@ export default function RunPage({ location, replacePage }: Props) {
             </div>
           </div>
           <Timeline
-            runId={runId}
+            detail={detail}
             locale={locale}
             share={{
               hero: run.hero,

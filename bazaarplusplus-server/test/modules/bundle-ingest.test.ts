@@ -9,6 +9,7 @@ import {
   makeBundleFixture,
   uploadRequest
 } from '../fixtures/bundle';
+import { recordD1 } from '../fixtures/d1';
 import { expectGolden } from '../fixtures/golden';
 
 beforeEach(() => {
@@ -215,6 +216,126 @@ describe('POST /bundles', () => {
       outcome: 'stored'
     });
     await expectGolden(duplicate, 'ingest-screenshot-duplicate');
+  });
+
+  test('parses battle JSON once per commit and logs exact duplicate drop counts for non-self and intra-bundle duplicates', async () => {
+    const uploader = 'single-parse-uploader';
+    const eligibleOpp = 'single-parse-eligible-opp';
+    const ineligibleOpp = 'single-parse-ineligible-opp';
+    const battle = (id: string, opponentId: string) => ({
+      battle_id: id,
+      recorded_at_ms: FIXTURE_CREATED_AT_MS - 1_000,
+      day: 3,
+      hour: 6,
+      encounter_id: null,
+      combat_kind: 'pvp',
+      result: 'win',
+      winner_combatant_id: 'combatant-uploader',
+      loser_combatant_id: 'combatant-opponent',
+      is_final_battle: false,
+      player: {
+        account_id: uploader,
+        display_name: 'Uploader',
+        hero_id: null,
+        hero_name: 'Vanessa',
+        rank: 'Gold',
+        rating: 1200,
+        level: 3,
+        prestige: 20,
+        victories: 2
+      },
+      opponent: {
+        account_id: opponentId,
+        display_name: 'Opponent',
+        hero_id: null,
+        hero_name: 'Dooley',
+        rank: 'Gold',
+        rating: 1200,
+        level: 3,
+        prestige: 20,
+        victories: 2
+      }
+    });
+
+    await env.DB.prepare(
+      `INSERT INTO bundle_uploaders (player_account_id) VALUES (?1)`
+    )
+      .bind(eligibleOpp)
+      .run();
+
+    // Record D1 once for the test and clear between phases.
+    const queries = recordD1(env.DB);
+
+    // First bundle inserts two battles against eligibleOpp.
+    const first = await makeBundleFixture({
+      bundleId: '01J00000000000000000000010',
+      runId: 'run-single-parse-1',
+      uploaderAccountId: uploader,
+      battles: [
+        battle('battle-dup-1', eligibleOpp),
+        battle('battle-dup-2', eligibleOpp)
+      ]
+    });
+    expect(
+      (await worker.fetch(uploadRequest(first.body, first.headers), env)).status
+    ).toBe(201);
+    expect(
+      queries.filter(({ sql }) => sql.includes('json_each('))
+    ).toHaveLength(1);
+
+    // Second bundle has:
+    // - 2 cross-bundle duplicates against eligibleOpp ('battle-dup-1', 'battle-dup-2') -> 2 dropped
+    // - 1 fresh battle against eligibleOpp ('battle-fresh') -> inserted
+    // - 1 ineligible opponent battle ('battle-skip') -> not eligible, not counted as dropped
+    // - 1 self-opponent battle ('battle-self') -> inserted
+    queries.length = 0;
+    const second = await makeBundleFixture({
+      bundleId: '01J00000000000000000000011',
+      runId: 'run-single-parse-2',
+      uploaderAccountId: uploader,
+      battles: [
+        battle('battle-dup-1', eligibleOpp),
+        battle('battle-dup-2', eligibleOpp),
+        battle('battle-fresh', eligibleOpp),
+        battle('battle-skip', ineligibleOpp),
+        battle('battle-self', uploader)
+      ]
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    expect(
+      (await worker.fetch(uploadRequest(second.body, second.headers), env))
+        .status
+    ).toBe(201);
+
+    expect(
+      queries.filter(({ sql }) => sql.includes('json_each('))
+    ).toHaveLength(1);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: 'bundle.projection.duplicate',
+        bundle_id: '01J00000000000000000000011',
+        dropped: 2
+      })
+    );
+
+    // Self-only bundle skips the bundle_uploaders lookup completely.
+    queries.length = 0;
+    const selfOnly = await makeBundleFixture({
+      bundleId: '01J00000000000000000000012',
+      runId: 'run-single-parse-3',
+      uploaderAccountId: uploader,
+      battles: [battle('battle-self-only', uploader)]
+    });
+    expect(
+      (await worker.fetch(uploadRequest(selfOnly.body, selfOnly.headers), env))
+        .status
+    ).toBe(201);
+    expect(
+      queries.filter(({ sql }) => sql.includes('json_each('))
+    ).toHaveLength(1);
+    expect(
+      queries.filter(({ sql }) => sql.includes('SELECT player_account_id'))
+    ).toHaveLength(0);
   });
 });
 

@@ -24,14 +24,22 @@ interface ExistingBundleRow {
 type StatementName =
   | 'insert_bundle'
   | 'insert_ghost'
-  | 'count_eligible'
+  | 'eligible_uploaders'
   | 'insert_uploader';
 
 interface NamedStatement {
   name: StatementName;
   statement: D1PreparedStatement;
-  read?: 'inserted' | 'eligible';
+  read?: 'inserted' | 'eligible_uploaders';
 }
+
+interface EligibilityPlan {
+  selfEligibleCount: number;
+  otherOpponentCounts: Map<string, number>;
+  otherOpponentIds: string[];
+}
+
+const SQLITE_IN_CHUNK_SIZE = 90;
 
 const ELIGIBILITY_PREDICATE = `
   json_extract(value, '$.opponent.account_id') = ?2
@@ -39,6 +47,29 @@ const ELIGIBILITY_PREDICATE = `
     SELECT 1 FROM bundle_uploaders
     WHERE player_account_id = json_extract(value, '$.opponent.account_id')
   )`;
+
+function planEligibility(
+  descriptor: ValidatedBundleDescriptor
+): EligibilityPlan {
+  let selfEligibleCount = 0;
+  const otherOpponentCounts = new Map<string, number>();
+  for (const battle of descriptor.battles) {
+    const opponentId = battle.opponent.account_id;
+    if (opponentId === descriptor.uploaderAccountId) {
+      selfEligibleCount += 1;
+    } else {
+      otherOpponentCounts.set(
+        opponentId,
+        (otherOpponentCounts.get(opponentId) ?? 0) + 1
+      );
+    }
+  }
+  return {
+    selfEligibleCount,
+    otherOpponentCounts,
+    otherOpponentIds: [...otherOpponentCounts.keys()]
+  };
+}
 
 function receipt(
   outcome: BundleReceipt['outcome'],
@@ -103,11 +134,12 @@ function buildStatements(
   db: D1Database,
   descriptor: ValidatedBundleDescriptor,
   digest: string,
-  times: CommitTimes
+  times: CommitTimes,
+  eligibility: EligibilityPlan
 ): NamedStatement[] {
   const battles = JSON.stringify(descriptor.battles);
   const run = descriptor.runProjection;
-  return [
+  const statements: NamedStatement[] = [
     {
       name: 'insert_bundle',
       statement: db
@@ -187,43 +219,63 @@ function buildStatements(
           descriptor.bundleId,
           descriptor.objectKey
         )
-    },
-    {
-      name: 'count_eligible',
-      read: 'eligible',
-      statement: db
-        .prepare(
-          `SELECT COUNT(*) AS eligible
-           FROM json_each(?1)
-           WHERE ${ELIGIBILITY_PREDICATE}`
-        )
-        .bind(battles, descriptor.uploaderAccountId)
-    },
-    {
-      name: 'insert_uploader',
-      statement: db
-        .prepare(
-          `INSERT INTO bundle_uploaders (player_account_id)
-           VALUES (?1) ON CONFLICT(player_account_id) DO NOTHING`
-        )
-        .bind(descriptor.uploaderAccountId)
     }
   ];
+
+  for (
+    let offset = 0;
+    offset < eligibility.otherOpponentIds.length;
+    offset += SQLITE_IN_CHUNK_SIZE
+  ) {
+    const chunk = eligibility.otherOpponentIds.slice(
+      offset,
+      offset + SQLITE_IN_CHUNK_SIZE
+    );
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(', ');
+    statements.push({
+      name: 'eligible_uploaders',
+      read: 'eligible_uploaders',
+      statement: db
+        .prepare(
+          `SELECT player_account_id
+           FROM bundle_uploaders
+           WHERE player_account_id IN (${placeholders})`
+        )
+        .bind(...chunk)
+    });
+  }
+
+  statements.push({
+    name: 'insert_uploader',
+    statement: db
+      .prepare(
+        `INSERT INTO bundle_uploaders (player_account_id)
+         VALUES (?1) ON CONFLICT(player_account_id) DO NOTHING`
+      )
+      .bind(descriptor.uploaderAccountId)
+  });
+
+  return statements;
 }
 
 function readProjection(
   statements: readonly NamedStatement[],
-  results: readonly D1Result[]
+  results: readonly D1Result[],
+  eligibility: EligibilityPlan
 ): { eligible: number; inserted: number } {
-  let eligible = 0;
+  let eligible = eligibility.selfEligibleCount;
   let inserted = 0;
   for (const [index, definition] of statements.entries()) {
     const result = results[index];
-    if (definition.read === 'eligible') {
-      eligible = Number(
-        (result?.results?.[0] as { eligible?: unknown } | undefined)
-          ?.eligible ?? 0
-      );
+    if (definition.read === 'eligible_uploaders') {
+      for (const row of (result?.results ?? []) as Array<{
+        player_account_id?: unknown;
+      }>) {
+        if (typeof row.player_account_id === 'string') {
+          eligible +=
+            eligibility.otherOpponentCounts.get(row.player_account_id) ?? 0;
+        }
+      }
     } else if (definition.read === 'inserted') {
       inserted = result?.results.length ?? 0;
     }
@@ -237,7 +289,14 @@ export async function commitBundle(
   digest: string,
   times: CommitTimes
 ): Promise<CommitOutcome> {
-  const statements = buildStatements(db, descriptor, digest, times);
+  const eligibility = planEligibility(descriptor);
+  const statements = buildStatements(
+    db,
+    descriptor,
+    digest,
+    times,
+    eligibility
+  );
   let results: D1Result[];
   try {
     results = await db.batch(statements.map(({ statement }) => statement));
@@ -251,7 +310,7 @@ export async function commitBundle(
     throw apiError('storage_unavailable', 'Bundle index commit failed');
   }
 
-  const projection = readProjection(statements, results);
+  const projection = readProjection(statements, results, eligibility);
   if (projection.inserted < projection.eligible) {
     logEvent('bundle.projection.duplicate', {
       bundle_id: descriptor.bundleId,

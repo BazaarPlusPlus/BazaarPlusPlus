@@ -1,5 +1,6 @@
+import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
-import { clearDataCache, names } from '../src/data';
+import { clearDataCache, Data, names } from '../src/data';
 
 const signal = () => new AbortController().signal;
 
@@ -75,4 +76,111 @@ test('an aborted caller does not poison a later request', async () => {
   await expect(first).rejects.toMatchObject({ name: 'AbortError' });
   await expect(names(signal())).resolves.toEqual({ heroes: {}, names: {} });
   expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+test('Data.resolve runs player search and bindings lookup in parallel and batches visibility into one IN query', async () => {
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3)'
+    ).bind('m-saved', 'acc-saved', '同名玩家'),
+    env.DB.prepare(
+      'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3)'
+    ).bind('m-recent', 'acc-recent-bound', '旧名字')
+  ]);
+
+  let resolvePlayersFetch!: (response: Response) => void;
+  const playersFetch = new Promise<Response>((resolve) => {
+    resolvePlayersFetch = resolve;
+  });
+  let dbQueriedWhileFetchPending = false;
+  const preparedSql: string[] = [];
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
+    preparedSql.push(sql);
+    if (sql.includes('WHERE display_name=?1')) {
+      dbQueriedWhileFetchPending = true;
+    }
+    return origPrepare(sql);
+  });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => playersFetch)
+  );
+
+  const data = new Data(env, signal());
+  const pending = data.resolve('caller', '同名玩家');
+  // Flush microtasks so Promise.all kicks off both the HTTP fetch and the DB query.
+  await Promise.resolve();
+  expect(dbQueriedWhileFetchPending).toBe(true);
+
+  resolvePlayersFetch(
+    Response.json({
+      players: [
+        { account_id: 'acc-unbound-1', display_name: '同名玩家' },
+        { account_id: 'acc-recent-bound', display_name: '同名玩家' },
+        { account_id: 'acc-unbound-2', display_name: '同名玩家' }
+      ]
+    })
+  );
+
+  // Ambiguous error preserves candidate ordering: saved first, then recent bound.
+  await expect(pending).rejects.toThrow(
+    '有多个已绑定的同名玩家，请使用「战绩 account:账号ID」：\nacc-saved\nacc-recent-bound'
+  );
+  const inQueries = preparedSql.filter((sql) =>
+    sql.includes('WHERE account_id IN (')
+  );
+  expect(inQueries).toHaveLength(1);
+});
+
+test('Data.resolve handles empty candidates without issuing an IN query', async () => {
+  const preparedSql: string[] = [];
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
+    preparedSql.push(sql);
+    return origPrepare(sql);
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ players: [] }))
+  );
+
+  const data = new Data(env, signal());
+  await expect(data.resolve('caller', '不存在的玩家')).rejects.toThrow(
+    '没有绑定'
+  );
+  expect(
+    preparedSql.filter((sql) => sql.includes('WHERE account_id IN ('))
+  ).toHaveLength(0);
+});
+
+test('Data.resolve chunks IN queries safely past SQLite parameter limits', async () => {
+  await env.DB.prepare(
+    'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3)'
+  )
+    .bind('m-115', 'acc-115', '旧名')
+    .run();
+
+  const players = Array.from({ length: 120 }, (_, i) => ({
+    account_id: `acc-${i}`,
+    display_name: '大批候选'
+  }));
+  const inQueries: string[] = [];
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
+    if (sql.includes('WHERE account_id IN (')) inQueries.push(sql);
+    return origPrepare(sql);
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ players }))
+  );
+
+  const data = new Data(env, signal());
+  await expect(data.resolve('caller', '大批候选')).resolves.toEqual({
+    account_id: 'acc-115',
+    display_name: '大批候选'
+  });
+  expect(inQueries).toHaveLength(2);
 });

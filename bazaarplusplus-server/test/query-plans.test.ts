@@ -232,6 +232,73 @@ test('an upgraded dual-identity account reads its records by index seeks on its 
   // 100 index+row reads + 100 temp B-tree merge reads for ORDER BY across 2 IDs;
   // the 900 unrelated rows from other uploaders are never scanned.
   expect(records.result.meta.rows_read).toBeLessThan(250);
+
+  // Account identities are joined onto the session query: only 2 D1 queries total
+  // (session+identities and bundles), with no separate bpp_account_game_identities round-trip.
+  expect(queries).toHaveLength(2);
+  const sessionQuery = query(
+    queries,
+    /FROM bpp_web_sessions AS s .* LEFT JOIN bpp_account_game_identities AS i/
+  );
+  expect(await plan(sessionQuery)).toContain(
+    'idx_bpp_account_game_identities_account'
+  );
+});
+
+test('run payload lookup resolves dual-identity session and bundle in two D1 queries without a separate identity round-trip', async () => {
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await env.DB.prepare(`DELETE FROM bpp_web_sessions`).run();
+  await env.DB.prepare(`DELETE FROM bpp_accounts`).run();
+  await seedBundleBacklog(env.DB, 10, NOW - 60_000);
+  await env.DB.prepare(
+    `UPDATE bundles
+     SET uploader_account_id = '11111111-2222-3333-4444-555555555555',
+         ended_at_ms = stored_at_ms,
+         run_offset = 0,
+         run_length = 4
+     WHERE run_id = 'backlog-0'`
+  ).run();
+  const payloadKey = `bundles/2026-08-02/01J9${String(0).padStart(22, '0')}.bundle`;
+  await env.BUNDLE_BUCKET.put(payloadKey, new Uint8Array([1, 2, 3, 4]));
+
+  const session = 'C'.repeat(43);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO bpp_accounts (account_id, email, password_hash, game_account_id, linked_at_ms, created_at_ms, updated_at_ms)
+       VALUES ('plan-payload', 'payload@example.com', 'x', '9007199254740994', 1, 1, 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_account_game_identities (game_account_id, account_id, linked_at_ms)
+       VALUES ('11111111-2222-3333-4444-555555555555', 'plan-payload', 1)`
+    ),
+    env.DB.prepare(
+      `INSERT INTO bpp_web_sessions (session_hash, account_id, created_at_ms, expires_at_ms)
+       VALUES (?1, 'plan-payload', 1, ?2)`
+    ).bind(await sha256Hex(session), NOW + 60_000)
+  ]);
+
+  const preparedSql: string[] = [];
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
+    preparedSql.push(sql.replace(/\s+/g, ' ').trim());
+    return origPrepare(sql);
+  });
+
+  const payloadResponse = await handleWebApiRequest(
+    new Request('https://bazaarplusplus.com/api/runs/backlog-0/payload', {
+      headers: { Cookie: `__Host-bpp_session=${session}` }
+    }),
+    env
+  );
+  expect(payloadResponse.status).toBe(200);
+  expect(new Uint8Array(await payloadResponse.arrayBuffer())).toEqual(
+    new Uint8Array([1, 2, 3, 4])
+  );
+  expect(preparedSql).toHaveLength(2);
+  expect(preparedSql[0]).toMatch(
+    /FROM bpp_web_sessions AS s .* LEFT JOIN bpp_account_game_identities AS i/
+  );
+  expect(preparedSql[1]).toMatch(/FROM bundles WHERE run_id = /);
 });
 
 test('pending review discovery stays bounded on sparse linked identities over a large backlog', async () => {

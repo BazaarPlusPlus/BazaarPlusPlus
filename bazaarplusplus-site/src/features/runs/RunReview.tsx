@@ -1048,6 +1048,7 @@ export function RunReviewView({
 export function useRunReview(runId: string) {
   return useQuery({
     queryKey: [...ACCOUNT_QUERY, 'run-review', runId],
+    enabled: runId !== '',
     queryFn: async ({ signal }) => {
       const body = await loadRunReview(runId, signal);
       return body === null ? null : decodeRunReview(body);

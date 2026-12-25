@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   FilterPill,
@@ -32,8 +32,10 @@ import {
   CODEX_TABS,
   DEFAULT_CODEX_QUERY,
   buildCodexSearch,
-  filterCards,
-  filterEncounters,
+  filterIndexedCards,
+  filterIndexedEncounters,
+  indexCodexCards,
+  indexCodexEncounters,
   parseCodexQuery,
   type CodexEventSubKind,
   type CodexQuery,
@@ -41,6 +43,31 @@ import {
 } from './codex-model';
 
 const PAGE_SIZE = 60;
+export const CODEX_SEARCH_SYNC_MS = 180;
+
+function shallowEqualRecord(
+  a: Record<string, string>,
+  b: Record<string, string>
+): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function useStableRecord(
+  value: Record<string, string>
+): Record<string, string> {
+  const [stable, setStable] = useState(value);
+  if (!shallowEqualRecord(stable, value)) {
+    setStable(value);
+    return value;
+  }
+  return stable;
+}
 const MONSTER_LEVELS = [
   '1',
   '2',
@@ -82,10 +109,13 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   const { card, name, englishName, heroIcon, icon, terms } = useCardCatalog();
   const {
     cards,
-    tagLabels,
+    tagLabels: rawTagLabels,
     loading: cardsLoading,
     error: cardsError
   } = useCardDefinitions(true);
+  // `useCardDefinitions` allocates a fresh `tagLabels` object per render; keep
+  // a stable reference when entries are unchanged so search indexes build once.
+  const tagLabels = useStableRecord(rawTagLabels);
   const query = useMemo(
     () => parseCodexQuery(location.search),
     [location.search]
@@ -99,16 +129,69 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   } = useEncounterCatalog(needsEncounters);
 
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [searchInput, setSearchInput] = useState(query.q);
+  const deferredSearch = useDeferredValue(searchInput);
+  const prevSearchRef = useRef(location.search);
+  const lastWrittenSearchRef = useRef<string | null>(null);
+  const externalResetRef = useRef(false);
+
+  useEffect(() => {
+    if (prevSearchRef.current === location.search) return;
+    prevSearchRef.current = location.search;
+    if (lastWrittenSearchRef.current === location.search) {
+      lastWrittenSearchRef.current = null;
+      return;
+    }
+    lastWrittenSearchRef.current = null;
+    externalResetRef.current = true;
+    setSearchInput(query.q);
+    setLimit(PAGE_SIZE);
+  }, [location.search, query.q]);
+
+  useEffect(() => {
+    if (externalResetRef.current) {
+      externalResetRef.current = false;
+      return;
+    }
+    const trimmed = searchInput.trim();
+    if (trimmed === query.q) return;
+    const nextSearch = buildCodexSearch(location.search, {
+      ...query,
+      q: trimmed
+    });
+    if (nextSearch === location.search) return;
+    const timer = window.setTimeout(() => {
+      lastWrittenSearchRef.current = nextSearch;
+      onReplaceSearch(nextSearch);
+    }, CODEX_SEARCH_SYNC_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, query, location.search, onReplaceSearch]);
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    setLimit(PAGE_SIZE);
+  };
+
+  const replaceSearch = (nextSearch: string) => {
+    if (nextSearch === location.search) return;
+    lastWrittenSearchRef.current = nextSearch;
+    onReplaceSearch(nextSearch);
+  };
 
   const updateQuery = (patch: Partial<CodexQuery>) => {
-    const next: CodexQuery = { ...query, ...patch };
+    const next: CodexQuery = {
+      ...query,
+      q: searchInput.trim(),
+      ...patch
+    };
     setLimit(PAGE_SIZE);
-    onReplaceSearch(buildCodexSearch(location.search, next));
+    replaceSearch(buildCodexSearch(location.search, next));
   };
 
   const resetFilters = () => {
+    setSearchInput('');
     setLimit(PAGE_SIZE);
-    onReplaceSearch(
+    replaceSearch(
       buildCodexSearch(location.search, {
         ...DEFAULT_CODEX_QUERY,
         tab: query.tab
@@ -116,22 +199,45 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
     );
   };
 
+  const effectiveQuery = useMemo<CodexQuery>(
+    () => ({ ...query, q: deferredSearch }),
+    [query, deferredSearch]
+  );
+
+  const indexedItems = useMemo(
+    () => indexCodexCards(cards, englishName, tagLabels, 'Item'),
+    [cards, englishName, tagLabels]
+  );
+
+  const indexedSkills = useMemo(
+    () => indexCodexCards(cards, englishName, tagLabels, 'Skill'),
+    [cards, englishName, tagLabels]
+  );
+
+  const indexedEncounters = useMemo(
+    () =>
+      needsEncounters
+        ? indexCodexEncounters(encounters, name, englishName)
+        : [],
+    [needsEncounters, encounters, name, englishName]
+  );
+
   const cardRows = useMemo(() => {
-    if (query.tab === 'items')
-      return filterCards(cards, englishName, tagLabels, 'Item', query);
-    if (query.tab === 'skills')
-      return filterCards(cards, englishName, tagLabels, 'Skill', query);
+    if (effectiveQuery.tab === 'items')
+      return filterIndexedCards(indexedItems, effectiveQuery);
+    if (effectiveQuery.tab === 'skills')
+      return filterIndexedCards(indexedSkills, effectiveQuery);
     return [];
-  }, [cards, englishName, tagLabels, query]);
+  }, [indexedItems, indexedSkills, effectiveQuery]);
 
   const encounterRows = useMemo(() => {
     if (!needsEncounters) return [];
-    return filterEncounters(encounters, name, englishName, query);
-  }, [needsEncounters, encounters, name, englishName, query]);
+    return filterIndexedEncounters(indexedEncounters, effectiveQuery);
+  }, [needsEncounters, indexedEncounters, effectiveQuery]);
 
   const totalMatches = needsEncounters ? encounterRows.length : cardRows.length;
   const hasActiveFilter =
-    query.q.trim() !== '' ||
+    searchInput.trim() !== '' ||
     query.hero !== 'all' ||
     query.tier !== 'all' ||
     query.size !== 'all' ||
@@ -185,8 +291,8 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
               <Input
                 type="search"
-                value={query.q}
-                onChange={(event) => updateQuery({ q: event.target.value })}
+                value={searchInput}
+                onChange={(event) => handleSearchChange(event.target.value)}
                 placeholder={
                   query.tab === 'monsters'
                     ? copy.monsterSearchPlaceholder

@@ -101,6 +101,7 @@ interface WebSession {
   readonly gameAccountId: string | null;
   readonly gameUserName: string | null;
   readonly linkedAtMs: number | null;
+  readonly linkedGameAccountIds: readonly string[];
 }
 
 async function authenticateWebSession(
@@ -112,63 +113,67 @@ async function authenticateWebSession(
     throw apiError('unauthorized', 'Sign in is required');
   }
   const sessionHash = await sha256Hex(token);
-  let row: {
+  let rows: Array<{
     account_id: string;
     email: string;
     game_account_id: string | null;
     game_user_name: string | null;
     linked_at_ms: number | null;
     expires_at_ms: number;
-  } | null;
+    identity_game_account_id: string | null;
+  }>;
   try {
-    row = await db
-      .prepare(
-        `SELECT a.account_id, a.email, a.game_account_id, a.game_user_name, a.linked_at_ms,
-                s.expires_at_ms
-         FROM bpp_web_sessions AS s
-         JOIN bpp_accounts AS a ON a.account_id = s.account_id
-         WHERE s.session_hash = ?1`
-      )
-      .bind(sessionHash)
-      .first();
+    rows = (
+      await db
+        .prepare(
+          `SELECT a.account_id, a.email, a.game_account_id, a.game_user_name, a.linked_at_ms,
+                  s.expires_at_ms, i.game_account_id AS identity_game_account_id
+           FROM bpp_web_sessions AS s
+           JOIN bpp_accounts AS a ON a.account_id = s.account_id
+           LEFT JOIN bpp_account_game_identities AS i
+             ON i.account_id = a.account_id AND a.game_account_id IS NOT NULL
+           WHERE s.session_hash = ?1`
+        )
+        .bind(sessionHash)
+        .all<{
+          account_id: string;
+          email: string;
+          game_account_id: string | null;
+          game_user_name: string | null;
+          linked_at_ms: number | null;
+          expires_at_ms: number;
+          identity_game_account_id: string | null;
+        }>()
+    ).results;
   } catch {
     throw apiError('storage_unavailable', 'Session storage is unavailable');
   }
-  if (row === null || row.expires_at_ms < Date.now()) {
+  const first = rows[0];
+  if (first === undefined || first.expires_at_ms < Date.now()) {
     throw apiError('unauthorized', 'Sign in is required');
   }
 
-  return {
-    accountId: row.account_id,
-    email: row.email,
-    gameAccountId: row.game_account_id,
-    gameUserName: row.game_user_name,
-    linkedAtMs: row.linked_at_ms
-  };
-}
-
-async function loadLinkedGameAccountIds(
-  db: D1Database,
-  session: WebSession
-): Promise<readonly string[]> {
-  if (session.gameAccountId === null) return [];
-  const ids = new Set<string>([session.gameAccountId]);
-  try {
-    const identityRows = await db
-      .prepare(
-        `SELECT game_account_id
-         FROM bpp_account_game_identities
-         WHERE account_id = ?1`
-      )
-      .bind(session.accountId)
-      .all<{ game_account_id: string }>();
-    for (const identity of identityRows.results) {
-      ids.add(identity.game_account_id);
+  let linkedGameAccountIds: readonly string[];
+  if (first.game_account_id === null) {
+    linkedGameAccountIds = [];
+  } else {
+    const ids = new Set<string>([first.game_account_id]);
+    for (const row of rows) {
+      if (row.identity_game_account_id !== null) {
+        ids.add(row.identity_game_account_id);
+      }
     }
-  } catch {
-    throw apiError('storage_unavailable', 'Records query failed');
+    linkedGameAccountIds = [...ids];
   }
-  return [...ids];
+
+  return {
+    accountId: first.account_id,
+    email: first.email,
+    gameAccountId: first.game_account_id,
+    gameUserName: first.game_user_name,
+    linkedAtMs: first.linked_at_ms,
+    linkedGameAccountIds
+  };
 }
 
 // The session row is inserted only while `guard` (SQL over ?5 and later) holds,
@@ -777,7 +782,7 @@ async function handleListRuns(
   requestId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
-  const gameAccountIds = await loadLinkedGameAccountIds(env.DB, session);
+  const gameAccountIds = session.linkedGameAccountIds;
   let runs: AccountRecord[] = [];
   if (gameAccountIds.length > 0) {
     const idCount = gameAccountIds.length;
@@ -810,7 +815,7 @@ async function handleGetReviewAchievements(
   requestId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
-  const gameAccountIds = await loadLinkedGameAccountIds(env.DB, session);
+  const gameAccountIds = session.linkedGameAccountIds;
   if (gameAccountIds.length === 0) {
     return jsonResponse(
       { totalReviewed: 0, titles: {}, badges: {} },
@@ -858,7 +863,7 @@ async function findOwnedRun(
   runId: string,
   includeShareDays = false
 ): Promise<RecordRow> {
-  const gameAccountIds = await loadLinkedGameAccountIds(db, session);
+  const gameAccountIds = session.linkedGameAccountIds;
   if (gameAccountIds.length === 0) throw runNotFound();
   const idCount = gameAccountIds.length;
   const sinceParam = idCount + 1;
