@@ -52,10 +52,80 @@ class OptimizationTests(unittest.TestCase):
         t.m_IsReadable = True
         self.assertEqual(astc.policy(t, 'defaultlocalgroup_a.bundle'), 'IsReadable')
 
+    def test_policy_astc8x8_tier_and_exclusions(self):
+        self.assertEqual(astc.POLICY, 'v2-astc8x8')
+        coarse_prefixes = (
+            'skin_', 'board_', 'encounter_', 'stash_', 'scenes_',
+            'bank_', 'carpet_', 'cardback_', 'textures_', 'projectiles_',
+        )
+        for prefix in coarse_prefixes:
+            for dims in ((1024, 512), (512, 1024), (1024, 1024), (2048, 2048)):
+                t = SimpleNamespace(m_Name='Hero_Background_TD', m_TextureFormat=25,
+                                    m_Width=dims[0], m_Height=dims[1], m_IsReadable=False)
+                self.assertEqual(astc.policy(t, f'{prefix}sample_assets_all.bundle'), 'ASTC_8x8')
+                self.assertEqual(astc.policy(t, f'{prefix.upper()}SAMPLE.BUNDLE'), 'ASTC_8x8')
+
+            # <1024px in cosmetic bundles stays ASTC_6x6; <=256px stays ASTC_4x4.
+            mid = SimpleNamespace(m_Name='Hero_Detail_TD', m_TextureFormat=25,
+                                  m_Width=512, m_Height=512, m_IsReadable=False)
+            self.assertEqual(astc.policy(mid, f'{prefix}sample.bundle'), 'ASTC_6x6')
+            edge = SimpleNamespace(m_Name='Hero_Detail_TD', m_TextureFormat=25,
+                                   m_Width=1023, m_Height=1023, m_IsReadable=False)
+            self.assertEqual(astc.policy(edge, f'{prefix}sample.bundle'), 'ASTC_6x6')
+            small = SimpleNamespace(m_Name='Hero_Small_TD', m_TextureFormat=25,
+                                    m_Width=256, m_Height=256, m_IsReadable=False)
+            self.assertEqual(astc.policy(small, f'{prefix}sample.bundle'), 'ASTC_4x4')
+
+        # Normal maps stay ASTC_6x6 to prevent lighting banding; unrelated _Noise textures use ASTC_8x8.
+        for normal_name in ('Board_Ground_N', 'Board_Ground_n', 'Skin_Cloth_Normal',
+                            'Carpet_Weave_NRM', 'Stash_Wood_NormalMap_T', 'hero_normalmap'):
+            n = SimpleNamespace(m_Name=normal_name, m_TextureFormat=25,
+                                m_Width=2048, m_Height=2048, m_IsReadable=False)
+            self.assertEqual(astc.policy(n, 'board_crashsite_assets_all.bundle'), 'ASTC_6x6')
+        noise = SimpleNamespace(m_Name='FX_Pedestal_Noise_T', m_TextureFormat=25,
+                                m_Width=1024, m_Height=1024, m_IsReadable=False)
+        self.assertEqual(astc.policy(noise, 'board_crashsite_assets_all.bundle'), 'ASTC_8x8')
+
+        # Crisp UI sprites stay ASTC_4x4 even at >=1024px inside cosmetic bundles.
+        for crisp_name in ('ui_atlas', 'Icon_Large', 'Rank_Badge', 'CardUI_Frame',
+                           'Emblem_Hero', 'Skin_Overlay_TUI'):
+            c = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
+                                m_Width=2048, m_Height=2048, m_IsReadable=False)
+            self.assertEqual(astc.policy(c, 'skin_hero_assets_all.bundle'), 'ASTC_4x4')
+
+        # Gameplay card_* stays ASTC_6x6 and ui_* stays ASTC_4x4 at >=1024px.
+        large = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
+                                m_Width=2048, m_Height=2048, m_IsReadable=False)
+        self.assertEqual(astc.policy(large, 'card_items_assets_all.bundle'), 'ASTC_6x6')
+        self.assertEqual(astc.policy(large, 'ui_menus_assets_all.bundle'), 'ASTC_4x4')
+        self.assertEqual(astc.policy(large, 'sharedassets0.assets'), 'ASTC_6x6')
+
+    def test_optimize_writes_bundle_when_only_astc8x8_converted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'board_sample.bundle'
+            output = root / 'out'
+            output.mkdir()
+            env = SimpleNamespace(file=Mock())
+            env.file.save.return_value = b'repacked-astc8x8'
+
+            def fake_repack(_source, _env, _output, counts):
+                counts['ASTC_8x8'] += 2
+
+            unity = Mock()
+            unity.load.return_value = env
+            with patch.object(astc, 'unity_py', return_value=unity), \
+                    patch.object(astc, 'repack', fake_repack):
+                counts = astc.optimize(source, output)
+            self.assertEqual(counts['ASTC_8x8'], 2)
+            env.file.save.assert_called_once_with(packer='lz4')
+            self.assertEqual((output / source.name).read_bytes(), b'repacked-astc8x8')
+
     def test_mip_chain(self):
         self.assertEqual([astc.blocks(max(1, 17 >> n), max(1, 9 >> n), 6) * 16
                           for n in range(5)], [96, 32, 16, 16, 16])
         self.assertEqual(astc.blocks(256, 256, 4) * 16, 65536)
+        self.assertEqual(astc.blocks(1024, 1024, 8) * 16, 262144)
 
     def test_discovers_additional_loose_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +154,48 @@ for srgb in (0, 1):
         image = astc.ASTCImage(astc.ASTCType.U8, w, h)
         api['encoder'](4, srgb).decompress(data, image, astc.ASTCSwizzle())
         assert image.data == pixels
+"""], cwd=TOOLS, check=True)
+
+    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
+    def test_encoder_astc8x8_roundtrip_and_format_code(self):
+        subprocess.run([str(ASTC_PYTHON), '-c', """
+from collections import Counter
+import runpy
+from types import SimpleNamespace
+import astc_encoder as astc
+from UnityPy.enums import TextureFormat
+api = runpy.run_path('transcode-astc.py')
+assert TextureFormat.ASTC_RGB_8x8.value == 51
+red, blue, green = (bytes(rgba) for rgba in [(255, 0, 0, 128), (0, 0, 255, 64), (0, 255, 0, 255)])
+# 16x8 mip0 (2x1 blocks = 32B) + 8x4 mip1 (1x1 block = 16B) = 48B
+for srgb in (0, 1):
+    tex = SimpleNamespace(m_Width=16, m_Height=8, m_MipCount=2, m_ColorSpace=srgb, m_TextureFormat=4)
+    raw = (red * 8 + blue * 8) * 8 + green * 32
+    encoded = api['encode'](tex, raw, 8)
+    assert len(encoded) == 48
+    for w, h, data, pixels in [(16, 8, encoded[:32], (red * 8 + blue * 8) * 8), (8, 4, encoded[32:], green * 32)]:
+        image = astc.ASTCImage(astc.ASTCType.U8, w, h)
+        api['encoder'](8, srgb).decompress(data, image, astc.ASTCSwizzle())
+        assert image.data == pixels
+# Verify convert() sets m_TextureFormat == 51 and m_CompleteImageSize == len(data) for ASTC_8x8.
+tex = SimpleNamespace(
+    m_Name='Board_Ground_TD',
+    m_Width=1024,
+    m_Height=1024,
+    m_MipCount=1,
+    m_ColorSpace=1,
+    m_TextureFormat=4,
+    m_IsReadable=False,
+    m_CompleteImageSize=0,
+)
+counts = Counter()
+raw = red * (1024 * 1024)
+out = api['convert'](tex, raw, 'board_crashsite_assets_all.bundle', counts)
+expected_size = api['blocks'](1024, 1024, 8) * 16
+assert len(out) == expected_size == 262144
+assert tex.m_TextureFormat == 51
+assert tex.m_CompleteImageSize == expected_size
+assert counts['ASTC_8x8'] == 1
 """], cwd=TOOLS, check=True)
 
     def test_cache_covers_policy_and_stream_content(self):

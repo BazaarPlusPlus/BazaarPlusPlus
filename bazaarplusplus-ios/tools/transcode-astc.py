@@ -18,7 +18,7 @@ import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.getenv('BPP_IOS_ASTC_CACHE', '~/.cache/bpp-ios/astc-v1')).expanduser()
-POLICY = 'v1-fast'
+POLICY = 'v2-astc8x8'
 BUILD_DIGEST = hashlib.sha256(
     Path(__file__).read_bytes()
     + (ROOT / 'tools/requirements-astc.txt').read_bytes()
@@ -26,7 +26,29 @@ BUILD_DIGEST = hashlib.sha256(
 ).digest()
 TRAILERS = 'trailers_assets_all.bundle'
 CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem')
+COARSE_BUNDLES = (
+    'skin_',
+    'board_',
+    'encounter_',
+    'stash_',
+    'scenes_',
+    'bank_',
+    'carpet_',
+    'cardback_',
+    'textures_',
+    'projectiles_',
+)
+NORMAL_SUFFIXES = ('_n', '_normal', '_nrm')
+ASTC_TIERS = {
+    'ASTC_4x4': (4, 48),
+    'ASTC_6x6': (6, 50),
+    'ASTC_8x8': (8, 51),
+}
 FORMATS = {3, 4, 10, 12, 25, 28, 29}
+
+
+def is_normal_map(sprite):
+    return sprite.endswith(NORMAL_SUFFIXES) or 'normalmap' in sprite
 
 
 def policy(texture, name):
@@ -36,10 +58,14 @@ def policy(texture, name):
         return 'IsReadable'
     if texture.m_TextureFormat not in FORMATS:
         return 'other'
+    bundle = name.lower()
     sprite = texture.m_Name.lower()
-    if (max(texture.m_Width, texture.m_Height) <= 256 or name.lower().startswith(CRISP)
+    max_dim = max(texture.m_Width, texture.m_Height)
+    if (max_dim <= 256 or bundle.startswith(CRISP)
             or sprite.startswith(CRISP) or sprite.endswith('_tui')):
         return 'ASTC_4x4'
+    if max_dim >= 1024 and bundle.startswith(COARSE_BUNDLES) and not is_normal_map(sprite):
+        return 'ASTC_8x8'
     return 'ASTC_6x6'
 
 
@@ -134,15 +160,15 @@ def strip_trailers(env):
 def convert(texture, data, name, counts):
     import astc_encoder as astc
     tier = policy(texture, name)
-    if tier.startswith('ASTC'):
-        block = 4 if tier == 'ASTC_4x4' else 6
+    if tier in ASTC_TIERS:
+        block, texture_format = ASTC_TIERS[tier]
         try:
             data = encode(texture, data, block)
         except (ValueError, OSError, RuntimeError, astc.ASTCError) as error:
             print(f'Keeping {name}/{texture.m_Name}: {error}', flush=True)
             tier = 'failed'
         else:
-            texture.m_TextureFormat = 48 if block == 4 else 50
+            texture.m_TextureFormat = texture_format
             texture.m_CompleteImageSize = len(data)
     counts[tier] += 1
     return data
@@ -204,7 +230,7 @@ def optimize(source, output):
         counts['trailer_streams'] = strip_trailers(env)
     else:
         repack(source, env, output, counts)
-    if counts['ASTC_4x4'] or counts['ASTC_6x6'] or counts['trailer_streams']:
+    if any(counts[tier] for tier in ASTC_TIERS) or counts['trailer_streams']:
         (output / source.name).write_bytes(env.file.save(packer='lz4'))
     return counts
 

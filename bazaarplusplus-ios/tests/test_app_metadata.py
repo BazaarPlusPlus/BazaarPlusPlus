@@ -87,6 +87,41 @@ class AppMetadataTests(unittest.TestCase):
             override = args.build_number if args.build_number is not None else (os.environ.get('BPP_IOS_BUILD_NUMBER') or None)
             self.assertEqual(package_app.resolve_build_number('1.0.13639', override), '13639.3')
 
+    def test_app_bundle_size_gate_passes_and_ignores_symlinks(self):
+        self.assertEqual(audit_device.MAX_DEVICE_APP_BUNDLE_BYTES, 3_850_000_000)
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'BazaarPlusPlus.app'
+            nested = app / 'GameData/Data'
+            nested.mkdir(parents=True)
+            (app / 'BazaarPlusPlus').write_bytes(b'a' * 1_500)
+            (nested / 'bundle.bin').write_bytes(b'b' * 2_500)
+            (nested / 'alias.bin').symlink_to(nested / 'bundle.bin')
+
+            self.assertEqual(audit_device.app_bundle_size(app), 4_000)
+            result = audit_device.check_app_bundle_size(app, max_bytes=4_000)
+            self.assertEqual(result, {'appBundleBytes': 4_000, 'appBundleGB': 0.0})
+
+        with patch.object(audit_device, 'app_bundle_size', return_value=3_412_345_678):
+            self.assertEqual(
+                audit_device.check_app_bundle_size(Path('/unused')),
+                {'appBundleBytes': 3_412_345_678, 'appBundleGB': 3.412},
+            )
+
+    def test_app_bundle_size_gate_fails_above_3_85_gb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'BazaarPlusPlus.app'
+            app.mkdir()
+            (app / 'payload.bin').write_bytes(b'x' * 101)
+            with self.assertRaises(ValueError) as ctx:
+                audit_device.check_app_bundle_size(app, max_bytes=100)
+            self.assertIn('exceeds hard limit', str(ctx.exception))
+
+        with patch.object(audit_device, 'app_bundle_size', return_value=3_850_000_001):
+            with self.assertRaises(ValueError) as ctx:
+                audit_device.check_app_bundle_size(Path('/unused'))
+            self.assertIn('3.850 GB', str(ctx.exception))
+            self.assertIn('4.0 GB', str(ctx.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

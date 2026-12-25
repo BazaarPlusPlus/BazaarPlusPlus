@@ -28,6 +28,8 @@ int FMOD_Studio_System_Release(void *);
 int FMOD_Studio_System_GetCoreSystem(void *, void **);
 int FMOD_Studio_System_GetBankCount(void *, int *);
 int FMOD5_System_GetChannelsPlaying(void *, int *, int *);
+int FMOD5_System_GetDSPBufferSize(void *, unsigned *, int *);
+int FMOD5_System_GetSoftwareFormat(void *, int *, int *, int *);
 int FMOD5_System_GetMasterChannelGroup(void *, void **);
 int FMOD5_ChannelGroup_GetDSPClock(void *, unsigned long long *, unsigned long long *);
 FMOD_DSP_DESCRIPTION *FMOD_ResonanceAudioListener_GetDSPDescription();
@@ -128,6 +130,20 @@ EXPORT int bpp_fmod_studio_initialize(void *studio, int channels, unsigned studi
     void *core = nullptr;
     result = FMOD_Studio_System_GetCoreSystem(studio, &core);
     if (result) return result;
+    unsigned dspBufLen = 0;
+    int dspNumBufs = 0, sampleRate = 0, speakerMode = 0, rawSpeakers = 0;
+    if (FMOD5_System_GetDSPBufferSize(core, &dspBufLen, &dspNumBufs) != 0) {
+        dspBufLen = 0;
+        dspNumBufs = 0;
+    }
+    if (FMOD5_System_GetSoftwareFormat(core, &sampleRate, &speakerMode, &rawSpeakers) != 0) {
+        sampleRate = 0;
+        speakerMode = 0;
+        rawSpeakers = 0;
+    }
+    fprintf(stderr,
+            "FMOD_INIT channels=%d studioFlags=0x%x coreFlags=0x%x dspBufLen=%u dspNumBufs=%d sampleRate=%d speakerMode=%d rawSpeakers=%d\n",
+            channels, studioFlags, flags, dspBufLen, dspNumBufs, sampleRate, speakerMode, rawSpeakers);
     install_observers();
     std::lock_guard<std::mutex> lock(audio_lock);
     systems[studio] = {core, false, false};

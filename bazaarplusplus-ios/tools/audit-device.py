@@ -8,10 +8,12 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import stat
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SDKS = {'simulator': 'iphonesimulator', 'device': 'iphoneos'}
+MAX_DEVICE_APP_BUNDLE_BYTES = 3_850_000_000  # 3.85 GB decimal (150 MB margin below App Store Connect 4.0 GB cap)
 REQUIRED_PRIVACY_API_REASONS = {
     'NSPrivacyAccessedAPICategoryFileTimestamp': 'C617.1',
     'NSPrivacyAccessedAPICategorySystemBootTime': '35F9.1',
@@ -91,6 +93,28 @@ def check_game(app, metadata, adapter):
     return result
 
 
+def app_bundle_size(app):
+    total = 0
+    for path in app.rglob('*'):
+        st = path.lstat()
+        if stat.S_ISREG(st.st_mode):
+            total += st.st_size
+    return total
+
+
+def check_app_bundle_size(app, max_bytes=MAX_DEVICE_APP_BUNDLE_BYTES):
+    total = app_bundle_size(app)
+    gb = round(total / 1e9, 3)
+    if total > max_bytes:
+        limit_gb = round(max_bytes / 1e9, 3)
+        raise ValueError(
+            f'Device .app bundle uncompressed size {gb:.3f} GB ({total:,} bytes) exceeds '
+            f'hard limit {limit_gb:.3f} GB ({max_bytes:,} bytes; 150 MB safety margin below '
+            f'Apple App Store Connect 4.0 GB limit)'
+        )
+    return {'appBundleBytes': total, 'appBundleGB': gb}
+
+
 def check_device_engine(out, framework):
     # Directly called registration functions can be local symbols after linking.
     retained = set(subprocess.check_output(['xcrun', 'nm', '-jU', str(framework)], text=True).splitlines())
@@ -160,10 +184,16 @@ def audit(target, app, game, output):
             raise ValueError(f'{name} ABI incomplete: {components[name]}')
     if set(components['abci']['missingExports']) - set(components['abci']['alsoMissingFromOriginalPlugin']):
         raise ValueError('Alembic ABI regressed from original plugin')
+    if target == 'device':
+        bundle_size = check_app_bundle_size(app)
+    else:
+        bundle_bytes = app_bundle_size(app)
+        bundle_size = {'appBundleBytes': bundle_bytes, 'appBundleGB': round(bundle_bytes / 1e9, 3)}
     adapter = json.loads((out / 'adapter/manifest.json').read_text())
     report = {
         'platform': SDKS[target] + '-arm64',
         'physicalDeviceTested': False,
+        **bundle_size,
         'privacyManifest': check_privacy_manifest(app / 'PrivacyInfo.xcprivacy'),
         'game': check_game(app, metadata, adapter),
         'nativeLibraries': components,
