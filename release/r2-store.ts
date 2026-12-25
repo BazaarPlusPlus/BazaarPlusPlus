@@ -176,11 +176,6 @@ const REQUEST_TIMEOUT_MS = 120000;
 const FILE_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const TOKEN_ID = /^[a-f0-9]{32}$/;
 
-/** Returns the CDN policy for a path relative to the bucket root. */
-export function cacheControlForPublicObject(key: string): string | undefined {
-  return resolveCdnPolicy(RELEASE_BUCKET, key)?.cacheControl;
-}
-
 // Node fetch puts transport diagnostics in nested causes. Callers redact any credentials in them.
 const TRANSPORT_FIELDS = [
   'code',

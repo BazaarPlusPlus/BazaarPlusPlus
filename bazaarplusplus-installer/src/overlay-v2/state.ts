@@ -17,8 +17,6 @@ export type OverlayCard = {
   attributes: Record<string, number>;
 };
 
-export type StashCard = OverlayCard;
-
 export type Battle = {
   battle_id: string;
   day: number | null;
@@ -52,14 +50,6 @@ export type EffectiveOverlaySettings = {
   show_stash: boolean;
   show_days: boolean;
   show_history: boolean;
-};
-
-export const defaultEffectiveSettings: EffectiveOverlaySettings = {
-  overlay_version: 'v2',
-  display_mode: 'current',
-  show_stash: true,
-  show_days: true,
-  show_history: true
 };
 
 export type OverlayState = {

@@ -158,6 +158,77 @@ mod tests {
     }
 
     #[test]
+    fn relative_period_pagination_reuses_the_page_context_within_the_same_minute() {
+        use crate::history::{
+            card_names::GameCardNames,
+            filter::{HistoryPeriod, HistoryRunFilter},
+            list_history_runs,
+        };
+        use chrono::{Duration, TimeZone, Utc};
+
+        let base = Utc.with_ymd_and_hms(2026, 2, 10, 12, 34, 0).unwrap();
+        let t0 = base + Duration::milliseconds(5_123);
+        let t1 = base + Duration::milliseconds(48_987);
+        let run1_ms = (base - Duration::days(2)).timestamp_millis();
+        let run2_ms = (base - Duration::days(1)).timestamp_millis();
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.execute_batch("pragma journal_mode=wal").unwrap();
+        create_mod_schema(&writer);
+        writer
+            .execute(
+                "insert into runs(run_id,started_at_ms,last_seen_at_ms,ended_at_ms,status,hero,game_mode)
+                 values ('run-1',?1,?1,?1,'completed','Mak','Ranked'),
+                        ('run-2',?2,?2,?2,'completed','Vanessa','Ranked')",
+                rusqlite::params![run1_ms, run2_ms],
+            )
+            .unwrap();
+        drop(writer);
+
+        for period in [HistoryPeriod::Last7Days, HistoryPeriod::Last30Days] {
+            let filter = HistoryRunFilter {
+                period,
+                ..HistoryRunFilter::default()
+            };
+            let before = super::PAGE_HITS.get();
+            let mut hit = false;
+            // Parallel tests can evict the single shared index between reads.
+            for _ in 0..10 {
+                let page0 = list_history_runs(
+                    &path,
+                    &filter.query_at(t0),
+                    1,
+                    0,
+                    str::to_string,
+                    &GameCardNames::none(),
+                )
+                .unwrap();
+                assert_eq!(page0.runs[0].run_id, "run-2");
+                let page1 = list_history_runs(
+                    &path,
+                    &filter.query_at(t1),
+                    1,
+                    1,
+                    str::to_string,
+                    &GameCardNames::none(),
+                )
+                .unwrap();
+                assert_eq!(page1.runs[0].run_id, "run-1");
+                if super::PAGE_HITS.get() > before {
+                    hit = true;
+                    break;
+                }
+            }
+            assert!(
+                hit,
+                "paginating {period:?} within the same minute never reused PageContext"
+            );
+        }
+    }
+
+    #[test]
     fn final_board_reads_the_mod_snapshot_shape() {
         let column = |name: &str| {
             MOD_SNAPSHOT_GOLDEN

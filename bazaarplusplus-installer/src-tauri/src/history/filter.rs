@@ -60,21 +60,34 @@ pub struct HistoryRunFilter {
 
 impl HistoryRunFilter {
     pub(crate) fn query_at<Tz: TimeZone>(&self, now: DateTime<Tz>) -> RunQuery {
-        let since = match self.period {
+        let since_ms = match self.period {
             HistoryPeriod::All => None,
-            HistoryPeriod::Today => {
-                Some(local_day_start(&now, now.date_naive()).unwrap_or_else(|| now.clone()))
-            }
-            HistoryPeriod::Last7Days => Some(now.clone() - Duration::days(7)),
-            HistoryPeriod::Last30Days => Some(now.clone() - Duration::days(30)),
+            HistoryPeriod::Today => Some(
+                local_day_start(&now, now.date_naive())
+                    .unwrap_or_else(|| now.clone())
+                    .timestamp_millis(),
+            ),
+            HistoryPeriod::Last7Days => Some(floor_minute_ms(
+                (now - Duration::days(7)).timestamp_millis(),
+            )),
+            HistoryPeriod::Last30Days => Some(floor_minute_ms(
+                (now - Duration::days(30)).timestamp_millis(),
+            )),
         };
         RunQuery {
             hero: self.hero.clone(),
-            since_ms: since.map(|instant| instant.timestamp_millis()),
+            since_ms,
             result: self.result,
             key_card: self.key_card.clone(),
         }
     }
+}
+
+/// Floor relative-period cutoffs to the minute boundary so repeated page turns
+/// within the same minute produce identical `RunQuery` keys and hit
+/// `final_board::Index.page`.
+fn floor_minute_ms(ms: i64) -> i64 {
+    ms - ms.rem_euclid(60_000)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -297,5 +310,33 @@ mod tests {
         assert_eq!(*count, 0);
         assert_eq!(card.template_id, "unknown");
         assert_eq!(card.name, None);
+    }
+
+    #[test]
+    fn relative_periods_floor_since_ms_to_the_minute_boundary() {
+        use chrono::Utc;
+
+        let exact = Utc.with_ymd_and_hms(2026, 2, 10, 12, 34, 0).unwrap();
+        let early = exact + Duration::milliseconds(1);
+        let late = exact + Duration::milliseconds(59_999);
+        let next_minute = exact + Duration::minutes(1);
+
+        for (period, days) in [
+            (HistoryPeriod::Last7Days, 7),
+            (HistoryPeriod::Last30Days, 30),
+        ] {
+            let filter = HistoryRunFilter {
+                period,
+                ..HistoryRunFilter::default()
+            };
+            let expected = (exact - Duration::days(days)).timestamp_millis();
+            assert_eq!(filter.query_at(exact).since_ms, Some(expected));
+            assert_eq!(filter.query_at(early), filter.query_at(late));
+            assert_eq!(filter.query_at(early).since_ms, Some(expected));
+            assert_eq!(
+                filter.query_at(next_minute).since_ms,
+                Some(expected + 60_000)
+            );
+        }
     }
 }

@@ -44,30 +44,6 @@ import {
 
 const PAGE_SIZE = 60;
 export const CODEX_SEARCH_SYNC_MS = 180;
-
-function shallowEqualRecord(
-  a: Record<string, string>,
-  b: Record<string, string>
-): boolean {
-  if (a === b) return true;
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  for (const key of aKeys) {
-    if (a[key] !== b[key]) return false;
-  }
-  return true;
-}
-
-function useStableRecord(
-  value: Record<string, string>
-): Record<string, string> {
-  const [stable, setStable] = useState(value);
-  if (!shallowEqualRecord(stable, value)) {
-    setStable(value);
-    return value;
-  }
-  return stable;
-}
 const MONSTER_LEVELS = [
   '1',
   '2',
@@ -109,13 +85,10 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   const { card, name, englishName, heroIcon, icon, terms } = useCardCatalog();
   const {
     cards,
-    tagLabels: rawTagLabels,
+    tagLabels,
     loading: cardsLoading,
     error: cardsError
   } = useCardDefinitions(true);
-  // `useCardDefinitions` allocates a fresh `tagLabels` object per render; keep
-  // a stable reference when entries are unchanged so search indexes build once.
-  const tagLabels = useStableRecord(rawTagLabels);
   const query = useMemo(
     () => parseCodexQuery(location.search),
     [location.search]
