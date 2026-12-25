@@ -12,6 +12,42 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SDKS = {'simulator': 'iphonesimulator', 'device': 'iphoneos'}
+REQUIRED_PRIVACY_API_REASONS = {
+    'NSPrivacyAccessedAPICategoryFileTimestamp': 'C617.1',
+    'NSPrivacyAccessedAPICategorySystemBootTime': '35F9.1',
+    'NSPrivacyAccessedAPICategoryDiskSpace': 'E174.1',
+    'NSPrivacyAccessedAPICategoryUserDefaults': 'CA92.1',
+}
+
+
+def check_privacy_manifest(manifest_path):
+    if not manifest_path.is_file():
+        raise ValueError(f'Missing privacy manifest: {manifest_path}')
+    manifest = plistlib.loads(manifest_path.read_bytes())
+    if manifest.get('NSPrivacyTracking') is not False:
+        raise ValueError('PrivacyInfo.xcprivacy must set NSPrivacyTracking to false')
+    if manifest.get('NSPrivacyTrackingDomains') != []:
+        raise ValueError('PrivacyInfo.xcprivacy must declare empty NSPrivacyTrackingDomains')
+    if manifest.get('NSPrivacyCollectedDataTypes') != []:
+        raise ValueError('PrivacyInfo.xcprivacy must declare empty NSPrivacyCollectedDataTypes')
+    entries = manifest.get('NSPrivacyAccessedAPITypes')
+    if not isinstance(entries, list):
+        raise ValueError('PrivacyInfo.xcprivacy missing NSPrivacyAccessedAPITypes array')
+    declared = {}
+    for entry in entries:
+        category = entry.get('NSPrivacyAccessedAPIType')
+        reasons = entry.get('NSPrivacyAccessedAPITypeReasons')
+        if not category or not isinstance(reasons, list):
+            raise ValueError(f'Invalid NSPrivacyAccessedAPITypes entry: {entry}')
+        declared.setdefault(category, set()).update(reasons)
+    missing = {
+        category: reason
+        for category, reason in REQUIRED_PRIVACY_API_REASONS.items()
+        if reason not in declared.get(category, set())
+    }
+    if missing:
+        raise ValueError(f'PrivacyInfo.xcprivacy missing required-reason API declarations: {missing}')
+    return {category: sorted(declared[category]) for category in sorted(declared)}
 
 
 def exports(path):
@@ -128,6 +164,7 @@ def audit(target, app, game, output):
     report = {
         'platform': SDKS[target] + '-arm64',
         'physicalDeviceTested': False,
+        'privacyManifest': check_privacy_manifest(app / 'PrivacyInfo.xcprivacy'),
         'game': check_game(app, metadata, adapter),
         'nativeLibraries': components,
         'aot': {**receipt, 'modules': list(modules), 'archiveBytes': archive.stat().st_size,

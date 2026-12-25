@@ -52,8 +52,9 @@ def generate():
                      files=[], runOnlyForDeploymentPostprocessing=0)
     # Compile the full-resolution master through the standard iOS icon catalog.
     assets = file('../build/app-icon/Assets.xcassets', 'folder.assetcatalog')
+    privacy = file('Resources/PrivacyInfo.xcprivacy', 'text.xml')
     resources = add('resources', 'PBXResourcesBuildPhase', buildActionMask=2147483647,
-                    files=[add('resource:' + f, 'PBXBuildFile', fileRef=f) for f in [assets]],
+                    files=[add('resource:' + f, 'PBXBuildFile', fileRef=f) for f in [assets, privacy]],
                     runOnlyForDeploymentPostprocessing=0)
     package = add('package', 'PBXShellScriptBuildPhase', buildActionMask=2147483647,
                   name='Package Runtime Resources', files=[], alwaysOutOfDate=1,
@@ -103,7 +104,7 @@ def generate():
                  buildConfigurationList=config_list, buildPhases=[sources, frameworks, resources, embed, package],
                  buildRules=[], dependencies=[])
     products = add('products', 'PBXGroup', name='Products', children=[product], sourceTree='<group>')
-    group = add('root', 'PBXGroup', children=[*source_files, file('Resources/Info.plist', 'text.plist.xml'), assets, configuration, framework, products], sourceTree='<group>')
+    group = add('root', 'PBXGroup', children=[*source_files, file('Resources/Info.plist', 'text.plist.xml'), privacy, assets, configuration, framework, products], sourceTree='<group>')
     project_configs = [add('project:' + name, 'XCBuildConfiguration', name=name, buildSettings={})
                        for name in ['Debug', 'Release']]
     project_list = add('project-configs', 'XCConfigurationList', buildConfigurations=project_configs,
