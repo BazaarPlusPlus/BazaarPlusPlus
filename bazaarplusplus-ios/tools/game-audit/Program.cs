@@ -1,8 +1,11 @@
 // Metadata-only inventory: never load or execute game assemblies.
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
+var compilerTargets = args.Skip(1).ToHashSet();
+var compilerMethods = new Dictionary<string, string>();
 var versions = new Dictionary<string, string>();
 var iosPatches = new List<string>();
 bool hasIosEntry = false;
@@ -14,7 +17,9 @@ foreach (string path in Directory.EnumerateFiles(args[0], "*.dll").Order()) {
     if (!pe.HasMetadata) continue;
     var md = pe.GetMetadataReader();
     var assembly = md.GetAssemblyDefinition();
-    versions[md.GetString(assembly.Name)] = assembly.Version.ToString();
+    string assemblyName = md.GetString(assembly.Name);
+    versions[assemblyName] = assembly.Version.ToString();
+    bool checkCompiler = compilerTargets.Any(key => key.StartsWith(assemblyName + ":", StringComparison.Ordinal));
     bool mod = md.GetString(assembly.Name) == "BazaarPlusPlus";
     string TypeName(TypeDefinitionHandle handle) {
         var type = md.GetTypeDefinition(handle);
@@ -27,6 +32,10 @@ foreach (string path in Directory.EnumerateFiles(args[0], "*.dll").Order()) {
             iosPatches.Add(md.GetString(type.Name));
         foreach (var methodHandle in type.GetMethods()) {
             var method = md.GetMethodDefinition(methodHandle); string name = md.GetString(method.Name);
+            if (checkCompiler) {
+                string key = $"{assemblyName}:{MetadataTokens.GetToken(methodHandle):x8}";
+                if (compilerTargets.Contains(key)) compilerMethods[key] = full + "::" + name;
+            }
             if (mod && full == "BazaarPlusPlus.Host.Ios.IosEntry" && name == "Start" &&
                 (method.Attributes & MethodAttributes.Static) != 0)
                 hasIosEntry = true;
@@ -48,4 +57,4 @@ foreach (string path in Directory.EnumerateFiles(args[0], "*.dll").Order()) {
             refs.Add(md.GetString(type.Namespace) + "." + md.GetString(type.Name) + "::" + md.GetString(member.Name));
     }
 }
-Console.WriteLine(JsonSerializer.Serialize(new { versions, hasIosEntry, iosPatches, imports, icalls, unityMemberReferences = refs.Order().ToArray() }, new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine(JsonSerializer.Serialize(new { versions, compilerMethods, hasIosEntry, iosPatches, imports, icalls, unityMemberReferences = refs.Order().ToArray() }, new JsonSerializerOptions { WriteIndented = true }));

@@ -19,10 +19,12 @@ HOT = """
 mscorlib System System.Core System.Xml System.Net.Http System.Runtime.Serialization
 System.Memory System.Buffers System.Numerics.Vectors System.Text.Json
 Newtonsoft.Json MessagePack MessagePack.Annotations
+UnityEngine.CoreModule UnityEngine.AudioModule Unity.Collections
 UnityEngine.UIModule UnityEngine.AssetBundleModule UnityEngine.UnityWebRequestModule
 Unity.Mathematics BazaarGameShared BazaarBattleService
 Bazaar.Sdk.Infra.Json Cysharp.Threading.Tasks UniTask ZString
-BazaarPlusPlus.Core BazaarPlusPlus.ModApi
+BazaarPlusPlus.Core BazaarPlusPlus.ModApi BazaarPlusPlus.Storage Microsoft.Data.Sqlite
+SQLitePCLRaw.core SQLitePCLRaw.batteries_v2 SQLitePCLRaw.provider.e_sqlite3 Mono.Cecil MonoMod.Utils
 TheBazaarRuntime BazaarGameClient Bazaar.Sdk Bazaar.Sdk.Unity Unity.Cinemachine
 UnityEngine.UI Unity.TextMeshPro Unity.InputSystem Unity.RenderPipelines.Core.Runtime
 Unity.RenderPipelines.Universal.Runtime Unity.Addressables Unity.ResourceManager FMODUnity DOTween
@@ -30,6 +32,25 @@ UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingM
 """.split()
 INTERPRETED = {'BazaarPlusPlus'}
 INFRA = ('0Harmony', 'Harmony', 'MonoMod', 'Mono.Cecil', 'BepInEx')
+AOT_INFRA = {'Mono.Cecil', 'MonoMod.Utils'}
+# MethodDef tokens for Unity 6000.3.27f2 and the staged game/mod dependencies.
+COMPILER_EXCLUDES = {
+    'MonoMod.Utils:0600056d': 'MonoMod.Utils.PlatformDetection::GetMachineNamePosix',
+    'Unity.Collections:060000b3': 'Unity.Collections.AllocatorManager/StackAllocator/Try_000000A9$BurstDirectCall::Invoke',
+    'Unity.Collections:060000c9': 'Unity.Collections.AllocatorManager/SlabAllocator/Try_000000B7$BurstDirectCall::Invoke',
+    'Unity.Collections:060000fe': 'Unity.Collections.AutoFreeAllocator/Try_000000E1$BurstDirectCall::Invoke',
+    'Unity.Collections:06000a1d': 'Unity.Collections.RewindableAllocator/Try_000009EE$BurstDirectCall::Invoke',
+    'Unity.Collections:06000acf': 'Unity.Collections.xxHash3/Hash64Long_00000A79$BurstDirectCall::Invoke',
+    'Unity.Collections:06000ad6': 'Unity.Collections.xxHash3/Hash128Long_00000A80$BurstDirectCall::Invoke',
+    'UnityEngine.AudioModule:0600035f': 'UnityEngine.Audio.ProcessorHeader::InvokeProcessor',
+    'UnityEngine.CoreModule:06000464': 'Unity.Collections.LowLevel.Unsafe.UnsafeUtility::EnumEquals',
+    'UnityEngine.CoreModule:06002bd8': 'UnityEngine.Bindings.OutArray`1/BindingsMarshaller::ConvertToUnmanaged',
+    'UnityEngine.CoreModule:06002bdc': 'UnityEngine.Bindings.OutArray2D`1/BindingsMarshaller::ConvertToUnmanaged',
+    'UnityEngine.CoreModule:06002be0': 'UnityEngine.Bindings.OutArray3D`1/BindingsMarshaller::ConvertToUnmanaged',
+    'UnityEngine.CoreModule:06002be2': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned1',
+    'UnityEngine.CoreModule:06002be3': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned2',
+    'UnityEngine.CoreModule:06002be4': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned3',
+}
 FLAGS = 'full,interp,deterministic,asmonly,static,mtriple=arm64-ios,nopagetrampolines'
 POOLS = (',ntrampolines=32768,nrgctx-trampolines=131072,nimt-trampolines=32768'
          ',nunbox-arbitrary-trampolines=16384,ngsharedvt-trampolines=8192')
@@ -63,7 +84,7 @@ def module_inputs(managed):
         return hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest(), frozenset(closure)
 
     return {name: fingerprint(name) for name in HOT
-            if name not in INTERPRETED and not name.startswith(INFRA)
+            if name not in INTERPRETED and (name in AOT_INFRA or not name.startswith(INFRA))
             and name in files}
 
 
@@ -83,7 +104,7 @@ def registration(names):
     return '\n'.join([*lines, f'    return {len(names)};', '}', ''])
 
 
-def exclusions(managed):
+def harmony_exclusions(managed):
     mod = managed / 'BazaarPlusPlus.dll'
     if not mod.is_file():
         return b''
@@ -98,6 +119,19 @@ def exclusions(managed):
         subprocess.run([mono / 'mono', exe, mod, output], check=True,
                        env=dict(os.environ, MONO_PATH=str(managed.resolve())))
         return output.read_bytes()
+
+
+def compiler_exclusions(managed):
+    return {key: method for key, method in COMPILER_EXCLUDES.items()
+            if (managed / (key.split(':')[0] + '.dll')).is_file()}
+
+
+def exclusions(managed, harmony=None):
+    if harmony is None:
+        harmony = harmony_exclusions(managed)
+    targets = set(harmony.decode().splitlines())
+    targets.update(compiler_exclusions(managed))
+    return ''.join(line + '\n' for line in sorted(targets)).encode()
 
 
 def receipt(managed, data=None):
@@ -118,8 +152,10 @@ def build(kind, managed, compiler, sdk, target):
     out.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     modules = module_inputs(managed)
-    exclude = out / 'harmony-aot-exclude.txt'
-    exclude.write_bytes(exclusions(managed))
+    harmony = harmony_exclusions(managed)
+    (out / 'harmony-aot-exclude.txt').write_bytes(harmony)
+    exclude = out / 'aot-exclude.txt'
+    exclude.write_bytes(exclusions(managed, harmony))
     targets = exclude.read_text().splitlines()
     host = digest(compiler)
     script = digest(Path(__file__)) + digest(ROOT / 'runtime/mono/build-aot.sh')

@@ -117,9 +117,6 @@ typedef int (*vprintf_func)(const char *msg, va_list args);
 extern void mono_unity_set_vprintf_func(vprintf_func func);
 extern void mono_set_find_plugin_callback(const char *(*cb)(const char *));
 
-// Optional Boehm incremental hooks; looked up lazily because not every build exports them.
-static void *opt_sym(const char *name) { return dlsym(RTLD_DEFAULT, name); }
-
 // ---- il2cpp types we need the layout of -------------------------------------------------------
 typedef uint16_t Il2CppChar;
 typedef void (*Il2CppMethodPointer)(void);
@@ -589,30 +586,46 @@ API void il2cpp_field_set_value_object(MonoObject *o, MonoClassField *f, MonoObj
 API bool il2cpp_field_is_literal(MonoClassField *f) { return mono_unity_class_field_is_literal(f); }
 
 // ---- GC ---------------------------------------------------------------------------------------
+// Optional Boehm hooks are fixed for the lifetime of the statically linked runtime.
+static pthread_once_t gc_hooks_once = PTHREAD_ONCE_INIT;
+static int (*gc_collect_a_little)(void);
+static void (*gc_start_incremental_collection)(void);
+static int64_t (*gc_get_max_time_slice_ns)(void);
+static void (*gc_set_max_time_slice_ns)(int64_t);
+static unsigned char (*gc_is_incremental)(void);
+
+static void resolve_gc_hooks(void) {
+    gc_collect_a_little = dlsym(RTLD_DEFAULT, "mono_gc_collect_a_little");
+    gc_start_incremental_collection = dlsym(RTLD_DEFAULT, "mono_gc_start_incremental_collection");
+    gc_get_max_time_slice_ns = dlsym(RTLD_DEFAULT, "mono_gc_get_max_time_slice_ns");
+    gc_set_max_time_slice_ns = dlsym(RTLD_DEFAULT, "mono_gc_set_max_time_slice_ns");
+    gc_is_incremental = dlsym(RTLD_DEFAULT, "mono_gc_is_incremental");
+}
+
 API void il2cpp_gc_collect(int maxgen) { mono_gc_collect(maxgen); }
 API int32_t il2cpp_gc_collect_a_little(void) {
-    int (*fn)(void) = (int (*)(void))opt_sym("mono_gc_collect_a_little");
-    return fn ? fn() : 0;
+    pthread_once(&gc_hooks_once, resolve_gc_hooks);
+    return gc_collect_a_little ? gc_collect_a_little() : 0;
 }
 API void il2cpp_gc_start_incremental_collection(void) {
-    void (*fn)(void) = (void (*)(void))opt_sym("mono_gc_start_incremental_collection");
-    if (fn) fn();
+    pthread_once(&gc_hooks_once, resolve_gc_hooks);
+    if (gc_start_incremental_collection) gc_start_incremental_collection();
 }
 API void il2cpp_gc_disable(void) { mono_unity_gc_disable(); }
 API void il2cpp_gc_enable(void) { mono_unity_gc_enable(); }
 API bool il2cpp_gc_is_disabled(void) { return mono_unity_gc_is_disabled() != 0; }
 API void il2cpp_gc_set_mode(int mode) { mono_unity_gc_set_mode(mode); }
 API int64_t il2cpp_gc_get_max_time_slice_ns(void) {
-    int64_t (*fn)(void) = (int64_t (*)(void))opt_sym("mono_gc_get_max_time_slice_ns");
-    return fn ? fn() : 0;
+    pthread_once(&gc_hooks_once, resolve_gc_hooks);
+    return gc_get_max_time_slice_ns ? gc_get_max_time_slice_ns() : 0;
 }
 API void il2cpp_gc_set_max_time_slice_ns(int64_t ns) {
-    void (*fn)(int64_t) = (void (*)(int64_t))opt_sym("mono_gc_set_max_time_slice_ns");
-    if (fn) fn(ns);
+    pthread_once(&gc_hooks_once, resolve_gc_hooks);
+    if (gc_set_max_time_slice_ns) gc_set_max_time_slice_ns(ns);
 }
 API bool il2cpp_gc_is_incremental(void) {
-    unsigned char (*fn)(void) = (unsigned char (*)(void))opt_sym("mono_gc_is_incremental");
-    return fn ? fn() != 0 : false;
+    pthread_once(&gc_hooks_once, resolve_gc_hooks);
+    return gc_is_incremental ? gc_is_incremental() != 0 : false;
 }
 API int64_t il2cpp_gc_get_used_size(void) { return mono_gc_get_used_size(); }
 API int64_t il2cpp_gc_get_heap_size(void) { return mono_gc_get_heap_size(); }

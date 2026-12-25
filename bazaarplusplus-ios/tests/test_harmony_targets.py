@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -69,14 +70,26 @@ class Dynamic {
 '''
         self.compile('BazaarPlusPlus', source)
         expected = [f'Game:{0x06000000 + n:08x}' for n in (2, 3, 4, 5, 7)]
-        self.assertEqual(mono_aot.exclusions(self.managed).decode().splitlines(), expected)
+        self.assertEqual(mono_aot.harmony_exclusions(self.managed).decode().splitlines(), expected)
         self.compile('BazaarPlusPlus', source + '''
 [HarmonyPatch] class Added {
     static MethodBase TargetMethod() { return typeof(T).GetMethod("Other"); }
     static void Prefix() {}
 }
 ''')
-        self.assertEqual(mono_aot.exclusions(self.managed).decode().splitlines(), expected + ['Game:06000008'])
+        self.assertEqual(mono_aot.harmony_exclusions(self.managed).decode().splitlines(), expected + ['Game:06000008'])
+
+    def test_combined_targets_deduplicate_compiler_and_harmony(self):
+        self.compile('BazaarPlusPlus', """
+using HarmonyLib;
+[HarmonyPatch(typeof(Outer.Nested<int>), "Other")]
+class Patch { static void Prefix() {} }
+""")
+        harmony = mono_aot.harmony_exclusions(self.managed)
+        self.assertEqual(harmony, b'Game:06000008\n')
+        compiler = {'Game:06000006': 'Outer/Nested`1::Run', 'Game:06000008': 'Outer/Nested`1::Other'}
+        with patch.object(mono_aot, 'COMPILER_EXCLUDES', compiler):
+            self.assertEqual(mono_aot.exclusions(self.managed, harmony), b'Game:06000006\nGame:06000008\n')
 
     def test_unresolved_patch_fails_build(self):
         self.compile('BazaarPlusPlus', '''
@@ -109,7 +122,7 @@ namespace BazaarPlusPlus.Host {
     static void Prefix() {}
 }
 ''')
-        self.assertEqual(mono_aot.exclusions(self.managed), b'Game:06000001\n')
+        self.assertEqual(mono_aot.harmony_exclusions(self.managed), b'Game:06000001\n')
 
     def test_bodyless_target_rejected(self):
         self.compile('BazaarPlusPlus', '''
@@ -135,7 +148,7 @@ class MethodOnly {
     static void Prefix() {}
 }
 ''')
-        self.assertEqual(mono_aot.exclusions(self.managed), b'Game:06000006\n')
+        self.assertEqual(mono_aot.harmony_exclusions(self.managed), b'Game:06000006\n')
 
 
 class MonoPatchTests(unittest.TestCase):

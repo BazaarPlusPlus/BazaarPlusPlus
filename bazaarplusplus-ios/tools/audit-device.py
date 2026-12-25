@@ -73,11 +73,18 @@ def audit(target, app, game, output):
     tool = ROOT / 'tools/game-audit'
     subprocess.run(['dotnet', 'build', str(tool), '-c', 'Release', '--nologo'], check=True,
                    stdout=subprocess.DEVNULL)
+    managed = app / 'GameData/Data/Managed'
+    compiler = mono_aot.compiler_exclusions(managed)
     metadata = json.loads(subprocess.check_output([
-        'dotnet', str(tool / 'bin/Release/net10.0/GameAudit.dll'), str(app / 'GameData/Data/Managed')]))
+        'dotnet', str(tool / 'bin/Release/net10.0/GameAudit.dll'), str(managed), *compiler]))
+    if metadata['compilerMethods'] != compiler:
+        raise ValueError('Compiler workaround MethodDefs changed. Recheck COMPILER_EXCLUDES')
     framework = app / 'Frameworks/UnityFramework.framework/UnityFramework'
     symbols = exports(framework)
-    receipt = mono_aot.receipt(app / 'GameData/Data/Managed')
+    exclusions = mono_aot.exclusions(managed)
+    if exclusions != (ROOT / f'build/aot-{target}/aot-exclude.txt').read_bytes():
+        raise ValueError('AOT exclusion file differs from packaged Harmony and compiler targets')
+    receipt = mono_aot.receipt(managed, exclusions)
     modules = receipt['modules']
     if receipt != json.loads((out / 'linked-aot.json').read_text()):
         raise ValueError('Packaged AOT assemblies differ from the linked build')

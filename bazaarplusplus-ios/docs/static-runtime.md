@@ -8,17 +8,46 @@
 
 完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大五种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL 及其在 Managed 中的全部传递依赖、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 和依赖摘要不变。
 
-### Harmony 方法排除
+### Harmony 与编译器方法排除
 
 构建用 Unity 自带的 Mono 在独立进程中运行 `tools/HarmonyTargets.cs`。它加载暂存目录的模组、游戏和 HarmonyX，调用 HarmonyX 的补丁发现逻辑，合并类与方法上的特性，预加载暂存程序集并调用 HostPlatformKey.UseIos，再执行动态 TargetMethod(s)，不安装补丁。只使用可信的模组。当前 HarmonyX 支持 Enumerator（同时保留外层方法和 MoveNext），没有 Async 枚举值。升级 HarmonyX 时需要复验其内部发现接口。若动态目标为空且对应 Prepare 明确返回 false，记录该版本缺失的可选接口。其他解析错误中止构建。
 
-`build/aot-<target>/harmony-aot-exclude.txt` 每行是程序集简单名、冒号和八位小写十六进制 MethodDef 令牌。令牌由暂存 DLL 决定，可区分重载并覆盖同一定义的泛型实例。对象缓存键包含本程序集及其传递依赖的排除项摘要，覆盖跨程序集内联。`linked-aot.json` 记录完整清单的 SHA-256。审计和 `--app-only` 从实际 Managed 重新导出并比对。
+`build/aot-<target>/harmony-aot-exclude.txt` 每行是程序集简单名、冒号和八位小写十六进制 MethodDef 令牌。令牌由暂存 DLL 决定，可区分重载并覆盖同一定义的泛型实例。构建将 Harmony 清单和 `tools/mono_aot.py` 的 `COMPILER_EXCLUDES` 按暂存程序集取并集，排序去重后写入同目录的 `aot-exclude.txt`。无模组时仍应用编译器排除项。对象缓存键包含本程序集及其传递依赖的排除项摘要，覆盖跨程序集内联。`linked-aot.json` 记录完整清单的 SHA-256。审计和 `--app-only` 从实际 Managed 重新导出并比对。审计还会从包内元数据核对每个编译器排除令牌对应的类型和方法名。
 
-补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集、Harmony、MonoMod、Cecil 和 BepInEx 保留解释执行。
+补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集保留解释执行，便于用 `--app-only` 替换。Harmony、BepInEx 及除 Mono.Cecil、MonoMod.Utils 外的补丁基础库仍由解释器执行。
 
-补丁 0013 让没有 AOT 模块的 internal call 和 P/Invoke 通过原方法进入解释器，再生成解释器可执行的原生调用包装器。AOT 调用者使用托管 ABI，解释器入口按托管大小收发结构体，并保留异常展开所需的 LMF。直接解释 AOT 包装器会在 InputSystem 初始化时遇到不支持的指令 0xF0 0x0e。游戏 1.0.13639 的 CoreModule 仍保留解释执行，主机编译器在 UnsafeUtility.EnumEquals 的共享泛型实例触发 mono_local_cprop 崩溃，关闭 consprop 和 copyprop 仍在寄存器处理中止。AudioModule 和 Unity.Collections 仍在 encode_method_ref 中止。模拟器验证不能代替真机运行验证。
+补丁 0013 让没有 AOT 模块的 internal call 和 P/Invoke 通过原方法进入解释器，再生成解释器可执行的原生调用包装器。AOT 调用者使用托管 ABI，解释器入口按托管大小收发结构体，并保留异常展开所需的 LMF。直接解释 AOT 包装器会在 InputSystem 初始化时遇到不支持的指令 0xF0 0x0e。
 
 `runtime/mono/patches/0005-aot-branch-islands.patch` 修复 `mono/mini/aot-runtime.c::method_address_resolve`：ARM64 的 `BL` 会修改返回地址，属于方法体，不能当作链接器跳转岛继续追踪；`B` 到自身也必须停止。UnityFramework 链接后观察到错误方法入口和自循环，原逻辑会在载入 AOT 方法表时一直占用主线程。`tests/test_aot_branch.py` 直接编译该解析函数，验证调用、跳转链和自循环。
+
+### 1.0.13639 ARM64 验证
+
+Unity 6000.3.27f2、Release 模组和真实 FMOD 下，两端从 40 个静态模块增至 50 个。新增 UnityEngine.CoreModule、UnityEngine.AudioModule、Unity.Collections、BazaarPlusPlus.Storage、Microsoft.Data.Sqlite、SQLitePCLRaw.core、SQLitePCLRaw.batteries_v2、SQLitePCLRaw.provider.e_sqlite3、Mono.Cecil 和 MonoMod.Utils。
+
+逐一恢复下列 15 个 MethodDef 均能复现主机编译器崩溃。两端共用同一套令牌，本次另有 176 个 Harmony 目标。
+
+- CoreModule 的 `UnsafeUtility.EnumEquals<T>`（`06000464`）触发 `mono_local_cprop` 崩溃。三种 OutArray 的 `BindingsMarshaller.ConvertToUnmanaged` 在生成托管包装器时触发 `create_custom_attr` 崩溃。
+- `encode_method_ref` 无法编码间接原生调用包装器。涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口和 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
+
+SixLabors.ImageSharp 在输出汇编后于 `acfg_free → mono_destroy_compile` 释放无效指针，无法定位到单个方法，整库保留解释执行。
+
+两端并行构建，计时取自 `mono_aot.py`，包含排除项导出、对象生成和归档。体积单位为字节，基线为 3d3434c3 的同版本游戏与模组。
+
+| 目标 | AOT 冷编译 / 50 项全命中 | UnityFramework 基线 | 本次 | 增量 |
+| --- | --- | ---: | ---: | ---: |
+| Simulator arm64 | 28.98 s / 3.67 s | 223,450,400 | 256,420,320 | 32,969,920 |
+| Device arm64 | 28.36 s / 6.39 s | 259,073,856 | 292,322,600 | 33,248,744 |
+
+未签名 Device 包用 `package-ipa.py` 的 `package()` 做 Deflate 1 级压缩，从 3,588,511,809 增至 3,596,296,308 字节（+7,784,499）。未验证签名、真机安装或真机运行。
+
+iPhone 18 Pro 模拟器（iOS 27.2）保留登录和磁盘缓存，每次重启进程。从 Unity 的 `Built from` 到 `SystemLoader -> OnComplete`，包含网络认证，未计进程启动前段和菜单绘制。基线使用本机 master 产物，新包重新编译同版本 Release 模组。
+
+| 静态模块 | 各次耗时（秒） | 中位数（秒） |
+| --- | --- | ---: |
+| 40 | 8.851、10.585、9.801、8.455 | 9.326 |
+| 50 | 13.370、12.673、10.158、9.520、8.822 | 10.158 |
+
+全部样本中位数增加 0.832 秒。新包第一次启动与 IPA 压缩并行。仅看各自最后三次，中位数从 9.801 秒降至 9.520 秒，未观察到稳定的启动收益。新包完成自动登录、主菜单、设置和 Resume，进入第 2 天事件选择。启动日志显示插件初始化成功，未见 JIT、MVID、跳板或 Harmony 错误。两版均有 HUD 旧输入接口异常和 Addressables 缺失资源提示。
 
 ## Unity 外壳
 
