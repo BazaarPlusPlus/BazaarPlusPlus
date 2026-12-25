@@ -33,6 +33,11 @@ internal static class IosQualityProbe
         "additionalLightsRenderingMode",
     ];
 
+    internal static readonly BppLogEvent QualityEvent = new(
+        BppLogFeatureScope.Touch,
+        "touch.ios.quality"
+    );
+
     internal static bool Logged { get; private set; }
 
     internal static string FormatQuality() =>
@@ -40,6 +45,24 @@ internal static class IosQualityProbe
 
     internal static string FormatUrp(RenderPipelineAsset asset) =>
         Format(asset.GetType(), asset, UrpProperties);
+
+    internal static BppLogField[] BuildQualityFields(
+        int width,
+        int height,
+        int qualityLevel,
+        string quality,
+        string urp,
+        string appliedQuality,
+        string appliedUrp
+    ) =>
+        [
+            ("screen", $"{width}x{height}"),
+            ("quality_level", qualityLevel),
+            ("quality", quality),
+            ("urp", urp),
+            ("applied_quality", appliedQuality),
+            ("applied_urp", appliedUrp),
+        ];
 
     internal static void TryLog(
         RenderPipelineAsset? asset,
@@ -55,13 +78,16 @@ internal static class IosQualityProbe
             var currentQuality = FormatQuality();
             var currentUrp = FormatUrp(asset);
             BppLog.InfoEvent(
-                new BppLogEvent(BppLogFeatureScope.Touch, "touch.ios.quality"),
-                ("screen", $"{Screen.width}x{Screen.height}"),
-                ("qualityLevel", QualitySettings.GetQualityLevel()),
-                ("quality", initialQuality ?? currentQuality),
-                ("urp", initialUrp ?? currentUrp),
-                ("appliedQuality", currentQuality),
-                ("appliedUrp", currentUrp)
+                QualityEvent,
+                BuildQualityFields(
+                    Screen.width,
+                    Screen.height,
+                    QualitySettings.GetQualityLevel(),
+                    initialQuality ?? currentQuality,
+                    initialUrp ?? currentUrp,
+                    currentQuality,
+                    currentUrp
+                )
             );
         }
         catch (Exception exception)

@@ -322,6 +322,34 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal("Quality=2", IosQualityProbe.Format(typeof(ProbeAsset), null, "Quality"));
     }
 
+    [Fact]
+    public void Ios_quality_probe_event_renders_with_snake_case_fields()
+    {
+        var rendered = BppLogEventRenderer.Render(
+            IosQualityProbe.QualityEvent,
+            IosQualityProbe.BuildQualityFields(
+                width: 2556,
+                height: 1179,
+                qualityLevel: 2,
+                quality: "antiAliasing=4",
+                urp: "renderScale=0.67",
+                appliedQuality: "antiAliasing=2",
+                appliedUrp: "renderScale=0.67 msaaSampleCount=2"
+            ),
+            exception: null
+        );
+
+        Assert.NotEqual(BppLogEventRenderer.FallbackRecord, rendered);
+        Assert.DoesNotContain("logging.render.failed", rendered);
+        Assert.Contains("event=touch.ios.quality", rendered);
+        Assert.Contains("screen=2556x1179", rendered);
+        Assert.Contains("quality_level=2", rendered);
+        Assert.Contains("quality=", rendered);
+        Assert.Contains("urp=", rendered);
+        Assert.Contains("applied_quality=", rendered);
+        Assert.Contains("applied_urp=", rendered);
+    }
+
     [Theory]
     [InlineData("iPhone16,1", 2556, 1179, false)]
     [InlineData("iPhone16,1", 0, 0, true)]
