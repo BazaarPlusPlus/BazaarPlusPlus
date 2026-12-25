@@ -515,6 +515,52 @@ public sealed class CollectionCardProjectionTests
     }
 
     [Fact]
+    public void A_root_TActionCardDisable_should_project_Destroy()
+    {
+        var rootDisableTemplate = MechanicItemTemplate(
+            new Dictionary<ETier, TCardTier>
+            {
+                [ETier.Bronze] = Tier(abilityIds: new[] { "root-disable" }),
+            },
+            abilities: new() { ["root-disable"] = Ability(new TActionCardDisable()) }
+        );
+        AssertTrue(
+            Project(rootDisableTemplate).Mechanics.Has(CollectionMechanic.Destroy),
+            "A root TActionCardDisable in an active base ability should project Destroy."
+        );
+    }
+
+    [Fact]
+    public void A_TActionCardDisable_nested_in_combined_actions_should_project_Destroy()
+    {
+        var nestedDisableTemplate = MechanicItemTemplate(
+            new Dictionary<ETier, TCardTier>
+            {
+                [ETier.Bronze] = Tier(abilityIds: new[] { "nested-disable" }),
+            },
+            abilities: new()
+            {
+                ["nested-disable"] = Ability(
+                    new TActionAnd
+                    {
+                        Actions = new List<ITAction>
+                        {
+                            new TActionAnd
+                            {
+                                Actions = new List<ITAction> { new TActionCardDisable() },
+                            },
+                        },
+                    }
+                ),
+            }
+        );
+        AssertTrue(
+            Project(nestedDisableTemplate).Mechanics.Has(CollectionMechanic.Destroy),
+            "A TActionCardDisable nested in combined actions should project Destroy."
+        );
+    }
+
+    [Fact]
     public void An_unreferenced_base_destroy_ability_should_not_project_Destroy()
     {
         var orphanDestroyTemplate = MechanicItemTemplate(
@@ -624,6 +670,31 @@ public sealed class CollectionCardProjectionTests
         AssertTrue(
             Project(cardDestroyedTriggerTemplate).Mechanics.Has(CollectionMechanic.Destroy),
             "An active base ability triggered by TTriggerOnCardDestroyed should project Destroy."
+        );
+    }
+
+    [Fact]
+    public void An_active_base_ability_triggered_by_TTriggerOnCardDisabled_should_project_Destroy()
+    {
+        var cardDisabledTriggerTemplate = MechanicItemTemplate(
+            new Dictionary<ETier, TCardTier>
+            {
+                [ETier.Bronze] = Tier(abilityIds: new[] { "card-disabled" }),
+            },
+            abilities: new()
+            {
+                ["card-disabled"] = Ability(
+                    new TActionCardModifyAttribute
+                    {
+                        AttributeType = ECardAttributeType.DamageAmount,
+                    },
+                    new TTriggerOnCardDisabled()
+                ),
+            }
+        );
+        AssertTrue(
+            Project(cardDisabledTriggerTemplate).Mechanics.Has(CollectionMechanic.Destroy),
+            "An active base ability triggered by TTriggerOnCardDisabled should project Destroy."
         );
     }
 

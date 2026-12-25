@@ -8,8 +8,8 @@ The Collection Panel exposes one `CollectionMechanic.Destroy` flag and one prima
 
 | Surface | Match |
 | --- | --- |
-| Action | `TActionCardDestroy`, `TActionCardRepair`, or `TActionCardTransformDestroyed`, including under `TActionAnd` |
-| Trigger | `TTriggerOnBeforeCardDestroyed`, `TTriggerOnCardDestroyed`, or `TTriggerOnCardPerformedDestruction`, including under `TTriggerOr` |
+| Action | `TActionCardDestroy`, `TActionCardDisable`, `TActionCardRepair`, or `TActionCardTransformDestroyed`, including under `TActionAnd` |
+| Trigger | `TTriggerOnBeforeCardDestroyed`, `TTriggerOnCardDestroyed`, `TTriggerOnCardDisabled`, or `TTriggerOnCardPerformedDestruction`, including under `TTriggerOr` |
 | Hidden tag | `EHiddenTag.AbsorbDestroy`, mapped into Destroy rather than exposed as a keyword chip |
 | Attribute | Positive base `ECardAttributeType.DestroyImmunity` at any supported tier |
 
@@ -17,7 +17,7 @@ The projection excludes `TTriggerOnCardRepaired`, abilities spawned by `TActionC
 
 ## Why
 
-Players search for the whole destruction mechanic, not only active `TActionCardDestroy` effects. Splitting reactions, repair, replacement, absorb, and immunity into another chip would divide one mental category and make Any/All combinations necessary.
+Players search for the whole destruction mechanic, not only permanent `TActionCardDestroy` effects. In The Bazaar's `GameData.db`, combat/temporary destruction is modeled as `TActionCardDisable` (and its `TTriggerOnCardDisabled` reaction trigger). Splitting temporary destruction, reactions, repair, replacement, absorb, and immunity into another chip would divide one mental category and make Any/All combinations necessary.
 
 ## Guardrails
 

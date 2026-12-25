@@ -17,7 +17,7 @@ internal static class AndroidCollectionCardProjection
 {
     // Bump when eligibility, facets, derived keywords/mechanics, enchantments, localized text,
     // search text or the projected VM changes. Unrelated host builds must retain the cache.
-    internal const string CacheVersion = "android-collection-2";
+    internal const string CacheVersion = "android-collection-3";
 
     private static readonly ETier[] LookupTiers =
     [
@@ -216,6 +216,7 @@ internal static class AndroidCollectionCardProjection
         // Abilities nested under TActionCardTransformDestroyed belong to the replacement card.
         if (
             action.TryCast<TActionCardDestroy>() != null
+            || action.TryCast<TActionCardDisable>() != null
             || action.TryCast<TActionCardRepair>() != null
             || action.TryCast<TActionCardTransformDestroyed>() != null
         )
@@ -236,6 +237,7 @@ internal static class AndroidCollectionCardProjection
         if (
             trigger.TryCast<TTriggerOnBeforeCardDestroyed>() != null
             || trigger.TryCast<TTriggerOnCardDestroyed>() != null
+            || trigger.TryCast<TTriggerOnCardDisabled>() != null
             || trigger.TryCast<TTriggerOnCardPerformedDestruction>() != null
         )
             return CollectionMechanic.Destroy;

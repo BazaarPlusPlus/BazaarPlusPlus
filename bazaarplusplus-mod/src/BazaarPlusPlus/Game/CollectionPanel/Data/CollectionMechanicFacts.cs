@@ -92,7 +92,13 @@ internal static class CollectionMechanicFacts
         )
             return CollectionMechanic.Multicast;
         // Nested transform abilities belong to the spawned replacement card.
-        if (action is TActionCardDestroy or TActionCardRepair or TActionCardTransformDestroyed)
+        if (
+            action
+            is TActionCardDestroy
+                or TActionCardDisable
+                or TActionCardRepair
+                or TActionCardTransformDestroyed
+        )
             return CollectionMechanic.Destroy;
         if (action is not TActionAnd combined)
             return CollectionMechanic.None;
@@ -110,6 +116,7 @@ internal static class CollectionMechanicFacts
             trigger
             is TTriggerOnBeforeCardDestroyed
                 or TTriggerOnCardDestroyed
+                or TTriggerOnCardDisabled
                 or TTriggerOnCardPerformedDestruction
         )
             return CollectionMechanic.Destroy;
