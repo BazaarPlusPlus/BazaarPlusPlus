@@ -227,19 +227,16 @@ body {
 
 .bpp-board-slot > svg {
   place-self: center;
-  max-width: 80%;
   color: rgba(217, 170, 88, 0.34);
 }
 
-/* Compact stash: slim empty/locked sockets fill the item height instead of
-   keeping a 1:2 aspect, so items get the width and the row stays even. */
-.v2-stash-compact .bpp-board-slot[data-occupied='false']::before {
-  aspect-ratio: auto;
-  min-height: 100%;
-}
-
+/* Stash board sits directly in its row with no inner box or side padding:
+   card height follows slot width, so every reclaimed horizontal pixel makes
+   all 10 equal slots taller. */
 .v2-stash-row .v2-board-embedded {
-  padding: 12px 3px 4px;
+  padding: 12px 0 2px;
+  border-radius: 0;
+  background: transparent;
 }
 
 .bpp-board-empty {
@@ -251,11 +248,11 @@ body {
 /* --- Current-Run Rows (STASH + VS aligned leading rails) --- */
 .v2-current-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 5px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 4px;
   align-items: stretch;
   width: 100%;
-  padding: 4px;
+  padding: 3px;
   border-color: rgba(217, 170, 88, 0.28);
 }
 
@@ -311,7 +308,7 @@ body {
 
 /* --- Current-Run Daily PvP Strip (13-col fluid grid, expands cleanly for Day 14+) --- */
 .v2-day-strip {
-  padding: 4px 5px 4px 4px;
+  padding: 4px 3px;
 }
 
 .v2-days {
@@ -608,8 +605,8 @@ body {
 /* --- Narrow OBS Sidebar (< 480px viewport / container) --- */
 @container v2-overlay (max-width: 471.98px) {
   .v2-current-row {
-    grid-template-columns: 24px minmax(0, 1fr);
-    gap: 4px;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 3px;
   }
 
   .v2-rail-label {
@@ -623,7 +620,7 @@ body {
   }
 
   .v2-stash-row .v2-board-embedded {
-    padding: 8px 2px 3px;
+    padding: 8px 0 1px;
     column-gap: 2px;
   }
 
