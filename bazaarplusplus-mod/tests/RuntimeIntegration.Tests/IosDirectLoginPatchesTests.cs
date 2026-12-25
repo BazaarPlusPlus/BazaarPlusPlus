@@ -611,6 +611,7 @@ public sealed class IosDirectLoginPatchesTests
                 TrackingLease Lease,
                 Action<IDisposable> OnFailed
             )>();
+        var now = 0f;
         var preloader = new IosHeroCardBundlePreloader(
             bus,
             () => enabled,
@@ -621,7 +622,10 @@ public sealed class IosDirectLoginPatchesTests
                 var lease = new TrackingLease();
                 started.Add((label, token, lease, onFailed));
                 return lease;
-            }
+            },
+            () => now,
+            () => false,
+            () => []
         );
         preloader.Start();
 
@@ -659,6 +663,9 @@ public sealed class IosDirectLoginPatchesTests
         started[1].OnFailed(started[1].Lease);
         Assert.True(started[1].Lease.Disposed);
         bus.Publish(new RunInitializedObserved());
+        Assert.Equal(2, started.Count);
+        now = 30f;
+        bus.Publish(new RunInitializedObserved());
         Assert.Equal(3, started.Count);
         Assert.Equal("card_mak", started[2].Label);
         Assert.False(started[2].Lease.Disposed);
@@ -674,6 +681,68 @@ public sealed class IosDirectLoginPatchesTests
         Assert.Equal(3, started.Count);
 
         preloader.Stop();
+    }
+
+    [Fact]
+    public void Preloader_defers_low_power_caches_misses_and_bounds_failure_retries()
+    {
+        var hero = EHero.Mak;
+        var lowPower = true;
+        var locator = new object();
+        var now = 0f;
+        var attempts = 0;
+        var missing = true;
+        var preloader = new IosHeroCardBundlePreloader(
+            new InMemoryBppEventBus(),
+            () => true,
+            () => hero,
+            () => 0,
+            (_, _, fail) =>
+            {
+                attempts++;
+                if (missing)
+                    return null;
+                var lease = new TrackingLease();
+                fail(lease);
+                return lease;
+            },
+            () => now,
+            () => lowPower,
+            () => [locator]
+        );
+        preloader.RefreshForActiveHero();
+        Assert.Equal(0, attempts);
+        lowPower = false;
+        preloader.RefreshForActiveHero();
+        now = 500;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(1, attempts);
+        hero = EHero.Vanessa;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(2, attempts);
+        missing = false;
+        locator = new object();
+        preloader.RefreshForActiveHero();
+        Assert.Equal(3, attempts);
+        foreach (var delay in new[] { 30, 60, 120, 120 })
+        {
+            var previous = attempts;
+            now += delay - 1;
+            preloader.RefreshForActiveHero();
+            Assert.Equal(previous, attempts);
+            now++;
+            preloader.RefreshForActiveHero();
+            Assert.Equal(previous + 1, attempts);
+        }
+        hero = EHero.Mak;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(8, attempts);
+        now += 30;
+        preloader.RefreshForActiveHero();
+        Assert.Equal(9, attempts);
+        locator = new object();
+        preloader.RefreshForActiveHero();
+        Assert.Equal(10, attempts);
     }
 
     [Fact]

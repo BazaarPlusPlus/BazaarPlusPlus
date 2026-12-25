@@ -26,6 +26,7 @@ public sealed class UploadPump : IDisposable
     private IDisposable? _uploadArmSubscription;
     private IDisposable? _feedArmSubscription;
     private int _armRequested;
+    private int _flushRequested;
 
     private UploadPump(IBppServices services) => _services = services;
 
@@ -72,7 +73,7 @@ public sealed class UploadPump : IDisposable
         return pump;
     }
 
-    public void Tick(float nowSeconds)
+    public void Tick(float nowSeconds, bool deferBackground = false)
     {
         if (
             _runAttempt == null
@@ -82,15 +83,17 @@ public sealed class UploadPump : IDisposable
         )
             return;
 
-        if (Interlocked.Exchange(ref _armRequested, 0) == 1)
-            _startupGate.ArmImmediateAttempt(nowSeconds);
+        var flush = Interlocked.Exchange(ref _flushRequested, 0) == 1;
+        if (Interlocked.Exchange(ref _armRequested, 0) == 1 || flush)
+            _startupGate.ArmImmediateAttempt(nowSeconds, flush);
 
         _startupRunner.Tick(
             _startupGate,
             nowSeconds,
             _services.RunContext.IsInGameRun,
             _runAttempt,
-            _shutdown.Token
+            _shutdown.Token,
+            deferBackground
         );
     }
 
@@ -153,9 +156,9 @@ public sealed class UploadPump : IDisposable
 
     private void OnUploadArmRequested(UploadArmRequested request)
     {
-        if (request == null)
-            return;
-
-        ArmImmediate();
+        if (request?.ExplicitFlush == true)
+            Interlocked.Exchange(ref _flushRequested, 1);
+        else if (request != null)
+            ArmImmediate();
     }
 }

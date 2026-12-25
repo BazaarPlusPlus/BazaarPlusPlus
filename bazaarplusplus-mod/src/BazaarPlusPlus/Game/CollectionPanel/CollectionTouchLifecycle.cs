@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Game.CollectionPanel.Data;
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Collection;
 using UnityEngine;
@@ -26,14 +27,18 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
         if (
             _catalog is { IsBuilding: true }
             && _entry is { IsVisible: false }
-            && CanWarm(MobilePlatform.Port.PlayState().IsPlaying, Time.unscaledDeltaTime)
+            && CanWarm(
+                MobilePlatform.Port.PlayState().IsPlaying,
+                Time.unscaledDeltaTime,
+                TouchGraphics.LowPowerMode
+            )
         )
             _catalog.Warm();
     }
 
     // Allow normal 30 fps frames (33.3 ms) and yield after a slow frame.
-    internal static bool CanWarm(bool playing, float frameSeconds) =>
-        !playing && frameSeconds <= 0.040f;
+    internal static bool CanWarm(bool playing, float frameSeconds, bool lowPower = false) =>
+        !lowPower && !playing && frameSeconds <= 0.040f;
 
     private void OnApplicationPause(bool paused)
     {

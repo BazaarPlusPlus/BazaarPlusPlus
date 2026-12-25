@@ -38,6 +38,12 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
     private bool _inGameRun;
     private EHero? _activeHero;
     private IDisposable? _activeHandle;
+    private readonly Func<float> _now;
+    private readonly Func<bool> _lowPower;
+    private readonly Func<IEnumerable<object>> _locators;
+    private object[]? _blockedCatalog;
+    private float _retryAt;
+    private float _retryDelay = 30f;
 
     internal IosHeroCardBundlePreloader(IBppEventBus eventBus)
         : this(
@@ -45,7 +51,10 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
             static () => HostPlatformKey.IsIos,
             ResolveGameActiveHero,
             MobileThermalBridge.GetThermalState,
-            StartAddressablesBundlePreload
+            StartAddressablesBundlePreload,
+            static () => UnityEngine.Time.realtimeSinceStartup,
+            static () => TouchGraphics.LowPowerMode,
+            static () => Addressables.ResourceLocators
         ) { }
 
     internal IosHeroCardBundlePreloader(
@@ -53,9 +62,15 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         Func<bool> isEnabled,
         Func<EHero?> resolveActiveHero,
         Func<int> readThermalState,
-        Func<string, string, Action<IDisposable>, IDisposable?> startPreload
+        Func<string, string, Action<IDisposable>, IDisposable?> startPreload,
+        Func<float> now,
+        Func<bool> lowPower,
+        Func<IEnumerable<object>> locators
     )
     {
+        _now = now;
+        _lowPower = lowPower;
+        _locators = locators;
         _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
         _isEnabled = isEnabled ?? throw new ArgumentNullException(nameof(isEnabled));
         _resolveActiveHero =
@@ -209,27 +224,33 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         }
 
         var hero = _resolveActiveHero();
-        if (
-            !hero.HasValue
-            || !TryGetHeroCardBundleSpec(hero.Value, out var label, out var bundleToken)
-        )
+        if (_activeHero != hero)
         {
+            // Release the previous hero even when power limits prevent starting a new load.
             ReleaseActiveHandle();
-            return;
+            _activeHero = hero;
         }
-
-        if (_activeHero == hero.Value && _activeHandle != null)
-            return;
-
-        // Release any stale handle for a different hero BEFORE checking thermal state so a hero
-        // switch under Serious/Critical thermals never keeps the old hero's bundle pinned.
-        ReleaseActiveHandle();
-
-        if (_readThermalState() >= ThermalSkipThreshold)
+        if (!hero.HasValue || _activeHandle != null || _lowPower())
             return;
 
         try
         {
+            if (_blockedCatalog != null)
+            {
+                // Addressables replaces resource locators on catalog updates. Compare identities
+                // without looking up labels or traversing bundle dependencies on every message.
+                if (!_blockedCatalog.SequenceEqual(_locators()))
+                    ResetRetry();
+                else if (_now() < _retryAt)
+                    return;
+            }
+            if (
+                _readThermalState() >= ThermalSkipThreshold
+                || !TryGetHeroCardBundleSpec(hero.Value, out var label, out var bundleToken)
+            )
+                return;
+
+            _blockedCatalog = _locators().ToArray();
             IDisposable? failedDuringStart = null;
             var handle = _startPreload(
                 label,
@@ -240,16 +261,30 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
                     OnPreloadFailed(failed);
                 }
             );
-            if (handle != null && !ReferenceEquals(handle, failedDuringStart))
-            {
-                _activeHero = hero.Value;
+            if (failedDuringStart != null)
+                BackOff();
+            else if (handle == null)
+                _retryAt = float.PositiveInfinity; // Missing until hero or catalog changes.
+            else
                 _activeHandle = handle;
-            }
         }
         catch (Exception)
         {
-            ReleaseActiveHandle();
+            BackOff();
         }
+    }
+
+    private void BackOff()
+    {
+        _retryAt = _now() + _retryDelay;
+        _retryDelay = Math.Min(120f, _retryDelay * 2);
+    }
+
+    private void ResetRetry()
+    {
+        _blockedCatalog = null;
+        _retryAt = 0;
+        _retryDelay = 30f;
     }
 
     private void OnPreloadFailed(IDisposable failedHandle)
@@ -257,7 +292,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         if (ReferenceEquals(_activeHandle, failedHandle))
         {
             _activeHandle = null;
-            _activeHero = null;
+            BackOff();
         }
 
         try
@@ -269,6 +304,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
 
     private void ReleaseActiveHandle()
     {
+        ResetRetry();
         var handle = _activeHandle;
         _activeHandle = null;
         _activeHero = null;
@@ -308,14 +344,10 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         var handle = Addressables.ResourceManager.ProvideResource<IAssetBundleResource>(
             bundleLocation
         );
+        var lease = new BundleHandleLease(handle, onFailed);
         if (handle.IsDone && handle.Status != AsyncOperationStatus.Succeeded)
-        {
-            if (handle.IsValid())
-                Addressables.Release(handle);
-            return null;
-        }
-
-        return new BundleHandleLease(handle, onFailed);
+            onFailed(lease);
+        return lease;
     }
 
     private sealed class BundleHandleLease : IDisposable
