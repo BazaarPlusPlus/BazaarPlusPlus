@@ -46,6 +46,7 @@ using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using BazaarPlusPlus.Mobile;
@@ -179,7 +180,8 @@ internal sealed class DesktopComposition : IDisposable
             _services,
             _staticCardMapProvider,
             _dayTierResolver,
-            encounterPreviewCachePath
+            encounterPreviewCachePath,
+            TryResolveEncounterPreviewSeedPath()
         );
         _endOfRunCaptureWorkflow = new EndOfRunCaptureWorkflow(_services);
         _patchFeatures = new BppPatchFeatures(
@@ -233,6 +235,8 @@ internal sealed class DesktopComposition : IDisposable
         _core.Register(_supporterCatalogModule);
         _core.Register(_runLoggingModule);
         _core.Register(_bundleSealCoordinator);
+        if (HostPlatformKey.IsIos)
+            _core.Register(new IosHeroCardBundlePreloader(eventBus));
 
         _settingsDockRegistry.Register(BazaarDbBundleSettingsDockEntry.Create());
         _settingsDockRegistry.Register(FixedSupporterListSettingsDockEntry.Create());
@@ -477,6 +481,21 @@ internal sealed class DesktopComposition : IDisposable
         _runLoggingModule.FlushPendingWrites(TimeSpan.FromMilliseconds(500));
         _runSkillImpactModule.Flush();
         _bundleSealCoordinator.Pause();
+    }
+
+    private static string? TryResolveEncounterPreviewSeedPath()
+    {
+        try
+        {
+            var streamingAssets = UnityEngine.Application.streamingAssetsPath;
+            return string.IsNullOrWhiteSpace(streamingAssets)
+                ? null
+                : System.IO.Path.Combine(streamingAssets, "bpp-preview-plans.json");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public void Dispose()

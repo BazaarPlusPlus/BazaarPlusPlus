@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Headers;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using Xunit;
 
@@ -609,6 +611,242 @@ public sealed class RemoteEmbeddedCatalogTests
             observer.Release();
         }
         Assert.True((await refresh.WaitAsync(TimeSpan.FromSeconds(5))).Succeeded);
+    }
+
+    [Fact]
+    public async Task Conditional_refresh_sends_if_none_match_and_handles_304_without_reparsing()
+    {
+        var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+        var clock = new FixedClock(now);
+        var parser = new CountingParser();
+        var cache = new ETagCacheSource(
+            new CatalogCacheDocument("cached-v1", now.AddHours(-25), "\"etag-1\"")
+        );
+        var remote = new ConditionalRemoteSource(_ =>
+            RemoteCatalogDownloadResult.Unchanged("\"etag-1\"")
+        );
+        var scheduler = new ImmediateScheduler();
+        var observer = new RecordingObserver<string>();
+
+        using var catalog = new RemoteEmbeddedCatalog<string>(
+            parser,
+            new EmbeddedSource("embedded"),
+            cache,
+            remote,
+            clock,
+            scheduler,
+            observer,
+            TimeSpan.FromHours(24)
+        );
+
+        await catalog.WarmAsync();
+
+        Assert.Equal(["\"etag-1\""], remote.ReceivedIfNoneMatch);
+        Assert.Equal(1, parser.ParseCount);
+        Assert.Empty(cache.Writes);
+        Assert.Equal(1, cache.TouchCount);
+        Assert.Equal("\"etag-1\"", cache.LastTouchedETag);
+        Assert.Equal(now, cache.LastTouchedUtc);
+        Assert.True(catalog.TryGet(out var snapshot));
+        Assert.Equal("CACHED-V1", snapshot.Value);
+        Assert.Equal(CatalogSource.Cache, snapshot.Source);
+        Assert.False(snapshot.IsStale);
+        Assert.Null(snapshot.Issue);
+    }
+
+    [Fact]
+    public async Task Conditional_refresh_on_200_persists_new_etag_and_reuses_it_on_subsequent_refresh()
+    {
+        var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+        var clock = new MutableClock(now);
+        var parser = new CountingParser();
+        var cache = new ETagCacheSource(null);
+        var call = 0;
+        var remote = new ConditionalRemoteSource(ifNoneMatch =>
+        {
+            call++;
+            return call == 1
+                ? RemoteCatalogDownloadResult.Modified("remote-v2", "\"etag-2\"")
+                : RemoteCatalogDownloadResult.Unchanged("\"etag-2\"");
+        });
+        var scheduler = new ImmediateScheduler();
+        var observer = new RecordingObserver<string>();
+
+        using var catalog = new RemoteEmbeddedCatalog<string>(
+            parser,
+            new EmbeddedSource("embedded"),
+            cache,
+            remote,
+            clock,
+            scheduler,
+            observer,
+            TimeSpan.FromHours(24)
+        );
+
+        await catalog.WarmAsync();
+        Assert.Equal([null], remote.ReceivedIfNoneMatch);
+        Assert.Equal([("remote-v2", "\"etag-2\"")], cache.Writes);
+
+        clock.Advance(TimeSpan.FromHours(25));
+        var second = await catalog.RefreshAsync();
+        Assert.True(second.Succeeded);
+        Assert.Equal([null, "\"etag-2\""], remote.ReceivedIfNoneMatch);
+        Assert.Equal(2, parser.ParseCount); // embedded + remote-v2; 304 did not re-parse
+        Assert.Equal(1, cache.TouchCount);
+    }
+
+    [Fact]
+    public async Task Http_remote_source_and_file_catalog_cache_roundtrip_etag_and_304()
+    {
+        var tempDir = Path.Combine(
+            Path.GetTempPath(),
+            "bpp-etag-test-" + Guid.NewGuid().ToString("N")
+        );
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cachePath = Path.Combine(tempDir, "catalog.json");
+            var cache = new FileCatalogCache(cachePath);
+            await cache.WriteAsync("{\"version\":1}", "W/\"abc123\"", CancellationToken.None);
+
+            var read = await cache.ReadAsync(CancellationToken.None);
+            Assert.True(read.HasValue);
+            Assert.Equal("{\"version\":1}", read!.Value.Document);
+            Assert.Equal("W/\"abc123\"", read.Value.ETag);
+
+            var touchedUtc = new DateTime(2026, 4, 2, 0, 0, 0, DateTimeKind.Utc);
+            await cache.TouchAsync("W/\"abc123\"", touchedUtc, CancellationToken.None);
+            var afterTouch = await cache.ReadAsync(CancellationToken.None);
+            Assert.Equal(touchedUtc, afterTouch!.Value.LastWriteUtc);
+            Assert.Equal("{\"version\":1}", afterTouch.Value.Document);
+
+            var observedHeaders = new List<string?>();
+            var handler = new StubHttpHandler(request =>
+            {
+                var ifNoneMatch = request.Headers.TryGetValues("If-None-Match", out var values)
+                    ? string.Join(",", values)
+                    : null;
+                observedHeaders.Add(ifNoneMatch);
+                if (ifNoneMatch == "W/\"abc123\"")
+                {
+                    var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+                    notModified.Headers.ETag = new EntityTagHeaderValue("\"abc123\"", isWeak: true);
+                    return notModified;
+                }
+
+                var ok = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"version\":2}"),
+                };
+                ok.Headers.ETag = new EntityTagHeaderValue("\"def456\"");
+                return ok;
+            });
+
+            using var client = new HttpClient(handler);
+            var source = new HttpRemoteCatalogSource(
+                client,
+                "https://example.invalid/catalog.json"
+            );
+
+            var notModResult = await source.DownloadAsync("W/\"abc123\"", CancellationToken.None);
+            Assert.True(notModResult.NotModified);
+            Assert.Null(notModResult.Document);
+            Assert.Equal("W/\"abc123\"", notModResult.ETag);
+
+            var modResult = await source.DownloadAsync("\"old\"", CancellationToken.None);
+            Assert.False(modResult.NotModified);
+            Assert.Equal("{\"version\":2}", modResult.Document);
+            Assert.Equal("\"def456\"", modResult.ETag);
+
+            Assert.Equal(["W/\"abc123\"", "\"old\""], observedHeaders);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class MutableClock(DateTime utcNow) : ICatalogClock
+    {
+        public DateTime UtcNow { get; private set; } = utcNow;
+
+        public void Advance(TimeSpan delta) => UtcNow = UtcNow.Add(delta);
+    }
+
+    private sealed class CountingParser : ICatalogParser<string>
+    {
+        public int ParseCount { get; private set; }
+
+        public CatalogParseResult<string> Parse(string document, CatalogSource source)
+        {
+            ParseCount++;
+            return CatalogParseResult<string>.Success(document.ToUpperInvariant());
+        }
+    }
+
+    private sealed class ETagCacheSource(CatalogCacheDocument? initial) : IETagLocalCatalogCache
+    {
+        public List<(string Document, string? ETag)> Writes { get; } = [];
+        public int TouchCount { get; private set; }
+        public string? LastTouchedETag { get; private set; }
+        public DateTime? LastTouchedUtc { get; private set; }
+
+        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(initial);
+
+        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
+            WriteAsync(document, eTag: null, cancellationToken);
+
+        public ValueTask WriteAsync(
+            string document,
+            string? eTag,
+            CancellationToken cancellationToken
+        )
+        {
+            Writes.Add((document, eTag));
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask TouchAsync(
+            string? eTag,
+            DateTime utcNow,
+            CancellationToken cancellationToken
+        )
+        {
+            TouchCount++;
+            LastTouchedETag = eTag;
+            LastTouchedUtc = utcNow;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ConditionalRemoteSource(
+        Func<string?, RemoteCatalogDownloadResult> responder
+    ) : IConditionalRemoteCatalogSource
+    {
+        public List<string?> ReceivedIfNoneMatch { get; } = [];
+
+        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(responder(null).Document);
+
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
+        {
+            ReceivedIfNoneMatch.Add(ifNoneMatch);
+            return ValueTask.FromResult(responder(ifNoneMatch));
+        }
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(handler(request));
     }
 
     private sealed class TextParser : ICatalogParser<string>

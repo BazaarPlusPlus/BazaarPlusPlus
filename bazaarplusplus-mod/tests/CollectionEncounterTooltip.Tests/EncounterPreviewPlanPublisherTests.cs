@@ -372,6 +372,143 @@ public sealed class EncounterPreviewPlanPublisherTests : IDisposable
         Assert.Contains("Gain 5 Income.", result.Content);
     }
 
+    [Fact]
+    public void Publisher_hydrates_from_matching_seed_without_recompiling_when_writable_cache_absent()
+    {
+        var source = new object();
+        var sourceInfo = CreateSourceInfo("seeded-exact");
+        var writablePath = Path.Combine(_directory, "writable", "preview-plans.json");
+        var seedPath = Path.Combine(_directory, "StreamingAssets", "bpp-preview-plans.json");
+        var seedStore = new EncounterPreviewCacheStore(seedPath);
+        var identity = EncounterPreviewIdentityResolver.Resolve(
+            sourceInfo.ManifestPath,
+            sourceInfo.DatabasePath,
+            sourceInfo.DataBaseUrl,
+            "test-build",
+            "test-channel"
+        );
+        seedStore.Save(identity, Snapshot());
+
+        var runtime = new FakeRuntime(source)
+        {
+            SourceInfo = sourceInfo,
+            CardMapLoader = _ =>
+                throw new InvalidOperationException("Should not compile when seed matches."),
+            LevelUps = new Dictionary<int, TLevelUp>(),
+        };
+
+        using var plans = new EncounterPreviewPlanPublisher(
+            runtime,
+            new EncounterPreviewPlanRegistry(),
+            new EncounterPreviewCacheStore(writablePath),
+            "test-build",
+            "test-channel",
+            seedStore
+        );
+
+        plans.ObserveStaticData();
+
+        Assert.True(WaitForStatus(plans, EncounterPreviewPlanPublisherStatus.Ready));
+        Assert.Equal(0, runtime.CardMapLoadCount);
+        Assert.True(File.Exists(writablePath));
+        Assert.Equal(EncounterPreviewAvailability.Available, Event(plans, EventId).Availability);
+    }
+
+    [Fact]
+    public void Publisher_hydrates_from_sha256_seed_when_runtime_manifest_provides_etag()
+    {
+        var source = new object();
+        var sourceInfo = CreateSourceInfo("seeded-sha256-fallback");
+        File.WriteAllText(
+            sourceInfo.ManifestPath,
+            "{\"Entries\":{\"GameData\":{\"ETag\":\"\\\"cdn-etag-1\\\"\"}}}"
+        );
+        var writablePath = Path.Combine(_directory, "writable-etag", "preview-plans.json");
+        var seedPath = Path.Combine(_directory, "StreamingAssets-etag", "bpp-preview-plans.json");
+        var seedStore = new EncounterPreviewCacheStore(seedPath);
+        Assert.True(
+            EncounterPreviewIdentityResolver.TryResolveSha256(
+                sourceInfo.DatabasePath,
+                sourceInfo.DataBaseUrl,
+                "test-build",
+                "test-channel",
+                out var sha256Identity
+            )
+        );
+        seedStore.Save(sha256Identity!, Snapshot());
+
+        var runtime = new FakeRuntime(source)
+        {
+            SourceInfo = sourceInfo,
+            CardMapLoader = _ =>
+                throw new InvalidOperationException(
+                    "Should not compile when SHA-256 seed matches."
+                ),
+            LevelUps = new Dictionary<int, TLevelUp>(),
+        };
+
+        using var plans = new EncounterPreviewPlanPublisher(
+            runtime,
+            new EncounterPreviewPlanRegistry(),
+            new EncounterPreviewCacheStore(writablePath),
+            "test-build",
+            "test-channel",
+            seedStore
+        );
+
+        plans.ObserveStaticData();
+
+        Assert.True(WaitForStatus(plans, EncounterPreviewPlanPublisherStatus.Ready));
+        Assert.Equal(0, runtime.CardMapLoadCount);
+        Assert.True(File.Exists(writablePath));
+    }
+
+    [Fact]
+    public void Publisher_falls_back_to_compile_when_seed_fingerprint_mismatches()
+    {
+        var source = new object();
+        var sourceInfo = CreateSourceInfo("seeded-mismatch");
+        var writablePath = Path.Combine(_directory, "writable-mismatch", "preview-plans.json");
+        var seedPath = Path.Combine(
+            _directory,
+            "StreamingAssets-mismatch",
+            "bpp-preview-plans.json"
+        );
+        var seedStore = new EncounterPreviewCacheStore(seedPath);
+        seedStore.Save(
+            new EncounterPreviewCacheIdentity(
+                "sha256",
+                "https://data.example.invalid/GameData.db.zip",
+                "stale-fingerprint",
+                "test-build",
+                "test-channel"
+            ),
+            Snapshot()
+        );
+
+        var runtime = new FakeRuntime(source)
+        {
+            SourceInfo = sourceInfo,
+            CardMap = new Dictionary<Guid, ITCard>(),
+            LevelUps = new Dictionary<int, TLevelUp>(),
+        };
+
+        using var plans = new EncounterPreviewPlanPublisher(
+            runtime,
+            new EncounterPreviewPlanRegistry(),
+            new EncounterPreviewCacheStore(writablePath),
+            "test-build",
+            "test-channel",
+            seedStore
+        );
+
+        plans.ObserveStaticData();
+
+        Assert.True(WaitForStatus(plans, EncounterPreviewPlanPublisherStatus.Ready));
+        Assert.Equal(1, runtime.CardMapLoadCount);
+        Assert.True(File.Exists(writablePath));
+    }
+
     public void Dispose()
     {
         EncounterPreviewLocalization.AttributeUnitLocalizer = null;

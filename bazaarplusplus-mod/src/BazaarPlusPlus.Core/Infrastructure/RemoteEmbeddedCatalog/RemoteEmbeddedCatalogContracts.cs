@@ -29,9 +29,24 @@ public interface ILocalCatalogCache
     ValueTask WriteAsync(string document, CancellationToken cancellationToken);
 }
 
+public interface IETagLocalCatalogCache : ILocalCatalogCache
+{
+    ValueTask WriteAsync(string document, string? eTag, CancellationToken cancellationToken);
+
+    ValueTask TouchAsync(string? eTag, DateTime utcNow, CancellationToken cancellationToken);
+}
+
 public interface IRemoteCatalogSource
 {
     ValueTask<string?> DownloadAsync(CancellationToken cancellationToken);
+}
+
+public interface IConditionalRemoteCatalogSource : IRemoteCatalogSource
+{
+    ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+        string? ifNoneMatch,
+        CancellationToken cancellationToken
+    );
 }
 
 public interface ICatalogClock
@@ -93,7 +108,24 @@ public enum CatalogRefreshOutcome
     Failed,
 }
 
-public readonly record struct CatalogCacheDocument(string Document, DateTime LastWriteUtc);
+public readonly record struct CatalogCacheDocument(
+    string Document,
+    DateTime LastWriteUtc,
+    string? ETag = null
+);
+
+public readonly record struct RemoteCatalogDownloadResult(
+    string? Document,
+    string? ETag,
+    bool NotModified
+)
+{
+    public static RemoteCatalogDownloadResult Modified(string? document, string? eTag = null) =>
+        new(document, eTag, NotModified: false);
+
+    public static RemoteCatalogDownloadResult Unchanged(string? eTag = null) =>
+        new(null, eTag, NotModified: true);
+}
 
 public readonly record struct CatalogIssue(
     CatalogIssueKind Kind,

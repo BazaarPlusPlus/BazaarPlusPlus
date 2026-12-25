@@ -3,8 +3,10 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.GameInterop.Touch;
@@ -38,6 +40,14 @@ public sealed class IosDirectLoginPatchesTests
         typeof(IosSkipSteamDeckDetectionPatch),
         typeof(IosSettingsAccountButtonPatch),
         typeof(IosDemoPopupWebUrlPatch),
+        typeof(IosMobilePerformancePolicyPatch),
+        typeof(IosMobileThermalBridgePatch),
+        typeof(IosThermalBridgePatch),
+        typeof(IosDisableCinematicsPatch),
+        typeof(IosSkipTrailersPatch),
+        typeof(IosBundledTranslationFallbackPatch),
+        typeof(IosActiveLocaleDownloadPatch),
+        typeof(IosOnDemandLocaleSwitchPatch),
     ];
 
     static IosDirectLoginPatchesTests()
@@ -341,6 +351,259 @@ public sealed class IosDirectLoginPatchesTests
         );
         Assert.False(options.SelfUpdate);
         Assert.Equal("/tmp/BazaarPlusPlus.dll", options.PluginAssemblyPath);
+    }
+
+    [Fact]
+    public void Ios_performance_and_cinematics_patches_return_expected_values()
+    {
+        try
+        {
+            // MobilePerformancePolicy.IsActiveOnCurrentPlatform -> true
+            var policyArgs = new object?[] { false };
+            Assert.False(
+                (bool)InvokeStatic(typeof(IosMobilePerformancePolicyPatch), "Prefix", policyArgs)!
+            );
+            Assert.Equal(true, policyArgs[0]);
+
+            // MobileThermalBridge & IosThermalBridge delegate to IosNativeThermalReader
+            IosNativeThermalReader.ThermalStateOverride = () => 2;
+            IosNativeThermalReader.LowPowerModeOverride = () => 1;
+
+            var mobileThermalArgs = new object?[] { -1 };
+            Assert.False(
+                (bool)
+                    InvokeStatic(typeof(IosMobileThermalBridgePatch), "Prefix", mobileThermalArgs)!
+            );
+            Assert.Equal(2, mobileThermalArgs[0]);
+
+            var iosThermalArgs = new object?[] { -1 };
+            Assert.False(
+                (bool)
+                    InvokeStatic(
+                        typeof(IosThermalBridgePatch),
+                        "GetThermalStatePrefix",
+                        iosThermalArgs
+                    )!
+            );
+            Assert.Equal(2, iosThermalArgs[0]);
+
+            var iosLowPowerArgs = new object?[] { -1 };
+            Assert.False(
+                (bool)
+                    InvokeStatic(
+                        typeof(IosThermalBridgePatch),
+                        "GetLowPowerModePrefix",
+                        iosLowPowerArgs
+                    )!
+            );
+            Assert.Equal(1, iosLowPowerArgs[0]);
+
+            // Config.DisableCinematics -> true
+            var cinematicsArgs = new object?[] { false };
+            Assert.False(
+                (bool)InvokeStatic(typeof(IosDisableCinematicsPatch), "Prefix", cinematicsArgs)!
+            );
+            Assert.Equal(true, cinematicsArgs[0]);
+
+            // TrailerComponent guards
+            Assert.False(
+                (bool)InvokeStatic(typeof(IosSkipTrailersPatch), "CheckForTrailersPrefix", [])!
+            );
+            var shouldShowArgs = new object?[] { true };
+            Assert.False(
+                (bool)
+                    InvokeStatic(
+                        typeof(IosSkipTrailersPatch),
+                        "ShouldShowTrailerForHeroPrefix",
+                        shouldShowArgs
+                    )!
+            );
+            Assert.Equal(false, shouldShowArgs[0]);
+
+            var runtime = Assembly.Load("TheBazaarRuntime");
+            var trailerType = runtime.GetType("TheBazaar.TrailerComponent", throwOnError: true)!;
+            var trailer = RuntimeHelpers.GetUninitializedObject(trailerType);
+            var startVideoArgs = new object?[] { trailer, null };
+            Assert.False(
+                (bool)
+                    InvokeStatic(
+                        typeof(IosSkipTrailersPatch),
+                        "StartRunVideoPrefix",
+                        startVideoArgs
+                    )!
+            );
+            Assert.Same(Task.CompletedTask, startVideoArgs[1]);
+        }
+        finally
+        {
+            IosNativeThermalReader.ThermalStateOverride = null;
+            IosNativeThermalReader.LowPowerModeOverride = null;
+        }
+    }
+
+    [Fact]
+    public void Ios_translation_policy_falls_back_to_streaming_assets_and_selects_active_locale_only()
+    {
+        var tempRoot = Path.Combine(
+            Path.GetTempPath(),
+            "bpp-ios-trans-" + Guid.NewGuid().ToString("N")
+        );
+        var cacheDir = Path.Combine(tempRoot, "cache");
+        var streamingDir = Path.Combine(tempRoot, "StreamingAssets");
+        var bundledDir = Path.Combine(streamingDir, "translations");
+        Directory.CreateDirectory(cacheDir);
+        Directory.CreateDirectory(bundledDir);
+        try
+        {
+            var cdnPath = Path.Combine(cacheDir, "zh-CN.bytes");
+            var bundledPath = Path.Combine(bundledDir, "zh-CN.bytes");
+            File.WriteAllText(bundledPath, "bundled-zh");
+
+            // Missing cache -> falls back to StreamingAssets/translations/zh-CN.bytes
+            Assert.Equal(
+                bundledPath,
+                IosTranslationPolicy.ResolveTranslationPath(cdnPath, "zh-CN", streamingDir)
+            );
+
+            // Present cache -> CDN cache takes precedence over bundled fallback
+            File.WriteAllText(cdnPath, "cdn-zh");
+            Assert.Equal(
+                cdnPath,
+                IosTranslationPolicy.ResolveTranslationPath(cdnPath, "zh-CN", streamingDir)
+            );
+
+            // Missing both -> keeps original CDN path
+            var missingCdnPath = Path.Combine(cacheDir, "fr-FR.bytes");
+            Assert.Equal(
+                missingCdnPath,
+                IosTranslationPolicy.ResolveTranslationPath(missingCdnPath, "fr-FR", streamingDir)
+            );
+
+            // Active locale selection downloads only the matching supported locale
+            string[] supported = ["de-DE", "zh-CN", "ko-KR"];
+            Assert.Equal(
+                "zh-CN",
+                IosTranslationPolicy.SelectLocaleIdToDownload("zh-cn", supported)
+            );
+            Assert.Null(IosTranslationPolicy.SelectLocaleIdToDownload("en-US", supported));
+            Assert.Null(IosTranslationPolicy.SelectLocaleIdToDownload("zh-CN", null));
+
+            // Session tracking prevents redundant boot re-checks on SetLocaleAsync
+            IosTranslationPolicy.ResetForTests();
+            Assert.False(IosTranslationPolicy.IsCheckedInSession("zh-CN"));
+            IosTranslationPolicy.MarkCheckedInSession("zh-CN");
+            Assert.True(IosTranslationPolicy.IsCheckedInSession("zh-cn"));
+        }
+        finally
+        {
+            IosTranslationPolicy.ResetForTests();
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Ios_hero_card_bundle_preloader_warms_single_active_hero_and_respects_thermal_and_lifecycle()
+    {
+        Assert.False(
+            IosHeroCardBundlePreloader.TryGetHeroCardBundleSpec(EHero.Common, out _, out _)
+        );
+        Assert.True(
+            IosHeroCardBundlePreloader.TryGetHeroCardBundleSpec(
+                EHero.Vanessa,
+                out var vanessaLabel,
+                out var vanessaToken
+            )
+        );
+        Assert.Equal("card_vanessa", vanessaLabel);
+        Assert.Equal("card_vanessa_assets_all", vanessaToken);
+
+        Assert.True(
+            IosHeroCardBundlePreloader.TryGetHeroCardBundleSpec(
+                EHero.Hero8,
+                out var dragonsLabel,
+                out var dragonsToken
+            )
+        );
+        Assert.Equal("card_thedragons", dragonsLabel);
+        Assert.Equal("card_thedragons_assets_all", dragonsToken);
+
+        // Bundle matching accepts only the active hero's bundle token
+        Assert.True(
+            IosHeroCardBundlePreloader.IsMatchingHeroBundleId(
+                "StandaloneOSX/card_vanessa_assets_all.bundle",
+                vanessaToken
+            )
+        );
+        Assert.False(
+            IosHeroCardBundlePreloader.IsMatchingHeroBundleId(
+                "StandaloneOSX/card_dooley_assets_all.bundle",
+                vanessaToken
+            )
+        );
+
+        // Lifecycle, deduplication, thermal gating, hero switch, and release
+        var bus = new InMemoryBppEventBus();
+        var enabled = true;
+        EHero? hero = EHero.Vanessa;
+        var thermal = 0;
+        var started = new List<(string Label, string Token, TrackingLease Lease)>();
+        var preloader = new IosHeroCardBundlePreloader(
+            bus,
+            () => enabled,
+            () => hero,
+            () => thermal,
+            (label, token) =>
+            {
+                var lease = new TrackingLease();
+                started.Add((label, token, lease));
+                return lease;
+            }
+        );
+        preloader.Start();
+
+        // Enter run as Vanessa -> starts one preload
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Single(started);
+        Assert.Equal("card_vanessa", started[0].Label);
+        Assert.False(started[0].Lease.Disposed);
+
+        // Duplicate notification for same hero -> deduplicated
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Single(started);
+
+        // Switch hero -> releases Vanessa, preloads Mak
+        hero = EHero.Mak;
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Equal(2, started.Count);
+        Assert.True(started[0].Lease.Disposed);
+        Assert.Equal("card_mak", started[1].Label);
+        Assert.False(started[1].Lease.Disposed);
+
+        // Exit run -> releases Mak handle
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = false });
+        Assert.True(started[1].Lease.Disposed);
+
+        // Serious thermal state (>= 2) -> skips preload
+        thermal = 2;
+        hero = EHero.Dooley;
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Equal(2, started.Count);
+
+        // Non-iOS -> skips preload
+        thermal = 0;
+        enabled = false;
+        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Equal(2, started.Count);
+
+        preloader.Stop();
+    }
+
+    private sealed class TrackingLease : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
     }
 
     private static object? InvokeStatic(Type type, string methodName, object?[] args)

@@ -675,4 +675,114 @@ public sealed class DesktopRunSkillImpactTests
         Assert.Equal("good", spawned.InstanceId);
         Assert.Equal(item.Id, spawned.TemplateId);
     }
+
+    [Fact]
+    public void ObserveReceivedMessage_short_circuits_immediately_when_run_skill_impact_disabled()
+    {
+        var skill = Skill(
+            new TCardAbility
+            {
+                Id = "gain",
+                Action = new TActionPlayerModifyAttribute
+                {
+                    AttributeType = EPlayerAttributeType.HealthMax,
+                    Operation = EAttributeModifierOperation.Add,
+                    Value = new TReferenceValueAttributeChange(),
+                },
+            }
+        );
+        var skillId = skill.Id;
+        var provider = Provider(skill);
+        var configPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            var config = new BppSettings(
+                IniSettingsStore.Open(configPath),
+                SettingsPlatform.Mobile
+            );
+            config.EnableRunSkillImpactConfig.Value = false;
+
+            var run = new RunContextStore { IsInGameRun = true, CurrentServerRunId = "run-off" };
+            var module = new RunSkillImpactModule(new InMemoryBppEventBus(), config, run, provider);
+            module.Start();
+            var feed = new DesktopRunSkillImpactFeed(module, provider, config, run);
+
+            var snapshot = new GameStateSnapshotDTO
+            {
+                Run = new() { Day = 1, Hour = 1 },
+                Player = new() { Attributes = { [EPlayerAttributeType.HealthMax] = 200 } },
+                Cards =
+                [
+                    new()
+                    {
+                        InstanceId = "s1",
+                        TemplateId = skillId,
+                        Type = ECardType.Skill,
+                        Owner = ECombatantId.Player,
+                        Tier = ETier.Silver,
+                        Size = ECardSize.Small,
+                    },
+                ],
+                CurrentState = new() { StateName = ERunState.PVPCombat },
+            };
+            feed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "sync-off" },
+                isRerollCommandResponse: false
+            );
+
+            var combat = new CombatSim { Winner = ECombatantId.Player };
+            var activeFrame = Assert.Single(combat.Frames);
+            activeFrame.Events =
+            [
+                new CombatSimEventEffectExecuted
+                {
+                    Source = new InstanceId("s1"),
+                    EffectId = "gain",
+                    ActionType = EActionCommandType.PlayerModifyAttribute,
+                    Target = new EffectTargetPlayer { Target = ECombatantId.Player },
+                },
+            ];
+            activeFrame.PlayerUpdates = new()
+            {
+                Attributes =
+                {
+                    [EPlayerAttributeType.HealthMax] = new()
+                    {
+                        AttributeType = EPlayerAttributeType.HealthMax,
+                        PreviousValue = 200,
+                        CurrentValue = 215,
+                    },
+                },
+            };
+            combat.Frames.Insert(0, null!);
+            feed.ObserveReceivedMessage(
+                new NetMessageCombatSim(combat) { MessageId = "combat-off" },
+                isRerollCommandResponse: false
+            );
+
+            // Disabled config short-circuited: module never received snapshot or combat
+            Assert.Null(module.TryGetRecord("s1"));
+
+            // Re-enabling processes messages and projects non-null combat frames accurately
+            config.EnableRunSkillImpactConfig.Value = true;
+            feed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "sync-on" },
+                isRerollCommandResponse: false
+            );
+            feed.ObserveReceivedMessage(
+                new NetMessageCombatSim(combat) { MessageId = "combat-on" },
+                isRerollCommandResponse: false
+            );
+            Assert.Equal(
+                15,
+                module.TryGetRecord("s1")!.Total(RunSkillImpactKind.PermanentAttribute, "HealthMax")
+            );
+            module.Stop();
+        }
+        finally
+        {
+            if (File.Exists(configPath))
+                File.Delete(configPath);
+        }
+    }
 }

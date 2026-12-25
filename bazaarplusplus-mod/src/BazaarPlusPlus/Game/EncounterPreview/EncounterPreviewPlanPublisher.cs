@@ -35,14 +35,18 @@ internal sealed class EncounterPreviewPlanPublisher : IDisposable
         IBppServices services,
         BppStaticCardMapProvider cardMapProvider,
         GameDataDayTierResolver dayTierResolver,
-        string cachePath
+        string cachePath,
+        string? seedCachePath = null
     )
         : this(
             new EncounterPreviewGameRuntime(cardMapProvider, dayTierResolver),
             new EncounterPreviewPlanRegistry(),
             new EncounterPreviewCacheStore(cachePath),
             services?.GameBuild.RawVersion ?? throw new ArgumentNullException(nameof(services)),
-            services.GameBuild.Channel.ToString()
+            services.GameBuild.Channel.ToString(),
+            string.IsNullOrWhiteSpace(seedCachePath)
+                ? null
+                : new EncounterPreviewCacheStore(seedCachePath!)
         ) { }
 
     internal EncounterPreviewPlanPublisher(
@@ -50,14 +54,15 @@ internal sealed class EncounterPreviewPlanPublisher : IDisposable
         EncounterPreviewPlanRegistry registry,
         EncounterPreviewCacheStore cacheStore,
         string gameBuild,
-        string buildChannel
+        string buildChannel,
+        EncounterPreviewCacheStore? seedCacheStore = null
     )
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _cacheStore = cacheStore ?? throw new ArgumentNullException(nameof(cacheStore));
         var compiler = new EncounterPreviewPlanCompiler();
-        _loader = new EncounterPreviewPlanLoader(_cacheStore, compiler.Compile);
+        _loader = new EncounterPreviewPlanLoader(_cacheStore, compiler.Compile, seedCacheStore);
         _gameBuild = gameBuild ?? string.Empty;
         _buildChannel = buildChannel ?? string.Empty;
         _cacheStore.CleanupOrphanedTempFiles();
@@ -135,7 +140,17 @@ internal sealed class EncounterPreviewPlanPublisher : IDisposable
                     identity,
                     () => _runtime.LoadCardMapAsync(source),
                     () => _runtime.SnapshotLevelUps(source),
-                    cancellationToken
+                    cancellationToken,
+                    fallbackSeedIdentity: () =>
+                        EncounterPreviewIdentityResolver.TryResolveSha256(
+                            sourceInfo.DatabasePath,
+                            sourceInfo.DataBaseUrl,
+                            _gameBuild,
+                            _buildChannel,
+                            out var sha256Identity
+                        )
+                            ? sha256Identity
+                            : null
                 )
                 .ConfigureAwait(false);
             if (!_registry.IsCurrent(source, generation))

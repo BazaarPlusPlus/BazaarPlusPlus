@@ -66,6 +66,35 @@ public sealed class EncounterPreviewCacheStore
         EncounterPreviewCacheIdentity identity,
         out EncounterPreviewSnapshot? snapshot,
         out string missReason
+    ) =>
+        TryLoadCore(
+            identity,
+            fallbackIdentityFactory: null,
+            cleanupTempFiles: true,
+            out snapshot,
+            out missReason
+        );
+
+    public bool TryLoadReadOnly(
+        EncounterPreviewCacheIdentity identity,
+        Func<EncounterPreviewCacheIdentity?>? fallbackIdentityFactory,
+        out EncounterPreviewSnapshot? snapshot,
+        out string missReason
+    ) =>
+        TryLoadCore(
+            identity,
+            fallbackIdentityFactory,
+            cleanupTempFiles: false,
+            out snapshot,
+            out missReason
+        );
+
+    private bool TryLoadCore(
+        EncounterPreviewCacheIdentity identity,
+        Func<EncounterPreviewCacheIdentity?>? fallbackIdentityFactory,
+        bool cleanupTempFiles,
+        out EncounterPreviewSnapshot? snapshot,
+        out string missReason
     )
     {
         if (identity == null)
@@ -76,7 +105,8 @@ public sealed class EncounterPreviewCacheStore
 
         lock (_syncRoot)
         {
-            CleanupOrphanedTempFilesCore();
+            if (cleanupTempFiles)
+                CleanupOrphanedTempFilesCore();
             if (!File.Exists(CachePath))
             {
                 missReason = "not-found";
@@ -154,7 +184,22 @@ public sealed class EncounterPreviewCacheStore
                 return false;
             }
 
-            if (!identity.Equals(storedIdentity))
+            var identityMatches = identity.Equals(storedIdentity);
+            if (!identityMatches && fallbackIdentityFactory != null)
+            {
+                try
+                {
+                    var fallbackIdentity = fallbackIdentityFactory();
+                    identityMatches =
+                        fallbackIdentity != null && fallbackIdentity.Equals(storedIdentity);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    identityMatches = false;
+                }
+            }
+
+            if (!identityMatches)
             {
                 missReason = "identity-mismatch";
                 return false;
