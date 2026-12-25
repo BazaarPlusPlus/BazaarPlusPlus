@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Build the BazaarPlusPlus App: UnityFramework with static Mono and selective AOT, then the host that embeds it."""
 import argparse
+import importlib.util
 import mono_aot
+import os
 import sys
 import json
 from pathlib import Path
@@ -23,7 +25,17 @@ def main():
     parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
     parser.add_argument('--no-strip-trailers', action='store_true')
     parser.add_argument('--preview-plans-seed', type=Path)
+    parser.add_argument('--build-number', help='override CFBundleVersion (defaults to BPP_IOS_BUILD_NUMBER or game build segment)')
     args = parser.parse_args()
+    build_number = args.build_number if args.build_number is not None else (os.environ.get('BPP_IOS_BUILD_NUMBER') or None)
+    if build_number is not None:
+        spec = importlib.util.spec_from_file_location('package_app', ROOT / 'tools/package-app.py')
+        package_app = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package_app)
+        try:
+            package_app.validate_build_number(build_number)
+        except ValueError as exc:
+            parser.error(str(exc))
     sim = args.target == 'simulator'
     if sim and args.unsigned:
         parser.error('--unsigned applies only to device')
@@ -71,10 +83,13 @@ def main():
                 marker.unlink(missing_ok=True)
         subprocess.run([sys.executable, str(ROOT / 'tools/generate-xcodeproj.py')], check=True)
         signing = [] if sim else (['CODE_SIGNING_ALLOWED=NO'] if args.unsigned else ['-allowProvisioningUpdates'])
+        xcode_settings = ['ARCHS=arm64']
+        if build_number is not None:
+            xcode_settings.append(f'BPP_IOS_BUILD_NUMBER={build_number}')
         subprocess.run(['xcodebuild', '-project', str(ROOT / 'app/BazaarPlusPlus.xcodeproj'),
                         '-scheme', 'BazaarPlusPlus', '-configuration', 'Release', '-sdk', sdk,
                         '-destination', 'generic/platform=' + ('iOS Simulator' if sim else 'iOS'),
-                        '-derivedDataPath', str(out / 'app-derived'), 'ARCHS=arm64',
+                        '-derivedDataPath', str(out / 'app-derived'), *xcode_settings,
                         *signing, 'build'], stdout=output, stderr=subprocess.STDOUT, check=True)
     app = out / f'app-derived/Build/Products/Release-{sdk}/BazaarPlusPlus.app'
     if not args.unsigned:

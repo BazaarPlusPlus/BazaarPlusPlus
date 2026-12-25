@@ -97,6 +97,7 @@
 			<key>files</key>
 			<array>
 				<string>59F0F7DCB691617467F733B2</string>
+				<string>3C63F8C2080046E94E17B3D2</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -113,6 +114,13 @@
 			<string>Resources/Info.plist</string>
 			<key>sourceTree</key>
 			<string>SOURCE_ROOT</string>
+		</dict>
+		<key>3C63F8C2080046E94E17B3D2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D0602CEE306B286614001803</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>4BE39D29A96B9E5C7AAF7B33</key>
 		<dict>
@@ -240,6 +248,17 @@
 			<key>sourceTree</key>
 			<string>SOURCE_ROOT</string>
 		</dict>
+		<key>D0602CEE306B286614001803</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.xml</string>
+			<key>path</key>
+			<string>Resources/PrivacyInfo.xcprivacy</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
 		<key>D278D21B827B90092C8D9440</key>
 		<dict>
 			<key>fileRef</key>
@@ -346,6 +365,7 @@
 				<string>0C0EAD26D5D9FAA75B115C81</string>
 				<string>9F5E6DE3A1DD959001D195D3</string>
 				<string>35000C08F06D638432CD23FB</string>
+				<string>D0602CEE306B286614001803</string>
 				<string>03BB1577514CC7151CA8B40D</string>
 				<string>C546A14D51D88D264062F4D5</string>
 				<string>E59E532974752CDEAB048F68</string>
