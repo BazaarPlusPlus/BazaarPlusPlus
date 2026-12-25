@@ -262,6 +262,31 @@ public sealed class IosCompositionTests
                 hasInput.Count(op => op.TargetMember == "get_wasPressedThisFrame") >= 3,
                 "Expected wasPressedThisFrame on Keyboard, Touchscreen primaryTouch, and Pointer."
             );
+            Assert.Contains(hasInput, op => op.TargetMember == "get_touches");
+        }
+    }
+
+    [Fact]
+    public void Scanned_assemblies_never_reference_legacy_unity_input()
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var violations = build
+                .Types.SelectMany(type => type.Methods)
+                .SelectMany(method =>
+                    method
+                        .Instructions.Where(op =>
+                            op.TargetType?.FullName == "UnityEngine.Input"
+                            || op.MentionedTypes.Any(t => t.FullName == "UnityEngine.Input")
+                        )
+                        .Select(op => $"{method} -> {op}")
+                )
+                .ToArray();
+            Assert.True(
+                violations.Length == 0,
+                $"{build.Configuration} references legacy UnityEngine.Input:\n  "
+                    + string.Join("\n  ", violations)
+            );
         }
     }
 }
