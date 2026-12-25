@@ -144,6 +144,7 @@ internal static class IosFmodBankPolicy
         );
         private int _soundtrackSession;
         private int _windowGeneration;
+        private int? _playlistHandleOwnerSession;
         private BankPair? _preloadedTrackPair;
 
         internal int BeginSoundtrackSession()
@@ -163,6 +164,43 @@ internal static class IosFmodBankPolicy
                 _preloadedTrackPair = null;
                 _soundtrackSession++;
                 _windowGeneration++;
+            }
+        }
+
+        internal void RegisterPlaylistHandle(int session)
+        {
+            lock (_sync)
+            {
+                if (_soundtrackSession == session)
+                    _playlistHandleOwnerSession = session;
+            }
+        }
+
+        internal void MarkPlaylistHandleRelinquished()
+        {
+            lock (_sync)
+                _playlistHandleOwnerSession = null;
+        }
+
+        internal bool TryClaimPlaylistHandleRelease(int session)
+        {
+            lock (_sync)
+            {
+                if (_playlistHandleOwnerSession != session)
+                    return false;
+                _playlistHandleOwnerSession = null;
+                return true;
+            }
+        }
+
+        internal bool TryClaimAnyPlaylistHandleRelease()
+        {
+            lock (_sync)
+            {
+                if (!_playlistHandleOwnerSession.HasValue)
+                    return false;
+                _playlistHandleOwnerSession = null;
+                return true;
             }
         }
 
@@ -950,6 +988,12 @@ internal static class IosFmodBankPolicy
     )
         where TPlaylist : class
     {
+        void ReleaseOwnedPlaylistHandle()
+        {
+            if (ownership.TryClaimPlaylistHandleRelease(session))
+                releasePlaylistHandle();
+        }
+
         var sw = Stopwatch.StartNew();
         TPlaylist? playlist;
         try
@@ -958,7 +1002,7 @@ internal static class IosFmodBankPolicy
         }
         catch (OperationCanceledException)
         {
-            releasePlaylistHandle();
+            ReleaseOwnedPlaylistHandle();
             return false;
         }
 
@@ -968,14 +1012,14 @@ internal static class IosFmodBankPolicy
             || playlist == null
         )
         {
-            releasePlaylistHandle();
+            ReleaseOwnedPlaylistHandle();
             return false;
         }
 
         var initialPair = getInitialTrackPair(playlist);
         if (!initialPair.HasValue || !initialPair.Value.IsValid)
         {
-            releasePlaylistHandle();
+            ReleaseOwnedPlaylistHandle();
             return false;
         }
 
@@ -1113,6 +1157,8 @@ internal static class IosFmodBankPolicy
             return;
 
         var state = ManagerStates.GetOrCreateValue(manager);
+        // UnloadSoundTrack() has already relinquished manager._playlistLoadHandle synchronously.
+        state.MusicOwnership.MarkPlaylistHandleRelinquished();
         state.MusicOwnership.InvalidateSoundtrackSession();
 
         if (!SoundManager._quitting)
@@ -1135,6 +1181,9 @@ internal static class IosFmodBankPolicy
             manager.UnloadSoundTrack();
             return;
         }
+
+        if (state.MusicOwnership.TryClaimAnyPlaylistHandleRelease())
+            manager.ReleasePlaylistHandle();
 
         SweepResidualMusicBanks(manager, state, "main_menu");
     }
@@ -1261,7 +1310,6 @@ internal static class IosFmodBankPolicy
             manager.destroyCancellationToken
         );
 
-        AsyncOperationHandle<SoundtrackSO> playlistLoadHandle = default;
         try
         {
             await RunSoundtrackLoadCoreAsync(
@@ -1270,8 +1318,11 @@ internal static class IosFmodBankPolicy
                 linkedCts.Token,
                 loadPlaylistAsync: async () =>
                 {
-                    playlistLoadHandle = manager._playlistLoadHandle =
-                        Addressables.LoadAssetAsync<SoundtrackSO>(boardSoundtrack.SoundtrackPath);
+                    var playlistLoadHandle = Addressables.LoadAssetAsync<SoundtrackSO>(
+                        boardSoundtrack.SoundtrackPath
+                    );
+                    manager._playlistLoadHandle = playlistLoadHandle;
+                    state.MusicOwnership.RegisterPlaylistHandle(session);
                     await playlistLoadHandle.Task;
                     linkedCts.Token.ThrowIfCancellationRequested();
                     if (SoundManager._quitting || manager == null)
@@ -1293,18 +1344,8 @@ internal static class IosFmodBankPolicy
                 },
                 releasePlaylistHandle: () =>
                 {
-                    if (
-                        manager != null
-                        && playlistLoadHandle.IsValid()
-                        && manager._playlistLoadHandle.Equals(playlistLoadHandle)
-                    )
-                    {
+                    if (manager != null)
                         manager.ReleasePlaylistHandle();
-                    }
-                    else if (playlistLoadHandle.IsValid())
-                    {
-                        Addressables.Release(playlistLoadHandle);
-                    }
                 },
                 getInitialTrackPair: playlist =>
                 {
@@ -1357,25 +1398,16 @@ internal static class IosFmodBankPolicy
         }
         catch (OperationCanceledException)
         {
-            if (
-                manager != null
-                && playlistLoadHandle.IsValid()
-                && manager._playlistLoadHandle.Equals(playlistLoadHandle)
-            )
+            if (manager != null && state.MusicOwnership.TryClaimPlaylistHandleRelease(session))
                 manager.ReleasePlaylistHandle();
         }
         catch (Exception ex)
         {
             AppLogger.LogException(ex);
-            if (
-                manager != null
-                && playlistLoadHandle.IsValid()
-                && manager._playlistLoadHandle.Equals(playlistLoadHandle)
-            )
-            {
+            if (manager != null && state.MusicOwnership.IsCurrentSession(session))
                 manager.PlayingSoundTrackSO = null;
+            if (manager != null && state.MusicOwnership.TryClaimPlaylistHandleRelease(session))
                 manager.ReleasePlaylistHandle();
-            }
         }
     }
 

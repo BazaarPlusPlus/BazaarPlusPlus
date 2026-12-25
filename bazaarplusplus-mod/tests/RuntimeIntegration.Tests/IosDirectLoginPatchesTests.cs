@@ -1295,7 +1295,11 @@ public sealed class IosDirectLoginPatchesTests
             ownership,
             session,
             cts.Token,
-            loadPlaylistAsync: () => playlistGate.Task,
+            loadPlaylistAsync: () =>
+            {
+                ownership.RegisterPlaylistHandle(session);
+                return playlistGate.Task;
+            },
             releasePlaylistHandle: () => playlistReleased++,
             getInitialTrackPair: _ => new IosFmodBankPolicy.BankPair("Music_T0", "Music_T0.assets"),
             activatePlaylist: _ => playlistActivated++,
@@ -1309,11 +1313,14 @@ public sealed class IosDirectLoginPatchesTests
         );
 
         // Player returns to Main Menu while Addressables.LoadAssetAsync<SoundtrackSO> is still pending:
-        // StartMenuAudio invalidates session and cancels _soundtrackLoadCts.
+        // StartMenuAudio invalidates session, cancels _soundtrackLoadCts, and claims/releases the handle once.
         ownership.InvalidateSoundtrackSession();
         cts.Cancel();
+        if (ownership.TryClaimAnyPlaylistHandleRelease())
+            playlistReleased++;
 
-        // Addressables load later completes with a valid SoundtrackSO result.
+        // Addressables load later completes with a valid SoundtrackSO result:
+        // stale continuation must NOT double-release or start gameplay music.
         playlistGate.SetResult("Soundtrack_Vanessa");
 
         Assert.False(await pendingSoundtrack);
@@ -1321,6 +1328,121 @@ public sealed class IosDirectLoginPatchesTests
         Assert.Equal(0, playlistActivated);
         Assert.Equal(0, initialBankLoads);
         Assert.Equal(0, tracksPlayed);
+    }
+
+    [Fact]
+    public async Task Ios_stale_playlist_continuation_never_double_releases_or_releases_replacement_same_handle()
+    {
+        // Models Addressables returning the same shared operation identity/version when the same
+        // SoundtrackSO is reloaded immediately after UnloadSoundTrack().
+        const string sharedOperationId = "op:Music_Soundtrack_Vanessa_SO:v1";
+        var ownership = new IosFmodBankPolicy.MusicBankOwnershipState();
+        string? managerPlaylistHandle = null;
+        var totalAcquisitions = 0;
+        var totalReleases = 0;
+        var liveHandleRefCount = 0;
+
+        void AcquireSharedHandle(int sessionId)
+        {
+            managerPlaylistHandle = sharedOperationId;
+            totalAcquisitions++;
+            liveHandleRefCount++;
+            ownership.RegisterPlaylistHandle(sessionId);
+        }
+
+        void ManagerReleasePlaylistHandle()
+        {
+            if (managerPlaylistHandle == null)
+                return;
+            managerPlaylistHandle = null;
+            totalReleases++;
+            liveHandleRefCount--;
+        }
+
+        // Session 1 starts loading Vanessa playlist and blocks on Addressables task.
+        var session1 = ownership.BeginSoundtrackSession();
+        using var cts1 = new CancellationTokenSource();
+        var session1Gate = new TaskCompletionSource<string?>();
+        var session1Played = 0;
+
+        var load1 = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session1,
+            cts1.Token,
+            loadPlaylistAsync: () =>
+            {
+                AcquireSharedHandle(session1);
+                return session1Gate.Task;
+            },
+            releasePlaylistHandle: ManagerReleasePlaylistHandle,
+            getInitialTrackPair: _ => new IosFmodBankPolicy.BankPair("Music_V0", "Music_V0.assets"),
+            activatePlaylist: _ => { },
+            loadInitialBankPairAsync: _ => Task.FromResult(true),
+            reconcileStalePair: _ => { },
+            playInitialTrack: (_, _, _) => session1Played++
+        );
+
+        Assert.Equal(1, totalAcquisitions);
+        Assert.Equal(1, liveHandleRefCount);
+
+        // UnloadSoundTrack() runs: releases Session 1's handle synchronously, then Postfix marks
+        // the handle relinquished and invalidates Session 1.
+        cts1.Cancel();
+        ManagerReleasePlaylistHandle();
+        ownership.MarkPlaylistHandleRelinquished();
+        ownership.InvalidateSoundtrackSession();
+        Assert.Equal(1, totalReleases);
+        Assert.Equal(0, liveHandleRefCount);
+
+        // Immediate reload of the SAME playlist (Session 2) acquires the SAME shared operation id!
+        var session2 = ownership.BeginSoundtrackSession();
+        using var cts2 = new CancellationTokenSource();
+        var session2Gate = new TaskCompletionSource<string?>();
+        var session2Played = 0;
+
+        var load2 = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session2,
+            cts2.Token,
+            loadPlaylistAsync: () =>
+            {
+                AcquireSharedHandle(session2);
+                return session2Gate.Task;
+            },
+            releasePlaylistHandle: ManagerReleasePlaylistHandle,
+            getInitialTrackPair: _ => new IosFmodBankPolicy.BankPair("Music_V0", "Music_V0.assets"),
+            activatePlaylist: _ => { },
+            loadInitialBankPairAsync: _ => Task.FromResult(true),
+            reconcileStalePair: _ => { },
+            playInitialTrack: (_, _, _) => session2Played++
+        );
+
+        Assert.Equal(2, totalAcquisitions);
+        Assert.Equal(1, liveHandleRefCount);
+        Assert.Equal(sharedOperationId, managerPlaylistHandle);
+
+        // Session 1's stale continuation now settles (cancelled/result):
+        // even though managerPlaylistHandle still equals sharedOperationId, Session 1 MUST NOT
+        // release Session 2's handle or double-release its own already-relinquished handle.
+        session1Gate.SetCanceled();
+        Assert.False(await load1);
+        Assert.Equal(0, session1Played);
+        Assert.Equal(1, totalReleases);
+        Assert.Equal(1, liveHandleRefCount);
+        Assert.Equal(sharedOperationId, managerPlaylistHandle);
+
+        // Session 2 completes and plays normally.
+        session2Gate.SetResult("Soundtrack_Vanessa");
+        Assert.True(await load2);
+        Assert.Equal(1, session2Played);
+        Assert.Equal(1, liveHandleRefCount);
+
+        // Final UnloadSoundTrack releases Session 2's handle once: exact 1:1 release per acquisition.
+        ManagerReleasePlaylistHandle();
+        ownership.MarkPlaylistHandleRelinquished();
+        ownership.InvalidateSoundtrackSession();
+        Assert.Equal(totalAcquisitions, totalReleases);
+        Assert.Equal(0, liveHandleRefCount);
     }
 
     private sealed class TrackingLease : IDisposable
