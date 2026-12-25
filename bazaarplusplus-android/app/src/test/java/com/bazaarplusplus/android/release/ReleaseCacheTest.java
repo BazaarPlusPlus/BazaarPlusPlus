@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 
 public class ReleaseCacheTest {
@@ -101,6 +102,37 @@ public class ReleaseCacheTest {
         assertTrue(state.fromCache);
         assertNull("the carried release, which names no APK", state.manifest.app);
         assertEquals(2, state.manifest.adaptations.size());
+    }
+
+    @Test(timeout = 5000)
+    public void slowRefreshReturnsCarriedThenFillsCache() throws Exception {
+        carried = carriedFixture();
+        String fixture = PlatformManifestTest.fixture();
+        CountDownLatch release = new CountDownLatch(1);
+        ReleaseCache slow = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, url -> () -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return new ByteArrayInputStream(fixture.getBytes(StandardCharsets.UTF_8));
+        }, () -> carried);
+        try {
+            assertNull(slow.launchManifest(10).manifest.app);
+        } finally {
+            release.countDown();
+        }
+        while (!new java.io.File(tmp.getRoot(), "manifest.json").exists()) Thread.sleep(5);
+        assertNotNull(cache().manifest().manifest.app);
+    }
+
+    @Test(timeout = 5000)
+    public void timeoutWithoutValidFallbackStillUsesTheOriginalRequest() throws Exception {
+        com.bazaarplusplus.android.io.AtomicFiles.writeUtf8(new java.io.File(tmp.getRoot(), "manifest.json"), "{}");
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        ReleaseCache.ManifestState result = cache().launchManifest(0);
+        assertFalse(result.fromCache);
+        assertNotNull(result.manifest.app);
     }
 
     @Test

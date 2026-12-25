@@ -80,7 +80,7 @@ final class LaunchCheck {
 
         ReleaseCache cache = new ReleaseCache(AppFiles.releaseCache(context, dev != null), origin, Download::http,
                 () -> CarriedRelease.manifest(context.getAssets(), origin));
-        ReleaseCache.ManifestState manifest = cache.manifest();
+        ReleaseCache.ManifestState manifest = cache.launchManifest();
         AppLog.i(BppApplication.TAG, "manifest " + origin.manifestUrl() + ": " + manifest);
 
         List<LaunchGate.Adapted> adaptations = null;
@@ -93,7 +93,8 @@ final class LaunchCheck {
         }
         File devInterop = DevOverrides.interop(context);
         LaunchGate.Decision decision = LaunchGate.decide(new LaunchGate.Inputs(
-                new LaunchGate.Installed(game.versionCode, hash, game.signers, game.carriesInjectedLoader()),
+                new LaunchGate.Installed(game.versionCode, hash, game.signers,
+                        game.contents(context.getNoBackupFilesDir()).injectedLoader),
                 adaptations, devInterop != null));
         AppLog.i(BppApplication.TAG, "launch gate: " + decision
                 + (decision.developmentInterop ? ", Development interop" : "")

@@ -21,17 +21,17 @@ public class InstalledGameTest {
 
     @Test
     public void theOfficialGameCarriesNoInjectedLoader() throws IOException {
-        assertFalse(InstalledGame.carriesInjectedLoader(List.of(
+        assertFalse(LibraryLinks.scan(List.of(
                 TestZips.write(tmp.newFile("base.apk"), Map.of(GameCodeHash.METADATA_ENTRY, "m")).getPath(),
-                TestZips.write(tmp.newFile("split.apk"), Map.of(GameCodeHash.IL2CPP_ENTRY, "i")).getPath())));
+                TestZips.write(tmp.newFile("split.apk"), Map.of(GameCodeHash.IL2CPP_ENTRY, "i")).getPath())).injectedLoader);
     }
 
     @Test
     public void anAndroidReleaseApkCarriesItsLoaderInAnyOfItsApks() throws IOException {
-        assertTrue(InstalledGame.carriesInjectedLoader(List.of(
+        assertTrue(LibraryLinks.scan(List.of(
                 TestZips.write(tmp.newFile("base.apk"), Map.of(GameCodeHash.IL2CPP_ENTRY, "i")).getPath(),
                 TestZips.write(tmp.newFile("split.apk"),
-                        Map.of("assets/LemonLoader/deployment/Mods/BazaarPlusPlus.version", "6.0.0.prod")).getPath())));
+                        Map.of("assets/LemonLoader/deployment/Mods/BazaarPlusPlus.version", "6.0.0.prod")).getPath())).injectedLoader);
     }
 
     @Test

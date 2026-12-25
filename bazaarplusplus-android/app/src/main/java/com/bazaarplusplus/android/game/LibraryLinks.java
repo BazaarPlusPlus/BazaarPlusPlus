@@ -1,5 +1,11 @@
 package com.bazaarplusplus.android.game;
 
+import com.bazaarplusplus.android.io.AtomicFiles;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -28,20 +34,67 @@ public final class LibraryLinks {
         return targets;
     }
 
-    public static List<String> libraryNames(List<String> apks) throws IOException {
+    public static final class ApkContents {
+        public final List<String> libraries;
+        public final boolean injectedLoader;
+
+        ApkContents(List<String> libraries, boolean injectedLoader) {
+            this.libraries = libraries;
+            this.injectedLoader = injectedLoader;
+        }
+    }
+
+    static ApkContents contents(File cache, long updated, List<String> apks) throws IOException {
+        String text = AtomicFiles.readUtf8(cache);
+        if (text != null) {
+            try {
+                JSONObject json = new JSONObject(text);
+                if (json.getLong("lastUpdateTime") == updated && strings(json.getJSONArray("apks")).equals(apks)) {
+                    List<String> names = strings(json.getJSONArray("libraries"));
+                    if (names.stream().allMatch(LibraryLinks::isLibrary))
+                        return new ApkContents(names, json.getBoolean("injectedLoader"));
+                }
+            } catch (JSONException | RuntimeException ignored) {
+                // Rebuild from the installed APKs.
+            }
+        }
+        ApkContents result = scan(apks);
+        try {
+            AtomicFiles.writeUtf8(cache, new JSONObject().put("lastUpdateTime", updated)
+                    .put("apks", new JSONArray(apks)).put("libraries", new JSONArray(result.libraries))
+                    .put("injectedLoader", result.injectedLoader).toString());
+        } catch (JSONException | IOException ignored) {
+            // The APK scan remains authoritative if the cache cannot be written.
+        }
+        return result;
+    }
+
+    private static List<String> strings(JSONArray array) throws JSONException {
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < array.length(); i++) values.add(array.getString(i));
+        return values;
+    }
+
+    private static boolean isLibrary(String name) {
+        return name.endsWith(".so") && name.indexOf('/') < 0;
+    }
+
+    static ApkContents scan(List<String> apks) throws IOException {
+        boolean injected = false;
         List<String> names = new ArrayList<>();
         for (String apk : apks) {
             try (ZipFile zip = new ZipFile(apk)) {
                 Enumeration<? extends ZipEntry> entries = zip.entries();
                 while (entries.hasMoreElements()) {
                     String name = entries.nextElement().getName();
-                    if (name.startsWith(ABI_DIR) && name.endsWith(".so") && name.indexOf('/', ABI_DIR.length()) < 0) {
+                    if (name.startsWith(InstalledGame.INJECTED_LOADER_PREFIX)) injected = true;
+                    if (name.startsWith(ABI_DIR) && isLibrary(name.substring(ABI_DIR.length()))) {
                         names.add(name.substring(ABI_DIR.length()));
                     }
                 }
             }
         }
-        return names;
+        return new ApkContents(names, injected);
     }
 
     public static String librarySearchPath(File links, File appLibraryDir, File gameLibraryDir, List<String> apks) {

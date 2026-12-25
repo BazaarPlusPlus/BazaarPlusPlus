@@ -147,7 +147,8 @@ internal sealed class AndroidComposition
             () =>
                 new QueuedRunLogStore(
                     new RunLogStore(paths, DatabaseOptions),
-                    new RunLogStoreLoggerBridge()
+                    new RunLogStoreLoggerBridge(),
+                    batchLinger: TimeSpan.FromMilliseconds(175)
                 ),
             battles.AttachToRun,
             () => BattleCapture.HasPendingPersistence,
@@ -283,12 +284,15 @@ internal sealed class AndroidComposition
 
     public void Resume() => _sealCoordinator.Resume();
 
+    private readonly AndroidAudioBankSupervisor _audio = new();
+
     public void Tick(float nowSeconds)
     {
         AndroidRunMessageStream.Tick(EventBus);
         RunSkillImpact.Tick();
         BattleCapture.Tick();
         _uploads?.Tick(nowSeconds);
+        _audio.Tick(nowSeconds);
     }
 
     private static string? TryGetGameDataCacheDirectory()

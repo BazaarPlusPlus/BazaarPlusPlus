@@ -16,6 +16,8 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,6 +69,17 @@ public class DownloadTest {
             Download.fetch(() -> new ByteArrayInputStream(bytes), bytes.length, expected, fetched, null);
             assertArrayEquals(bytes, Files.readAllBytes(fetched.toPath()));
         }
+    }
+
+    @Test
+    public void progressCoalescesChunksAndAlwaysEndsAtVerifiedSize() throws Exception {
+        byte[] bytes = new byte[32 << 16];
+        List<Long> updates = new ArrayList<>();
+        Download.fetch(() -> new ByteArrayInputStream(bytes), bytes.length, sha(bytes), tmp.newFile(),
+                (received, total) -> updates.add(received));
+        assertTrue(updates.size() < 32);
+        assertEquals(bytes.length, updates.get(updates.size() - 1).longValue());
+        assertEquals(1, updates.stream().filter(value -> value == bytes.length).count());
     }
 
     @Test

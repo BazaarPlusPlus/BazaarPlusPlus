@@ -1,6 +1,7 @@
 package com.bazaarplusplus.android.game;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.bazaarplusplus.android.TestZips;
 
@@ -36,7 +37,20 @@ public class LibraryLinksTest {
                 "lib/arm64-v8a/libunity.so", "", "lib/armeabi-v7a/libunity.so", "", "assets/x.so", "")).getPath();
         String split = TestZips.write(tmp.newFile("split.apk"), Map.of(
                 "lib/arm64-v8a/libil2cpp.so", "", "lib/arm64-v8a/sub/libnested.so", "")).getPath();
-        assertEquals(List.of("libunity.so", "libil2cpp.so"), LibraryLinks.libraryNames(List.of(base, split)));
+        assertEquals(List.of("libunity.so", "libil2cpp.so"), LibraryLinks.scan(List.of(base, split)).libraries);
+    }
+
+    @Test
+    public void cacheUsesBothUpdateTimeAndOrderedApkPaths() throws IOException {
+        File cache = tmp.newFile("contents.json");
+        File apk = TestZips.write(tmp.newFile("a.apk"), Map.of("lib/arm64-v8a/a.so", "", "assets/LemonLoader/x", ""));
+        List<String> paths = List.of(apk.getPath());
+        assertEquals(List.of("a.so"), LibraryLinks.contents(cache, 1, paths).libraries);
+        TestZips.write(apk, Map.of("lib/arm64-v8a/b.so", ""));
+        assertTrue(LibraryLinks.contents(cache, 1, paths).injectedLoader);
+        assertEquals(List.of("b.so"), LibraryLinks.contents(cache, 2, paths).libraries);
+        String other = TestZips.write(tmp.newFile("c.apk"), Map.of("lib/arm64-v8a/c.so", "")).getPath();
+        assertEquals(List.of("c.so"), LibraryLinks.contents(cache, 2, List.of(other)).libraries);
     }
 
     @Test

@@ -56,6 +56,13 @@ public sealed class AndroidRunSkillImpactTests
         Assert.Contains(observe.Skip(gate), i => i.TargetMember == "Combat");
         var combat = feed.Methods.Single(m => m.Name == "Combat").Instructions;
         Assert.Contains(combat, i => i.TargetMember == "il2cpp_object_get_class");
+        var game = feed.Methods.Single(m => m.Name == "Game").Instructions;
+        Assert.Single(game, i => i.TargetMember == "get_Events");
+        Assert.Contains(game, i => i.TargetMember == "Classify");
+        var classify = feed.Methods.Single(m => m.Name == "Classify").Instructions;
+        Assert.Contains(classify, i => i.TargetMember == "il2cpp_object_get_class");
+        Assert.Contains(classify, i => i.TargetMember == "TryGetValue");
+        Assert.Contains(classify, i => i.TargetMember == "ResolveKind");
         var calls = host
             .Types.SelectMany(t => t.Instructions)
             .Where(i => i.IsMemberAccess)

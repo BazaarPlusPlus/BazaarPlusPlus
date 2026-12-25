@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.zip.ZipFile;
 
 public final class InstalledGame {
     public static final String PACKAGE = "com.tempogames.thebazaar";
@@ -77,17 +76,8 @@ public final class InstalledGame {
         }
     }
 
-    public boolean carriesInjectedLoader() throws IOException {
-        return carriesInjectedLoader(apks);
-    }
-
-    static boolean carriesInjectedLoader(List<String> apks) throws IOException {
-        for (String apk : apks) {
-            try (ZipFile zip = new ZipFile(new File(apk))) {
-                if (zip.stream().anyMatch(entry -> entry.getName().startsWith(INJECTED_LOADER_PREFIX))) return true;
-            }
-        }
-        return false;
+    public LibraryLinks.ApkContents contents(File privateDir) throws IOException {
+        return LibraryLinks.contents(new File(privateDir, "game-apk-contents.json"), lastUpdateTime, apks);
     }
 
     static List<String> apkPaths(String sourceDir, String[] splitSourceDirs) {
