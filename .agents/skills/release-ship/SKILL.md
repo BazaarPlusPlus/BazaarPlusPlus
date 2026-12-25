@@ -55,7 +55,11 @@ Done when `promote` exits 0 and prints the updated Platform Release Manifest(s).
 
 ## 6. Post-promote live verification and announcement handoff
 
-1. Run `just release::verify-mirror --latest` and spot-check the live CDN manifests under `https://cdn.bazaarplusplus.com/installer/latest*.json` to confirm served `version`, `gitCommit`, and download URLs match.
+1. Run `just release::verify-mirror --latest` and spot-check all three live CDN manifest paths so stale cache or mod-manifest drift is caught immediately:
+   - `https://cdn.bazaarplusplus.com/installer/latest.json`
+   - `https://cdn.bazaarplusplus.com/installer/latest/<platformKey>.json`
+   - `https://cdn.bazaarplusplus.com/installer/latest/mod/<platformKey>.json`
+   Confirm served `version`, `gitCommit`, and download URLs match the promoted release.
 2. Hand off to `/qq-announce` (`.agents/skills/qq-announce/SKILL.md`) for QQ group release notes and installer uploads (dry run → test group → release groups).
 
 Done when `verify-mirror --latest` passes, live CDN manifests match the promoted version, and the user is ready for `/qq-announce`.
