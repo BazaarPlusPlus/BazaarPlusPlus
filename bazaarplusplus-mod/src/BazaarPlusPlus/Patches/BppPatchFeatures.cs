@@ -41,6 +41,7 @@ internal sealed class BppPatchFeatures
     internal Game.HeroPortraits.AnimatedHeroPortraitController? PortraitAnimation { get; set; }
     internal Mobile.Previews.TouchEnchantPreview<TheBazaar.Tooltips.CardTooltipData>? TouchEnchantPreview { get; set; }
     internal Action<BazaarGameClient.Domain.Models.Cards.Card?>? BeginTouchUpgradeTooltip { get; set; }
+    internal Func<bool>? CanOpenLiveBuildPanelFromMonsterItem { get; set; }
 
     internal EncounterPreviewModule EncounterPreview { get; }
     internal IEndOfRunCaptureWorkflow EndOfRunCaptureWorkflow { get; }

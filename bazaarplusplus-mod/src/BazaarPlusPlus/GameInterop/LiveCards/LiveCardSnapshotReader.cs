@@ -63,7 +63,7 @@ internal static class LiveCardSnapshotReader
         return result;
     }
 
-    private static LiveCardRead Card(ItemCard card, int? socket) =>
+    internal static LiveCardRead Card(ItemCard card, int? socket) =>
         new(
             card.InstanceId.Value,
             card.TemplateId,

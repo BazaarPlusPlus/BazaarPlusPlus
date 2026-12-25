@@ -43,13 +43,29 @@ public sealed class LiveBuildPanelState
 
     public void BeginCorpusLoad() => _recommendations.BeginCorpusLoad();
 
-    public void Open(LiveCardSnapshotSet live, IReadOnlyList<BPPSupporterSample> supporters)
+    public void Open(
+        LiveCardSnapshotSet live,
+        IReadOnlyList<BPPSupporterSample> supporters,
+        LiveCardRead? monsterItem = null
+    )
     {
         _refresh.SetVisible(true);
         _supporters = supporters ?? Array.Empty<BPPSupporterSample>();
         _candidates.Clear();
         _recommendationIndex = 0;
         _live = live ?? LiveCardSnapshotSet.Empty;
+        if (monsterItem != null && monsterItem.TemplateId != Guid.Empty && _live.Hero != null)
+        {
+            // Put the requested item first on the ten-socket carpet, keeping the live offers intact.
+            var item = LiveCardSnapshotRead.Snapshot(monsterItem, order: -1, socket: null);
+            _live = new LiveCardSnapshotSet(
+                _live.Hero,
+                [item, .. _live.ShopItems],
+                _live.BoardItems,
+                _live.StashItems
+            );
+            _candidates.Toggle(item.TemplateId);
+        }
         RefreshRecommendations();
     }
 
@@ -59,6 +75,7 @@ public sealed class LiveBuildPanelState
             return false;
 
         _refresh.SetVisible(false);
+        _live = LiveCardSnapshotSet.Empty;
         _candidates.Clear();
         _matches = Array.Empty<BuildRecommendation>();
         _recommendationIndex = 0;

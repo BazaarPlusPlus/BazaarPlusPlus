@@ -97,7 +97,7 @@ public static class LiveCardSnapshotRead
         return result;
     }
 
-    private static LiveCardSnapshot Snapshot(LiveCardRead card, int order, int? socket) =>
+    internal static LiveCardSnapshot Snapshot(LiveCardRead card, int order, int? socket) =>
         new()
         {
             InstanceId = card.InstanceId ?? string.Empty,
