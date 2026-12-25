@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 public class ReleaseCacheTest {
@@ -124,6 +125,45 @@ public class ReleaseCacheTest {
         }
         while (!new java.io.File(tmp.getRoot(), "manifest.json").exists()) Thread.sleep(5);
         assertNotNull(cache().manifest().manifest.app);
+    }
+
+    @Test
+    public void manifestWriteLeavesAnotherWritersTemporaryFileUntouched() throws Exception {
+        java.io.File other = tmp.newFile("manifest.json.tmp");
+        java.nio.file.Files.write(other.toPath(), "another writer".getBytes(StandardCharsets.UTF_8));
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        assertFalse(cache().manifest().fromCache);
+        assertEquals("another writer", new String(java.nio.file.Files.readAllBytes(other.toPath()), StandardCharsets.UTF_8));
+    }
+
+    @Test(timeout = 5000)
+    public void overlappingLaunchesShareOneDaemonFetchAcrossCacheInstances() throws Exception {
+        carried = carriedFixture();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger requests = new AtomicInteger();
+        Function<String, Download.Source> slow = url -> () -> {
+            requests.incrementAndGet();
+            assertTrue(Thread.currentThread().isDaemon());
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            throw new IOException("offline");
+        };
+        ReleaseCache first = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, slow, () -> carried);
+        ReleaseCache retry = new ReleaseCache(tmp.getRoot(), new ReleaseOrigin(ReleaseOrigin.PUBLIC.base), slow,
+                () -> carried);
+        try {
+            assertTrue(first.launchManifest(10).fromCache);
+            started.await();
+            assertTrue(retry.launchManifest(100).fromCache);
+            assertEquals(1, requests.get());
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test(timeout = 5000)

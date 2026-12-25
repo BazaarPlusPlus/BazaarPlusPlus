@@ -322,7 +322,12 @@ internal sealed class AndroidRunSkillImpactFeed(
 
     private EventKind Classify(IGameSimEvent e)
     {
-        var type = IL2CPP.il2cpp_object_get_class(e.Pointer);
+        var pointer = e.Pointer;
+        if (pointer == IntPtr.Zero)
+            return EventKind.Unknown;
+        var type = IL2CPP.il2cpp_object_get_class(pointer);
+        if (type == IntPtr.Zero)
+            return EventKind.Unknown;
         if (!_eventKinds.TryGetValue(type, out var kind))
             _eventKinds[type] = kind = ResolveKind(e);
         return kind;

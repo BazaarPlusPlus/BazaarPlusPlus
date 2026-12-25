@@ -5,6 +5,7 @@ import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -13,6 +14,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class ReleaseCache {
+    private static final ConcurrentHashMap<String, FutureTask<ManifestState>> REFRESHES = new ConcurrentHashMap<>();
     static final int MAX_DOCUMENT = 1 << 20;
 
     public static final class ManifestState {
@@ -51,8 +53,21 @@ public final class ReleaseCache {
     }
 
     ManifestState launchManifest(long budgetMs) throws IOException {
-        FutureTask<ManifestState> refresh = new FutureTask<>(this::manifest);
-        new Thread(refresh, "bpp-manifest").start();
+        String key = new File(dir, "manifest.json").getAbsolutePath() + '\0' + origin.base;
+        FutureTask<ManifestState> candidate = new FutureTask<>(this::manifest);
+        FutureTask<ManifestState> refresh = REFRESHES.putIfAbsent(key, candidate);
+        if (refresh == null) {
+            refresh = candidate;
+            Thread worker = new Thread(() -> {
+                try {
+                    candidate.run();
+                } finally {
+                    REFRESHES.remove(key, candidate);
+                }
+            }, "bpp-manifest");
+            worker.setDaemon(true);
+            worker.start();
+        }
         try {
             try {
                 return refresh.get(budgetMs, TimeUnit.MILLISECONDS);

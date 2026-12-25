@@ -45,11 +45,18 @@ public final class LibraryLinks {
     }
 
     static ApkContents contents(File cache, long updated, List<String> apks) throws IOException {
+        List<Long> sizes = new ArrayList<>(apks.size());
+        for (String apk : apks) {
+            long size = new File(apk).length();
+            if (size <= 0) throw new IOException("Missing or empty APK: " + apk);
+            sizes.add(size);
+        }
         String text = AtomicFiles.readUtf8(cache);
         if (text != null) {
             try {
                 JSONObject json = new JSONObject(text);
-                if (json.getLong("lastUpdateTime") == updated && strings(json.getJSONArray("apks")).equals(apks)) {
+                if (json.getLong("lastUpdateTime") == updated && strings(json.getJSONArray("apks")).equals(apks)
+                        && matchesSizes(json.getJSONArray("sizes"), sizes)) {
                     List<String> names = strings(json.getJSONArray("libraries"));
                     if (names.stream().allMatch(LibraryLinks::isLibrary))
                         return new ApkContents(names, json.getBoolean("injectedLoader"));
@@ -61,12 +68,19 @@ public final class LibraryLinks {
         ApkContents result = scan(apks);
         try {
             AtomicFiles.writeUtf8(cache, new JSONObject().put("lastUpdateTime", updated)
-                    .put("apks", new JSONArray(apks)).put("libraries", new JSONArray(result.libraries))
+                    .put("apks", new JSONArray(apks)).put("sizes", new JSONArray(sizes))
+                    .put("libraries", new JSONArray(result.libraries))
                     .put("injectedLoader", result.injectedLoader).toString());
         } catch (JSONException | IOException ignored) {
             // The APK scan remains authoritative if the cache cannot be written.
         }
         return result;
+    }
+
+    private static boolean matchesSizes(JSONArray cached, List<Long> sizes) throws JSONException {
+        if (cached.length() != sizes.size()) return false;
+        for (int i = 0; i < sizes.size(); i++) if (cached.getLong(i) != sizes.get(i)) return false;
+        return true;
     }
 
     private static List<String> strings(JSONArray array) throws JSONException {

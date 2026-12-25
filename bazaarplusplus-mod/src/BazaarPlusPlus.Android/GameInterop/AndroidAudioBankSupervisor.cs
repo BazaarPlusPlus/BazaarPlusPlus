@@ -41,13 +41,13 @@ internal sealed class AndroidAudioBankSupervisor
             }
 
             var lobby = AndroidLobbyScene.IsActive();
-            var sweepMusic = ConfirmIdle(lobby && manager.PlayingSoundTrackSO == null);
-            // One half of a pair can be registered while its companion is still loading.
-            if (
-                !lobby
-                || manager._inFlightBankLoads?.Count != 0
-                || manager._inFlightVOBankLoads?.Count != 0
-            )
+            // A pending pair interrupts the idle streak even if one half is already registered.
+            var quiet =
+                lobby
+                && manager._inFlightBankLoads is { Count: 0 }
+                && manager._inFlightVOBankLoads is { Count: 0 };
+            var sweepMusic = ConfirmIdle(quiet && manager.PlayingSoundTrackSO == null);
+            if (!quiet)
                 return;
 
             string[] core =
@@ -97,6 +97,8 @@ internal sealed class AndroidAudioBankSupervisor
     private static int SweepMusic(SoundManager manager, string[] core)
     {
         var banks = manager.Banks;
+        if (banks == null)
+            return 0;
         var music = new List<string>();
         foreach (var entry in banks.ToArray())
             if (entry.Value?.Type == FModBank.EBankType.Music)
