@@ -1,8 +1,11 @@
 #nullable enable
 using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using HarmonyLib;
 using Unity.Cinemachine;
+using UnityEngine;
+using Fill = BazaarPlusPlus.Core.Ui.ScreenFill;
 
 namespace BazaarPlusPlus.Patches.ScreenFill;
 
@@ -21,7 +24,18 @@ internal static class TouchScreenFillCameraPatch
     internal static TouchScreenFill? ScreenFill { get; set; }
 
     [HarmonyPrepare]
-    private static bool Prepare() => TouchPlatform.IsMobile;
+    private static bool Prepare() =>
+        TouchPlatform.IsMobile
+        && (
+            !HostPlatformKey.IsIos
+            || NeedsCameraHook(SystemInfo.deviceModel, Screen.width, Screen.height)
+        );
+
+    // Prepare runs once. Keep the hook for unknown devices, tablets and resizable Android windows.
+    internal static bool NeedsCameraHook(string model, int width, int height) =>
+        !model.StartsWith("iPhone", StringComparison.Ordinal)
+        || height <= 0
+        || Fill.Aspect(width, height) < Fill.ReferenceAspect;
 
     [HarmonyPostfix]
     private static void Postfix(CinemachineBrain __instance) =>

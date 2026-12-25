@@ -20,7 +20,8 @@ internal sealed class BackgroundUploadPump : MonoBehaviour
         );
     }
 
-    private void Update() => _pump?.Tick(Time.unscaledTime);
+    private void Update() =>
+        _pump?.Tick(Time.unscaledTime, deferBackground: TouchGraphics.LowPowerMode);
 
     private void OnDestroy()
     {

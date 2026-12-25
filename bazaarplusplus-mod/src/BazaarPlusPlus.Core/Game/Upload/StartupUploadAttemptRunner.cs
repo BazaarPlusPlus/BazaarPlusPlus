@@ -72,7 +72,8 @@ public sealed class StartupUploadAttemptRunner
         float currentTimeSeconds,
         bool liveRunActive,
         Func<CancellationToken, Task<UploadAttemptResult>> startAsync,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool deferBackground = false
     )
     {
         if (gate == null)
@@ -90,7 +91,7 @@ public sealed class StartupUploadAttemptRunner
             return;
         }
 
-        switch (gate.Poll(currentTimeSeconds, liveRunActive))
+        switch (gate.Poll(currentTimeSeconds, liveRunActive, deferBackground))
         {
             case StartupUploadAttemptDecision.Wait:
                 return;

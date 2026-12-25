@@ -14,6 +14,7 @@ public sealed class StartupUploadAttemptGate
     private const float DefaultRetryIntervalSeconds = 180f;
     private readonly float _retryIntervalSeconds;
     private float _eligibleAt;
+    private bool _flushPending;
 
     public StartupUploadAttemptGate(float startupDelaySeconds)
         : this(startupDelaySeconds, DefaultRetryIntervalSeconds) { }
@@ -35,7 +36,7 @@ public sealed class StartupUploadAttemptGate
         _retryIntervalSeconds = retryIntervalSeconds;
     }
 
-    public void ArmImmediateAttempt(float currentTimeSeconds)
+    public void ArmImmediateAttempt(float currentTimeSeconds, bool explicitFlush = false)
     {
         if (currentTimeSeconds < 0f)
             throw new ArgumentOutOfRangeException(
@@ -43,17 +44,23 @@ public sealed class StartupUploadAttemptGate
                 "Current time must be non-negative."
             );
 
+        _flushPending |= explicitFlush;
         _eligibleAt = Math.Min(_eligibleAt, currentTimeSeconds);
     }
 
-    public StartupUploadAttemptDecision Poll(float currentTimeSeconds, bool liveRunActive)
+    public StartupUploadAttemptDecision Poll(
+        float currentTimeSeconds,
+        bool liveRunActive,
+        bool deferBackground = false
+    )
     {
-        if (currentTimeSeconds < _eligibleAt)
+        if (currentTimeSeconds < _eligibleAt || (deferBackground && !_flushPending))
             return StartupUploadAttemptDecision.Wait;
 
         if (liveRunActive)
             return StartupUploadAttemptDecision.SkipLiveRun;
 
+        _flushPending = false;
         _eligibleAt = currentTimeSeconds + _retryIntervalSeconds;
         return StartupUploadAttemptDecision.Start;
     }

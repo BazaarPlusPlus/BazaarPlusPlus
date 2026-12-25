@@ -34,7 +34,7 @@ internal sealed class TouchHudMount(TouchGraphicsSettings settings, VoiceSubtitl
     public void Mount(GameObject host, IBppServices services)
     {
         var screenFill = new TouchScreenFill(new TouchScreenFillHost());
-        _graphics = new TouchGraphics(settings);
+        _graphics = new TouchGraphics(settings, services.Config);
         _subtitles = new TouchVoicePlayback(services);
         _hud = new TouchHud(
             new TouchHudData(

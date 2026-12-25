@@ -39,4 +39,5 @@ public static class BppSettingsDockOrder
     public const int RenderScale = 28;
     public const int TooltipPosition = 29;
     public const int RunSkillImpact = 30;
+    public const int KeepScreenAwake = 31;
 }
