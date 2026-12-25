@@ -1,7 +1,10 @@
 #nullable enable
 
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Patches.Combat;
 using HarmonyLib;
@@ -22,6 +25,112 @@ public sealed class CombatReplayStagingCompatibilityTests
             var path = Path.Combine(managed, name.Name + ".dll");
             return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
         };
+    }
+
+    [Fact]
+    public async Task Lobby_replay_loads_board_ui_even_when_native_init_would_swallow_a_null_reference()
+    {
+        object? sharedVariables = null;
+        var initialized = false;
+        var boardUiLoaded = false;
+
+        Task BootstrapManagersAsync()
+        {
+            try
+            {
+                _ = sharedVariables!.GetType();
+                boardUiLoaded = true;
+            }
+            catch (NullReferenceException)
+            {
+                // GameServiceManager.Init logs the error but still signals readiness.
+            }
+            finally
+            {
+                initialized = true;
+            }
+            return Task.CompletedTask;
+        }
+
+        await ReplayBootstrap.InitializeManagersAndHandlersAsync(
+            () => sharedVariables = new object(),
+            BootstrapManagersAsync
+        );
+
+        Assert.True(initialized);
+        Assert.True(boardUiLoaded);
+    }
+
+    [Fact]
+    public void Replay_installs_app_state_before_bootstrapping_and_before_native_board_init()
+    {
+        AssertAsyncOrder(
+            typeof(ReplayBootstrap),
+            "EnsureBootstrapReadyAsync",
+            "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
+            "BootstrapManagerInitializer.BootstrapManagersAsync",
+            "ReplayBootstrap.InitializeManagersAndHandlersAsync"
+        );
+        AssertAsyncOrder(
+            typeof(BootstrapManagerInitializer),
+            "BootstrapManagersAsync",
+            "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
+            "GameServiceManager.Init"
+        );
+
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        AssertAsyncOrder(
+            runtime.GetType("GameServiceManager", true)!,
+            "Init",
+            "AppState.get_SharedVariablesSo",
+            "SharedVariablesSO.GetActiveUIConfig"
+        );
+    }
+
+    [Fact]
+    public void Shared_variables_are_resolved_from_app_state_then_game_instance_then_resources()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var instance = runtime.GetType("TheBazaar.GameInstance", true)!;
+        var field = AccessTools.Field(instance, "_sharedVariablesSo");
+        Assert.Equal(runtime.GetType("TheBazaar.SharedVariablesSO", true), field.FieldType);
+
+        var installer = typeof(AppStateHandlerInstaller)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+            .Single(m =>
+                m.Name == "EnsureAppStateHandlersInitialized" && m.GetParameters().Length == 1
+            );
+        Assert.Equal(
+            ["AppState", "GameInstance", "Resources"],
+            Members(installer)
+                .Where(m => m.Name is "_sharedVariablesSo" or "FindObjectsOfTypeAll")
+                .Select(m => m.DeclaringType!.Name)
+        );
+    }
+
+    private static void AssertAsyncOrder(Type type, string name, params string[] expected)
+    {
+        var method = AccessTools.DeclaredMethod(type, name);
+        var stateMachine = method
+            .GetCustomAttribute<AsyncStateMachineAttribute>()!
+            .StateMachineType;
+        var calls = Members(AccessTools.DeclaredMethod(stateMachine, "MoveNext"))
+            .OfType<MethodInfo>()
+            .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        Assert.Equal(expected, calls.Where(expected.Contains));
+    }
+
+    private static IEnumerable<MemberInfo> Members(MethodInfo method)
+    {
+        var generator = new DynamicMethod(
+            "ReadReplayBootstrap",
+            typeof(void),
+            Type.EmptyTypes
+        ).GetILGenerator();
+        return PatchProcessor
+            .GetOriginalInstructions(method, generator)
+            .Select(instruction => instruction.operand)
+            .OfType<MemberInfo>();
     }
 
     [Fact]

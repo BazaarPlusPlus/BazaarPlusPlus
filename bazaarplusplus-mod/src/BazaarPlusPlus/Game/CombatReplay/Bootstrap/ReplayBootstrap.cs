@@ -32,8 +32,10 @@ internal static class ReplayBootstrap
             () => Singleton<GameServiceManager>.Instance != null,
             timeout: TimeSpan.FromSeconds(20)
         );
-        await BootstrapManagerInitializer.BootstrapManagersAsync();
-        AppStateHandlerInstaller.EnsureAppStateHandlersInitialized();
+        await InitializeManagersAndHandlersAsync(
+            AppStateHandlerInstaller.EnsureAppStateHandlersInitialized,
+            BootstrapManagerInitializer.BootstrapManagersAsync
+        );
         await BootstrapManagerInitializer.WaitUntilAsync(
             IsBootstrapReady,
             timeout: TimeSpan.FromSeconds(20)
@@ -45,6 +47,16 @@ internal static class ReplayBootstrap
             await SceneLoader.UnloadScene(SceneID.GameplayLoading);
 
         return true;
+    }
+
+    internal static Task InitializeManagersAndHandlersAsync(
+        Action initializeHandlers,
+        Func<Task> bootstrapManagers
+    )
+    {
+        // GameServiceManager.Init reads AppState.SharedVariablesSo to load both bars and the clock.
+        initializeHandlers();
+        return bootstrapManagers();
     }
 
     internal static ReplayBootstrapContext ResolveDependencies(IReplayPlaybackOutcomeSink outcome)

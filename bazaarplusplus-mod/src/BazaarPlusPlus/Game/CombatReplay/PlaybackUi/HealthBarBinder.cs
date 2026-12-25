@@ -59,6 +59,13 @@ internal static class HealthBarBinder
     )
     {
         var bindings = ResolveBoardUiControllers();
+        if (bindings.PlayerController == null || bindings.OpponentController == null)
+            outcome.ReportDegradation(
+                ReplayPlaybackReasonCode.PresentationWarmupFailed,
+                new InvalidOperationException(
+                    $"Replay BoardUIController missing (player={bindings.PlayerController == null}, opponent={bindings.OpponentController == null})."
+                )
+            );
 
         if (bindings.PlayerController != null)
             BindBoardUiController(

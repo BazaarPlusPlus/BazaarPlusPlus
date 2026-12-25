@@ -2,6 +2,7 @@
 
 using BazaarGameClient.Domain.Models.Cards;
 using TheBazaar;
+using TheBazaar.AppFramework;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
@@ -10,7 +11,10 @@ internal static class AppStateHandlerInstaller
 {
     private static readonly TimeSpan PresentationReadyTimeout = TimeSpan.FromSeconds(5);
 
-    internal static void EnsureAppStateHandlersInitialized(NetMessageProcessor? processor = null)
+    internal static void EnsureAppStateHandlersInitialized() =>
+        EnsureAppStateHandlersInitialized(null);
+
+    internal static void EnsureAppStateHandlersInitialized(NetMessageProcessor? processor)
     {
         if (ReplayBootstrap.TryGetAppStateField<GameSimHandler>("_gameSimHandler") != null)
             return;
@@ -20,9 +24,9 @@ internal static class AppStateHandlerInstaller
             SocketBehaviorBridge.TryGetSocketBehavior()
         );
 
-        var sharedVariables = ReplayBootstrap.TryGetAppStateField<SharedVariablesSO>(
-            "_sharedVariablesSo"
-        );
+        var sharedVariables = AppState._sharedVariablesSo;
+        if (sharedVariables == null)
+            sharedVariables = Services.Get<GameInstance>()?._sharedVariablesSo;
         if (sharedVariables == null)
         {
             foreach (var candidate in Resources.FindObjectsOfTypeAll<SharedVariablesSO>())

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Architecture.Tests;
 using BazaarPlusPlus.Android;
 using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.CombatReplay.Bootstrap;
@@ -28,6 +29,36 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
     {
         SqliteConnection.ClearAllPools();
         Directory.Delete(_dataRoot, recursive: true);
+    }
+
+    [Fact]
+    public void Lobby_replay_installs_app_state_before_manager_setup_and_native_init()
+    {
+        var host = CompiledAssembly.Load(CompiledArtifacts.Metadata("BppAndroidHostAssembly"));
+
+        void AssertOrder(string owner, string method, params string[] expected)
+        {
+            var calls = host
+                .Types.Single(t => t.Name == owner)
+                .MethodClosure(method)
+                .Single(m => m.Name == "MoveNext")
+                .Instructions.Where(i => i.OpCode is "call" or "callvirt")
+                .Select(i => $"{i.TargetType?.Name}.{i.TargetMember}");
+            Assert.Equal(expected, calls.Where(expected.Contains));
+        }
+
+        AssertOrder(
+            nameof(AndroidReplayBootstrap),
+            "EnsureBootstrapReadyAsync",
+            "AndroidReplayGameServices.EnsureAppStateHandlersInitialized",
+            "AndroidReplayGameServices.BootstrapManagersAsync"
+        );
+        AssertOrder(
+            nameof(AndroidReplayGameServices),
+            "BootstrapManagersAsync",
+            "AndroidReplayGameServices.EnsureAppStateHandlersInitialized",
+            "GameServiceManager.Init"
+        );
     }
 
     [Fact]
