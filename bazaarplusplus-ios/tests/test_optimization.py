@@ -277,6 +277,79 @@ for fmt, payload in ((3, b'\\x00' * 11), (10, b'\\x00' * 7)):
         assert 'incomplete mip 0' in str(error), error
     else:
         raise AssertionError(f'expected ValueError for fmt={fmt}')
+
+# BC1 punch-through alpha (c0 <= c1, index 3) must preserve alpha 0 for fmt=10 and fmt=28.
+transparent_bc1 = bytes.fromhex('0000ffffffffffff')
+# c0=0x0000 (black), c1=0xf800 (red): row 0 = [0, 1, 2, 3], row 1 = [3, 2, 1, 0], rows 2..3 = all 3.
+import struct
+mixed_bc1 = struct.pack('<HHI', 0x0000, 0xf800, 0xffff_1be4)
+for fmt in (10, 28):
+    def check_bc1(tex, payload, checks):
+        if fmt == 28:
+            import texture2ddecoder
+            orig = texture2ddecoder.unpack_unity_crunch
+            texture2ddecoder.unpack_unity_crunch = lambda data, level: payload[level]
+            try:
+                encoded = api['encode'](tex, b'crunch', 4)
+            finally:
+                texture2ddecoder.unpack_unity_crunch = orig
+        else:
+            encoded = api['encode'](tex, b''.join(payload), 4)
+        for mip, (w, h, fn) in enumerate(checks):
+            pixels = decode_astc(encoded[mip * 16:(mip + 1) * 16], w, h)
+            fn(pixels)
+
+    def assert_all_transparent(pixels):
+        for i in range(0, len(pixels), 4):
+            assert pixels[i + 3] == 0, pixels[i:i + 4]
+
+    def assert_mixed(w, h):
+        def check(pixels):
+            expected_codes = (
+                (0, 1, 2, 3),
+                (3, 2, 1, 0),
+                (3, 3, 3, 3),
+                (3, 3, 3, 3),
+            )
+            for y in range(h):
+                for x in range(w):
+                    px = pixels[(y * w + x) * 4:(y * w + x + 1) * 4]
+                    code = expected_codes[y][x]
+                    if code == 3:
+                        assert px[3] == 0, (fmt, w, h, x, y, px)
+                    else:
+                        assert px[3] == 255, (fmt, w, h, x, y, px)
+                        expected_r = (0, 255, 127)[code]
+                        assert abs(px[0] - expected_r) <= 3 and px[1] <= 3 and px[2] <= 3, (fmt, w, h, x, y, px)
+        return check
+
+    check_bc1(
+        SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=fmt),
+        [transparent_bc1, transparent_bc1, transparent_bc1],
+        [(4, 4, assert_all_transparent), (2, 2, assert_all_transparent), (1, 1, assert_all_transparent)],
+    )
+    for w, h in ((4, 4), (3, 3), (2, 2), (1, 1)):
+        check_bc1(
+            SimpleNamespace(m_Width=w, m_Height=h, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt),
+            [mixed_bc1],
+            [(w, h, assert_mixed(w, h))],
+        )
+
+# DXT5Crunched (fmt=29) routes through unpack_unity_crunch and decode_bc3 without PIL.
+import texture2ddecoder
+bc3_block = etcpak.compress_bc3(semi_blue, 4, 4)
+orig_unpack = texture2ddecoder.unpack_unity_crunch
+texture2ddecoder.unpack_unity_crunch = lambda data, level: bc3_block
+try:
+    crunch_bc3_tex = SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=29)
+    crunch_bc3_encoded = api['encode'](crunch_bc3_tex, b'crunch', 4)
+finally:
+    texture2ddecoder.unpack_unity_crunch = orig_unpack
+assert len(crunch_bc3_encoded) == 48
+for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
+    pixels = decode_astc(crunch_bc3_encoded[mip * 16:(mip + 1) * 16], w, h)
+    for i in range(0, len(pixels), 4):
+        assert all(abs(pixels[i + c] - (0, 0, 255, 128)[c]) <= 2 for c in range(4)), (29, w, h, pixels[i:i + 4])
 """], cwd=TOOLS, check=True)
 
     def test_cache_covers_policy_and_stream_content(self):

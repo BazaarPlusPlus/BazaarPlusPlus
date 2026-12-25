@@ -92,6 +92,7 @@ def encoder(block, srgb):
 
 
 def encode(texture, data, block):
+    import struct
     import astc_encoder as astc
     import texture2ddecoder
 
@@ -136,6 +137,23 @@ def encode(texture, data, block):
                 raise ValueError(f'invalid decoded mip {level}')
             rgba = bytearray(bgra)
             rgba[0::4], rgba[2::4] = bgra[2::4], bgra[0::4]
+            if fmt in (10, 28):
+                # texture2ddecoder.decode_bc1 emits opaque black for BC1 index-3 pixels when c0 <= c1.
+                bw = (width + 3) // 4
+                for index, (c0, c1, bits) in enumerate(struct.iter_unpack('<HHI', raw)):
+                    if c0 > c1:
+                        continue
+                    mask = (bits & (bits >> 1)) & 0x55555555
+                    if not mask:
+                        continue
+                    by, bx = divmod(index, bw)
+                    x0, y0 = bx * 4, by * 4
+                    for dy in range(min(4, height - y0)):
+                        row = (y0 + dy) * width
+                        for dx in range(min(4, width - x0)):
+                            if mask & (1 << (2 * (dy * 4 + dx))):
+                                pos = (row + x0 + dx) * 4
+                                rgba[pos:pos + 4] = b'\x00\x00\x00\x00'
             rgba = bytes(rgba)
         offset += size
         image = astc.ASTCImage(astc.ASTCType.U8, width, height, data=rgba)
