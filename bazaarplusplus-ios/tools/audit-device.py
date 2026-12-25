@@ -3,6 +3,7 @@
 import argparse
 import collections
 import hashlib
+import mono_aot
 import json
 from pathlib import Path
 import plistlib
@@ -76,6 +77,20 @@ def audit(target, app, game, output):
         'dotnet', str(tool / 'bin/Release/net10.0/GameAudit.dll'), str(app / 'GameData/Data/Managed')]))
     framework = app / 'Frameworks/UnityFramework.framework/UnityFramework'
     symbols = exports(framework)
+    modules = mono_aot.selected(app / 'GameData/Data/Managed')
+    if modules != json.loads((out / 'linked-aot.json').read_text()):
+        raise ValueError('Packaged AOT assemblies differ from the linked build')
+    archive = ROOT / f'build/aot-{target}/libbpp_aot.a'
+    # Corlib-only Release builds with FMOD, rounded up to whole MiB.
+    baseline = (67 if target == 'device' else 32) * 1024**2
+    growth = framework.stat().st_size - baseline
+    if growth > archive.stat().st_size:
+        raise ValueError('UnityFramework growth exceeds the entire AOT archive')
+    expected = {'_' + mono_aot.symbol(name) for name in modules}
+    for binary, names in [(archive, exports(archive)), (framework, symbols)]:
+        actual = {s for s in names if s.startswith('_mono_aot_module_') and s.endswith('_info')}
+        if actual != expected or '_bpp_register_aot_modules' not in names:
+            raise ValueError(f'{binary}: missing {expected - actual}, unexpected {actual - expected}')
     groups = collections.defaultdict(set)
     for item in metadata['imports']:
         groups[item['library']].add(item['entry'])
@@ -107,6 +122,8 @@ def audit(target, app, game, output):
         'physicalDeviceTested': False,
         'game': check_game(app, metadata, adapter),
         'nativeLibraries': components,
+        'aot': {'modules': list(modules), 'archiveBytes': archive.stat().st_size,
+                'frameworkBytes': framework.stat().st_size, 'growthVsCorlibEstimateBytes': growth},
         'fmodRequired': json.loads((ROOT / 'toolchain.lock.json').read_text())['fmodRequired'],
         'audio': {'sdk': 'silent stub' if silent else json.loads((ROOT / f'build/fmod-{target}/receipt.json').read_text()),
                   'managedAdapter': adapter},

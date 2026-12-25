@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build the BazaarPlusPlus App: UnityFramework with static Mono and corlib AOT, then the host that embeds it."""
+"""Build the BazaarPlusPlus App: UnityFramework with static Mono and selective AOT, then the host that embeds it."""
 import argparse
-import hashlib
+import mono_aot
 import sys
 import json
 from pathlib import Path
@@ -56,13 +56,14 @@ def main():
     log = ROOT / f'build/logs/ios-{args.target}.log'
     print(f'Xcode build log: {log}', flush=True)
     with log.open('w') as output:
+        receipt = out / 'linked-aot.json'
         if args.app_only:
-            receipt = ROOT / f'build/aot-{args.target}/corlib.sha256'
-            digest = hashlib.sha256((managed / 'mscorlib.dll').read_bytes()).hexdigest()
-            if not receipt.exists() or receipt.read_text().split()[0] != digest or marker.exists() != silent:
-                parser.error('Run a full build first (same corlib and FMOD mode required)')
+            if (not receipt.exists() or json.loads(receipt.read_text()) != mono_aot.selected(managed)
+                    or marker.exists() != silent):
+                parser.error('Run a full build first (same AOT assemblies and FMOD mode required)')
         else:
             build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output)
+            receipt.write_text(json.dumps(mono_aot.selected(managed)))
             if silent:
                 marker.touch()
             else:
@@ -109,7 +110,7 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
         phase = objects[phase_id]
         phase['files'] = [k for k in phase.get('files', []) if objects.get(objects[k].get('fileRef'), {}).get('path') != 'libGameAssembly.a']
     mono = ROOT / f'build/mono-{flavor}-arm64/lib'
-    archives = [ROOT / f'build/shim-static-{target}/libshim.a', mono / 'libmonoboehm-2.0.a', mono / 'libmono-native.a', ROOT / f'build/aot-{target}/libcorlib-aot.a']
+    archives = [ROOT / f'build/shim-static-{target}/libshim.a', mono / 'libmonoboehm-2.0.a', mono / 'libmono-native.a', ROOT / f'build/aot-{target}/libbpp_aot.a']
     archives.append(ROOT / f'build/sqlite-{target}/libsqlite.a')
     archives.append(ROOT / f'build/alembic-{target}/cmake/libabci.a')
     if not silent:

@@ -326,8 +326,9 @@ API int il2cpp_init(const char *domain_name) {
     }
 
     const char *mode = getenv("BPP_MONO_MODE");
-    extern void *mono_aot_module_mscorlib_info;
-    mono_aot_register_module((void **)mono_aot_module_mscorlib_info);
+    extern int bpp_register_aot_modules(void);
+    int registered = bpp_register_aot_modules();
+    LOG("registered %d static AOT modules", registered);
     mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP);
     mode = "static-aot-interp";
     LOG("init domain=%s data=%s mode=%s", domain_name, g_data_dir, mode ? mode : "interp");
