@@ -6,15 +6,17 @@
 
 `runtime/mono/build-aot.sh` 使用同一份已应用补丁的源码编译 macOS ARM64 Boehm 主机编译器，`runtime/mono/aot-host/main.c` 只负责调用其 `mono_main`。主机和目标都禁用 Remoting，并使用相同 TLS 配置；`runtime/mono/patches/0006-no-remoting-build.patch` 补齐 Unity 分支在此配置下的声明和条件编译；主机保留编译器，设备和对应 Simulator 禁用 JIT。不能只按 Mono revision 选择 Unity 自带编译器：它的 GC、架构或编译功能配置可能不同，生成的 AOT 包装器会与目标运行时不兼容。脚本以对应 Apple SDK 汇编目标平台对象。
 
-完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大六种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL 及其在 Managed 中的全部传递依赖、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 和依赖摘要不变。
+完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大五种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL 及其在 Managed 中的全部传递依赖、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 和依赖摘要不变。
 
-`mini-runtime.c` 先查 AOT 代码，普通方法未命中时可以创建解释器入口。`interp/transform.c` 对有 AOT 模块的方法尝试原生调用。注册不保证每个方法都有机器码。补丁 0008 在解释器的 method_entry 重定向，不能拦截直接原生调用。五个目标程序集、Harmony、MonoMod、Cecil、BepInEx 均在选择时排除。`BazaarPlusPlus.dll` 包含补丁方法且经常单独更新，也保留解释执行。
+### Harmony 方法排除
 
-游戏 1.0.13639 的实测限制如下。
+构建用 Unity 自带的 Mono 在独立进程中运行 `tools/HarmonyTargets.cs`。它加载暂存目录的模组、游戏和 HarmonyX，调用 HarmonyX 的补丁发现逻辑，合并类与方法上的特性，预加载暂存程序集并调用 HostPlatformKey.UseIos，再执行动态 TargetMethod(s)，不安装补丁。只使用可信的模组。当前 HarmonyX 支持 Enumerator（同时保留外层方法和 MoveNext），没有 Async 枚举值。升级 HarmonyX 时需要复验其内部发现接口。若动态目标为空且对应 Prepare 明确返回 false，记录该版本缺失的可选接口。其他解析错误中止构建。
 
-- 主机编译器在 UnityEngine.CoreModule 的 mono_local_cprop、UnityEngine.AudioModule 和 Unity.Collections 的 encode_method_ref 崩溃。
-- CoreModule 缺少原生包装器时，直接从 AOT 调用其 internal call 会请求 JIT。模拟器在 InputSystem 初始化时触发断言，URP、UI、ResourceManager、DOTween、TextMeshPro 和适配后的 FMODUnity 出现 ExecutionEngineException。清单也排除了直接引用这些入口的 Addressables、TextCore、动画和物理模块。新增候选项时需检查这类引用，并在模拟器验证启动及补丁日志。
-- 两个平台都静态链接同一清单。模拟器执行结果不能代替真机运行验证。
+`build/aot-<target>/harmony-aot-exclude.txt` 每行是程序集简单名、冒号和八位小写十六进制 MethodDef 令牌。令牌由暂存 DLL 决定，可区分重载并覆盖同一定义的泛型实例。对象缓存键包含本程序集及其传递依赖的排除项摘要，覆盖跨程序集内联。`linked-aot.json` 记录完整清单的 SHA-256。审计和 `--app-only` 从实际 Managed 重新导出并比对。
+
+补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集、Harmony、MonoMod、Cecil 和 BepInEx 保留解释执行。
+
+补丁 0013 让没有 AOT 模块的 internal call 和 P/Invoke 通过原方法进入解释器，再生成解释器可执行的原生调用包装器。AOT 调用者使用托管 ABI，解释器入口按托管大小收发结构体，并保留异常展开所需的 LMF。直接解释 AOT 包装器会在 InputSystem 初始化时遇到不支持的指令 0xF0 0x0e。游戏 1.0.13639 的 CoreModule 仍保留解释执行，主机编译器在 UnsafeUtility.EnumEquals 的共享泛型实例触发 mono_local_cprop 崩溃，关闭 consprop 和 copyprop 仍在寄存器处理中止。AudioModule 和 Unity.Collections 仍在 encode_method_ref 中止。模拟器验证不能代替真机运行验证。
 
 `runtime/mono/patches/0005-aot-branch-islands.patch` 修复 `mono/mini/aot-runtime.c::method_address_resolve`：ARM64 的 `BL` 会修改返回地址，属于方法体，不能当作链接器跳转岛继续追踪；`B` 到自身也必须停止。UnityFramework 链接后观察到错误方法入口和自循环，原逻辑会在载入 AOT 方法表时一直占用主线程。`tests/test_aot_branch.py` 直接编译该解析函数，验证调用、跳转链和自循环。
 

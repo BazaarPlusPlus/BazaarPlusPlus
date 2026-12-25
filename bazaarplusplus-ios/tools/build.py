@@ -58,12 +58,13 @@ def main():
     with log.open('w') as output:
         receipt = out / 'linked-aot.json'
         if args.app_only:
-            if (not receipt.exists() or json.loads(receipt.read_text()) != mono_aot.selected(managed)
+            if (not receipt.exists() or json.loads(receipt.read_text()) != mono_aot.receipt(managed)
                     or marker.exists() != silent):
                 parser.error('Run a full build first (same AOT assemblies and FMOD mode required)')
         else:
             build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output)
-            receipt.write_text(json.dumps(mono_aot.selected(managed)))
+            exclusions = ROOT / f'build/aot-{args.target}/harmony-aot-exclude.txt'
+            receipt.write_text(json.dumps(mono_aot.receipt(managed, exclusions.read_bytes())))
             if silent:
                 marker.touch()
             else:
