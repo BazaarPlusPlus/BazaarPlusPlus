@@ -18,6 +18,8 @@ class HarmonyTargets
     static void Add(MethodBase method)
     {
         if (method == null) throw new InvalidOperationException("Unresolved target");
+        if (method.GetMethodBody() == null)
+            throw new InvalidOperationException("Patch target has no IL body: " + method);
         var key = method.Module.Assembly.GetName().Name + ":" + method.MetadataToken.ToString("x8");
         targets.Add(key);
     }
@@ -29,7 +31,8 @@ class HarmonyTargets
         var cls = typeof(PatchClassProcessor);
         var processor = Activator.CreateInstance(cls, All, null, new object[] { harmony, type, true }, null);
         var bulk = (List<MethodBase>)cls.GetMethod("GetBulkMethods", All).Invoke(processor, null);
-        if (bulk.Count > 0)
+        var auxiliary = (IDictionary)cls.GetField("auxilaryMethods", All).GetValue(processor);
+        if (bulk.Count > 0 || auxiliary.Contains(typeof(HarmonyTargetMethods)))
         {
             foreach (var target in bulk) Add(target);
             return;
@@ -56,6 +59,18 @@ class HarmonyTargets
     static void Main(string[] args)
     {
         var mod = Assembly.LoadFrom(args[0]);
+        // AccessTools.TypeByName searches loaded assemblies, even for unreferenced types.
+        foreach (var path in Directory.GetFiles(Path.GetDirectoryName(mod.Location), "*.dll")
+                                      .OrderBy(p => p, StringComparer.Ordinal))
+        {
+            try { Assembly.LoadFrom(path); }
+            catch (BadImageFormatException) {}
+            catch (FileLoadException) {}
+            catch (FileNotFoundException) {}
+        }
+        var platform = mod.GetType("BazaarPlusPlus.Host.HostPlatformKey");
+        if (platform != null)
+            platform.GetMethod("UseIos", All).Invoke(null, null);
         int count = 0;
         foreach (var type in mod.GetTypes())
         {

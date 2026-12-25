@@ -31,15 +31,15 @@ UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingM
 INTERPRETED = {'BazaarPlusPlus'}
 INFRA = ('0Harmony', 'Harmony', 'MonoMod', 'Mono.Cecil', 'BepInEx')
 FLAGS = 'full,interp,deterministic,asmonly,static,mtriple=arm64-ios,nopagetrampolines'
-POOLS = (',ntrampolines=32768,nrgctx-trampolines=65536,nimt-trampolines=8192'
-         ',nunbox-arbitrary-trampolines=16384,nftnptr-arg-trampolines=32768,ngsharedvt-trampolines=8192')
+POOLS = (',ntrampolines=32768,nrgctx-trampolines=131072,nimt-trampolines=32768'
+         ',nunbox-arbitrary-trampolines=16384,ngsharedvt-trampolines=8192')
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def selected(managed):
+def module_inputs(managed):
     if not (managed / 'mscorlib.dll').is_file():
         raise ValueError('Missing mscorlib.dll')
     # AOT objects embed dependency MVIDs, including those of interpreted DLLs.
@@ -60,11 +60,15 @@ def selected(managed):
                 references[name] = assembly_refs(data)
             closure[name] = hashes[name]
             pending.extend(references[name])
-        return hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest(), frozenset(closure)
 
     return {name: fingerprint(name) for name in HOT
             if name not in INTERPRETED and not name.startswith(INFRA)
             and name in files}
+
+
+def selected(managed):
+    return {name: digest for name, (digest, _) in module_inputs(managed).items()}
 
 
 def symbol(name):
@@ -113,11 +117,9 @@ def build(kind, managed, compiler, sdk, target):
     out = ROOT / f'build/aot-{kind}'
     out.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
-    modules = selected(managed)
-    # Cross-assembly inlining makes the complete set an input to every object.
+    modules = module_inputs(managed)
     exclude = out / 'harmony-aot-exclude.txt'
     exclude.write_bytes(exclusions(managed))
-    exclusion_hash = digest(exclude)
     targets = exclude.read_text().splitlines()
     host = digest(compiler)
     script = digest(Path(__file__)) + digest(ROOT / 'runtime/mono/build-aot.sh')
@@ -126,7 +128,11 @@ def build(kind, managed, compiler, sdk, target):
 
     def compile_one(name):
         flags = FLAGS + (POOLS if name == 'mscorlib' else '')
-        entry = CACHE / cache_key(name, modules[name], host, flags, target, sdk_path, script, exclusion_hash)
+        # Inlining can reach transitive dependencies, including interpreted assemblies.
+        fingerprint, closure = modules[name]
+        relevant = (line for line in targets if line.rsplit(':', 1)[0] in closure)
+        exclusion_hash = hashlib.sha256('\n'.join(relevant).encode()).hexdigest()
+        entry = CACHE / cache_key(name, fingerprint, host, flags, target, sdk_path, script, exclusion_hash)
         obj = entry / (name + '.o')
         if obj.is_file():
             return obj, True

@@ -102,7 +102,9 @@ class BuildTests(unittest.TestCase):
         leaf.write_bytes(referencing('Middle'))  # cycles terminate
         self.build()
         self.assertIn(aot.POOLS, self.calls['mscorlib'])
-        self.assertIn('nftnptr-arg-trampolines=32768', self.calls['mscorlib'])
+        self.assertNotIn('nftnptr-arg-trampolines', self.calls['mscorlib'])
+        self.assertIn('nrgctx-trampolines=131072', self.calls['mscorlib'])
+        self.assertIn('nimt-trampolines=32768', self.calls['mscorlib'])
         self.assertNotIn('ntrampolines=', self.calls['System'])
         self.calls.clear()
         self.build()
@@ -113,11 +115,15 @@ class BuildTests(unittest.TestCase):
 
     def test_new_target_invalidates_cross_assembly_callers(self):
         (self.managed / 'TheBazaarRuntime.dll').touch()
+        (self.managed / 'BazaarGameClient.dll').write_bytes(referencing('Middle'))
+        (self.managed / 'Middle.dll').write_bytes(referencing('TheBazaarRuntime'))
+        (self.managed / 'System.dll').touch()
+        (self.managed / 'UnityEngine.UI.dll').touch()
         self.build()
         self.calls.clear()
         with patch.object(aot, 'exclusions', return_value=b'TheBazaarRuntime:06000001\n'):
             self.build()
-            self.assertEqual(set(self.calls), {'mscorlib', 'TheBazaarRuntime'})
+            self.assertEqual(set(self.calls), {'BazaarGameClient', 'TheBazaarRuntime'})
             self.calls.clear()
             self.build()
             self.assertFalse(self.calls)

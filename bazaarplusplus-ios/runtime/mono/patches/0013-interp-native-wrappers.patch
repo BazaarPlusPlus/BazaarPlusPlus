@@ -14,7 +14,15 @@
  			return_val_if_nok (error, NULL);
 --- a/mono/mini/interp/transform.c
 +++ b/mono/mini/interp/transform.c
-@@ -8647,7 +8647,8 @@
+@@ -1113,6 +1113,7 @@
+ 		gpointer addr = mono_jit_compile_method_jit_only (method, error);
+ 		if (addr && is_ok (error))
+ 			return TRUE;
++		mono_error_cleanup (error);
+ 	}
+ 
+ 	for (l = mono_interp_jit_classes; l; l = l->next) {
+@@ -8647,7 +8648,8 @@
  			generic_context = &generic_container->context;
  	}
  
@@ -24,7 +32,7 @@
  		MonoMethod *nm = NULL;
  		if (imethod->transformed) {
  			MONO_PROFILER_RAISE (jit_done, (method, imethod->jinfo));
-@@ -8655,7 +8656,8 @@
+@@ -8655,7 +8657,8 @@
  		}
  
  		/* assumes all internal calls with an array this are built in... */
@@ -34,3 +42,43 @@
  			nm = mono_marshal_get_native_wrapper (method, FALSE, FALSE);
  			signature = mono_method_signature_internal (nm);
  		} else {
+--- a/mono/mini/interp/interp.c
++++ b/mono/mini/interp/interp.c
+@@ -2663,10 +2663,16 @@
+ 
+ 	method = rmethod->method;
+ 	sig = mono_method_signature_internal (method);
+-	if (method->string_ctor) {
++	/* Mixed-mode callers use the managed ABI and need an LMF even when
++	 * the interpreted destination is an icall or P/Invoke. */
++	gboolean managed_entry = sig->pinvoke && method->wrapper_type != MONO_WRAPPER_NATIVE_TO_MANAGED;
++	if (method->string_ctor || managed_entry) {
+ 		MonoMethodSignature *newsig = (MonoMethodSignature*)g_alloca (MONO_SIZEOF_METHOD_SIGNATURE + ((sig->param_count + 2) * sizeof (MonoType*)));
+ 		memcpy (newsig, sig, mono_metadata_signature_size (sig));
+-		newsig->ret = m_class_get_byval_arg (mono_defaults.string_class);
++		if (managed_entry)
++			newsig->pinvoke = 0;
++		if (method->string_ctor)
++			newsig->ret = m_class_get_byval_arg (mono_defaults.string_class);
+ 		sig = newsig;
+ 	}
+ 
+@@ -2864,10 +2870,16 @@
+ 	}
+ 
+ 	MonoMethodSignature *sig = mono_method_signature_internal (method);
+-	if (method->string_ctor) {
++	/* Mixed-mode callers use the managed ABI and need an LMF even when
++	 * the interpreted destination is an icall or P/Invoke. */
++	gboolean managed_entry = sig->pinvoke && method->wrapper_type != MONO_WRAPPER_NATIVE_TO_MANAGED;
++	if (method->string_ctor || managed_entry) {
+ 		MonoMethodSignature *newsig = (MonoMethodSignature*)g_alloca (MONO_SIZEOF_METHOD_SIGNATURE + ((sig->param_count + 2) * sizeof (MonoType*)));
+ 		memcpy (newsig, sig, mono_metadata_signature_size (sig));
+-		newsig->ret = m_class_get_byval_arg (mono_defaults.string_class);
++		if (managed_entry)
++			newsig->pinvoke = 0;
++		if (method->string_ctor)
++			newsig->ret = m_class_get_byval_arg (mono_defaults.string_class);
+ 		sig = newsig;
+ 	}
+ 

@@ -86,6 +86,41 @@ using HarmonyLib;
         with self.assertRaises(subprocess.CalledProcessError):
             mono_aot.exclusions(self.managed)
 
+    def test_preload_ios_platform_and_empty_bulk(self):
+        self.compile('BazaarPlusPlus', '''
+using HarmonyLib;
+using System.Reflection;
+using System.Collections.Generic;
+namespace BazaarPlusPlus.Host {
+    internal static class HostPlatformKey {
+        internal static bool IsIos;
+        public static void UseIos() { IsIos = true; }
+    }
+}
+[HarmonyPatch] class IosOnly {
+    [HarmonyPrepare] static bool Prepare() { return BazaarPlusPlus.Host.HostPlatformKey.IsIos; }
+    [HarmonyTargetMethod] static MethodBase Find() {
+        return Prepare() ? AccessTools.TypeByName("Outer").GetConstructor(System.Type.EmptyTypes) : null;
+    }
+    static void Prefix() {}
+}
+[HarmonyPatch] class Empty {
+    [HarmonyTargetMethods] static IEnumerable<MethodBase> Find() { yield break; }
+    static void Prefix() {}
+}
+''')
+        self.assertEqual(mono_aot.exclusions(self.managed), b'Game:06000001\n')
+
+    def test_bodyless_target_rejected(self):
+        self.compile('BazaarPlusPlus', '''
+using HarmonyLib;
+using System.Runtime.CompilerServices;
+class Api { [MethodImpl(MethodImplOptions.InternalCall)] public static extern void Call(); }
+[HarmonyPatch(typeof(Api), "Call")] class Broken { static void Prefix() {} }
+''')
+        with self.assertRaises(subprocess.CalledProcessError):
+            mono_aot.exclusions(self.managed)
+
     def test_method_only_and_optional_target(self):
         self.compile('BazaarPlusPlus', '''
 using HarmonyLib;
@@ -119,18 +154,45 @@ class MonoPatchTests(unittest.TestCase):
         entry = (mini / 'interp/interp.c').read_text().split('\ninterp_create_method_pointer (', 1)[1]
         self.assertIn('!imethod->redirect', entry.split('mono_interp_transform_method', 1)[0])
 
-    def test_host_excludes_inline_virtual_delegate_and_generic_bodies(self):
-        library = ROOT / 'build/mono-host-aot-arm64/lib/libmonoboehm-2.0.a'
+    def link(self, output, *sources):
+        host = ROOT / 'build/mono-host-aot-arm64'
+        library = host / 'lib/libmonoboehm-2.0.a'
         if not library.exists() or not MCS.exists():
             self.skipTest('requires host-aot build and Unity Mono')
+        subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64-apple-macos11.0',
+                        '-I', host / 'include/mono-2.0', *sources, f'-Wl,-force_load,{library}',
+                        '-framework', 'CoreFoundation', '-framework', 'Foundation', '-framework', 'Security',
+                        '-framework', 'GSS', '-lz', '-liconv', '-lc++', '-lobjc', '-Wl,-export_dynamic',
+                        '-o', output], check=True)
+
+    def test_mixed_mode_runtime(self):
+        fixture = ROOT / 'tests/mixed-aot'
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             compiler = work / 'mono-aot'
-            subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64-apple-macos11.0',
-                            ROOT / 'runtime/mono/aot-host/main.c', f'-Wl,-force_load,{library}',
-                            '-framework', 'CoreFoundation', '-framework', 'Foundation', '-framework', 'Security',
-                            '-framework', 'GSS', '-lz', '-liconv', '-lc++', '-lobjc', '-Wl,-export_dynamic',
-                            '-o', compiler], check=True)
+            self.link(compiler, ROOT / 'runtime/mono/aot-host/main.c')
+            shutil.copyfile(MCS.parent.parent / 'lib/mono/4.5/mscorlib.dll', work / 'mscorlib.dll')
+            subprocess.run([MCS, '-target:library', '-out:Native.dll', fixture / 'Native.cs'], cwd=work, check=True)
+            subprocess.run([MCS, '-unsafe', '-target:library', '-out:Caller.dll', '-r:Native.dll',
+                            fixture / 'Caller.cs'], cwd=work, check=True)
+            exclude = work / 'exclude'
+            exclude.write_text('Caller:06000003\n')  # ExcludedStateMachine.Step
+            env = dict(os.environ, MONO_PATH=str(work), MONO_AOT_EXCLUDE_FILE=str(exclude))
+            for name in ('mscorlib', 'Caller'):
+                subprocess.run([compiler, f'--aot={mono_aot.FLAGS},outfile={name}.s', name + '.dll'],
+                               cwd=work, env=env, check=True)
+                subprocess.run(['clang', '-target', 'arm64-apple-macos11.0', '-c', name + '.s'], cwd=work, check=True)
+            asm = (work / 'Caller.s').read_text()
+            self.assertIn('OtherStruct_Step:', asm)
+            self.assertNotIn('\nExcludedStateMachine_Step:', asm)
+            self.link(work / 'runtime', fixture / 'host.c', work / 'Caller.o', work / 'mscorlib.o')
+            subprocess.run([work / 'runtime'], cwd=work, env=env, check=True, timeout=30)
+
+    def test_host_excludes_inline_virtual_delegate_and_generic_bodies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            compiler = work / 'mono-aot'
+            self.link(compiler, ROOT / 'runtime/mono/aot-host/main.c')
             (work / 'Sample.cs').write_text("""using System;
 using System.Runtime.CompilerServices;
 public interface I { int V(); }

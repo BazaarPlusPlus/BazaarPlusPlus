@@ -1,9 +1,10 @@
 --- a/mono/mini/aot-compiler.c
 +++ b/mono/mini/aot-compiler.c
-@@ -91,6 +91,53 @@
+@@ -90,6 +90,58 @@
+ }
  
  #if !defined(DISABLE_AOT) && !defined(DISABLE_JIT)
- 
++
 +/* One immutable set for the host compiler, including cross-image callees.
 + * MethodDef tokens survive generic inflation and distinguish overloads. */
 +static GHashTable *excluded_methods;
@@ -19,7 +20,7 @@
 +		fprintf (stderr, "Cannot open MONO_AOT_EXCLUDE_FILE: %s\n", path);
 +		return FALSE;
 +	}
-+	excluded_methods = g_hash_table_new (g_str_hash, g_str_equal);
++	GHashTable *pending = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 +	char line [1024];
 +	while (fgets (line, sizeof (line), file)) {
 +		line [strcspn (line, "\r\n")] = 0;
@@ -28,14 +29,19 @@
 +		    strspn (sep + 1, "0123456789abcdef") != 8) {
 +			fprintf (stderr, "Invalid MethodDef in MONO_AOT_EXCLUDE_FILE: %s\n", line);
 +			fclose (file);
++			g_hash_table_destroy (pending);
 +			return FALSE;
 +		}
-+		g_hash_table_insert (excluded_methods, g_strdup (line), GINT_TO_POINTER (1));
++		g_hash_table_insert (pending, g_strdup (line), GINT_TO_POINTER (1));
 +	}
 +	gboolean ok = !ferror (file);
 +	if (!ok)
 +		fprintf (stderr, "Cannot read MONO_AOT_EXCLUDE_FILE: %s\n", path);
 +	fclose (file);
++	if (ok)
++		excluded_methods = pending;
++	else
++		g_hash_table_destroy (pending);
 +	return ok;
 +}
 +
@@ -50,11 +56,10 @@
 +	g_free (key);
 +	return found;
 +}
-+
+ 
  // Use MSVC toolchain, Clang for MSVC using MSVC codegen and linker, when compiling for AMD64
  // targeting WIN32 platforms running AOT compiler on WIN32 platform with VS installation.
- #if defined(TARGET_AMD64) && defined(TARGET_WIN32) && defined(HOST_WIN32) && defined(_MSC_VER)
-@@ -4554,6 +4601,8 @@
+@@ -4554,6 +4606,8 @@
  	MonoAotCompile *acfg = current_acfg;
  
  	g_assert (acfg);
@@ -63,7 +68,7 @@
  	if (always_aot (method))
  		return FALSE;
  	if (acfg->aot_opts.profile_only && !g_hash_table_lookup (acfg->profile_methods, method))
-@@ -6023,6 +6072,8 @@
+@@ -6023,6 +6077,8 @@
  is_direct_callable (MonoAotCompile *acfg, MonoMethod *method, MonoJumpInfo *patch_info)
  {
  	if ((patch_info->type == MONO_PATCH_INFO_METHOD) && (m_class_get_image (patch_info->data.method->klass) == acfg->image)) {
@@ -72,19 +77,19 @@
  		MonoCompile *callee_cfg = (MonoCompile *)g_hash_table_lookup (acfg->method_to_cfg, patch_info->data.method);
  		if (callee_cfg) {
  			gboolean direct_callable = TRUE;
-@@ -8784,6 +8835,11 @@
+@@ -8783,6 +8839,11 @@
+ 	MonoMethod *wrapped;
  	gint64 jit_time_start;
  	JitFlags flags;
- 
++
 +	/* Keep MethodDef indices stable. Leave the code slot empty for both
 +	 * regular methods and extra (including shared generic) instantiations. */
 +	if (mono_aot_method_excluded (method))
 +		return;
-+
+ 
  	if (acfg->aot_opts.metadata_only)
  		return;
- 
-@@ -13812,6 +13868,8 @@
+@@ -13812,6 +13873,8 @@
  	TV_DECLARE (atv);
  	TV_DECLARE (btv);
  
@@ -93,7 +98,7 @@
  	acfg = acfg_create (ass, opts);
  
  	memset (&acfg->aot_opts, 0, sizeof (acfg->aot_opts));
-@@ -14437,6 +14495,19 @@
+@@ -14437,6 +14500,19 @@
  
  	acfg->stats.gen_time = TV_ELAPSED (atv, btv);
  
@@ -113,7 +118,7 @@
  	if (!acfg->aot_opts.stats)
  		aot_printf (acfg, "Compiled: %d/%d\n", acfg->stats.ccount, acfg->stats.mcount);
  
-@@ -14521,6 +14592,12 @@
+@@ -14521,6 +14597,12 @@
  }
  
  gboolean
@@ -160,3 +165,19 @@
  		/* Return any errors from method compilation */
  		mono_interp_transform_method (imethod, get_context (), error);
  		return_val_if_nok (error, NULL);
+--- a/mono/mini/aot-runtime.c
++++ b/mono/mini/aot-runtime.c
+@@ -6292,6 +6292,13 @@
+ 		}
+ 	}
+ 
++	/* Excluded value-type methods have no entry. Never cache the last
++	 * candidate from an unsuccessful binary search. */
++	if (low >= high) {
++		g_assert (mono_use_interpreter);
++		return mono_aot_get_unbox_arbitrary_trampoline (addr);
++	}
++
+ 	if (amodule->info.flags & MONO_AOT_FILE_FLAG_CODE_EXEC_ONLY)
+ 		code = ((gpointer*)amodule->unbox_trampoline_addresses) [entry_index];
+ 	else
