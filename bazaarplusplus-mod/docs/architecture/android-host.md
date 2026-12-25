@@ -1,130 +1,436 @@
 # Android Host
 
-`BazaarPlusPlus.Android` (`net10.0`) is the Android Host (root `GLOSSARY.md`, Host). It is a MelonMod (`src/BazaarPlusPlus.Android/Host/AndroidMod.cs`) compiled against the Interop Snapshot and the Loader Release (`build/InteropPath.props`), never against `Managed/`.
+`AndroidMod` is a LemonLoader MelonMod on CoreCLR (`net10.0`). Under
+`bazaarplusplus-mod/`, `src/BazaarPlusPlus.Android/` links the Android/iOS
+[Mobile UI](mobile-ui.md) in `src/BazaarPlusPlus.Mobile/`.
 
-## Contents
+## Build and deploy
 
-- [Shape](#shape)
-  - [Lifecycle, launch record, threading and deploy](#lifecycle-launch-record-threading-and-deploy)
-  - [Record chain, PvP capture and JIT warmup](#record-chain-pvp-capture-and-jit-warmup)
-  - [Screen Fill, settings dock, HUD and graphics](#screen-fill-settings-dock-hud-and-graphics)
-  - [Card rental, typography and overlay panels](#card-rental-typography-and-overlay-panels)
-  - [Touch panels and saved replay](#touch-panels-and-saved-replay)
-  - [Tooltips, previews and version check](#tooltips-previews-and-version-check)
-- [Build and test](#build-and-test)
-- [Gotchas](#gotchas)
-  - [IL2CPP, interop and threading](#il2cpp-interop-and-threading)
-  - [Persistence, replay and capture](#persistence-replay-and-capture)
-  - [UI, tooltips, cards and input](#ui-tooltips-cards-and-input)
+- `build/InteropPath.props` selects the Interop Snapshot and Loader Release
+  from `build/game-libs.lock.json`. Use generated Il2CppInterop
+  and loader-supplied MelonLoader, Harmony and runtime.
+  No desktop Managed snapshot, publicizing or generated deps file. Reference
+  Core's net10 output (including Storage and ModApi). Link only Mobile UI.
+  Copy pinned serializer dependencies locally.
+- Both sources bind `Bazaar.Sdk` directly. Read ID, token and rank from
+  `AccountSessionCoordinator`. Profile notifications complete
+  refresh only on a new ranking instance. Online builds
+  log `android.build_channel.probe server_option=missing`. Only PTR has
+  `Config.ServerOption`. Online cannot verify nested-type visibility.
+- Root `release/payload.json` drives `release/generated/Payload.targets`.
+  `just mod::android-deploy` uses `run-as` on the debug App. BPP assemblies
+  go in `MelonLoader/Mods/`, third parties in `MelonLoader/UserLibs/`.
+  Zip that managed subset. The App owns the Updater in
+  `MelonLoader/Plugins/` and ships `libe_sqlite3.so` in `lib/arm64-v8a/`.
+  External UserLibs is noexec. SQLite there fails at first open.
 
-## Shape
+## Startup, frames and shutdown
 
-### Lifecycle, launch record, threading and deploy
-
-- `AndroidMod` forwards loader callbacks to `Host/AndroidHostRuntime`, which owns the host's resources and interaction construction. Its internal `AndroidInteractionLifecycle` fixes frame, scene, pause and stop order over native operations, exercised without IL2CPP in `AndroidHost.Tests`. `AndroidPatchHost.Features` publishes one completed `AndroidInteractionFeatures` holder and retires it before teardown, including the version check. Overlay Panels and the record chain remain available in every patch mode. History start failure is isolated from the other interaction features; shutdown drops touch views, then History, replay, font and the main-thread pump before stopping the record chain.
-- `Host/AndroidDevLogin` consumes the debug App's one-use private login request through `Host/DevLoginMailbox`, on `AndroidHostRuntime.Frame`. It waits for the native login form's bound handler, submits once, and reports the request id, process and game version only after `PlayNowValidated` and a loaded profile. A negative notice is terminal only after the native submission has settled back on its form. Resume/manual requests only observe; authentication and token storage stay with the game. The App's debug/release `DevOverrides` owns access: `GameSession.prepare` exposes the private mailbox to the runtime only in debug builds. The CLI owns expiry, cancellation and cleanup; this is separate from the panel Walkthrough Control.
-- `Host/` owns the loader entry, the `BppLog` exit over MelonLogger (`MelonLogSink`, scope `Android`), the settings store over `MelonLoader/UserData/BazaarPlusPlus.cfg` (`IniSettingsStore`) and the Data Root (`AndroidPaths`): `BazaarPlusPlusV6` beside the MelonLoader base directory.
-- `Host/AndroidLaunch` reads the Android App's Launch Record (root `GLOSSARY.md`, root ADR 0012), `BazaarPlusPlus.launch.json` beside the settings file, once before the record chain starts, through the Updater's shared `LaunchRecordReading` (`src/BazaarPlusPlus.Updater/Shared/LaunchRecord.cs`, which Core's `net10.0` build compiles), and logs `android.launch_record.read` with the mode and reason. No file means the App did not start the host from its Platform Release Manifest (a Development interop launch, which `just mod::android-deploy` uses) and runs normally. A record that is unreadable, invalid, has an unknown `schemaVersion`, another process's `processId`, or another `release` than the running Mods is `Untrusted`: it is only logged, and the host still runs normally, with uploads, Ghost sync, and `bundle` Runs (root ADR 0012). A record of this process also names the runtime the App started it with (`AndroidLaunch.RuntimeDigest`), which self-update compares a release with ([self-update.md](self-update.md)).
-- LemonLoader forwards no pause or focus callback to a melon, so `Host/AndroidAppLifecycle`, an injected `MonoBehaviour` on its own DontDestroyOnLoad object mounted on the first frame in every patch mode, receives Unity's `OnApplicationPause`. A pause parks the `BundleSealCoordinator` worker after its current pass (`bundle_pipeline.worker.paused`), and a resume wakes it for an immediate scan, job discovery included (`bundle_pipeline.worker.resumed`); its jobs are durable, so nothing is cancelled. The upload pump needs no call, since only frames tick it. Focus changes are logged and never acted on, because the notification shade takes focus while the game stays in front.
-- `Host/AndroidMainThread` is the main thread as a `SynchronizationContext`, ticked first in `AndroidHostRuntime.Frame`. History's and the replay's entry points run inside its scope (every History control through the Mobile UI's `UiActions.OnTap`, which runs `Host/AndroidUiActions.Run`), so their awaits resume on the main thread; the record chain's pool work keeps its own threads. Game tasks are awaited only through `GameInterop/Il2CppTasks`, which polls them each frame, and History's host ports (`Host/AndroidHistoryPorts`: the clock, the profile account, the game auth snapshot, the `PlayerPrefs` link hint) answer 0 or null off the main thread.
-- Shared code comes from Core's `net10.0` output, with Storage and ModApi through it; the host links no Core or desktop source. `just mod::android-deploy` copies the build through `run-as` into the debug Android App's game files, at the `melonloader` paths of the Payload Inventory (root `GLOSSARY.md`), read through the generated `Payload.targets`: BPP's assemblies into `MelonLoader/Mods/`, third-party ones into `MelonLoader/UserLibs/`. It skips the Updater's `MelonLoader/Plugins/` path, which the App's runtime owns ([self-update.md](self-update.md)).
-
-### Record chain, PvP capture and JIT warmup
-
-- `AndroidComposition` builds Core's `CoreComposition` over that Data Root and registers the record chain and the Bundle path, in start order: Core's `RunLifecycleModule` and `RunLoggingModule` over the IL2CPP probes in `GameInterop/`, then Core's `BundleSealCoordinator`. Core's `UploadPump` starts after them and is ticked from `AndroidHostRuntime.Frame`; it sends each sealed Bundle to `POST /bundles` with the `android-aarch64` User-Agent token. In the `enabled` mode, with BazaarDB upload on, a Ranked run's Bundle also carries the end-of-run screenshot (`Game/Screenshots/AndroidEndOfRunCapture`), JPEG-encoded by Core's `BundleScreenshotEncoder` at seal; otherwise the Bundle is Run-only.
-- `AndroidPvpBattleCapture` records each PvP battle Core's `PvpBattleCaptureWindow` closes through `AndroidPvpBattleReads`, which serializes IL2CPP messages on the main thread. `AndroidBattlePersistenceQueue` passes only detached bytes and managed facts to one worker: it saves the Replay Payload, then the battle through `PvpBattleCatalog`, under `ReplayPayloadOperationGate`. A bounded lease wait or failed payload write still saves the battle with replay state `missing`. Capacity overflow uses synchronous persistence, without dropping the capture; all results publish in capture order from `AndroidComposition.Tick`. Pending battle IDs remain protected from maintenance until publication finishes, and `ReplayPersistenceStateTracker` completes afterwards so Bundle sealing can recompose. Run Logging waits for pending publication and receives `CombatReplayPersistenceDrained` only after all results finish. Shutdown drains briefly before Core stops, then accepted writes continue without game events; abrupt process termination can still interrupt an unfinished write. `android.pvp_battle.recorded` measures persistence elapsed time, not main-thread time.
-- The host runs on a JIT, so code runs slowly the first time, and a battle's opening, combat and closing messages arrive in one frame: the first PvP battle a process captured took about 30 ms of that frame (on the emulator, about 20 ms of it compiling) and the combat clock's first build about 20 ms. Two things move that work out of the battle's frame. `Host/AndroidJitWarmup`, the last step of each frame, compiles the methods of the types on those paths (`AndroidJitWarmup.Paths`, nested types included) for at most 1 ms a frame and runs the static constructors of the game's message wrappers among them; it finishes in about a second after start (`android.jit_warmup.completed`). It cannot compile generic instantiations, such as the collections and sorts over the game's enums, so Core's `PvpBattleReadsRehearsal` runs each of the window's reads once, one read a frame, in a run and outside a fight (`AndroidPvpBattleReads.PlayerReadable`): the player's from `AndroidPvpBattleCapture.Tick`, the message reads inside the `Accept` of a game sim no battle is using, since a message is valid only during that call. A read that throws, or a hand without a card, tries again later; `pvp_battles.reads.rehearsed` logs the end. The first battle's frame then measured about 7 ms.
-- On every start Core's `ReplayPayloadMaintenanceService` sweeps `CombatReplays/` once on a pool thread, as on the desktop: orphan files, lost files, and the retention of `ReplayPayloadRetentionPolicy`.
-- The Bundle composer is Core's `RunPayloadComposer`; the host supplies only `AndroidPvpBattleEvidence` (card enum values, Replay Payload check).
-- `Patches/` install per class under the `[Android] PatchMode` setting (`enabled`, `observe`, `disabled`). A class that fails to install degrades only itself. `NetMessageReceivePatch` is the message intake (run initialization, battle capture, the Run Message Stream's received messages); `RunMessageStreamCommandDetour` records the stream's commands (ADR-0028); `CombatSimulatePatch` publishes `CombatSimObserved`.
-- `Game/Screenshots/AndroidEndOfRunCapture` takes the end-of-run screenshot through Core's `EndOfRunCaptureWorkflowCore`, the desktop's workflow: on the end-of-run screen it waits for the summary's transition, card reveal and skill sequence, holds Continue (`Patches/EndOfRunCapturePatches`, also the reveal hook) until one capture finished, hides the card tooltip, reads the frame after `WaitForEndOfFrame` (`GameInterop/AndroidScreenCapture`), and writes the PNG and its `run_screenshots` row off the main thread (Core's `ScreenshotPngWriter` and `EndOfRunArtifactPersistence`, with `AndroidComposition.DatabaseOptions`). The Mobile UI's HUD is already hidden on the end-of-run screen. It runs only while BazaarDB upload is on; the run's `bundle_screenshot_requested` follows the same switch, so the seal waits for the screenshot only then. Its counters are in `android.hooks.summary` (`end_of_run_attempts`, `end_of_run_frames`, `end_of_run_continue_blocks`).
-
-### Screen Fill, settings dock, HUD and graphics
-
-- In the `enabled` mode the game fills screens narrower than 16:10, such as a foldable's inner display (Screen Fill, a Native Adjustment whose flow is [mobile-ui.md](mobile-ui.md)'s: Core's `Ui/ScreenFill` decides every threshold and size below, and the host only reads and writes the game through `GameInterop/AndroidScreenFillHost`). The game's `LetterBoxManager` crops any screen outside 16:10 to 21:9 to the nearest ratio inside it, with black bars; Screen Fill lowers that floor to 1:1 on each HUD tick (`touch.screen_fill.applied`) and clears the manager's last screen size so it recomputes the crop. The 3D cameras keep a fixed vertical field of view, which would cut the board's sides on a narrower screen, so `Patches/ScreenFillFieldOfViewPatch` widens it after `CinemachineBrain.LateUpdate`. Between about 1.36:1 and 16:10 (3:2, say) it only keeps the 16:10 horizontal view, the HUD in its usual places (`ScreenFill.GathersHudAbove`); below that the board is drawn up to 1.3 times nearer than 16:10 frames it (trimming most of the scenery beside it), never with less than 1.12 times the game's vertical view, which is what applies near 4:3, and the camera is raised until the board's bottom edge (the vault's) sits just above the screen's, so the HUD gathers in one band above the board. The day clock stood in the trimmed scenery, so Screen Fill's `TouchDayClock` moves the `ClockViewController` prefab, smaller and nearer the camera so the palm fronds do not cover it, into that band's left end (the board's top-left corner mirrors the vault through `BoardManager.boardCenter`); the combat clock is a row centred in it (`TouchScreenFill.BoardTop`). The game's own canvases scale with the screen's height alone (3840×2160, `matchWidthOrHeight` 1), so narrower than 16:10 they get less width than any panel was laid out for, and the settings menu and the hero picker ran off both sides; Screen Fill's `TouchScreenFillCanvases` moves each such canvas's match toward its width just far enough that it is as wide as 16:10 makes it (tooltips excepted), and puts it back at 16:10 or wider (`ScreenFill.CanvasMatch`). At 16:10 or wider, the canvas adjustment restores retained canvases, including hidden popups, then stops scene scans; day-clock and day-change adjustments likewise restore their own writes and skip lookup. The 21:9 ceiling stays.
-- In the `enabled` mode the host adds the interaction features, which touch replaces the desktop's hotkeys for. Every BPP setting lives in the game's own settings dialog, as on the desktop: `Patches/NativeSettingsPatches` prefix the dialog's `ScrollSpyController.Awake`, and `Settings/AndroidNativeSettingsSection` (the Android adapter beside the desktop's `BppNativeSettingsSectionController`; both take each row's order, state and taps from Core's `BppSettingsSectionRules`, [input-and-settings.md](input-and-settings.md)) clones the Support section and its navigation toggle into a BazaarPlusPlus section whose rows are clones of the dialog's own toggle, dropdown and button, grouped by control and driven by `BppSettingsDockCatalog.Definitions`. `Settings/AndroidSettingsDock.Register` is the row list, registered through Core's `SettingsDockEntryRegistry`. In it, BazaarDB upload (`[BazaarDB] UploadScreenshots`, the desktop's label) on Android gates the end-of-run screenshot and History's account-link form; Game History has no hotkey, so its plain label, and is dimmed in combat, as the desktop's, because the panel does not open there; the Mobile UI's `[Touch] UpgradePreview` switch stands in for the desktop's Shift hotkey; and the game-update row is dimmed with the reason while there is nothing to download: the game is current, the check has not answered yet, it failed (a failed check never reads as current), the release does not adapt this game, or a newer game is out, which the game's own store updates. Each row stays native-sized and is a 48 dp target: the section's spacing grows until a row and its share of the gaps reach it, a transparent hit area covers that share, and a dropdown's own template fits so each option is 48 dp; the geometry re-applies from the clone's native sizes when the dialog opens (on the section's first tick after `OptionsDialogController.OnEnable`, which itself only rereads the settings) or the screen key changes, and at once on a language change, so it shrinks as well as grows (`android.settings.touch_targets`; `android.settings.section_visibility` repeats the hit sizes and measures the navigation column in screen pixels a second later, once the dialog has laid itself out). A failed install undoes what it changed outside the section: the entries, the hidden footer, and the split container's frame.
-- Anonymous Mode (`[StreamerMode] EnableNameOverride`) refreshes active hero banners using the profile's display name, preserving the game's own mask when switched off. The PvP transition shows both players at once. `Game/AndroidNameOverride` excludes `SearchOpponentTransition._opponentView._bannerController` even when the names coincide, then matches `_heroName.text` against the profile username, the native mask or `Anonymous`. All three `UpdatePlayer` overloads call `SetHeroName`, so the struct overload needs no patch. The other two prefixes take only the name and ID, leaving the nullable leaderboard position to the game.
-- `Host/AndroidTouchUi` creates the Mobile UI's HUD, whose shortcuts open Collection and Ten-Win Builds (placement in [mobile-ui.md](mobile-ui.md)), and puts History in the game's own menus: a tile in the lobby MENU grid (`GameInterop/AndroidNavigationMenuEntry`, after the native tiles) and a row after Resume in the in-run menu (`GameInterop/AndroidFightMenuEntry`, which tightens the fixed column's spacing and dims the row in a combat or replay, as the game dims Return to Main Menu). Both are clones of a native control with the game's behaviours removed (`GameInterop/AndroidNativeMenuClone`); a tap closes the menu, then opens History (`android.native_menu.tile_tapped`, `touch.history.opened reason=native_menu`). `AndroidNativeHud` resolves the active lobby/hero-select or fight-menu anchor for the port, which the HUD searches among scene objects every 0.5 s only while no fight or replay plays and no active gear is held; a gear hidden during a fight is kept, so it is not searched for and its shortcuts are not laid out again when the fight ends, while a search outside fights always lays them out anew (`touch_icon_relayouts`); `AndroidNativeArt` borrows its round frame without native callbacks. The Mobile UI's `TouchHudIcons` owns the linked desktop book/history artwork and the dedicated crowned-card Ten-Win Builds icon, which the csproj embeds under the Desktop Host's resource names; the combat clock rasterizes only its play and pause glyphs (`TouchPlaybackIcons`). `AndroidTouchUi.Tick`, from `AndroidHostRuntime.Frame`, warms Ten-Win Builds' and Collection's data, ticks History's menu entries and reads a hardware Escape as a back press. These textures, like History's badge atlases, drop their CPU pixel copy once their sprites are cut. When the icons hide is [mobile-ui.md](mobile-ui.md)'s. The shortcuts and History's menu entries have no switch, as the panels have none. There is no intermediate BPP menu.
-- `Game/AndroidFrameRatePriority` is `[Graphics] FrameRatePriority`, off by default. The game's `PerformanceController` answers a long GPU frame with a lower render resolution and a long main- or render-thread frame with a lower frame cap, each against 80% of the target frame time, and the mod's main-thread work can move a fight onto the frame-cap path: sharp, but held near 60 on a 120 Hz setting. Once a second, while the switch is on, it turns off the current preset's `DynamicFrameCapping`, re-applies the controller, sets the frame rate the game's preference names and the frame time the resolution scaler measures against; off gives each preset its flag back. Under Adaptive Performance the game disables that controller and the switch does nothing. `android.frame_rate.controller_found` logs the preset's scaling values once.
-- `Game/AndroidRenderScale` is `[Graphics] RenderScale`, a percent of the screen per axis (100, 80, 67, 50; 100 by default, which writes nothing). Once a second it sets the active URP asset's `renderScale` and keeps the value it found, which it writes back on 100, on an asset change and at teardown; the game itself never writes that field. URP scales what the cameras render; a Screen Space Overlay canvas is not camera-rendered and keeps the screen's resolution. The game's own resolution scaler does not compete: off Metal it writes `AdaptivePerformanceRenderSettings.RenderScaleMultiplier`, which URP multiplies into the camera's scale only when the asset's `useAdaptivePerformance` is on; `android.render_scale.applied` logs that flag with the original scale.
-- `Game/AndroidCombatStatus` feeds Core's `CombatStatusBarState` from native CombatStarted/CombatEnded events and the per-frame `FinalBlowSlowDownController.Process` patch. The clock is logical simulation time: each processed frame is 50 ms and the first frame is zero. Native pause stops frame delivery; speed changes playback pace rather than the clock's units. The Mobile UI's `Hud/TouchCombatClock` shows it, with touch pause/resume and speed buttons ([mobile-ui.md](mobile-ui.md)). The shared `[CombatStatusBar] Enabled` setting, on by default, controls its visibility and releases BPP's pause when disabled. Scene changes reset the displayed battle and release an owned pause without resetting preferred speed. Only BPP-owned pauses are resumed by cleanup.
-
-### Card rental, typography and overlay panels
-
-- `GameInterop/CardRental/AndroidCardRental` is the host's one rental of the game's card UI prefabs, as the desktop's native card preview: a panel rents a card (template, tier, enchantment, and for History and Ten-Win the saved attribute values) under one of its RectTransforms and returns it; Core's `CardRentalCore` (`src/BazaarPlusPlus.Core/Cards/CardRental/`) keeps the ledger and the per-kind pool, `AndroidCardRentalBackend` instantiates through the game's `AssetLoader` and runs `CardPreviewBase.SetUp`, which writes the template's tier values over the instance's. The backend's instance and its writes after the set-up, and the detached card an inspection's text renders in `AndroidCardTemplateText`, all go through `GameInterop/AndroidNativeCardSetUp`, the Desktop Host's `NativeCardSetUp` ([previews.md](previews.md)), so the rented card and its text show the same Saved Card Values. `AndroidHostRuntime` ticks it every frame, and the Overlay Panel Host releases everything on a scene change, after the panels it closed or told let go of their own; the periodic summary and `android.card_rental.released` carry the counts, and `card_balanced=true` means every rental came back.
-- `GameInterop/AndroidCardTemplateText.Description` is the one text an inspected card shows in Collection, Ten-Win Builds and History: the game's own tooltip pipeline (`CardPreviewBase.SetUp`'s order: `DTOUtils.CreateCard`, the tier's attributes, the enchantment for an item, then `CardTooltipData.GetCardDescription` and `BuildCombinedEffectDescription`) at the card's tier and enchantment, so ability values read as in the game's tooltip. Each block renders on its own and a failed one logs `android.card_text.render_failed` with its step; with no block left the text falls back to the template's authored text with its placeholders resolved and its `{aura.*}` tokens dropped (`CollectionAbilityPlaceholders.DropAuraPlaceholders`). That text names its keyword icons as `<sprite name=…>`, which TMP's default sprite asset lacks, so a label showing it hands itself to the Mobile UI's `KeywordSprites.Apply`, which gives it the loaded sprite asset that holds its first icon (`touch.card_text.sprites icon asset`, once per icon; `asset=` empty when none holds it and the icon stays a box). An icon no known asset holds rescans the loaded assets at most once a frame, so one panel build shares one scan, and a later frame scans again in case an asset loaded since.
-- `GameInterop/AndroidGameFont` is the font every BPP surface draws with: a copy of the main-menu version label's font (`android.fonts.copied`, once per session), marked `DontUnloadUnusedAsset` because only managed code holds it: a scene load's unused-asset sweep would otherwise destroy it under the panels built with it, and Ten-Win Builds would fail to open in a run. The game loads its Noto CJK fallbacks only in a CJK language, so in English a Chinese supporter name would draw as empty boxes; the first CJK text a surface hands `AndroidGameFont.Cover` loads the game configuration's `zh-CN` fallbacks through Addressables, as the desktop's `NativeGameTypography` does, and appends them to the copy's chain only (`android.fonts.fallbacks_ready`, or `android.fonts.fallbacks_failed` with its reason). The game's own text keeps its chain; a dynamic source font keeps its atlas, since the copy is then static and asks the source first.
-- `Host/AndroidOverlayPanels` is the Overlay Panel Host's Android adapter ([panels.md](panels.md)): History, Collection and Ten-Win Builds register with Core's `OverlayPanelHost` through it, and so does the Mobile UI's HUD, which never opens ([mobile-ui.md](mobile-ui.md)), so on Android too at most one is open, every panel closes for combat and does not open in it, and History stays open across a scene change except into a combat. A combat on Android loads no scene, so the frame's combat rule, not the scene policy, is what closes History when one starts (`touch.history.closed reason=combat`). `AndroidHostRuntime.Initialize` builds it at startup in every mode, `AndroidHostRuntime.Frame` feeds it a frame, and `AndroidHostRuntime.SceneLoaded` calls its `SceneLoaded`, which advances the scene generation the host reads as its scene token, and lets the host close, notify and release. `AndroidHostRuntime` creates History's `TouchHistoryEntry` and `AndroidTouchUi` registers Collection and creates Ten-Win Builds' `TouchLiveBuildEntry`, each of which registers through the Mobile Platform Port's overlay registration (`AndroidMobilePlatform.RegisterOverlayPanel`, this adapter). A panel's own close button, a failed relayout, and History's replay start and return go through its handle (the Mobile UI's `MobilePanelHandle`), which carries the string reason the panel's log lines name. Combat, the frame count and the card release are delegates `AndroidHostRuntime` injects, with Core's `WalkthroughControl` over the Data Root; the adapter calls no IL2CPP (ADR-0016).
-- Touch fit (Core's `Ui/TouchMetrics` and `Ui/TouchChrome`, and each panel's relayout) is [mobile-ui.md](mobile-ui.md)'s. The back key closes the top-most BPP surface first: `AndroidOverlayPanels.TryConsumeBack` asks the host to dismiss the open panel's modal layer (History: its note, More and filter dialogs, a card or skill inspection, the skills sheet; Ten-Win Builds and Collection: the inspected card), else close the panel; `Patches/BackKeyPatches` consumes the game's escape for it, so the game's escape menu opens only when none of them is open.
-
-### Touch panels and saved replay
-
-- The Mobile UI's `Mobile/Collection/TouchCollectionPanel` ([collection.md](collection.md), [mobile-ui.md](mobile-ui.md)) is the desktop Collection panel on touch, opened from the book icon: Core's `CollectionViewState` drives the same tabs, search, filters, sources, Day chip and hero preference, the sheet is Core's `CollectionTouchLayout` (header with title, tabs, search and close; a drag-scrolled filter rail beside the grid), `TouchCollectionGrid` lays out Core's `CollectionGridLayout` in the column count `CollectionTouchLayout.GridColumns` picks for its width and rents a card per visible cell, and `TouchCollectionInspection` compares tier values and expands available enchantment effects beside the tapped card in the shared inspect sheet; the back key closes the inspection, then an expanded rail picker, before the panel (its modal to the Overlay Panel Host). The host binds its services in `Collection/` (`AndroidCollectionRunReads`, the day-tier source, the hero preference store). `AndroidCollectionCatalog`, the host's `ICollectionCardCatalog`, builds the catalog once per game language and keeps it for the session. It waits for `GameInstance.IsInitialized`, since the game's localization answers in English until then. A pool thread then loads it from `<DataRoot>/CollectionCatalog/` (Core's `CollectionCatalogCacheStore`, one file per language, keyed by the game data and translation manifest ETags, the game version and `AndroidCollectionCardProjection.CacheVersion`), or reads the candidate ids from the game data's `cards` table. On a miss the main thread loads each candidate with the game's `GetCardById` and projects it, 33 ms a frame while the panel waits, one card a frame while the touch UI warms it outside fights and replays, skipping a frame after one slower than 20 ms. Only a build with no failed or missing card, whose language, static data manager and manifests did not change, is saved. `android.collection.catalog_built` logs the source, the counts and per-card p50/p95/max. A catalog from the cache hands the rental no templates, so `TouchCollectionGrid` stops renting after 5 ms a frame.
-- The Mobile UI's `Mobile/LiveBuild/TouchLiveBuildPanel` ([mobile-ui.md](mobile-ui.md)) is the desktop's Ten-Win Builds panel (Live Build, [panels.md](panels.md)) on touch, opened from its crowned-card icon. It owns Core's `LiveBuildPanelState` for one open and walks the live boards through the port (`GameInterop/AndroidLiveCardSnapshotReader` here) for Core's `LiveCardSnapshotRead`; `TouchLiveBuildView` renders the snapshot as a full sheet: the framed pinned recommendation with its pager in the right operation column (header in the dense fallback), then a framed fixed lower board with one button in the adjacent utility column cycling current board, stash and shop (only the selected board holds rentals), and the corpus, hero, metric cells and guidance in a sidebar. `TouchLiveBuildBoard` is the native board mapper: each planned card rents the game's prefab through the port's card rental (`AndroidCardRental` here) at its socket, and a re-render re-rents only the cards that changed. A tap replaces the desktop's hover: on a shop, stash or board card it toggles a candidate, on a recommended card it opens `TouchLiveBuildInspection`, the card enlarged with its name and text. The composition root owns the ten-win Remote Embedded Catalog (`LiveBuild/AndroidTenWinBuildCatalog`, the desktop's parser, URL and cache file name, the seed linked into this assembly) and its `BuildRecommendationRepository`, and disposes it on stop; the Mobile UI's `TouchLiveBuildData` holds the recommendations and consumes composition-owned `Supporters/AndroidSupporterData` as the Mobile UI's `ISupporterRotation`, shared with Collection. The latter owns Core's `SupporterCatalogModule` over `Supporters/AndroidSupporterCatalog` (the desktop's parser, URL, cache file and seed, Core's `SupporterCatalogSettings`) and one attribution rotation. The build catalog loads on the touch UI's first frame or when its panel is built (`touch.live_build.data_warmed`); opening Collection warms only the supporter catalog. Each open names the next supporter of one rotation (Core's `BPPSupporterAttribution`) in the sponsor button at the top of the overview; until a list has loaded, it shows the sponsor action. The lower board defaults to current on open and keeps its selection through relayout. `[AndroidDev] BuildCorpusPort`, 0 by default, is a developer seam only: set, the catalog fetches `http://127.0.0.1:<port>/metrics/v6/builds/latest.json`, a corpus a test serves on the Mac through `adb reverse`, and logs `android.live_build.dev_corpus_override` at startup.
-- The Mobile UI's `History/TouchHistoryPanel` is the desktop's History panel ported ([panels.md](panels.md)), which `Host/AndroidHostRuntime` composes from `AndroidComposition`, `GameInterop/AndroidLobbyScene` and `GameInterop/AndroidCardTemplateIndex` (Core's `IHistoryCardTemplates`): it owns Core's `HistoryPanelState` and `HistoryPanelCoordinator` for the host's lifetime and renders Core's `HistoryPanelViewModelBuilder` output through `TouchHistoryPanelView`, an owned full-screen uGUI sheet laid out from Core's `HistoryTouchLayout` (Unity-free, from `TouchMetrics`, tested in `tests/HistoryPanelDecisions.Tests/HistoryTouchLayoutTests.cs`; the touch layout is [mobile-ui.md](mobile-ui.md)'s) with the Runs, Ghost and Favorites sections, the header supporter action (shared catalog and sponsor link with Collection), the archive and battle rail (drag scroll with inertia, logged as `touch.history.scrolled`), the pagers, the page label, the boards with their messages, a footer of visible actions (delete or remove, favorite or note, skills, replay), the status line, and the More dialog (database status, server check, and the BazaarDB account-link form behind `HistoryPanelDecisions.ResolveAccountLinkGate`). Core's view model shows Record only where the host's `IReplayRecordingAvailability.Supported` is true, which `AndroidNoRecording` is not. It stays open across scenes except into a combat; a scene change closes only the overlays that rent cards (the card inspection and the skills sheet), while the note, More and filter dialogs stay open, a note on its unsaved draft (`TouchHistoryOverlays`, `touch.history.scene_changed`), as on the desktop, whose scene change rebuilds only the boards. It closes on its close button, the back key, a combat or a replay start, and has no switch to turn it off; after a replay it reopens with its selection once the replay session is over and the lobby is active, unless it was closed meanwhile (`touch.history.return_cancelled`); Core's coordinator holds the pending return, and the host only cancels it. Archive rows use `GameInterop/AndroidPortraits` through the port and the Mobile UI's `PortraitView`; rank badges (rows and rail chips) and finished-run trophies are the game's art from `GameInterop/AndroidRankArt` in the Global scope, through the port's `RankBadge` and `RunTrophy`, bound through the Mobile UI's `ArtImage`, with the rank name or tier as text when a load yields nothing. The two BPP badge atlases are the desktop's PNGs linked into the assembly, marked `DontUnloadUnusedAsset` because a scene load otherwise destroys whichever atlas no row shows at that moment. `AndroidComposition.CreateHistoryDependencies` composes it: the repository on the history database, Ghost sync over History's own `ModApiSession`, which the composition owns and disposes last (a session that cannot be built fails the composition's start, ADR-0006), with the game auth port (`AndroidHistoryPorts.ReadGameAuthSnapshot`) for its Ghost session token, and Core's `HistoryPanelReplayService` over the replay runtime and `AndroidNoRecording`. Favorites run through Core's `HistoryFavoriteService.OverRuntime`, with the replay copy loaded by the Android replay runtime. Delete is a two-tap confirm and refuses a Seal-protected Run ([panels.md](panels.md)). `TouchHistoryBoard` renders each board from Core's `HistoryBoardProjection` as native cards rented from `GameInterop/CardRental/AndroidCardRental` through the port; the projection marks the items a Heated or Chilled socket effect covers, through `AndroidCardTemplateIndex.SocketEffectAttribute`. A redraw returns only removed or changed cards, using `TouchHistoryBoard.Key` to identify reusable rentals; close, scene change and board reattachment return all rentals. A tap inspects a card in `TouchHistoryInspection`. Skills open the game's own mobile skill overlay through `GameInterop/AndroidNativeSkillOverlay` (the port's `NativeSkillOverlay`): `TouchHistorySkillsSheet` first picks a side (a side without skills is dimmed), and the overlay gets bare `SkillProxyRenderer`s carrying only the card and tier, as the end-of-run summary feeds it. The overlay's canvas is raised over History's, History closes it on the back key, and its proxies are destroyed when it closes. A section, or a Run, with nothing to show says so once in the detail column, without boards or actions.
-- `CombatReplay/AndroidCombatReplayRuntime` plays a saved or Ghost battle from History through Core's `SavedReplayPlayback` ([capture.md](capture.md)), which owns the protocol and holds a saved battle's playback lease for its session. The runtime keeps the `Events.StateChanged` listener, the replay guard hookup and the tick; `CombatReplay/AndroidSavedReplayHost` is the port: the main-thread scope, the cleanup without an opening-state restore, History's five-second row-probe cache, and the `android.replay.*` events and counters fed from the module's notices. `CombatReplay/Bootstrap/AndroidReplayBootstrap` bootstraps the game scene from the lobby, injects the battle (the spawn through `NetMessageProcessor.Handle`, the captured boards onto the card models, the opening events), pushes `ReplayState` and calls `Replay()`, logging each stage as `android.replay.bootstrap_stage`. Once its scenes are up, the lobby bootstrap raises `Events.LoadingScreenFadeOut`: GameScene becoming active plays the game's loading-screen snapshot, which holds `bus:/SFX` at zero, and only that event, raised by a loading screen this bootstrap never shows, stops it. Without it every replay of the session played music alone. `Events.StateChanged` delivers the state exit; the only exits are the native recap continue and the `ReplayState.Exit` prefix, which returns to the lobby (ADR-0002). `Patches/AndroidReplayPatches` hold the replay's `Task` seams on IL2CPP (`StartRunAppState.FinalizeRunInitialization` returns the game's completed task; the item setup and board spawn tasks are recorded, never replaced) and its visual seams, each counting its hits for `android.hooks.summary`. `AndroidReplayGuard` keeps any message the intake sees during a replay out of the PvP capture and counts it; run lifecycle is untouched. Not ported yet: the desktop's presentation, audio, VFX and soundtrack warmers and its socket-effect restoration.
-
-### Tooltips, previews and version check
-
-- `GameInterop/AndroidUpgradePreview` owns only the upgrade state BPP enters on a live item. `Patches/CardTooltipPatch` binds it when the primary tooltip actually renders, after the game has admitted the show request; an already active native pedestal preview stays game-owned. The Mobile UI's `Previews/TouchPreviewSwitches` (the switches' behaviour is [mobile-ui.md](mobile-ui.md)'s) reads and writes each primary tooltip through `GameInterop/AndroidTooltipPreviewHost`, which the render patch hands it. `AndroidUpgradePreviewValues` keeps the existing leased `AndroidUpgradePreviewValueProjection`, including aura multipliers, over Core's `UpgradePreviewValueMath`: the native `NextTierHasAttribute` gate misses indirect changes such as Sea Shell's `Custom_0`, while BPP projects every affected token and cooldown. A render returns its lease even on failure. Closing or replacing the tooltip, a scene load, combat, or opening a Main Overlay Panel releases BPP's preview. Mobile input can dismiss the tooltip after a BPP button's onClick; `CardTooltipHidePatch` suppresses that dismissal, outside combat, only while the focused app's pointer is inside the visible switches or expanded effects, or while a press is down on a tooltip column the dock mirrored (`TooltipPositionPatch.PressOnMirroredColumn`). Back clears that protection before handing a collapsed inspection back to native input. The enchant preview follows the desktop's `[EnchantPreview] Mode` (OFF/AUTO/ON, default ON), a Choice row in the native settings section: the Mobile UI's `Previews/TouchEnchantPreview.InlineCandidates` applies Core's `EnchantPreviewVisibility`, and under AUTO `GameInterop/AndroidChoicePedestals` reads the offered pedestal (choice, encounter, level-up or pedestal screen) for Core's `ChoiceScreenPedestalResolver`, keeping only the enchantment(s) an enchant pedestal applies. `CardTooltipRenderPatch` builds the listed section when the contents render and its postfix appends it below the native passive text, sized by `TouchMetrics.ReadablePercent`; a held upgrade preview keeps it off, as on the desktop. For the enchantment switch, `GameInterop/AndroidEnchantPreviewHost.Candidates` offers an eligible item's available enchantments, excluding its current enchantment; `TouchEnchantPreview.Build` lazily renders the live card at its current and higher qualities through the adapter's `RenderEffect`, then merges changing numbers through `CollectionTierTooltipTextMerger`. Collection continues using the same `RenderEffect` with a static card and no run context.
-- `Game/AndroidQuestPreview` appends completion rewards in native quest rows; `AndroidAggregateItemPreview` adds missing-type hints for aggregate items. Both read the shared Detailed Preview switch and restore or regenerate native text when disabled. `Game/AndroidEncounterPreview` reads the static-data SQLite file on a background task through Core's `EncounterPreviewCardReader`, the reader the desktop runs over its game-serialized templates, and its `Module` is Core's `EncounterPreviewModule` over `AndroidEncounterPreviewReads`, the desktop's module (`docs/architecture/previews.md`): the same switch, combat gate and routing, with current localized descriptions as the game's tooltip renders them and the game's keyword colours on the lines BPP writes. `Patches/EncounterPreviewPatch` writes its text into the native passive block; as on the desktop, a card with no native passive text gets no preview. It and `HeroLevelRewardsTooltipPatch` write at the Mobile UI's `[Touch] PreviewTextSize` (`Previews/TouchPreviewTextSize`): 75% of the tooltip's text by default, as before the row, up to the desktop's 100%. Android covers event choices and random outcomes with day/hero/ownership gates, encounter steps (the day's tier odds of a reward the table decides, Core's `BuildRewardQualityLine`), and merchants: the background read keeps each merchant's quality rule in its event plan, and its tooltip shows the pinned tier or the day's tier odds. The odds are `GameInterop/AndroidDayTiers`, the run's game mode's `ItemSkillSpawnTierPercantagesByDay` as the desktop's `GameDataDayTierSource` reads it, also passed to the event formatter, which appends them to a choice whose reward the table decides. The same read keeps the `level_ups` rows as level-up plans (`EncounterChoicePlanParser.TryParseLevelUp`, the JSON form of the desktop's typed `EncounterPreviewPlanCompiler.CompileLevelUps`, which cannot leave the Desktop Host), and `Patches/HeroLevelRewardsTooltipPatch` writes the module's level-up text into the hero-level tooltip's passive block, below the native "next level rewards" strip (the prefab lays that block out above the strip, so the patch moves the strip, which only this tooltip shows, ahead of it), as the desktop's patch of the same name does, for the badge's own player's hero, with each reward's text as its Android tooltip renders it. The module adds nothing while `Data.IsInCombat`, so a fight shows only the native strip. A replay runs in `ReplayState`, which is not a `CombatState`, so the flag stays false there and the text shows wherever the badge opens (the replay's end screen; playback blocks input). The read runs whatever the switch says, because `Patches/PackageMerchantSummaryPatch` has no switch, as on the desktop: it names a package's merchant (`EncounterChoicePlanParser.TryParsePackageMerchant`, the JSON form of `PackageMerchantIdentity`) through Core's `PackageMerchantSummaryText` below the native passive text, before appending the encounter preview. The `CardTooltipTypeHandler.RenderCardContents` prefix prepares skill, enchant and upgrade state. Native `RenderCardUI` fills the passive slots and its bilingual postfix updates the title. The contents postfix reads the completed slots, avoiding the SDK renderer’s by-reference list of native `TooltipSegment` structs. It skips socket effects and legend-only views because those can retain pooled labels. The finalizer clears pending state and returns the upgrade lease before `HandleTooltip` positions the updated view. Package and encounter text follow the last populated slot. Skill and enchant previews use the final slot so pooled labels restore their own minimum heights.
-- `Lobby/AndroidVersionCheck` runs on every `MainMenuScene` load: Core's `MainMenuSelfUpdate` over the `android-aarch64` Platform Release Manifest ([self-update.md](self-update.md)), which stages nothing here, the status on the version label (its Android texts localized), and what this copy needs beyond the Managed Payload (Core's `AndroidGameUpdate.Needed`): a newer game, which the user updates from the game's own store and then starts again from the Android App, or, for an adapted game, a new Android App when the self-update decision is `ManualUpdate` (the release needs another runtime than the App carries). `AndroidGameUpdate.Compare` takes the Launch Record's Game Code Hash against every game in the manifest's `adaptations` (one per Android source, root ADR 0012; the top-level `game` serves older mods only): any match is adapted; otherwise some adapted game with a larger versionCode makes the game older, the newest such game named as the update; otherwise it is not adapted and asks for nothing. The versionCodes are compared across sources, since the Launch Record names no signer. `ReleaseManifestClient` reads `adaptations` and the App's download from `app`, and reads no Android release when any adaptation is incomplete. The game-update row offers the App's download, and only names a game update, dimmed, since BPP has nothing to download for it. `Lobby/AndroidUpdatePrompt` asks once per published product version in the game's own generic popup (`PopupManager.ShowGenericPopup`), two seconds after the menu loads and only while no popup or panel covers it, and records the version under the Data Root (`android-update-prompt.txt`): the game update with only an OK, the new App with a Download that opens its URL. `Patches/UpdateRequiredPatch` sees the game refuse a run for an outdated client (`ServersHealthService.IsUpdateRequired`, asked only from `StartRunAppState.CheckClientVersion`); the game's message sends the user to the store but not back to the Android App, so once its popup closes the prompt tells them that session to update the game and start it again from the App. `[Dev] ReleaseManifestPort` (0, off, by default) points the check at `http://127.0.0.1:<port>/`, so a device test serves a manifest from the developer's machine through `adb reverse` and shows the row active; it takes a port rather than a URL so it can only ever reach loopback, and `android.version_check.dev_manifest` warns at start while it is set.
-
-## Build and test
-
-Both `android-publisher` (13659) and `android-play` (13626) ship `Bazaar.Sdk`. The host builds directly against the SDK without a feature probe. It reads the account ID, token and ranking from `AccountSessionCoordinator`. A profile notification completes a rank refresh only when the native ranking instance changes. Debug login and resume recognize `Landing` and `LoginOptions` as signed-out states.
-
-`AndroidPatchTargetTests` reads the compiled Harmony attributes and parameter bindings against the selected snapshot, including overloads. It also checks the manual login hook and native detours. Run the Android build and tests with each `BppAndroidSource` value (`play` and `publisher`).
-
-`tests/AndroidHost.Tests` fails if the compiled host references BepInEx or a desktop assembly, or defines a BPP type outside `BazaarPlusPlus.Android` and the Mobile UI's `BazaarPlusPlus.Mobile` namespaces (a linked source; `AndroidHostAssemblyBoundaryTests.Android_host_defines_only_its_own_types`, [mobile-ui.md](mobile-ui.md)). It also loads the compiled host and runs the code that never calls into IL2CPP (ADR-0016): History's composition over the DELETE-mode database with a stub Mod API session serving the server's Ghost summary contract, the main-thread pump, the capture's non-blocking persistence, the replay guard, the template index, the presentation task tracker, the threading rules over the host's IL, the Bundle evidence over the interop enums, the composer over the DELETE-mode database, the replay sweep, the settings rows and what each does, the game-update row in every check state and the loopback-only manifest seam (`AndroidSettingsDockTests`), what the host makes of the Launch Record over the Android App's golden, `../bazaarplusplus-android/contracts/launch-record.v1.json` (`AndroidLaunchTests`: how a record is classified, and a self-update that never stages and compares with the record's runtime), and the pedestal catalog's enchantment names against the interop `EEnchantmentType`.
-
-`tests/LiveBuildPanel.Tests` holds the touch layout to its floors at several screen sizes and cutouts (`LiveBuildTouchLayoutTests`); `tests/SettingsDockCore.Tests` does the same for the HUD's shortcut and playback targets (`TouchHudLayoutTests`) and the Collection sheet, holds every surface to the shared frame (`TouchChromeTests`), pins the card rental's ledger over a fake backend (`CardRentalCoreTests`) and the inspect transition (`InspectionTransitionTests`), and pins the shared rows, the 48 dp check on the game's canvases (`TouchMetrics.MissingTargetPixels`), and the pedestal rule. It runs in `just mod::test-core`, the suites that need no Managed snapshot, and in the `mod-android` CI lane, with the two goldens on the `net10.0` binding this host ships: `tests/BundleV6Codec.Net10.Tests` (the Run segment) and `tests/RunLoggingPipeline.Net10.Tests` (the history database), each of which must reproduce the desktop binding's goldens byte for byte. `just mod::android-*` drives one device, and `just mod::android-setting <section> <key> <value>` switches one feature for an on/off capture; `just mod::android-smoke <mode>` asserts injection, hook hit, and feature on it before a release; no CI lane runs a device ([development guide](../../../docs/development.md#android-冒烟)).
+- `AndroidHostRuntime` owns resources. Data Root
+  `BazaarPlusPlusV6` sits beside MelonLoader. `IniSettingsStore`
+  reads `MelonLoader/UserData/BazaarPlusPlus.cfg`. `MelonLogSink` forwards
+  BppLog to MelonLogger. Wrong scope prefixes silently drop events. Use
+  `android.end_of_run.*` under Android for capture.
+- Before recording, `AndroidLaunch` reads adjacent `BazaarPlusPlus.launch.json`
+  once via Core's shared Updater reader `LaunchRecordReading`.
+  Missing is normal for development deploys. Unreadable, invalid, unknown
+  schema, wrong PID or mismatched Mods release means Untrusted. Log mode and
+  reason at `android.launch_record.read`. Both cases still allow uploads,
+  Ghost sync and bundle Runs. Valid records supply game ID and
+  `RuntimeDigest` for [self-update](self-update.md).
+- `[Android] PatchMode` installs independently per class. Enabled adds
+  interactions, observe monitors, disabled skips hooks. All start
+  overlays and recording. Unreadable settings
+  default hooks to enabled but prevent recording, sealing and uploading
+  (`android.settings.load_failed`, then `android.record_chain.start_failed`).
+- `AndroidInteractionLifecycle` isolates History startup failure.
+  `AndroidPatchHost.Features` publishes a complete `AndroidInteractionFeatures`
+  including version check. Idempotent stop retires it before touch,
+  History, replay, panels, font, pump and recording, in order.
+- Frames bind and pump `AndroidMainThread` before login, recording,
+  replay and panels. Touch and feature ticks precede font, settings, rental,
+  version/prompt, label refresh and JIT warmup. Late frame handles collection
+  ownership, tooltips and portraits. Scene load releases upgrade, resets
+  combat and portraits, advances panels and starts menu checks.
+- LemonLoader supplies no pause/focus callbacks. Mount `AndroidAppLifecycle`
+  on its own DontDestroyOnLoad object on frame one in every mode. Unity pause
+  suspends touch and parks `BundleSealCoordinator` after its current pass.
+  Resume immediately scans including job discovery. Jobs persist, uploads
+  tick only on frames. Log focus only (the notification shade steals it).
+- Debug-only `DevOverrides` access to `DevLoginMailbox` goes via
+  `GameSession.prepare`. `AndroidDevLogin` waits for a bound form, submits
+  once and reports request ID, process and version after `PlayNowValidated`
+  and profile load. Treat negative notices as final only back on a settled form.
+  Resume/manual requests observe only. Landing and LoginOptions mean signed
+  out. Game owns auth, CLI expiry/cancel/cleanup. Separate from
+  Walkthrough Control.
 
 ## Gotchas
 
-### IL2CPP, interop and threading
+### ARM64 hooks and native calls
 
-- On ARM64, audit the direct `bl` and tail `b` callers of every new Harmony instance target on **both** locked builds. A method can ignore `this` even when its class has fields. Il2CppInterop wraps the receiver in `x0` before a managed hook can check it, even without an `__instance` parameter. Resolve each interop assembly and method token in `MethodAddressToToken.db`, map its file offset through the executable ELF segment and trace the receiver across calls. Repeat when the game code changes. `AndroidPatchTargetTests` limits stateless handlers to audited targets.
-- [#1431](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues/1431) — In Play 13626 and Publisher 13659, `RenderCardUI` calls `LoadQuestDataForCurrentCard`, sets only `x1` and `x2`, then calls `RenderPassiveEffects` at `0x79e66ec` and `0x79ddbcc`, respectively. Never hook that helper. Both callers of `RenderCardContents` supply the handler, saved in `x23` by `HandleTooltip` or loaded and type-checked by `ApplyPreviewTooltip`. Contents saves it in `x21` and restores `x0` for `RenderCardUI`. Keep the passive edits on contents so they share its cleanup and run after the bilingual title hook.
-- `CombatSimHandler.SetSpeed` never reads its receiver, so in the combat loop the receiver is 0 after `ShouldFastForward` returned false, 1 after it returned true, and the handler's class pointer at the reset for a fight's last frames. A Harmony patch wraps a non-zero receiver or reference argument as an IL2CPP object (`Il2CppObjectPool.Get`, which reads its class) before any prefix runs, so no prefix can guard it: with the game's Fast Forward First Fight setting on, the patch on `SetSpeed` read address 1 and the game stopped in the first Day 1 fight. `CombatPlaybackSpeedDetour` is therefore a native detour through the loader's `DetourProvider`, which takes the receiver and the method pointer as opaque values and passes them to the original with only the speed changed; `combat_speed_hits` in `android.hooks.summary` counts it. Patch such a method the same way, and read the call sites in `libil2cpp.so` before trusting a receiver a probe saw as null: the earlier probe sampled only fights without fast forward.
-- The SDK dispatches aggregates recursively through `NetMessageProcessor.Receive(INetMessage, bool)`. The prefix skips tournament playback flagged by the second argument or detected through the start state or spectator service.
-- `GameInterop/AndroidRunMessageStream` pairs a response with its command by the response's IL2CPP address, read from the task the game awaits; the pending task keeps the response alive, so no other message takes that address meanwhile. The messages of an aggregate are recorded when the aggregate arrives and skipped by address when they pass the seam, and that set is cleared at the next message outside it, because a later message can reuse a freed address.
-- SQLite's native `libe_sqlite3.so` must be loadable from the app's native library directory: the Android App ships it in its own `lib/arm64-v8a/` (root ADR 0012). External storage is `noexec`, so `UserLibs/` cannot carry it; a deploy to an app without it fails at the first store open.
-- A `T?` an IL2CPP getter returns arrives as an `Il2CppSystem.Nullable` proxy over a boxed `T`, whose `HasValue` and `Value` are wrong: every player attribute read as 0 and opponent ranks came out shifted. Read the dictionary or field behind it, or go through `AndroidGameIds.Unboxed`; the board captures read every card's section, socket, tier, size, and enchantment that way. The other direction throws: a generated setter or constructor unboxes its `Il2CppSystem.Nullable` argument through `Il2CppObjectBaseToPtrNotNull`, so passing `null` for an absent value raised a `NullReferenceException` and the replay lost its opponent portrait. Pass `AndroidGameIds.Optional`, an empty proxy for an absent value.
-- A `bool` read through an IL2CPP struct proxy, such as a `ValueTuple`'s `Item2`, read as true in C#, yet the game method it was passed back into acted as if it were false, where a literal `true` worked: the upgrade preview handed the typography's `renderedWithIcon` to `TooltipTypography.ColorKeywords` and drew a second keyword icon after every value (`Damage` after `25»45`). Only that symptom was observed, not its mechanism. Pass such a bool through `AndroidGameIds.Canonical`, which rebuilds it as a fresh `bool`; that ended the symptom on the device.
-- Harmony can replace the IL2CPP `CombatSimHandler.Simulate` `Task`, as the desktop's `CombatSimPatch` does for replay: a prefix that returned an `Il2CppSystem.Threading.Tasks.TaskCompletionSource<Object>`'s `Task` held the combat until BPP completed it from `OnUpdate` after running the original 3 s later, and the game awaited it and finished the fight (#360 spike, removed after the measurement).
-- LemonLoader installs no managed `SynchronizationContext`: an `await` started from a melon callback resumes on a pool thread, where a call into IL2CPP is a native fault, not an exception. History's coordinator and Core's `SavedReplayPlayback` publish on the caller's context, so they run under `AndroidMainThread`. Awaiting an `Il2CppSystem` task directly compiles (its awaiter implements `INotifyCompletion`) but resumes outside the pump; `AndroidHostThreadingRuleTests` holds the host's IL to `Il2CppTasks`, and, because the Android start's awaits run on the caller's `AndroidMainThread` context, also scans the Core module's compiled types: no `Task.Run`, `WhenAll`, `WhenAny` or `ConfigureAwait` in the playback orchestrator (`SavedReplayPlayback`, `SavedReplayLifecycle`); only its separate `PendingSavedReplayRead` worker runs on the pool.
-- The online Android build has no `SocketBehavior`: the replay's network host is `Il2CppNetworking.NetworkManager`. The game's private fields the desktop reaches by reflection surface as interop properties (`AppState._gameSimHandler`, `RunManager._baseBoardReference`, `GameMessageHandler`1._handledMessages`).
-- `new Il2CppStringArray(0)` and `new Il2CppStructArray<Vector3>(4)` bind the int literal to the interop array's `(IntPtr pointer)` constructor, since `int` converts implicitly to `nint`, and wrap address 0 or 4: History's `GetWorldCorners` buffer crashed the game with a SIGSEGV and the replay's empty opponent loadout lost its portrait. Size an interop array with a `long` (`0L`, `4L`); `AndroidHostInteropRuleTests` holds the host's IL to that.
-- Non-unmanaged native structs can be emitted as `class : Il2CppSystem.ValueType`, so passing a proxy such as `InstanceId` to `Dictionary<InstanceId, Card>.TryGetValue` gives IL2CPP a boxed object header where it expects an unboxed struct and can SIGSEGV. Use `Data.ContainsCard(string)` and `Data.GetCard(string)` to keep the lookup inside IL2CPP. `AndroidHostInteropRuleTests` enforces this across the compiled Android host assembly.
-- A managed `MonoBehaviour` exists in IL2CPP only after `ClassInjector.RegisterTypeInIl2Cpp<T>()`, and the type needs the `(IntPtr)` constructor; `AddComponent<T>` on an unregistered type fails. Unity calls the injected `Update`. Its `StartCoroutine` takes an `Il2CppSystem.Collections.IEnumerator`, not a managed iterator: run a managed coroutine through `MelonCoroutines.Start`, where both `yield return null` and `WaitForSeconds` resume.
-- A Harmony postfix on `CinemachineBrain.PushStateToUnityCamera`, which takes a `ref CameraState`, crashed the game with a SIGSEGV in `libil2cpp.so` as the Gameplay scene loaded. `ScreenFillFieldOfViewPatch` therefore follows the brain's argument-less `LateUpdate` instead.
-- Android's IL2CPP `libunity.so` strips Unity engine ICalls the game itself does not call, even though Il2CppInterop exposes unstripped-stub wrappers that throw `MissingIl2CppInternalCallException` at runtime: verified stripped on Android 13269 are `Renderer.forceRenderingOff`, `SystemInfo.supportsAsyncGPUReadback`, `AsyncGPUReadback.Request(Texture, ...)`, and `MaterialPropertyBlock.HasFloat`. Animated Hero Portraits therefore suppresses renderers via `Renderer.enabled` (matching `EncounterController`, which toggles portrait visibility via `GameObject.SetActive`), reads portrait/atlas pixels via unstripped `Graphics.Blit` + `Texture2D.ReadPixels` + `GetPixels32`, and inspects stencil overrides via `MaterialPropertyBlock.HasProperty`. `AndroidHostInteropRuleTests.No_stripped_android_unity_icall_is_referenced` guards the host's IL against these stripped members.
+- Audit **both locks** for new Harmony instance targets or game changes.
+  Resolve assembly and method token in `MethodAddressToToken.db`,
+  map the offset through the executable ELF segment of `libil2cpp.so` and
+  trace `x0` across calls at direct `bl` and tail `b` sites. Even a class
+  with fields can ignore its receiver. Il2CppInterop wraps receivers and
+  reference arguments before prefixes, even without `__instance`.
+  `Il2CppObjectPool.Get` can fault reading the class before any guard runs.
+- **Never hook RenderPassiveEffects.** After `LoadQuestDataForCurrentCard`,
+  `RenderCardUI` sets only x1/x2. Use `RenderCardContents`. `HandleTooltip`
+  saves the handler in x23 and `ApplyPreviewTooltip` loads and type-checks
+  it. Contents saves it in x21 and restores x0 for RenderCardUI
+  ([#1431](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues/1431)).
+- `CombatSimHandler.SetSpeed` ignores its receiver. Depending on
+  `ShouldFastForward` it can be 0 or 1, or a class pointer on final reset.
+  Null-only probes miss first-fight fast-forward crashes.
+  `CombatPlaybackSpeedDetour` uses the loader's `DetourProvider`, forwarding
+  opaque receiver and method pointer and changing only speed. Check
+  `combat_speed_hits`. Avoid `CinemachineBrain.PushStateToUnityCamera`
+  (ref CameraState caused SIGSEGV). Follow argumentless LateUpdate instead.
+- AOT positioning bypasses managed stubs. `TooltipDockDetours`
+  re-docks after native placement. Match the Cdecl ABI, including trailing
+  method pointer, byte flags/results and Vector3 by value (three ARM64
+  floating-point registers). Root callback delegates for process lifetime,
+  retain original trampolines and contain managed exceptions at the boundary.
 
-### Persistence, replay and capture
+### Interop and threading
 
-- The end-of-run summary's raw card reveal (`CreateRawGraph`) never sets the card animator's `FaceUp` on Android; the desktop has a completion patch for it that the host does not port. The card roots do not move either, so readiness samples the local pose of every node under each card's `Animator` (particles skipped) and calls the reveal settled once the pose has held still for `EndOfRunVisualStabilityTracker.RequiredStableSeconds` (0.5 s) after a change it saw, or for 1.5 s with no change seen (`AndroidEndOfRunCapture.ObserveStability`). The reveal deadline is 8 s; after it the capture still runs, as a degraded capture.
-- The seal waits for a requested screenshot only until the run's input deadline (`BundleSealCoordinator.InputConvergenceWindow` after it ended, two minutes). A player who leaves the app on the end-of-run screen for longer gets a Run-only Bundle; the PNG stays in the Data Root.
-- A log event id must carry its scope's prefix, or the logger drops it without a word: the capture logs `android.end_of_run.*` under the `Android` scope, not the `Screenshots` scope.
-- Every Android store opens the database with `AndroidComposition.DatabaseOptions` (`DELETE`): a Storage store given no options would switch the file to WAL. Core's seal coordinator, upload pump, and composer therefore take the options as a required argument. `DELETE` keeps one self-contained file that `adb pull` reads whole. WAL opened, wrote, and read back on the emulator's FUSE Data Root, but that is one process on one device, not a reason to switch.
-- A message here is an IL2CPP proxy, which the managed MessagePack cannot read: Replay Payload bytes come from the game's own serializer (`Il2CppMessagePack.MessagePackSerializer.Serialize<T>` with the concrete message type and `MessagePackConfig.Options`, as the desktop's `DesktopPvpBattleReads`). That runs on the main thread only. Nothing decodes the bytes back at capture (dropped for the battle hand-off hitch in #479; its share of that hitch was not measured): the game's serializer first reads them at playback (`CombatReplay/AndroidCombatReplayLoader`), so a payload it cannot read fails that start (`combat_replay.playback.failed`), by which point it may already be in a Bundle. The seal worker is a pool thread that must not call into IL2CPP, so `AndroidPvpBattleEvidence` checks a payload for well-formed MessagePack and resolves card enums from the interop enums, which are managed.
-- Ghost sync counts a downloaded snapshot's templates on a pool thread, where the static data manager must not be called. It reads `GameInterop/AndroidCardTemplateIndex`, which answers true until it is built rather than build itself off the thread. When History opens, the main thread reads only the manager's `_dbPath` and a pool thread reads the ids from that game-data file's `cards` table; the manager's own `GetCardMap` deserializes every card and froze the main thread for 26 s on the emulator.
-- A reader of the DELETE-mode database cannot overlap a write, so History's repository opens it with `busy_timeout` and a page read during a write burst waits instead of failing.
-- `android.hooks.summary` is checked every `AndroidHostRuntime.SummaryIntervalMs` and written only when one of its counts changed since the last one written; each scene load forces one within `AndroidHostRuntime.SceneSummaryDelayMs` (`AndroidHostRuntime.SceneLoaded`). A stretch of `Latest.log` without summaries means nothing was counted, not a stalled host, and the smoke waits for the summary that follows `MainMenuScene`, not for a count of them.
-- An unreadable `BazaarPlusPlus.cfg` still installs the hooks (`PatchMode` falls back to `enabled`) but starts no record chain: `android.record_chain.start_failed` follows `android.settings.load_failed`, and nothing is recorded, sealed, or uploaded until the file reads.
-- The startup `android.build_channel.probe` logs `server_option=missing` on every online build, the Online answer: as on desktop, only the PTR fork of `Config` declares `ServerOption`. It does not show whether Il2CppInterop exposes the nested type; only a PTR or staging Android capture can.
-- The emulator's `adb emu screenrecord` keeps only a few seconds of a replay's audio in sparse packets, too little to compare levels. Start the emulator with `QEMU_AUDIO_DRV=wav QEMU_WAV_PATH=<file>` and it writes every output sample to that file in real time, until a loaded host underruns it; stop the soundtrack (`MusicPlayer.Stop`) to hear sound effects alone, since it plays through a replay.
+- IL2CPP nullable getters can proxy boxed T. HasValue/Value corrupt
+  attributes and ranks. Read backing storage or `AndroidGameIds.Unboxed`
+  for section, socket, tier, size and enchantment. Generated setters and
+  constructors unbox through `Il2CppObjectBaseToPtrNotNull`. Use
+  `AndroidGameIds.Optional` for an empty proxy. Null can lose replay portraits.
+- Rebuild struct-proxy bools with `AndroidGameIds.Canonical`. A tuple's
+  renderedWithIcon read true but behaved false in `TooltipTypography.ColorKeywords`,
+  duplicating icons. Cause unknown.
+- Size interop arrays with **long** literals (0L, 4L). Int binds the IntPtr
+  overload and wraps address 0 or 4 (empty loadout, GetWorldCorners crash).
+  Native structs emitted as `Il2CppSystem.ValueType` classes pass boxed
+  headers where generic arguments expect unboxed data. Avoid InstanceId
+  dictionary lookups. Use `Data.ContainsCard(string)` and `Data.GetCard(string)`.
+- Inject MonoBehaviour types with an IntPtr constructor and
+  `ClassInjector.RegisterTypeInIl2Cpp<T>()` before AddComponent. Unity drives
+  Update. StartCoroutine expects an IL2CPP IEnumerator. For managed iterators
+  use `MelonCoroutines.Start` (null and WaitForSeconds resume).
+- Generated wrappers can throw `MissingIl2CppInternalCallException` for
+  ICalls stripped from `libunity.so`. Portraits use Renderer.enabled
+  (game toggles active objects) and MaterialPropertyBlock.HasProperty for
+  stencil. Reject packed sprites before hiding originals. For synchronous
+  readback use Graphics.Blit, ReadPixels and GetPixels32.
+  Avoid forceRenderingOff, SystemInfo.supportsAsyncGPUReadback,
+  AsyncGPUReadback.Request(Texture, …) and MaterialPropertyBlock.HasFloat.
+- LemonLoader installs no SynchronizationContext. Pool-thread IL2CPP calls
+  can fault natively. Enter History and replay under `AndroidMainThread`
+  (taps via `UiActions.OnTap` and `AndroidUiActions.Run`). Poll game tasks
+  each frame via `Il2CppTasks`. Direct await compiles but bypasses the pump.
+  Off-thread `AndroidHistoryPorts` returns zero/null for clock, profile,
+  auth and PlayerPrefs link hint.
+- Keep Task.Run, WhenAll, WhenAny and ConfigureAwait out of
+  `SavedReplayPlayback` and `SavedReplayLifecycle`. Only `PendingSavedReplayRead`
+  runs on the pool there. Live Build fetch uses ConfigureAwait(false). Post
+  through the port before `LiveBuildPanelState.CompleteRefresh`. Check both
+  thread flags in `touch.live_build.refresh_completed`.
 
-### UI, tooltips, cards and input
+## Recording and publication
 
-- A uGUI `GameObject` holds one `Graphic`: a second `Image` on a rect that already has one is null, and History's skills sheet threw in its constructor. `TouchHistoryUi.TapArea` takes the fill so the hit area is the rect's only `Graphic`.
-- `TooltipParentComponent.HideCardTooltipController` returns early while a card-to-card transition runs, and tapping a second card calls it during that transition. Releasing the upgrade preview on every call left the new card's tooltip showing next-tier values with its controller out of preview, so `AndroidUpgradePreview` releases only when the tooltip's `CurrentCard` was cleared.
-- Every `SceneLoader.LoadScene` hides the card tooltip before it loads anything (`LoadingStarted` raises `LoadAddressableSceneStarted`, which `TooltipParentComponent` answers with `HideCardTooltipController`), so a held upgrade preview normally ends as `tooltip_hidden`, and pausing the app ends it the same way. Only a load that starts during the 0.25 s card-to-card transition, which also runs when the first tooltip opens, keeps the hold past that early-returning hide; `AndroidHostRuntime.SceneLoaded` then releases it as `scene_changed`, with the controller still alive because the new scene loads before the old one unloads. A probe that calls the game's own `SceneLoader.LoadScene` inside that window exercised this on the device (#402); no player-reachable path was observed, but keep that release defensively, or the controller stays in preview and `upgrade_preview_entered` runs ahead of `exited`. A network cut does not load a scene either: the game reconnects in place, even after nine minutes in airplane mode, and the resync it receives on reconnect hides the held tooltip, which releases it as `tooltip_hidden` (#400). Only a Resume from the main menu while offline makes the game change scene by itself: it loads `Gameplay` with no run, and about a minute later returns to `MainMenuScene` with its Connection Issues alert (`GoToMainMenuAndShowConnectionAlert`). That is the path the #396 and #397 evidence uses for a game-started scene change with a touch panel open; the run resumes normally once the network is back. Opening the settings dialog, from the gear or the back key's pause menu, hides the tooltip the same way, so the `switched_off` release never runs during a hold; `AndroidSettingsDockTests` covers it.
-- A rented card belongs to the asset scope it was instantiated in, and a lobby ↔ run scene change releases the `Current` scope's assets, whitening every instance of it, live or pooled; a re-`SetUp` does not bring the art back. The backend instantiates in `AssetScope.Global` (a real `Il2CppSystem.Nullable<AssetScope>`; the generated method rejects null) and the rental still destroys its pool on every scene load. The instantiate and set-up tasks are IL2CPP `Task`s polled from the frame tick, never awaited (#396 spike; its findings are in the issue's comments and its capture in git history).
-- `AndroidCardRentalBackend` disables a rented card's `GraphicRaycaster`s and turns raycasts off through a `CanvasGroup`, or the card eats the cell's tap and the scroll drag. The card's `AspectRatioFitter` resizes the root against the parent every layout pass, so the backend sizes the root itself and disables the fitter.
-- The first `JsonGameDataManager.GetCardMap()` call of a game session held the main thread 5–35 s on the emulator while the game deserialized every card; `GetCardById` reads and deserializes one row and keeps it. No Android code calls `GetCardMap`; the game itself calls it only for its encounter ban popup (`EncounterBanPopupController`). Text typed into the search field through `adb shell input text` reached the filter only on the soft keyboard's OK; a real keyboard was not tried.
-- The Android back key reaches the game as Escape, and `PopupManager.HandleEscape` opens the escape menu over whatever BPP shows. `BackKeyPatches` prefixes it and `PopupManager.OnOpenSettings`; `AndroidTouchUi.Tick` also reads `Keyboard.escapeKey` each frame. The answer must be synchronous, since the prefix decides whether the game's handler runs, so the host's escape runs inside the hook rather than on the next frame, and `AndroidOverlayPanels` stamps a consumed press with its frame so one press seen by both closes only one surface.
-- Live Build's refresh awaits the catalog with `ConfigureAwait(false)` and resumes on a pool thread; `TouchLiveBuildPanel` posts the result to the main thread through the port (`AndroidMainThread` here) before `LiveBuildPanelState.CompleteRefresh`, and `touch.live_build.refresh_completed` logs `fetched_on_main_thread` and `completed_on_main_thread`.
-- Native tooltip text carries `<line-height>` and inline size tags. The expanded enchantment section uses the same `ChipFlow.Definitions` renderer as Collection, with body-sized labels and measured wrapped effects. The inline section appended to the native passive block is fitted to its rendered height (`TouchEnchantPreview.Fit`, see `mobile-ui.md` Gotchas).
-- The settings dialog's `ScrollSpyController` wires the sections and navigation toggles of its `_entries` in `Awake`, so the BazaarPlusPlus section and its entry are cloned and appended to that array in a prefix, as on the desktop. Also as on the desktop, the dialog's "changes are saved automatically" footer is hidden and the split container grown into the space, or the added entry pushes the last navigation button off the column; measure that space from the rects' own corners, since the container's bounds include its scrolled content.
-- A `TMP_Dropdown` builds its open list from the template's `Toggle` item: each option takes the item's height and keeps its padding inside the content, and the list shrinks to its items but never grows past the template. Growing only the item clipped the first or last option; the content and the template grow with it.
+- `AndroidComposition` starts Core's RunLifecycleModule, RunLoggingModule,
+  BundleSealCoordinator then UploadPump. Frame ticks send sealed Bundles to
+  `POST /bundles` with `android-aarch64`. Pass `AndroidComposition.DatabaseOptions`
+  (DELETE) to **every** store, composer, sealer and pump. Defaults switch
+  to WAL, breaking single-file adb pull. History uses busy_timeout on writes.
+- `NetMessageReceivePatch` feeds run initialization, PvP and received messages.
+  `NetMessageProcessor.Receive(INetMessage, bool)` recurses into aggregates.
+  Exclude tournament playback via flag, start state or spectator service.
+  Record children at aggregate arrival, skip repeated addresses during
+  recursion and clear on the next outside message (addresses get reused).
+  `CombatSimulatePatch` publishes `CombatSimObserved`.
+- `RunMessageStreamCommandDetour` closes `HttpGameClient.SendCommand<T>` for
+  command types, detours each shared body once and forwards arguments
+  unchanged. `AndroidRunMessageStream` pairs commands by response
+  address from the game's task, which keeps the response alive.
+- A battle can arrive in one frame. `AndroidJitWarmup` budgets 1 ms/frame
+  for methods including nested types and message wrapper initializers.
+  For missed generic instantiations,
+  `PvpBattleReadsRehearsal` tries one read per frame in-run outside fights.
+  Read player in capture Tick and messages only inside an unused sim's Accept
+  (their validity window). Retry exceptions and empty hands. Look for
+  `android.jit_warmup.completed` and `pvp_battles.reads.rehearsed`.
+- At `PvpBattleCaptureWindow` close, `AndroidPvpBattleReads` serializes proxies
+  on main with `Il2CppMessagePack.MessagePackSerializer.Serialize<T>`, concrete
+  message type and `MessagePackConfig.Options`. Managed MessagePack cannot
+  read proxies. Skip round trips. Core's RunPayloadComposer uses
+  `AndroidPvpBattleEvidence` on pool for structural MessagePack checks and
+  managed card enums only. First game decode at playback can fail after
+  bundling (`combat_replay.playback.failed`).
+- `AndroidBattlePersistenceQueue` sends detached bytes and managed facts to
+  one worker. Under ReplayPayloadOperationGate save payload then battle via
+  PvpBattleCatalog. Bounded lease timeout or payload failure still saves
+  replay state missing. Overflow persists synchronously.
+  `android.pvp_battle.recorded` times persistence.
+- Publish in capture order from `AndroidComposition.Tick`. Protect pending
+  IDs through publication, then complete ReplayPersistenceStateTracker for
+  seal recomposition. Run Logging waits for all results before
+  `CombatReplayPersistenceDrained`. Drain briefly before Core stops. Accepted
+  writes continue without game events but process death can interrupt them.
+  On startup ReplayPayloadMaintenanceService sweeps CombatReplays once on
+  pool for orphans, lost files and retention.
+
+### End-of-run screenshot
+
+- Enabled mode and `[BazaarDB] UploadScreenshots` gate capture. Only requested
+  Ranked Bundles add JPEG at seal. Keep `bundle_screenshot_requested`
+  aligned. After BundleSealCoordinator.InputConvergenceWindow (two minutes
+  from run end) seal Run-only even if paused. Keep the PNG.
+- `AndroidEndOfRunCapture` follows EndOfRunCaptureWorkflowCore. Block Continue
+  through one capture. Wait for summary transition, reveal and skills. Raw
+  CreateRawGraph never sets FaceUp and roots stay still. Sample local poses
+  below each Animator excluding particles. Require 0.5 s still after observed
+  motion or 1.5 s without motion. Capture degraded after 8 s.
+- HUD already hidden, hide tooltip and read after WaitForEndOfFrame. Write
+  PNG and run_screenshots off main. Hook summary tracks end_of_run_attempts,
+  end_of_run_frames and end_of_run_continue_blocks.
+
+## Touch, settings and graphics
+
+### Native controls
+
+- `AndroidSettingsDock.Register` supplies Core's SettingsDockEntryRegistry.
+  BppSettingsDockCatalog and BppSettingsSectionRules drive grouped controls,
+  order, state and taps. Prefix ScrollSpyController.Awake before it wires
+  _entries. Clone Support, navigation toggle and native row controls. Hide
+  auto-save footer and extend split container using rect corners (bounds
+  include scrolled content). Roll back entries, footer and frame on failure.
+- Keep row sizes. Grow gaps and transparent hit areas to 48 dp.
+  TMP_Dropdown options need 48 dp too. Grow template Toggle, content with
+  padding and template together or end options clip. Reset from native
+  sizes after OnEnable rereads settings (first tick), on screen-key changes
+  and immediately on language change. Compare android.settings.touch_targets
+  with android.settings.section_visibility 1 s later.
+- `[StreamerMode] EnableNameOverride` refreshes live banners and restores
+  native masking. Exclude SearchOpponentTransition._opponentView._bannerController
+  even for identical names. Match _heroName.text to profile username, mask
+  or Anonymous. All UpdatePlayer overloads call SetHeroName. Skip the struct
+  overload and take only name and ID in the other prefixes (nullable position).
+- `AndroidTouchUi` warms catalogs and ticks menu entries. Panels have
+  no hotkey or switch. Clone a lobby MENU tile after native tiles and a fight
+  row after Resume, tightening spacing. Strip native behaviours, close menu
+  before opening History. Dim in combat and the fight row also during replay.
+- `AndroidNativeHud` finds lobby, hero-select or fight gear every 0.5 s only
+  outside combat/replay without an active anchor. Retain hidden fight gear
+  to avoid relayout. Relayout on search (touch_icon_relayouts).
+  Borrow round art without callbacks. Embed book, History and crowned-card
+  art under desktop resource names. Rasterize only play/pause. Drop CPU
+  pixels after cutting sprites, including History badges.
+- `AndroidOverlayPanels` delegates combat, frame count and release without
+  IL2CPP. Core's OverlayPanelHost ticks panels and non-opening HUD with
+  WalkthroughControl over Data Root. One open panel. Combat can start
+  without a scene load, so close and block opens each combat frame. Preserve
+  reasons via MobilePanelHandle on close, layout failure or replay. Advance
+  scene token, close/notify, then release rentals.
+- Back closes modal before panel before native Escape. Prefix both
+  PopupManager.HandleEscape and OnOpenSettings synchronously. Tick also
+  reads Keyboard.escapeKey. Stamp consumed frame to prevent double close.
+  One Graphic per object. Pass fill to TouchHistoryUi.TapArea or a
+  second Image returns null.
+
+### Screen Fill and playback
+
+- On enabled HUD ticks ScreenFill lowers LetterBoxManager's 16:10 floor
+  to 1:1, invalidates cached size and retains the 21:9 ceiling.
+  Widen vertical FOV after CinemachineBrain.LateUpdate to
+  preserve horizontal coverage down to about 1.36:1.
+- Below that, zoom up to 1.3× relative to 16:10 framing, keeping at least
+  1.12× native vertical view. Raise camera to put vault just above bottom.
+  Center combat clock above board. Mirror vault through BoardManager.boardCenter
+  for top left. Move smaller day clock there toward camera to clear foliage.
+- Height-based 3840×2160 clips settings and hero picker. Shift
+  matchWidthOrHeight toward width just enough for 16:10 content, excluding
+  tooltips. At 16:10 or wider restore retained canvases including hidden
+  popups and stop scanning. Restore day clock/day change and skip lookups.
+- `[Graphics] FrameRatePriority` defaults off. PerformanceController cuts
+  resolution for GPU pressure but caps FPS for main/render thread pressure
+  (80% frame budget). Each second disable preset DynamicFrameCapping,
+  reapply controller and set preferred FPS and scaler frame time. Restore
+  each preset flag on disable. Inert under Adaptive Performance. Inspect
+  android.frame_rate.controller_found for original scaling.
+- `[Graphics] RenderScale` sets active URP renderScale per axis each second
+  (80/67/50%). 100 (default) writes nothing. Restore original on 100, asset
+  swap or shutdown. Screen Space Overlay stays native. Off Metal the game
+  sets RenderScaleMultiplier, multiplied only with useAdaptivePerformance
+  (logged with original in android.render_scale.applied).
+- `AndroidCombatStatus` uses CombatStarted/CombatEnded and
+  FinalBlowSlowDownController.Process. First frame zero, then 50 ms/frame.
+  Native pause stops delivery, speed changes cadence. Touch controls pause
+  and speed. Disabling `[CombatStatusBar] Enabled` (default on) or changing
+  scene releases only BPP pauses. Scene reset preserves speed.
+
+## Cards and panels
+
+### Rental and text
+
+- One `AndroidCardRental` uses CardRentalCore's ledger and per-kind pools.
+  Instantiate through AssetLoader with a real nullable AssetScope.Global.
+  Current-scope art turns white across lobby/run changes even after SetUp.
+  Poll instantiate and setup tasks on ticks. Destroy pools every scene.
+  Check card_balanced=true and android.card_rental.released.
+- Disable GraphicRaycaster and CanvasGroup raycasts for taps/drags.
+  Disable AspectRatioFitter and size root directly. CardPreviewBase.SetUp
+  overwrites saved values with tier defaults. Use AndroidNativeCardSetUp
+  for creation, post-setup writes and detached inspection text so History
+  and Ten-Win values agree with [previews](previews.md).
+- AndroidCardTemplateText uses DTOUtils.CreateCard, tier attributes,
+  item enchantment, GetCardDescription and BuildCombinedEffectDescription.
+  Log failed blocks separately (android.card_text.render_failed). If none
+  survive, resolve authored placeholders and drop aura tokens.
+- TMP defaults lack named keyword sprites. KeywordSprites.Apply picks the
+  loaded asset holding the first icon. Rescan misses once per frame to catch
+  later loads. Empty asset in touch.card_text.sprites means a box.
+- AndroidGameFont copies the menu version font once. Protect it and both
+  badge atlases with DontUnloadUnusedAsset across scene sweeps. Dynamic
+  source owns atlas, static copy consults it first. Detach shared material
+  and atlas before destruction. Load zh-CN Addressables fallbacks for CJK
+  even in English, extending only the copy (android.fonts.fallbacks_ready
+  or fallbacks_failed).
+
+### Collection and Ten-Win Builds
+
+- [Collection](collection.md) uses CollectionViewState and CollectionTouchLayout
+  for tabs, search, hero, Day, sources, scrollable filters and width-based
+  grid. Rent visible cells only. Inspect tiers and enchants. Back dismisses
+  inspection then expanded picker. adb shell input text may need soft-keyboard OK.
+- AndroidCollectionCatalog waits for GameInstance.IsInitialized (else English).
+  Cache per language/session. Pool reads CollectionCatalog cache
+  keyed by data and translation ETags, game version and projection CacheVersion,
+  or candidate IDs from SQLite cards. Never call GetCardMap (slow
+  full decode). On main use GetCardById, which caches one row.
+- Budget 33 ms/frame while waiting. Warm one card/frame outside fights and
+  replays, skipping after frames over 20 ms. Save only complete projections
+  with unchanged language, manager and manifests. Inspect source, counts
+  and p50/p95/max at android.collection.catalog_built. Cached catalogs lack
+  templates, so cap grid rentals at 5 ms/frame.
+- Ten-Win opens with fresh LiveBuildPanelState over AndroidLiveCardSnapshotReader.
+  Pin recommendation and page at right (dense header fallback). Lower board
+  defaults to current, cycles stash/shop and retains selection on relayout.
+  Rent selected board only, by socket, replacing changed cards. Tap live
+  cards to toggle candidates, recommendations to inspect. Back dismisses
+  inspection first.
+- Composition owns AndroidTenWinBuildCatalog and BuildRecommendationRepository,
+  disposing on stop. Warm on first touch frame or panel build. Collection
+  warms supporters only. Both reuse desktop parsers,
+  URLs, cache names and embedded seeds. Share AndroidSupporterData rotation
+  across panels. Rotate on open, show sponsor action until loaded.
+
+### History and [saved replay](capture.md)
+
+- Host owns HistoryPanelState and coordinator. Ghost requires game auth
+  and a dedicated ModApiSession (dispose last). AndroidCardTemplateIndex
+  answers true until built. On open read only _dbPath on main, then IDs
+  from cards on pool. Ghost counts cannot call the manager off main.
+- [History](panels.md) shows Runs, Ghost and Favorites with inertial archive
+  and battle rails, paging and actions. Empty detail hides boards/actions.
+  More holds database/server checks and account link gated by
+  BazaarDB upload. No Record (AndroidNoRecording). Favorites use runtime
+  replay copies. Confirm delete twice and refuse Seal-protected Runs.
+- Use native portraits and Global rank/trophy art with text fallback.
+  HistoryBoardProjection marks Heated/Chilled coverage via SocketEffectAttribute.
+  Reuse TouchHistoryBoard.Key matches, return all on close, scene change
+  or reattachment. Skills dim empty sides. Raise native overlay above
+  History with card/tier-only SkillProxyRenderer proxies. Destroy on close.
+- Back dismisses note, More, filters, inspection or skills first. Scene
+  changes retain History, dialogs and draft, closing rental overlays.
+  Combat and replay close History. Coordinator restores selection after
+  session ends in active lobby unless cancelled (touch.history.return_cancelled).
+- AndroidCombatReplayRuntime ticks, guards and listens to Events.StateChanged.
+  SavedReplayPlayback leases saved battles throughout playback. AndroidSavedReplayHost
+  caches row probes five seconds and cleans up without restoring opening
+  state. Online uses Il2CppNetworking.NetworkManager. Desktop private fields
+  surface as properties (_gameSimHandler, _baseBoardReference, _handledMessages).
+- AndroidReplayBootstrap loads from lobby, spawns via NetMessageProcessor.Handle,
+  applies boards to models, fires opening events, pushes ReplayState and calls
+  Replay() (android.replay.bootstrap_stage). Raise Events.LoadingScreenFadeOut
+  after scenes load. GameScene activates a snapshot muting bus:/SFX until
+  that event. Bootstrap skips its usual sender.
+- Exit via recap Continue or ReplayState.Exit prefix back to lobby. Keep
+  tasks in IL2CPP. FinalizeRunInitialization returns native completed task.
+  Track item setup and board spawn tasks unchanged. AndroidReplayGuard counts
+  and excludes replay intake from PvP only. No desktop presentation, audio,
+  VFX or soundtrack warmers or socket-effect restoration.
+- Emulator screenrecord audio is sparse. Launch with
+  `QEMU_AUDIO_DRV=wav QEMU_WAV_PATH=<file>` for real-time samples (watch host
+  underruns). Music persists through replay. Use MusicPlayer.Stop to isolate SFX.
+
+## Tooltip ordering and ownership
+
+- CardTooltipRenderPatch prepares skill, enchant and upgrade on contents
+  entry. Bind only admitted primary renders. After RenderCardUI and bilingual
+  title, read completed slots to avoid by-ref TooltipSegment lists. Skip
+  socket effects and legend-only views (stale pooled labels). Append package
+  then encounter to last populated slot only. Fit skill and enchant to final
+  slot, restoring pooled minimum heights. Finalizer clears state and returns
+  lease even on failure before HandleTooltip placement.
+- `[Touch] UpgradePreview` replaces Shift. Leave native pedestal previews
+  alone. Project every affected token and cooldown with UpgradePreviewValueMath
+  and aura multipliers. NextTierHasAttribute misses indirect changes such as
+  Sea Shell Custom_0. Release BPP holds on replacement, combat, panel open,
+  disable or actual hide. HideCardTooltipController can return early during
+  0.25 s transitions (even first open) or locks. Keep holds while
+  CurrentCard still matches.
+- Pause, settings, reconnect resync and scene loading normally hide first.
+  Reconnect stays in scene. Keep SceneLoaded release for transition overlap
+  while old controller lives. Compare upgrade_preview_entered/exited.
+  Offline Resume from menu exercises Gameplay then automatic menu return.
+- Outside combat suppress post-click dismissal for focused pointers inside
+  visible switches/expanded effects or presses on mirrored columns (native
+  hit test uses old edge). Back clears protection before native input resumes.
+- `[EnchantPreview] Mode` OFF/AUTO/ON defaults ON. AUTO filters by offered
+  choice, encounter, level-up or pedestal enchants. Hide inline during
+  upgrade. Fit rendered height including line-height/size tags. Expanded
+  ChipFlow.Definitions measures wraps with body labels. Exclude
+  current enchant, lazily merge live current/higher quality numbers.
+  Collection renders static cards without run context.
+- Detailed Preview adds quest rewards and aggregate missing types. Restore
+  native text on disable. Always read SQLite plans on pool for unconditional
+  package merchant names. Use EncounterChoicePlanParser for package and
+  level_ups JSON. Localize through native tooltips and color keywords.
+- Gate choices/random outcomes by day, hero and ownership. Show pinned tier
+  or run-mode ItemSkillSpawnTierPercantagesByDay odds for merchants and
+  table rewards. Move native next-level strip before passive text for badge
+  owner's hero. Data.IsInCombat suppresses additions, ReplayState leaves
+  them visible when input returns. `[Touch] PreviewTextSize` defaults to
+  75% for encounter/level text, up to 100%.
+
+## Updates and verification
+
+- Check android-aarch64 each MainMenuScene without staging. Reject partial
+  adaptations. Match Launch Record code hash against any adaptation (legacy
+  top-level game ignored). Otherwise highest greater versionCode across
+  sources means store update (no signer), else unsupported. Only adapted
+  ManualUpdate (runtime mismatch) enables App download from manifest app.
+  Localize label and dim row with reason for pending, failure, current,
+  unsupported or store update. Failure never implies current.
+- AndroidUpdatePrompt waits two seconds and an uncovered menu. Persist
+  product version in android-update-prompt.txt under Data Root. Offer OK
+  for game or Download for App. After IsUpdateRequired blocks a run
+  and native popup closes, remind once/session to update and restart via App.
+- With adb reverse, loopback-only `[Dev] ReleaseManifestPort` serves root,
+  `[AndroidDev] BuildCorpusPort` serves `/metrics/v6/builds/latest.json`.
+  Both default off (0) and log overrides.
+- Run `just mod::android-build` and `just mod::test-core` for both BppAndroidSource
+  values (publisher, play) as in mod-android CI.
+  `tests/AndroidHost.Tests` checks compiled namespaces, desktop/BepInEx
+  isolation, interop and threading IL. AndroidPatchTargetTests verifies
+  overloads, bindings, audited handlers, manual login and detours.
+- Host tests exercise lifecycle, pump, DELETE composition, Ghost contract,
+  capture, evidence, replay, settings, pedestal enums and launch decisions
+  against root `bazaarplusplus-android/contracts/launch-record.v1.json`.
+  LiveBuildPanel.Tests, SettingsDockCore.Tests and HistoryTouchLayoutTests
+  cover fit, cutouts, 48 dp, chrome, rental and inspection. BundleV6Codec.Net10.Tests
+  and RunLoggingPipeline.Net10.Tests must match desktop Run and database
+  goldens byte for byte.
+- [Device smoke](../../../docs/development.md#android-冒烟) runs locally, one
+  device at a time. Toggle via `just mod::android-setting <section> <key> <value>`.
+  `just mod::android-smoke enabled` checks injection, hook and feature before
+  release. Disabled must fail at hook. Await android.hooks.summary after
+  MainMenuScene. Scene loads force one after SceneSummaryDelayMs. Otherwise
+  SummaryIntervalMs checks emit only changed counts. Quiet Latest.log is normal.
