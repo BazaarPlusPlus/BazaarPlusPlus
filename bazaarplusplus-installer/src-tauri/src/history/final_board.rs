@@ -1,5 +1,82 @@
 //! The mod owns the board JSON shape in `PvpBattleCardSetDocument`.
 
+use super::{
+    card_names::DatabaseStamp,
+    dto::{HistoryHeroRating, HistorySummary},
+    filter::{BoardItem, FinalBoards, RunCondition, RunQuery},
+    queries::{self, HistoryReadError},
+};
+use std::sync::{Arc, Mutex};
+
+pub(super) struct PageContext {
+    pub condition: RunCondition,
+    pub summary: HistorySummary,
+    pub heroes: Vec<String>,
+    pub ratings: Vec<HistoryHeroRating>,
+    pub options: Vec<(u32, BoardItem)>,
+}
+
+struct Index {
+    stamp: DatabaseStamp,
+    boards: FinalBoards,
+    page: Option<(RunQuery, Arc<PageContext>)>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PAGE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// Keep one database and one filter's page-independent results. Changing
+// filters reuses the board index; changing offsets only loads the new rows.
+pub(super) fn page_context(
+    conn: &rusqlite::Connection,
+    stamp: Option<DatabaseStamp>,
+    query: &RunQuery,
+) -> Result<Arc<PageContext>, HistoryReadError> {
+    let Some(stamp) = stamp else {
+        return load_context(conn, &queries::load_final_boards(conn)?, query);
+    };
+    static INDEX: Mutex<Option<Index>> = Mutex::new(None);
+    let mut guard = INDEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let index = match guard.as_mut() {
+        Some(index) if index.stamp == stamp => index,
+        _ => guard.insert(Index {
+            stamp,
+            boards: queries::load_final_boards(conn)?,
+            page: None,
+        }),
+    };
+    if let Some((_, page)) = index.page.as_ref().filter(|(key, _)| key == query) {
+        #[cfg(test)]
+        PAGE_HITS.set(PAGE_HITS.get() + 1);
+        return Ok(Arc::clone(page));
+    }
+    let page = load_context(conn, &index.boards, query)?;
+    index.page = Some((query.clone(), Arc::clone(&page)));
+    Ok(page)
+}
+
+fn load_context(
+    conn: &rusqlite::Connection,
+    boards: &FinalBoards,
+    query: &RunQuery,
+) -> Result<Arc<PageContext>, HistoryReadError> {
+    let spellings = queries::load_hero_spellings(conn)?;
+    let condition = query.condition(&spellings, boards);
+    let option_runs =
+        queries::load_run_ids(conn, &query.any_key_card().condition(&spellings, boards))?;
+    Ok(Arc::new(PageContext {
+        summary: queries::load_summary(conn, &condition)?,
+        condition,
+        heroes: spellings.heroes(),
+        ratings: queries::load_hero_ratings(conn)?,
+        options: boards.key_card_options(&option_runs, query.key_card.as_deref()),
+    }))
+}
+
 /// The per-Run index lookup bounds work when a Run has many battles. A `Missing` snapshot falls back to an earlier capture.
 pub(crate) const FINAL_BOARD_ITEMS: &str = "
     select
@@ -40,6 +117,45 @@ mod tests {
     const MOD_SNAPSHOT_GOLDEN: &str = include_str!(
         "../../../../bazaarplusplus-mod/tests/BundlePipeline.Tests/fixtures/battle-snapshots.golden.txt"
     );
+
+    #[test]
+    fn closed_wal_history_pages_reuse_the_index() {
+        use crate::history::{card_names::GameCardNames, list_history_runs, RunQuery};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.execute_batch("pragma journal_mode=wal").unwrap();
+        create_mod_schema(&writer);
+        writer
+            .execute_batch(
+                "insert into runs(run_id,started_at_ms,last_seen_at_ms,status,hero,game_mode)
+            values ('one',1,1,'completed','Mak','Ranked')",
+            )
+            .unwrap();
+        drop(writer);
+        assert!(!dir.path().join("history.db-wal").exists());
+        assert!(!dir.path().join("history.db-shm").exists());
+
+        let before = super::PAGE_HITS.get();
+        // Parallel tests can evict the single shared index between reads.
+        for _ in 0..10 {
+            let page = list_history_runs(
+                &path,
+                &RunQuery::default(),
+                1,
+                0,
+                str::to_string,
+                &GameCardNames::none(),
+            )
+            .unwrap();
+            assert_eq!(page.runs[0].run_id, "one");
+            if super::PAGE_HITS.get() > before {
+                return;
+            }
+        }
+        panic!("repeated reads never reused the history index");
+    }
 
     #[test]
     fn final_board_reads_the_mod_snapshot_shape() {

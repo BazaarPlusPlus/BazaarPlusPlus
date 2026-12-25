@@ -89,6 +89,25 @@ export function resolveSettings(
   };
 }
 
+export function reconcileHistory(
+  previous: OverlayState | null,
+  next: OverlayState
+) {
+  if (!previous?.history_runs?.length || !next.history_runs?.length)
+    return next;
+  const runs = previous.history_runs;
+  const byId = new Map(runs.map((run) => [run.run_id, run]));
+  // The backend serializes fields and card attributes in a stable order.
+  const history_runs = next.history_runs.map((run) => {
+    const old = byId.get(run.run_id);
+    return old && JSON.stringify(old) === JSON.stringify(run) ? old : run;
+  });
+  const unchanged =
+    history_runs.length === runs.length &&
+    history_runs.every((run, index) => run === runs[index]);
+  return { ...next, history_runs: unchanged ? runs : history_runs };
+}
+
 export function useOverlayState() {
   const [state, setState] = useState<OverlayState | null>(null);
   const [stale, setStale] = useState(false);
@@ -121,7 +140,7 @@ export function useOverlayState() {
         consecutiveFailures = 0;
         tag = response.headers.get('ETag');
         setStale(false);
-        setState(next);
+        setState((previous) => reconcileHistory(previous, next));
       } catch {
         // Keep the last frame while the local stream service restarts.
         consecutiveFailures += 1;

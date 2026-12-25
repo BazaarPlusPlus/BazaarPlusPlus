@@ -3,7 +3,7 @@ import {
   useCardCatalog,
   type CardFrameMode
 } from '@bazaarplusplus/ui/game';
-import { useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import type { StreamOverlayDisplayMode } from '../types/backend';
 import {
   metaStackAspectRatio,
@@ -13,7 +13,7 @@ import {
 import { CardBoard } from '../features/shared/CardBoard';
 import type { HistoryRun } from './state';
 
-function HistoryRunRow({
+const HistoryRunRow = memo(function HistoryRunRow({
   run,
   displayMode,
   frame
@@ -136,7 +136,7 @@ function HistoryRunRow({
       </div>
     </article>
   );
-}
+});
 
 export function HistoryRunList({
   runs,
