@@ -18,6 +18,10 @@ internal sealed class AndroidPowerPolicy
     private float _awakeSince;
     private float _lastInput = float.NegativeInfinity;
     private float _nextUnload;
+    private bool _pendingUnload;
+    private float _resultUntil;
+    private bool _wasResult;
+    private bool _panelOpen;
     private int _ownedInterval = 1;
     public bool Yielded { get; private set; }
 
@@ -29,18 +33,33 @@ internal sealed class AndroidPowerPolicy
 
     public bool Boost(float now) => now - _lastInput < 0.3f;
 
-    public bool StayAwake(float now, bool saver, bool playing, Func<bool> downloading, bool always)
+    public bool StayAwake(float now, bool saver, bool playback, Func<bool> downloading, bool always)
     {
-        if (playing)
+        if (playback)
             _awakeSince = now;
         return always || now - _awakeSince < (saver ? 60 : 150) || downloading();
     }
 
-    public int Interval(float now, int fps, bool saver, bool active)
+    public int Interval(
+        float now,
+        int fps,
+        bool saver,
+        bool playback,
+        bool staticResult = false,
+        bool panel = false
+    )
     {
+        if (staticResult && !_wasResult)
+            _resultUntil = now + 20;
+        _wasResult = staticResult;
+        if (panel && !_panelOpen)
+            _lastActivity = now;
+        _panelOpen = panel;
         var idle = now - _lastActivity;
-        if (active || idle < 2.5f)
+        if (playback || (staticResult && now < _resultUntil) || idle < 2.5f)
             return 1;
+        if (panel)
+            return fps > 30 && idle >= 5 ? 2 : 1;
         if (saver)
             return 3;
         if (idle < 20)
@@ -59,12 +78,35 @@ internal sealed class AndroidPowerPolicy
 
     public void Written(int interval) => _ownedInterval = interval;
 
-    public bool TryUnload(float now, bool playing)
+    public static bool DeferBackground(bool saver, bool highThermal, bool playback) =>
+        saver || highThermal || playback;
+
+    public bool PrepareUnload(
+        float now,
+        bool signal,
+        bool playback,
+        bool end,
+        bool panel,
+        Action releaseCatalog
+    )
     {
-        if (playing || now < _nextUnload)
+        if (signal)
+        {
+            _pendingUnload = true;
+            releaseCatalog();
+        }
+        if (!_pendingUnload || playback || end || panel || now < _nextUnload)
             return false;
-        _nextUnload = now + 30;
+        // Collection may have been open when the signal arrived.
+        if (!signal)
+            releaseCatalog();
         return true;
+    }
+
+    public void Unloaded(float now)
+    {
+        _pendingUnload = false;
+        _nextUnload = now + 30;
     }
 }
 
@@ -84,7 +126,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
     public bool BatterySaver { get; private set; }
     public int ThermalCap { get; private set; }
     public bool HighThermal => _thermal >= 2;
-    public bool ShouldDeferBackgroundWork => BatterySaver;
+    public bool ShouldDeferBackgroundWork { get; private set; }
     public bool Boost { get; private set; }
 
     public void Start()
@@ -105,10 +147,12 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         Render(1);
     }
 
-    public void Tick(float now, bool panel, bool replay)
+    public void Tick(float now, bool panel, bool replay, bool combatPlayback)
     {
         var state = AppState.CurrentState;
-        var playing = replay || Data.IsInCombat || state?.TryCast<ReplayState>() != null;
+        // Recap replays cannot rely on a matching pair of combat events.
+        var playback =
+            replay || combatPlayback || Data.IsInCombat || state?.TryCast<ReplayState>() != null;
         var end = state != null && DataExtensions.IsEndOfRunState(state);
         var pointer = Pointer.current;
         var keyboard = Keyboard.current;
@@ -135,23 +179,30 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
             _nextProbe = now + 5;
             Probe();
         }
-        Render(
-            _policy.Interval(
-                now,
-                Application.targetFrameRate,
-                BatterySaver,
-                playing || panel || end
-            )
+        ShouldDeferBackgroundWork = AndroidPowerPolicy.DeferBackground(
+            BatterySaver,
+            HighThermal,
+            playback
         );
-
-        if (Interlocked.Exchange(ref _lowMemory, 0) != 0)
+        Render(
+            _policy.Interval(now, Application.targetFrameRate, BatterySaver, playback, end, panel)
+        );
+        if (
+            _policy.PrepareUnload(
+                now,
+                Interlocked.Exchange(ref _lowMemory, 0) != 0,
+                playback,
+                end,
+                panel,
+                releaseCatalog
+            )
+        )
         {
-            releaseCatalog();
-            if (_policy.TryUnload(now, playing || end))
-                Resources.UnloadUnusedAssets();
+            Resources.UnloadUnusedAssets();
+            _policy.Unloaded(now);
         }
 
-        var awake = _policy.StayAwake(now, BatterySaver, playing || end, Downloading, keepAwake());
+        var awake = _policy.StayAwake(now, BatterySaver, playback, Downloading, keepAwake());
         var timeout = awake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
         if (probe || timeout != _lastWrittenSleepTimeout)
         {

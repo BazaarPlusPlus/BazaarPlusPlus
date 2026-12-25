@@ -286,12 +286,12 @@ internal sealed class AndroidComposition
 
     private readonly AndroidAudioBankSupervisor _audio = new();
 
-    public void Tick(float nowSeconds)
+    public void Tick(float nowSeconds, bool deferBackground)
     {
         AndroidRunMessageStream.Tick(EventBus);
         RunSkillImpact.Tick();
         BattleCapture.Tick();
-        _uploads?.Tick(nowSeconds);
+        _uploads?.Tick(nowSeconds, deferBackground);
         _audio.Tick(nowSeconds);
     }
 

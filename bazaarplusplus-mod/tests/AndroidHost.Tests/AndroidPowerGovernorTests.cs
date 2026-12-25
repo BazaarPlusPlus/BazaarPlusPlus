@@ -65,20 +65,92 @@ public sealed class AndroidPowerGovernorTests
         p.StateChanged(5 + seconds);
         Assert.Equal(1, p.Interval(5 + seconds, 60, saver, false));
         Assert.False(p.StayAwake(5 + seconds, saver, false, () => false, false));
-        Assert.True(p.StayAwake(200, saver, true, () => false, false));
-        Assert.True(p.StayAwake(200, saver, false, () => true, false));
-        Assert.True(p.StayAwake(200, saver, false, () => false, true));
+        foreach (var downloading in new[] { true, false })
+        {
+            var policy = new AndroidPowerPolicy();
+            Assert.False(policy.StayAwake(seconds, saver, false, () => false, false));
+            Assert.True(
+                policy.StayAwake(seconds, saver, false, () => downloading, always: !downloading)
+            );
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Memory_pressure_releases_again_and_unloads_once_when_safe(
+        bool playback,
+        bool end,
+        bool panel
+    )
+    {
+        var p = new AndroidPowerPolicy();
+        var releases = 0;
+        void Release() => releases++;
+        Assert.False(p.PrepareUnload(0, true, playback, end, panel, Release));
+        Assert.False(p.PrepareUnload(40, false, playback, end, panel, Release));
+        Assert.Equal(1, releases);
+        Assert.True(p.PrepareUnload(41, false, false, false, false, Release));
+        Assert.Equal(2, releases);
+        p.Unloaded(41);
+        Assert.False(p.PrepareUnload(72, false, false, false, false, Release));
+        Assert.Equal(2, releases);
     }
 
     [Fact]
-    public void Asset_unload_is_safe_and_rate_limited()
+    public void Cooldown_coalesces_signals_without_losing_the_pending_unload()
     {
         var p = new AndroidPowerPolicy();
-        Assert.False(p.TryUnload(0, true));
-        Assert.True(p.TryUnload(1, false));
-        Assert.False(p.TryUnload(30, false));
-        Assert.True(p.TryUnload(31, false));
+        var unloads = 0;
+        void Tick(float now, bool signal)
+        {
+            if (p.PrepareUnload(now, signal, false, false, false, () => { }))
+            {
+                unloads++;
+                p.Unloaded(now);
+            }
+        }
+        Tick(1, true);
+        Assert.Equal(1, unloads);
+        Tick(2, true);
+        Tick(30, true);
+        Assert.Equal(1, unloads);
+        Tick(31, false);
+        Tick(61, false);
+        Assert.Equal(2, unloads);
     }
+
+    [Theory]
+    [InlineData(60, 2)]
+    [InlineData(30, 1)]
+    public void Panel_idle_starts_on_open_and_resets_on_input(int fps, int idle)
+    {
+        var p = new AndroidPowerPolicy();
+        int Panel(float now) => p.Interval(now, fps, false, false, panel: true);
+        Assert.Equal(1, Panel(100));
+        Assert.Equal(1, Panel(104.99f));
+        Assert.Equal(idle, Panel(105));
+        Assert.Equal(idle, Panel(150));
+        p.Input(151);
+        Assert.Equal(1, Panel(151));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, true)]
+    public void Background_work_defers_for_saver_heat_or_playback(
+        bool saver,
+        bool hot,
+        bool playback,
+        bool expected
+    ) => Assert.Equal(expected, AndroidPowerPolicy.DeferBackground(saver, hot, playback));
 
     [Theory]
     [InlineData(144, 0, false, 120)]
@@ -160,7 +232,7 @@ public sealed class AndroidPowerGovernorTests
     [Theory]
     [InlineData(false, 150)]
     [InlineData(true, 60)]
-    public void Hands_free_fight_and_capture_leave_a_full_grace_period_in_the_lobby(
+    public void Static_results_protect_capture_but_only_playback_renews_sleep_grace(
         bool saver,
         int grace
     )
@@ -169,10 +241,11 @@ public sealed class AndroidPowerGovernorTests
         policy.Input(0);
         Assert.True(policy.StayAwake(300, saver, true, () => false, false));
         policy.StateChanged(301);
-        Assert.True(policy.StayAwake(500, saver, true, () => false, false));
-        policy.StateChanged(501);
-        Assert.True(policy.StayAwake(499 + grace, saver, false, () => false, false));
-        Assert.False(policy.StayAwake(500 + grace, saver, false, () => false, false));
+        Assert.Equal(1, policy.Interval(301, 60, saver, false, staticResult: true));
+        Assert.Equal(1, policy.Interval(320.99f, 60, saver, false, staticResult: true));
+        Assert.Equal(saver ? 3 : 4, policy.Interval(321, 60, saver, false, staticResult: true));
+        Assert.True(policy.StayAwake(299 + grace, saver, false, () => false, false));
+        Assert.False(policy.StayAwake(300 + grace, saver, false, () => false, false));
     }
 
     [Fact]

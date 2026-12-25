@@ -5,7 +5,9 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Architecture.Tests;
+using Mono.Cecil.Cil;
 using Xunit;
+using Cecil = Mono.Cecil;
 
 namespace AndroidHost.Tests;
 
@@ -253,6 +255,69 @@ public sealed class AndroidHostInteropRuleTests
             violations.Count == 0,
             "Size an interop array with a long (new Il2CppStringArray(0L)), never an int literal:\n  "
                 + string.Join("\n  ", violations)
+        );
+    }
+
+    [Fact]
+    public void Composition_passes_its_deferral_argument_to_the_upload_pump()
+    {
+        using var module = Cecil.ModuleDefinition.ReadModule(HostPath());
+        var tick = module
+            .GetType("BazaarPlusPlus.Android.AndroidComposition")
+            .Methods.Single(m => m.Name == "Tick");
+        var call = Assert.Single(
+            tick.Body.Instructions,
+            i =>
+                i.Operand
+                    is Cecil.MethodReference
+                    {
+                        Name: "Tick",
+                        DeclaringType.FullName: "BazaarPlusPlus.Game.Upload.UploadPump"
+                    }
+        );
+        Assert.Equal("deferBackground", tick.Parameters[1].Name);
+        Assert.Equal(Code.Ldarg_2, call.Previous.OpCode.Code);
+    }
+
+    [Fact]
+    public void Stack_trace_setters_are_confined_to_the_guarded_startup_delegate()
+    {
+        using var module = Cecil.ModuleDefinition.ReadModule(HostPath());
+        var setters = module
+            .GetTypes()
+            .SelectMany(t => t.Methods)
+            .Where(m => m.HasBody)
+            .SelectMany(m =>
+                m.Body.Instructions.Where(i =>
+                        i.Operand
+                            is Cecil.MethodReference
+                            {
+                                Name: "SetStackTraceLogType",
+                                DeclaringType.FullName: "UnityEngine.Application"
+                            }
+                    )
+                    .Select(_ => m)
+            )
+            .ToArray();
+        Assert.Equal(2, setters.Length);
+        var policy = Assert.Single(setters.Distinct());
+        var init = module
+            .GetType("BazaarPlusPlus.Android.Host.AndroidHostRuntime")
+            .Methods.Single(m => m.Name == "Initialize");
+        var instructions = init.Body.Instructions;
+        var label = Assert.Single(instructions, i => i.Operand as string == "stack_trace_policy");
+        var guarded = instructions
+            .SkipWhile(i => i != label)
+            .TakeWhile(i => i.Operand is not Cecil.MethodReference { Name: "StartInteraction" })
+            .ToArray();
+        Assert.Contains(guarded, i => i.OpCode.Code == Code.Ldftn && i.Operand == policy);
+        Assert.Equal(
+            "Guarded",
+            Assert
+                .IsAssignableFrom<Cecil.MethodReference>(
+                    guarded.Last(i => i.OpCode.Code == Code.Call).Operand
+                )
+                .Name
         );
     }
 
