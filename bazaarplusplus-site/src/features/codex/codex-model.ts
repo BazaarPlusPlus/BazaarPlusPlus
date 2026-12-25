@@ -52,6 +52,8 @@ const TIER_RANK: Record<string, number> = Object.fromEntries(
   cardTiers.map((tier, index) => [tier, index])
 );
 
+const titleCollator = new Intl.Collator();
+
 export function parseCodexQuery(search: string): CodexQuery {
   const params = new URLSearchParams(search);
   const rawTab = params.get('tab');
@@ -115,15 +117,28 @@ export type CodexCardRow = {
   englishTitle: string;
 };
 
+export type IndexedCodexCard = CodexCardRow & {
+  readonly heroes: readonly string[];
+  readonly hiddenByDefault: boolean;
+  readonly searchText: string;
+};
+
 export type CodexEncounterRow = {
   id: string;
   definition: EncounterDefinition;
   englishTitle: string;
 };
 
-function matchesSearchText(haystack: string[], needle: string): boolean {
-  if (!needle) return true;
-  return haystack.some((part) => part.toLowerCase().includes(needle));
+export type IndexedCodexEncounter = CodexEncounterRow & {
+  readonly heroes: readonly string[];
+  readonly searchText: string;
+};
+
+function buildSearchText(parts: readonly string[]): string {
+  return parts
+    .filter((part) => part.length > 0)
+    .join('\0')
+    .toLowerCase();
 }
 
 function isInternalCard(title: string | null | undefined, en: string): boolean {
@@ -140,6 +155,77 @@ function isInternalCard(title: string | null | undefined, en: string): boolean {
   );
 }
 
+export function indexCodexCards(
+  cards: Record<string, CardDefinition> | undefined,
+  englishName: (id: string) => string | null,
+  tagLabels: Record<string, string>,
+  type: 'Item' | 'Skill'
+): IndexedCodexCard[] {
+  if (!cards) return [];
+  const indexed: IndexedCodexCard[] = [];
+  for (const [id, def] of Object.entries(cards)) {
+    if (def.type !== type) continue;
+    const en = englishName(id) ?? '';
+    const lineText = def.lines.flatMap((line) =>
+      line.segments.map((seg) =>
+        'text' in seg ? seg.text : 'label' in seg ? seg.label : ''
+      )
+    );
+    const searchText = buildSearchText([
+      def.title ?? '',
+      en,
+      ...def.tags,
+      ...def.tags.map((t) => tagLabels[t] ?? ''),
+      ...lineText
+    ]);
+    indexed.push({
+      id,
+      definition: def,
+      englishTitle: en,
+      heroes: normalizedHeroes(def.heroes),
+      hiddenByDefault:
+        def.codexVisible === false || isInternalCard(def.title, en),
+      searchText
+    });
+  }
+  indexed.sort((a, b) => {
+    const tierDiff =
+      (TIER_RANK[a.definition.startingTier] ?? 0) -
+      (TIER_RANK[b.definition.startingTier] ?? 0);
+    if (tierDiff !== 0) return tierDiff;
+    return titleCollator.compare(
+      a.definition.title ?? a.id,
+      b.definition.title ?? b.id
+    );
+  });
+  return indexed;
+}
+
+export function filterIndexedCards(
+  indexed: readonly IndexedCodexCard[],
+  query: CodexQuery
+): CodexCardRow[] {
+  if (indexed.length === 0) return [];
+  const needle = query.q.trim().toLowerCase();
+  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
+  const out: CodexCardRow[] = [];
+  for (const row of indexed) {
+    if (!query.showAll && row.hiddenByDefault) continue;
+    if (queryHero !== 'all' && !row.heroes.includes(queryHero)) continue;
+    if (query.tier !== 'all' && row.definition.startingTier !== query.tier)
+      continue;
+    if (
+      row.definition.type === 'Item' &&
+      query.size !== 'all' &&
+      row.definition.size !== query.size
+    )
+      continue;
+    if (needle && !row.searchText.includes(needle)) continue;
+    out.push(row);
+  }
+  return out;
+}
+
 export function filterCards(
   cards: Record<string, CardDefinition> | undefined,
   englishName: (id: string) => string | null,
@@ -147,127 +233,57 @@ export function filterCards(
   type: 'Item' | 'Skill',
   query: CodexQuery
 ): CodexCardRow[] {
-  if (!cards) return [];
-  const needle = query.q.trim().toLowerCase();
-  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
-  const out: CodexCardRow[] = [];
-  for (const [id, def] of Object.entries(cards)) {
-    if (def.type !== type) continue;
-    const en = englishName(id) ?? '';
-    if (
-      !query.showAll &&
-      (def.codexVisible === false || isInternalCard(def.title, en))
-    )
-      continue;
-    if (queryHero !== 'all') {
-      const heroes = normalizedHeroes(def.heroes);
-      if (!heroes.includes(queryHero)) continue;
-    }
-    if (query.tier !== 'all' && def.startingTier !== query.tier) continue;
-    if (type === 'Item' && query.size !== 'all' && def.size !== query.size)
-      continue;
-    if (needle) {
-      const lineText = def.lines.flatMap((line) =>
-        line.segments.map((seg) =>
-          'text' in seg ? seg.text : 'label' in seg ? seg.label : ''
-        )
-      );
-      const parts = [
-        def.title ?? '',
-        en,
-        ...def.tags,
-        ...def.tags.map((t) => tagLabels[t] ?? ''),
-        ...lineText
-      ];
-      if (!matchesSearchText(parts, needle)) continue;
-    }
-    out.push({ id, definition: def, englishTitle: en });
-  }
-  out.sort((a, b) => {
-    const tierDiff =
-      (TIER_RANK[a.definition.startingTier] ?? 0) -
-      (TIER_RANK[b.definition.startingTier] ?? 0);
-    if (tierDiff !== 0) return tierDiff;
-    return (a.definition.title ?? a.id).localeCompare(
-      b.definition.title ?? b.id
-    );
-  });
-  return out;
+  return filterIndexedCards(
+    indexCodexCards(cards, englishName, tagLabels, type),
+    query
+  );
 }
 
-export function filterEncounters(
+export function indexCodexEncounters(
   encounters: Record<string, EncounterDefinition> | undefined,
   nameOf: (id: string) => string | null,
-  englishName: (id: string) => string | null,
-  query: CodexQuery
-): CodexEncounterRow[] {
+  englishName: (id: string) => string | null
+): IndexedCodexEncounter[] {
   if (!encounters) return [];
-  const needle = query.q.trim().toLowerCase();
-  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
-  const out: CodexEncounterRow[] = [];
-
+  const indexed: IndexedCodexEncounter[] = [];
   for (const [id, def] of Object.entries(encounters)) {
-    if (query.tab === 'monsters' && def.kind !== 'monster') continue;
-    if (query.tab === 'trainers' && def.kind !== 'trainer') continue;
-    if (query.tab === 'merchants' && def.kind !== 'merchant') continue;
-    if (query.tab === 'events') {
-      if (def.kind !== 'event' && def.kind !== 'pedestal') continue;
-      if (query.subKind !== 'all' && def.kind !== query.subKind) continue;
-    }
-    if (!query.showAll && !def.codexVisible) continue;
-    if (query.tier !== 'all' && def.tier !== query.tier) continue;
-
-    if (query.tab !== 'monsters' && queryHero !== 'all') {
-      const heroes = normalizedHeroes(def.heroes);
-      const matches =
-        queryHero === 'Common'
-          ? heroes.includes('Common')
-          : heroes.includes('Common') || heroes.includes(queryHero);
-      if (!matches) continue;
-    }
-
-    if (query.tab === 'monsters' && query.level !== 'all') {
-      const lvl = def.monster?.level ?? 0;
-      if (query.level === '10+') {
-        if (lvl < 10) continue;
-      } else if (lvl !== Number(query.level)) {
-        continue;
-      }
-    }
-
     const en = englishName(id) ?? def.internalName ?? '';
-    if (needle) {
-      const parts = [
-        def.title,
-        def.internalName ?? '',
-        en,
-        def.description ?? ''
-      ];
-      if (def.monster) {
-        for (const item of def.monster.board) {
-          parts.push(
-            nameOf(item.templateId) ?? '',
-            englishName(item.templateId) ?? ''
-          );
-        }
-        for (const skill of def.monster.skills ?? []) {
-          parts.push(
-            nameOf(skill.templateId) ?? '',
-            englishName(skill.templateId) ?? ''
-          );
-        }
+    const parts = [
+      def.title,
+      def.internalName ?? '',
+      en,
+      def.description ?? ''
+    ];
+    if (def.monster) {
+      for (const item of def.monster.board) {
+        parts.push(
+          nameOf(item.templateId) ?? '',
+          englishName(item.templateId) ?? ''
+        );
       }
-      for (const opt of def.options ?? []) {
-        parts.push(opt.title, opt.description ?? '');
+      for (const skill of def.monster.skills ?? []) {
+        parts.push(
+          nameOf(skill.templateId) ?? '',
+          englishName(skill.templateId) ?? ''
+        );
       }
-      if (!matchesSearchText(parts, needle)) continue;
     }
-
-    out.push({ id, definition: def, englishTitle: en });
+    for (const opt of def.options ?? []) {
+      parts.push(opt.title, opt.description ?? '');
+    }
+    indexed.push({
+      id,
+      definition: def,
+      englishTitle: en,
+      heroes: normalizedHeroes(def.heroes),
+      searchText: buildSearchText(parts)
+    });
   }
-
-  out.sort((a, b) => {
-    if (query.tab === 'monsters') {
+  indexed.sort((a, b) => {
+    const aMonster = a.definition.kind === 'monster';
+    const bMonster = b.definition.kind === 'monster';
+    if (aMonster !== bMonster) return aMonster ? -1 : 1;
+    if (aMonster && bMonster) {
       const lvlDiff =
         (a.definition.monster?.level ?? 99) -
         (b.definition.monster?.level ?? 99);
@@ -281,8 +297,64 @@ export function filterEncounters(
       (TIER_RANK[a.definition.tier ?? 'Bronze'] ?? 0) -
       (TIER_RANK[b.definition.tier ?? 'Bronze'] ?? 0);
     if (tierDiff !== 0) return tierDiff;
-    return a.definition.title.localeCompare(b.definition.title);
+    return titleCollator.compare(a.definition.title, b.definition.title);
   });
+  return indexed;
+}
+
+export function filterIndexedEncounters(
+  indexed: readonly IndexedCodexEncounter[],
+  query: CodexQuery
+): CodexEncounterRow[] {
+  if (indexed.length === 0) return [];
+  const needle = query.q.trim().toLowerCase();
+  const queryHero = heroDisplayKey(query.hero) ?? query.hero;
+  const out: CodexEncounterRow[] = [];
+
+  for (const row of indexed) {
+    const def = row.definition;
+    if (query.tab === 'monsters' && def.kind !== 'monster') continue;
+    if (query.tab === 'trainers' && def.kind !== 'trainer') continue;
+    if (query.tab === 'merchants' && def.kind !== 'merchant') continue;
+    if (query.tab === 'events') {
+      if (def.kind !== 'event' && def.kind !== 'pedestal') continue;
+      if (query.subKind !== 'all' && def.kind !== query.subKind) continue;
+    }
+    if (!query.showAll && !def.codexVisible) continue;
+    if (query.tier !== 'all' && def.tier !== query.tier) continue;
+
+    if (query.tab !== 'monsters' && queryHero !== 'all') {
+      const matches =
+        queryHero === 'Common'
+          ? row.heroes.includes('Common')
+          : row.heroes.includes('Common') || row.heroes.includes(queryHero);
+      if (!matches) continue;
+    }
+
+    if (query.tab === 'monsters' && query.level !== 'all') {
+      const lvl = def.monster?.level ?? 0;
+      if (query.level === '10+') {
+        if (lvl < 10) continue;
+      } else if (lvl !== Number(query.level)) {
+        continue;
+      }
+    }
+
+    if (needle && !row.searchText.includes(needle)) continue;
+    out.push(row);
+  }
 
   return out;
+}
+
+export function filterEncounters(
+  encounters: Record<string, EncounterDefinition> | undefined,
+  nameOf: (id: string) => string | null,
+  englishName: (id: string) => string | null,
+  query: CodexQuery
+): CodexEncounterRow[] {
+  return filterIndexedEncounters(
+    indexCodexEncounters(encounters, nameOf, englishName),
+    query
+  );
 }

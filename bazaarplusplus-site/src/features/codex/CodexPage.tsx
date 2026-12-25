@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   FilterPill,
@@ -32,8 +32,10 @@ import {
   CODEX_TABS,
   DEFAULT_CODEX_QUERY,
   buildCodexSearch,
-  filterCards,
-  filterEncounters,
+  filterIndexedCards,
+  filterIndexedEncounters,
+  indexCodexCards,
+  indexCodexEncounters,
   parseCodexQuery,
   type CodexEventSubKind,
   type CodexQuery,
@@ -41,6 +43,7 @@ import {
 } from './codex-model';
 
 const PAGE_SIZE = 60;
+export const CODEX_SEARCH_SYNC_MS = 180;
 const MONSTER_LEVELS = [
   '1',
   '2',
@@ -99,15 +102,59 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   } = useEncounterCatalog(needsEncounters);
 
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [searchInput, setSearchInput] = useState(query.q);
+  const deferredSearch = useDeferredValue(searchInput);
+  const prevUrlQRef = useRef(query.q);
+  const lastWrittenUrlQRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (prevUrlQRef.current === query.q) return;
+    prevUrlQRef.current = query.q;
+    if (lastWrittenUrlQRef.current === query.q) {
+      lastWrittenUrlQRef.current = null;
+      return;
+    }
+    lastWrittenUrlQRef.current = null;
+    setSearchInput(query.q);
+  }, [query.q]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === query.q) return;
+    const timer = window.setTimeout(() => {
+      lastWrittenUrlQRef.current = trimmed;
+      onReplaceSearch(
+        buildCodexSearch(location.search, { ...query, q: trimmed })
+      );
+    }, CODEX_SEARCH_SYNC_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, query, location.search, onReplaceSearch]);
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    setLimit(PAGE_SIZE);
+  };
 
   const updateQuery = (patch: Partial<CodexQuery>) => {
-    const next: CodexQuery = { ...query, ...patch };
+    const next: CodexQuery = {
+      ...query,
+      q: searchInput.trim(),
+      ...patch
+    };
+    const nextTrimmedQ = next.q.trim();
+    if (nextTrimmedQ !== query.q) {
+      lastWrittenUrlQRef.current = nextTrimmedQ;
+    }
     setLimit(PAGE_SIZE);
     onReplaceSearch(buildCodexSearch(location.search, next));
   };
 
   const resetFilters = () => {
+    setSearchInput('');
     setLimit(PAGE_SIZE);
+    if (query.q !== '') {
+      lastWrittenUrlQRef.current = '';
+    }
     onReplaceSearch(
       buildCodexSearch(location.search, {
         ...DEFAULT_CODEX_QUERY,
@@ -116,22 +163,45 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
     );
   };
 
+  const effectiveQuery = useMemo<CodexQuery>(
+    () => ({ ...query, q: deferredSearch }),
+    [query, deferredSearch]
+  );
+
+  const indexedItems = useMemo(
+    () => indexCodexCards(cards, englishName, tagLabels, 'Item'),
+    [cards, englishName, tagLabels]
+  );
+
+  const indexedSkills = useMemo(
+    () => indexCodexCards(cards, englishName, tagLabels, 'Skill'),
+    [cards, englishName, tagLabels]
+  );
+
+  const indexedEncounters = useMemo(
+    () =>
+      needsEncounters
+        ? indexCodexEncounters(encounters, name, englishName)
+        : [],
+    [needsEncounters, encounters, name, englishName]
+  );
+
   const cardRows = useMemo(() => {
-    if (query.tab === 'items')
-      return filterCards(cards, englishName, tagLabels, 'Item', query);
-    if (query.tab === 'skills')
-      return filterCards(cards, englishName, tagLabels, 'Skill', query);
+    if (effectiveQuery.tab === 'items')
+      return filterIndexedCards(indexedItems, effectiveQuery);
+    if (effectiveQuery.tab === 'skills')
+      return filterIndexedCards(indexedSkills, effectiveQuery);
     return [];
-  }, [cards, englishName, tagLabels, query]);
+  }, [indexedItems, indexedSkills, effectiveQuery]);
 
   const encounterRows = useMemo(() => {
     if (!needsEncounters) return [];
-    return filterEncounters(encounters, name, englishName, query);
-  }, [needsEncounters, encounters, name, englishName, query]);
+    return filterIndexedEncounters(indexedEncounters, effectiveQuery);
+  }, [needsEncounters, indexedEncounters, effectiveQuery]);
 
   const totalMatches = needsEncounters ? encounterRows.length : cardRows.length;
   const hasActiveFilter =
-    query.q.trim() !== '' ||
+    searchInput.trim() !== '' ||
     query.hero !== 'all' ||
     query.tier !== 'all' ||
     query.size !== 'all' ||
@@ -185,8 +255,8 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
               <Input
                 type="search"
-                value={query.q}
-                onChange={(event) => updateQuery({ q: event.target.value })}
+                value={searchInput}
+                onChange={(event) => handleSearchChange(event.target.value)}
                 placeholder={
                   query.tab === 'monsters'
                     ? copy.monsterSearchPlaceholder

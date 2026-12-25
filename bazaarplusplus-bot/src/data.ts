@@ -9,6 +9,7 @@ import type { BuildSnapshot, BundleRef, HeroSnapshot } from './model';
 const CDN = 'https://cdn.bazaarplusplus.com';
 const JSON_CACHE_TTL_MS = 5 * 60 * 1000;
 const JSON_CACHE_MAX_ENTRIES = 8;
+const SQLITE_IN_CHUNK_SIZE = 90;
 const jsonCache = new Map<string, { expiresAt: number; value: unknown }>();
 let cacheFetch: typeof fetch | undefined;
 let cacheEpoch = 0;
@@ -188,30 +189,44 @@ export class Data {
     if (name.startsWith('account:'))
       candidates = [{ account_id: name.slice(8), display_name: name }];
     else {
-      const recent = await this.get<{ players: Player[] }>('/bot/players', {
-        name
-      });
-      const saved = await this.env.DB.prepare(
-        'SELECT DISTINCT account_id, display_name FROM bindings WHERE display_name=?1'
-      )
-        .bind(name)
-        .all<Player>();
+      const [recent, saved] = await Promise.all([
+        this.get<{ players: Player[] }>('/bot/players', {
+          name
+        }),
+        this.env.DB.prepare(
+          'SELECT DISTINCT account_id, display_name FROM bindings WHERE display_name=?1'
+        )
+          .bind(name)
+          .all<Player>()
+      ]);
       candidates = [
         ...new Map(
           [...saved.results, ...recent.players].map((p) => [p.account_id, p])
         ).values()
       ];
     }
-    const visible: Player[] = [];
-    for (const p of candidates)
-      if (
-        await this.env.DB.prepare(
-          'SELECT 1 FROM bindings WHERE account_id=?1 LIMIT 1'
+    if (!candidates.length) throw new UserError('这个玩家没有绑定，不能查询。');
+    const chunks: string[][] = [];
+    for (let i = 0; i < candidates.length; i += SQLITE_IN_CHUNK_SIZE) {
+      chunks.push(
+        candidates.slice(i, i + SQLITE_IN_CHUNK_SIZE).map((p) => p.account_id)
+      );
+    }
+    const results = await Promise.all(
+      chunks.map((chunk) => {
+        const placeholders = chunk.map((_, idx) => `?${idx + 1}`).join(', ');
+        return this.env.DB.prepare(
+          `SELECT DISTINCT account_id FROM bindings WHERE account_id IN (${placeholders})`
         )
-          .bind(p.account_id)
-          .first()
-      )
-        visible.push(p);
+          .bind(...chunk)
+          .all<{ account_id: string }>();
+      })
+    );
+    const boundIds = new Set<string>();
+    for (const rows of results) {
+      for (const row of rows.results) boundIds.add(row.account_id);
+    }
+    const visible = candidates.filter((p) => boundIds.has(p.account_id));
     if (!visible.length) throw new UserError('这个玩家没有绑定，不能查询。');
     if (visible.length > 1)
       throw new UserError(
