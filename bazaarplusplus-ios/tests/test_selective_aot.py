@@ -37,18 +37,33 @@ class SelectiveAotTests(unittest.TestCase):
             self.assertEqual(linked['mvids'].keys(), linked['modules'].keys())
             self.assertEqual(linked['mvids']['BazaarPlusPlus'], '03020100-0504-0706-0809-0a0b0c0d0e0f')
 
+    def test_missing_module_table_preserves_references(self):
+        data = bytearray(referencing('System'))
+        tables = 592 + 64
+        # Only AssemblyRef is present. Its build number occupies the would-be MVID slot.
+        struct.pack_into('<QQI', data, tables + 8, 1 << 35, 0, 1)
+        struct.pack_into('<H', data, tables + 28 + 4, 7)
+        struct.pack_into('<H', data, tables + 28 + 14, 1)
+        self.assertEqual(aot.assembly_metadata(bytes(data)), (None, ['System']))
+
+    def test_missing_corlib_fails_without_hot_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, 'Missing mscorlib'):
+            aot.selected(Path(tmp))
+        self.assertEqual(sys.stderr.getvalue(), '')
+
     def test_missing_hot_warnings(self):
         hot = ['mscorlib', 'UnityEngine.UI', 'BazaarPlusPlus.Core']
         with tempfile.TemporaryDirectory() as tmp, patch.object(aot, 'HOT', hot):
             managed = Path(tmp)
             (managed / 'mscorlib.dll').touch()
             aot.selected(managed)
-            self.assertIn('(unexpected): UnityEngine.UI.dll', sys.stderr.getvalue())
-            self.assertIn('(optional, no mod staged): BazaarPlusPlus.Core.dll', sys.stderr.getvalue())
+            self.assertIn('warning: missing HOT assemblies', sys.stderr.getvalue())
+            self.assertIn('UnityEngine.UI.dll', sys.stderr.getvalue())
+            self.assertNotIn('BazaarPlusPlus.Core.dll', sys.stderr.getvalue())
             (managed / 'BazaarPlusPlus.dll').touch()
             with patch('sys.stderr', new_callable=io.StringIO) as stderr:
                 aot.selected(managed)
-                self.assertIn('(unexpected): BazaarPlusPlus.Core.dll, UnityEngine.UI.dll', stderr.getvalue())
+                self.assertIn('BazaarPlusPlus.Core.dll, UnityEngine.UI.dll', stderr.getvalue())
 
     def test_keep_mod_and_infrastructure_interpreted(self):
         excluded = ['BazaarPlusPlus', '0Harmony', '0Harmony20', 'HarmonyXInterop',

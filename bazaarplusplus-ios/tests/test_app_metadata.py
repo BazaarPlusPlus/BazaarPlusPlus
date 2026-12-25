@@ -138,6 +138,25 @@ class AppMetadataTests(unittest.TestCase):
                         build_tool.enforce_device_bundle_size(app)
                     self.assertIn('exceeds hard limit', str(ctx.exception))
 
+    def test_no_aot_mod_overrides_environment_through_compiler(self):
+        aot = build_tool.mono_aot
+        argv = ['build.py', 'simulator', '--fmod-stub', '--no-aot-mod']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(build_tool, 'ROOT', Path(tmp)), \
+                patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': '', 'BPP_IOS_AOT_MOD': '1'}), \
+                patch('sys.argv', argv), patch.object(aot, 'build') as compile_aot:
+            (Path(tmp) / 'toolchain.lock.json').write_text('{"fmodRequired":{"unityPackage":{"filename":"stub"}}}')
+
+            def run(command, **kwargs):
+                if command[1].endswith('/build-aot.sh'):
+                    self.assertEqual(command[4:], ['--no-aot-mod'])
+                    aot.main([*command[2:4], 'compiler', 'iphonesimulator', 'arm64', *command[4:]])
+                    raise StopIteration
+
+            with patch.object(build_tool.subprocess, 'run', side_effect=run), self.assertRaises(StopIteration):
+                build_tool.main()
+            compile_aot.assert_called_once()
+            self.assertIs(compile_aot.call_args.kwargs['aot_mod'], False)
+
     def test_aot_receipt_audit_and_app_only(self):
         aot = build_tool.mono_aot
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {

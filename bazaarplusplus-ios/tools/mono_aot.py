@@ -68,14 +68,14 @@ def digest(path):
 def module_inputs(managed, aot_mod=False):
     # AOT objects embed dependency MVIDs, including those of interpreted DLLs.
     files = {p.stem: p for p in managed.glob('*.dll') if p.is_file()}
-    missing = set(HOT) - files.keys()
-    optional = missing & MOD_ONLY if 'BazaarPlusPlus' not in files else set()
-    for names, reason in [(missing - optional, 'unexpected'), (optional, 'optional, no mod staged')]:
-        if names:
-            dlls = ', '.join(name + '.dll' for name in sorted(names))
-            print(f'warning: missing HOT assemblies in {managed} ({reason}): {dlls}', file=sys.stderr)
     if 'mscorlib' not in files:
         raise ValueError('Missing mscorlib.dll')
+    missing = set(HOT) - files.keys()
+    if 'BazaarPlusPlus' not in files:
+        missing -= MOD_ONLY
+    if missing:
+        dlls = ', '.join(name + '.dll' for name in sorted(missing))
+        print(f'warning: missing HOT assemblies in {managed}: {dlls}', file=sys.stderr)
     hashes = {}
     mvids = {}
     references = {}
@@ -227,12 +227,16 @@ def build(kind, managed, compiler, sdk, target, aot_mod=False):
     print(f'AOT {kind}: {len(modules)} modules, {sum(hits)} cached, {time.monotonic()-start:.2f}s', flush=True)
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kind', choices=['simulator', 'device'])
     parser.add_argument('managed', type=Path)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('sdk')
     parser.add_argument('target')
-    parser.add_argument('--aot-mod', action='store_true', default=os.getenv('BPP_IOS_AOT_MOD') == '1')
-    build(**vars(parser.parse_args()))
+    parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=os.getenv('BPP_IOS_AOT_MOD') == '1')
+    build(**vars(parser.parse_args(argv)))
+
+
+if __name__ == '__main__':
+    main()

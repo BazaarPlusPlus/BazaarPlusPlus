@@ -54,12 +54,13 @@ def assembly_metadata(data):
     string, guid, blob = (4 if heaps & bit else 2 for bit in (1, 2, 4))
 
     # Module is the first table. Its Mvid indexes the 1-based GUID heap.
-    offset = pos + 2 + string
-    slot = u16(offset) if guid == 2 else u32(offset)
     mvid = None
-    if slot:
-        start = streams[b'#GUID'] + 16 * (slot - 1)
-        mvid = str(UUID(bytes_le=data[start:start + 16]))
+    if rows[0]:
+        offset = pos + 2 + string
+        slot = u16(offset) if guid == 2 else u32(offset)
+        if slot:
+            start = streams[b'#GUID'] + 16 * (slot - 1)
+            mvid = str(UUID(bytes_le=data[start:start + 16]))
     if not rows[35]:
         return mvid, []
 

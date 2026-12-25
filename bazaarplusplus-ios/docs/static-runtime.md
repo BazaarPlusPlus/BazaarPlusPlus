@@ -16,7 +16,7 @@
 
 补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集默认保留解释执行，便于用 `--app-only` 替换。Harmony、BepInEx 及除 Mono.Cecil、MonoMod.Utils 外的补丁基础库仍由解释器执行。
 
-Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1`，额外编译已暂存的 BazaarPlusPlus、BazaarPlusPlus.Mobile 和 BazaarPlusPlus.Ios.Helper。Core、ModApi、Storage 已在默认列表。缺少 HOT 程序集时会打印警告，未安装模组时单独标注可选依赖。
+Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1`，额外编译已暂存的 BazaarPlusPlus、BazaarPlusPlus.Mobile 和 BazaarPlusPlus.Ios.Helper。Core、ModApi、Storage 已在默认列表。命令行 `--no-aot-mod` 可覆盖环境变量，恢复开发模式。缺少 HOT 程序集时会打印警告，未安装模组时忽略仅供模组使用的可选依赖。
 
 `linked-aot.json` 记录 `aotMod`、模块名、MVID 和依赖摘要。审计按清单中的模式复核包内 DLL。`--app-only` 须沿用相同开关，切换模式、更新已编译的模组或从旧清单升级时须先完整构建。
 

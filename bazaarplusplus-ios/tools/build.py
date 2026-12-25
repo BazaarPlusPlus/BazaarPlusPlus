@@ -37,7 +37,7 @@ def main():
     parser.add_argument('--fmod-stub', action='store_true', help='allow a silent demo build when the licensed package is missing')
     parser.add_argument('--unsigned', action='store_true', help='compile a device app without provisioning')
     parser.add_argument('--app-only', action='store_true', help='restage game/mod and reuse the last compiled UnityFramework')
-    parser.add_argument('--aot-mod', action='store_true', default=os.getenv('BPP_IOS_AOT_MOD') == '1',
+    parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=os.getenv('BPP_IOS_AOT_MOD') == '1',
                         help='AOT compile the staged mod and iOS helper for release builds')
     parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
     parser.add_argument('--no-strip-trailers', action='store_true')
@@ -135,7 +135,7 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
     for plugin in ['sqlite', 'alembic']:
         subprocess.run([sys.executable, str(ROOT / f'middleware/{plugin}/build.py'), target], check=True)
     subprocess.run(['bash', str(ROOT / 'runtime/mono/build-aot.sh'), target, str(managed),
-                    *(['--aot-mod'] if aot_mod else [])], check=True)
+                    '--aot-mod' if aot_mod else '--no-aot-mod'], check=True)
     subprocess.run(['bash', str(ROOT / 'runtime/build-static.sh'), target,
                     *(['--fmod-stub'] if silent else [])], check=True)
     project = export / 'Unity-iPhone.xcodeproj/project.pbxproj'

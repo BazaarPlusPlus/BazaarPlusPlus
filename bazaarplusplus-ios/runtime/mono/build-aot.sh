@@ -12,7 +12,7 @@ fi
 case "$KIND" in
  simulator) SDK=iphonesimulator; TARGET=arm64-apple-ios15.0-simulator ;;
  device) SDK=iphoneos; TARGET=arm64-apple-ios15.0 ;;
- *) echo 'usage: build-aot.sh [simulator|device] [Managed directory] [--aot-mod]' >&2; exit 2 ;;
+ *) echo 'usage: build-aot.sh [simulator|device] [Managed directory] [--aot-mod|--no-aot-mod]' >&2; exit 2 ;;
 esac
 MANAGED=$(cd "$MANAGED" && pwd)
 HOST_MONO=$ROOT/build/mono-host-aot-arm64
