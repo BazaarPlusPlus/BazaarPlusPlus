@@ -35,6 +35,8 @@ import {
   parseCodexQuery
 } from '../src/features/codex/codex-model';
 
+vi.mock('../src/features/codex/codex-model', { spy: true });
+
 describe('codex query serialization', () => {
   test('parses defaults and omits default fields while keeping lang', () => {
     expect(parseCodexQuery('')).toEqual(DEFAULT_CODEX_QUERY);
@@ -601,6 +603,128 @@ describe('CodexPage search input responsiveness and URL sync', () => {
     await flushMicrotasks();
     expect(input!.value).toBe('Lighter');
     expect(container.textContent).toContain('Lighter');
+  });
+
+  test('builds card search indexes once and does not rebuild on subsequent keystrokes', async () => {
+    window.history.replaceState({}, '', '/codex?lang=en');
+    const spaLocation = createSpaLocation();
+    const indexSpy = vi.mocked(indexCodexCards);
+    indexSpy.mockClear();
+
+    const mountOrUpdate = async () => {
+      const loc = spaLocation.current();
+      await act(async () => {
+        root!.render(
+          createElement(CodexPage, {
+            location: loc,
+            onReplaceSearch: (nextSearch: string) => {
+              spaLocation.replaceSearch(nextSearch);
+              root!.render(
+                createElement(CodexPage, {
+                  location: spaLocation.current(),
+                  onReplaceSearch: (nested: string) => {
+                    spaLocation.replaceSearch(nested);
+                  }
+                })
+              );
+            }
+          })
+        );
+      });
+    };
+
+    root = createRoot(container);
+    await mountOrUpdate();
+    await flushMicrotasks();
+
+    // Catalog has loaded and built the Item/Skill indexes.
+    const itemCallsAfterLoad = indexSpy.mock.calls.filter(
+      ([cardsArg, , , type]) => cardsArg !== undefined && type === 'Item'
+    ).length;
+    const skillCallsAfterLoad = indexSpy.mock.calls.filter(
+      ([cardsArg, , , type]) => cardsArg !== undefined && type === 'Skill'
+    ).length;
+    expect(itemCallsAfterLoad).toBe(1);
+    expect(skillCallsAfterLoad).toBe(1);
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    expect(input).not.toBeNull();
+
+    // Clear spy and simulate typing multiple keystrokes + debounced URL sync.
+    indexSpy.mockClear();
+    await act(async () => {
+      setInputValue(input!, 'F');
+    });
+    await act(async () => {
+      setInputValue(input!, 'Fl');
+    });
+    await act(async () => {
+      setInputValue(input!, 'Flame ');
+    });
+    await act(async () => {
+      setInputValue(input!, 'Flame Heart');
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(CODEX_SEARCH_SYNC_MS);
+    });
+    await flushMicrotasks();
+
+    expect(container.textContent).toContain('Flame Heart');
+    expect(indexSpy).not.toHaveBeenCalled();
+  });
+
+  test('cancels pending search debounce and resets input on external navigation even when q is unchanged', async () => {
+    window.history.replaceState({}, '', '/codex?lang=en&tab=skills');
+    const spaLocation = createSpaLocation();
+    const replacedSearches: string[] = [];
+
+    const renderAtCurrentLocation = async () => {
+      const loc = spaLocation.current();
+      await act(async () => {
+        root!.render(
+          createElement(CodexPage, {
+            location: loc,
+            onReplaceSearch: (nextSearch: string) => {
+              replacedSearches.push(nextSearch);
+              spaLocation.replaceSearch(nextSearch);
+            }
+          })
+        );
+      });
+    };
+
+    root = createRoot(container);
+    await renderAtCurrentLocation();
+    await flushMicrotasks();
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    expect(input).not.toBeNull();
+
+    // Start typing while on ?lang=en&tab=skills (q=''), leaving the 180ms debounce pending.
+    await act(async () => {
+      setInputValue(input!, 'Flame');
+    });
+    expect(input!.value).toBe('Flame');
+
+    // Navigate externally back to /codex?lang=en (still q='') BEFORE 180ms elapses.
+    window.history.replaceState({}, '', '/codex?lang=en');
+    await renderAtCurrentLocation();
+    await flushMicrotasks();
+
+    // Local input must immediately reset to the target URL's empty query.
+    expect(input!.value).toBe('');
+
+    // Advancing past the debounce window must NOT overwrite /codex?lang=en with ?q=Flame.
+    await act(async () => {
+      vi.advanceTimersByTime(CODEX_SEARCH_SYNC_MS * 2);
+    });
+    expect(replacedSearches).toEqual([]);
+    expect(window.location.search).toBe('?lang=en');
+    expect(input!.value).toBe('');
   });
 });
 

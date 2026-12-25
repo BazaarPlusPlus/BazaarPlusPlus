@@ -44,6 +44,30 @@ import {
 
 const PAGE_SIZE = 60;
 export const CODEX_SEARCH_SYNC_MS = 180;
+
+function shallowEqualRecord(
+  a: Record<string, string>,
+  b: Record<string, string>
+): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function useStableRecord(
+  value: Record<string, string>
+): Record<string, string> {
+  const [stable, setStable] = useState(value);
+  if (!shallowEqualRecord(stable, value)) {
+    setStable(value);
+    return value;
+  }
+  return stable;
+}
 const MONSTER_LEVELS = [
   '1',
   '2',
@@ -85,10 +109,13 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   const { card, name, englishName, heroIcon, icon, terms } = useCardCatalog();
   const {
     cards,
-    tagLabels,
+    tagLabels: rawTagLabels,
     loading: cardsLoading,
     error: cardsError
   } = useCardDefinitions(true);
+  // `useCardDefinitions` allocates a fresh `tagLabels` object per render; keep
+  // a stable reference when entries are unchanged so search indexes build once.
+  const tagLabels = useStableRecord(rawTagLabels);
   const query = useMemo(
     () => parseCodexQuery(location.search),
     [location.search]
@@ -104,28 +131,38 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [searchInput, setSearchInput] = useState(query.q);
   const deferredSearch = useDeferredValue(searchInput);
-  const prevUrlQRef = useRef(query.q);
-  const lastWrittenUrlQRef = useRef<string | null>(null);
+  const prevSearchRef = useRef(location.search);
+  const lastWrittenSearchRef = useRef<string | null>(null);
+  const externalResetRef = useRef(false);
 
   useEffect(() => {
-    if (prevUrlQRef.current === query.q) return;
-    prevUrlQRef.current = query.q;
-    if (lastWrittenUrlQRef.current === query.q) {
-      lastWrittenUrlQRef.current = null;
+    if (prevSearchRef.current === location.search) return;
+    prevSearchRef.current = location.search;
+    if (lastWrittenSearchRef.current === location.search) {
+      lastWrittenSearchRef.current = null;
       return;
     }
-    lastWrittenUrlQRef.current = null;
+    lastWrittenSearchRef.current = null;
+    externalResetRef.current = true;
     setSearchInput(query.q);
-  }, [query.q]);
+    setLimit(PAGE_SIZE);
+  }, [location.search, query.q]);
 
   useEffect(() => {
+    if (externalResetRef.current) {
+      externalResetRef.current = false;
+      return;
+    }
     const trimmed = searchInput.trim();
     if (trimmed === query.q) return;
+    const nextSearch = buildCodexSearch(location.search, {
+      ...query,
+      q: trimmed
+    });
+    if (nextSearch === location.search) return;
     const timer = window.setTimeout(() => {
-      lastWrittenUrlQRef.current = trimmed;
-      onReplaceSearch(
-        buildCodexSearch(location.search, { ...query, q: trimmed })
-      );
+      lastWrittenSearchRef.current = nextSearch;
+      onReplaceSearch(nextSearch);
     }, CODEX_SEARCH_SYNC_MS);
     return () => window.clearTimeout(timer);
   }, [searchInput, query, location.search, onReplaceSearch]);
@@ -135,27 +172,26 @@ function CodexContent({ location, onReplaceSearch }: CodexPageProps) {
     setLimit(PAGE_SIZE);
   };
 
+  const replaceSearch = (nextSearch: string) => {
+    if (nextSearch === location.search) return;
+    lastWrittenSearchRef.current = nextSearch;
+    onReplaceSearch(nextSearch);
+  };
+
   const updateQuery = (patch: Partial<CodexQuery>) => {
     const next: CodexQuery = {
       ...query,
       q: searchInput.trim(),
       ...patch
     };
-    const nextTrimmedQ = next.q.trim();
-    if (nextTrimmedQ !== query.q) {
-      lastWrittenUrlQRef.current = nextTrimmedQ;
-    }
     setLimit(PAGE_SIZE);
-    onReplaceSearch(buildCodexSearch(location.search, next));
+    replaceSearch(buildCodexSearch(location.search, next));
   };
 
   const resetFilters = () => {
     setSearchInput('');
     setLimit(PAGE_SIZE);
-    if (query.q !== '') {
-      lastWrittenUrlQRef.current = '';
-    }
-    onReplaceSearch(
+    replaceSearch(
       buildCodexSearch(location.search, {
         ...DEFAULT_CODEX_QUERY,
         tab: query.tab

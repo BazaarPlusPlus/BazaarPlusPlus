@@ -154,6 +154,7 @@ describe('RunPage parallel fetches', () => {
 
     summaryGate.resolve(jsonResponse({ error: { code: 'unauthorized' } }, 401));
     await settle();
+    expect(replacePage).toHaveBeenCalledTimes(1);
   });
 
   test('retries both summary and failed payload on transient 500 error', async () => {
