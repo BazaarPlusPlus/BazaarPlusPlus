@@ -41,16 +41,21 @@ public sealed class IosCompositionTests
         foreach (var build in CompiledArtifacts.Builds)
         {
             var calls = build.Type(host).Methods.Single(m => m.Name == method).Instructions;
-            var beforeChange = calls.TakeWhile(op =>
-                !(op.OpCode == "stfld" && op.Targets(host, "_cardInstance"))
-            );
-            Assert.Contains(
+            var beforeChange = calls
+                .TakeWhile(op => !(op.OpCode == "stfld" && op.Targets(host, "_cardInstance")))
+                .ToList();
+            var release = Assert.Single(
                 beforeChange,
                 op =>
                     op.Targets(
                         "BazaarPlusPlus.Game.Tooltips.UpgradePreviewCardLatch",
                         "ReleaseStale"
                     )
+            );
+            var argument = beforeChange.TakeWhile(op => op != release).LastOrDefault();
+            Assert.Equal(
+                method == "TryReadShown",
+                argument?.TargetMember is "get_CardInstance" or "CardInstance"
             );
             if (method == "TryReadShown")
                 Assert.DoesNotContain(

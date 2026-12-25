@@ -44,10 +44,12 @@ internal sealed class TouchTooltipPreviewHost : ITooltipPreviewHost
             || !ReferenceEquals(shown, _controller)
         )
         {
-            // A direct card switch skips Release. The next tooltip already owns its switch,
-            // so only clear the old card's visual here.
+            // The scheduler can enter the incoming card's preview before this HUD tick.
             if (_cardInstance != null)
-                UpgradePreviewCardLatch.ReleaseStale(previewActive: false);
+                UpgradePreviewCardLatch.ReleaseStale(
+                    previewActive: false,
+                    keepCard: data.CardInstance
+                );
             _card = new object();
             _cardInstance = data.CardInstance;
             _controller = shown;
