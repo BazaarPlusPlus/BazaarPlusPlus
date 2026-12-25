@@ -8,9 +8,9 @@ namespace BazaarPlusPlus.Mobile;
 internal static class TouchRenderScaleSetting
 {
     public const int NativePercent = 100;
-    public const int IosDefaultPercent = 80;
+    public const int IosDefaultPercent = 67;
     private static readonly LocalizedTextSet Label = new("Render scale", "渲染比例", "渲染比例");
-    private static readonly int[] Ladder = { NativePercent, IosDefaultPercent, 67, 50 };
+    private static readonly int[] Ladder = { NativePercent, 80, IosDefaultPercent, 50 };
 
     public static ISetting<int> Bind(IBppSettingsStore store, int defaultPercent = NativePercent) =>
         store.Bind(

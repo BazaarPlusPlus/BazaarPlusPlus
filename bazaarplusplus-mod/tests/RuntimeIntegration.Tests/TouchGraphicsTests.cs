@@ -64,7 +64,7 @@ public sealed class TouchGraphicsTests : IDisposable
     }
 
     [Fact]
-    public void Ios_defaults_render_scale_to_80_percent_while_allowing_100_80_67_50_selection()
+    public void Ios_defaults_render_scale_to_67_percent_while_allowing_100_80_67_50_selection()
     {
         HostPlatformKey.UseIos();
         try
@@ -72,7 +72,7 @@ public sealed class TouchGraphicsTests : IDisposable
             var store = IniSettingsStore.Open(_path);
             var graphics = new TouchGraphicsSettings(store);
             Assert.Equal(30, graphics.TargetFrameRate);
-            Assert.Equal(0.8f, graphics.RenderScale);
+            Assert.Equal(0.67f, graphics.RenderScale);
 
             var config = new BppSettings(store, SettingsPlatform.Mobile);
             var registry = new SettingsDockEntryRegistry();
@@ -82,15 +82,15 @@ public sealed class TouchGraphicsTests : IDisposable
                 .Single(x => x.Definition.Key == "RenderScale")
                 .Definition;
 
-            // User can still switch to 100%, 67%, or 50%
+            // User can still switch to 100%, 80%, or 50%
             scale.SelectStandardChoice!(0);
             Assert.Null(graphics.RenderScale);
-            scale.SelectStandardChoice(2);
-            Assert.Equal(0.67f, graphics.RenderScale);
-            scale.SelectStandardChoice(3);
-            Assert.Equal(0.5f, graphics.RenderScale);
             scale.SelectStandardChoice(1);
             Assert.Equal(0.8f, graphics.RenderScale);
+            scale.SelectStandardChoice(3);
+            Assert.Equal(0.5f, graphics.RenderScale);
+            scale.SelectStandardChoice(2);
+            Assert.Equal(0.67f, graphics.RenderScale);
         }
         finally
         {
@@ -111,6 +111,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(60, governor.ResolveTargetFrameRate(60));
         Assert.Equal(30, governor.ResolveTargetFrameRate(30));
         Assert.Equal(0.8f, governor.ResolveRenderScale(0.8f));
+        Assert.Equal(0.67f, governor.ResolveRenderScale(0.67f));
         Assert.Null(governor.ResolveRenderScale(null));
 
         // Low Power Mode caps 60 -> 30 while leaving 30 unchanged
@@ -126,6 +127,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(2, governor.ThermalTier);
         Assert.Equal(30, governor.ResolveTargetFrameRate(60));
         Assert.Equal(0.6f, governor.ResolveRenderScale(0.8f));
+        Assert.Equal(0.6f, governor.ResolveRenderScale(0.67f));
         Assert.Equal(0.5f, governor.ResolveRenderScale(0.5f));
         Assert.Equal(0.6f, governor.ResolveRenderScale(null));
 
@@ -135,6 +137,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(15, governor.ResolveTargetFrameRate(60));
         Assert.Equal(15, governor.ResolveTargetFrameRate(30));
         Assert.Equal(0.55f, governor.ResolveRenderScale(0.8f));
+        Assert.Equal(0.55f, governor.ResolveRenderScale(0.67f));
 
         // Idle frame pacer halves 60 FPS after 1.5s on idle screen, resets immediately on touch
         Assert.Equal(
