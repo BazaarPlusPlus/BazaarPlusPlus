@@ -20,16 +20,19 @@ internal sealed class LiveBuildPanelMount : IBppMountable
 
     private readonly Func<DesktopOverlayPanels?> _overlayHost;
     private readonly BuildRecommendationRepository _recommendations;
+    private readonly Action<Func<bool>?>? _bindMonsterItemLookup;
     private TouchLiveBuildData? _touchData;
     private GameObject? _touchCanvas;
 
     public LiveBuildPanelMount(
         Func<DesktopOverlayPanels?> overlayHost,
-        BuildRecommendationRepository recommendations
+        BuildRecommendationRepository recommendations,
+        Action<Func<bool>?>? bindMonsterItemLookup = null
     )
     {
         _overlayHost = overlayHost;
         _recommendations = recommendations;
+        _bindMonsterItemLookup = bindMonsterItemLookup;
     }
 
     internal static OverlayRequestOutcome OpenTouchPanel(string source) =>
@@ -57,10 +60,12 @@ internal sealed class LiveBuildPanelMount : IBppMountable
 
         var panel = host.AddComponent<LiveBuildPanel>();
         panel.Initialize(_recommendations, overlayHost);
+        _bindMonsterItemLookup?.Invoke(() => panel.CanOpenFromMonsterItem);
     }
 
     public void Unmount(GameObject host)
     {
+        _bindMonsterItemLookup?.Invoke(null);
         var panel = host.GetComponent<LiveBuildPanel>();
         if (panel != null)
             UnityEngine.Object.DestroyImmediate(panel);

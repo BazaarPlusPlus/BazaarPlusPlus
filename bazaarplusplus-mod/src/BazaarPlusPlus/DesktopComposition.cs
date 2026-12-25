@@ -438,7 +438,8 @@ internal sealed class DesktopComposition : IDisposable
         _mountables.Register(
             new LiveBuildPanelMount(
                 () => overlayPanelHostMount.Host,
-                _buildRecommendationRepository
+                _buildRecommendationRepository,
+                predicate => _patchFeatures.CanOpenLiveBuildPanelFromMonsterItem = predicate
             )
         );
         if (graphics != null)

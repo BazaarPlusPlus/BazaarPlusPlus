@@ -39,6 +39,7 @@ internal enum TooltipSectionId
     EncounterPreview,
     HeroLevelRewards,
     RunSkillImpact,
+    MonsterItemLookup,
 }
 
 internal enum TooltipPreviewTargetOutcome

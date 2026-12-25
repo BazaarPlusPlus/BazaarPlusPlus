@@ -118,6 +118,145 @@ public sealed class LiveBuildPanelStateTests
     }
 
     [Fact]
+    public void MonsterItemCombinesWithBoardAndStashAndClearsOnClose()
+    {
+        var (state, _) = Create();
+        var live = new LiveCardSnapshotSet(
+            CardHero.Vanessa,
+            shopItems: [new LiveCardSnapshot { TemplateId = CardB, Order = 0 }],
+            boardItems:
+            [
+                new LiveCardSnapshot
+                {
+                    TemplateId = CardC,
+                    SocketId = 0,
+                    Order = 0,
+                },
+            ],
+            stashItems:
+            [
+                new LiveCardSnapshot
+                {
+                    TemplateId = CardC,
+                    SocketId = 0,
+                    Order = 0,
+                },
+            ]
+        );
+        var item = new LiveCardRead(
+            "monster-a",
+            CardA,
+            CardTier.Gold,
+            CardSize.Medium,
+            CardEnchantment.Icy,
+            null,
+            new Dictionary<string, int> { ["DamageAmount"] = 10 }
+        );
+
+        state.Open(live, [], item);
+        var opened = state.BuildSnapshot();
+        Assert.Equal([CardA, CardB], opened.Shop.Cards.Select(card => card.TemplateId));
+        var preview = opened.Shop.Cards[0];
+        Assert.Equal(-1, preview.Order);
+        Assert.Equal(CardTier.Gold, preview.Tier);
+        Assert.Equal(2, preview.DisplaySpan);
+        Assert.Equal(CardEnchantment.Icy, preview.EnchantmentType);
+        Assert.Equal(10, preview.Attributes["DamageAmount"]);
+        Assert.Equal(CardA, Assert.Single(opened.CandidateTemplateIds));
+        Assert.Equal(2, opened.RecommendationCount);
+        Assert.Equal(CardB, Assert.Single(live.ShopItems).TemplateId);
+
+        // Combine with a board/stash card, then deselect it and deselect the temporary monster item.
+        Assert.True(state.ToggleCandidate(CardC));
+        var combined = state.BuildSnapshot();
+        Assert.Equal(2, combined.CandidateTemplateIds.Count);
+        Assert.Equal(1, combined.RecommendationCount);
+        Assert.Equal(2, combined.Recommendation!.MatchedCardCount);
+
+        Assert.True(state.ToggleCandidate(CardC));
+        Assert.Equal(2, state.BuildSnapshot().RecommendationCount);
+
+        Assert.True(state.ToggleCandidate(CardA));
+        var deselected = state.BuildSnapshot();
+        Assert.Empty(deselected.CandidateTemplateIds);
+        Assert.Equal(LiveBuildMatchesState.NoCandidates, deselected.MatchesState);
+        Assert.Equal(0, deselected.RecommendationCount);
+
+        Assert.True(state.ToggleCandidate(CardA));
+        Assert.Equal(2, state.BuildSnapshot().RecommendationCount);
+
+        // Closing immediately clears the temporary item and candidates; reopening sees only live shop.
+        Assert.True(state.Close());
+        var closed = state.BuildSnapshot();
+        Assert.Empty(closed.Shop.Cards);
+        Assert.Empty(closed.CandidateTemplateIds);
+        Assert.Equal(0, closed.RecommendationCount);
+
+        state.Open(live, []);
+        var reopened = state.BuildSnapshot();
+        Assert.Equal(CardB, Assert.Single(reopened.Shop.Cards).TemplateId);
+        Assert.Empty(reopened.CandidateTemplateIds);
+    }
+
+    [Fact]
+    public void MonsterItemIsIgnoredWithoutAnActiveHero()
+    {
+        var (state, _) = Create();
+        var live = new LiveCardSnapshotSet(
+            hero: null,
+            shopItems: [new LiveCardSnapshot { TemplateId = CardB, Order = 0 }],
+            boardItems: [],
+            stashItems: []
+        );
+        var item = new LiveCardRead(
+            "monster-a",
+            CardA,
+            CardTier.Gold,
+            CardSize.Small,
+            null,
+            null,
+            null
+        );
+
+        state.Open(live, [], item);
+
+        var snapshot = state.BuildSnapshot();
+        Assert.Equal(LiveBuildMatchesState.NoRun, snapshot.MatchesState);
+        Assert.Equal(CardB, Assert.Single(snapshot.Shop.Cards).TemplateId);
+        Assert.Empty(snapshot.CandidateTemplateIds);
+        Assert.Equal(0, snapshot.RecommendationCount);
+    }
+
+    [Fact]
+    public void MonsterItemWithEmptyTemplateIdIsIgnored()
+    {
+        var (state, _) = Create();
+        var live = new LiveCardSnapshotSet(
+            CardHero.Vanessa,
+            shopItems: [new LiveCardSnapshot { TemplateId = CardB, Order = 0 }],
+            boardItems: [],
+            stashItems: []
+        );
+        var emptyItem = new LiveCardRead(
+            "monster-empty",
+            Guid.Empty,
+            CardTier.Bronze,
+            CardSize.Small,
+            null,
+            null,
+            null
+        );
+
+        state.Open(live, [], emptyItem);
+
+        var snapshot = state.BuildSnapshot();
+        Assert.Equal(LiveBuildMatchesState.NoCandidates, snapshot.MatchesState);
+        Assert.Equal(CardB, Assert.Single(snapshot.Shop.Cards).TemplateId);
+        Assert.Empty(snapshot.CandidateTemplateIds);
+        Assert.Equal(0, snapshot.RecommendationCount);
+    }
+
+    [Fact]
     public void CloseClearsTheSelection()
     {
         var (state, _) = Create();

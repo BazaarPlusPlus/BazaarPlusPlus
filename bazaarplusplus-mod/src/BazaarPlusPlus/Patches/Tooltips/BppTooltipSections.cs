@@ -165,7 +165,10 @@ internal static class BppTooltipSections
 
         var blockClone = Object.Instantiate(passiveBlock, anchor.transform.parent);
         blockClone.name = $"BppTooltipSection_{key}";
-        var sourceLayout = anchor.GetComponent<UnityEngine.UI.LayoutGroup>();
+        var sourceLayout =
+            style?.SourceBottomPaddingScale == null
+                ? null
+                : anchor.GetComponent<UnityEngine.UI.LayoutGroup>();
         var sourceBottomPadding = sourceLayout?.padding.bottom ?? 0;
         // Cache both padding baselines so trimming a quest-only section can be undone on pool reuse.
         var questGroupLayout =
@@ -326,6 +329,7 @@ internal static class BppTooltipSections
             "encounter" => TooltipSectionId.EncounterPreview,
             "level-rewards" => TooltipSectionId.HeroLevelRewards,
             "run-skill-impact" => TooltipSectionId.RunSkillImpact,
+            MonsterItemLookupPatch.SectionKey => TooltipSectionId.MonsterItemLookup,
             _ => TooltipSectionId.Unknown,
         };
 
