@@ -16,6 +16,9 @@ public sealed class AndroidSettingsDockTests
     public void Rows_follow_the_shared_dock_order()
     {
         var dock = new Dock();
+        Assert.Equal(BppSettingsDockOrder.FrameRateMode, dock.Order["FrameRateMode"]);
+        Assert.True(dock.Order["FrameRatePriority"] < dock.Order["FrameRateMode"]);
+        Assert.Single(dock.Order.Values, order => order == BppSettingsDockOrder.FrameRateMode);
 
         Assert.Equal(
             new[]
@@ -38,12 +41,12 @@ public sealed class AndroidSettingsDockTests
                 "GameUpdate",
                 "AnimatedHeroPortraits",
                 "FrameRatePriority",
-                "FrameRateMode",
                 "ChineseTranslationImprovements",
                 "RenderScale",
                 "TooltipPosition",
                 "RunSkillImpact",
                 "KeepScreenAwake",
+                "FrameRateMode",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -68,12 +71,12 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
-                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
             },
             dock.Rows.Select(row => row.ControlKind)
         );
@@ -113,9 +116,9 @@ public sealed class AndroidSettingsDockTests
                 "VoiceSubtitlesPosition",
                 "VoiceSubtitlesEnglishFontScale",
                 "VoiceSubtitlesChineseFontScale",
-                "FrameRateMode",
                 "RenderScale",
                 "TooltipPosition",
+                "FrameRateMode",
                 "GameHistory",
                 "GameUpdate",
             },
@@ -603,11 +606,9 @@ public sealed class AndroidSettingsDockTests
                         Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}")
                 )
             );
-            Rows = registry
-                .MaterializeWithOrder(Shared)
-                .OrderBy(row => row.Order)
-                .Select(row => row.Definition)
-                .ToArray();
+            var entries = registry.MaterializeWithOrder(Shared);
+            Order = entries.ToDictionary(row => row.Definition.Key, row => row.Order);
+            Rows = entries.OrderBy(row => row.Order).Select(row => row.Definition).ToArray();
         }
 
         public MemoryStore Store { get; } = new();
@@ -615,6 +616,8 @@ public sealed class AndroidSettingsDockTests
         public BppSettings Shared { get; }
 
         public AndroidSettings Android { get; }
+
+        public IReadOnlyDictionary<string, int> Order { get; }
 
         public IReadOnlyList<BppSettingsDockDefinition> Rows { get; }
 

@@ -4,6 +4,7 @@ using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.DataManagement;
+using Il2CppTheBazaar.QualityFramework;
 using Il2CppTheBazaar.Utilities;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -28,13 +29,12 @@ internal sealed class AndroidPowerPolicy
 
     public bool Boost(float now) => now - _lastInput < 0.3f;
 
-    public bool StayAwake(
-        float now,
-        bool saver,
-        bool playing,
-        Func<bool> downloading,
-        bool always
-    ) => always || playing || now - _awakeSince < (saver ? 60 : 150) || downloading();
+    public bool StayAwake(float now, bool saver, bool playing, Func<bool> downloading, bool always)
+    {
+        if (playing)
+            _awakeSince = now;
+        return always || now - _awakeSince < (saver ? 60 : 150) || downloading();
+    }
 
     public int Interval(float now, int fps, bool saver, bool active)
     {
@@ -82,6 +82,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
     private int? _lastWrittenSleepTimeout;
 
     public bool BatterySaver { get; private set; }
+    public int ThermalCap { get; private set; }
     public bool HighThermal => _thermal >= 2;
     public bool ShouldDeferBackgroundWork => BatterySaver;
     public bool Boost { get; private set; }
@@ -150,7 +151,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
                 Resources.UnloadUnusedAssets();
         }
 
-        var awake = _policy.StayAwake(now, BatterySaver, playing, Downloading, keepAwake());
+        var awake = _policy.StayAwake(now, BatterySaver, playing || end, Downloading, keepAwake());
         var timeout = awake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
         if (probe || timeout != _lastWrittenSleepTimeout)
         {
@@ -183,6 +184,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         var raw = MobileThermalBridge.GetThermalState();
         if (raw != _thermal)
         {
+            ThermalCap = raw > 0 ? MobilePerformancePolicy.ThermalFrameRateCap(raw) : 0;
             _thermal = raw;
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Android, "android.power.thermal_state"),

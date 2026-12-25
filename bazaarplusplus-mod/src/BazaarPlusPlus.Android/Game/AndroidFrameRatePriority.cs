@@ -15,7 +15,7 @@ internal sealed class AndroidFrameRatePriority(
 {
     private const float IntervalSeconds = 1f;
 
-    private (int Request, bool Saver, bool Priority) _lastRequest;
+    private (int Request, bool Saver, bool Priority, int ThermalCap) _lastRequest;
     private int? _originalTarget;
     private int _writtenTarget;
     private readonly List<QualitySettingsSO.QualitySettings> _held = new();
@@ -30,7 +30,7 @@ internal sealed class AndroidFrameRatePriority(
             power.HighThermal
         );
         var saver = power.BatterySaver;
-        var key = (request, saver, Priority: preferences.FrameRatePriority.Value);
+        var key = (request, saver, Priority: preferences.FrameRatePriority.Value, power.ThermalCap);
         if (
             now < _nextAt
             && key == _lastRequest
@@ -41,26 +41,21 @@ internal sealed class AndroidFrameRatePriority(
         _nextAt = now + IntervalSeconds;
 
         var controller = Controller();
-        var priority =
-            key.Priority && controller != null && !controller._adaptivePerformanceIsActive;
-        if (!priority && request == 0 && !saver)
+        var canHold = controller != null && !controller._adaptivePerformanceIsActive;
+        var control = AndroidFramePolicy.Control(request, key.Priority, saver, canHold);
+        if (control == AndroidFrameControl.Game)
         {
             Release(controller);
             return;
         }
 
-        var thermal = ThermalCap(controller);
         var preferred = request > 0 ? request : PreferenceFrameRate();
-        if (!priority && request == 0 && Application.targetFrameRate > 0)
+        if (!(key.Priority && canHold) && request == 0 && Application.targetFrameRate > 0)
             preferred = Application.targetFrameRate;
-        var target = AndroidFramePolicy.Target(preferred, thermal, saver);
+        var target = AndroidFramePolicy.Target(preferred, ThermalCap(controller), saver);
         _originalTarget ??= Application.targetFrameRate;
-        if (
-            controller != null
-            && (priority || request > 0)
-            && !controller._adaptivePerformanceIsActive
-        )
-            Hold(controller, target);
+        if (control == AndroidFrameControl.Hold)
+            Hold(controller!, target);
         else if (_held.Count != 0)
             ReleaseSettings(controller);
 
@@ -101,18 +96,19 @@ internal sealed class AndroidFrameRatePriority(
 
     // ApplySettings can destroy the scaler while priority is held. The controller's
     // governor retains the native tier (including its cooldown) across that change.
-    private static int ThermalCap(PerformanceController? controller)
+    private int ThermalCap(PerformanceController? controller)
     {
         if (controller == null)
-            return 0;
+            return power.ThermalCap;
         var tierCap = MobilePerformancePolicy.ThermalFrameRateCap(
             controller._thermalGovernor?.Tier ?? 0
         );
         var scaler = controller._frameCappingScaler;
         var scalerCap = scaler == null ? 0 : scaler.ThermalCapFps;
-        return tierCap > 0 && scalerCap > 0
-            ? Math.Min(tierCap, scalerCap)
-            : Math.Max(tierCap, scalerCap);
+        return AndroidFramePolicy.TightestCap(
+            power.ThermalCap,
+            AndroidFramePolicy.TightestCap(tierCap, scalerCap)
+        );
     }
 
     private void Hold(PerformanceController controller, int target)
@@ -190,9 +186,26 @@ internal sealed class AndroidFrameRatePriority(
     }
 }
 
+internal enum AndroidFrameControl
+{
+    Game,
+    TargetOnly,
+    Hold,
+}
+
 internal static class AndroidFramePolicy
 {
     private const int MaxPreferenceFrameRate = 120;
+
+    public static AndroidFrameControl Control(int request, bool priority, bool saver, bool canHold)
+    {
+        if (request == 0 && !saver && !(priority && canHold))
+            return AndroidFrameControl.Game;
+        return canHold ? AndroidFrameControl.Hold : AndroidFrameControl.TargetOnly;
+    }
+
+    public static int TightestCap(int first, int second) =>
+        first > 0 && second > 0 ? Math.Min(first, second) : Math.Max(first, second);
 
     public static int Preference(int fps) => Math.Min(fps, MaxPreferenceFrameRate);
 

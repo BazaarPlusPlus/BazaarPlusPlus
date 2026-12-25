@@ -293,7 +293,7 @@ internal sealed class AndroidHostRuntime
         _power = null;
         Guarded("frame_rate_stop", () => _frameRate?.Dispose());
         _frameRate = null;
-        _renderScale?.Dispose();
+        Guarded("render_scale_stop", () => _renderScale?.Dispose());
         _renderScale = null;
     }
 

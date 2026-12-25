@@ -231,7 +231,7 @@ internal static class AndroidSettingsDock
         );
         registry.Register(
             new CyclingSettingsDockEntry<string>(
-                BppSettingsDockOrder.FrameRatePriority,
+                BppSettingsDockOrder.FrameRateMode,
                 "FrameRateMode",
                 language => FrameRate.Resolve(language, L.CurrentMode),
                 ["Game", "30", "Auto", "60"],

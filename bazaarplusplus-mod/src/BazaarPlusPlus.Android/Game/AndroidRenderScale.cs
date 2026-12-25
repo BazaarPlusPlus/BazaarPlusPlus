@@ -17,7 +17,7 @@ internal readonly record struct AndroidPipelineQuality(
 {
     public AndroidPipelineQuality Limit(int percent, bool constrained) =>
         new(
-            percent >= 100 ? Scale : Math.Min(Scale, Math.Max(1, percent) / 100f),
+            percent >= 100 ? Scale : Math.Min(Scale, Math.Max(10, percent) / 100f),
             Math.Min(Samples, constrained ? 1 : 2),
             Math.Min(Cascades, 1),
             Math.Min(Distance, 20f),

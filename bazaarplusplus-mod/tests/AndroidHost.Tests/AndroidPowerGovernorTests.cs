@@ -114,6 +114,77 @@ public sealed class AndroidPowerGovernorTests
         Assert.True(AndroidTouchUi.CanWarm(false, false, ref suppressed));
     }
 
+    [Theory]
+    [InlineData(60, 30, 0, 30)]
+    [InlineData(60, 15, 0, 15)]
+    [InlineData(30, 15, 0, 15)]
+    [InlineData(60, 30, 15, 15)]
+    [InlineData(60, 15, 30, 15)]
+    public void Thermal_probe_limits_explicit_modes_even_without_a_running_controller(
+        int request,
+        int probeCap,
+        int controllerCap,
+        int expected
+    )
+    {
+        Assert.Equal(
+            AndroidFrameControl.TargetOnly,
+            AndroidFramePolicy.Control(request, false, false, false)
+        );
+        var cap = AndroidFramePolicy.TightestCap(probeCap, controllerCap);
+        Assert.Equal(expected, AndroidFramePolicy.Target(request, cap, false));
+    }
+
+    [Fact]
+    public void Saver_holds_then_releases_native_scaling_in_game_mode_without_priority()
+    {
+        var request = AndroidFramePolicy.Request("Game", false, false);
+        Assert.Equal(
+            AndroidFrameControl.Game,
+            AndroidFramePolicy.Control(request, false, false, true)
+        );
+        Assert.Equal(
+            AndroidFrameControl.Hold,
+            AndroidFramePolicy.Control(request, false, true, true)
+        );
+        Assert.Equal(
+            AndroidFrameControl.Game,
+            AndroidFramePolicy.Control(request, false, false, true)
+        );
+        Assert.Equal(
+            AndroidFrameControl.TargetOnly,
+            AndroidFramePolicy.Control(request, false, true, false)
+        );
+    }
+
+    [Theory]
+    [InlineData(false, 150)]
+    [InlineData(true, 60)]
+    public void Hands_free_fight_and_capture_leave_a_full_grace_period_in_the_lobby(
+        bool saver,
+        int grace
+    )
+    {
+        var policy = new AndroidPowerPolicy();
+        policy.Input(0);
+        Assert.True(policy.StayAwake(300, saver, true, () => false, false));
+        policy.StateChanged(301);
+        Assert.True(policy.StayAwake(500, saver, true, () => false, false));
+        policy.StateChanged(501);
+        Assert.True(policy.StayAwake(499 + grace, saver, false, () => false, false));
+        Assert.False(policy.StayAwake(500 + grace, saver, false, () => false, false));
+    }
+
+    [Fact]
+    public void Hand_edited_scale_below_urp_minimum_preserves_original()
+    {
+        var original = new AndroidPipelineQuality(.85f, 2, 1, 20, 1024, true);
+        var applied = original.Limit(5, false);
+        Assert.Equal(.1f, applied.Scale);
+        var readBack = applied with { Scale = .1f };
+        Assert.Equal(original, readBack.Rebase(applied, original));
+    }
+
     [Fact]
     public void Pipeline_restores_owned_fields_and_keeps_native_reductions()
     {
