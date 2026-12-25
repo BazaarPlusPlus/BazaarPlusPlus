@@ -17,7 +17,6 @@ use axum::{
 };
 use include_dir::{include_dir, Dir};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{
@@ -147,6 +146,7 @@ struct V2HttpState {
     runtime: StreamRuntime,
     overlay_settings: OverlaySettingsStore,
     assets: FrontendAssets,
+    cache: Arc<Mutex<super::v2::SnapshotCache>>,
     game_running_cache: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 
@@ -197,6 +197,7 @@ pub(super) fn v2_router(
             runtime,
             overlay_settings,
             assets,
+            cache: Default::default(),
             game_running_cache: Arc::new(Mutex::new(None)),
         })
 }
@@ -231,21 +232,21 @@ async fn v2_state(State(state): State<V2HttpState>, headers: axum::http::HeaderM
     let result = run_record_task(move || {
         let settings = state.overlay_settings.load().unwrap_or_default();
         let game_running = state.is_game_running();
-        let snapshot = super::v2::snapshot(
-            state.game.as_deref(),
-            &state.catalog,
-            &crate::history::card_names::GameCardNames::installed(),
-            from.as_deref(),
-            settings,
-            game_running,
-        )?;
-        let bytes = serde_json::to_vec(&snapshot)?;
-        let digest: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let tag = format!(r#""{digest}""#);
-        Ok((bytes, tag))
+        let mut cache = state
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.poll(
+            super::v2::Poll {
+                game: state.game.as_deref(),
+                catalog: &state.catalog,
+                names: &crate::history::card_names::GameCardNames::installed(),
+                from: from.as_deref(),
+                settings,
+                game_running,
+            },
+            chrono::Utc::now().timestamp_millis(),
+        )
     })
     .await;
     let Ok((bytes, tag)) = result else {

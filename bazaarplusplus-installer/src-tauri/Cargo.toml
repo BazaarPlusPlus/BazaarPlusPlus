@@ -146,6 +146,31 @@ opt-level = 3
 [profile.release.package.lz4_flex]
 opt-level = 3
 
+# SQLite queries, image codecs and payload hashing are on interactive paths.
+[profile.release.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3
+
+[profile.release.package.image-webp]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
 # Line tables keep file:line in backtraces; CARGO_PROFILE_DEV_DEBUG=full restores locals for a debugger.
 [profile.dev]
 debug = "line-tables-only"

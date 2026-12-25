@@ -1,5 +1,68 @@
 //! The mod owns the board JSON shape in `PvpBattleCardSetDocument`.
 
+use super::{
+    card_names::DatabaseStamp,
+    dto::{HistoryHeroRating, HistorySummary},
+    filter::{BoardItem, FinalBoards, RunCondition, RunQuery},
+    queries::{self, HistoryReadError},
+};
+use std::sync::{Arc, Mutex};
+
+pub(super) struct PageContext {
+    pub condition: RunCondition,
+    pub summary: HistorySummary,
+    pub heroes: Vec<String>,
+    pub ratings: Vec<HistoryHeroRating>,
+    pub options: Vec<(u32, BoardItem)>,
+}
+
+struct Index {
+    stamp: DatabaseStamp,
+    boards: FinalBoards,
+    page: Option<(RunQuery, Arc<PageContext>)>,
+}
+
+// Keep one database and one filter's page-independent results. Changing
+// filters reuses the board index; changing offsets only loads the new rows.
+pub(super) fn page_context(
+    conn: &rusqlite::Connection,
+    stamp: DatabaseStamp,
+    query: &RunQuery,
+) -> Result<Arc<PageContext>, HistoryReadError> {
+    static INDEX: Mutex<Option<Index>> = Mutex::new(None);
+    let mut guard = INDEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let index = match guard.as_mut() {
+        Some(index) if index.stamp == stamp => index,
+        _ => guard.insert(Index {
+            stamp,
+            boards: queries::load_final_boards(conn)?,
+            page: None,
+        }),
+    };
+    if let Some((_, page)) = index.page.as_ref().filter(|(key, _)| key == query) {
+        return Ok(Arc::clone(page));
+    }
+    let spellings = queries::load_hero_spellings(conn)?;
+    let condition = query.condition(&spellings, &index.boards);
+    let option_runs = queries::load_run_ids(
+        conn,
+        &query.any_key_card().condition(&spellings, &index.boards),
+    )?;
+    let page = Arc::new(PageContext {
+        summary: queries::load_summary(conn, &condition)?,
+        condition,
+        heroes: spellings.heroes(),
+        ratings: queries::load_hero_ratings(conn)?,
+        options: index
+            .boards
+            .key_card_options(&option_runs, query.key_card.as_deref()),
+    });
+    index.page = Some((query.clone(), Arc::clone(&page)));
+    Ok(page)
+}
+
 /// The per-Run index lookup bounds work when a Run has many battles. A `Missing` snapshot falls back to an earlier capture.
 pub(crate) const FINAL_BOARD_ITEMS: &str = "
     select

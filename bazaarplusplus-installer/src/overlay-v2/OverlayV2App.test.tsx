@@ -7,7 +7,8 @@ import { publishedCardSource } from '@bazaarplusplus/ui/game';
 import { OverlayV2App } from './OverlayV2App';
 import { liveCardStats as liveStats } from '@bazaarplusplus/ui/game';
 import { readOptions } from './options';
-import type { OverlayState } from './state';
+import * as badges from './badges';
+import { reconcileHistory, type OverlayState } from './state';
 
 const art = '0123456789abcdef0123.webp';
 const index = {
@@ -426,5 +427,38 @@ it.each([
     expect(onVersionSwitch).toHaveBeenCalledTimes(count);
   } finally {
     window.history.replaceState(null, '', original);
+  }
+});
+
+it('reuses history rows by ID across insertions but detects nested changes', () => {
+  const old = live.history_runs![0];
+  const copy = structuredClone(old);
+  const next = { ...live, history_runs: [{ ...copy, run_id: 'new' }, copy] };
+  expect(reconcileHistory(live, next).history_runs![1]).toBe(old);
+  copy.board_cards[0].attributes.DamageAmount++;
+  expect(reconcileHistory(live, next).history_runs![1]).toBe(copy);
+});
+
+it('skips unchanged history row renders on live updates', async () => {
+  const badge = vi.spyOn(badges, 'secondaryBadgeAsset');
+  try {
+    await render();
+    expect(badge).toHaveBeenCalled();
+    badge.mockClear();
+    fetchState.mockResolvedValueOnce(
+      response({ ...live, run: { ...live.run!, day: 5 } })
+    );
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(badge).not.toHaveBeenCalled();
+    fetchState.mockResolvedValueOnce(
+      response({
+        ...live,
+        history_runs: [{ ...live.history_runs![0], victories: 8 }]
+      })
+    );
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(badge).toHaveBeenCalledTimes(1);
+  } finally {
+    badge.mockRestore();
   }
 });

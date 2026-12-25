@@ -3,14 +3,18 @@ use super::overlay_settings::{OverlaySettings, StreamOverlayDisplayMode, StreamO
 use crate::{
     card_catalog,
     history::{
-        card_names::GameCardNames, hero::canonical_hero_id, mapper::map_battle_result,
+        card_names::{DatabaseStamp, GameCardNames, TitleCache, TitleStamp},
+        hero::canonical_hero_id,
+        mapper::map_battle_result,
         open_connection,
     },
     services::paths,
 };
+use axum::body::Bytes;
 use chrono::DateTime;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -85,7 +89,7 @@ struct RawStashCard {
     attributes: BTreeMap<String, serde_json::Number>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct OverlayCard {
     instance_id: String,
     template_id: String,
@@ -112,7 +116,7 @@ struct Battle {
     opponent_rating: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct HistoryRun {
     run_id: String,
     hero: String,
@@ -135,6 +139,8 @@ struct EffectiveSettings {
 
 #[derive(Serialize)]
 pub(super) struct StreamOverlayV2State {
+    #[serde(skip)]
+    next_reveal_at: Option<i64>,
     mode: &'static str,
     in_run: bool,
     settings: EffectiveSettings,
@@ -169,11 +175,11 @@ struct SnapshotCard {
     attributes: BTreeMap<String, serde_json::Number>,
 }
 
-fn read_live(game: &Path) -> LiveFile {
-    let Ok(bytes) = fs::read(paths::live_overlay_path(game)) else {
+fn parse_live(bytes: Option<&[u8]>) -> LiveFile {
+    let Some(bytes) = bytes else {
         return LiveFile::Missing;
     };
-    let Ok(raw) = serde_json::from_slice::<RawLiveOverlay>(&bytes) else {
+    let Ok(raw) = serde_json::from_slice::<RawLiveOverlay>(bytes) else {
         return LiveFile::Missing;
     };
     if raw.schema_version != 1 {
@@ -363,7 +369,13 @@ fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
 }
 
 impl CombatPlayback {
-    fn hide_unplayed(&self, battles: &mut Vec<Battle>, current_day: Option<i64>, now_ms: i64) {
+    fn hide_unplayed(
+        &self,
+        battles: &mut Vec<Battle>,
+        current_day: Option<i64>,
+        now_ms: i64,
+    ) -> Option<i64> {
+        let mut next = None;
         match self.in_pvp_combat {
             Some(false) => {}
             Some(true) => {
@@ -389,10 +401,17 @@ impl CombatPlayback {
             }
             None => battles.retain(|battle| {
                 !battle.recorded_at_ms.is_some_and(|recorded| {
+                    let reveal = recorded.saturating_add(LEGACY_COMBAT_DELAY_MS);
+                    if now_ms < reveal {
+                        // Future timestamps become hidden only when their window starts.
+                        let transition = if now_ms < recorded { recorded } else { reveal };
+                        next = Some(next.map_or(transition, |old: i64| old.min(transition)));
+                    }
                     (0..LEGACY_COMBAT_DELAY_MS).contains(&now_ms.saturating_sub(recorded))
                 })
             }),
         }
+        next
     }
 }
 
@@ -468,7 +487,12 @@ fn history_runs(conn: &Connection, from: Option<&str>) -> rusqlite::Result<Vec<H
     Ok(rows)
 }
 
-fn enrich_card_names(cards: &mut [&mut OverlayCard], names: &GameCardNames) {
+fn enrich_card_names(
+    cards: &mut [&mut OverlayCard],
+    names: &GameCardNames,
+    cache: &mut TitleCache,
+    stamp: &TitleStamp,
+) -> bool {
     let ids: Vec<String> = cards
         .iter()
         .map(|card| card.template_id.clone())
@@ -476,28 +500,131 @@ fn enrich_card_names(cards: &mut [&mut OverlayCard], names: &GameCardNames) {
         .into_iter()
         .collect();
     if ids.is_empty() {
-        return;
+        return true;
     }
-    let titles = names.titles(&ids);
+    let titles = match cache.resolve(names, stamp, ids) {
+        Ok(titles) => titles,
+        Err(error) => {
+            eprintln!("cannot read overlay card titles: {error}");
+            return false;
+        }
+    };
     for card in cards {
-        if let Some(title) = titles.get(&card.template_id) {
+        if let Some(Some(title)) = titles.get(&card.template_id) {
             card.name_zh.clone_from(&title.zh);
             if let Some(en) = title.en.as_deref().filter(|name| !name.trim().is_empty()) {
                 card.name = Some(en.to_owned());
             }
         }
     }
+    true
 }
 
-pub(super) fn snapshot(
-    game: Option<&Path>,
-    catalog: &Path,
-    names: &GameCardNames,
-    from: Option<&str>,
-    overlay_settings: OverlaySettings,
-    game_running: bool,
-) -> anyhow::Result<StreamOverlayV2State> {
+#[derive(Clone, PartialEq)]
+struct HistoryKey {
+    db: Option<DatabaseStamp>,
+    from: Option<String>,
+}
+
+#[derive(PartialEq)]
+struct SnapshotKey {
+    history: HistoryKey,
+    titles: TitleStamp,
+    revision: Option<String>,
+    settings: OverlaySettings,
+    running: bool,
+    live: Option<Vec<u8>>,
+}
+
+struct CachedResponse {
+    key: SnapshotKey,
+    next_reveal_at: Option<i64>,
+    bytes: Bytes,
+    tag: String,
+}
+
+#[derive(Default)]
+pub(super) struct SnapshotCache {
+    response: Option<CachedResponse>,
+    history: Option<(HistoryKey, Vec<HistoryRun>)>,
+    titles: TitleCache,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Poll<'a> {
+    pub game: Option<&'a Path>,
+    pub catalog: &'a Path,
+    pub names: &'a GameCardNames,
+    pub from: Option<&'a str>,
+    pub settings: OverlaySettings,
+    pub game_running: bool,
+}
+
+impl Poll<'_> {
+    fn live_bytes(&self) -> Option<Vec<u8>> {
+        self.game
+            .filter(|_| self.game_running)
+            .and_then(|game| fs::read(paths::live_overlay_path(game)).ok())
+    }
+
+    fn key(&self) -> SnapshotKey {
+        SnapshotKey {
+            history: HistoryKey {
+                db: self
+                    .game
+                    .map(|game| DatabaseStamp::read(&paths::database_path(game))),
+                from: self.from.map(str::to_owned),
+            },
+            titles: self.names.stamp(),
+            revision: card_catalog::current_revision(self.catalog),
+            settings: self.settings,
+            running: self.game_running,
+            live: self.live_bytes(),
+        }
+    }
+}
+
+impl SnapshotCache {
+    pub(super) fn poll(&mut self, input: Poll<'_>, now_ms: i64) -> anyhow::Result<(Bytes, String)> {
+        let mut key = input.key();
+        if let Some(hit) = &self.response {
+            if hit.key == key && hit.next_reveal_at.is_none_or(|deadline| now_ms < deadline) {
+                return Ok((hit.bytes.clone(), hit.tag.clone()));
+            }
+        }
+        let (state, cacheable) = build_snapshot(self, input, &mut key, now_ms)?;
+        let bytes = Bytes::from(serde_json::to_vec(&state)?);
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let tag = format!(r#""{digest}""#);
+        self.response = cacheable.then(|| CachedResponse {
+            key,
+            next_reveal_at: state.next_reveal_at,
+            bytes: bytes.clone(),
+            tag: tag.clone(),
+        });
+        Ok((bytes, tag))
+    }
+}
+
+fn build_snapshot(
+    cache: &mut SnapshotCache,
+    input: Poll<'_>,
+    key: &mut SnapshotKey,
+    now_ms: i64,
+) -> anyhow::Result<(StreamOverlayV2State, bool)> {
+    let Poll {
+        game,
+        settings: overlay_settings,
+        game_running,
+        names,
+        from,
+        ..
+    } = input;
     let mut state = StreamOverlayV2State {
+        next_reveal_at: None,
         mode: "idle",
         in_run: false,
         settings: EffectiveSettings {
@@ -513,20 +640,35 @@ pub(super) fn snapshot(
         unlocked_stash_sockets_mask: None,
         stash_cards: Vec::new(),
         history_runs: Vec::new(),
-        catalog_revision: card_catalog::current_revision(catalog),
+        catalog_revision: key.revision.clone(),
     };
-    let Some(game) = game else { return Ok(state) };
+    let Some(game) = game else {
+        return Ok((state, true));
+    };
     let db = paths::database_path(game);
     let mut db = db.is_file().then(|| open_connection(&db)).transpose()?;
-    // Pin the SQLite snapshot with the history read before reading live-overlay.json.
-    // A poll spanning a capture must not combine the old flag with the new result.
     let connection = db.as_mut().map(Connection::transaction).transpose()?;
     if let Some(conn) = connection.as_ref() {
-        state.history_runs = history_runs(conn, from)?;
+        // Pin SQLite before sampling live flags even when history is cached or disabled.
+        // A capture must never pair an old combat flag with a newly committed result.
+        conn.query_row("select 1 from sqlite_schema limit 1", [], |_| Ok(()))?;
+        if state.settings.show_history {
+            if let Some((_, runs)) = cache
+                .history
+                .as_ref()
+                .filter(|(old, _)| old == &key.history)
+            {
+                state.history_runs = runs.clone();
+            } else {
+                state.history_runs = history_runs(conn, from)?;
+                cache.history = Some((key.history.clone(), state.history_runs.clone()));
+            }
+        }
     }
 
     let live_file = if game_running {
-        read_live(game)
+        key.live = input.live_bytes();
+        parse_live(key.live.as_deref())
     } else {
         LiveFile::Inactive
     };
@@ -562,11 +704,8 @@ pub(super) fn snapshot(
             if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
                 state.battles = battles(conn, id)?;
                 if in_run {
-                    combat.hide_unplayed(
-                        &mut state.battles,
-                        run.day,
-                        chrono::Utc::now().timestamp_millis(),
-                    );
+                    state.next_reveal_at =
+                        combat.hide_unplayed(&mut state.battles, run.day, now_ms);
                 }
             }
             state.mode = if in_run { "live" } else { "recent" };
@@ -587,8 +726,34 @@ pub(super) fn snapshot(
                 .flat_map(|run| run.board_cards.iter_mut()),
         )
         .collect();
-    enrich_card_names(&mut all_cards, names);
-    Ok(state)
+    let cacheable = enrich_card_names(&mut all_cards, names, &mut cache.titles, &key.titles);
+    Ok((state, cacheable))
+}
+
+#[cfg(test)]
+fn snapshot(
+    game: Option<&Path>,
+    catalog: &Path,
+    names: &GameCardNames,
+    from: Option<&str>,
+    overlay_settings: OverlaySettings,
+    game_running: bool,
+) -> anyhow::Result<StreamOverlayV2State> {
+    let input = Poll {
+        game,
+        catalog,
+        names,
+        from,
+        settings: overlay_settings,
+        game_running,
+    };
+    Ok(build_snapshot(
+        &mut SnapshotCache::default(),
+        input,
+        &mut input.key(),
+        chrono::Utc::now().timestamp_millis(),
+    )?
+    .0)
 }
 
 #[cfg(test)]
@@ -973,5 +1138,92 @@ mod tests {
         assert!(state.stash_available);
         assert_eq!(state.stash_cards.len(), 1);
         assert_eq!(state.stash_cards[0].instance_id, "1");
+    }
+
+    fn poll_input<'a>(game: &'a Path, names: &'a GameCardNames) -> Poll<'a> {
+        Poll {
+            game: Some(game),
+            catalog: game,
+            names,
+            from: None,
+            settings: Default::default(),
+            game_running: true,
+        }
+    }
+
+    #[test]
+    fn cache_hits_until_exact_reveal_then_tracks_explicit_combat_flags() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        db.execute_batch(
+            "update battles set result='Won', recorded_at_ms=100000 where battle_id='pending'",
+        )
+        .unwrap();
+        fs::write(paths::live_overlay_path(game), LIVE).unwrap();
+        let names = GameCardNames::none();
+        let input = poll_input(game, &names);
+        let mut cache = SnapshotCache::default();
+        let count = |bytes: &Bytes| {
+            serde_json::from_slice::<serde_json::Value>(bytes).unwrap()["battles"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        let (hidden, tag) = cache.poll(input, 100_000).unwrap();
+        assert_eq!(count(&hidden), 2);
+        let (hit, _) = cache.poll(input, 124_999).unwrap();
+        assert_eq!(hit.as_ptr(), hidden.as_ptr());
+        let (visible, new_tag) = cache.poll(input, 125_000).unwrap();
+        assert_ne!(tag, new_tag);
+        assert_eq!(count(&visible), 3);
+
+        let mut live: serde_json::Value = serde_json::from_str(LIVE).unwrap();
+        live["inPvpCombat"] = true.into();
+        fs::write(paths::live_overlay_path(game), live.to_string()).unwrap();
+        assert_eq!(count(&cache.poll(input, 150_000).unwrap().0), 2);
+        assert_eq!(count(&cache.poll(input, 200_000).unwrap().0), 2);
+        live["inPvpCombat"] = false.into();
+        fs::write(paths::live_overlay_path(game), live.to_string()).unwrap();
+        assert_eq!(count(&cache.poll(input, 200_001).unwrap().0), 3);
+    }
+
+    #[test]
+    fn cache_invalidates_on_wal_session_settings_and_title_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        db.execute_batch("pragma journal_mode=wal; update runs set victories=8 where run_id='b'")
+            .unwrap();
+        let names = GameCardNames::at(game.to_owned());
+        let mut input = poll_input(game, &names);
+        let mut cache = SnapshotCache::default();
+        let mut read = |input| {
+            serde_json::from_slice::<serde_json::Value>(&cache.poll(input, 100_000).unwrap().0)
+                .unwrap()
+        };
+        assert_eq!(read(input)["history_runs"][0]["victories"], 8);
+        db.execute_batch("update runs set victories=9 where run_id='b'")
+            .unwrap();
+        assert_eq!(read(input)["history_runs"][0]["victories"], 9);
+        let titles = Connection::open(game.join("GameData.db")).unwrap();
+        titles
+            .execute_batch(
+                r#"create table cards(Id text,Data text);
+          insert into cards values('fish','{"Localization":{"Title":{"Text":"New fish"}}}')"#,
+            )
+            .unwrap();
+        assert_eq!(
+            read(input)["history_runs"][0]["board_cards"][0]["name"],
+            "New fish"
+        );
+        input.from = Some("2030-01-01T00:00:00Z");
+        assert_eq!(read(input)["history_runs"], serde_json::json!([]));
+        input.from = None;
+        input.settings.v2.show_history = false;
+        db.execute_batch("drop table run_screenshots").unwrap();
+        assert_eq!(read(input)["history_runs"], serde_json::json!([]));
+        input.settings.v2.show_history = true;
+        assert!(cache.poll(input, 100_000).is_err());
     }
 }

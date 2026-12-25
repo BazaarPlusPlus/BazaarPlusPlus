@@ -11,8 +11,7 @@ use crate::history::files::{remove_video_file, resolve_screenshot_path, resolve_
 use crate::history::filter::RunQuery;
 use crate::history::mapper::{map_run_to_detail_row, map_run_to_list_row};
 use crate::history::queries::{
-    self, list_run_rows, load_battle_rows, load_battle_video_ref, load_final_boards,
-    load_hero_spellings, load_run_ids, load_run_row, load_summary, local_player_name,
+    self, list_run_rows, load_battle_rows, load_battle_video_ref, load_run_row, local_player_name,
     open_connection, open_write_connection, HistoryReadError,
 };
 use crate::history::screenshots::{primary_screenshot, primary_screenshot_ids};
@@ -42,17 +41,15 @@ pub fn list_history_runs(
         return Ok(empty());
     }
 
-    let conn = open_connection(database_path)?;
-
-    let spellings = load_hero_spellings(&conn)?;
-    let boards = load_final_boards(&conn)?;
-    let condition = query.condition(&spellings, &boards);
-    let summary = load_summary(&conn, &condition)?;
+    let mut db = open_connection(database_path)?;
+    let stamp = super::card_names::DatabaseStamp::read(database_path);
+    let conn = db.transaction()?;
+    let page = super::final_board::page_context(&conn, stamp, query)?;
     let effective_limit =
         i64::try_from(limit.max(1)).map_err(|err| HistoryReadError::Failed(err.to_string()))?;
     let effective_offset =
         i64::try_from(offset).map_err(|err| HistoryReadError::Failed(err.to_string()))?;
-    let rows = list_run_rows(&conn, &condition, effective_limit, effective_offset)?;
+    let rows = list_run_rows(&conn, &page.condition, effective_limit, effective_offset)?;
     let run_ids = rows
         .iter()
         .map(|row| row.run_id.clone())
@@ -60,6 +57,7 @@ pub fn list_history_runs(
     let screenshot_ids = primary_screenshot_ids(&conn, &run_ids)?;
 
     let mut page_boards = queries::load_page_boards(&conn, &run_ids)?;
+    drop(conn);
     super::battle_cards::resolve_card_titles(page_boards.values_mut().flatten(), card_names);
     let runs = rows
         .into_iter()
@@ -70,8 +68,7 @@ pub fn list_history_runs(
         })
         .collect();
 
-    let option_runs = load_run_ids(&conn, &query.any_key_card().condition(&spellings, &boards))?;
-    let options = boards.key_card_options(&option_runs, query.key_card.as_deref());
+    let options = page.options.clone();
     let ids = options
         .iter()
         .map(|(_, item)| item.template_id.clone())
@@ -94,10 +91,10 @@ pub fn list_history_runs(
         .collect();
 
     Ok(HistoryRunList {
-        summary,
+        summary: page.summary.clone(),
         runs,
-        heroes: spellings.heroes(),
-        hero_ratings: queries::load_hero_ratings(&conn)?,
+        heroes: page.heroes.clone(),
+        hero_ratings: page.ratings.clone(),
         key_cards,
     })
 }
@@ -246,6 +243,51 @@ mod tests {
             );
             assert_eq!(detail.run.is_new_peak, version == 2);
         }
+    }
+
+    #[test]
+    fn cached_pages_match_full_result_and_refresh_key_card_filters_on_wal_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE_NAME);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        create_mod_schema(&conn);
+        conn.execute_batch(r#"pragma journal_mode=wal;
+            insert into runs(run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode) values
+              ('a',1,1,'completed','Mak','Ranked'), ('b',2,2,'completed','Mak','Ranked');
+            insert into battles(battle_id,source,run_id,recorded_at_ms,combat_kind,local_payload_state)
+              select run_id,'LOCAL',run_id,1,'PVP','ready' from runs;
+            insert into battle_snapshots(battle_id,player_hand_json,player_skills_json,opponent_hand_json,opponent_skills_json)
+              select run_id,'{"status":"Captured","items":[{"type":"Item","template_id":"fish","instance_id":"1"}]}','{}','{}','{}' from runs;"#).unwrap();
+        let page = |query: &RunQuery, limit, offset| {
+            list_history_runs(
+                &path,
+                query,
+                limit,
+                offset,
+                str::to_string,
+                &GameCardNames::none(),
+            )
+            .unwrap()
+        };
+        let filter = RunQuery {
+            key_card: Some("fish".into()),
+            ..Default::default()
+        };
+        let full = page(&filter, 2, 0);
+        assert_eq!(full.summary.runs, 2);
+        assert_eq!(full.key_cards[0].run_count, 2);
+        for offset in 0..2 {
+            let mut expected = full.clone();
+            expected.runs = vec![full.runs[offset].clone()];
+            assert_eq!(page(&filter, 1, offset), expected);
+        }
+        conn.execute_batch("update battle_snapshots set player_hand_json=replace(player_hand_json,'fish','bird') where battle_id='b'").unwrap();
+        let updated = page(&filter, 1, 0);
+        assert_eq!(updated.summary.runs, 1);
+        assert_eq!(updated.runs[0].run_id, "a");
+        assert_eq!(updated.key_cards.len(), 2);
+        assert_eq!(page(&RunQuery::default(), 1, 0).runs[0].run_id, "b");
+        assert_eq!(page(&filter, 1, 0), updated);
     }
 
     #[test]

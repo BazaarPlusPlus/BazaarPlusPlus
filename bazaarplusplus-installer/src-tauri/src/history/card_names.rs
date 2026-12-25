@@ -1,10 +1,69 @@
 //! The game's cache lives under Unity's persistent data path (`DataManifestType.GetCachePath`).
 
+use rusqlite::{params_from_iter, Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use rusqlite::{params_from_iter, Connection, OpenFlags};
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DatabaseStamp {
+    path: PathBuf,
+    main: Option<(SystemTime, u64)>,
+    wal: Option<(SystemTime, u64)>,
+}
+
+impl DatabaseStamp {
+    pub(crate) fn read(path: &Path) -> Self {
+        fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
+            let meta = path.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        }
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        Self {
+            path: path.to_owned(),
+            main: stamp(path),
+            wal: stamp(Path::new(&wal)),
+        }
+    }
+}
+
+pub(crate) type TitleStamp = Option<[DatabaseStamp; 2]>;
+
+// Both languages are loaded together. Cache misses too, but retry failed reads.
+#[derive(Default)]
+pub(crate) struct TitleCache {
+    stamp: TitleStamp,
+    entries: HashMap<String, Option<CardTitles>>,
+}
+
+impl TitleCache {
+    pub(crate) fn resolve(
+        &mut self,
+        names: &GameCardNames,
+        stamp: &TitleStamp,
+        ids: Vec<String>,
+    ) -> anyhow::Result<&HashMap<String, Option<CardTitles>>> {
+        if &self.stamp != stamp {
+            self.entries.clear();
+            self.stamp.clone_from(stamp);
+        }
+        let missing: Vec<_> = ids
+            .into_iter()
+            .filter(|id| !self.entries.contains_key(id))
+            .collect();
+        if let Some(cache) = &names.cache {
+            if !missing.is_empty() {
+                let mut titles = read_titles(cache, &missing)?;
+                for id in missing {
+                    let title = titles.remove(&id);
+                    self.entries.insert(id, title);
+                }
+            }
+        }
+        Ok(&self.entries)
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CardTitles {
@@ -18,6 +77,15 @@ pub(crate) struct GameCardNames {
 }
 
 impl GameCardNames {
+    pub(crate) fn stamp(&self) -> TitleStamp {
+        self.cache.as_ref().map(|cache| {
+            [
+                DatabaseStamp::read(&cache.join("GameData.db")),
+                DatabaseStamp::read(&cache.join("translations/zh-CN.bytes")),
+            ]
+        })
+    }
+
     pub(crate) fn installed() -> Self {
         crate::services::paths::game_cache_dir().map_or_else(Self::none, Self::at)
     }
