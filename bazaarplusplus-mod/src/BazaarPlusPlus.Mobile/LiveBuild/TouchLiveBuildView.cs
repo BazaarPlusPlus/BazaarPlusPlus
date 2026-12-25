@@ -219,7 +219,7 @@ internal sealed class TouchLiveBuildView
                 TextAlignmentOptions.Center,
                 UiKit.MutedTextColor
             );
-            Il2CppUi.SetWordWrapping(_corpus, false);
+            MobilePlatform.Port.SetWordWrapping(_corpus, false);
             _corpus.overflowMode = TextOverflowModes.Ellipsis;
             if (layout.Stacked)
             {
@@ -266,7 +266,7 @@ internal sealed class TouchLiveBuildView
                     TextAlignmentOptions.BottomLeft,
                     UiKit.MutedTextColor
                 );
-                Il2CppUi.SetWordWrapping(label, false);
+                MobilePlatform.Port.SetWordWrapping(label, false);
                 label.overflowMode = TextOverflowModes.Ellipsis;
                 var value = UiKit.Text(
                     UiKit.Rect(
@@ -283,7 +283,7 @@ internal sealed class TouchLiveBuildView
                     TextAlignmentOptions.TopLeft,
                     UiKit.TextColor
                 );
-                Il2CppUi.SetWordWrapping(value, false);
+                MobilePlatform.Port.SetWordWrapping(value, false);
                 value.enableAutoSizing = true;
                 value.fontSizeMin = layout.BodyFont;
                 value.fontSizeMax = layout.ValueFont;
@@ -326,7 +326,7 @@ internal sealed class TouchLiveBuildView
             _sponsorLabel = sponsorButton.Label;
             ApplyHeaderArt(sponsorButton.Background);
 
-            Il2CppUi.SetWordWrapping(_sponsorLabel, false);
+            MobilePlatform.Port.SetWordWrapping(_sponsorLabel, false);
             _sponsorLabel.enableAutoSizing = true;
             _sponsorLabel.fontSizeMin = layout.BodyFont;
             _sponsorLabel.fontSizeMax = layout.ButtonFont;

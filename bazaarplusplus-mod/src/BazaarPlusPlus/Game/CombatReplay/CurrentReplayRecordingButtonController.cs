@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.GameInterop.Scenes;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Localization;
 using TheBazaar.Cues;
 using TheBazaar.SequenceFramework;
@@ -48,6 +49,8 @@ internal sealed class CurrentReplayRecordingButtonController
 
     internal static CurrentReplayRecordingButtonController? Attach(Button settingsButton)
     {
+        if (TouchPlatform.IsMobile)
+            return null;
         if (settingsButton == null || settingsButton.transform.parent is not RectTransform host)
             return null;
 

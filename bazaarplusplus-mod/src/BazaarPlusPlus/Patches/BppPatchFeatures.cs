@@ -39,6 +39,8 @@ internal sealed class BppPatchFeatures
     internal DesktopSkillOverlayLayout SkillOverlayLayout { get; } = new();
     internal GameInterop.HeroPortraits.NativeHeroPortraitCatalog HeroPortraits { get; } = new();
     internal Game.HeroPortraits.AnimatedHeroPortraitController? PortraitAnimation { get; set; }
+    internal Mobile.Previews.TouchEnchantPreview<TheBazaar.Tooltips.CardTooltipData>? TouchEnchantPreview { get; set; }
+    internal Action<BazaarGameClient.Domain.Models.Cards.Card?>? BeginTouchUpgradeTooltip { get; set; }
 
     internal EncounterPreviewModule EncounterPreview { get; }
     internal IEndOfRunCaptureWorkflow EndOfRunCaptureWorkflow { get; }

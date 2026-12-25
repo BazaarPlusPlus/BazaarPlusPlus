@@ -1,13 +1,19 @@
 #nullable enable
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Game.CollectionPanel.Data;
+using BazaarPlusPlus.Game.CollectionPanel.Sources;
 using BazaarPlusPlus.Game.OverlayPanels;
+using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.GameInterop.CardPreview;
 using BazaarPlusPlus.GameInterop.DayTiers;
 using BazaarPlusPlus.GameInterop.StaticCards;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile.Collection;
+using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.CollectionPanel;
@@ -15,12 +21,15 @@ namespace BazaarPlusPlus.Game.CollectionPanel;
 // The standard component mount cannot subscribe to the locale changes that invalidate the catalog and labels.
 internal sealed class CollectionPanelMount : IBppMountable
 {
+    private static TouchCollectionEntry? _touch;
+
     private readonly Func<DesktopOverlayPanels?> _overlayHost;
     private readonly BppStaticCardMapProvider _cardMapProvider;
     private readonly INativeCardPreviewHost _nativeCardPreviewHost;
     private readonly GameDataDayTierResolver _dayTierResolver;
     private readonly CollectionInspectionModule _inspection;
     private IDisposable? _localeChangedSubscription;
+    private GameObject? _touchCanvas;
 
     public CollectionPanelMount(
         Func<DesktopOverlayPanels?> overlayHost,
@@ -39,6 +48,9 @@ internal sealed class CollectionPanelMount : IBppMountable
         _dayTierResolver =
             dayTierResolver ?? throw new ArgumentNullException(nameof(dayTierResolver));
     }
+
+    internal static OverlayRequestOutcome OpenTouchPanel(string source) =>
+        _touch?.RequestOpen(source) ?? OverlayRequestOutcome.UnknownPanel;
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -74,6 +86,28 @@ internal sealed class CollectionPanelMount : IBppMountable
             return;
         }
 
+        if (TouchPlatform.IsMobile)
+        {
+            var catalog = new DesktopCollectionCardCatalog(new CollectionCatalog(_cardMapProvider));
+            _touch = new TouchCollectionEntry(
+                new TouchCollectionData(
+                    catalog,
+                    StaticCollectionSourceCatalog.Instance,
+                    new CollectionDayTierSource(_dayTierResolver),
+                    new CollectionPanelHeroPreferenceStore(),
+                    new DesktopCollectionRunReads(services),
+                    services.EncounterState,
+                    new DesktopSupporterRotation()
+                ),
+                TouchCanvas
+            );
+            host.AddComponent<CollectionTouchLifecycle>().Initialize(_touch, catalog);
+            _localeChangedSubscription = services.EventBus.Subscribe<ChineseLocaleModeChanged>(_ =>
+                catalog.InvalidateForLocale()
+            );
+            return;
+        }
+
         var panel = host.AddComponent<CollectionPanel>();
         panel.Initialize(
             services,
@@ -97,5 +131,20 @@ internal sealed class CollectionPanelMount : IBppMountable
         var panel = host.GetComponent<CollectionPanel>();
         if (panel != null)
             UnityEngine.Object.DestroyImmediate(panel);
+        var touch = host.GetComponent<CollectionTouchLifecycle>();
+        if (touch != null)
+            UnityEngine.Object.DestroyImmediate(touch);
+        _touch?.Dispose();
+        _touch = null;
+        if (_touchCanvas != null)
+            UnityEngine.Object.Destroy(_touchCanvas);
+        _touchCanvas = null;
+    }
+
+    private Transform TouchCanvas()
+    {
+        if (_touchCanvas == null)
+            _touchCanvas = UiKit.CreateOverlayCanvas("BPP.TouchCollection", UiKit.SortingOrder);
+        return _touchCanvas.transform;
     }
 }

@@ -1,6 +1,7 @@
 #nullable enable
 
 using BazaarPlusPlus.Game.Input;
+using BazaarPlusPlus.GameInterop.Touch;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -9,7 +10,16 @@ namespace BazaarPlusPlus.Game.OverlayPanels;
 
 internal sealed class DesktopOverlayPanels : MonoBehaviour
 {
-    private readonly OverlayPanelHost _host = new(static () => TheBazaar.Data.IsInCombat);
+    private readonly OverlayPanelHost _host = new(
+        static () => TheBazaar.Data.IsInCombat,
+        static reason =>
+        {
+            if (TouchPlatform.IsMobile)
+                TouchCardRental.ReleaseAll(
+                    reason == OverlayReleaseReason.SceneChange ? "scene_changed" : "switched_off"
+                );
+        }
+    );
     private readonly List<(string PanelId, BppHotkeyActionId Hotkey, Func<bool>? Guard)> _hotkeys =
         new();
     private Scene _sceneTokenScene;
@@ -28,12 +38,13 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
     // The guard blocks both opening and closing, including while panel text input has focus.
     public IOverlayPanelHandle Register(
         OverlayPanelRegistration registration,
-        BppHotkeyActionId toggleHotkey,
+        BppHotkeyActionId? toggleHotkey,
         Func<bool>? hotkeyGuard = null
     )
     {
         var handle = _host.Register(registration);
-        _hotkeys.Add((registration.PanelId, toggleHotkey, hotkeyGuard));
+        if (toggleHotkey is { } hotkey)
+            _hotkeys.Add((registration.PanelId, hotkey, hotkeyGuard));
         return new HotkeyHandle(this, registration.PanelId, handle);
     }
 
@@ -55,6 +66,14 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
         Walkthrough?.AfterFrame(_host.OpenPanelId);
         if (Walkthrough?.TakeShot() is { } shot && ShotDirectory != null)
             StartCoroutine(DesktopUiShot.Capture(ShotDirectory, shot));
+        if (TouchPlatform.IsMobile)
+            TouchCardRental.Tick();
+    }
+
+    private void OnDestroy()
+    {
+        if (TouchPlatform.IsMobile)
+            TouchCardRental.ReleaseAll("destroyed");
     }
 
     private string? ResolvePressedHotkeyPanelId(Keyboard? keyboard)

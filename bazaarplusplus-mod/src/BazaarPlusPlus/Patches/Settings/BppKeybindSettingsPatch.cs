@@ -4,6 +4,7 @@ using System.Collections;
 using System.Reflection;
 using BazaarPlusPlus.Game.Input;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -29,6 +30,8 @@ internal static class BppKeybindSettingsAwakePatch
         new(ToggleLiveBuildPanelObjectName, BppHotkeyActionId.ToggleLiveBuildPanel),
         new(ToggleHistoryPanelObjectName, BppHotkeyActionId.ToggleHistoryPanel),
     ];
+
+    private static bool Prepare() => !TouchPlatform.IsMobile;
 
     internal static IEnumerable<string> DefinitionObjectNames =>
         Definitions.Select(definition => definition.ObjectName);
@@ -188,6 +191,8 @@ internal static class BppKeybindSettingsAwakePatch
 [HarmonyPatch(typeof(OptionsDialogController), "OnEnable")]
 internal static class BppKeybindSettingsOnEnablePatch
 {
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(OptionsDialogController __instance)
     {
@@ -198,6 +203,8 @@ internal static class BppKeybindSettingsOnEnablePatch
 [HarmonyPatch(typeof(OptionsDialogController), "OnGameplayButtonClick")]
 internal static class BppKeybindSettingsGameplayOpenPatch
 {
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(OptionsDialogController __instance)
     {

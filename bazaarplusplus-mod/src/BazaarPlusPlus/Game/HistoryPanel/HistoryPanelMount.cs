@@ -3,17 +3,23 @@ using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.OverlayPanels;
+using BazaarPlusPlus.Game.Supporters;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile.History;
 using BazaarPlusPlus.ModApi.Clients;
 using BazaarPlusPlus.Storage.Paths;
+using TheBazaar;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.HistoryPanel;
 
 internal sealed class HistoryPanelMount : IBppMountable
 {
+    private static TouchHistoryEntry? _touch;
+
     private readonly Func<CombatReplayRuntime?> _combatReplayRuntime;
     private readonly Func<ModApiSession?> _modApiSession;
     private readonly Func<BazaarDbLinkClient?> _accountLinkClient;
@@ -32,6 +38,16 @@ internal sealed class HistoryPanelMount : IBppMountable
         _accountLinkClient = accountLinkClient;
         _overlayHost = overlayHost;
     }
+
+    internal static bool TryOpenTouchPanel(string source)
+    {
+        if (_touch == null)
+            return false;
+        _touch.Open(source);
+        return true;
+    }
+
+    internal static void RefreshTouchLocalization() => _touch?.RefreshLocalization();
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -68,10 +84,28 @@ internal sealed class HistoryPanelMount : IBppMountable
         _localeChangedSubscription = services.EventBus.Subscribe<ChineseLocaleModeChanged>(_ =>
             HistoryPanel.RefreshLocalization()
         );
+        if (TouchPlatform.IsMobile)
+        {
+            _touch = new TouchHistoryEntry(
+                new TouchHistoryData(
+                    dependencies,
+                    () => CombatReplayRuntime.Instance?.SavedReplays,
+                    LobbyActive,
+                    DesktopHistoryCardTemplates.Instance,
+                    new DesktopSupporterRotation()
+                )
+            );
+            return;
+        }
+
         var panel = host.AddComponent<HistoryPanel>();
         panel.Configure(dependencies);
         panel.AttachToOverlayHost(overlayHost);
     }
+
+    private static bool LobbyActive() =>
+        SceneLoader.IsSceneLoaded(SceneID.HeroSelectScene)
+        && SceneLoader.ActiveScene == SceneID.HeroSelectScene;
 
     private static void LogMissingDependency(HistoryPanelMountDependency dependency)
     {
@@ -86,6 +120,8 @@ internal sealed class HistoryPanelMount : IBppMountable
     {
         _localeChangedSubscription?.Dispose();
         _localeChangedSubscription = null;
+        _touch?.Dispose();
+        _touch = null;
 
         var panel = host.GetComponent<HistoryPanel>();
         if (panel != null)

@@ -1,4 +1,6 @@
 #nullable enable
+using BazaarGameClient.Domain.Models.Cards;
+
 namespace BazaarPlusPlus.Game.Tooltips;
 
 // The game's tooltip transition skips exit for the previous CurrentCard, leaving its fusion visual latched in toggle mode.
@@ -19,7 +21,7 @@ internal static class UpgradePreviewCardLatch
             Entered.Remove(controller);
     }
 
-    internal static void ReleaseStale(bool previewActive)
+    internal static void ReleaseStale(bool previewActive, Card? keepCard = null)
     {
         if (Entered.Count == 0)
             return;
@@ -31,7 +33,12 @@ internal static class UpgradePreviewCardLatch
             // holds a live reference, so the null-forgiving add is safe.
             if (
                 controller == null
-                || ShouldReleaseLatch(controller.IsCursorOverCard, previewActive)
+                || ShouldReleaseLatch(
+                    controller.IsCursorOverCard,
+                    previewActive,
+                    keepCard is null ? null : controller.CardData,
+                    keepCard
+                )
             )
             {
                 ReleaseScratch.Add(controller!);
@@ -47,6 +54,12 @@ internal static class UpgradePreviewCardLatch
         ReleaseScratch.Clear();
     }
 
-    internal static bool ShouldReleaseLatch(bool isCursorOverCard, bool previewActive) =>
-        !isCursorOverCard || !previewActive;
+    internal static bool ShouldReleaseLatch(
+        bool isCursorOverCard,
+        bool previewActive,
+        Card? controllerCard = null,
+        Card? keepCard = null
+    ) =>
+        (keepCard is null || !ReferenceEquals(controllerCard, keepCard))
+        && (!isCursorOverCard || !previewActive);
 }

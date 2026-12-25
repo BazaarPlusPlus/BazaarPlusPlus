@@ -42,6 +42,8 @@ internal sealed class TouchShortcuts : IDisposable
 
     public TouchHudIcons Icons => _icons ??= new TouchHudIcons();
 
+    public void Hide() => SetActive(_shortcuts?.gameObject, false);
+
     public void Tick(bool panelOpen)
     {
         var port = MobilePlatform.Port;

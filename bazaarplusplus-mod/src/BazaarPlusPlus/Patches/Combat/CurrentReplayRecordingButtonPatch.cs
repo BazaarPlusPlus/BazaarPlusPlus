@@ -2,6 +2,7 @@
 using System.Reflection;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -16,6 +17,9 @@ namespace BazaarPlusPlus.Patches.Combat;
 )]
 internal static class CurrentReplayRecordingButtonPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     private static readonly FieldInfo? ReplayButtonField = AccessTools.Field(
         typeof(BoardRecapReplayButtonsController),
         "ReplayButton"
@@ -53,6 +57,9 @@ internal static class CurrentReplayRecordingButtonPatch
 [HarmonyPatch(typeof(FightMenuDialog), "Start")]
 internal static class CurrentReplayRecordingDockButtonPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     private static readonly FieldInfo? SettingButtonField = AccessTools.Field(
         typeof(FightMenuDialog),
         "SettingButton"

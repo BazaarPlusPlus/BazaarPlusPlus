@@ -1,0 +1,16 @@
+[
+  "0Harmony.dll",
+  "0Harmony20.dll",
+  "BepInEx.dll",
+  "HarmonyXInterop.dll",
+  "Mono.Cecil.dll",
+  "Mono.Cecil.Mdb.dll",
+  "Mono.Cecil.Pdb.dll",
+  "Mono.Cecil.Rocks.dll",
+  "MonoMod.Backports.dll",
+  "MonoMod.Core.dll",
+  "MonoMod.ILHelpers.dll",
+  "MonoMod.Iced.dll",
+  "MonoMod.RuntimeDetour.dll",
+  "MonoMod.Utils.dll"
+]

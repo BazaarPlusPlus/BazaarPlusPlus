@@ -20,7 +20,6 @@ internal sealed class AndroidNativeSettingsSection
     private const string SectionObjectName = "BPP_SettingsSection";
     private const string NavigationObjectName = "BPP_SettingsNavigationToggle";
     private const string RowObjectPrefix = "BPP_SettingsRow_";
-    private const string HitAreaObjectName = "BPP_HitArea";
     private const float InactiveAlpha = 0.5f;
     private const float SplitContainerExtraHeight = 24f;
     private const float RefreshInterval = 0.5f;
@@ -111,14 +110,17 @@ internal sealed class AndroidNativeSettingsSection
             var entries = scrollSpy._entries;
             var content = scrollSpy._scrollRect?.content;
             var contactButton = dialog.ContactSupportButton;
-            var toggleDonor = FirstActive(
+            var toggleDonor = TouchSettingsTargets.FirstActive(
                 dialog._keywordLegend,
                 dialog._socketEffectLegend,
                 dialog._fastForwardFirstFight,
                 dialog._hideOpponentNamesToggle,
                 dialog._anonymousModeToggle
             );
-            var choiceDonor = FirstActive(dialog.ResolutionDropdown, dialog._languageSetting);
+            var choiceDonor = TouchSettingsTargets.FirstActive(
+                dialog.ResolutionDropdown,
+                dialog._languageSetting
+            );
             if (
                 entries == null
                 || entries.Length == 0
@@ -524,24 +526,15 @@ internal sealed class AndroidNativeSettingsSection
         var scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
         var group = _sectionRoot.GetComponent<VerticalLayoutGroup>();
         var spacingBefore = group?.spacing ?? 0f;
-        if (group != null)
-        {
-            _nativeSpacing ??= group.spacing;
-            var shortest = float.MaxValue;
-            foreach (var row in _rows)
-                if (row.Root.gameObject.activeSelf)
-                    shortest = Math.Min(shortest, row.Root.rect.height);
-            var missing = TouchMetrics.MissingTargetPixels(
-                (shortest + _nativeSpacing.Value) * scale,
-                Screen.dpi
-            );
-            var spacing = _nativeSpacing.Value + missing / scale;
-            if (Math.Abs(spacing - group.spacing) > 0.5f)
-            {
-                group.spacing = spacing;
-                RebuildLayout();
-            }
-        }
+        if (
+            TouchSettingsTargets.FitSpacing(
+                group,
+                _rows.Select(row => row.Root),
+                scale,
+                ref _nativeSpacing
+            )
+        )
+            RebuildLayout();
         var gap = group?.spacing ?? 0f;
 
         var minHitPx = float.MaxValue;
@@ -553,9 +546,10 @@ internal sealed class AndroidNativeSettingsSection
             if (!row.Root.gameObject.activeSelf)
                 continue;
             if (row.Choice != null)
-                minOptionPx = Math.Min(minOptionPx, FitOptions(row, scale));
+                minOptionPx = Math.Min(minOptionPx, row.Targets.FitOptions(row.Choice, scale));
             var control = (row.Toggle as Selectable) ?? (row.Choice as Selectable) ?? row.Action;
-            var hit = control == null ? null : EnsureHitArea(control, row.Root, gap);
+            var hit =
+                control == null ? null : TouchSettingsTargets.EnsureHitArea(control, row.Root, gap);
             if (hit != null)
             {
                 minHitPx = Math.Min(minHitPx, WorldHeight(hit) / WorldUnitsPerPixel(canvas));
@@ -583,59 +577,6 @@ internal sealed class AndroidNativeSettingsSection
         );
     }
 
-    // TMP_Dropdown copies its template item for each option. Grow the content with the item to
-    // preserve padding.
-    private static float FitOptions(RowView row, float scale)
-    {
-        var choice = row.Choice;
-        var template = choice?.template;
-        var item = template
-            ?.GetComponentInChildren<Toggle>(true)
-            ?.transform.TryCast<RectTransform>();
-        var content = item?.parent?.TryCast<RectTransform>();
-        var viewport = template?.GetComponent<ScrollRect>()?.viewport;
-        if (choice == null || template == null || item == null || content == null)
-            return 0f;
-        var native = row.NativeOptions ??= new OptionsGeometry(
-            template.sizeDelta,
-            content.sizeDelta,
-            content.anchoredPosition,
-            item.sizeDelta,
-            item.anchoredPosition
-        );
-        template.sizeDelta = native.TemplateSize;
-        content.sizeDelta = native.ContentSize;
-        content.anchoredPosition = native.ContentPosition;
-        item.sizeDelta = native.ItemSize;
-        item.anchoredPosition = native.ItemPosition;
-        var height = item.rect.height;
-        var missing = TouchMetrics.MissingTargetPixels(height * scale, Screen.dpi) / scale;
-        if (missing > 0.5f)
-        {
-            content.sizeDelta = new Vector2(content.sizeDelta.x, content.sizeDelta.y + missing);
-            content.anchoredPosition = new Vector2(
-                content.anchoredPosition.x,
-                content.anchoredPosition.y - missing * (1f - content.pivot.y)
-            );
-            item.sizeDelta = new Vector2(item.sizeDelta.x, item.sizeDelta.y + missing);
-            item.anchoredPosition = new Vector2(
-                item.anchoredPosition.x,
-                item.anchoredPosition.y + missing * (item.pivot.y - item.anchorMin.y)
-            );
-            height += missing;
-        }
-        // The list shrinks itself to its items when it opens, but never grows past the template.
-        var padding = content.rect.height - height;
-        var frame = template.rect.height - (viewport?.rect.height ?? template.rect.height);
-        var needed = Math.Max(1, choice.options.Count) * height + padding + frame;
-        if (needed > template.rect.height + 0.5f)
-            template.sizeDelta = new Vector2(
-                template.sizeDelta.x,
-                template.sizeDelta.y + needed - template.rect.height
-            );
-        return height * scale;
-    }
-
     private static float WorldUnitsPerPixel(Canvas? canvas)
     {
         if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
@@ -645,39 +586,6 @@ internal sealed class AndroidNativeSettingsSection
             return 1f;
         return WorldHeight(root) / Screen.height;
     }
-
-    private static RectTransform EnsureHitArea(Selectable control, RectTransform rowRoot, float gap)
-    {
-        var existing = control.transform.Find(HitAreaObjectName)?.TryCast<RectTransform>();
-        RectTransform hit;
-        if (existing != null)
-            hit = existing;
-        else
-        {
-            var area = new GameObject(HitAreaObjectName);
-            hit = area.AddComponent<RectTransform>();
-            hit.SetParent(control.transform, false);
-            hit.SetAsFirstSibling();
-            var image = area.AddComponent<Image>();
-            image.color = new Color(0f, 0f, 0f, 0f);
-            image.raycastTarget = true;
-        }
-        hit.anchorMin = new Vector2(0.5f, 0.5f);
-        hit.anchorMax = new Vector2(0.5f, 0.5f);
-        hit.pivot = new Vector2(0.5f, 0.5f);
-        var rowRect = rowRoot.rect;
-        var lossy = control.transform.lossyScale;
-        var rowLossy = rowRoot.lossyScale;
-        hit.sizeDelta = new Vector2(
-            rowRect.width * SafeRatio(rowLossy.x, lossy.x),
-            (rowRect.height + gap) * SafeRatio(rowLossy.y, lossy.y)
-        );
-        hit.position = rowRoot.TransformPoint(rowRect.center);
-        return hit;
-    }
-
-    private static float SafeRatio(float numerator, float denominator) =>
-        Math.Abs(denominator) < 1e-6f ? 1f : numerator / denominator;
 
     private static bool Overlaps(RectTransform above, RectTransform below)
     {
@@ -1019,22 +927,6 @@ internal sealed class AndroidNativeSettingsSection
         return -1;
     }
 
-    private static T? FirstActive<T>(params T?[] candidates)
-        where T : Component
-    {
-        foreach (var candidate in candidates)
-        {
-            if (candidate != null && candidate.gameObject.activeInHierarchy)
-                return candidate;
-        }
-        foreach (var candidate in candidates)
-        {
-            if (candidate != null)
-                return candidate;
-        }
-        return null;
-    }
-
     private static void ReportInstallFailure(
         string stage,
         string reason,
@@ -1172,16 +1064,8 @@ internal sealed class AndroidNativeSettingsSection
         public TMP_Dropdown? Choice { get; } = choice;
         public Button? Action { get; } = action;
 
-        public OptionsGeometry? NativeOptions { get; set; }
+        public TouchSettingsTargets Targets { get; } = new();
     }
-
-    private sealed record OptionsGeometry(
-        Vector2 TemplateSize,
-        Vector2 ContentSize,
-        Vector2 ContentPosition,
-        Vector2 ItemSize,
-        Vector2 ItemPosition
-    );
 
     private sealed class FooterRollback
     {

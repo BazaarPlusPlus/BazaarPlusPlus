@@ -12,7 +12,7 @@ internal static class UiActions
             throw new ArgumentNullException(nameof(button));
         if (handler == null)
             throw new ArgumentNullException(nameof(handler));
-        Il2CppUi.OnClick(button, () => Run(control, handler));
+        MobilePlatform.Port.OnClick(button, () => Run(control, handler));
     }
 
     public static void OnChanged(TMP_InputField field, string control, Action<string> handler)
@@ -21,7 +21,10 @@ internal static class UiActions
             throw new ArgumentNullException(nameof(field));
         if (handler == null)
             throw new ArgumentNullException(nameof(handler));
-        Il2CppUi.OnTextChanged(field, value => Run(control, () => handler(value ?? string.Empty)));
+        MobilePlatform.Port.OnTextChanged(
+            field,
+            value => Run(control, () => handler(value ?? string.Empty))
+        );
     }
 
     public static void Run(string control, Action handler) =>

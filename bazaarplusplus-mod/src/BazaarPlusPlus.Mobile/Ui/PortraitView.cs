@@ -111,7 +111,7 @@ internal sealed class PortraitView
             min = Vector2.Min(min, pixel);
             max = Vector2.Max(max, pixel);
         }
-        var frame = image.rectTransform.parent.Cast<RectTransform>().rect.size;
+        var frame = MobilePlatform.Port.Cast<RectTransform>(image.rectTransform.parent).rect.size;
         var fit = PortraitFrame.Fit(
             (source.x, source.y),
             (min.x, min.y, max.x, max.y),

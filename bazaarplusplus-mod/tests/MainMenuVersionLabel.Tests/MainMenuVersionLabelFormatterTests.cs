@@ -111,4 +111,30 @@ public sealed class MainMenuVersionLabelFormatterTests
             " Version: unknown ",
             MainMenuVersionLabelFormatter.Build(" ", "", MainMenuUpdateStatus.Updating)
         );
+
+    [Fact]
+    public void Ios_game_version_replaces_only_whole_macos_platform_tokens()
+    {
+        Assert.Equal(
+            "1.0.13639-prod-bppios-arm64-1d386c65",
+            MainMenuVersionLabelFormatter.IosGameVersion("1.0.13639-prod-macos-arm64-1d386c65")
+        );
+        Assert.Equal(
+            "1.0.11358-ptr-bppios-arm64-947c079a",
+            MainMenuVersionLabelFormatter.IosGameVersion("1.0.11358-ptr-MacOS-arm64-947c079a")
+        );
+        Assert.Equal(
+            "1.0.13639-prod-ios-arm64-1d386c65",
+            MainMenuVersionLabelFormatter.IosGameVersion("1.0.13639-prod-ios-arm64-1d386c65")
+        );
+        Assert.Equal("macosx-1.0.0", MainMenuVersionLabelFormatter.IosGameVersion("macosx-1.0.0"));
+        Assert.Equal(string.Empty, MainMenuVersionLabelFormatter.IosGameVersion(string.Empty));
+        Assert.Equal(
+            " Version: 1.0.13639-prod-bppios-arm64-1d386c65 | BPP 6.8.0 ",
+            MainMenuVersionLabelFormatter.Build(
+                MainMenuVersionLabelFormatter.IosGameVersion("1.0.13639-prod-macos-arm64-1d386c65"),
+                "6.8.0"
+            )
+        );
+    }
 }

@@ -5,7 +5,6 @@ using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Localization;
-using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Previews;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar.Tooltips;
@@ -66,7 +65,7 @@ internal sealed class AndroidRunSkillImpactTooltip(
     )
     {
         var label = passive.textObject;
-        if (_floors.Count != 0 && Il2CppUi.IsAlive(label))
+        if (_floors.Count != 0 && label != null && !label.WasCollected)
         {
             var layout = label.GetComponent<LayoutElement>();
             if (layout != null && _floors.Remove(layout.GetInstanceID(), out var floor))
@@ -89,7 +88,7 @@ internal sealed class AndroidRunSkillImpactTooltip(
     // TMPTrueHeight leaves paragraph spacing out of the passive block's height.
     private void Fit(TMP_Text? label)
     {
-        if (!Il2CppUi.IsAlive(label))
+        if (label == null || label.WasCollected)
             return;
         var layout = label.GetComponent<LayoutElement>();
         if (layout == null)

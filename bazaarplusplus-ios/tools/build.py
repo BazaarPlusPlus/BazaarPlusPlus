@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Build the BazaarPlusPlus App: UnityFramework with static Mono and corlib AOT, then the host that embeds it."""
+import argparse
+import hashlib
+import sys
+import json
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('target', choices=['simulator', 'device'])
+    parser.add_argument('--game-app', type=Path, help='Mac game bundle (defaults to BPP_IOS_GAME_APP or local Steam library)')
+    parser.add_argument('--mod-dir', type=Path, help='directory containing BazaarPlusPlus.dll and managed dependencies')
+    parser.add_argument('--fmod-stub', action='store_true', help='allow a silent demo build when the licensed package is missing')
+    parser.add_argument('--unsigned', action='store_true', help='compile a device app without provisioning')
+    parser.add_argument('--app-only', action='store_true', help='restage game/mod and reuse the last compiled UnityFramework')
+    args = parser.parse_args()
+    sim = args.target == 'simulator'
+    if sim and args.unsigned:
+        parser.error('--unsigned applies only to device')
+    sdk = 'iphonesimulator' if sim else 'iphoneos'
+    flavor = 'sim-aot' if sim else 'device'
+    source = ROOT / 'runtime/engine/shell/Builds' / ('iOSRelease' if sim else 'iOSDevice')
+    out = ROOT / 'build/ios' / args.target
+    (ROOT / 'build/logs').mkdir(parents=True, exist_ok=True)
+    fmod = json.loads((ROOT / 'toolchain.lock.json').read_text())['fmodRequired']
+    package = ROOT / 'build/vendor' / fmod['unityPackage']['filename']
+    silent = not package.is_file()
+    if silent and not args.fmod_stub:
+        parser.error(f'Place FMOD at {package} or use --fmod-stub for a silent demo')
+    if silent:
+        print('FMOD package absent. Building a silent demo.', flush=True)
+    stage = [sys.executable, str(ROOT / 'tools/stage-bundled-game.py'), args.target]
+    if args.game_app:
+        stage += ['--game-app', str(args.game_app)]
+    if args.mod_dir:
+        stage += ['--mod-dir', str(args.mod_dir)]
+    subprocess.run(stage, check=True)
+    managed = out / 'GameData/Data/Managed'
+    marker = out / 'fmod-stub'
+    log = ROOT / f'build/logs/ios-{args.target}.log'
+    print(f'Xcode build log: {log}', flush=True)
+    with log.open('w') as output:
+        if args.app_only:
+            receipt = ROOT / f'build/aot-{args.target}/corlib.sha256'
+            digest = hashlib.sha256((managed / 'mscorlib.dll').read_bytes()).hexdigest()
+            if not receipt.exists() or receipt.read_text().split()[0] != digest or marker.exists() != silent:
+                parser.error('Run a full build first (same corlib and FMOD mode required)')
+        else:
+            build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output)
+            if silent:
+                marker.touch()
+            else:
+                marker.unlink(missing_ok=True)
+        subprocess.run([sys.executable, str(ROOT / 'tools/generate-xcodeproj.py')], check=True)
+        signing = [] if sim else (['CODE_SIGNING_ALLOWED=NO'] if args.unsigned else ['-allowProvisioningUpdates'])
+        subprocess.run(['xcodebuild', '-project', str(ROOT / 'app/BazaarPlusPlus.xcodeproj'),
+                        '-scheme', 'BazaarPlusPlus', '-configuration', 'Release', '-sdk', sdk,
+                        '-destination', 'generic/platform=' + ('iOS Simulator' if sim else 'iOS'),
+                        '-derivedDataPath', str(out / 'app-derived'), 'ARCHS=arm64',
+                        *signing, 'build'], stdout=output, stderr=subprocess.STDOUT, check=True)
+    app = out / f'app-derived/Build/Products/Release-{sdk}/BazaarPlusPlus.app'
+    if not args.unsigned:
+        subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    print(app)
+
+
+def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod, output):
+    export = out / 'export'
+    export.mkdir(parents=True, exist_ok=True)
+    # A generated copy keeps the stock IL2CPP export available for comparison.
+    subprocess.run(['rsync', '-a', '--delete', str(source) + '/', str(export) + '/'], check=True)
+    if not sim:
+        prepared = out / 'engine'
+        subprocess.run(['python3', str(ROOT / 'runtime/engine/prepare-device.py'),
+                        str(source / 'Libraries/libiPhone-lib.a'), str(prepared)], check=True)
+        shutil.copy2(prepared / 'libiPhone-lib.a', export / 'Libraries/libiPhone-lib.a')
+        shutil.copy2(prepared / 'UnityICallRegistration.cpp',
+                     export / 'Il2CppOutputProject/Source/il2cppOutput/UnityICallRegistration.cpp')
+    if not silent:
+        subprocess.run([sys.executable, str(ROOT / 'middleware/fmod/prepare.py'), target], check=True)
+    for plugin in ['sqlite', 'alembic']:
+        subprocess.run([sys.executable, str(ROOT / f'middleware/{plugin}/build.py'), target], check=True)
+    subprocess.run(['bash', str(ROOT / 'runtime/mono/build-aot.sh'), target, str(managed)], check=True)
+    subprocess.run(['bash', str(ROOT / 'runtime/build-static.sh'), target,
+                    *(['--fmod-stub'] if silent else [])], check=True)
+    project = export / 'Unity-iPhone.xcodeproj/project.pbxproj'
+    doc = json.loads(subprocess.check_output(['plutil', '-convert', 'json', '-o', '-', str(project)]))
+    objects = doc['objects']
+    framework = next(v for v in objects.values() if v.get('isa') == 'PBXNativeTarget' and v.get('name') == 'UnityFramework')
+    game_targets = {k for k,v in objects.items() if v.get('isa') == 'PBXNativeTarget' and v.get('name') == 'GameAssembly'}
+    framework['dependencies'] = [k for k in framework.get('dependencies', []) if objects[k].get('target') not in game_targets]
+    for phase_id in framework['buildPhases']:
+        phase = objects[phase_id]
+        phase['files'] = [k for k in phase.get('files', []) if objects.get(objects[k].get('fileRef'), {}).get('path') != 'libGameAssembly.a']
+    mono = ROOT / f'build/mono-{flavor}-arm64/lib'
+    archives = [ROOT / f'build/shim-static-{target}/libshim.a', mono / 'libmonoboehm-2.0.a', mono / 'libmono-native.a', ROOT / f'build/aot-{target}/libcorlib-aot.a']
+    archives.append(ROOT / f'build/sqlite-{target}/libsqlite.a')
+    archives.append(ROOT / f'build/alembic-{target}/cmake/libabci.a')
+    if not silent:
+        archives.extend(ROOT / f'build/fmod-{target}' / name for name in
+                        fmod['simulatorLibraries' if sim else 'deviceLibraries'])
+    if not sim:
+        # The device engine archive includes unused editor/encoder routines whose
+        # dependencies are absent from the player. Strip those, but retain runtime
+        # entry points reached via dlsym rather than ordinary linker references.
+        symbols = subprocess.check_output(['xcrun', 'nm', '-gjU', *map(str, archives)], text=True)
+        # Mono resolves public C entry points. Compiler block descriptors contain
+        # control characters and must not become response-file linker roots.
+        roots = sorted({line.strip() for line in symbols.splitlines()
+                        if re.fullmatch(r'_[A-Za-z][A-Za-z0-9_]*', line.strip())})
+        retained = out / 'runtime-symbols.ldflags'
+        retained.write_text(''.join(f'-Wl,-u,{symbol}\n' for symbol in roots))
+    for config in objects[framework['buildConfigurationList']]['buildConfigurations']:
+        settings = objects[config]['buildSettings']
+        flags = settings.get('OTHER_LDFLAGS', [])
+        assert isinstance(flags, list)
+        flags = [f for f in flags if 'il2cpp.a' not in f]
+        for archive in archives:
+            flags += ['-force_load', str(archive)]
+        for name in ['Security', 'GSS', 'CoreAudio', 'AudioToolbox', 'AVFoundation']:
+            flags += ['-framework', name]
+        flags += ['-lz', '-liconv', '-lc++', '-Wl,-export_dynamic', '-Wl,-no_deduplicate']
+        if not sim:
+            flags += ['@' + str(retained)]
+        settings['OTHER_LDFLAGS'] = flags
+        settings['GCC_SYMBOLS_PRIVATE_EXTERN'] = 'NO'
+        settings['DEAD_CODE_STRIPPING'] = 'NO' if sim else 'YES'
+    if not sim:
+        sources = next(objects[k] for k in framework['buildPhases'] if objects[k]['isa'] == 'PBXSourcesBuildPhase')
+        for index, name in enumerate(['UnityClassRegistration.cpp', 'UnityICallRegistration.cpp']):
+            ref, build = f'ABCDEF0000000000000000{index}0', f'ABCDEF0000000000000000{index}1'
+            objects[ref] = {'isa': 'PBXFileReference', 'lastKnownFileType': 'sourcecode.cpp.cpp', 'path': f'Il2CppOutputProject/Source/il2cppOutput/{name}', 'sourceTree': 'SOURCE_ROOT'}
+            objects[build] = {'isa': 'PBXBuildFile', 'fileRef': ref}
+            sources['files'].append(build)
+    filesystem = export / 'Classes/Unity/Filesystem.mm'
+    contents = filesystem.read_text()
+    contents = '#include <stdlib.h>\n' + contents.replace('    static const char* dir = NULL;', '    const char* override = getenv("BPP_GAME_ROOT");\n    if (override && *override) return override;\n    static const char* dir = NULL;')
+    filesystem.write_text(contents)
+    project.write_bytes(plistlib.dumps(doc))
+    subprocess.run(['xcodebuild', '-project', str(project.parent), '-scheme', 'UnityFramework',
+                    '-configuration', 'Release', '-sdk', sdk,
+                    '-destination', 'generic/platform=' + ('iOS Simulator' if sim else 'iOS'),
+                    '-derivedDataPath', str(out / 'derived'),
+                    'ARCHS=arm64', 'CODE_SIGNING_ALLOWED=NO', 'build'],
+                   stdout=output, stderr=subprocess.STDOUT, check=True)
+
+if __name__ == '__main__':
+    main()

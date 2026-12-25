@@ -4,6 +4,7 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.Tooltips;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
@@ -19,6 +20,9 @@ namespace BazaarPlusPlus.Patches.Tooltips;
 )]
 internal static class BppTooltipSectionRenderPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     internal const string EnchantWithNativeSectionKey = "enchant-preview-with-native";
     internal const string EnchantAfterQuestSectionKey = "enchant-preview-after-quest";
     internal const string EnchantWithoutNativeSectionKey = "enchant-preview-without-native";

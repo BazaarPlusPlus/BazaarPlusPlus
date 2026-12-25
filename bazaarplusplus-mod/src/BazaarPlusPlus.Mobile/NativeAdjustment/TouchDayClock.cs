@@ -90,7 +90,7 @@ internal sealed class TouchDayClock
     {
         if (!_adjusted)
             return;
-        if (Il2CppUi.IsAlive(_anchor))
+        if (MobilePlatform.Port.IsAlive(_anchor))
         {
             // An animation's newer value belongs to the game; restore only our own writes.
             if (_anchor.localPosition == _writtenPosition && _writtenPosition != _originalPosition)
@@ -103,7 +103,7 @@ internal sealed class TouchDayClock
 
     private Transform? Find()
     {
-        if (Il2CppUi.IsAlive(_found))
+        if (MobilePlatform.Port.IsAlive(_found))
             return _found;
         _found = null;
         _anchor = null;
@@ -111,7 +111,7 @@ internal sealed class TouchDayClock
             return null;
         _searchCooldown = SearchEvery;
         _found = _host.FindDayClock();
-        return Il2CppUi.IsAlive(_found) ? _found : null;
+        return MobilePlatform.Port.IsAlive(_found) ? _found : null;
     }
 
     private static bool TryScreenBox(MeshRenderer[] renderers, Camera camera, out ScreenBox box)
@@ -122,7 +122,7 @@ internal sealed class TouchDayClock
         foreach (var renderer in renderers)
         {
             if (
-                !Il2CppUi.IsAlive(renderer)
+                !MobilePlatform.Port.IsAlive(renderer)
                 || !renderer.enabled
                 || !renderer.gameObject.activeInHierarchy
             )

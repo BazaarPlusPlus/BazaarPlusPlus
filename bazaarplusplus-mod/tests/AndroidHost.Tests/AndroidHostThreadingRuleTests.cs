@@ -235,13 +235,13 @@ public sealed class AndroidHostThreadingRuleTests
             .Value.Types.Where(type => historyTypes.Contains(type.FullName))
             .ToArray();
         Assert.Equal(historyTypes.Length, history.Length);
-        // The Mobile UI's own listener helper adds a raw listener too; a renamed member would
+        // The Mobile Platform Port adds raw listeners too; a renamed member would
         // otherwise lift the ban unseen.
-        const string listeners = "BazaarPlusPlus.Mobile.Il2CppUi";
+        const string listeners = "BazaarPlusPlus.Mobile.IMobilePlatformPort";
         string[] listenerMethods = ["OnClick", "OnValueChanged", "OnTextChanged"];
         var listenerType = Host.Value.Types.Single(type => type.FullName == listeners);
         foreach (var name in listenerMethods)
-            _ = listenerType.MethodClosure(name);
+            Assert.Contains(listenerType.Methods, method => method.Name == name);
 
         var violations = history
             .SelectMany(type => type.Methods)

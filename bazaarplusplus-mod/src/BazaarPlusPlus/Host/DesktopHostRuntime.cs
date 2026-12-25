@@ -29,13 +29,46 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Host;
 
+/// <summary>
+/// What a Mono host adapter (the BepInEx desktop plugin, the iOS port) supplies to
+/// <see cref="DesktopHostRuntime"/>.
+/// </summary>
+internal sealed class MonoHostOptions
+{
+    public MonoHostOptions(
+        IBppLogSink logSink,
+        Func<IBppSettingsStore> openSettings,
+        IPathProvider paths,
+        string pluginAssemblyPath,
+        bool selfUpdate = true
+    )
+    {
+        LogSink = logSink ?? throw new ArgumentNullException(nameof(logSink));
+        OpenSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
+        Paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        PluginAssemblyPath = pluginAssemblyPath ?? string.Empty;
+        SelfUpdate = selfUpdate;
+    }
+
+    public IBppLogSink LogSink { get; }
+
+    /// <summary>Opened after logging is installed, so a broken settings file is logged.</summary>
+    public Func<IBppSettingsStore> OpenSettings { get; }
+
+    /// <summary>Resolved by the host before it starts.</summary>
+    public IPathProvider Paths { get; }
+
+    /// <summary>The mod assembly; its <c>.version</c> sidecar names the Product Release.</summary>
+    public string PluginAssemblyPath { get; }
+
+    /// <summary>Whether the main menu checks for and stages updates; false where the mod ships inside the App.</summary>
+    public bool SelfUpdate { get; }
+}
+
 internal sealed class DesktopHostRuntime
 {
     private readonly MonoBehaviour _owner;
-    private readonly IBppLogSink _logSink;
-    private readonly Func<IBppSettingsStore> _openSettings;
-    private readonly IPathProvider _paths;
-    private readonly string _pluginAssemblyPath;
+    private readonly MonoHostOptions _options;
     private readonly Harmony _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
     private DesktopComposition? _composition;
     private ModApiSession? _modApiSession;
@@ -49,35 +82,31 @@ internal sealed class DesktopHostRuntime
 
     // Install logging before opening settings so a broken settings file is reported.
     // The assembly's .version sidecar supplies the Product Release.
-    public DesktopHostRuntime(
-        MonoBehaviour owner,
-        IBppLogSink logSink,
-        Func<IBppSettingsStore> openSettings,
-        IPathProvider paths,
-        string pluginAssemblyPath
-    )
+    public DesktopHostRuntime(MonoBehaviour owner, MonoHostOptions options)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        _logSink = logSink ?? throw new ArgumentNullException(nameof(logSink));
-        _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
-        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
-        _pluginAssemblyPath = pluginAssemblyPath ?? string.Empty;
+        _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     public void Start()
     {
-        BppLog.Install(_logSink);
+        BppLog.Install(_options.LogSink);
         NativeGameTypography.InitializeForCurrentThread();
         var phase = PluginInitializationPhase.PluginVersion;
         try
         {
-            BppPluginVersion.Initialize(_pluginAssemblyPath);
+            BppPluginVersion.Initialize(_options.PluginAssemblyPath);
 
-            var settingsStore = _openSettings();
+            var settingsStore = _options.OpenSettings();
 
             phase = PluginInitializationPhase.Composition;
             var gameBuild = GameBuildProbe.Resolve();
-            _composition = new DesktopComposition(settingsStore, gameBuild, _paths);
+            _composition = new DesktopComposition(
+                settingsStore,
+                gameBuild,
+                _options.Paths,
+                _options.SelfUpdate
+            );
 
             var services = _composition.Services;
             var dataRoot = services.Paths.DataRootDirectoryPath;
@@ -154,6 +183,12 @@ internal sealed class DesktopHostRuntime
             CleanupFailedInitialization();
             throw;
         }
+    }
+
+    public void OnApplicationPause(bool paused)
+    {
+        if (!_teardownStarted)
+            _composition?.OnApplicationPause(paused);
     }
 
     public void Stop()

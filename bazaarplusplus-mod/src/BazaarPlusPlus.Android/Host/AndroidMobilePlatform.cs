@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.GameInterop.CardRental;
 using BazaarPlusPlus.Core.Cards;
@@ -8,6 +9,7 @@ using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Mobile;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Android.Host;
@@ -18,6 +20,23 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     private readonly AndroidVaultBounds _vault = new();
 
     public IDisposable EnterMainThread() => AndroidMainThread.Host.Enter();
+
+    public bool IsAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
+        value != null && !value.WasCollected;
+
+    public T Cast<T>(UnityEngine.Object value)
+        where T : UnityEngine.Object => value.Cast<T>();
+
+    public void SetWordWrapping(TMP_Text label, bool wrap) => label.enableWordWrapping = wrap;
+
+    public void OnClick(Button button, Action onTap) =>
+        button.onClick.AddListener((UnityAction)onTap);
+
+    public void OnValueChanged(Toggle toggle, Action<bool> onChanged) =>
+        toggle.onValueChanged.AddListener((UnityAction<bool>)onChanged);
+
+    public void OnTextChanged(TMP_InputField field, Action<string> onChanged) =>
+        field.onValueChanged.AddListener((UnityAction<string>)onChanged);
 
     public NativeSkinArt ReadNativeSkinArt()
     {

@@ -56,7 +56,7 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
     private void LateUpdate()
     {
         if (
-            _config?.EnableClassicHeroSelectionConfig.Value != true
+            _config?.EnableClassicHeroSelectionConfig?.Value != true
             || SceneLoader.ActiveScene != SceneID.HeroSelectScene
             || Data.HasActiveRun
         )

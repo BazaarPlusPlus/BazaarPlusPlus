@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Cards.CardRental;
 using BazaarPlusPlus.Core.Cards.LiveCards;
@@ -14,6 +15,19 @@ internal interface IMobilePlatformPort
     // Awaits started in this scope resume on the main thread. A host whose main thread
     // already carries the context returns an empty scope.
     IDisposable EnterMainThread();
+
+    bool IsAlive([NotNullWhen(true)] UnityEngine.Object? value);
+
+    T Cast<T>(UnityEngine.Object value)
+        where T : UnityEngine.Object;
+
+    void SetWordWrapping(TMP_Text label, bool wrap);
+
+    void OnClick(Button button, Action onTap);
+
+    void OnValueChanged(Toggle toggle, Action<bool> onChanged);
+
+    void OnTextChanged(TMP_InputField field, Action<string> onChanged);
 
     NativeSkinArt ReadNativeSkinArt();
 

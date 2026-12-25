@@ -43,10 +43,13 @@ using BazaarPlusPlus.GameInterop.RunLifecycle;
 using BazaarPlusPlus.GameInterop.RunSnapshot;
 using BazaarPlusPlus.GameInterop.StaticCards;
 using BazaarPlusPlus.GameInterop.Tooltips;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
+using BazaarPlusPlus.Mobile;
+using BazaarPlusPlus.Mobile.Previews;
 using BazaarPlusPlus.ModApi.Clients;
 using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.Patches.PostCombatImpact;
@@ -88,6 +91,10 @@ internal sealed class DesktopComposition : IDisposable
     private BazaarDbLinkClient? _accountLinkClientRef;
     private PvpBattleCatalog? _pvpBattleCatalog;
 
+    internal static SettingsPlatform SettingsTarget =>
+        TouchPlatform.IsMobile ? SettingsPlatform.Mobile : SettingsPlatform.Desktop;
+    internal static string BundlePlatform => HostPlatformKey.IsIos ? "ios" : "desktop";
+
     public IBppServices Services => _services;
     public RunLifecycleModule RunLifecycle => _runLifecycle;
 
@@ -106,7 +113,8 @@ internal sealed class DesktopComposition : IDisposable
     public DesktopComposition(
         IBppSettingsStore settingsStore,
         GameBuildInfo gameBuild,
-        IPathProvider paths
+        IPathProvider paths,
+        bool selfUpdate = true
     )
     {
         if (settingsStore == null)
@@ -123,7 +131,7 @@ internal sealed class DesktopComposition : IDisposable
             new EncounterStateProbe(),
             new RunSnapshotProbe(),
             gameBuild,
-            SettingsPlatform.Desktop
+            SettingsTarget
         );
         _services = _core.Services;
         var eventBus = _services.EventBus;
@@ -211,7 +219,7 @@ internal sealed class DesktopComposition : IDisposable
         _bundleSealCoordinator = DesktopBundleSealCoordinator.Create(
             _services,
             bundlerVersion: BppPluginVersion.Current,
-            platform: "desktop"
+            platform: BundlePlatform
         );
 
         _core.Register(_runLifecycle);
@@ -254,8 +262,33 @@ internal sealed class DesktopComposition : IDisposable
             })
         );
         var overlayPanelHostMount = new OverlayPanelHostMount();
-        _settingsDockRegistry.Register(HistoryPanelHotkeyDockEntry.Create());
-        _settingsDockRegistry.Register(UpgradePreviewActivationSettingsDockEntry.Create());
+        if (TouchPlatform.IsMobile)
+        {
+            // Before any touch surface builds Mobile UI (ADR-0025).
+            MobilePlatform.Install(new TouchMobilePlatform(() => overlayPanelHostMount.Host));
+            var upgradePreview = TouchUpgradePreviewSetting.Bind(settingsStore);
+            TouchUpgradePreview.Bind(
+                upgradePreview,
+                static () => !MobilePlatform.Port.PlayState().PreviewsUpgrade
+            );
+            TouchEnchantPreviewHost.Preview =
+                new TouchEnchantPreview<TheBazaar.Tooltips.CardTooltipData>(
+                    new TouchEnchantPreviewHost(),
+                    () => _services.Config.EnchantPreviewModeConfig.Value,
+                    () => TooltipEncounterProbeReader.ReadChoice(_services.EncounterState)
+                );
+            _patchFeatures.TouchEnchantPreview = TouchEnchantPreviewHost.Preview;
+            _patchFeatures.BeginTouchUpgradeTooltip = TouchUpgradePreview.BeginTooltip;
+            _settingsDockRegistry.Register(
+                HistoryPanelHotkeyDockEntry.Create(resolveHotkeyDisplay: null)
+            );
+            _settingsDockRegistry.Register(TouchUpgradePreviewSetting.DockEntry(upgradePreview));
+        }
+        else
+        {
+            _settingsDockRegistry.Register(HistoryPanelHotkeyDockEntry.Create());
+            _settingsDockRegistry.Register(UpgradePreviewActivationSettingsDockEntry.Create());
+        }
         _settingsDockRegistry.Register(
             DetailedPreviewSettingsDockEntry.Create(enabled =>
             {
@@ -284,19 +317,29 @@ internal sealed class DesktopComposition : IDisposable
         )
             GraphicsUpscalingSettingsDockEntry.RegisterAll(_settingsDockRegistry);
         _settingsDockRegistry.Register(AnimatedHeroPortraitsSettingsDockEntry.Create());
-        _settingsDockRegistry.Register(ClassicHeroSelectionSettingsDockEntry.Create());
+        TouchGraphicsSettings? graphics = null;
+        if (TouchPlatform.IsMobile)
+        {
+            graphics = new TouchGraphicsSettings(settingsStore);
+            graphics.Register(_settingsDockRegistry);
+        }
+        else
+            _settingsDockRegistry.Register(ClassicHeroSelectionSettingsDockEntry.Create());
 
         _mountables.Register(new UploadPumpMount());
-        _mountables.Register(
-            new ComponentMount<LiveStreamOverlayObserver>(
-                (observer, services) => observer.Initialize(services)
-            )
-        );
-        _mountables.Register(
-            new ComponentMount<ClassicHeroSelectionController>(
-                (controller, services) => controller.Initialize(services.Config)
-            )
-        );
+        if (!TouchPlatform.IsMobile)
+        {
+            _mountables.Register(
+                new ComponentMount<LiveStreamOverlayObserver>(
+                    (observer, services) => observer.Initialize(services)
+                )
+            );
+            _mountables.Register(
+                new ComponentMount<ClassicHeroSelectionController>(
+                    (controller, services) => controller.Initialize(services.Config)
+                )
+            );
+        }
         _mountables.Register(
             new ComponentMount<MainMenuRankPlaqueController>(
                 (controller, services) => controller.Initialize(services.Config)
@@ -331,11 +374,15 @@ internal sealed class DesktopComposition : IDisposable
                 _patchFeatures.CollectionInspection
             )
         );
-        _mountables.Register(
-            new ComponentMount<CombatReplayVideoRecorder>((c, s) => c.Initialize(s))
-        );
+        if (!TouchPlatform.IsMobile)
+        {
+            _mountables.Register(
+                new ComponentMount<CombatReplayVideoRecorder>((c, s) => c.Initialize(s))
+            );
+        }
         _mountables.Register(new ComponentMount<CombatStatusBar>((c, s) => c.Initialize(s)));
-        _mountables.Register(new ComponentMount<NativeMusicNotePreviewController>());
+        if (!TouchPlatform.IsMobile)
+            _mountables.Register(new ComponentMount<NativeMusicNotePreviewController>());
         _mountables.Register(
             new ComponentMount<AnimatedHeroPortraitController>(
                 (controller, services) =>
@@ -345,29 +392,33 @@ internal sealed class DesktopComposition : IDisposable
                 }
             )
         );
-        var pairedTooltipHost = new NativePairedTooltipHost();
-        _mountables.Register(
-            new ComponentMount<PostCombatImpactController>(
-                (c, _) =>
-                    c.Initialize(
-                        _postCombatImpactModule,
-                        new NativePostCombatImpactTooltipView(
-                            _nativeCardPreviewHost,
-                            pairedTooltipHost
+        if (!TouchPlatform.IsMobile)
+        {
+            var pairedTooltipHost = new NativePairedTooltipHost();
+            _mountables.Register(
+                new ComponentMount<PostCombatImpactController>(
+                    (c, _) =>
+                        c.Initialize(
+                            _postCombatImpactModule,
+                            new NativePostCombatImpactTooltipView(
+                                _nativeCardPreviewHost,
+                                pairedTooltipHost
+                            )
                         )
-                    )
-            )
-        );
+                )
+            );
+        }
         _mountables.Register(
             new ComponentMount<EndOfRunCaptureDriver>(
                 (driver, services) => driver.Initialize(_endOfRunCaptureWorkflow, services)
             )
         );
-        _mountables.Register(
-            new ComponentMount<MainMenuVersionCheckController>(
-                (c, services) => c.Initialize(services)
-            )
-        );
+        if (selfUpdate)
+            _mountables.Register(
+                new ComponentMount<MainMenuVersionCheckController>(
+                    (c, services) => c.Initialize(services)
+                )
+            );
         _mountables.Register(
             new HistoryPanelMount(
                 combatReplayRuntime: () => _combatReplayModule.Runtime,
@@ -385,18 +436,23 @@ internal sealed class DesktopComposition : IDisposable
                 _buildRecommendationRepository
             )
         );
+        if (graphics != null)
+            _mountables.Register(new TouchHudMount(graphics));
         _mountables.Register(
             new ComponentMount<CosmeticNameOverlayObserver>(
                 (observer, services) => observer.Initialize(services.Config)
             )
         );
-        _mountables.Register(new ComponentMount<VoiceLineDisplayDispatcher>());
-        _mountables.Register(new ComponentMount<VersionLabelScanner>());
-        _mountables.Register(
-            new ComponentMount<TooltipModifierRefreshController>(
-                (c, s) => c.Initialize(s.Config, s.EncounterState, _nativeCardPreviewHost)
-            )
-        );
+        if (!TouchPlatform.IsMobile)
+        {
+            _mountables.Register(new ComponentMount<VoiceLineDisplayDispatcher>());
+            _mountables.Register(new ComponentMount<VersionLabelScanner>());
+            _mountables.Register(
+                new ComponentMount<TooltipModifierRefreshController>(
+                    (c, s) => c.Initialize(s.Config, s.EncounterState, _nativeCardPreviewHost)
+                )
+            );
+        }
     }
 
     public void AttachCombatReplayRuntime(CombatReplayRuntime runtime) =>
@@ -408,6 +464,19 @@ internal sealed class DesktopComposition : IDisposable
         _accountLinkClientRef = client;
 
     public void Start() => _core.Start();
+
+    public void OnApplicationPause(bool paused)
+    {
+        if (!paused)
+        {
+            _bundleSealCoordinator.Resume();
+            return;
+        }
+
+        _runLoggingModule.FlushPendingWrites(TimeSpan.FromMilliseconds(500));
+        _runSkillImpactModule.Flush();
+        _bundleSealCoordinator.Pause();
+    }
 
     public void Dispose()
     {

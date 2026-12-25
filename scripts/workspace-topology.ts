@@ -21,7 +21,11 @@ export const SHARED = [
   UI
 ] as const;
 
-export const PROJECTS = [...PRODUCTS, ...SHARED];
+// The local iOS demo needs a Mac with a provisioned Unity installation and game data.
+export const LOCAL_PROJECTS = [
+  { name: 'ios', dir: 'bazaarplusplus-ios', bun: 'none' }
+] as const;
+export const PROJECTS = [...PRODUCTS, ...SHARED, ...LOCAL_PROJECTS];
 // Design, runs and release run checks from the root. The others check in their own directories.
 export const SELF_CHECKED = [...PRODUCTS, UI];
 

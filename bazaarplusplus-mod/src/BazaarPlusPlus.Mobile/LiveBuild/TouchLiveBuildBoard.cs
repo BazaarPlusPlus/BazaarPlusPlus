@@ -170,7 +170,7 @@ internal sealed class TouchLiveBuildBoard
             TextAlignmentOptions.Center,
             UiKit.TextColor
         );
-        Il2CppUi.SetWordWrapping(label, false);
+        MobilePlatform.Port.SetWordWrapping(label, false);
         label.overflowMode = TextOverflowModes.Ellipsis;
         var tag = (root, background, label);
         _tagPool.Add(tag);

@@ -122,6 +122,34 @@ public sealed class ItemEnchantPreviewTests
     }
 
     [Fact]
+    public void Direct_touch_switch_keeps_only_the_incoming_cards_upgrade_until_close()
+    {
+        var previous = new ItemCard { Type = ECardType.Item };
+        var incoming = new ItemCard { Type = ECardType.Item };
+        var latched = new[] { previous, incoming };
+        var released = latched.Where(card =>
+            UpgradePreviewCardLatch.ShouldReleaseLatch(
+                isCursorOverCard: ReferenceEquals(card, previous),
+                previewActive: false,
+                controllerCard: card,
+                keepCard: incoming
+            )
+        );
+        Assert(
+            ReferenceEquals(released.Single(), previous),
+            "A direct switch must preserve the incoming preview even before the cursor moves."
+        );
+        Assert(
+            UpgradePreviewCardLatch.ShouldReleaseLatch(
+                isCursorOverCard: true,
+                previewActive: false,
+                controllerCard: incoming
+            ),
+            "Closing the tooltip must release the incoming card too."
+        );
+    }
+
+    [Fact]
     public void Candidate_selection_excludes_the_current_enchantment_and_honours_a_restriction()
     {
         var candidates = ItemEnchantPreviewCandidateSelector.SelectCandidates(

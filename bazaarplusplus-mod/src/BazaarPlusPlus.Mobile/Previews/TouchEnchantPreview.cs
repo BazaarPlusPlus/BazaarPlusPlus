@@ -142,7 +142,7 @@ internal sealed class TouchEnchantPreview<TTooltip>
     // Raise the passive block's minimum height to prevent overlap with adjacent sections.
     public void Fit(TMP_Text? label)
     {
-        if (!Il2CppUi.IsAlive(label))
+        if (!MobilePlatform.Port.IsAlive(label))
             return;
         var layout = label.GetComponent<LayoutElement>();
         if (layout == null)
@@ -158,7 +158,7 @@ internal sealed class TouchEnchantPreview<TTooltip>
 
     private void RestoreFloor(TMP_Text? label)
     {
-        if (_floors.Count == 0 || !Il2CppUi.IsAlive(label))
+        if (_floors.Count == 0 || !MobilePlatform.Port.IsAlive(label))
             return;
         var layout = label.GetComponent<LayoutElement>();
         if (layout != null && _floors.Remove(layout.GetInstanceID(), out var floor))
@@ -220,11 +220,11 @@ internal sealed class TouchEnchantPreview<TTooltip>
 
     private static float RenderedFontPixels(TMP_Text? label)
     {
-        if (!Il2CppUi.IsAlive(label))
+        if (!MobilePlatform.Port.IsAlive(label))
             return 0f;
         var parent = label.canvas;
-        var canvas = Il2CppUi.IsAlive(parent) ? parent.rootCanvas : null;
-        if (!Il2CppUi.IsAlive(canvas))
+        var canvas = MobilePlatform.Port.IsAlive(parent) ? parent.rootCanvas : null;
+        if (!MobilePlatform.Port.IsAlive(canvas))
             return 0f;
         var canvasScale = canvas.transform.lossyScale.y;
         var relative = canvasScale > 0f ? label.transform.lossyScale.y / canvasScale : 1f;

@@ -23,9 +23,9 @@ internal sealed class NativeSkin
     {
         get
         {
-            return !Il2CppUi.IsAlive(_art.Button)
-                || !Il2CppUi.IsAlive(_art.Frame)
-                || !Il2CppUi.IsAlive(_art.TagFrame);
+            return !MobilePlatform.Port.IsAlive(_art.Button)
+                || !MobilePlatform.Port.IsAlive(_art.Frame)
+                || !MobilePlatform.Port.IsAlive(_art.TagFrame);
         }
     }
 
@@ -103,7 +103,7 @@ internal sealed class NativeSkin
         var toggle = rect.gameObject.AddComponent<Toggle>();
         toggle.targetGraphic = hitArea;
         toggle.SetIsOnWithoutNotify(value);
-        Il2CppUi.OnValueChanged(toggle, onChanged);
+        MobilePlatform.Port.OnValueChanged(toggle, onChanged);
         UiKit.Text(
             UiKit.Rect(
                 "Label",

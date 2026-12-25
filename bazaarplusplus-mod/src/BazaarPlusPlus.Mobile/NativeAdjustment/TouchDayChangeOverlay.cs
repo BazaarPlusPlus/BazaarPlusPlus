@@ -69,7 +69,7 @@ internal sealed class TouchDayChangeOverlay
     {
         if (!_adjusted)
             return;
-        if (Il2CppUi.IsAlive(_overlay))
+        if (MobilePlatform.Port.IsAlive(_overlay))
         {
             if (_overlay.localPosition == _writtenPosition && _writtenPosition != _originalPosition)
                 _overlay.localPosition = _originalPosition;
@@ -81,7 +81,7 @@ internal sealed class TouchDayChangeOverlay
 
     private Transform? Find()
     {
-        if (Il2CppUi.IsAlive(_found))
+        if (MobilePlatform.Port.IsAlive(_found))
             return _found;
         _found = null;
         _overlay = null;
@@ -89,6 +89,6 @@ internal sealed class TouchDayChangeOverlay
             return null;
         _searchCooldown = SearchEvery;
         _found = _host.FindDayChangeOverlay();
-        return Il2CppUi.IsAlive(_found) ? _found : null;
+        return MobilePlatform.Port.IsAlive(_found) ? _found : null;
     }
 }
