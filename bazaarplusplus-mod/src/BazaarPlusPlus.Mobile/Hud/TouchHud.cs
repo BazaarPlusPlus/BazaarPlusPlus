@@ -45,6 +45,8 @@ internal sealed class TouchHud : IDisposable
         });
     }
 
+    public Action<TouchHud>? AfterTick { get; init; }
+
     public TouchShortcuts Shortcuts { get; }
 
     public TouchRect? ClockPanel => _clock?.VisiblePanel;
@@ -63,6 +65,7 @@ internal sealed class TouchHud : IDisposable
         var panelOpen = MobilePlatform.Port.OpenPanelId != null;
         Shortcuts.Tick(panelOpen);
         _clock?.Tick(panelOpen);
+        AfterTick?.Invoke(this);
     }
 
     private void SceneChanged()

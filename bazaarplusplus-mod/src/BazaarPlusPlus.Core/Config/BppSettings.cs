@@ -54,7 +54,7 @@ public sealed class BppSettings
     public ISetting<bool> EnableCombatStatusBarConfig { get; }
 
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
-    public ISetting<bool> EnableClassicHeroSelectionConfig { get; }
+    public ISetting<bool>? EnableClassicHeroSelectionConfig { get; }
 
     public ISetting<float> CombatStatusBarSpeedMultiplierConfig { get; }
 
@@ -186,12 +186,13 @@ public sealed class BppSettings
             platform,
             version: platform.Choose(desktop: 1, mobile: 0)
         );
-        EnableClassicHeroSelectionConfig = config.Bind(
-            "ClassicHeroSelection",
-            "Enabled",
-            false,
-            "Desktop: show a direct hero picker on the left of the lobby."
-        );
+        if (platform == SettingsPlatform.Desktop)
+            EnableClassicHeroSelectionConfig = config.Bind(
+                "ClassicHeroSelection",
+                "Enabled",
+                false,
+                "Desktop: show a direct hero picker on the left of the lobby."
+            );
         EnableCombatStatusBarConfig = config.Bind(
             "CombatStatusBar",
             "Enabled",

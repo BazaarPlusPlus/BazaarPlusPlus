@@ -17,7 +17,7 @@ internal static class ClassicHeroSelectionSettingsDockEntry
             BppSettingsDockOrder.ClassicHeroSelection,
             "ClassicHeroSelection",
             languageCode => Label.Resolve(languageCode, L.CurrentMode),
-            config => config.EnableClassicHeroSelectionConfig.Value,
-            (config, enabled) => config.EnableClassicHeroSelectionConfig.Value = enabled
+            config => config.EnableClassicHeroSelectionConfig!.Value,
+            (config, enabled) => config.EnableClassicHeroSelectionConfig!.Value = enabled
         );
 }

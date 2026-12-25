@@ -22,6 +22,11 @@ internal readonly struct VoiceSubtitleCue
 
     public float EventDurationSeconds { get; }
 
+    internal float FallbackDuration =>
+        EventDurationSeconds > 0f
+            ? EventDurationSeconds + 0.15f
+            : Math.Max(1f, Line.DurationSeconds + 0.15f);
+
     public int AttemptId { get; }
 
     public Func<bool>? IsPlaybackStoppedOrStopping { get; }

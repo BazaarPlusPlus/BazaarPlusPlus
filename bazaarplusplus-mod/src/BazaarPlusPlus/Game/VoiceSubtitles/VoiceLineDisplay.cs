@@ -150,12 +150,7 @@ internal static class VoiceLineDisplay
             return;
         }
 
-        var fallbackDuration =
-            cue.EventDurationSeconds > 0f
-                ? cue.EventDurationSeconds + 0.15f
-                : Math.Max(1f, line.DurationSeconds + 0.15f);
-
-        ShowRaw(text, cue, fallbackDuration, displayId, line.Stem);
+        ShowRaw(text, cue, cue.FallbackDuration, displayId, line.Stem);
     }
 
     public static void QueueShow(VoiceSubtitleCue cue)
@@ -178,7 +173,7 @@ internal static class VoiceLineDisplay
     {
         if (!VoiceSubtitlesGate.IsEnabled())
         {
-            while (QueuedShows.TryDequeue(out _)) { }
+            ClearQueue();
             return;
         }
 
@@ -205,7 +200,7 @@ internal static class VoiceLineDisplay
                 showQueuedCue(queued);
     }
 
-    private static bool ShouldDiscardQueuedCue(VoiceSubtitleCue cue)
+    internal static bool ShouldDiscardQueuedCue(VoiceSubtitleCue cue)
     {
         try
         {
@@ -232,8 +227,15 @@ internal static class VoiceLineDisplay
     {
         DestroyCurrentLabel();
         _nextDisplayId = 0;
+        ClearQueue();
+    }
+
+    internal static void ClearQueue()
+    {
         while (QueuedShows.TryDequeue(out _)) { }
     }
+
+    internal static bool HasQueuedShows => !QueuedShows.IsEmpty;
 
     private static void DestroyCurrentLabel()
     {

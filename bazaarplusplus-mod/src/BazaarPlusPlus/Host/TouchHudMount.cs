@@ -23,13 +23,17 @@ namespace BazaarPlusPlus.Host;
 /// iPad's, instead of letterboxing it. It mounts after the Overlay Panel Host, which ticks it,
 /// and after those panels.
 /// </summary>
-internal sealed class TouchHudMount : IBppMountable
+internal sealed class TouchHudMount(TouchGraphicsSettings settings) : IBppMountable
 {
     private TouchHud? _hud;
+    private TouchGraphics? _graphics;
+    private TouchVoicePlayback? _subtitles;
 
     public void Mount(GameObject host, IBppServices services)
     {
         var screenFill = new TouchScreenFill(new TouchScreenFillHost());
+        _graphics = new TouchGraphics(settings);
+        _subtitles = new TouchVoicePlayback(services);
         _hud = new TouchHud(
             new TouchHudData(
                 CollectionPanelMount.OpenTouchPanel,
@@ -49,7 +53,14 @@ internal sealed class TouchHudMount : IBppMountable
                 new TouchPreviewSwitches(new TouchTooltipPreviewHost()),
                 screenFill
             )
-        );
+        )
+        {
+            AfterTick = hud =>
+            {
+                _graphics.Tick(Time.unscaledTime);
+                _subtitles.Tick(hud);
+            },
+        };
         TouchScreenFillCameraPatch.ScreenFill = screenFill;
         // An end-of-run screenshot hides the HUD in the frame it begins in.
         TouchShortcutSuppression.Hide = _hud.Hide;
@@ -61,5 +72,9 @@ internal sealed class TouchHudMount : IBppMountable
         TouchScreenFillCameraPatch.ScreenFill = null;
         _hud?.Dispose();
         _hud = null;
+        _subtitles?.Dispose();
+        _subtitles = null;
+        _graphics?.Dispose();
+        _graphics = null;
     }
 }

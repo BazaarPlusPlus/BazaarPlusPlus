@@ -3,6 +3,7 @@
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarPlusPlus.Game.PostCombatImpact;
 using BazaarPlusPlus.GameInterop.Tooltips;
+using BazaarPlusPlus.GameInterop.Touch;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.Tooltips;
@@ -14,6 +15,9 @@ namespace BazaarPlusPlus.Patches.PostCombatImpact;
 [HarmonyPatch(typeof(RecapItemVisualController), "ShowTooltip")]
 internal static class PostCombatImpactRecapShowTooltipPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(
         RecapItemVisualController __instance,
@@ -37,6 +41,9 @@ internal static class PostCombatImpactRecapShowTooltipPatch
 [HarmonyPatch(typeof(RecapItemVisualController), "OnDisable")]
 internal static class PostCombatImpactRecapDisablePatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(RecapItemVisualController __instance) =>
         BppPatchHost.Features.PostCombatImpact.ClearHoveredRecapCard(
@@ -49,6 +56,9 @@ internal static class PostCombatImpactRecapDisablePatch
 [HarmonyPatch(typeof(RecapItemVisualController), nameof(RecapItemVisualController.OnPointerExit))]
 internal static class PostCombatImpactRecapPointerExitPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(RecapItemVisualController __instance, out bool __state)
     {
@@ -80,6 +90,9 @@ internal static class PostCombatImpactRecapPointerExitPatch
 [HarmonyPatch(typeof(SkillProxyRenderer), nameof(SkillProxyRenderer.OnPointerEnter))]
 internal static class PostCombatImpactSkillPointerEnterPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(
         SkillProxyRenderer __instance,
@@ -107,6 +120,9 @@ internal static class PostCombatImpactSkillPointerEnterPatch
 [HarmonyPatch(typeof(SkillProxyRenderer), nameof(SkillProxyRenderer.OnPointerExit))]
 internal static class PostCombatImpactSkillPointerExitPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(SkillProxyRenderer __instance)
     {
@@ -129,6 +145,9 @@ internal static class PostCombatImpactSkillPointerExitPatch
 )]
 internal static class PostCombatImpactAuxiliaryTooltipShowPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(
         AuxiliaryTooltipController __instance,
@@ -155,6 +174,9 @@ internal static class PostCombatImpactAuxiliaryTooltipShowPatch
 )]
 internal static class PostCombatImpactAuxiliaryTooltipHidePatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(AuxiliaryTooltipController __instance) =>
         BppPatchHost.Features.PostCombatImpact.OnNativeAuxiliaryTooltipHiding(__instance);
@@ -163,6 +185,9 @@ internal static class PostCombatImpactAuxiliaryTooltipHidePatch
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.ShowTooltipController))]
 internal static class PostCombatImpactTooltipPreparePatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(CardTooltipController __instance, ITooltipData iTooltipData)
     {
@@ -177,6 +202,9 @@ internal static class PostCombatImpactTooltipPreparePatch
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.ResetValues))]
 internal static class PostCombatImpactTooltipResetPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(CardTooltipController __instance) =>
         BppPatchHost.Features.PostCombatImpact.OnNativeTooltipChanging(__instance);
@@ -185,6 +213,9 @@ internal static class PostCombatImpactTooltipResetPatch
 [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.ClearCurrentCard))]
 internal static class PostCombatImpactTooltipClearPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(CardTooltipController __instance) =>
         BppPatchHost.Features.PostCombatImpact.OnNativeTooltipChanging(__instance);
@@ -193,6 +224,9 @@ internal static class PostCombatImpactTooltipClearPatch
 [HarmonyPatch(typeof(CardTooltipController), "OnDisable")]
 internal static class PostCombatImpactTooltipDisablePatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static void Prefix(CardTooltipController __instance) =>
         BppPatchHost.Features.PostCombatImpact.OnNativeTooltipChanging(__instance);
@@ -201,6 +235,9 @@ internal static class PostCombatImpactTooltipDisablePatch
 [HarmonyPatch(typeof(BaseTooltipController), "ToggleInteractabilityOnCanvas")]
 internal static class PostCombatImpactTooltipRaycastPassPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(BaseTooltipController __instance, CanvasGroup ___tooltipCanvasGroup)
     {

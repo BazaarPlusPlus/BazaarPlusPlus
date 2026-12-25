@@ -153,7 +153,7 @@ internal sealed class UrpUpscalingAdapter : IDisposable
         }
     }
 
-    private sealed class UrpAssetSurface
+    internal sealed class UrpAssetSurface
     {
         private readonly UnityEngine.Object _asset;
         private readonly PropertyInfo _filter;

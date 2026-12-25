@@ -185,6 +185,12 @@ internal sealed class DesktopHostRuntime
         }
     }
 
+    public void OnApplicationPause(bool paused)
+    {
+        if (!_teardownStarted)
+            _composition?.OnApplicationPause(paused);
+    }
+
     public void Stop()
     {
         if (_teardownStarted)

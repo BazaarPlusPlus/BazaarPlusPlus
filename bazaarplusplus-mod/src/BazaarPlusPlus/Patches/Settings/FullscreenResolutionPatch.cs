@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.Touch;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.UI;
@@ -10,6 +11,9 @@ namespace BazaarPlusPlus.Patches.Settings;
 [HarmonyPatch(typeof(OptionsDialogController), "ApplyDisplayFromPrefs")]
 internal static class FullscreenResolutionPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyTranspiler]
     internal static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions
@@ -69,6 +73,9 @@ internal static class FullscreenResolutionPatch
 )]
 internal static class FullscreenResolutionIndexPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static bool Prefix(OptionsDialogSettingsAsset __instance, ref int __result)
     {

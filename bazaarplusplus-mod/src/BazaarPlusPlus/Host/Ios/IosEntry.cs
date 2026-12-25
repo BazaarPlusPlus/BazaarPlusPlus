@@ -49,6 +49,8 @@ internal sealed class IosPlugin : MonoBehaviour
         _host.Start();
     }
 
+    private void OnApplicationPause(bool paused) => _host?.OnApplicationPause(paused);
+
     private void OnDestroy() => _host?.Stop();
 }
 

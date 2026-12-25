@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using BazaarPlusPlus.GameInterop.Touch;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.UI.Tooltips;
@@ -12,6 +13,9 @@ namespace BazaarPlusPlus.Patches.Input;
 [HarmonyPatch]
 internal static class DesktopSkillOverlayPlatformPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyTargetMethods]
     internal static IEnumerable<MethodBase> TargetMethods()
     {
@@ -62,6 +66,9 @@ internal static class DesktopSkillOverlayPlatformPatch
 )]
 internal static class DesktopSkillBoardTooltipPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyTranspiler]
     internal static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions
@@ -107,6 +114,9 @@ internal static class DesktopSkillBoardTooltipPatch
 )]
 internal static class DesktopSkillBoardBackgroundClickPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     // Ignore clicks bubbling up from non-skill children. Skill icons call TryOpenOverlay directly.
     [HarmonyPrefix]
     internal static bool Prefix() => false;
@@ -115,6 +125,9 @@ internal static class DesktopSkillBoardBackgroundClickPatch
 [HarmonyPatch(typeof(SkillProxyRenderer), nameof(SkillProxyRenderer.OnPointerClick))]
 internal static class DesktopSkillBoardClickPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPrefix]
     private static bool Prefix(SkillProxyRenderer __instance, PointerEventData eventData)
     {

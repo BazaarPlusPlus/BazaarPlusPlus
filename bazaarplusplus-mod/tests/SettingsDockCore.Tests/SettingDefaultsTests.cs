@@ -60,11 +60,14 @@ public sealed class SettingDefaultsTests : IDisposable
     {
         BppSettings Load() => new(IniSettingsStore.Open(_path), SettingsPlatform.Mobile);
         Assert.False(Load().EnableAnimatedHeroPortraitsConfig.Value);
+        Assert.Null(Load().EnableClassicHeroSelectionConfig);
+        Assert.DoesNotContain("[ClassicHeroSelection]", TestInputs.Scratch(_path));
         Load().EnableAnimatedHeroPortraitsConfig.Value = true;
         Assert.True(Load().EnableAnimatedHeroPortraitsConfig.Value);
         Load().EnableAnimatedHeroPortraitsConfig.Value = false;
         var desktop = new BppSettings(IniSettingsStore.Open(_path), SettingsPlatform.Desktop);
         Assert.True(desktop.EnableAnimatedHeroPortraitsConfig.Value);
+        Assert.False(desktop.EnableClassicHeroSelectionConfig!.Value);
     }
 
     [Theory]

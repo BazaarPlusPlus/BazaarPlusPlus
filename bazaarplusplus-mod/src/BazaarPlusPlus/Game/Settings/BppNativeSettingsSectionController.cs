@@ -1,5 +1,7 @@
 #nullable enable
 using System.Reflection;
+using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Mobile.Ui;
 using HarmonyLib;
 using TheBazaar.UI.Components;
 using TheBazaar.UIScripts;
@@ -52,6 +54,8 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
     private RectTransform? _navigationRoot;
     private IReadOnlyList<BppSettingsRowState>? _lastStates;
     private float _nextStateProbeAt;
+    private string? _screenKey;
+    private float? _nativeSpacing;
 
     internal static void TryInstall(ScrollSpyController scrollSpy)
     {
@@ -68,7 +72,9 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
             return;
         }
 
-        var optionsDialog = scrollSpy.GetComponentInParent<OptionsDialogController>();
+        var optionsDialog = scrollSpy.GetComponentInParent<OptionsDialogController>(
+            TouchPlatform.IsMobile
+        );
         if (optionsDialog == null)
             return;
 
@@ -89,6 +95,20 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
             var closeButton = CloseButtonField?.GetValue(optionsDialog) as Button;
             var toggleDonor = AnonymousToggleField?.GetValue(optionsDialog) as Toggle;
             var choiceDonor = ResolutionDropdownField?.GetValue(optionsDialog) as TMP_Dropdown;
+            if (TouchPlatform.IsMobile)
+            {
+                toggleDonor = TouchSettingsTargets.FirstActive(
+                    optionsDialog._keywordLegend,
+                    optionsDialog._socketEffectLegend,
+                    optionsDialog._fastForwardFirstFight,
+                    optionsDialog._hideOpponentNamesToggle,
+                    toggleDonor
+                );
+                choiceDonor = TouchSettingsTargets.FirstActive(
+                    choiceDonor,
+                    optionsDialog._languageSetting
+                );
+            }
             if (
                 entries == null
                 || entries.Length == 0
@@ -285,7 +305,8 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
             _rows.Add(view);
         }
 
-        GroupToggleRows(sectionRoot);
+        if (!TouchPlatform.IsMobile)
+            GroupToggleRows(sectionRoot);
     }
 
     private NativeRowView ConfigureRow(BppSettingsDockDefinition definition, RectTransform rowRoot)
@@ -363,6 +384,8 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
         if (_rows.Count == 0)
             return;
 
+        if (TouchPlatform.IsMobile && _screenKey != TouchScreen.Key())
+            force = true;
         var languageCode = CurrentLanguageCode;
         var states = new BppSettingsRowState[_rows.Count];
         for (var index = 0; index < _rows.Count; index++)
@@ -379,6 +402,39 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
             row.Root.gameObject.SetActive(state.Visible);
             if (state.Visible)
                 ApplyRow(row, state);
+        }
+        if (TouchPlatform.IsMobile)
+            ApplyTouchTargets();
+    }
+
+    private void ApplyTouchTargets()
+    {
+        if (_sectionRoot == null)
+            return;
+        _screenKey = TouchScreen.Key();
+        RebuildLayout();
+        var canvas = _sectionRoot.GetComponentInParent<Canvas>(true)?.rootCanvas;
+        var scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+        var group = _sectionRoot.GetComponent<VerticalLayoutGroup>();
+        if (
+            TouchSettingsTargets.FitSpacing(
+                group,
+                _rows.Select(row => row.Root),
+                scale,
+                ref _nativeSpacing
+            )
+        )
+            RebuildLayout();
+
+        foreach (var row in _rows)
+        {
+            if (!row.Root.gameObject.activeSelf)
+                continue;
+            if (row.Choice != null)
+                row.Targets.FitOptions(row.Choice, scale);
+            var control = (row.Toggle as Selectable) ?? (row.Choice as Selectable) ?? row.Action;
+            if (control != null)
+                TouchSettingsTargets.EnsureHitArea(control, row.Root, group?.spacing ?? 0f);
         }
     }
 
@@ -921,5 +977,6 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
         internal Toggle? Toggle { get; } = toggle;
         internal TMP_Dropdown? Choice { get; } = choice;
         internal Button? Action { get; } = action;
+        internal TouchSettingsTargets Targets { get; } = new();
     }
 }

@@ -3,6 +3,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using BazaarPlusPlus;
+using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Patches.Input;
@@ -46,6 +49,60 @@ public sealed class IosDirectLoginPatchesTests
             var path = Path.Combine(managed, name.Name + ".dll");
             return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
         };
+    }
+
+    [Theory]
+    [InlineData(false, SettingsPlatform.Desktop, "desktop")]
+    [InlineData(true, SettingsPlatform.Mobile, "ios")]
+    public void Mono_host_selects_defaults_bundle_platform_and_desktop_patches(
+        bool mobile,
+        SettingsPlatform settings,
+        string platform
+    )
+    {
+        var cache = typeof(TouchPlatform).GetField(
+            "_isMobile",
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+        var previous = cache.GetValue(null);
+        try
+        {
+            cache.SetValue(null, mobile);
+            HostPlatformKey.ResetForTests();
+            if (mobile)
+                HostPlatformKey.UseIos();
+            Assert.Equal(settings, DesktopComposition.SettingsTarget);
+            Assert.Equal(platform, DesktopComposition.BundlePlatform);
+            var desktopPatches = typeof(DesktopComposition)
+                .Assembly.GetTypes()
+                .Where(t =>
+                    t.Namespace == "BazaarPlusPlus.Patches.PostCombatImpact"
+                    || t.Name.StartsWith("DesktopSkill", StringComparison.Ordinal)
+                    || t.Name.StartsWith("FullscreenResolution", StringComparison.Ordinal)
+                    || t.Name.StartsWith("CurrentReplayRecording", StringComparison.Ordinal)
+                    || t.Name == "BppTooltipSectionRenderPatch"
+                )
+                .Where(t => t.IsDefined(typeof(HarmonyPatch), false))
+                .ToArray();
+            Assert.Equal(25, desktopPatches.Length);
+            foreach (var patch in desktopPatches)
+            {
+                var prepare = patch.GetMethod(
+                    "Prepare",
+                    BindingFlags.NonPublic | BindingFlags.Static
+                );
+                Assert.True(
+                    prepare?.IsDefined(typeof(HarmonyPrepare), false) == true,
+                    patch.FullName
+                );
+                Assert.Equal(!mobile, prepare!.Invoke(null, null));
+            }
+        }
+        finally
+        {
+            cache.SetValue(null, previous);
+            HostPlatformKey.ResetForTests();
+        }
     }
 
     [Fact]

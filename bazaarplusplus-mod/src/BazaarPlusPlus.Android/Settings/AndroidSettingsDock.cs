@@ -1,4 +1,3 @@
-using System.Globalization;
 using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.BilingualItemNames;
@@ -17,6 +16,7 @@ using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Previews;
 
 namespace BazaarPlusPlus.Android.Settings;
@@ -75,14 +75,6 @@ internal static class AndroidSettingsDock
         "帧率优先",
         "幀率優先"
     );
-
-    public static readonly LocalizedTextSet RenderScaleLabel = new(
-        "Render scale",
-        "渲染比例",
-        "渲染比例"
-    );
-
-    private static readonly int[] RenderScaleLadder = { 100, 80, 67, 50 };
 
     public static void Install(
         BppSettings shared,
@@ -227,15 +219,8 @@ internal static class AndroidSettingsDock
             )
         );
         registry.Register(
-            new CyclingSettingsDockEntry<int>(
-                BppSettingsDockOrder.RenderScale,
-                "RenderScale",
-                languageCode => RenderScaleLabel.Resolve(languageCode, L.CurrentMode),
-                RenderScaleLadder,
-                _ => settings.RenderScale.Value,
-                (_, percent) => settings.RenderScale.Value = percent,
-                percent => percent != Game.AndroidRenderScale.NativePercent,
-                (percent, _) => percent.ToString(CultureInfo.InvariantCulture) + "%",
+            TouchRenderScaleSetting.DockEntry(
+                settings.RenderScale,
                 percent => LogChanged("Graphics", "RenderScale", percent)
             )
         );
