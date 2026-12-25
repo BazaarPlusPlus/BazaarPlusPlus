@@ -77,34 +77,43 @@ internal static class CollectionMechanicFacts
     // A note can grant Multicast through a required skill or to a specific item.
     public static void IndexNoteMulticast(TCardMusicNoteSocketEffect note, HashSet<Guid> ids)
     {
+        if (note.Tiers == null || note.Auras == null)
+            return;
         foreach (var tier in note.Tiers)
-        foreach (var key in tier.Value.AuraIds)
         {
-            if (
-                !note.Auras.TryGetValue(key, out var aura)
-                || aura?.Action is not TAuraActionCardModifyAttribute modifier
-                || modifier.AttributeType != ECardAttributeType.Multicast
-                || modifier.Operation != EAttributeModifierOperation.Add
-                || modifier.Value is not TFixedValue { Value: > 0 }
-            )
+            var auraIds = tier.Value?.AuraIds;
+            if (auraIds == null)
                 continue;
+            foreach (var key in auraIds)
+            {
+                if (string.IsNullOrEmpty(key))
+                    continue;
+                if (
+                    !note.Auras.TryGetValue(key, out var aura)
+                    || aura?.Action is not TAuraActionCardModifyAttribute modifier
+                    || modifier.AttributeType != ECardAttributeType.Multicast
+                    || modifier.Operation != EAttributeModifierOperation.Add
+                    || modifier.Value is not TFixedValue { Value: > 0 }
+                )
+                    continue;
 
-            var references = new List<Guid>();
-            if (!CollectBaseIds(modifier.Target?.Conditions, references))
-                continue;
-            var basePath = true;
-            if (aura.Prerequisites != null)
-                foreach (var prerequisite in aura.Prerequisites)
-                    if (
-                        prerequisite is TPrerequisiteCardCount count
-                        && !CollectBaseIds(count.Subject?.Conditions, references)
-                    )
-                    {
-                        basePath = false;
-                        break;
-                    }
-            if (basePath)
-                ids.UnionWith(references);
+                var references = new List<Guid>();
+                if (!CollectBaseIds(modifier.Target?.Conditions, references))
+                    continue;
+                var basePath = true;
+                if (aura.Prerequisites != null)
+                    foreach (var prerequisite in aura.Prerequisites)
+                        if (
+                            prerequisite is TPrerequisiteCardCount count
+                            && !CollectBaseIds(count.Subject?.Conditions, references)
+                        )
+                        {
+                            basePath = false;
+                            break;
+                        }
+                if (basePath)
+                    ids.UnionWith(references);
+            }
         }
     }
 
@@ -116,7 +125,7 @@ internal static class CollectionMechanicFacts
             return enchantment.IsNot;
         if (condition is TCardConditionalId id && !id.IsNot)
             ids.Add(id.Id);
-        if (condition is TCardConditionalAnd all)
+        if (condition is TCardConditionalAnd all && all.Conditions != null)
             foreach (var child in all.Conditions)
                 if (!CollectBaseIds(child, ids))
                     return false;

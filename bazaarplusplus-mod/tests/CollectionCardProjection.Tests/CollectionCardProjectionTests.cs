@@ -1476,6 +1476,51 @@ public sealed class CollectionCardProjectionTests
     }
 
     [Fact]
+    public void Note_index_skips_missing_collections_and_empty_aura_keys()
+    {
+        var ids = new HashSet<Guid>();
+        var note = new TCardMusicNoteSocketEffect
+        {
+            Tiers = new()
+            {
+                [ETier.Bronze] = null!,
+                [ETier.Silver] = new TCardTier { AuraIds = null! },
+                [ETier.Gold] = Tier(auraIds: [null!, "", "missing-conditions"]),
+                [ETier.Diamond] = Tier(),
+            },
+            Auras = new()
+            {
+                ["missing-conditions"] = Aura(
+                    MulticastAuraModifier() with
+                    {
+                        Value = TFixedValue.One,
+                        Target = new TTargetCardSection
+                        {
+                            Conditions = new TCardConditionalAnd { Conditions = null! },
+                        },
+                    }
+                ),
+                [""] = Aura(
+                    MulticastAuraModifier() with
+                    {
+                        Value = TFixedValue.One,
+                        Target = new TTargetCardSection
+                        {
+                            Conditions = new TCardConditionalId { Id = Guid.NewGuid() },
+                        },
+                    }
+                ),
+            },
+        };
+        CollectionMechanicFacts.IndexNoteMulticast(note with { Tiers = null! }, ids);
+        CollectionMechanicFacts.IndexNoteMulticast(note with { Auras = null! }, ids);
+        CollectionMechanicFacts.IndexNoteMulticast(note with { Tiers = new() }, ids);
+        CollectionMechanicFacts.IndexNoteMulticast(note with { Auras = new() }, ids);
+        CollectionMechanicFacts.IndexNoteMulticast(note, ids);
+        Assert.Empty(ids);
+    }
+
+    [Fact]
     public void Catalog_indexes_only_active_base_note_grants_before_projecting_skills_and_items()
     {
         var skill = CatalogTemplate(ECardType.Skill, ESpawnEligibility.Always) with
