@@ -335,6 +335,10 @@ API int il2cpp_init(const char *domain_name) {
     // Boehm only runs Mono's ephemeron hook (mono_push_ephemerons) on its serial mark path; with parallel
     // markers, values in ConditionalWeakTables are never marked and get freed under live keys.
     setenv("GC_MARKERS", "1", 1);
+    // The bundled System.dll prefers UnityTLS whenever the engine registers its
+    // interface. Its iOS handshake fails before peer verification. Select Mono's
+    // Secure Transport / SecTrust provider before the first SslStream caches it.
+    setenv("MONO_TLS_PROVIDER", "apple", 1);
     mono_set_dirs(g_managed_dir, g_config_dir);
     mono_set_assemblies_path(g_managed_dir);
     mono_unity_set_data_dir(g_data_dir);

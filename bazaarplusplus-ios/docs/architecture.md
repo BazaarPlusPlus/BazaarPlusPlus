@@ -13,3 +13,9 @@
 `app/Host/main.mm` 在场景首次激活时设置 BPP_GAME_ROOT，向 Unity 暴露游戏完整版本号并调用 runEmbeddedWithArgc。导出工程的 UnityDataBundleDir 指向应用包内的 GameData。UnityDocumentsDir 沿用系统的 Documents。保持 bundle ID 不变才能在覆盖安装时保留已有数据。
 
 游戏和模组共用一个 Mono domain。模组入口 BazaarPlusPlus.Host.Ios.IosEntry.Start 在第一个场景加载前运行。HarmonyX 的解释器跳转由 Mono 补丁 0008 提供。游戏和模组通过引擎里的静态 SQLite 访问各自的数据。
+
+## 托管 HTTPS
+
+引擎注册 UnityTLS 接口后，游戏自带的 System.dll 默认优先使用 UnityTLS。这个组合在 iOS 上握手失败，日志为 `UNITYTLS_INTERNAL_ERROR` 和 `UNITYTLS_X509VERIFY_NOT_DONE`。桥接层在创建 Mono 域前设置 `MONO_TLS_PROVIDER=apple`，让默认的 HttpClient 和 SslStream 通过 Apple Secure Transport 建立连接，由 SecTrust 校验服务端证书和主机名。UnityWebRequest 保持原有实现。
+
+用 `BPP_SELFTEST=1` 启动可检查日志中的 `selftest TLS ok provider=apple-tls`。设置 `BPP_TLS_PROBE_URL` 为公开 HTTPS 地址还会通过默认 HttpClient 请求一次，记录 HTTP 状态或异常。请勿将带有凭据的地址传给探针。

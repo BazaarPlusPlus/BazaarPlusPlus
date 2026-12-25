@@ -16,6 +16,7 @@
     <Reference Include="$(GAME_MANAGED)/mscorlib.dll" Private="false" />
     <Reference Include="$(GAME_MANAGED)/System.dll" Private="false" />
     <Reference Include="$(GAME_MANAGED)/System.Net.Http.dll" Private="false" />
+    <Reference Include="$(GAME_MANAGED)/Mono.Security.dll" Private="false" />
     <Reference Include="$(GAME_MANAGED)/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(GAME_MANAGED)/UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="$(GAME_MANAGED)/Unity.InputSystem.dll" Private="false" />
