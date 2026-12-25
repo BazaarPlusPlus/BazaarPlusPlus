@@ -552,21 +552,35 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
 
     private static bool HasInput()
     {
-        if (
-            Input.touchCount > 0
-            || Input.anyKey
-            || Keyboard.current
-                is { anyKey.isPressed: true }
-                    or { anyKey.wasPressedThisFrame: true }
-        )
+        if (Keyboard.current is { anyKey.isPressed: true } or { anyKey.wasPressedThisFrame: true })
             return true;
+        if (Touchscreen.current is { } touchscreen)
+        {
+            if (
+                touchscreen.primaryTouch.press.isPressed
+                || touchscreen.primaryTouch.press.wasPressedThisFrame
+            )
+                return true;
+            var touches = touchscreen.touches;
+            for (var i = 0; i < touches.Count; i++)
+            {
+                var press = touches[i].press;
+                if (press.isPressed || press.wasPressedThisFrame)
+                    return true;
+            }
+        }
         if (
-            Touchscreen.current
-            is { primaryTouch.press.isPressed: true }
-                or { primaryTouch.press.wasPressedThisFrame: true }
+            Mouse.current is { } mouse
+            && (
+                mouse.leftButton.isPressed
+                || mouse.leftButton.wasPressedThisFrame
+                || mouse.rightButton.isPressed
+                || mouse.rightButton.wasPressedThisFrame
+                || mouse.middleButton.isPressed
+                || mouse.middleButton.wasPressedThisFrame
+                || mouse.scroll.ReadValue() != Vector2.zero
+            )
         )
-            return true;
-        if (Mouse.current is { } mouse && mouse.scroll.ReadValue() != Vector2.zero)
             return true;
         return UnityEngine.InputSystem.Pointer.current is { } pointer
             && (
