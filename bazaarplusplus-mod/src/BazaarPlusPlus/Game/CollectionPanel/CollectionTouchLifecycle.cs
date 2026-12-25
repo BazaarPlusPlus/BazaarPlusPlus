@@ -1,15 +1,14 @@
 #nullable enable
 using BazaarPlusPlus.Game.CollectionPanel.Data;
+using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Collection;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.CollectionPanel;
 
 /// <summary>
-/// The Unity callbacks the touch Collection needs on the Mono host: it warms the catalog each
-/// frame the panel is closed, as the desktop panel does, so the first tap opens on it, and writes a
-/// staged hero choice when the app leaves the foreground. The panel itself is the Mobile UI's
-/// (<see cref="TouchCollectionEntry"/>).
+/// Warms the closed touch Collection between fights and writes a staged hero choice when
+/// the app leaves the foreground. The open panel advances its own catalog build.
 /// </summary>
 internal sealed class CollectionTouchLifecycle : MonoBehaviour
 {
@@ -24,9 +23,17 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
 
     private void Update()
     {
-        if (_entry is { IsVisible: false })
-            _catalog?.Warm();
+        if (
+            _catalog is { IsBuilding: true }
+            && _entry is { IsVisible: false }
+            && CanWarm(MobilePlatform.Port.PlayState().IsPlaying, Time.unscaledDeltaTime)
+        )
+            _catalog.Warm();
     }
+
+    // Allow normal 30 fps frames (33.3 ms) and yield after a slow frame.
+    internal static bool CanWarm(bool playing, float frameSeconds) =>
+        !playing && frameSeconds <= 0.040f;
 
     private void OnApplicationPause(bool paused)
     {

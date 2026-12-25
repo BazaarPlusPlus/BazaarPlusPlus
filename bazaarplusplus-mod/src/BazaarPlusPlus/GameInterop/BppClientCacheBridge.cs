@@ -192,13 +192,32 @@ internal static class BppClientCacheBridge
         }
     }
 
-    private static (object? Peak, object? Rankings) RankingCache()
+    // The SDK can publish or mutate a below-Legendary standing without a rating or hero list.
+    internal readonly struct RankingCache(object? peak, object? rankings, object? standing)
+    {
+        private readonly object? _peak = peak;
+        private readonly object? _rankings = rankings;
+        private readonly string? _rank = ReadMember(standing, "Rank")?.ToString();
+        private readonly int? _division = ReadNullableIntMember(
+            ReadMember(standing, "Progress"),
+            "Division"
+        );
+
+        internal bool ChangedFrom(RankingCache previous) =>
+            !ReferenceEquals(_peak, previous._peak)
+            || !ReferenceEquals(_rankings, previous._rankings)
+            || _rank != previous._rank
+            || _division != previous._division;
+    }
+
+    private static RankingCache ReadRankingCache()
     {
         var session = GetAccountSession();
         var sdk = session == null ? null : Sdk?.GetValue(session);
-        return (
+        return new RankingCache(
             ReadMember(session, "RatingRanking"),
-            sdk == null ? null : ListRankings?.Invoke(sdk, null)
+            sdk == null ? null : ListRankings?.Invoke(sdk, null),
+            ReadMember(session, "RankStanding")
         );
     }
 
@@ -212,18 +231,14 @@ internal static class BppClientCacheBridge
         }
 
         // A loss can replace only the rankings list. Ignore profile-only notifications.
-        var previous = RankingCache();
+        var previous = ReadRankingCache();
         Action<PlayerProfile> profileUpdated = _ =>
         {
-            var current = RankingCache();
-            if (
-                ReferenceEquals(previous.Peak, current.Peak)
-                && ReferenceEquals(previous.Rankings, current.Rankings)
-            )
+            var current = ReadRankingCache();
+            if (!current.ChangedFrom(previous))
                 return;
             previous = current;
-            if (current.Peak != null || current.Rankings != null)
-                onRefreshed();
+            onRefreshed();
         };
         ClientCache.Profile.Subscribe(profileUpdated);
         return new RankSubscription(() => ClientCache.Profile.Unsubscribe(profileUpdated));

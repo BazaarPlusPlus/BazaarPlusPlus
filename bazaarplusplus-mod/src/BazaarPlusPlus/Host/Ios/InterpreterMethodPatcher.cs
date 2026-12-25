@@ -38,6 +38,7 @@ internal sealed class InterpreterMethodPatcher : MethodPatcher
             throw new InvalidOperationException(
                 "This Mono has no DynamicMethod handle to redirect to."
             );
+        EnsureMonoModPlatformDetected(typeof(DynamicMethodDefinition).Assembly);
         PatchManager.ClearAllPatcherResolvers();
         // Through reflection: the publicized Harmony reference exposes the event's backing field
         // under the same name, which makes the event ambiguous to the compiler.
@@ -47,6 +48,31 @@ internal sealed class InterpreterMethodPatcher : MethodPatcher
                 args.MethodPatcher = new InterpreterMethodPatcher(args.Original);
         };
         typeof(PatchManager).GetEvent("ResolvePatcher")!.AddEventHandler(null, resolve);
+    }
+
+    // The build-time MonoMod predates PlatformDetection. Resolve it from the iOS loader's
+    // MonoMod.Utils, where uname returns a device model (e.g. iPhone17,2) instead of arm64.
+    internal static void EnsureMonoModPlatformDetected(Assembly monoMod)
+    {
+        var detection = monoMod.GetType("MonoMod.Utils.PlatformDetection");
+        if (detection == null)
+            return;
+
+        // Reading the property first completes detection so it won't overwrite our correction.
+        var architecture = detection.GetProperty("Architecture")!.GetValue(null);
+        if (
+            architecture?.ToString() != "Unknown"
+            || (RuntimeInformation.ProcessArchitecture != Architecture.Arm64 && IntPtr.Size != 8)
+        )
+            return;
+
+        // Harmony's replacement bookkeeping supports the Darwin backend under OSX only.
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var arch = detection.GetField("arch", flags)!;
+        var os = detection.GetField("os", flags)!;
+        arch.SetValue(null, Enum.Parse(arch.FieldType, "Arm64"));
+        os.SetValue(null, Enum.Parse(os.FieldType, "OSX"));
+        Thread.MemoryBarrier();
     }
 
     public override DynamicMethodDefinition? PrepareOriginal() => null;

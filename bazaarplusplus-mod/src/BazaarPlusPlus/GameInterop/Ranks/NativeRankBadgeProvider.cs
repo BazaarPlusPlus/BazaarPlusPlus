@@ -1,6 +1,8 @@
 #nullable enable
 using BazaarGameShared.TempoNet.Enums;
 using BazaarPlusPlus.GameInterop.AssetLoading;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using UnityEngine;
@@ -36,8 +38,15 @@ internal sealed class NativeRankBadgeProvider
                         changed = true;
                     }
             }
-            else
-                _ = _load.Exception;
+            else if (_load.Exception is { } error)
+                BppLog.WarnEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.Lobby,
+                        "lobby.rank_badges.load_failed",
+                        storm: []
+                    ),
+                    error.GetBaseException()
+                );
             _load = null;
         }
         if (_load != null || Time.unscaledTime < _retryAt || AllBadgesReady())
@@ -92,8 +101,17 @@ internal sealed class NativeRankBadgeProvider
                 )
             );
         }
-        catch
+        catch (Exception ex)
         {
+            BppLog.WarnEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.Lobby,
+                    "lobby.rank_badge.load_failed",
+                    storm: []
+                ),
+                ex,
+                ("rank", rank)
+            );
             return (rank, null);
         }
     }

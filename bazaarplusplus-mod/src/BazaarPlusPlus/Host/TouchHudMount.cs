@@ -4,6 +4,7 @@ using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
+using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
@@ -23,7 +24,8 @@ namespace BazaarPlusPlus.Host;
 /// iPad's, instead of letterboxing it. It mounts after the Overlay Panel Host, which ticks it,
 /// and after those panels.
 /// </summary>
-internal sealed class TouchHudMount(TouchGraphicsSettings settings) : IBppMountable
+internal sealed class TouchHudMount(TouchGraphicsSettings settings, VoiceSubtitlesModule subtitles)
+    : IBppMountable
 {
     private TouchHud? _hud;
     private TouchGraphics? _graphics;
@@ -58,6 +60,7 @@ internal sealed class TouchHudMount(TouchGraphicsSettings settings) : IBppMounta
             AfterTick = hud =>
             {
                 _graphics.Tick(Time.unscaledTime);
+                subtitles.WarmOnTouch(services.Config.EnableVoiceSubtitlesConfig.Value);
                 _subtitles.Tick(hud);
             },
         };

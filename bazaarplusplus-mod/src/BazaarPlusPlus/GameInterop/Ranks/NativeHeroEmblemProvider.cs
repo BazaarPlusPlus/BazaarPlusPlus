@@ -2,6 +2,8 @@
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.GameInterop.AssetLoading;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using UnityEngine;
@@ -86,7 +88,7 @@ internal sealed class NativeHeroEmblemProvider
         }
 
         _retryAt[hero] = Time.unscaledTime + 5f;
-        _inFlight[hero] = LoadAsync(loader, reference);
+        _inFlight[hero] = NativeGlobalAssetLoader.LoadSpriteByReferenceAsync(loader, reference);
     }
 
     internal bool Tick()
@@ -106,9 +108,17 @@ internal sealed class NativeHeroEmblemProvider
                 _emblems[pair.Key] = pair.Value.Result;
                 changed = true;
             }
-            else if (pair.Value.IsFaulted)
+            else if (pair.Value.Exception is { } error)
             {
-                _ = pair.Value.Exception;
+                BppLog.WarnEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.Lobby,
+                        "lobby.hero_emblem.load_failed",
+                        storm: []
+                    ),
+                    error.GetBaseException(),
+                    ("hero", pair.Key)
+                );
             }
         }
         if (finished != null)
@@ -117,20 +127,5 @@ internal sealed class NativeHeroEmblemProvider
                 _inFlight.Remove(hero);
         }
         return changed;
-    }
-
-    private static async Task<Sprite?> LoadAsync(
-        AssetLoader loader,
-        UnityEngine.AddressableAssets.AssetReferenceSprite reference
-    )
-    {
-        try
-        {
-            return await NativeGlobalAssetLoader.LoadSpriteByReferenceAsync(loader, reference);
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

@@ -6,13 +6,19 @@ namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 /// <summary>
 /// The Mono host's <see cref="ICollectionCardCatalog"/> for the touch Collection (ADR-0025
 /// decision 4), over the desktop's <see cref="CollectionCatalog"/>: the open panel steps it at the
-/// shared waiting budget, and <see cref="Warm"/> builds it in the desktop panel's smaller closed
-/// slices.
+/// shared waiting budget. Background slices check the clock after each template.
 /// </summary>
 internal sealed class DesktopCollectionCardCatalog(CollectionCatalog catalog)
     : ICollectionCardCatalog
 {
-    private const float WarmFrameBudgetMs = 1f;
+    private const float WarmFrameBudgetMs = 0.5f;
+
+    public bool IsBuilding =>
+        _catalog.WarmupStatus
+            is not (
+                CollectionCatalogWarmupStatus.Ready
+                or CollectionCatalogWarmupStatus.Unavailable
+            );
 
     private readonly CollectionCatalog _catalog =
         catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -33,7 +39,7 @@ internal sealed class DesktopCollectionCardCatalog(CollectionCatalog catalog)
     public void RetryIfUnavailable() { }
 
     /// <summary>Main thread, each frame the panel is closed: a small slice of the build.</summary>
-    public void Warm() => _catalog.AdvanceBuild(WarmFrameBudgetMs, out _);
+    public void Warm() => _catalog.AdvanceBuild(WarmFrameBudgetMs, out _, minimumTemplates: 1);
 
     /// <summary>The Chinese mode changed: the labels are built again on the next open.</summary>
     public void InvalidateForLocale() =>
