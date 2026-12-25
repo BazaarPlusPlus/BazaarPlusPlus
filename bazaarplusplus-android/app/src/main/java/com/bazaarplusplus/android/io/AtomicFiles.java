@@ -10,9 +10,11 @@ public final class AtomicFiles {
     private AtomicFiles() {}
 
     public static void write(File target, byte[] bytes) throws IOException {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
-        File tmp = new File(target.getPath() + ".tmp");
+        File parent = target.getAbsoluteFile().getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Cannot create " + parent);
+        }
+        File tmp = File.createTempFile(target.getName() + ".", ".tmp", parent);
         try {
             Files.write(tmp.toPath(), bytes);
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

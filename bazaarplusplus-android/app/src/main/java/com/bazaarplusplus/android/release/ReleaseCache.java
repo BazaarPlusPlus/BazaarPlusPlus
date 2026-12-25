@@ -5,10 +5,16 @@ import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class ReleaseCache {
+    private static final ConcurrentHashMap<String, FutureTask<ManifestState>> REFRESHES = new ConcurrentHashMap<>();
     static final int MAX_DOCUMENT = 1 << 20;
 
     public static final class ManifestState {
@@ -42,17 +48,56 @@ public final class ReleaseCache {
         this.carried = carried;
     }
 
+    public ManifestState launchManifest() throws IOException {
+        return launchManifest(2500);
+    }
+
+    ManifestState launchManifest(long budgetMs) throws IOException {
+        String key = new File(dir, "manifest.json").getAbsolutePath() + '\0' + origin.base;
+        FutureTask<ManifestState> candidate = new FutureTask<>(this::manifest);
+        FutureTask<ManifestState> refresh = REFRESHES.putIfAbsent(key, candidate);
+        if (refresh == null) {
+            refresh = candidate;
+            Thread worker = new Thread(() -> {
+                try {
+                    candidate.run();
+                } finally {
+                    REFRESHES.remove(key, candidate);
+                }
+            }, "bpp-manifest");
+            worker.setDaemon(true);
+            worker.start();
+        }
+        try {
+            try {
+                return refresh.get(budgetMs, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                // Let the same request finish populating the cache for the next launch.
+                ManifestState local = fallback("refresh in progress");
+                return local.manifest != null ? local : refresh.get();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(e);
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause());
+        }
+    }
+
     public ManifestState manifest() {
         File cache = new File(dir, "manifest.json");
-        String error;
         try {
             String text = Download.text(network.apply(origin.manifestUrl()), MAX_DOCUMENT);
             PlatformManifest manifest = PlatformManifest.decode(text, origin);
             AtomicFiles.writeUtf8(cache, text);
             return new ManifestState(manifest, false, null);
         } catch (IOException | MalformedReleaseException e) {
-            error = e.getMessage();
+            return fallback(e.getMessage());
         }
+    }
+
+    private ManifestState fallback(String error) {
+        File cache = new File(dir, "manifest.json");
         PlatformManifest last = null;
         String cached = AtomicFiles.readUtf8(cache);
         if (cached != null) {

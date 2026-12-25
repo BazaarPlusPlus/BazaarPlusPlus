@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 public class ReleaseCacheTest {
@@ -101,6 +103,76 @@ public class ReleaseCacheTest {
         assertTrue(state.fromCache);
         assertNull("the carried release, which names no APK", state.manifest.app);
         assertEquals(2, state.manifest.adaptations.size());
+    }
+
+    @Test(timeout = 5000)
+    public void slowRefreshReturnsCarriedThenFillsCache() throws Exception {
+        carried = carriedFixture();
+        String fixture = PlatformManifestTest.fixture();
+        CountDownLatch release = new CountDownLatch(1);
+        ReleaseCache slow = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, url -> () -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return new ByteArrayInputStream(fixture.getBytes(StandardCharsets.UTF_8));
+        }, () -> carried);
+        try {
+            assertNull(slow.launchManifest(10).manifest.app);
+        } finally {
+            release.countDown();
+        }
+        while (!new java.io.File(tmp.getRoot(), "manifest.json").exists()) Thread.sleep(5);
+        assertNotNull(cache().manifest().manifest.app);
+    }
+
+    @Test
+    public void manifestWriteLeavesAnotherWritersTemporaryFileUntouched() throws Exception {
+        java.io.File other = tmp.newFile("manifest.json.tmp");
+        java.nio.file.Files.write(other.toPath(), "another writer".getBytes(StandardCharsets.UTF_8));
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        assertFalse(cache().manifest().fromCache);
+        assertEquals("another writer", new String(java.nio.file.Files.readAllBytes(other.toPath()), StandardCharsets.UTF_8));
+    }
+
+    @Test(timeout = 5000)
+    public void overlappingLaunchesShareOneDaemonFetchAcrossCacheInstances() throws Exception {
+        carried = carriedFixture();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger requests = new AtomicInteger();
+        Function<String, Download.Source> slow = url -> () -> {
+            requests.incrementAndGet();
+            assertTrue(Thread.currentThread().isDaemon());
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            throw new IOException("offline");
+        };
+        ReleaseCache first = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, slow, () -> carried);
+        ReleaseCache retry = new ReleaseCache(tmp.getRoot(), new ReleaseOrigin(ReleaseOrigin.PUBLIC.base), slow,
+                () -> carried);
+        try {
+            assertTrue(first.launchManifest(10).fromCache);
+            started.await();
+            assertTrue(retry.launchManifest(100).fromCache);
+            assertEquals(1, requests.get());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test(timeout = 5000)
+    public void timeoutWithoutValidFallbackStillUsesTheOriginalRequest() throws Exception {
+        com.bazaarplusplus.android.io.AtomicFiles.writeUtf8(new java.io.File(tmp.getRoot(), "manifest.json"), "{}");
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        ReleaseCache.ManifestState result = cache().launchManifest(0);
+        assertFalse(result.fromCache);
+        assertNotNull(result.manifest.app);
     }
 
     @Test

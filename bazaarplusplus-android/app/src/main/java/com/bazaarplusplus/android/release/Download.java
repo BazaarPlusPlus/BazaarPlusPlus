@@ -70,6 +70,7 @@ public final class Download {
         try {
             Sha256 digest = new Sha256();
             long received = 0;
+            long lastUpdate = System.nanoTime();
             try (InputStream in = source.open(); OutputStream out = new FileOutputStream(tmp)) {
                 byte[] buffer = new byte[1 << 16];
                 int read;
@@ -78,7 +79,10 @@ public final class Download {
                     if (received > size) throw new IOException("Received more than the " + size + " bytes expected");
                     digest.update(buffer, 0, read);
                     out.write(buffer, 0, read);
-                    if (progress != null) progress.update(received, size);
+                    if (progress != null && received < size && System.nanoTime() - lastUpdate >= 50_000_000L) {
+                        lastUpdate = System.nanoTime();
+                        progress.update(received, size);
+                    }
                 }
             }
             if (received != size) throw new IOException("Received " + received + " of " + size + " bytes");
@@ -89,6 +93,7 @@ public final class Download {
             if (!tmp.renameTo(target)) throw new IOException("Cannot move " + tmp + " to " + target);
             target.setWritable(false, false);
             done = true;
+            if (progress != null) progress.update(size, size);
             return target;
         } finally {
             if (!done) tmp.delete();

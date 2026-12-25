@@ -107,7 +107,7 @@ public final class GameSession {
     private static File linkLibraries(Context app, File appLibraryDir, File gameLibraryDir) throws Exception {
         File dir = new File(app.getNoBackupFilesDir(), "game-libs/" + game.versionCode + "-" + game.lastUpdateTime);
         String[] own = appLibraryDir.list();
-        Map<String, File> targets = LibraryLinks.plan(LibraryLinks.libraryNames(game.apks), gameLibraryDir,
+        Map<String, File> targets = LibraryLinks.plan(game.contents(app.getNoBackupFilesDir()).libraries, gameLibraryDir,
                 own == null ? List.of() : List.of(own), appLibraryDir);
         File parent = dir.getParentFile();
         File[] stale = parent == null ? null : parent.listFiles();

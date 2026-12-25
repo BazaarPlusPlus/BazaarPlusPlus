@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace BazaarPlusPlus.Storage.RunLog.Replication;
@@ -11,6 +12,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
     private readonly IRunLogStore _innerStore;
     private readonly IRunLogStoreLogger? _logger;
     private readonly TimeSpan _shutdownDrainTimeout;
+    private readonly TimeSpan _batchLinger;
     private readonly object _lifecycleGate = new();
     private readonly ConcurrentQueue<QueuedWrite> _pending = new();
     private readonly SemaphoreSlim _signal = new(0);
@@ -21,17 +23,23 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
     private int _activeWrites;
     private readonly ManualResetEventSlim _shutdownDrainTimedOut = new();
 
-    public QueuedRunLogStore(IRunLogStore innerStore, IRunLogStoreLogger? logger = null)
-        : this(innerStore, DefaultShutdownDrainTimeout, logger) { }
+    public QueuedRunLogStore(
+        IRunLogStore innerStore,
+        IRunLogStoreLogger? logger = null,
+        TimeSpan batchLinger = default
+    )
+        : this(innerStore, DefaultShutdownDrainTimeout, logger, batchLinger) { }
 
     internal QueuedRunLogStore(
         IRunLogStore innerStore,
         TimeSpan shutdownDrainTimeout,
-        IRunLogStoreLogger? logger = null
+        IRunLogStoreLogger? logger = null,
+        TimeSpan batchLinger = default
     )
     {
         _innerStore = innerStore ?? throw new ArgumentNullException(nameof(innerStore));
         _logger = logger;
+        _batchLinger = batchLinger;
         _shutdownDrainTimeout =
             shutdownDrainTimeout <= TimeSpan.Zero
                 ? DefaultShutdownDrainTimeout
@@ -248,28 +256,48 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
             var batch = new List<QueuedWrite>(64);
             while (true)
             {
-                while (_pending.TryDequeue(out var write))
-                {
-                    batch.Add(write);
-                    // External connections, completion callbacks and drain barriers must see a commit.
-                    if (_innerStore is RunLogStore && write.Batch != null)
-                        while (
-                            batch.Count < 64
-                            && _pending.TryPeek(out var next)
-                            && next.Batch != null
-                            && _pending.TryDequeue(out next)
-                        )
-                            batch.Add(next);
-                    Volatile.Write(ref _activeWrites, batch.Count);
-                    ExecuteBatch(batch);
-                    Volatile.Write(ref _activeWrites, 0);
-                    batch.Clear();
-                }
-
-                if (Volatile.Read(ref _stopRequested) == 1 && _pending.IsEmpty)
-                    return;
-
                 await _signal.WaitAsync().ConfigureAwait(false);
+                if (!_pending.TryDequeue(out var write))
+                    return; // Dispose supplies the final wake-up.
+
+                batch.Add(write);
+                Volatile.Write(ref _activeWrites, 1);
+                if (_innerStore is RunLogStore && write.Batch != null)
+                {
+                    var timer = _batchLinger > TimeSpan.Zero ? Stopwatch.StartNew() : null;
+                    while (batch.Count < 64)
+                    {
+                        // One permit per write. Leave a boundary's permit for the next iteration.
+                        if (_pending.TryPeek(out var next))
+                        {
+                            if (next.Batch == null)
+                                break;
+                            await _signal.WaitAsync().ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            if (timer == null || Volatile.Read(ref _stopRequested) != 0)
+                                break;
+                            var remaining = _batchLinger - timer.Elapsed;
+                            if (
+                                remaining <= TimeSpan.Zero
+                                || !await _signal.WaitAsync(remaining).ConfigureAwait(false)
+                            )
+                                break;
+                            if (!_pending.TryPeek(out next) || next.Batch == null)
+                            {
+                                _signal.Release();
+                                break;
+                            }
+                        }
+                        _pending.TryDequeue(out next);
+                        batch.Add(next);
+                        Volatile.Write(ref _activeWrites, batch.Count);
+                    }
+                }
+                ExecuteBatch(batch);
+                Volatile.Write(ref _activeWrites, 0);
+                batch.Clear();
             }
         }
         catch (Exception ex)

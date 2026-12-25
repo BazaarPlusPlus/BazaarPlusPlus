@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core;
 using Il2CppBazaarGameShared.Domain.Core.Types;
@@ -45,6 +47,7 @@ internal sealed class AndroidRunSkillImpactFeed(
         }
         if (!config.EnableRunSkillImpactConfig.Value)
             return;
+        var started = Stopwatch.GetTimestamp();
         if (
             type == Il2CppClassPointerStore<NetMessageGameStateSync>.NativeClassPtr
             && message.TryCast<NetMessageGameStateSync>() is { } sync
@@ -63,6 +66,14 @@ internal sealed class AndroidRunSkillImpactFeed(
             && combat.Data != null
         )
             Combat(combat.Data, combat.MessageId);
+        else
+            return;
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        if (elapsed.TotalMilliseconds >= 8)
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.skill_impact.slow_projection"),
+                ("elapsed_ms", (long)elapsed.TotalMilliseconds)
+            );
     }
 
     private void Reset()
@@ -140,28 +151,35 @@ internal sealed class AndroidRunSkillImpactFeed(
     {
         // The dispatch tap runs before Data.Entities is updated. Index spawns/deals first so
         // earlier effect events in the same message resolve non-skill writer attributes accurately.
-        if (sim.Events != null)
-            foreach (var e in sim.Events)
+        var nativeEvents = sim.Events;
+        var indexed = new List<(IGameSimEvent Event, EventKind Kind)>(nativeEvents?.Count ?? 0);
+        if (nativeEvents != null)
+            foreach (var e in nativeEvents)
             {
                 if (e == null)
                     continue;
+                var kind = Classify(e);
+                if (kind == EventKind.Unknown)
+                    continue;
+                indexed.Add((e, kind));
                 if (
-                    e.TryCast<GameSimEventCardSpawned>() is { } spawn
+                    kind == EventKind.CardSpawned
+                    && e.TryCast<GameSimEventCardSpawned>() is { } spawn
                     && Guid.TryParse(spawn.TemplateId, out var spawnTemplate)
                 )
                     _instanceTemplates[spawn.InstanceId] = spawnTemplate;
                 else if (
-                    e.TryCast<GameSimEventCardDealt>() is { } deal
+                    kind == EventKind.CardDealt
+                    && e.TryCast<GameSimEventCardDealt>() is { } deal
                     && Guid.TryParse(deal.TemplateId, out var dealTemplate)
                 )
                     _instanceTemplates[deal.InstanceId] = dealTemplate;
             }
 
-        var events = new List<RunSkillGameSimEvent>();
-        if (sim.Events != null)
-            foreach (var e in sim.Events)
-                if (e != null && Project(e) is { } projected)
-                    events.Add(projected);
+        var events = new List<RunSkillGameSimEvent>(indexed.Count);
+        foreach (var (e, kind) in indexed)
+            if (Project(e, kind) is { } projected)
+                events.Add(projected);
 
         var state = sim.CurrentState;
         var rules = state?.SelectionContextRules;
@@ -279,82 +297,173 @@ internal sealed class AndroidRunSkillImpactFeed(
         return updates;
     }
 
-    private RunSkillGameSimEvent? Project(IGameSimEvent e)
+    private enum EventKind
     {
-        if (e.TryCast<GameSimEventCardSpawned>() is { } spawn)
+        Unknown,
+        CardSpawned,
+        CardDealt,
+        CardPurchased,
+        CardSold,
+        CardFused,
+        CardUpgraded,
+        CardMoved,
+        CardDisposed,
+        PlayerSkillEquipped,
+        EffectExecuted,
+        EffectAuraExecuted,
+        PlayerIncomeGained,
+        RunDayChanged,
+        RunHourChanged,
+        RunRerollCostChanged,
+        StateTransitioned,
+    }
+
+    private readonly Dictionary<nint, EventKind> _eventKinds = new();
+
+    private EventKind Classify(IGameSimEvent e)
+    {
+        var pointer = e.Pointer;
+        if (pointer == IntPtr.Zero)
+            return EventKind.Unknown;
+        var type = IL2CPP.il2cpp_object_get_class(pointer);
+        if (type == IntPtr.Zero)
+            return EventKind.Unknown;
+        if (!_eventKinds.TryGetValue(type, out var kind))
+            _eventKinds[type] = kind = ResolveKind(e);
+        return kind;
+    }
+
+    // Keep the original assignability checks and precedence for derived game events.
+    private static EventKind ResolveKind(IGameSimEvent e)
+    {
+        if (e.TryCast<GameSimEventCardSpawned>() != null)
+            return EventKind.CardSpawned;
+        if (e.TryCast<GameSimEventCardDealt>() != null)
+            return EventKind.CardDealt;
+        if (e.TryCast<GameSimEventCardPurchased>() != null)
+            return EventKind.CardPurchased;
+        if (e.TryCast<GameSimEventCardSold>() != null)
+            return EventKind.CardSold;
+        if (e.TryCast<GameSimEventCardFused>() != null)
+            return EventKind.CardFused;
+        if (e.TryCast<GameSimEventCardUpgraded>() != null)
+            return EventKind.CardUpgraded;
+        if (e.TryCast<GameSimEventCardMoved>() != null)
+            return EventKind.CardMoved;
+        if (e.TryCast<GameSimEventCardDisposed>() != null)
+            return EventKind.CardDisposed;
+        if (e.TryCast<GameSimEventPlayerSkillEquipped>() != null)
+            return EventKind.PlayerSkillEquipped;
+        if (e.TryCast<GameSimEventEffectExecuted>() != null)
+            return EventKind.EffectExecuted;
+        if (e.TryCast<GameSimEventEffectAuraExecuted>() != null)
+            return EventKind.EffectAuraExecuted;
+        if (e.TryCast<GameSimEventPlayerIncomeGained>() != null)
+            return EventKind.PlayerIncomeGained;
+        if (e.TryCast<GameSimEventRunDayChanged>() != null)
+            return EventKind.RunDayChanged;
+        if (e.TryCast<GameSimEventRunHourChanged>() != null)
+            return EventKind.RunHourChanged;
+        if (e.TryCast<GameSimEventRunRerollCostChanged>() != null)
+            return EventKind.RunRerollCostChanged;
+        if (e.TryCast<GameSimEventStateTransitioned>() != null)
+            return EventKind.StateTransitioned;
+        return EventKind.Unknown;
+    }
+
+    private RunSkillGameSimEvent? Project(IGameSimEvent e, EventKind kind)
+    {
+        switch (kind)
         {
-            if (!Guid.TryParse(spawn.TemplateId, out var template))
-                return null;
-            _instanceTemplates[spawn.InstanceId] = template;
-            return new RunSkillCardSpawnedEvent(
-                spawn.InstanceId,
-                template,
-                AndroidCardFacets.CapturedType(spawn.Type),
-                CardOwner(spawn.CombatantId),
-                CardSection(AndroidGameIds.Unboxed(() => spawn.Section))
-            );
+            case EventKind.CardSpawned when e.TryCast<GameSimEventCardSpawned>() is { } spawn:
+            {
+                if (!Guid.TryParse(spawn.TemplateId, out var template))
+                    return null;
+                _instanceTemplates[spawn.InstanceId] = template;
+                return new RunSkillCardSpawnedEvent(
+                    spawn.InstanceId,
+                    template,
+                    AndroidCardFacets.CapturedType(spawn.Type),
+                    CardOwner(spawn.CombatantId),
+                    CardSection(AndroidGameIds.Unboxed(() => spawn.Section))
+                );
+            }
+            case EventKind.CardDealt when e.TryCast<GameSimEventCardDealt>() is { } deal:
+            {
+                if (!Guid.TryParse(deal.TemplateId, out var template))
+                    return null;
+                _instanceTemplates[deal.InstanceId] = template;
+                return new RunSkillCardDealtEvent(
+                    deal.InstanceId,
+                    template,
+                    AndroidCardFacets.CapturedType(deal.Type)
+                );
+            }
+            case EventKind.CardPurchased when e.TryCast<GameSimEventCardPurchased>() is { } buy:
+                return new RunSkillCardPurchasedEvent(
+                    buy.InstanceId,
+                    (int)buy.BuyPrice,
+                    CardOwner(AndroidGameIds.Unboxed(() => buy.CombatantId)),
+                    CardSection(AndroidGameIds.Unboxed(() => buy.Section))
+                );
+            case EventKind.CardSold when e.TryCast<GameSimEventCardSold>() is { } sale:
+                return new RunSkillCardSoldEvent(sale.InstanceId, (int)sale.SellPrice);
+            case EventKind.CardFused when e.TryCast<GameSimEventCardFused>() is { } fused:
+                return new RunSkillCardFusedEvent(
+                    fused.SelectedInstanceId,
+                    fused.FusedInstanceId,
+                    Tier(fused.NewTier)
+                );
+            case EventKind.CardUpgraded when e.TryCast<GameSimEventCardUpgraded>() is { } upgrade:
+                return new RunSkillCardUpgradedEvent(upgrade.InstanceId, Tier(upgrade.NewTier));
+            case EventKind.CardMoved when e.TryCast<GameSimEventCardMoved>() is { } move:
+                return new RunSkillCardMovedEvent(
+                    move.InstanceId,
+                    CardOwner(move.Owner),
+                    CardSection(move.ToInventory)
+                );
+            case EventKind.CardDisposed when e.TryCast<GameSimEventCardDisposed>() is { } disposed:
+                return new RunSkillCardDisposedEvent(disposed.InstanceId);
+            case EventKind.PlayerSkillEquipped
+                when e.TryCast<GameSimEventPlayerSkillEquipped>() is { } skill:
+                return new RunSkillPlayerSkillEquippedEvent(
+                    skill.InstanceId,
+                    CardOwner(skill.Owner)
+                );
+            case EventKind.EffectExecuted
+                when e.TryCast<GameSimEventEffectExecuted>() is { } effect:
+                return Effect(
+                    effect.EffectId,
+                    effect.ActionType,
+                    Source(effect, static value => value.Source),
+                    Source(effect, static value => value.TriggerSource),
+                    effect.Target
+                );
+            case EventKind.EffectAuraExecuted
+                when e.TryCast<GameSimEventEffectAuraExecuted>() is { } aura:
+                return Aura(
+                    aura.EffectId,
+                    Source(aura, static value => value.Source),
+                    aura.AppliedTo,
+                    aura.RemovedFrom
+                );
+            case EventKind.PlayerIncomeGained
+                when e.TryCast<GameSimEventPlayerIncomeGained>() is { } income:
+                return new RunSkillPlayerIncomeGainedEvent((int)income.Amount);
+            case EventKind.RunDayChanged when e.TryCast<GameSimEventRunDayChanged>() is { } day:
+                return new RunSkillRunDayChangedEvent((int)day.NewDay);
+            case EventKind.RunHourChanged when e.TryCast<GameSimEventRunHourChanged>() is { } hour:
+                return new RunSkillRunHourChangedEvent((int)hour.NewHour);
+            case EventKind.RunRerollCostChanged
+                when e.TryCast<GameSimEventRunRerollCostChanged>() is { } cost:
+                return new RunSkillRerollCostChangedEvent((int)cost.NewCost);
+            case EventKind.StateTransitioned
+                when e.TryCast<GameSimEventStateTransitioned>() is { } transition:
+                return new RunSkillStateTransitionedEvent(
+                    transition.ToState.ToString(),
+                    Encounter(transition.CurrentEncounterId)
+                );
         }
-        if (e.TryCast<GameSimEventCardDealt>() is { } deal)
-        {
-            if (!Guid.TryParse(deal.TemplateId, out var template))
-                return null;
-            _instanceTemplates[deal.InstanceId] = template;
-            return new RunSkillCardDealtEvent(
-                deal.InstanceId,
-                template,
-                AndroidCardFacets.CapturedType(deal.Type)
-            );
-        }
-        if (e.TryCast<GameSimEventCardPurchased>() is { } buy)
-            return new RunSkillCardPurchasedEvent(
-                buy.InstanceId,
-                (int)buy.BuyPrice,
-                CardOwner(AndroidGameIds.Unboxed(() => buy.CombatantId)),
-                CardSection(AndroidGameIds.Unboxed(() => buy.Section))
-            );
-        if (e.TryCast<GameSimEventCardSold>() is { } sale)
-            return new RunSkillCardSoldEvent(sale.InstanceId, (int)sale.SellPrice);
-        if (e.TryCast<GameSimEventCardFused>() is { } fused)
-            return new RunSkillCardFusedEvent(
-                fused.SelectedInstanceId,
-                fused.FusedInstanceId,
-                Tier(fused.NewTier)
-            );
-        if (e.TryCast<GameSimEventCardUpgraded>() is { } upgrade)
-            return new RunSkillCardUpgradedEvent(upgrade.InstanceId, Tier(upgrade.NewTier));
-        if (e.TryCast<GameSimEventCardMoved>() is { } move)
-            return new RunSkillCardMovedEvent(
-                move.InstanceId,
-                CardOwner(move.Owner),
-                CardSection(move.ToInventory)
-            );
-        if (e.TryCast<GameSimEventCardDisposed>() is { } disposed)
-            return new RunSkillCardDisposedEvent(disposed.InstanceId);
-        if (e.TryCast<GameSimEventPlayerSkillEquipped>() is { } skill)
-            return new RunSkillPlayerSkillEquippedEvent(skill.InstanceId, CardOwner(skill.Owner));
-        if (e.TryCast<GameSimEventEffectExecuted>() is { } effect)
-            return Effect(
-                effect.EffectId,
-                effect.ActionType,
-                Source(() => effect.Source),
-                Source(() => effect.TriggerSource),
-                effect.Target
-            );
-        if (e.TryCast<GameSimEventEffectAuraExecuted>() is { } aura)
-            return Aura(aura.EffectId, Source(() => aura.Source), aura.AppliedTo, aura.RemovedFrom);
-        if (e.TryCast<GameSimEventPlayerIncomeGained>() is { } income)
-            return new RunSkillPlayerIncomeGainedEvent((int)income.Amount);
-        if (e.TryCast<GameSimEventRunDayChanged>() is { } day)
-            return new RunSkillRunDayChangedEvent((int)day.NewDay);
-        if (e.TryCast<GameSimEventRunHourChanged>() is { } hour)
-            return new RunSkillRunHourChangedEvent((int)hour.NewHour);
-        if (e.TryCast<GameSimEventRunRerollCostChanged>() is { } cost)
-            return new RunSkillRerollCostChangedEvent((int)cost.NewCost);
-        if (e.TryCast<GameSimEventStateTransitioned>() is { } transition)
-            return new RunSkillStateTransitionedEvent(
-                transition.ToState.ToString(),
-                Encounter(transition.CurrentEncounterId)
-            );
         return null;
     }
 
@@ -386,8 +495,8 @@ internal sealed class AndroidRunSkillImpactFeed(
                                 Effect(
                                     effect.EffectId,
                                     effect.ActionType,
-                                    Source(() => effect.Source),
-                                    Source(() => effect.TriggerSource),
+                                    Source(effect, static value => value.Source),
+                                    Source(effect, static value => value.TriggerSource),
                                     effect.Target
                                 )
                             );
@@ -398,7 +507,7 @@ internal sealed class AndroidRunSkillImpactFeed(
                             (auras ??= new()).Add(
                                 Aura(
                                     aura.EffectId,
-                                    Source(() => aura.Source),
+                                    Source(aura, static value => value.Source),
                                     aura.AppliedTo,
                                     aura.RemovedFrom
                                 )
@@ -484,11 +593,11 @@ internal sealed class AndroidRunSkillImpactFeed(
 
     // InstanceId contains a string and interop emits it as a class, so it cannot use
     // Unboxed<T>'s unmanaged read. A present nullable is the boxed InstanceId itself.
-    private static string? Source(Func<Il2CppSystem.Nullable<InstanceId>> read)
+    private static string? Source<T>(T value, Func<T, Il2CppSystem.Nullable<InstanceId>> read)
     {
         try
         {
-            return read()?.TryCast<InstanceId>()?.Value;
+            return read(value)?.TryCast<InstanceId>()?.Value;
         }
         catch (NullReferenceException)
         {

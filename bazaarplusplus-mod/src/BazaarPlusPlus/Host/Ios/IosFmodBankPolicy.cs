@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Assets.Scripts.Audio;
+using BazaarPlusPlus.Core.Audio;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
@@ -78,23 +79,6 @@ internal static class IosFmodBankPolicy
         BppLogFeatureScope.Touch,
         "touch.fmod_bank.vo_lru_tuned"
     );
-
-    private static readonly HashSet<string> BuiltInProtectedBanks = new(
-        StringComparer.OrdinalIgnoreCase
-    )
-    {
-        "Master",
-        "Master.strings",
-        "Master.assets",
-        "Common",
-        "Common.assets",
-        "Menu",
-        "Menu.assets",
-        "SFX",
-        "SFX.assets",
-        "UI",
-        "UI.assets",
-    };
 
     private static readonly FieldInfo? VoBankLruField = typeof(SoundManager).GetField(
         "_voBankLru",
@@ -577,36 +561,7 @@ internal static class IosFmodBankPolicy
     internal static bool IsProtectedBank(
         string? bankName,
         IReadOnlyCollection<string>? additionalProtectedBanks = null
-    )
-    {
-        if (string.IsNullOrWhiteSpace(bankName))
-            return true;
-
-        var trimmed = bankName!.Trim();
-        if (BuiltInProtectedBanks.Contains(trimmed))
-            return true;
-
-        if (additionalProtectedBanks != null)
-        {
-            foreach (var protectedName in additionalProtectedBanks)
-            {
-                if (
-                    !string.IsNullOrWhiteSpace(protectedName)
-                    && (
-                        string.Equals(bankName, protectedName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(
-                            trimmed,
-                            protectedName.Trim(),
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                )
-                    return true;
-            }
-        }
-
-        return false;
-    }
+    ) => FmodBankPolicy.IsProtectedBank(bankName, additionalProtectedBanks);
 
     /// <summary>
     /// Pure state-machine planner for the 2-track sliding music window.
@@ -809,30 +764,14 @@ internal static class IosFmodBankPolicy
         IReadOnlyList<LoadedBankSnapshot>? loadedBanks,
         IReadOnlyCollection<string>? additionalProtectedBanks = null,
         IReadOnlyCollection<string>? pendingMusicBanks = null
-    )
-    {
-        if (loadedBanks == null || loadedBanks.Count == 0)
-            return Array.Empty<string>();
-
-        var pending = BuildPendingSet(pendingMusicBanks);
-        var result = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < loadedBanks.Count; i++)
-        {
-            var entry = loadedBanks[i];
-            if (entry.Category != BankCategory.Music)
-                continue;
-            if (string.IsNullOrEmpty(entry.BankName) || !seen.Add(entry.BankName))
-                continue;
-            if (pending.Contains(entry.BankName))
-                continue;
-            if (IsProtectedBank(entry.BankName, additionalProtectedBanks))
-                continue;
-            result.Add(entry.BankName);
-        }
-
-        return result;
-    }
+    ) =>
+        FmodBankPolicy.SelectMusicBanksForFullSweep(
+            loadedBanks
+                ?.Where(bank => bank.Category == BankCategory.Music)
+                .Select(bank => bank.BankName),
+            additionalProtectedBanks,
+            pendingMusicBanks
+        );
 
     /// <summary>
     /// Reconciles each half of a completed/stale music <paramref name="pair"/> independently
