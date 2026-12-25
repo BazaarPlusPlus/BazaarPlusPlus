@@ -15,12 +15,16 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
 {
     private TouchCollectionEntry? _entry;
     private DesktopCollectionCardCatalog? _catalog;
+    private bool _memoryPressurePaused;
 
     public void Initialize(TouchCollectionEntry entry, DesktopCollectionCardCatalog catalog)
     {
         _entry = entry ?? throw new ArgumentNullException(nameof(entry));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _memoryPressurePaused = false;
     }
+
+    internal void PauseWarmupForMemoryPressure() => _memoryPressurePaused = true;
 
     private void Update()
     {
@@ -30,15 +34,20 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
             && CanWarm(
                 MobilePlatform.Port.PlayState().IsPlaying,
                 Time.unscaledDeltaTime,
-                TouchGraphics.LowPowerMode
+                TouchGraphics.LowPowerMode,
+                _memoryPressurePaused
             )
         )
             _catalog.Warm();
     }
 
     // Allow normal 30 fps frames (33.3 ms) and yield after a slow frame.
-    internal static bool CanWarm(bool playing, float frameSeconds, bool lowPower = false) =>
-        !lowPower && !playing && frameSeconds <= 0.040f;
+    internal static bool CanWarm(
+        bool playing,
+        float frameSeconds,
+        bool lowPower = false,
+        bool memoryPressurePaused = false
+    ) => !memoryPressurePaused && !lowPower && !playing && frameSeconds <= 0.040f;
 
     private void OnApplicationPause(bool paused)
     {

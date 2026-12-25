@@ -32,8 +32,9 @@ internal static class TouchScreenFillCameraPatch
         );
 
     // Prepare runs once. Keep the hook for unknown devices, tablets and resizable Android windows.
-    internal static bool NeedsCameraHook(string model, int width, int height) =>
-        !model.StartsWith("iPhone", StringComparison.Ordinal)
+    internal static bool NeedsCameraHook(string? model, int width, int height) =>
+        string.IsNullOrEmpty(model)
+        || !model.StartsWith("iPhone", StringComparison.Ordinal)
         || height <= 0
         || Fill.Aspect(width, height) < Fill.ReferenceAspect;
 

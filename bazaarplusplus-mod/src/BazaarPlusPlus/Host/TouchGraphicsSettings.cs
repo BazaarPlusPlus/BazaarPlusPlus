@@ -1,3 +1,4 @@
+using System.Reflection;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.GameInterop.GraphicsUpscaling;
@@ -14,6 +15,13 @@ using UnityEngine.SceneManagement;
 
 namespace BazaarPlusPlus.Host;
 
+internal enum TouchFrameRateMode
+{
+    Battery30,
+    Auto,
+    Smooth60,
+}
+
 internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
 {
     private static readonly LocalizedTextSet KeepAwake = new(
@@ -27,16 +35,28 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
         "30 帧 · 省电",
         "30 幀 · 省電"
     );
+    private static readonly LocalizedTextSet Auto = new(
+        "Auto · Adaptive",
+        "自动 · 自适应",
+        "自動 · 自適應"
+    );
     private static readonly LocalizedTextSet Smooth = new(
         "60 FPS · Smooth",
         "60 帧 · 流畅",
         "60 幀 · 流暢"
     );
-    private readonly ISetting<bool> _smooth = store.Bind(
+    private static readonly TouchFrameRateMode[] FrameRateLadder =
+    [
+        TouchFrameRateMode.Battery30,
+        TouchFrameRateMode.Auto,
+        TouchFrameRateMode.Smooth60,
+    ];
+
+    private readonly ISetting<string> _frameRate = store.Bind(
         "Graphics",
         "FrameRatePriority",
-        false,
-        "Use 60 FPS for smoother motion or 30 FPS to reduce power consumption."
+        SerializeFrameRateMode(TouchFrameRateMode.Battery30),
+        "Frame rate mode: 30 (battery saver), Auto (60 FPS on touch, 30 FPS steady), or 60 (smooth)."
     );
     private readonly ISetting<int> _renderScale = TouchRenderScaleSetting.Bind(
         store,
@@ -44,25 +64,69 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
             ? TouchRenderScaleSetting.IosDefaultPercent
             : TouchRenderScaleSetting.NativePercent
     );
+    private readonly ISetting<bool> _keepScreenAwake = store.Bind(
+        "Graphics",
+        "KeepScreenAwake",
+        false,
+        "Prevent automatic screen lock while the game is open."
+    );
 
-    internal int TargetFrameRate => _smooth.Value ? 60 : 30;
+    internal TouchFrameRateMode FrameRateMode => ParseFrameRateMode(_frameRate.Value);
+    internal int TargetFrameRate => FrameRateMode == TouchFrameRateMode.Smooth60 ? 60 : 30;
+    internal bool KeepScreenAwake => _keepScreenAwake.Value;
     internal float? RenderScale =>
         _renderScale.Value == TouchRenderScaleSetting.NativePercent
             ? null
             : _renderScale.Value / 100f;
 
+    internal static TouchFrameRateMode ParseFrameRateMode(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return TouchFrameRateMode.Battery30;
+        var trimmed = value.Trim();
+        if (
+            trimmed.Equals("true", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("60", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("smooth", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("smooth60", StringComparison.OrdinalIgnoreCase)
+        )
+            return TouchFrameRateMode.Smooth60;
+        if (
+            trimmed.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("adaptive", StringComparison.OrdinalIgnoreCase)
+        )
+            return TouchFrameRateMode.Auto;
+        return TouchFrameRateMode.Battery30;
+    }
+
+    internal static string SerializeFrameRateMode(TouchFrameRateMode mode) =>
+        mode switch
+        {
+            TouchFrameRateMode.Auto => "Auto",
+            TouchFrameRateMode.Smooth60 => "60",
+            _ => "30",
+        };
+
     internal void Register(SettingsDockEntryRegistry registry)
     {
         registry.Register(
-            new CyclingSettingsDockEntry<bool>(
+            new CyclingSettingsDockEntry<TouchFrameRateMode>(
                 BppSettingsDockOrder.FrameRatePriority,
                 "FrameRatePriority",
                 language => FrameRate.Resolve(language, L.CurrentMode),
-                [false, true],
-                _ => _smooth.Value,
-                (_, enabled) => _smooth.Value = enabled,
-                enabled => enabled,
-                (enabled, language) => (enabled ? Smooth : Battery).Resolve(language, L.CurrentMode)
+                FrameRateLadder,
+                _ => FrameRateMode,
+                (_, mode) => _frameRate.Value = SerializeFrameRateMode(mode),
+                mode => mode != TouchFrameRateMode.Battery30,
+                (mode, language) =>
+                    (
+                        mode switch
+                        {
+                            TouchFrameRateMode.Auto => Auto,
+                            TouchFrameRateMode.Smooth60 => Smooth,
+                            _ => Battery,
+                        }
+                    ).Resolve(language, L.CurrentMode)
             )
         );
         registry.Register(TouchRenderScaleSetting.DockEntry(_renderScale));
@@ -71,21 +135,121 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
                 BppSettingsDockOrder.KeepScreenAwake,
                 "KeepScreenAwake",
                 language => KeepAwake.Resolve(language, L.CurrentMode),
-                config => config.KeepScreenAwakeConfig!.Value,
-                (config, enabled) => config.KeepScreenAwakeConfig!.Value = enabled
+                _ => _keepScreenAwake.Value,
+                (_, enabled) => _keepScreenAwake.Value = enabled
             )
         );
     }
 }
 
+internal sealed class TouchAdaptiveFrameRate
+{
+    internal const float BoostHoldSeconds = 0.3f;
+    private const float ExpiryEpsilonSeconds = 0.0001f;
+    private float _boostRemaining;
+
+    internal int Tick(TouchFrameRateMode mode, float deltaTime, bool hasInput)
+    {
+        if (mode != TouchFrameRateMode.Auto)
+        {
+            _boostRemaining = 0f;
+            return mode == TouchFrameRateMode.Smooth60 ? 60 : 30;
+        }
+
+        if (hasInput)
+        {
+            _boostRemaining = BoostHoldSeconds;
+        }
+        else if (_boostRemaining > 0f)
+        {
+            _boostRemaining -= Math.Max(0f, deltaTime);
+            if (_boostRemaining <= ExpiryEpsilonSeconds)
+                _boostRemaining = 0f;
+        }
+
+        return _boostRemaining > 0f ? 60 : 30;
+    }
+}
+
+/// <summary>
+/// Probes <see cref="DataDownloader"/> for active downloads without relying on compile-time
+/// inlining of its private <c>MaxConcurrentDownloads</c> constant.
+/// </summary>
+internal sealed class TouchDownloadProbe
+{
+    private static readonly Lazy<int?> ReflectedMaxConcurrent = new(ReadMaxConcurrentDownloads);
+
+    private readonly Func<int?> _readCurrentCount;
+    private readonly int? _reflectedMax;
+    private int _maxObserved;
+
+    internal TouchDownloadProbe()
+        : this(ReadCurrentDownloadSemaphoreCount, ReflectedMaxConcurrent.Value) { }
+
+    internal TouchDownloadProbe(Func<int?> readCurrentCount, int? reflectedMax)
+    {
+        _readCurrentCount = readCurrentCount;
+        _reflectedMax = reflectedMax;
+    }
+
+    internal bool IsDownloading()
+    {
+        try
+        {
+            if (_readCurrentCount() is not { } current || current < 0)
+                return false;
+            if (current > _maxObserved)
+                _maxObserved = current;
+            var max = Math.Max(_reflectedMax ?? 0, _maxObserved);
+            return max > 0 && current < max;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static int? ReadMaxConcurrentDownloads()
+    {
+        try
+        {
+            var field = typeof(DataDownloader).GetField(
+                "MaxConcurrentDownloads",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public
+            );
+            var raw =
+                field?.IsLiteral == true ? field.GetRawConstantValue() : field?.GetValue(null);
+            return raw is int value && value > 0 ? value : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static int? ReadCurrentDownloadSemaphoreCount()
+    {
+        try
+        {
+            return DataDownloader.DownloadSemaphore?.CurrentCount;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+}
+
 /// <summary>
 /// Cooperates with Tempo's <see cref="MobileThermalGovernor"/> and
-/// <see cref="MobilePerformancePolicy"/> on iOS so user 30/60 FPS and RenderScale choices remain
-/// authoritative while thermal throttling, Low Power Mode, and idle frame pacing save battery.
+/// <see cref="MobilePerformancePolicy"/> on iOS so user 30/Auto/60 FPS and RenderScale choices
+/// remain authoritative while thermal throttling, Low Power Mode, and idle frame pacing save
+/// battery.
 /// </summary>
 internal sealed class TouchPowerGovernor
 {
     private readonly MobileThermalGovernor _thermalGovernor = new();
+    private readonly TouchAdaptiveFrameRate _adaptiveFps = new();
     private float _idleSeconds;
     private float _thermalElapsed;
     private bool _hasPolledThermal;
@@ -127,6 +291,9 @@ internal sealed class TouchPowerGovernor
 
     internal int ResolveTargetFrameRate(int userTargetFps) =>
         ResolveTargetFrameRate(userTargetFps, _thermalGovernor.Tier, LowPowerMode);
+
+    internal int ResolveTargetFrameRate(TouchFrameRateMode mode, float deltaTime, bool hasInput) =>
+        ResolveTargetFrameRate(_adaptiveFps.Tick(mode, deltaTime, hasInput));
 
     internal static int ResolveTargetFrameRate(
         int userTargetFps,
@@ -193,6 +360,7 @@ internal sealed class TouchPowerGovernor
 internal sealed class TouchRenderSchedule
 {
     private float _nextCheck;
+    private int _lastDesiredFps;
 
     // The interval is reconciled every frame, even when the quality check isn't due.
     internal bool ApplyIntervalAndCheckQuality(
@@ -210,16 +378,30 @@ internal sealed class TouchRenderSchedule
         _nextCheck = now + 1f;
         return true;
     }
+
+    // Immediate FPS transitions (such as Auto mode touch boost/drop) bypass the 1 Hz quality gate.
+    internal bool ShouldApplyFrameRateNow(int desiredFps, bool qualityCheckDue)
+    {
+        var changed = desiredFps != _lastDesiredFps;
+        if (!changed && !qualityCheckDue)
+            return false;
+        _lastDesiredFps = desiredFps;
+        return true;
+    }
 }
 
 // Only change URP's camera scale. Screen space stays native for UI layout and input.
-internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings config)
-    : IDisposable
+internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposable
 {
     private readonly int _originalRate = Application.targetFrameRate;
     private readonly TouchPowerGovernor? _powerGovernor = HostPlatformKey.IsIos
         ? new TouchPowerGovernor()
         : null;
+    private readonly IosQualityOverrides? _qualityOverrides = HostPlatformKey.IsIos
+        ? new IosQualityOverrides()
+        : null;
+    private readonly TouchAdaptiveFrameRate _adaptiveFps = new();
+    private readonly TouchDownloadProbe _downloadProbe = new();
     private UrpUpscalingAdapter.UrpAssetSurface? _asset;
     private float _originalScale;
     private readonly TouchRenderSchedule _schedule = new();
@@ -229,11 +411,16 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
     private float _sinceInput;
     private Scene _scene;
     private AppState? _state;
+    private string? _initialQualityLog;
+    private string? _initialUrpLog;
     internal static bool LowPowerMode { get; private set; }
     private bool _thermalScaleCapApplied;
     private PerformanceController? _controller;
     private float? _originalFrameTime;
     private readonly List<QualitySettingsSO.QualitySettings> _held = new();
+
+    internal static bool IsPlayingCombatOrReplay(AppState? state) =>
+        Data.IsInCombat || state is ReplayState or PVPCombatState;
 
     public void Tick(float now)
     {
@@ -244,9 +431,10 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
         var input = HasInput();
         _sinceInput = input ? 0f : _sinceInput + deltaTime;
         var state = AppState.CurrentState;
-        var playing = Data.IsInCombat || state is ReplayState or PVPCombatState;
+        var playing = IsPlayingCombatOrReplay(state);
         var policyChanged = false;
         var interval = 1;
+        int targetFps;
         if (_powerGovernor != null)
         {
             policyChanged = _powerGovernor.PollThermal(
@@ -262,8 +450,10 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
                 );
                 _thermalScaleCapApplied = true;
             }
-            var effectiveFpsForIdle = _powerGovernor.ResolveTargetFrameRate(
-                settings.TargetFrameRate
+            targetFps = _powerGovernor.ResolveTargetFrameRate(
+                settings.FrameRateMode,
+                deltaTime,
+                input
             );
             var scene = SceneManager.GetActiveScene();
             var changed = _scene != scene || !ReferenceEquals(_state, state);
@@ -273,39 +463,66 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
                 deltaTime,
                 !playing && !changed,
                 input,
-                effectiveFpsForIdle
+                targetFps
             );
         }
+        else
+        {
+            targetFps = _adaptiveFps.Tick(settings.FrameRateMode, deltaTime, input);
+        }
+
         var sleep = TouchPowerGovernor.SleepPolicy(
             _sinceInput,
-            config.KeepScreenAwakeConfig?.Value == true,
+            settings.KeepScreenAwake,
             playing,
-            DataDownloader.DownloadSemaphore.CurrentCount < DataDownloader.MaxConcurrentDownloads,
+            _downloadProbe.IsDownloading(),
             LowPowerMode
         );
         if (Screen.sleepTimeout != sleep)
             Screen.sleepTimeout = sleep;
 
-        if (_powerGovernor != null && !IosQualityProbe.Logged && _scene.isLoaded)
+        var qualityCheckDue = _schedule.ApplyIntervalAndCheckQuality(
+            now,
+            policyChanged,
+            interval,
+            _powerGovernor == null ? 1 : OnDemandRendering.renderFrameInterval,
+            static value => OnDemandRendering.renderFrameInterval = value
+        );
+        if (_schedule.ShouldApplyFrameRateNow(targetFps, qualityCheckDue))
+            ApplyFrameRate(targetFps);
+
+        if (!qualityCheckDue)
         {
-            IosQualityProbe.TryLog(GraphicsSettings.currentRenderPipeline);
+            if (
+                _powerGovernor != null
+                && !IosQualityProbe.Logged
+                && _scene.isLoaded
+                && _initialUrpLog != null
+            )
+            {
+                IosQualityProbe.TryLog(
+                    IosQualityOverrides.ResolveActiveRenderPipeline(),
+                    _initialQualityLog,
+                    _initialUrpLog
+                );
+            }
+            return;
         }
 
-        if (
-            !_schedule.ApplyIntervalAndCheckQuality(
-                now,
-                policyChanged,
-                interval,
-                _powerGovernor == null ? 1 : OnDemandRendering.renderFrameInterval,
-                static value => OnDemandRendering.renderFrameInterval = value
-            )
-        )
-            return;
-
-        var targetFps =
-            _powerGovernor?.ResolveTargetFrameRate(settings.TargetFrameRate)
-            ?? settings.TargetFrameRate;
-        ApplyFrameRate(targetFps);
+        var current = IosQualityOverrides.ResolveActiveRenderPipeline();
+        if (_qualityOverrides != null && _powerGovernor != null)
+        {
+            _initialQualityLog ??= IosQualityProbe.FormatQuality();
+            if (_initialUrpLog == null && current != null)
+                _initialUrpLog = IosQualityProbe.FormatUrp(current);
+            _qualityOverrides.Apply(
+                _powerGovernor.LowPowerMode,
+                _powerGovernor.ThermalTier,
+                current
+            );
+            if (!IosQualityProbe.Logged && _scene.isLoaded)
+                IosQualityProbe.TryLog(current, _initialQualityLog, _initialUrpLog);
+        }
 
         var targetScale =
             _powerGovernor != null
@@ -316,7 +533,6 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
             RestoreScale();
             return;
         }
-        var current = GraphicsSettings.currentRenderPipeline;
         if (
             _asset == null
             || !_asset.IsAlive
@@ -344,11 +560,15 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
                     or { anyKey.wasPressedThisFrame: true }
         )
             return true;
-        if (Touchscreen.current is { primaryTouch.press.isPressed: true })
+        if (
+            Touchscreen.current
+            is { primaryTouch.press.isPressed: true }
+                or { primaryTouch.press.wasPressedThisFrame: true }
+        )
             return true;
         if (Mouse.current is { } mouse && mouse.scroll.ReadValue() != Vector2.zero)
             return true;
-        return Pointer.current is { } pointer
+        return UnityEngine.InputSystem.Pointer.current is { } pointer
             && (
                 pointer.press.isPressed
                 || pointer.press.wasPressedThisFrame
@@ -405,6 +625,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings, BppSettings 
             _thermalScaleCapApplied = false;
         }
         RestoreScale();
+        _qualityOverrides?.Dispose();
         foreach (var quality in _held)
             quality.DynamicFrameCapping = true;
         if (_controller != null && _held.Count != 0)

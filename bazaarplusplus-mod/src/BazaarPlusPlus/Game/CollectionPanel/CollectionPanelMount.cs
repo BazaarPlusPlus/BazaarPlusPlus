@@ -22,6 +22,8 @@ namespace BazaarPlusPlus.Game.CollectionPanel;
 internal sealed class CollectionPanelMount : IBppMountable
 {
     private static TouchCollectionEntry? _touch;
+    private static DesktopCollectionCardCatalog? _touchCatalog;
+    private static CollectionTouchLifecycle? _touchLifecycle;
 
     private readonly Func<DesktopOverlayPanels?> _overlayHost;
     private readonly BppStaticCardMapProvider _cardMapProvider;
@@ -51,6 +53,14 @@ internal sealed class CollectionPanelMount : IBppMountable
 
     internal static OverlayRequestOutcome OpenTouchPanel(string source) =>
         _touch?.RequestOpen(source) ?? OverlayRequestOutcome.UnknownPanel;
+
+    internal static bool ReleaseClosedCacheForMemoryPressure()
+    {
+        if (_touch == null || _touch.IsVisible || _touch.Panel is { IsOpen: true })
+            return false;
+        _touchLifecycle?.PauseWarmupForMemoryPressure();
+        return _touchCatalog?.ReleaseForMemoryPressure() == true;
+    }
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -89,6 +99,7 @@ internal sealed class CollectionPanelMount : IBppMountable
         if (TouchPlatform.IsMobile)
         {
             var catalog = new DesktopCollectionCardCatalog(new CollectionCatalog(_cardMapProvider));
+            _touchCatalog = catalog;
             _touch = new TouchCollectionEntry(
                 new TouchCollectionData(
                     catalog,
@@ -101,7 +112,8 @@ internal sealed class CollectionPanelMount : IBppMountable
                 ),
                 TouchCanvas
             );
-            host.AddComponent<CollectionTouchLifecycle>().Initialize(_touch, catalog);
+            _touchLifecycle = host.AddComponent<CollectionTouchLifecycle>();
+            _touchLifecycle.Initialize(_touch, catalog);
             _localeChangedSubscription = services.EventBus.Subscribe<ChineseLocaleModeChanged>(_ =>
                 catalog.InvalidateForLocale()
             );
@@ -134,6 +146,8 @@ internal sealed class CollectionPanelMount : IBppMountable
         var touch = host.GetComponent<CollectionTouchLifecycle>();
         if (touch != null)
             UnityEngine.Object.DestroyImmediate(touch);
+        _touchLifecycle = null;
+        _touchCatalog = null;
         _touch?.Dispose();
         _touch = null;
         if (_touchCanvas != null)

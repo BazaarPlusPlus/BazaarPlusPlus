@@ -44,4 +44,13 @@ internal sealed class DesktopCollectionCardCatalog(CollectionCatalog catalog)
     /// <summary>The Chinese mode changed: the labels are built again on the next open.</summary>
     public void InvalidateForLocale() =>
         _catalog.InvalidateCache(CollectionPanelLogReasonCode.LocaleChange);
+
+    /// <summary>Releases speculative closed-panel catalog caches under OS memory pressure.</summary>
+    public bool ReleaseForMemoryPressure()
+    {
+        if (!_catalog.HasCachedOrPendingWork)
+            return false;
+        _catalog.InvalidateCache(CollectionPanelLogReasonCode.MemoryPressure);
+        return true;
+    }
 }
