@@ -1,5 +1,4 @@
 #nullable enable
-using System.Collections.Concurrent;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
@@ -15,6 +14,7 @@ using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Localization;
 using TheBazaar;
 using TheBazaar.UI.Tooltips;
@@ -29,10 +29,6 @@ internal sealed class DesktopRunSkillImpactFeed(
     IRunContext runContext
 )
 {
-    private static readonly ConcurrentDictionary<EPlayerAttributeType, string> AttributeNames =
-        new();
-    private static readonly ConcurrentDictionary<EActionCommandType, string> ActionNames = new();
-
     private readonly Dictionary<string, Guid> _instanceTemplates = new();
     private bool? _lastEnteredCombatWasPve;
     private CardTier? _lastEncounterTier;
@@ -417,7 +413,7 @@ internal sealed class DesktopRunSkillImpactFeed(
             foreach (var update in rawAttributes.Values)
             {
                 playerUpdates[index++] = new RunSkillPlayerAttributeUpdate(
-                    AttributeName(update.AttributeType),
+                    EnumNames.Get(update.AttributeType),
                     update.PreviousValue,
                     update.CurrentValue
                 );
@@ -434,12 +430,6 @@ internal sealed class DesktopRunSkillImpactFeed(
                 ?? Array.Empty<RunSkillEffectAuraExecutedEvent>()
         );
     }
-
-    private static string AttributeName(EPlayerAttributeType attributeType) =>
-        AttributeNames.GetOrAdd(attributeType, static value => value.ToString());
-
-    private static string ActionName(EActionCommandType actionType) =>
-        ActionNames.GetOrAdd(actionType, static value => value.ToString());
 
     private Guid? SourceTemplate(InstanceId? source)
     {
@@ -461,7 +451,7 @@ internal sealed class DesktopRunSkillImpactFeed(
     ) =>
         new(
             effect,
-            ActionName(action),
+            EnumNames.Get(action),
             source?.Value,
             trigger?.Value,
             target is EffectTargetPlayer { Target: ECombatantId.Player },

@@ -98,8 +98,12 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         feed.Invalidate();
         feed.Tick(100.75f);
         Assert.Equal(2, calls);
-        feed.Tick(103);
+        feed.Tick(101);
         Assert.Equal(3, calls);
+        feed.Tick(101.25f);
+        Assert.Equal(3, calls);
+        feed.Tick(103);
+        Assert.Equal(4, calls);
     }
 
     [Fact]

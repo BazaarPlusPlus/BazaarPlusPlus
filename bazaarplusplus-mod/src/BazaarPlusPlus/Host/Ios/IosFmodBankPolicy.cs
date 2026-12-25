@@ -305,12 +305,6 @@ internal static class IosFmodBankPolicy
             }
         }
 
-        internal bool HasInFlightLoad(BankPair pair)
-        {
-            lock (_sync)
-                return _inFlightLoads.ContainsKey(pair);
-        }
-
         internal Task<bool> RequestLoadAsync(
             BankPair pair,
             Func<BankPair, bool> isAlreadyLoaded,

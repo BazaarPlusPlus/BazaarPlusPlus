@@ -21,8 +21,6 @@ public sealed class FileCatalogCache : IETagLocalCatalogCache
 
     public string FilePath => _filePath;
 
-    public string ETagFilePath => _eTagPath;
-
     public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
         new(
             Task.Run(
