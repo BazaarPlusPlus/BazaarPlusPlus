@@ -66,37 +66,6 @@ internal sealed class DesktopRankDisplayService
         return false;
     }
 
-    internal void ApplyHeroBannerRank(
-        HeroBannerController banner,
-        ERank rank,
-        int division,
-        int? leaderboardPosition
-    )
-    {
-        if (banner == null || IsOpponentBanner(banner))
-            return;
-
-        var mode = Mode;
-        var isLegendary = rank == ERank.Legendary;
-        var label = isLegendary
-            ? LeaderboardPositionField?.GetValue(banner) as TMP_Text
-            : RankDivisionField?.GetValue(banner) as TMP_Text;
-        if (label == null)
-            return;
-
-        var data = ReadMainMenuRankData();
-        var formatted = RankDisplayFormatter.FormatBannerLabel(
-            mode,
-            data,
-            label.text,
-            leaderboardPosition,
-            division,
-            isLegendary
-        );
-        label.text = formatted;
-        label.gameObject.SetActive(RankDisplayFormatter.ShouldShowRankLabel(mode, formatted));
-    }
-
     internal void ApplyHeroBannerLeaderboardPosition(
         HeroBannerController banner,
         int? leaderboardPosition

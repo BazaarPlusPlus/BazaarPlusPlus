@@ -13,9 +13,9 @@ public sealed class LiveStreamOverlayFeed(
     private LiveStreamOverlaySnapshot _latest = LiveStreamOverlaySnapshot.Inactive;
     private float _nextPoll;
     private float _nextRefresh;
-    private volatile bool _dirty = true;
+    private int _dirtyPollsRemaining = 1;
 
-    public void Invalidate() => _dirty = true;
+    public void Invalidate() => Volatile.Write(ref _dirtyPollsRemaining, 2);
 
     public void Tick(float now)
     {
@@ -35,9 +35,15 @@ public sealed class LiveStreamOverlayFeed(
 
         // Message dispatch precedes mutation. Sample after dispatch, with a sparse
         // fallback for local stash edits and late rank updates without a message.
-        if (now >= _nextPoll && (inRun == null || _dirty || !_latest.InRun || now >= _nextRefresh))
+        var dirty = Volatile.Read(ref _dirtyPollsRemaining);
+        if (
+            now >= _nextPoll
+            && (inRun == null || dirty > 0 || !_latest.InRun || now >= _nextRefresh)
+        )
         {
-            _dirty = false;
+            // Unity can apply the mutation just after the first capture.
+            if (dirty > 0)
+                Interlocked.CompareExchange(ref _dirtyPollsRemaining, dirty - 1, dirty);
             _nextRefresh = now + 2f;
             _nextPoll = now + 0.25f;
             var snapshot = capture();

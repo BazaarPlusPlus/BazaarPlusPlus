@@ -59,6 +59,7 @@ public sealed class QueuedRunLogStoreDiagnosticTests
     [Fact]
     public async Task Shutdown_timeout_emits_timeout_and_outstanding_write_count()
     {
+        var attempts = 0;
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var logger = new CapturingRunLogStoreLogger();
@@ -70,22 +71,29 @@ public sealed class QueuedRunLogStoreDiagnosticTests
                 release.Wait(TimeSpan.FromSeconds(5));
                 throw new InvalidOperationException("write aborted after shutdown timeout");
             },
+            Complete = _ =>
+            {
+                attempts++;
+                throw new InvalidOperationException("no retries after timeout");
+            },
         };
         var store = new QueuedRunLogStore(inner, TimeSpan.FromMilliseconds(25), logger);
 
         store.AppendEvent("run-1", new RunLogEvent());
+        store.CompleteRun("run-1", new());
         Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
         store.Dispose();
         var diagnostic = await logger.Next.WaitAsync(TimeSpan.FromSeconds(2));
 
         Assert.Equal(RunLogStoreDiagnosticKind.ShutdownDrainTimedOut, diagnostic.Kind);
         Assert.Equal(25, diagnostic.TimeoutMilliseconds);
-        Assert.Equal(1, diagnostic.PendingCount);
+        Assert.Equal(2, diagnostic.PendingCount);
         Assert.Null(diagnostic.RunId);
         Assert.Null(diagnostic.Exception);
 
         release.Set();
         await store.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, attempts);
         Assert.Single(logger.Diagnostics);
     }
 
@@ -102,7 +110,7 @@ public sealed class QueuedRunLogStoreDiagnosticTests
                     release.Wait(TimeSpan.FromSeconds(5));
                     writes.Add("append");
                 },
-                Complete = () => writes.Add("commit"),
+                Complete = _ => writes.Add("commit"),
             }
         );
         store.RunCompleted += id => writes.Add(id);
@@ -113,6 +121,74 @@ public sealed class QueuedRunLogStoreDiagnosticTests
         release.Set();
         Assert.True(store.TryFlushPendingWrites(TimeSpan.FromSeconds(2)));
         Assert.Equal(["append", "battle", "commit", "run"], writes);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Lifecycle_writes_retry_in_order_and_publish_once_after_success(int failures)
+    {
+        var attempts = new Dictionary<string, int>();
+        var writes = new List<string>();
+        var status = "active";
+        void Write(string operation)
+        {
+            attempts[operation] = attempts.GetValueOrDefault(operation) + 1;
+            if (attempts[operation] <= failures)
+                throw new Microsoft.Data.Sqlite.SqliteException("SQLITE_BUSY", 5);
+            writes.Add(operation);
+        }
+
+        var logger = new CapturingRunLogStoreLogger();
+        using var store = new QueuedRunLogStore(
+            new DelegatingRunLogStore
+            {
+                Complete = completion =>
+                {
+                    Write("commit");
+                    status = completion.Status;
+                },
+                Abandon = abandonment => Write(abandonment.Status),
+            },
+            logger
+        );
+        store.RunCompleted += id => writes.Add($"{id}:{status}");
+        store.AttachBattle("run", "battle", (battle, _) => Write(battle));
+        store.CompleteRun("run", new());
+        store.MarkRunAbandoned("other", new());
+
+        Assert.True(store.TryFlushPendingWrites(TimeSpan.FromSeconds(3)));
+        Assert.Equal(["battle", "commit", "run:completed", "abandoned"], writes);
+        Assert.All(attempts.Values, count => Assert.Equal(failures + 1, count));
+        Assert.Empty(logger.Diagnostics);
+    }
+
+    [Fact]
+    public void Persistent_failure_stops_after_three_attempts_without_publishing()
+    {
+        var attempts = 0;
+        var published = false;
+        var logger = new CapturingRunLogStoreLogger();
+        using var store = new QueuedRunLogStore(
+            new DelegatingRunLogStore
+            {
+                Complete = _ =>
+                {
+                    attempts++;
+                    throw new InvalidOperationException();
+                },
+            },
+            logger
+        );
+        store.RunCompleted += _ => published = true;
+        store.CompleteRun("run", new());
+        Assert.True(store.TryFlushPendingWrites(TimeSpan.FromSeconds(2)));
+        Assert.Equal(3, attempts);
+        Assert.False(published);
+        Assert.Equal(
+            RunLogStoreWriteOperation.CompleteRun,
+            Assert.Single(logger.Diagnostics).Operation
+        );
     }
 
     private sealed class CapturingRunLogStoreLogger : IRunLogStoreLogger
@@ -157,10 +233,14 @@ public sealed class QueuedRunLogStoreDiagnosticTests
 
         public void SaveCheckpoint(string runId, RunLogCheckpoint checkpoint) { }
 
-        internal Action? Complete { get; init; }
+        internal Action<RunLogCompletion>? Complete { get; init; }
 
-        public void CompleteRun(string runId, RunLogCompletion completion) => Complete?.Invoke();
+        public void CompleteRun(string runId, RunLogCompletion completion) =>
+            Complete?.Invoke(completion);
 
-        public void MarkRunAbandoned(string runId, RunLogAbandonment abandonment) { }
+        internal Action<RunLogAbandonment>? Abandon { get; init; }
+
+        public void MarkRunAbandoned(string runId, RunLogAbandonment abandonment) =>
+            Abandon?.Invoke(abandonment);
     }
 }

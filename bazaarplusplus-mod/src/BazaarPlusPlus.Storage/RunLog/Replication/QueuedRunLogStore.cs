@@ -19,7 +19,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
     private int _stopAcceptingNewWork;
     private int _disposeStarted;
     private int _activeWrites;
-    private int _shutdownDrainTimedOut;
+    private readonly ManualResetEventSlim _shutdownDrainTimedOut = new();
 
     public QueuedRunLogStore(IRunLogStore innerStore, IRunLogStoreLogger? logger = null)
         : this(innerStore, DefaultShutdownDrainTimeout, logger) { }
@@ -75,7 +75,11 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
     public event Action<string>? RunCompleted;
 
     public void AttachBattle(string runId, string battleId, Action<string, string> attach) =>
-        EnqueueWrite(RunLogStoreWriteOperation.AttachBattle, runId, () => attach(battleId, runId));
+        EnqueueWrite(
+            RunLogStoreWriteOperation.AttachBattle,
+            runId,
+            () => RetryLifecycleWrite(() => attach(battleId, runId))
+        );
 
     public void SetPlayerAccountIdOnce(string runId, string? playerAccountId)
     {
@@ -118,7 +122,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
             runId,
             () =>
             {
-                _innerStore.CompleteRun(runId, completion);
+                RetryLifecycleWrite(() => _innerStore.CompleteRun(runId, completion));
                 if (completion.Status == "completed")
                     RunCompleted?.Invoke(runId);
             }
@@ -130,7 +134,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         EnqueueWrite(
             RunLogStoreWriteOperation.MarkRunAbandoned,
             runId,
-            () => _innerStore.MarkRunAbandoned(runId, abandonment)
+            () => RetryLifecycleWrite(() => _innerStore.MarkRunAbandoned(runId, abandonment))
         );
     }
 
@@ -187,7 +191,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         {
             // A late worker error belongs to the same shutdown timeout, including Mono aborting
             // background threads during exit. Suppress a duplicate terminal record.
-            Volatile.Write(ref _shutdownDrainTimedOut, 1);
+            _shutdownDrainTimedOut.Set();
             _logger?.Emit(
                 RunLogStoreDiagnostic.ShutdownDrainTimedOut(
                     _shutdownDrainTimeout,
@@ -195,8 +199,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
                 )
             );
             _ = _worker.ContinueWith(
-                static (_, state) => ((SemaphoreSlim)state!).Dispose(),
-                _signal,
+                _ => DisposeSignals(),
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default
@@ -204,6 +207,12 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
             return;
         }
 
+        DisposeSignals();
+    }
+
+    private void DisposeSignals()
+    {
+        _shutdownDrainTimedOut.Dispose();
         _signal.Dispose();
     }
 
@@ -265,7 +274,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         }
         catch (Exception ex)
         {
-            if (Volatile.Read(ref _shutdownDrainTimedOut) == 0)
+            if (!_shutdownDrainTimedOut.IsSet)
                 _logger?.Emit(RunLogStoreDiagnostic.WorkerFailed(PendingWriteCount(), ex));
             throw;
         }
@@ -299,10 +308,28 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
             }
             catch (Exception ex)
             {
-                if (Volatile.Read(ref _shutdownDrainTimedOut) == 0)
+                if (!_shutdownDrainTimedOut.IsSet)
                     _logger?.Emit(
                         RunLogStoreDiagnostic.WriteFailed(write.Operation, write.RunId, ex)
                     );
+            }
+        }
+    }
+
+    // Stay on the FIFO worker so later writes and drain barriers cannot overtake a retry.
+    private void RetryLifecycleWrite(Action write)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                write();
+                return;
+            }
+            catch (Exception) when (attempt < 3)
+            {
+                if (_shutdownDrainTimedOut.Wait(attempt == 1 ? 50 : 150))
+                    throw;
             }
         }
     }
