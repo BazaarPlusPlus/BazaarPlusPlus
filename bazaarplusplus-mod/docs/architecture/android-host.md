@@ -17,7 +17,7 @@
   refresh only on a new ranking instance. Online builds
   log `android.build_channel.probe server_option=missing`. Only PTR has
   `Config.ServerOption`. Online cannot verify nested-type visibility.
-- Root `release/payload.json` drives `release/generated/Payload.targets`.
+- Root `../release/payload.json` drives `../release/generated/Payload.targets`.
   `just mod::android-deploy` uses `run-as` on the debug App. BPP assemblies
   go in `MelonLoader/Mods/`, third parties in `MelonLoader/UserLibs/`.
   Zip that managed subset. The App owns the Updater in
@@ -423,7 +423,7 @@
   overloads, bindings, audited handlers, manual login and detours.
 - Host tests exercise lifecycle, pump, DELETE composition, Ghost contract,
   capture, evidence, replay, settings, pedestal enums and launch decisions
-  against root `bazaarplusplus-android/contracts/launch-record.v1.json`.
+  against root `../bazaarplusplus-android/contracts/launch-record.v1.json`.
   LiveBuildPanel.Tests, SettingsDockCore.Tests and HistoryTouchLayoutTests
   cover fit, cutouts, 48 dp, chrome, rental and inspection. BundleV6Codec.Net10.Tests
   and RunLoggingPipeline.Net10.Tests must match desktop Run and database
