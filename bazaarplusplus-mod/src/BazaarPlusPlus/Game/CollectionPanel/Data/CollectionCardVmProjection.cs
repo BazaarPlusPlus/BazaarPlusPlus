@@ -15,7 +15,8 @@ internal static class CollectionCardVmProjection
 
     internal static CollectionCardVm? From(
         TCardBase template,
-        CollectionCardClassification classification
+        CollectionCardClassification classification,
+        bool noteMulticast = false
     )
     {
         if (
@@ -47,6 +48,8 @@ internal static class CollectionCardVmProjection
             CollectionDerivedKeywordFacts.ProjectHiddenTags(template)
         );
         var mechanics = CollectionMechanicFacts.Project(template);
+        if (noteMulticast)
+            mechanics |= CollectionMechanic.Multicast;
         var enchantments =
             template is TCardItem item && item.Enchantments != null
                 ? ProjectEnchantments(item.Enchantments)

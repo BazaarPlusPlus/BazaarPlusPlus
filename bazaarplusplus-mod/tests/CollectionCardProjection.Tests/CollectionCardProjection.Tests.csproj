@@ -24,6 +24,10 @@
 
   <ItemGroup>
     <Compile
+      Include="../../src/BazaarPlusPlus/Game/CollectionPanel/Data/CollectionCatalogBuildSession.cs"
+      Link="CollectionCatalogBuildSession.cs"
+    />
+    <Compile
       Include="../../src/BazaarPlusPlus/Game/CollectionPanel/Data/CollectionCardVmProjection.cs"
       Link="CollectionCardVmProjection.cs"
     />

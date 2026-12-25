@@ -36,6 +36,7 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
 
     private readonly CollectionCatalogCacheStore _cache;
     private readonly List<CollectionCardVm> _building = new();
+    private readonly HashSet<Guid> _noteMulticast = new();
     private readonly List<double> _cardMs = new();
     private readonly Stopwatch _projectClock = new();
     private Task<Preparation>? _prepare;
@@ -125,14 +126,21 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
         using var connection = new SqliteConnection(connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
+        // Index note effects before projecting any items or skills, even for Never-spawning notes.
         // The cast matters: SQLite reads a BLOB argument as its binary JSON.
         command.CommandText = """
-            SELECT Id FROM (SELECT Id, CAST(Data AS TEXT) AS Json FROM cards)
-            WHERE NOT json_valid(Json)
+            SELECT Id FROM (
+                SELECT Id, Json, CASE WHEN json_valid(Json)
+                    THEN json_extract(Json, '$.$type') IS 'TCardMusicNoteSocketEffect'
+                    ELSE 0 END AS IsNote
+                FROM (SELECT Id, CAST(Data AS TEXT) AS Json FROM cards)
+            )
+            WHERE NOT json_valid(Json) OR IsNote
                 OR ((json_type(Json, '$.Type') IS NOT 'text'
                         OR json_extract(Json, '$.Type') IN ('Item', 'Skill'))
                     AND (json_type(Json, '$.SpawningEligibility') IS NOT 'text'
                         OR json_extract(Json, '$.SpawningEligibility') <> 'Never'))
+            ORDER BY IsNote DESC
             """;
         using var reader = command.ExecuteReader();
         var ids = new List<Guid>();
@@ -153,6 +161,7 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
         _identity = null;
         _candidates = null;
         _building.Clear();
+        _noteMulticast.Clear();
         _cardMs.Clear();
         _cursor = _rejected = _unmapped = _failed = _unresolved = _frames = 0;
     }
@@ -307,7 +316,7 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
 
     private void Project(TCardBase template)
     {
-        var vm = AndroidCollectionCardProjection.From(template, out var eligible);
+        var vm = AndroidCollectionCardProjection.From(template, _noteMulticast, out var eligible);
         if (vm == null)
         {
             if (eligible)
@@ -325,6 +334,7 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
         Cards = cards;
         _candidates = null;
         _building.Clear();
+        _noteMulticast.Clear();
         Status =
             cards.Count > 0
                 ? AndroidCollectionCatalogStatus.Ready
