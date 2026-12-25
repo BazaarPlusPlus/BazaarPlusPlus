@@ -14,13 +14,14 @@ using UnityEngine.ResourceManagement.ResourceProviders;
 namespace BazaarPlusPlus.Host.Ios;
 
 /// <summary>
-/// Safe, non-blocking iOS hero card AssetBundle preloader. On run entry, locates the single
-/// active hero's <c>card_&lt;hero&gt;_assets_all.bundle</c> <see cref="IAssetBundleResource"/>
-/// dependency through Addressables and warms only the bundle file handle asynchronously via
+/// Safe, non-blocking iOS hero card AssetBundle preloader. On run entry and whenever hero identity
+/// becomes known or changes during a run, locates the single active hero's
+/// <c>card_&lt;hero&gt;_assets_all.bundle</c> <see cref="IAssetBundleResource"/> dependency through
+/// Addressables and warms only the bundle file handle asynchronously via
 /// <c>ProvideResource&lt;IAssetBundleResource&gt;</c> (<c>AssetBundle.LoadFromFileAsync</c>).
 /// Never calls <c>LoadAssetsAsync</c> (which would decode all textures into RAM at once), never
-/// blocks any frame, skips when thermal state is Serious or Critical, and releases the handle on
-/// run exit or hero switch.
+/// blocks any frame, always releases mismatched handles before thermal checks, cleans up failed
+/// async handles via completion callback, and releases on run exit or stop.
 /// </summary>
 internal sealed class IosHeroCardBundlePreloader : IBppFeature
 {
@@ -30,8 +31,11 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
     private readonly Func<bool> _isEnabled;
     private readonly Func<EHero?> _resolveActiveHero;
     private readonly Func<int> _readThermalState;
-    private readonly Func<string, string, IDisposable?> _startPreload;
-    private IDisposable? _subscription;
+    private readonly Func<string, string, Action<IDisposable>, IDisposable?> _startPreload;
+    private IDisposable? _lifecycleSubscription;
+    private IDisposable? _runInitializedSubscription;
+    private IDisposable? _messageStreamSubscription;
+    private bool _inGameRun;
     private EHero? _activeHero;
     private IDisposable? _activeHandle;
 
@@ -49,7 +53,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         Func<bool> isEnabled,
         Func<EHero?> resolveActiveHero,
         Func<int> readThermalState,
-        Func<string, string, IDisposable?> startPreload
+        Func<string, string, Action<IDisposable>, IDisposable?> startPreload
     )
     {
         _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
@@ -63,13 +67,24 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
 
     public void Start()
     {
-        _subscription ??= _eventBus.Subscribe<RunLifecycleChanged>(OnRunLifecycleChanged);
+        _lifecycleSubscription ??= _eventBus.Subscribe<RunLifecycleChanged>(OnRunLifecycleChanged);
+        _runInitializedSubscription ??= _eventBus.Subscribe<RunInitializedObserved>(
+            OnRunInitializedObserved
+        );
+        _messageStreamSubscription ??= _eventBus.Subscribe<RunMessageStreamFrameObserved>(
+            OnRunMessageStreamFrameObserved
+        );
     }
 
     public void Stop()
     {
-        _subscription?.Dispose();
-        _subscription = null;
+        _lifecycleSubscription?.Dispose();
+        _lifecycleSubscription = null;
+        _runInitializedSubscription?.Dispose();
+        _runInitializedSubscription = null;
+        _messageStreamSubscription?.Dispose();
+        _messageStreamSubscription = null;
+        _inGameRun = false;
         ReleaseActiveHandle();
     }
 
@@ -159,33 +174,73 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
 
     private void OnRunLifecycleChanged(RunLifecycleChanged changed)
     {
-        if (!changed.IsInGameRun)
+        _inGameRun = changed.IsInGameRun;
+        if (!_inGameRun)
         {
             ReleaseActiveHandle();
             return;
         }
 
-        if (!_isEnabled())
+        RefreshForActiveHero();
+    }
+
+    private void OnRunInitializedObserved(RunInitializedObserved _)
+    {
+        if (!_inGameRun)
             return;
 
-        if (_readThermalState() >= ThermalSkipThreshold)
+        RefreshForActiveHero();
+    }
+
+    private void OnRunMessageStreamFrameObserved(RunMessageStreamFrameObserved _)
+    {
+        if (!_inGameRun)
             return;
+
+        RefreshForActiveHero();
+    }
+
+    internal void RefreshForActiveHero()
+    {
+        if (!_isEnabled())
+        {
+            ReleaseActiveHandle();
+            return;
+        }
 
         var hero = _resolveActiveHero();
         if (
             !hero.HasValue
             || !TryGetHeroCardBundleSpec(hero.Value, out var label, out var bundleToken)
         )
+        {
+            ReleaseActiveHandle();
             return;
+        }
 
         if (_activeHero == hero.Value && _activeHandle != null)
             return;
 
+        // Release any stale handle for a different hero BEFORE checking thermal state so a hero
+        // switch under Serious/Critical thermals never keeps the old hero's bundle pinned.
         ReleaseActiveHandle();
+
+        if (_readThermalState() >= ThermalSkipThreshold)
+            return;
+
         try
         {
-            var handle = _startPreload(label, bundleToken);
-            if (handle != null)
+            IDisposable? failedDuringStart = null;
+            var handle = _startPreload(
+                label,
+                bundleToken,
+                failed =>
+                {
+                    failedDuringStart = failed;
+                    OnPreloadFailed(failed);
+                }
+            );
+            if (handle != null && !ReferenceEquals(handle, failedDuringStart))
             {
                 _activeHero = hero.Value;
                 _activeHandle = handle;
@@ -195,6 +250,21 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         {
             ReleaseActiveHandle();
         }
+    }
+
+    private void OnPreloadFailed(IDisposable failedHandle)
+    {
+        if (ReferenceEquals(_activeHandle, failedHandle))
+        {
+            _activeHandle = null;
+            _activeHero = null;
+        }
+
+        try
+        {
+            failedHandle.Dispose();
+        }
+        catch (Exception) { }
     }
 
     private void ReleaseActiveHandle()
@@ -218,7 +288,11 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         return selected != EHero.Common ? selected : null;
     }
 
-    private static IDisposable? StartAddressablesBundlePreload(string label, string bundleToken)
+    private static IDisposable? StartAddressablesBundlePreload(
+        string label,
+        string bundleToken,
+        Action<IDisposable> onFailed
+    )
     {
         if (
             !TryFindHeroBundleLocation(
@@ -234,21 +308,51 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
         var handle = Addressables.ResourceManager.ProvideResource<IAssetBundleResource>(
             bundleLocation
         );
-        return new BundleHandleLease(handle);
+        if (handle.IsDone && handle.Status != AsyncOperationStatus.Succeeded)
+        {
+            if (handle.IsValid())
+                Addressables.Release(handle);
+            return null;
+        }
+
+        return new BundleHandleLease(handle, onFailed);
     }
 
-    private sealed class BundleHandleLease(AsyncOperationHandle<IAssetBundleResource> handle)
-        : IDisposable
+    private sealed class BundleHandleLease : IDisposable
     {
-        private bool _disposed;
+        private readonly AsyncOperationHandle<IAssetBundleResource> _handle;
+        private readonly Action<IDisposable> _onFailed;
+        private int _disposed;
+
+        internal BundleHandleLease(
+            AsyncOperationHandle<IAssetBundleResource> handle,
+            Action<IDisposable> onFailed
+        )
+        {
+            _handle = handle;
+            _onFailed = onFailed;
+            if (!_handle.IsDone)
+                _handle.Completed += OnCompleted;
+        }
+
+        private void OnCompleted(AsyncOperationHandle<IAssetBundleResource> completed)
+        {
+            completed.Completed -= OnCompleted;
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+            if (completed.Status != AsyncOperationStatus.Succeeded)
+                _onFailed(this);
+        }
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
-            _disposed = true;
-            if (handle.IsValid())
-                Addressables.Release(handle);
+            if (_handle.IsValid())
+            {
+                _handle.Completed -= OnCompleted;
+                Addressables.Release(_handle);
+            }
         }
     }
 }

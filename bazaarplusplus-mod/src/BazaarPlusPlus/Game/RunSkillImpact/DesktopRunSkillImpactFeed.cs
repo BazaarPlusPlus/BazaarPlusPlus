@@ -13,6 +13,8 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Localization;
 using TheBazaar;
 using TheBazaar.UI.Tooltips;
@@ -37,16 +39,17 @@ internal sealed class DesktopRunSkillImpactFeed(
 
     public void ObserveReceivedMessage(INetMessage message, bool isRerollCommandResponse)
     {
-        if (
-            !config.EnableRunSkillImpactConfig.Value
-            || CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true
-        )
+        if (CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true)
+            return;
+        if (message is NetMessageRunInitialized)
+        {
+            Reset();
+            return;
+        }
+        if (!config.EnableRunSkillImpactConfig.Value && ShouldSkipCollectionWhenDisabled())
             return;
         switch (message)
         {
-            case NetMessageRunInitialized:
-                Reset();
-                break;
             case NetMessageGameStateSync { Data: { } snapshot } sync:
                 module.ObserveGameStateSync(ProjectSnapshot(snapshot, sync.MessageId));
                 break;
@@ -58,6 +61,9 @@ internal sealed class DesktopRunSkillImpactFeed(
                 break;
         }
     }
+
+    private static bool ShouldSkipCollectionWhenDisabled() =>
+        HostPlatformKey.IsIos || TouchPlatform.IsMobile;
 
     public string? TryResolveTooltipText(CardTooltipController controller)
     {

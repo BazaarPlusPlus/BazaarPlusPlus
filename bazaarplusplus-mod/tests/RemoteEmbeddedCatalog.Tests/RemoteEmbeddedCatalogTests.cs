@@ -767,6 +767,112 @@ public sealed class RemoteEmbeddedCatalogTests
         }
     }
 
+    [Fact]
+    public async Task Cache_write_failure_clears_conditional_etag_so_next_refresh_performs_full_fetch()
+    {
+        var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+        var clock = new MutableClock(now);
+        var parser = new CountingParser();
+        var cache = new ETagCacheSource(
+            new CatalogCacheDocument("cached-v1", now.AddHours(-1), "\"etag-1\"")
+        )
+        {
+            ThrowOnWrite = true,
+        };
+        var call = 0;
+        var remote = new ConditionalRemoteSource(_ =>
+        {
+            call++;
+            return call == 1
+                ? RemoteCatalogDownloadResult.Modified("remote-v2", "\"etag-2\"")
+                : RemoteCatalogDownloadResult.Modified("remote-v2", "\"etag-2\"");
+        });
+        var scheduler = new ImmediateScheduler();
+        var observer = new RecordingObserver<string>();
+
+        using var catalog = new RemoteEmbeddedCatalog<string>(
+            parser,
+            new EmbeddedSource("embedded"),
+            cache,
+            remote,
+            clock,
+            scheduler,
+            observer,
+            TimeSpan.FromHours(24)
+        );
+
+        await catalog.WarmAsync();
+
+        // First refresh sends "etag-1", gets 200 ("remote-v2", "etag-2"), but disk write fails.
+        var first = await catalog.RefreshAsync();
+        Assert.Equal(CatalogRefreshOutcome.PublishedDegraded, first.Outcome);
+        Assert.Equal(["\"etag-1\""], remote.ReceivedIfNoneMatch);
+
+        // Next refresh MUST NOT send "etag-2" (never reached disk) or "etag-1" (stale); it must do a full fetch.
+        cache.ThrowOnWrite = false;
+        var second = await catalog.RefreshAsync();
+        Assert.Equal(CatalogRefreshOutcome.Published, second.Outcome);
+        Assert.Equal(["\"etag-1\"", null], remote.ReceivedIfNoneMatch);
+        Assert.Equal([("remote-v2", "\"etag-2\"")], cache.Writes);
+        Assert.Equal(0, cache.TouchCount);
+    }
+
+    [Fact]
+    public async Task Runtime_cache_file_deletion_disables_if_none_match_and_refetches_full_payload()
+    {
+        var tempDir = Path.Combine(
+            Path.GetTempPath(),
+            "bpp-etag-delete-" + Guid.NewGuid().ToString("N")
+        );
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cachePath = Path.Combine(tempDir, "catalog.json");
+            var cache = new FileCatalogCache(cachePath);
+            await cache.WriteAsync("cached-v1", "\"etag-1\"", CancellationToken.None);
+
+            var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
+            var clock = new MutableClock(now);
+            var parser = new CountingParser();
+            var remote = new ConditionalRemoteSource(ifNoneMatch =>
+                ifNoneMatch == "\"etag-1\""
+                    ? RemoteCatalogDownloadResult.Unchanged("\"etag-1\"")
+                    : RemoteCatalogDownloadResult.Modified("remote-v1", "\"etag-1\"")
+            );
+
+            using var catalog = new RemoteEmbeddedCatalog<string>(
+                parser,
+                new EmbeddedSource("embedded"),
+                cache,
+                remote,
+                clock,
+                new ImmediateScheduler(),
+                new RecordingObserver<string>(),
+                TimeSpan.FromHours(24)
+            );
+
+            await catalog.WarmAsync();
+
+            // Simulate user/OS deleting the cache file at runtime
+            File.Delete(cachePath);
+            Assert.False(File.Exists(cachePath));
+
+            // Refresh must detect missing disk file, send NO If-None-Match, and repopulate disk
+            var refreshed = await catalog.RefreshAsync();
+            Assert.Equal(CatalogRefreshOutcome.Published, refreshed.Outcome);
+            Assert.Equal([null], remote.ReceivedIfNoneMatch);
+            Assert.True(File.Exists(cachePath));
+            var disk = await cache.ReadAsync(CancellationToken.None);
+            Assert.Equal("remote-v1", disk!.Value.Document);
+            Assert.Equal("\"etag-1\"", disk.Value.ETag);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class MutableClock(DateTime utcNow) : ICatalogClock
     {
         public DateTime UtcNow { get; private set; } = utcNow;
@@ -791,6 +897,11 @@ public sealed class RemoteEmbeddedCatalogTests
         public int TouchCount { get; private set; }
         public string? LastTouchedETag { get; private set; }
         public DateTime? LastTouchedUtc { get; private set; }
+        public bool ExistsOnDisk { get; set; } = initial.HasValue;
+        public bool ThrowOnWrite { get; set; }
+
+        public ValueTask<bool> ExistsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ExistsOnDisk);
 
         public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult(initial);
@@ -804,7 +915,10 @@ public sealed class RemoteEmbeddedCatalogTests
             CancellationToken cancellationToken
         )
         {
+            if (ThrowOnWrite)
+                return ValueTask.FromException(new IOException("simulated disk write failure"));
             Writes.Add((document, eTag));
+            ExistsOnDisk = true;
             return ValueTask.CompletedTask;
         }
 

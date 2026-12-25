@@ -493,6 +493,60 @@ public sealed class IosDirectLoginPatchesTests
             Assert.False(IosTranslationPolicy.IsCheckedInSession("zh-CN"));
             IosTranslationPolicy.MarkCheckedInSession("zh-CN");
             Assert.True(IosTranslationPolicy.IsCheckedInSession("zh-cn"));
+            Assert.False(
+                IosTranslationPolicy.ShouldDownloadOnLocaleSwitch(
+                    "zh-CN",
+                    supported,
+                    out _,
+                    cacheDir,
+                    streamingDir
+                )
+            );
+
+            // Failed/timed-out boot download records boot attempt without marking succeeded:
+            // SetLocaleAsync skips 110s retry when local bundled bytes exist, while an explicit
+            // switch to another locale still downloads on demand.
+            IosTranslationPolicy.ResetForTests();
+            var emptyCacheDir = Path.Combine(tempRoot, "empty-cache");
+            Directory.CreateDirectory(emptyCacheDir);
+            IosTranslationPolicy.MarkBootAttempted("zh-CN");
+            Assert.False(IosTranslationPolicy.IsCheckedInSession("zh-CN"));
+            Assert.True(IosTranslationPolicy.IsBootAttempted("zh-cn"));
+            Assert.False(
+                IosTranslationPolicy.ShouldDownloadOnLocaleSwitch(
+                    "zh-CN",
+                    supported,
+                    out var skippedLocale,
+                    emptyCacheDir,
+                    streamingDir
+                )
+            );
+            Assert.Null(skippedLocale);
+
+            // Explicit switch to a different locale (de-DE) still triggers on-demand download
+            Assert.True(
+                IosTranslationPolicy.ShouldDownloadOnLocaleSwitch(
+                    "de-DE",
+                    supported,
+                    out var switchedLocale,
+                    emptyCacheDir,
+                    streamingDir
+                )
+            );
+            Assert.Equal("de-DE", switchedLocale);
+
+            // Boot-attempted locale with NO local file (neither cache nor bundled) still downloads
+            IosTranslationPolicy.MarkBootAttempted("ko-KR");
+            Assert.True(
+                IosTranslationPolicy.ShouldDownloadOnLocaleSwitch(
+                    "ko-KR",
+                    supported,
+                    out var missingLocalLocale,
+                    emptyCacheDir,
+                    streamingDir
+                )
+            );
+            Assert.Equal("ko-KR", missingLocalLocale);
         }
         finally
         {
@@ -542,59 +596,79 @@ public sealed class IosDirectLoginPatchesTests
             )
         );
 
-        // Lifecycle, deduplication, thermal gating, hero switch, and release
+        // Lifecycle, late hero resolution, deduplication, thermal-safe release, failure cleanup
         var bus = new InMemoryBppEventBus();
         var enabled = true;
-        EHero? hero = EHero.Vanessa;
+        EHero? hero = null;
         var thermal = 0;
-        var started = new List<(string Label, string Token, TrackingLease Lease)>();
+        var started =
+            new List<(
+                string Label,
+                string Token,
+                TrackingLease Lease,
+                Action<IDisposable> OnFailed
+            )>();
         var preloader = new IosHeroCardBundlePreloader(
             bus,
             () => enabled,
             () => hero,
             () => thermal,
-            (label, token) =>
+            (label, token, onFailed) =>
             {
                 var lease = new TrackingLease();
-                started.Add((label, token, lease));
+                started.Add((label, token, lease, onFailed));
                 return lease;
             }
         );
         preloader.Start();
 
-        // Enter run as Vanessa -> starts one preload
+        // Enter run before hero identity is populated -> no preload yet
         bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Empty(started);
+
+        // Hero identity arrives on message stream -> starts Vanessa preload
+        hero = EHero.Vanessa;
+        bus.Publish(new RunMessageStreamFrameObserved());
         Assert.Single(started);
         Assert.Equal("card_vanessa", started[0].Label);
         Assert.False(started[0].Lease.Disposed);
 
-        // Duplicate notification for same hero -> deduplicated
+        // Duplicate frame/notification for same hero -> deduplicated
+        bus.Publish(new RunMessageStreamFrameObserved());
         bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
         Assert.Single(started);
 
-        // Switch hero -> releases Vanessa, preloads Mak
+        // Switch hero under Serious thermal state (>= 2) -> releases Vanessa FIRST and skips new load
+        thermal = 2;
         hero = EHero.Mak;
-        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
-        Assert.Equal(2, started.Count);
+        bus.Publish(new RunMessageStreamFrameObserved());
+        Assert.Single(started);
         Assert.True(started[0].Lease.Disposed);
+
+        // Once cooled below threshold, next run update starts Mak preload
+        thermal = 0;
+        bus.Publish(new RunMessageStreamFrameObserved());
+        Assert.Equal(2, started.Count);
         Assert.Equal("card_mak", started[1].Label);
         Assert.False(started[1].Lease.Disposed);
 
+        // Async failure callback disposes failed handle and clears state so a later retry can run
+        started[1].OnFailed(started[1].Lease);
+        Assert.True(started[1].Lease.Disposed);
+        bus.Publish(new RunInitializedObserved());
+        Assert.Equal(3, started.Count);
+        Assert.Equal("card_mak", started[2].Label);
+        Assert.False(started[2].Lease.Disposed);
+
         // Exit run -> releases Mak handle
         bus.Publish(new RunLifecycleChanged { IsInGameRun = false });
-        Assert.True(started[1].Lease.Disposed);
-
-        // Serious thermal state (>= 2) -> skips preload
-        thermal = 2;
-        hero = EHero.Dooley;
-        bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
-        Assert.Equal(2, started.Count);
+        Assert.True(started[2].Lease.Disposed);
 
         // Non-iOS -> skips preload
-        thermal = 0;
         enabled = false;
+        hero = EHero.Dooley;
         bus.Publish(new RunLifecycleChanged { IsInGameRun = true });
-        Assert.Equal(2, started.Count);
+        Assert.Equal(3, started.Count);
 
         preloader.Stop();
     }

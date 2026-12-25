@@ -31,6 +31,8 @@ public interface ILocalCatalogCache
 
 public interface IETagLocalCatalogCache : ILocalCatalogCache
 {
+    ValueTask<bool> ExistsAsync(CancellationToken cancellationToken);
+
     ValueTask WriteAsync(string document, string? eTag, CancellationToken cancellationToken);
 
     ValueTask TouchAsync(string? eTag, DateTime utcNow, CancellationToken cancellationToken);

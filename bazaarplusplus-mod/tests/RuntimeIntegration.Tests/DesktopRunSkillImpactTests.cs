@@ -28,6 +28,7 @@ using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.RunSkillImpact;
+using BazaarPlusPlus.Host;
 using Xunit;
 using ActionSpec = BazaarPlusPlus.Game.RunSkillImpact.RunSkillAbilityActionSpec;
 using AuraSpec = BazaarPlusPlus.Game.RunSkillImpact.RunSkillAuraActionSpec;
@@ -677,7 +678,7 @@ public sealed class DesktopRunSkillImpactTests
     }
 
     [Fact]
-    public void ObserveReceivedMessage_short_circuits_immediately_when_run_skill_impact_disabled()
+    public void ObserveReceivedMessage_short_circuits_on_ios_when_disabled_but_resets_runs_and_preserves_desktop_midrun_toggle()
     {
         var skill = Skill(
             new TCardAbility
@@ -696,17 +697,6 @@ public sealed class DesktopRunSkillImpactTests
         var configPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         try
         {
-            var config = new BppSettings(
-                IniSettingsStore.Open(configPath),
-                SettingsPlatform.Mobile
-            );
-            config.EnableRunSkillImpactConfig.Value = false;
-
-            var run = new RunContextStore { IsInGameRun = true, CurrentServerRunId = "run-off" };
-            var module = new RunSkillImpactModule(new InMemoryBppEventBus(), config, run, provider);
-            module.Start();
-            var feed = new DesktopRunSkillImpactFeed(module, provider, config, run);
-
             var snapshot = new GameStateSnapshotDTO
             {
                 Run = new() { Day = 1, Hour = 1 },
@@ -725,10 +715,6 @@ public sealed class DesktopRunSkillImpactTests
                 ],
                 CurrentState = new() { StateName = ERunState.PVPCombat },
             };
-            feed.ObserveReceivedMessage(
-                new NetMessageGameStateSync(snapshot) { MessageId = "sync-off" },
-                isRerollCommandResponse: false
-            );
 
             var combat = new CombatSim { Winner = ECombatantId.Player };
             var activeFrame = Assert.Single(combat.Frames);
@@ -755,32 +741,136 @@ public sealed class DesktopRunSkillImpactTests
                 },
             };
             combat.Frames.Insert(0, null!);
-            feed.ObserveReceivedMessage(
-                new NetMessageCombatSim(combat) { MessageId = "combat-off" },
-                isRerollCommandResponse: false
+
+            // 1. Desktop: disabled -> new run -> snapshot -> re-enable mid-run -> combat still works
+            HostPlatformKey.ResetForTests();
+            var desktopConfig = new BppSettings(
+                IniSettingsStore.Open(configPath),
+                SettingsPlatform.Desktop
+            );
+            desktopConfig.EnableRunSkillImpactConfig.Value = false;
+            var desktopRun = new RunContextStore
+            {
+                IsInGameRun = true,
+                CurrentServerRunId = "run-desktop",
+            };
+            var desktopModule = new RunSkillImpactModule(
+                new InMemoryBppEventBus(),
+                desktopConfig,
+                desktopRun,
+                provider
+            );
+            desktopModule.Start();
+            var desktopFeed = new DesktopRunSkillImpactFeed(
+                desktopModule,
+                provider,
+                desktopConfig,
+                desktopRun
             );
 
-            // Disabled config short-circuited: module never received snapshot or combat
-            Assert.Null(module.TryGetRecord("s1"));
-
-            // Re-enabling processes messages and projects non-null combat frames accurately
-            config.EnableRunSkillImpactConfig.Value = true;
-            feed.ObserveReceivedMessage(
-                new NetMessageGameStateSync(snapshot) { MessageId = "sync-on" },
+            desktopFeed.ObserveReceivedMessage(
+                new NetMessageRunInitialized(
+                    "run-desktop",
+                    string.Empty,
+                    string.Empty,
+                    string.Empty
+                ),
                 isRerollCommandResponse: false
             );
-            feed.ObserveReceivedMessage(
-                new NetMessageCombatSim(combat) { MessageId = "combat-on" },
+            desktopFeed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "desktop-sync" },
+                isRerollCommandResponse: false
+            );
+            // Re-enable mid-run after snapshot was observed while disabled
+            desktopConfig.EnableRunSkillImpactConfig.Value = true;
+            desktopFeed.ObserveReceivedMessage(
+                new NetMessageCombatSim(combat) { MessageId = "desktop-combat" },
                 isRerollCommandResponse: false
             );
             Assert.Equal(
                 15,
-                module.TryGetRecord("s1")!.Total(RunSkillImpactKind.PermanentAttribute, "HealthMax")
+                desktopModule
+                    .TryGetRecord("s1")!
+                    .Total(RunSkillImpactKind.PermanentAttribute, "HealthMax")
             );
-            module.Stop();
+            desktopModule.Stop();
+
+            // 2. iOS: disabled short-circuits snapshot & combat projection, while NetMessageRunInitialized still resets
+            HostPlatformKey.UseIos();
+            var iosConfig = new BppSettings(
+                IniSettingsStore.Open(configPath),
+                SettingsPlatform.Mobile
+            );
+            iosConfig.EnableRunSkillImpactConfig.Value = true;
+            var iosRun = new RunContextStore { IsInGameRun = true, CurrentServerRunId = "run-ios" };
+            var iosModule = new RunSkillImpactModule(
+                new InMemoryBppEventBus(),
+                iosConfig,
+                iosRun,
+                provider
+            );
+            iosModule.Start();
+            var iosFeed = new DesktopRunSkillImpactFeed(iosModule, provider, iosConfig, iosRun);
+
+            // Seed prior run state while enabled (PvP combat), then disable and start a new run
+            iosFeed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "ios-prev-sync" },
+                isRerollCommandResponse: false
+            );
+            iosConfig.EnableRunSkillImpactConfig.Value = false;
+            iosFeed.ObserveReceivedMessage(
+                new NetMessageRunInitialized("run-ios", string.Empty, string.Empty, string.Empty),
+                isRerollCommandResponse: false
+            );
+            // Reset() ran even while disabled -> ProjectCombat falls back to default IsPve == true
+            Assert.True(iosFeed.ProjectCombat(new CombatSim(), "ios-after-reset").IsPve);
+
+            // Disabled iOS feed skips snapshot and combat observation completely
+            var freshModule = new RunSkillImpactModule(
+                new InMemoryBppEventBus(),
+                iosConfig,
+                iosRun,
+                provider
+            );
+            freshModule.Start();
+            var freshIosFeed = new DesktopRunSkillImpactFeed(
+                freshModule,
+                provider,
+                iosConfig,
+                iosRun
+            );
+            freshIosFeed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "ios-off-sync" },
+                isRerollCommandResponse: false
+            );
+            freshIosFeed.ObserveReceivedMessage(
+                new NetMessageCombatSim(combat) { MessageId = "ios-off-combat" },
+                isRerollCommandResponse: false
+            );
+            Assert.Null(freshModule.TryGetRecord("s1"));
+
+            // Re-enabling processes messages and projects non-null combat frames accurately
+            iosConfig.EnableRunSkillImpactConfig.Value = true;
+            freshIosFeed.ObserveReceivedMessage(
+                new NetMessageGameStateSync(snapshot) { MessageId = "ios-on-sync" },
+                isRerollCommandResponse: false
+            );
+            freshIosFeed.ObserveReceivedMessage(
+                new NetMessageCombatSim(combat) { MessageId = "ios-on-combat" },
+                isRerollCommandResponse: false
+            );
+            Assert.Equal(
+                15,
+                freshModule
+                    .TryGetRecord("s1")!
+                    .Total(RunSkillImpactKind.PermanentAttribute, "HealthMax")
+            );
+            freshModule.Stop();
+            iosModule.Stop();
         }
         finally
         {
+            HostPlatformKey.ResetForTests();
             if (File.Exists(configPath))
                 File.Delete(configPath);
         }

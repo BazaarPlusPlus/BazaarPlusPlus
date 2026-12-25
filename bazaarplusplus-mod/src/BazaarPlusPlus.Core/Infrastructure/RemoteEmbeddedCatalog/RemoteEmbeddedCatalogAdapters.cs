@@ -42,6 +42,12 @@ public sealed class FileCatalogCache : IETagLocalCatalogCache
             )
         );
 
+    public ValueTask<bool> ExistsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ValueTask<bool>(File.Exists(_filePath));
+    }
+
     public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
         WriteAsync(document, eTag: null, cancellationToken);
 
@@ -76,8 +82,12 @@ public sealed class FileCatalogCache : IETagLocalCatalogCache
                 () =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (File.Exists(_filePath))
-                        File.SetLastWriteTimeUtc(_filePath, utcNow);
+                    if (!File.Exists(_filePath))
+                        throw new FileNotFoundException(
+                            "Catalog cache file was removed before touch.",
+                            _filePath
+                        );
+                    File.SetLastWriteTimeUtc(_filePath, utcNow);
                     if (!string.IsNullOrWhiteSpace(eTag))
                         PersistETag(eTag);
                     cancellationToken.ThrowIfCancellationRequested();

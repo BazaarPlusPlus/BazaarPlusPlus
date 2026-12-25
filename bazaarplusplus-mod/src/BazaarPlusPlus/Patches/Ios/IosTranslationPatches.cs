@@ -77,15 +77,15 @@ internal static class IosOnDemandLocaleSwitchPatch
             return true;
 
         var effectiveCode = LocalizationService.ResolveEffectiveLocale(code);
-        if (IosTranslationPolicy.IsCheckedInSession(effectiveCode))
-            return true;
-
         var supportedLocales = Services.TryGet<ServersHealthService>(out _)?.SupportedLocales;
-        var targetLocale = IosTranslationPolicy.SelectLocaleToDownload(
-            effectiveCode,
-            supportedLocales
-        );
-        if (targetLocale == null)
+        if (
+            !IosTranslationPolicy.ShouldDownloadOnLocaleSwitch(
+                effectiveCode,
+                supportedLocales?.Select(locale => locale?.Id),
+                out var targetLocale
+            )
+            || targetLocale == null
+        )
             return true;
 
         __result = IosTranslationPolicy.DownloadThenSetLocaleAsync(
