@@ -7,31 +7,11 @@ using TheBazaar;
 namespace BazaarPlusPlus.Patches.Ios;
 
 /// <summary>
-/// Optimizes <see cref="SoundManager"/> FMOD bank memory and async loading on the iOS Mono host:
-/// <list type="bullet">
-///   <item>
-///     <description>
-///       Tunes <c>_voBankLru</c> from 8 down to 3 on <see cref="SoundManager.Awake"/> so inactive
-///       hero/encounter VO banks are evicted instead of accumulating ~40 MB in native FMOD heap.
-///     </description>
-///   </item>
-///   <item>
-///     <description>
-///       Replaces <see cref="SoundManager.LoadSoundtrack"/>'s eager every-20s full-album preload
-///       with a 2-track sliding window (active + next track) and unloads inactive music banks on
-///       track switch, soundtrack unload, and board/menu transitions.
-///     </description>
-///   </item>
-///   <item>
-///     <description>
-///       Redirects <see cref="SoundManager.LoadTutorialVO"/> from synchronous
-///       <c>WaitForCompletion()</c> loading to <see cref="SoundManager.LoadBankAsync"/> and fixes
-///       <see cref="SoundManager.UnloadTutorialVO"/> so tutorial VO banks actually unload on run end.
-///     </description>
-///   </item>
-/// </list>
+/// Intercepts <see cref="SoundManager"/> lifecycle and soundtrack/tutorial VO loading hooks on the
+/// iOS Mono host and delegates bank eviction, sliding-window preloading, and async loading to
+/// <see cref="IosFmodBankPolicy"/>.
 /// Every patch gates strictly on <see cref="IosDirectLoginConfig.IsEnabled"/> in
-/// <c>[HarmonyPrepare]</c>; Desktop and Android behavior remain 100% unchanged.
+/// <c>[HarmonyPrepare]</c>; Desktop and Android behavior remain unchanged.
 /// </summary>
 [HarmonyPatch(typeof(SoundManager))]
 internal static class IosFmodSoundManagerPatches
@@ -109,9 +89,8 @@ internal static class IosSoundBankLoaderAsyncPatch
 }
 
 /// <summary>
-/// Sweeps any residual orphaned gameplay <see cref="Assets.Scripts.Audio.FModBank.EBankType.Music"/>
-/// banks when returning to Main Menu audio on iOS so 0 MB of board soundtrack banks remain resident
-/// outside a run.
+/// Sweeps eligible orphaned gameplay <see cref="Assets.Scripts.Audio.FModBank.EBankType.Music"/>
+/// banks on Main Menu audio entry on iOS via <see cref="IosFmodBankPolicy.OnMenuAudioStarted"/>.
 /// </summary>
 [HarmonyPatch(typeof(SoundMenuHandler), "StartMenuAudio")]
 internal static class IosSoundMenuMusicSweepPatch

@@ -1,6 +1,6 @@
 # Mobile UI
 
-How every BPP surface fits a touch screen on the Android host: the panel shortcuts and combat clock by the game's HUD, Collection, History (with its Ghost section and replay entry), Ten-Win Builds, the previews in the game's own tooltip, and Screen Fill. The Android host itself is [android-host.md](android-host.md); the one linked source tree the host may compile is [ADR-0012](../adr/0012-shared-core-and-per-host-adapters.md)'s exception.
+How every BPP surface fits a touch screen on mobile hosts (Android and iOS): the panel shortcuts and combat clock by the game's HUD, Collection, History (with its Ghost section and replay entry), Ten-Win Builds, the previews in the game's own tooltip, and Screen Fill. The Android host itself is [android-host.md](android-host.md); the one linked source tree both hosts may compile is [ADR-0012](../adr/0012-shared-core-and-per-host-adapters.md)'s exception.
 
 ## Contents
 
@@ -21,7 +21,7 @@ How every BPP surface fits a touch screen on the Android host: the panel shortcu
 
 ## One source tree
 
-The Mobile UI is `src/BazaarPlusPlus.Mobile/`, namespaces `BazaarPlusPlus.Mobile.*`. It is no project of its own: the Android host project compiles it through `<Compile Include>`. The Desktop Host compiles none of it; the desktop keeps the Desktop UI in `Game/`. The Android host's `GlobalUsings.cs` maps the TextMeshPro namespace and names the game's card preview type `GameCardPreview`. `CoreLayeringTests.Mobile_ui_has_no_second_source_tree` fails on a source file under the Android host's `Ui/`, where its hand-mirrored copy lived until #709–#726 (issue #701).
+The Mobile UI is `src/BazaarPlusPlus.Mobile/`, namespaces `BazaarPlusPlus.Mobile.*`. It is no project of its own: both the Android host (`BazaarPlusPlus.Android`) and the Mono host (`BazaarPlusPlus`, drawn on iOS when `TouchPlatform.IsMobile` is true) compile it through `<Compile Include>`. Desktop runs keep the Desktop UI in `Game/`. The Android host's `GlobalUsings.cs` maps the TextMeshPro namespace and names the game's card preview type `GameCardPreview` (with matching Mono aliases in `BazaarPlusPlus`). `CoreLayeringTests.Mobile_ui_has_no_second_source_tree` fails on a source file under the Android host's `Ui/`, where its hand-mirrored copy lived until #709–#726 (issue #701).
 
 | Directory | Holds |
 |---|---|

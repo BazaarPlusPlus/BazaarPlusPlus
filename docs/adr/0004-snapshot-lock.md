@@ -34,7 +34,7 @@ mod 编译依赖游戏本身：
 
 ### 只从锁解析
 
-- `ManagedPath`、`InteropPath` 与 `LemonLoaderPath` 只按这个顺序解析：显式的 `-p:` 覆盖、锁条目指向的快照、报错。见 `build/ManagedPath.props` 与 `build/InteropPath.props`。
+- `ManagedPath`、`InteropPath` 与 `LemonLoaderPath` 只按这个顺序解析：显式的 `-p:` 覆盖、锁条目指向的快照、报错。见 `bazaarplusplus-mod/build/ManagedPath.props` 与 `bazaarplusplus-mod/build/InteropPath.props`。
 - 桌面还接受本机 Steam 安装，但只在它的版本串与 `Managed/` 摘要都和锁条目一致时。不一致就报错，并列出两个版本串。这样没有存储凭据的贡献者仍能对着 `online` 构建，而输入仍由锁决定。
 - Steam 路径探测此外只给 `--deploy` 的 `GamePath` 和 `just mod::snapshot` 用。
 - 构建记录写入所用的锁条目（`lockEntry`）。每个产物都能说明它对着哪个平台、渠道和游戏编译。

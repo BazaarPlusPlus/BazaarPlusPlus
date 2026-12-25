@@ -6,7 +6,7 @@ Terms are defined in [../GLOSSARY.md](../GLOSSARY.md); why a boundary is where i
 
 ## Runtime Shape
 
-`DesktopHostRuntime.Start()` (`src/BazaarPlusPlus/Host/DesktopHostRuntime.cs`; BepInEx's `Plugin` runs it) resolves the build channel (`GameBuildProbe`), creates `DesktopComposition`, installs static facades like `BppLog`, `BppPatchHost`, localization, settings dock rows, supporters, and hotkeys, applies Harmony patches per class, starts feature modules, builds the owner-scoped Mod API session and BazaarDB-link client, then mounts Unity components.
+`DesktopHostRuntime.Start()` (`src/BazaarPlusPlus/Host/DesktopHostRuntime.cs`; BepInEx's `Plugin` runs it on desktop, `IosEntry`/`IosPlugin` in `Host/Ios/IosEntry.cs` on iOS) resolves the build channel (`GameBuildProbe`), creates `DesktopComposition`, installs static facades like `BppLog`, `BppPatchHost`, localization, settings dock rows, supporters, and hotkeys, applies Harmony patches per class, starts feature modules, builds the owner-scoped Mod API session and BazaarDB-link client, then mounts Unity components.
 
 Composition is manual; there is no DI container. `CoreComposition` owns the host-independent half: event bus, settings, run context, `IBppServices`, and feature start/stop through `BppFeatureRegistry` (`src/BazaarPlusPlus.Core/Runtime/CoreComposition.cs`). `DesktopComposition` binds the host's paths, Mono probes, and resolved `GameBuildInfo` into it, then wires feature modules, Unity components through `BppMountableRegistry`, and in-game settings rows through `SettingsDockEntryRegistry` (`src/BazaarPlusPlus/DesktopComposition.cs`). Simple components mount through `ComponentMount<T>`; a bespoke mount exists only where a feature owns additional dependencies or object lifecycles, and `CombatReplayRuntime` is the bootstrap exception because other modules need it before mountables run.
 
@@ -30,7 +30,7 @@ Each host ships five BPP assemblies. Dependencies run host → Core → {Storage
 
 | Assembly | Contents |
 |---|---|
-| `BazaarPlusPlus.dll` (desktop) / `BazaarPlusPlus.Android.dll` (Android) | game integration, patches, resources, `DesktopComposition` / `AndroidComposition`; Android compiles the Mobile UI, `src/BazaarPlusPlus.Mobile/` |
+| `BazaarPlusPlus.dll` (desktop/iOS) / `BazaarPlusPlus.Android.dll` (Android) | game integration, patches, resources, `DesktopComposition` / `AndroidComposition`; both compile `src/BazaarPlusPlus.Mobile/` (drawn on iOS via `TouchPlatform.IsMobile` and Android) |
 | `BazaarPlusPlus.Core.dll` | the shared core every host references (directories below) |
 | `BazaarPlusPlus.ModApi.dll` | HTTP client, routes, DTOs, MessagePack/gzip helpers for the mod backend |
 | `BazaarPlusPlus.Storage.dll` | SQLite schema, repositories, path interfaces, local persistence models |
@@ -87,7 +87,7 @@ Operational logging is written at the call site: `BppLog.*Event(new BppLogEvent(
 
 ## Data And File Locations
 
-The Data Root sits inside a Steam install, beside a Tempo build, or beside MelonLoader on [Android](architecture/android-host.md). Storage and runtime caches derive their paths from it.
+The Data Root sits inside a Steam install, beside a Tempo build, in iOS `Documents/` (`IosPathProvider`), or beside MelonLoader on [Android](architecture/android-host.md). Storage and runtime caches derive their paths from it.
 
 V6 uses `user_version` 2. `EnsureInitialized` atomically upgrades v1 with nullable `player_peak_rating` and `final_player_peak_rating`, preserving old ratings. V5 is rejected. `RunPayloadComposer` copies Unix-millisecond `*_at_ms` values unchanged. Alongside run data and media metadata, the database holds `bundle_seal_jobs` and a non-FK `bundle_outbox`. Ghost rows store bundle identity, presigned URL, expiry and replay state (`src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`).
 
@@ -95,7 +95,7 @@ V6 uses `user_version` 2. `EnsureInitialized` atomically upgrades v1 with nullab
 
 An in-memory event bus decouples the feature modules registered at startup (`src/BazaarPlusPlus/DesktopComposition.cs` — the `Register` call order is the authoritative roster).
 
-`RunLoggingModule` (Core) is the feature-owned event intake; hosts supply its ports. `Start` creates its replicated/queued store chain and session manager only after composition construction succeeds, subscribes once to run lifecycle, run initialization, PvP, and replay-drained events, then links a matching `PVPCombat` battle to its run. Battles attach to the stable active or deferred run id before the event append and checkpoint. Interrupted runs stay resumable; normal completion owns an active, cancellable deadline for replay persistence and a Ranked Run's rank refresh; `Stop` is a quiescence barrier that forces any deferred completion before unsubscribing and disposing the store. No Run Logging `MonoBehaviour` is mounted. Every time it writes comes from the module's one injected clock, which it hands to `RunLogRecordMapper` and `RunLogSessionManager`. `tests/RunLoggingPipeline.Tests` is its end-to-end anchor: it drives the real bus, queue, and SQLite stores from an empty database and fails unless the schema dump and per-step rows match `src/BazaarPlusPlus.Storage/history-database-v6.schema.sql` (the schema file the installer's tests load) and `tests/RunLoggingPipeline.Tests/fixtures/history-database-v6.rows.json` byte for byte. Regenerate them only with `BPP_UPDATE_GOLDENS=1` and review the diff (`HistoryDatabaseArtifacts`).
+`RunLoggingModule` (Core) owns event intake over host ports. `Start` builds its replicated/queued store chain and session manager after composition succeeds, subscribes once to run lifecycle, run initialization, PvP, and replay-drained events, and links each `PVPCombat` battle to the active or deferred run id before append and checkpoint. Interrupted runs stay resumable; normal completion owns a cancellable deadline for replay persistence and Ranked rank refresh; `Stop` forces any deferred completion before unsubscribing and disposing the store. No Run Logging `MonoBehaviour` is mounted, and every timestamp comes from the module's injected clock (`RunLogRecordMapper`, `RunLogSessionManager`). `tests/RunLoggingPipeline.Tests` drives the real bus, queue, and SQLite stores from an empty database and asserts byte-for-byte matches against `src/BazaarPlusPlus.Storage/history-database-v6.schema.sql` (also loaded by installer tests) and `tests/RunLoggingPipeline.Tests/fixtures/history-database-v6.rows.json` (regenerate only with `BPP_UPDATE_GOLDENS=1`, `HistoryDatabaseArtifacts`).
 
 PvP battle evidence comes from Core's PvP Battle Capture Window (`PvpBattleCaptureWindow`, [capture](architecture/capture.md)); each host supplies an `IPvpBattleReads` adapter and owns persistence.
 
@@ -107,10 +107,11 @@ Each feature doc ends with its own Gotchas.
 |---|---|
 | Collection filtering, sorting, the source catalog, grid virtualization | [architecture/collection.md](architecture/collection.md) |
 | Opening or closing an overlay panel, HistoryPanel, LiveBuildPanel, item boards | [architecture/panels.md](architecture/panels.md) |
-| Encounter Preview, native card previews, tooltip presentation | [architecture/previews.md](architecture/previews.md) |
+| Encounter Preview, native card previews, tooltips, Run Skill Impact | [architecture/previews.md](architecture/previews.md); `RunSkillImpact` (Core + hosts) |
 | Combat replay, video recording, screenshots, bundle sealing, uploads, ghost battles | [architecture/capture.md](architecture/capture.md) |
 | Desktop native build freshness, local promotion, and signing | [architecture/native-artifacts.md](architecture/native-artifacts.md) |
 | Hotkey bindings and settings dock rows | [architecture/input-and-settings.md](architecture/input-and-settings.md) |
 | Fonts, localization, voice subtitles, supporter attribution | [architecture/text.md](architecture/text.md) |
+| iOS Mono host (`Host/Ios/*`, `Patches/Ios/*`) | `bazaarplusplus-ios/docs/` |
 | Android Host; the Mobile UI's tree and host adapters | [architecture/android-host.md](architecture/android-host.md); [Mobile UI](architecture/mobile-ui.md) |
 | The V6 bundle wire format | [contracts/run-payload-v6.md](contracts/run-payload-v6.md) |

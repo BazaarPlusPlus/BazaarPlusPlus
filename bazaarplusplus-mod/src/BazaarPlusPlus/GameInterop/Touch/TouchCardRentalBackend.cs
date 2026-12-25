@@ -14,11 +14,11 @@ using UnityEngine.UI;
 namespace BazaarPlusPlus.GameInterop.Touch;
 
 /// <summary>
-/// The IL2CPP half of the rental, as the #396 spike measured it on device: the Small, Medium,
-/// Large or Skill card UI prefab is instantiated through the game's <see cref="AssetLoader"/> in
-/// the Global asset scope (so a scene's Current scope never owns it), set up with a synthetic
-/// card instance at the subject's tier and enchantment, shown, resized, and destroyed with
-/// <c>Object.Destroy</c>. Native tasks are polled, never awaited.
+/// The Mono host's native card rental backend. The Small, Medium, Large or Skill card UI prefab
+/// is instantiated through the game's <see cref="AssetLoader"/> in the Global asset scope (so a
+/// scene's Current scope never owns it), set up with a synthetic card instance at the subject's
+/// tier and enchantment, shown, resized, and destroyed with <c>Object.Destroy</c>. Native tasks
+/// are polled, never awaited.
 /// <para>
 /// A ready card's RectTransform is centred on its parent's top-left corner and keeps the prefab's
 /// own size: 484 high, with an item as wide as its aspect ratio makes it (252, 503 or 755) and a

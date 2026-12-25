@@ -137,7 +137,6 @@ public sealed class TouchGraphicsTests : IDisposable
                 .Single(x => x.Definition.Key == "RenderScale")
                 .Definition;
 
-            // User can still switch to 100%, 80%, or 50%
             scale.SelectStandardChoice!(0);
             Assert.Null(graphics.RenderScale);
             scale.SelectStandardChoice(1);
@@ -160,7 +159,6 @@ public sealed class TouchGraphicsTests : IDisposable
         var thermalState = 0;
         var lowPower = 0;
 
-        // Initial poll at nominal thermal state
         governor.PollThermal(0f, () => thermalState, () => lowPower);
         Assert.Equal(0, governor.ThermalTier);
         Assert.Equal(60, governor.ResolveTargetFrameRate(60));

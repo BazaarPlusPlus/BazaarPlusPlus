@@ -72,9 +72,10 @@ on it. A skipped cell names its blocker.
 
 ## 3. Report
 
-`bun scripts/android/walkthrough.ts report RUN`, then send
-`artifacts/walkthrough/RUN/index.html` with `SendUserFile`. The screenshots show
-the signed-in account: the report stays local, never published or committed.
+`bun scripts/android/walkthrough.ts report RUN`, then share the generated
+`artifacts/walkthrough/RUN/index.html` with the user (via your file-sharing
+tool or local path). The screenshots show the signed-in account: the report
+stays local, never published or committed.
 
 In the closing message, list per device what was skipped and why, and any
 cell whose capture printed problems. Describe what you saw only when the user

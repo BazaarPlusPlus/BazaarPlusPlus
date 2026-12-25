@@ -10,11 +10,8 @@ using UnityEngine.UI.Extensions;
 namespace BazaarPlusPlus.Patches.TemporaryWorkarounds;
 
 /// <summary>
-/// Temporary workaround for broken <see cref="UIParticleSystem"/> exhaust VFX on
-/// <c>Skin_PYG_17a_UI_Base_P</c> when displayed on the leaderboard podium
-/// (<see cref="ESkinPlacement.CareersScreen"/>).
-/// Delete this file together with its Android twin and
-/// <see cref="BrokenUiParticleMaterialPolicy"/> once Tempo fixes the prefab.
+/// Desktop/iOS host patch for the leaderboard podium broken UI particle workaround.
+/// See <see cref="BrokenUiParticleMaterialPolicy"/> for rationale and removal checklist.
 /// </summary>
 [HarmonyPatch(typeof(SkinEditComponent), nameof(SkinEditComponent.SetPlacement))]
 internal static class LeaderboardSkinUiParticleWorkaroundPatch

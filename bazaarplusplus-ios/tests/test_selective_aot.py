@@ -19,7 +19,7 @@ class SelectiveAotTests(unittest.TestCase):
     def test_mod_opt_in_and_mvid(self):
         with tempfile.TemporaryDirectory() as tmp:
             managed = Path(tmp)
-            for name in ['mscorlib', 'BazaarPlusPlus.Core', 'BazaarPlusPlus.Mobile',
+            for name in ['mscorlib', 'BazaarPlusPlus.Core',
                          'BazaarPlusPlus.Ios.Helper', '0Harmony', 'MonoMod.RuntimeDetour', 'SixLabors.ImageSharp']:
                 (managed / (name + '.dll')).touch()
             data = bytearray(referencing('mscorlib'))

@@ -598,7 +598,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             _originalFrameTime = null;
         }
         // The game's frame scaler writes targetFrameRate under load. Leave its resolution
-        // scaler running, with the frame budget of the selected 30 or 60 FPS mode.
+        // scaler running, with the frame budget of the effective FPS target.
         if (
             _controller != null
             && _controller._isInitialized

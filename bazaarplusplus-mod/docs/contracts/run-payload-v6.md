@@ -49,7 +49,7 @@ not recorded, and absent from a payload sealed before the key existed:
   `release/card-art.ts` reads from the public GameData URL. Both Desktop and Android Hosts read it.
 - `24` `BundlerVersion`: the mod version that sealed the Bundle (may differ from `ModVersion` when
   the mod updated between starting and sealing the Run).
-- `25` `Platform`: the sealing host platform (`desktop` or `android`).
+- `25` `Platform`: the sealing host platform (`desktop`, `android`, or `ios`).
 - `26` `PlayerPeakRating` and `27` `FinalPlayerPeakRating` record the account's season peak
   at the start and end of the Run. On Patch 21, keys `11`, `13` and `14` track the played
   hero's live rating and change. The manifest projects key `27` as `final_player_peak_rating`.
