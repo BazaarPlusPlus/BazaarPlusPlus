@@ -1,5 +1,4 @@
 UnityPy==1.25.4
 astc-encoder-py==0.1.12
 texture2ddecoder==1.0.6
-Pillow==13.0.0
 lz4==4.4.5

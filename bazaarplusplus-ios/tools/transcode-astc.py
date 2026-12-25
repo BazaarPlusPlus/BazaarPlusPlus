@@ -92,8 +92,8 @@ def encoder(block, srgb):
 
 
 def encode(texture, data, block):
+    import struct
     import astc_encoder as astc
-    from PIL import Image
     import texture2ddecoder
 
     width, height = texture.m_Width, texture.m_Height
@@ -108,15 +108,53 @@ def encode(texture, data, block):
         if fmt in (3, 4):
             size = width * height * fmt
             raw = data[offset:offset + size]
-            rgba = raw if fmt == 4 else Image.frombytes('RGB', (width, height), raw).convert('RGBA').tobytes()
+            if len(raw) != size:
+                raise ValueError(f'incomplete mip {level}')
+            if fmt == 4:
+                rgba = raw
+            else:
+                rgba = bytearray(width * height * 4)
+                rgba[0::4] = raw[0::3]
+                rgba[1::4] = raw[1::3]
+                rgba[2::4] = raw[2::3]
+                rgba[3::4] = b'\xff' * (width * height)
+                rgba = bytes(rgba)
         else:
-            codec = {10: 1, 28: 1, 12: 3, 29: 3, 25: 7}[fmt]
-            size = blocks(width, height, 4) * (8 if codec == 1 else 16)
+            decoder, block_bytes = {
+                10: (texture2ddecoder.decode_bc1, 8),
+                28: (texture2ddecoder.decode_bc1, 8),
+                12: (texture2ddecoder.decode_bc3, 16),
+                29: (texture2ddecoder.decode_bc3, 16),
+                25: (texture2ddecoder.decode_bc7, 16),
+            }[fmt]
+            size = blocks(width, height, 4) * block_bytes
             raw = (texture2ddecoder.unpack_unity_crunch(data, level) if fmt in (28, 29)
                    else data[offset:offset + size])
-            rgba = Image.frombytes('RGBA', (width, height), raw, 'bcn', codec).tobytes()
-        if len(raw) != size:
-            raise ValueError(f'incomplete mip {level}')
+            if len(raw) != size:
+                raise ValueError(f'incomplete mip {level}')
+            bgra = decoder(raw, width, height)
+            if len(bgra) != width * height * 4:
+                raise ValueError(f'invalid decoded mip {level}')
+            rgba = bytearray(bgra)
+            rgba[0::4], rgba[2::4] = bgra[2::4], bgra[0::4]
+            if fmt in (10, 28):
+                # texture2ddecoder.decode_bc1 emits opaque black for BC1 index-3 pixels when c0 <= c1.
+                bw = (width + 3) // 4
+                for index, (c0, c1, bits) in enumerate(struct.iter_unpack('<HHI', raw)):
+                    if c0 > c1:
+                        continue
+                    mask = (bits & (bits >> 1)) & 0x55555555
+                    if not mask:
+                        continue
+                    by, bx = divmod(index, bw)
+                    x0, y0 = bx * 4, by * 4
+                    for dy in range(min(4, height - y0)):
+                        row = (y0 + dy) * width
+                        for dx in range(min(4, width - x0)):
+                            if mask & (1 << (2 * (dy * 4 + dx))):
+                                pos = (row + x0 + dx) * 4
+                                rgba[pos:pos + 4] = b'\x00\x00\x00\x00'
+            rgba = bytes(rgba)
         offset += size
         image = astc.ASTCImage(astc.ASTCType.U8, width, height, data=rgba)
         encoded = context.compress(image, astc.ASTCSwizzle())

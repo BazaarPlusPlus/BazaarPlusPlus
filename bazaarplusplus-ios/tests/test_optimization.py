@@ -215,6 +215,143 @@ assert tex.m_CompleteImageSize == expected_size
 assert counts['ASTC_8x8'] == 1
 """], cwd=TOOLS, check=True)
 
+    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
+    def test_encoder_decodes_rgb24_and_bcn_without_pillow(self):
+        subprocess.run([str(ASTC_PYTHON), '-c', """
+import runpy
+import sys
+from types import SimpleNamespace
+import astc_encoder as astc
+import etcpak
+
+sys.modules['PIL'] = None
+sys.modules['PIL.Image'] = None
+api = runpy.run_path('transcode-astc.py')
+
+def decode_astc(data, width, height):
+    image = astc.ASTCImage(astc.ASTCType.U8, width, height)
+    api['encoder'](4, 0).decompress(data, image, astc.ASTCSwizzle())
+    return image.data
+
+# RGB24 -> RGBA32 across a multi-mip chain down to 1x1.
+rgb_red = bytes((255, 0, 0))
+rgb_blue = bytes((0, 0, 255))
+rgb_tex = SimpleNamespace(m_Width=4, m_Height=2, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=3)
+rgb_encoded = api['encode'](rgb_tex, rgb_red * 8 + rgb_blue * 2 + rgb_red, 4)
+assert len(rgb_encoded) == 48
+assert decode_astc(rgb_encoded[:16], 4, 2) == bytes((255, 0, 0, 255)) * 8
+assert decode_astc(rgb_encoded[16:32], 2, 1) == bytes((0, 0, 255, 255)) * 2
+assert decode_astc(rgb_encoded[32:48], 1, 1) == bytes((255, 0, 0, 255))
+
+# BC1 (10), BC3 (12), and BC7 (25) with B/R swap, alpha, and sub-block mip sizes.
+solid_red = bytes((255, 0, 0, 255)) * 16
+semi_blue = bytes((0, 0, 255, 128)) * 16
+cases = [
+    (10, etcpak.compress_bc1(solid_red, 4, 4), (255, 0, 0, 255)),
+    (12, etcpak.compress_bc3(semi_blue, 4, 4), (0, 0, 255, 128)),
+    (25, etcpak.compress_bc7(semi_blue, 4, 4, None), (0, 0, 255, 128)),
+]
+for fmt, block, expected in cases:
+    tex = SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=fmt)
+    encoded = api['encode'](tex, block * 3, 4)
+    assert len(encoded) == 48
+    for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
+        pixels = decode_astc(encoded[mip * 16:(mip + 1) * 16], w, h)
+        assert len(pixels) == w * h * 4
+        for i in range(0, len(pixels), 4):
+            assert all(abs(pixels[i + c] - expected[c]) <= 2 for c in range(4)), (fmt, w, h, pixels[i:i + 4], expected)
+    odd = SimpleNamespace(m_Width=3, m_Height=3, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt)
+    odd_encoded = api['encode'](odd, block, 4)
+    assert len(odd_encoded) == 16
+    odd_pixels = decode_astc(odd_encoded, 3, 3)
+    assert len(odd_pixels) == 36
+    for i in range(0, len(odd_pixels), 4):
+        assert all(abs(odd_pixels[i + c] - expected[c]) <= 2 for c in range(4)), (fmt, 3, 3, odd_pixels[i:i + 4], expected)
+
+# Truncated mip payloads fail cleanly before slicing/decoding.
+for fmt, payload in ((3, b'\\x00' * 11), (10, b'\\x00' * 7)):
+    bad = SimpleNamespace(m_Width=2, m_Height=2, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt)
+    try:
+        api['encode'](bad, payload, 4)
+    except ValueError as error:
+        assert 'incomplete mip 0' in str(error), error
+    else:
+        raise AssertionError(f'expected ValueError for fmt={fmt}')
+
+# BC1 punch-through alpha (c0 <= c1, index 3) must preserve alpha 0 for fmt=10 and fmt=28.
+transparent_bc1 = bytes.fromhex('0000ffffffffffff')
+# c0=0x0000 (black), c1=0xf800 (red): row 0 = [0, 1, 2, 3], row 1 = [3, 2, 1, 0], rows 2..3 = all 3.
+import struct
+mixed_bc1 = struct.pack('<HHI', 0x0000, 0xf800, 0xffff_1be4)
+for fmt in (10, 28):
+    def check_bc1(tex, payload, checks):
+        if fmt == 28:
+            import texture2ddecoder
+            orig = texture2ddecoder.unpack_unity_crunch
+            texture2ddecoder.unpack_unity_crunch = lambda data, level: payload[level]
+            try:
+                encoded = api['encode'](tex, b'crunch', 4)
+            finally:
+                texture2ddecoder.unpack_unity_crunch = orig
+        else:
+            encoded = api['encode'](tex, b''.join(payload), 4)
+        for mip, (w, h, fn) in enumerate(checks):
+            pixels = decode_astc(encoded[mip * 16:(mip + 1) * 16], w, h)
+            fn(pixels)
+
+    def assert_all_transparent(pixels):
+        for i in range(0, len(pixels), 4):
+            assert pixels[i + 3] == 0, pixels[i:i + 4]
+
+    def assert_mixed(w, h):
+        def check(pixels):
+            expected_codes = (
+                (0, 1, 2, 3),
+                (3, 2, 1, 0),
+                (3, 3, 3, 3),
+                (3, 3, 3, 3),
+            )
+            for y in range(h):
+                for x in range(w):
+                    px = pixels[(y * w + x) * 4:(y * w + x + 1) * 4]
+                    code = expected_codes[y][x]
+                    if code == 3:
+                        assert px[3] == 0, (fmt, w, h, x, y, px)
+                    else:
+                        assert px[3] == 255, (fmt, w, h, x, y, px)
+                        expected_r = (0, 255, 127)[code]
+                        assert abs(px[0] - expected_r) <= 3 and px[1] <= 3 and px[2] <= 3, (fmt, w, h, x, y, px)
+        return check
+
+    check_bc1(
+        SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=fmt),
+        [transparent_bc1, transparent_bc1, transparent_bc1],
+        [(4, 4, assert_all_transparent), (2, 2, assert_all_transparent), (1, 1, assert_all_transparent)],
+    )
+    for w, h in ((4, 4), (3, 3), (2, 2), (1, 1)):
+        check_bc1(
+            SimpleNamespace(m_Width=w, m_Height=h, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt),
+            [mixed_bc1],
+            [(w, h, assert_mixed(w, h))],
+        )
+
+# DXT5Crunched (fmt=29) routes through unpack_unity_crunch and decode_bc3 without PIL.
+import texture2ddecoder
+bc3_block = etcpak.compress_bc3(semi_blue, 4, 4)
+orig_unpack = texture2ddecoder.unpack_unity_crunch
+texture2ddecoder.unpack_unity_crunch = lambda data, level: bc3_block
+try:
+    crunch_bc3_tex = SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=29)
+    crunch_bc3_encoded = api['encode'](crunch_bc3_tex, b'crunch', 4)
+finally:
+    texture2ddecoder.unpack_unity_crunch = orig_unpack
+assert len(crunch_bc3_encoded) == 48
+for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
+    pixels = decode_astc(crunch_bc3_encoded[mip * 16:(mip + 1) * 16], w, h)
+    for i in range(0, len(pixels), 4):
+        assert all(abs(pixels[i + c] - (0, 0, 255, 128)[c]) <= 2 for c in range(4)), (29, w, h, pixels[i:i + 4])
+"""], cwd=TOOLS, check=True)
+
     def test_cache_covers_policy_and_stream_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
