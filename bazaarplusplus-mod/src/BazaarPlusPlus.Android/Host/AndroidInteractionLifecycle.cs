@@ -29,10 +29,10 @@ internal sealed class AndroidInteractionLifecycle
         _operations.BindMainThread();
         _operations.Pump();
         _operations.DevLogin();
+        _operations.Guarded("power", _operations.Power);
         _operations.Record();
         _operations.Replay();
         _operations.Panels();
-        _operations.Guarded("power", _operations.Power);
         _operations.MountTouch();
         _operations.Guarded("touch_ui", _operations.Touch);
         _operations.Guarded("quest_preview", _operations.Quest);

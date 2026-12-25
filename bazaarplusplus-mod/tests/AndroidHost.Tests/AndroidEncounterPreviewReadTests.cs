@@ -1,6 +1,7 @@
 using BazaarPlusPlus.Android.Game;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.EncounterPreview;
+using BazaarPlusPlus.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Xunit;
@@ -9,6 +10,13 @@ namespace AndroidHost.Tests;
 
 public sealed class AndroidEncounterPreviewReadTests : IDisposable
 {
+    [Fact]
+    public void Cache_build_tracks_game_and_parser_versions() =>
+        Assert.Equal(
+            $"game-13670|{BppPluginVersion.Current}",
+            AndroidEncounterPreview.CacheBuild("game-13670")
+        );
+
     private const string Reward = "1453be13-1d81-45ea-82a5-7d1ef35ec78b";
 
     private readonly string _path = Path.Combine(

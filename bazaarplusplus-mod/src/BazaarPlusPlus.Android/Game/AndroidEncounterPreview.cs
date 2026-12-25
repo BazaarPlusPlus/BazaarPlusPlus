@@ -19,6 +19,9 @@ namespace BazaarPlusPlus.Android.Game;
 
 internal sealed class AndroidEncounterPreview
 {
+    internal static string CacheBuild(string gameVersion) =>
+        $"{gameVersion}|{BppPluginVersion.Current}";
+
     private IntPtr _source;
     private Task<AndroidEncounterPlans>? _load;
     private AndroidEncounterPlans? _plans;
@@ -62,7 +65,7 @@ internal sealed class AndroidEncounterPreview
                     UnityEngine.Application.temporaryCachePath,
                     "bpp-encounters.json"
                 );
-                var build = UnityEngine.Application.version;
+                var build = CacheBuild(UnityEngine.Application.version);
                 var url = Il2CppTheBazaar.Config.DataURL ?? string.Empty;
                 _load = Task.Run(() => ReadCached(path, manifest, cache, build, url));
             }

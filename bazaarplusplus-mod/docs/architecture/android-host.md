@@ -47,8 +47,8 @@
   `AndroidPatchHost.Features` publishes a complete `AndroidInteractionFeatures`
   including version check. Idempotent stop retires it before touch,
   History, replay, panels, font, pump and recording, in order.
-- Frames bind and pump `AndroidMainThread` before login, recording,
-  replay and panels. Touch and feature ticks precede font, settings, rental,
+- Frames bind and pump `AndroidMainThread` before login, the guarded
+  power tick, recording, replay and panels. Touch and feature ticks precede font, settings, rental,
   version/prompt, label refresh and JIT warmup. Late frame handles collection
   ownership, tooltips and portraits. Scene load releases upgrade, resets
   combat and portraits, advances panels and starts menu checks.
@@ -56,7 +56,14 @@
   on its own DontDestroyOnLoad object on frame one in every mode. Unity pause
   suspends touch and parks `BundleSealCoordinator` after its current pass.
   Resume immediately scans including job discovery. Jobs persist, uploads
-  tick only on frames. Log focus only (the notification shade steals it).
+  tick only on frames. The Android run-log writer batches with a 175 ms
+  linger. SQLite keeps DELETE journaling and FULL synchronization.
+  Log focus only (the notification shade steals it).
+- `AndroidAudioBankSupervisor` polls FMOD every 1.5 s. On manager change
+  shrink only an empty default VO cache from eight banks to four. Sweep
+  tutorial banks as a loaded pair in the lobby when tutorial VO is silent
+  and both bank load queues are empty. Music also needs two consecutive
+  quiet polls without a soundtrack. Protect master, common and board banks.
 - Debug-only `DevOverrides` access to `DevLoginMailbox` goes via
   `GameSession.prepare`. `AndroidDevLogin` waits for a bound form, submits
   once and reports request ID, process and version after `PlayNowValidated`
@@ -120,6 +127,11 @@
   readback use Graphics.Blit, ReadPixels and GetPixels32.
   Avoid forceRenderingOff, SystemInfo.supportsAsyncGPUReadback,
   AsyncGPUReadback.Request(Texture, …) and MaterialPropertyBlock.HasFloat.
+  On both channels use Input System Pointer and Keyboard. Avoid legacy
+  Input, sleep timeout and stack trace getters, run-in-background and
+  background priority setters, and stripped QualitySettings knobs. Guard
+  the Log and Warning stack trace setters together before interaction startup
+  so a missing setter cannot disable touch UI.
 - LemonLoader installs no SynchronizationContext. Pool-thread IL2CPP calls
   can fault natively. Enter History and replay under `AndroidMainThread`
   (taps via `UiActions.OnTap` and `AndroidUiActions.Run`). Poll game tasks
@@ -248,17 +260,39 @@
   matchWidthOrHeight toward width just enough for 16:10 content, excluding
   tooltips. At 16:10 or wider restore retained canvases including hidden
   popups and stop scanning. Restore day clock/day change and skip lookups.
-- `[Graphics] FrameRatePriority` defaults off. PerformanceController cuts
-  resolution for GPU pressure but caps FPS for main/render thread pressure
-  (80% frame budget). Each second disable preset DynamicFrameCapping,
-  reapply controller and set preferred FPS and scaler frame time. Restore
-  each preset flag on disable. Inert under Adaptive Performance. Inspect
-  android.frame_rate.controller_found for original scaling.
-- `[Graphics] RenderScale` sets active URP renderScale per axis each second
-  (80/67/50%). 100 (default) writes nothing. Restore original on 100, asset
-  swap or shutdown. Screen Space Overlay stays native. Off Metal the game
-  sets RenderScaleMultiplier, multiplied only with useAdaptivePerformance
-  (logged with original in android.render_scale.applied).
+- `AndroidPowerGovernor` probes Battery Saver and thermal state every 5 s
+  and on wake. In `[Graphics]`, FrameRateMode defaults to Game. Fixed 30
+  and 60 request those targets. Auto requests 30 and boosts to 60 for
+  300 ms after input unless hot (thermal state ≥ 2). Battery Saver caps at
+  30. Use the tightest available thermal cap. FrameRatePriority defaults
+  off. For priority, explicit modes or saver, hold DynamicFrameCapping
+  off when the controller permits it, restoring held presets on release.
+  Under Adaptive Performance only the target can be controlled.
+- OnDemandRendering keeps interval 1 during combat, pause and replay,
+  including all ReplayState recap playback. Static End-of-Run gets 20 s
+  at interval 1 to cover the 8 s capture reveal deadline. Otherwise idle
+  starts at 2.5 s with interval 2 (3 in saver). At 20 s use 3 for targets
+  up to 30 FPS or aim for 15 rendered FPS above that. An open panel stays
+  at 1 except after 5 s idle above 30 FPS, when it uses 2. Input restores
+  1 immediately. Yield permanently to a foreign interval above 1.
+- Wake, input and playback renew the 150 s screen-awake grace (60 s in
+  saver). State changes alone reset render activity. After grace allow
+  system sleep unless downloading or KeepScreenAwake is enabled.
+  Saver, heat or playback defer Collection warmup and automatic upload
+  attempts. Pending attempts stay armed, explicit flushes bypass deferral
+  and active uploads continue. Continuous saver pauses automatic attempts
+  until disabled, as on iOS in Low Power Mode.
+- The low-memory callback only signals the main thread. Release the closed
+  Collection catalog on receipt and retry before a deferred unload. Suppress
+  warmup until Collection opens. Coalesce requests through playback,
+  End-of-Run, open panels and the 30 s cooldown. Clear the request after
+  calling Resources.UnloadUnusedAssets on the first eligible frame.
+- `[Graphics] RenderScale` caps URP scale per axis (80/67/50%). The default
+  100 leaves scale native while still limiting MSAA to 2×, cascades to one,
+  shadow distance to 20 and main shadow resolution to 1024. Saver or heat
+  disables MSAA and soft shadows. Recheck each second, preserve native
+  reductions and restore owned fields on asset swap or shutdown. Screen
+  Space Overlay stays native. Inspect `android.render_scale.quality_probe`.
 - `AndroidCombatStatus` uses CombatStarted/CombatEnded and
   FinalBlowSlowDownController.Process. First frame zero, then 50 ms/frame.
   Native pause stops delivery, speed changes cadence. Touch controls pause
@@ -305,8 +339,9 @@
   or candidate IDs from SQLite cards. Never call GetCardMap (slow
   full decode). On main use GetCardById, which caches one row.
 - Budget 33 ms/frame while waiting. Warm one card/frame outside fights and
-  replays, skipping after frames over 20 ms. Save only complete projections
-  with unchanged language, manager and manifests. Inspect source, counts
+  replays. Skip warmup if the last frame exceeded both 20 ms and 1.25 frame
+  budgets. Save only complete projections with unchanged language, manager
+  and manifests. Inspect source, counts
   and p50/p95/max at android.collection.catalog_built. Cached catalogs lack
   templates, so cap grid rentals at 5 ms/frame.
 - Ten-Win opens with fresh LiveBuildPanelState over AndroidLiveCardSnapshotReader.
@@ -391,8 +426,9 @@
   Collection renders static cards without run context.
 - Detailed Preview adds quest rewards and aggregate missing types. Restore
   native text on disable. Always read SQLite plans on pool for unconditional
-  package merchant names. Use EncounterChoicePlanParser for package and
-  level_ups JSON. Localize through native tooltips and color keywords.
+  package merchant names. Key plan sidecars by both game and BPP version
+  so parser upgrades invalidate old plans. Use EncounterChoicePlanParser
+  for package and level_ups JSON. Localize through native tooltips and color keywords.
 - Gate choices/random outcomes by day, hero and ownership. Show pinned tier
   or run-mode ItemSkillSpawnTierPercantagesByDay odds for merchants and
   table rewards. Move native next-level strip before passive text for badge

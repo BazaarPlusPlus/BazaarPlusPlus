@@ -81,7 +81,7 @@ internal sealed class AndroidHostRuntime
                 BindMainThread = BindMainThread,
                 Pump = () => AndroidMainThread.Host.Tick(),
                 DevLogin = () => _devLogin?.Tick(),
-                Record = () => _composition?.Tick(Time.unscaledTime),
+                Record = () => _composition?.Tick(Time.unscaledTime, ShouldDeferBackgroundWork),
                 Replay = () => _replayRuntime?.Tick(),
                 Panels = () => _overlayPanels?.Frame(Time.unscaledDeltaTime),
                 Power = () =>
@@ -90,7 +90,10 @@ internal sealed class AndroidHostRuntime
                         _overlayPanels?.OpenPanelId != null,
                         _replayRuntime?.SavedReplays
                             is { IsReplayStartInProgress: true }
-                                or { IsSavedReplayPlaybackActive: true }
+                                or { IsSavedReplayPlaybackActive: true },
+                        _combatStatus?.State
+                            is { IsCombatPlaybackActive: true }
+                                or { IsCombatPaused: true }
                     ),
                 Wake = () => _power?.Wake(),
                 MountTouch = () => _touchUi?.EnsureMounted(),
@@ -171,8 +174,14 @@ internal sealed class AndroidHostRuntime
         AndroidPatchHost.Install(harmony, mode, version, _composition);
         if (mode == AndroidPatchMode.Enabled)
         {
-            Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
-            Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+            Guarded(
+                "stack_trace_policy",
+                () =>
+                {
+                    Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+                    Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+                }
+            );
             StartInteraction(settings, launch);
         }
         _nextSummaryAt = Environment.TickCount64 + SummaryIntervalMs;

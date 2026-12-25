@@ -29,6 +29,7 @@ internal static partial class TooltipPositionPatch
             if (double.IsNaN(x))
                 x = dock.Left ? Screen.width * 0.75 : Screen.width * 0.25;
             dock.LockedX = dock.OpeningX = x;
+            ArmSettle();
             if (!_presetKnown && !ReadPreset())
                 return;
             var card =
