@@ -2,6 +2,7 @@ using BazaarPlusPlus.Android.Game;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.EncounterPreview;
 using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -19,6 +20,9 @@ public sealed class AndroidEncounterPreviewReadTests : IDisposable
     {
         SqliteConnection.ClearAllPools();
         File.Delete(_path);
+        File.Delete(_path + ".manifest");
+        File.Delete(_path + ".cache");
+        File.Delete(_path + ".cache.merchants");
     }
 
     [Fact]
@@ -128,7 +132,7 @@ public sealed class AndroidEncounterPreviewReadTests : IDisposable
             command.ExecuteNonQuery();
         }
 
-        var plans = AndroidEncounterPreview.Read(_path);
+        var plans = RoundTrip();
 
         Assert.True(plans.Snapshot.TryGetEvent(merchant, out var merchantPlan));
         Assert.Equal(new EncounterMerchantTierRule(CardTier.Gold, false), merchantPlan.Merchant);
@@ -190,7 +194,7 @@ public sealed class AndroidEncounterPreviewReadTests : IDisposable
             command.ExecuteNonQuery();
         }
 
-        var plans = AndroidEncounterPreview.Read(_path);
+        var plans = RoundTrip();
 
         Assert.Equal(1, plans.Snapshot.LevelUpCount);
         Assert.True(plans.Snapshot.TryGetLevelUp(2, out var plan));
@@ -202,5 +206,65 @@ public sealed class AndroidEncounterPreviewReadTests : IDisposable
         Assert.Equal(new[] { CardHero.Dooley, CardHero.Jules }, condition.Heroes);
         Assert.True(plans.Snapshot.TryGetTemplate(Guid.Parse(Reward), out var reward));
         Assert.Equal(new[] { CardHero.Vanessa }, reward.Heroes);
+    }
+
+    private AndroidEncounterPlans Cached() =>
+        AndroidEncounterPreview.ReadCached(
+            _path,
+            _path + ".manifest",
+            _path + ".cache",
+            "build",
+            "url"
+        );
+
+    private AndroidEncounterPlans RoundTrip()
+    {
+        File.WriteAllText(_path + ".manifest", """{"Entries":{"GameData":{"ETag":"a"}}}""");
+        var fresh = Cached();
+        SqliteConnection.ClearAllPools();
+        File.Delete(_path); // A cache hit must not open SQLite.
+        var cached = Cached();
+        Assert.Equal(fresh.PackageMerchants, cached.PackageMerchants);
+        Assert.Equal(Canonical(fresh.Snapshot), Canonical(cached.Snapshot));
+        return cached;
+
+        static string Canonical(EncounterPreviewSnapshot snapshot) =>
+            JsonConvert.SerializeObject(
+                new
+                {
+                    Events = snapshot.Events.OrderBy(e => e.TemplateId),
+                    Templates = snapshot.Templates.OrderBy(t => t.TemplateId),
+                    snapshot.LevelUps,
+                    snapshot.Coverage,
+                }
+            );
+    }
+
+    [Theory]
+    [InlineData("etag")]
+    [InlineData("snapshot")]
+    [InlineData("merchants")]
+    public void Refreshes_from_database_when_cache_is_stale_or_damaged(string reason)
+    {
+        using var connection = new SqliteConnection($"Data Source={_path}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "CREATE TABLE cards (Data BLOB); CREATE TABLE level_ups (Id INTEGER, Data BLOB);";
+        command.ExecuteNonQuery();
+        File.WriteAllText(_path + ".manifest", """{"Entries":{"GameData":{"ETag":"a"}}}""");
+        Assert.Empty(Cached().Snapshot.Templates);
+        command.CommandText = "INSERT INTO cards VALUES (CAST($card AS BLOB))";
+        command.Parameters.AddWithValue("$card", $$"""{ "Id": "{{Reward}}", "Type": "Skill" }""");
+        command.ExecuteNonQuery();
+        Assert.Empty(Cached().Snapshot.Templates);
+        if (reason == "etag")
+            File.WriteAllText(_path + ".manifest", """{"Entries":{"GameData":{"ETag":"b"}}}""");
+        else
+            File.WriteAllText(_path + (reason == "snapshot" ? ".cache" : ".cache.merchants"), "{");
+        Assert.Single(Cached().Snapshot.Templates);
+        command.CommandText = "DELETE FROM cards";
+        command.ExecuteNonQuery();
+        Assert.Single(Cached().Snapshot.Templates);
     }
 }

@@ -145,7 +145,13 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
         );
     }
 
+    private readonly FrameSnapshot<NativeHudState> _hud = new();
+    private readonly FrameSnapshot<TouchPlayState> _play = new();
+
     public NativeHudState ReadNativeHud() =>
+        _hud.Read(Time.frameCount, AndroidNativeHud.Scene, OpenPanelId, CaptureHud);
+
+    private static NativeHudState CaptureHud() =>
         new(
             AndroidNativeHud.HasPopup,
             // The card detail column counts as "inspecting" and hides the shortcut icons and the
@@ -158,6 +164,9 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
         );
 
     public TouchPlayState PlayState() =>
+        _play.Read(Time.frameCount, AndroidNativeHud.Scene, OpenPanelId, CapturePlay);
+
+    private static TouchPlayState CapturePlay() =>
         new(
             Il2CppTheBazaar.Data.IsInCombat,
             Il2CppTheBazaar.AppState.CurrentState?.TryCast<Il2CppTheBazaar.ReplayState>() != null,
@@ -166,4 +175,22 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);
+}
+
+internal sealed class FrameSnapshot<T>
+    where T : unmanaged
+{
+    private (int Frame, int Scene, string? Panel)? _key;
+    private T _value;
+
+    public T Read(int frame, int scene, string? panel, Func<T> capture)
+    {
+        var key = (frame, scene, panel);
+        if (_key != key)
+        {
+            _value = capture();
+            _key = key;
+        }
+        return _value;
+    }
 }

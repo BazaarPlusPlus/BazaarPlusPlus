@@ -20,8 +20,24 @@ internal sealed class AndroidScreenFillHost : IScreenFillHost
         return true;
     }
 
-    public IEnumerable<CanvasScaler> CanvasScalers() =>
-        UnityEngine.Object.FindObjectsOfType<CanvasScaler>();
+    private readonly SceneProbe _scan = new(0.5f, 2f);
+    private int _width;
+    private int _height;
+
+    public IEnumerable<CanvasScaler> CanvasScalers()
+    {
+        var width = Screen.width;
+        var height = Screen.height;
+        if (_width != width || _height != height)
+        {
+            _width = width;
+            _height = height;
+            _scan.Reset();
+        }
+        return _scan.TryStart(AndroidNativeHud.Scene, Time.unscaledTime)
+            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None)
+            : Array.Empty<CanvasScaler>();
+    }
 
     public Transform? BoardCenter() => Il2Cpp.BoardManager.Instance?.boardCenter;
 

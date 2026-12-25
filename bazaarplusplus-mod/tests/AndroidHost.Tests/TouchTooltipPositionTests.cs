@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Mobile.Previews;
 using Xunit;
@@ -382,5 +383,17 @@ public sealed class TouchTooltipPositionTests
         var portrait = TouchTooltipPosition.MonsterCenter(center, free, height);
         Assert.InRange(portrait.X, center - free * .15, center - free * .05);
         Assert.InRange(portrait.Y, height * .60, height * .68);
+    }
+
+    [Fact]
+    public void Variant_panel_and_screen_changes_remeasure_immediately()
+    {
+        var pace = new MirrorLayoutPace();
+        var input = new MirrorInput(default, default, 1, 0, 2400, 1080);
+        Assert.True(pace.Measure(input, false));
+        Assert.False(pace.Measure(input, false));
+        input = input with { Panel = 5 };
+        Assert.True(pace.Measure(input, false));
+        Assert.True(pace.Measure(input with { Height = 1200 }, false));
     }
 }

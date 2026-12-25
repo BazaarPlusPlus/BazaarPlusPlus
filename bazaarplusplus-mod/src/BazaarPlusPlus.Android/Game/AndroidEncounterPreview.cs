@@ -10,7 +10,9 @@ using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Domain.Spawning;
 using Il2CppTheBazaar;
+using Il2CppTheBazaar.DataManagement;
 using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace BazaarPlusPlus.Android.Game;
@@ -49,7 +51,25 @@ internal sealed class AndroidEncounterPreview
             _source = manager.Pointer;
             _plans = null;
             _packageSummaries.Clear();
-            _load = Task.Run(() => Read(path));
+            // Resolve Unity and game paths here. Only managed values cross to the worker.
+            try
+            {
+                var manifest = Path.Combine(
+                    DataManifestActions.Default.GetCachePath(),
+                    "manifest.json"
+                );
+                var cache = Path.Combine(
+                    UnityEngine.Application.temporaryCachePath,
+                    "bpp-encounters.json"
+                );
+                var build = UnityEngine.Application.version;
+                var url = Il2CppTheBazaar.Config.DataURL ?? string.Empty;
+                _load = Task.Run(() => ReadCached(path, manifest, cache, build, url));
+            }
+            catch (Exception)
+            {
+                _load = Task.Run(() => Read(path));
+            }
         }
         if (_load?.IsCompleted == true)
         {
@@ -97,6 +117,64 @@ internal sealed class AndroidEncounterPreview
         var passive = new StringBuilder(text);
         PackageMerchantSummaryText.AppendToPassiveBlock(passive, summary);
         return passive.ToString();
+    }
+
+    private sealed record Merchants(
+        EncounterPreviewCacheIdentity Identity,
+        Dictionary<Guid, Guid> Packages
+    );
+
+    internal static AndroidEncounterPlans ReadCached(
+        string path,
+        string manifest,
+        string cache,
+        string build,
+        string url
+    )
+    {
+        var store = new EncounterPreviewCacheStore(cache);
+        var sidecar = cache + ".merchants";
+        EncounterPreviewCacheIdentity? identity = null;
+        try
+        {
+            identity = EncounterPreviewIdentityResolver.Resolve(
+                manifest,
+                path,
+                url,
+                build,
+                "android"
+            );
+            if (
+                store.TryLoad(identity, out var snapshot, out _)
+                && JsonConvert.DeserializeObject<Merchants>(File.ReadAllText(sidecar))
+                    is { Packages: not null } merchants
+                && identity.Equals(merchants.Identity)
+            )
+                return new(snapshot!, merchants.Packages);
+        }
+        catch (Exception)
+        {
+            // An absent or damaged cache must never block the read-only database path.
+        }
+
+        var plans = Read(path);
+        if (identity != null)
+        {
+            try
+            {
+                store.Save(identity, plans.Snapshot);
+                var merchants = new Merchants(identity, new(plans.PackageMerchants));
+                AtomicFileWriter.Write(
+                    sidecar,
+                    Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(merchants))
+                );
+            }
+            catch (Exception)
+            {
+                // Storage pressure can evict the cache or prevent either write.
+            }
+        }
+        return plans;
     }
 
     internal static AndroidEncounterPlans Read(string path)

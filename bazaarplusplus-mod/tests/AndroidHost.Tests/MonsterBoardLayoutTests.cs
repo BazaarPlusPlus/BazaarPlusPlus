@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Mobile.Previews;
 using BazaarPlusPlus.Mobile.Previews;
 using Xunit;
@@ -105,5 +106,19 @@ public sealed class MonsterBoardLayoutTests
         }
         Assert.True(shift.Owns(x));
         Assert.False(shift.Owns(0));
+    }
+
+    [Fact]
+    public void Board_remeasures_changed_column_bounds_or_card()
+    {
+        var pace = new MirrorLayoutPace();
+        var column = new MirrorColumn(1, 2, 0, 0, 500, 900, false);
+        var input = new MirrorInput(column, default, 0, 0, 2400, 1080);
+        Assert.True(pace.Measure(input, false));
+        Assert.False(pace.Measure(input, false));
+        Assert.True(pace.Measure(input with { Primary = column with { Width = 550 } }, false));
+        Assert.True(
+            pace.Measure(input with { Primary = column with { Width = 550, Card = 3 } }, false)
+        );
     }
 }
