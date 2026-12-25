@@ -31,7 +31,7 @@ UnityEngine.UI Unity.TextMeshPro Unity.InputSystem Unity.RenderPipelines.Core.Ru
 Unity.RenderPipelines.Universal.Runtime Unity.Addressables Unity.ResourceManager FMODUnity DOTween
 UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule
 """.split()
-MOD_MODULES = ('BazaarPlusPlus', 'BazaarPlusPlus.Mobile', 'BazaarPlusPlus.Ios.Helper')
+MOD_MODULES = ('BazaarPlusPlus', 'BazaarPlusPlus.Ios.Helper')
 MOD_ONLY = {'BazaarPlusPlus.Core', 'BazaarPlusPlus.ModApi', 'BazaarPlusPlus.Storage',
             'Microsoft.Data.Sqlite', 'SQLitePCLRaw.core', 'SQLitePCLRaw.batteries_v2',
             'SQLitePCLRaw.provider.e_sqlite3', 'Mono.Cecil', 'MonoMod.Utils'}

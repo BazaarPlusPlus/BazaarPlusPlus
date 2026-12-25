@@ -62,10 +62,6 @@ After Run performance instrumentation was added, the current 2,500-Bundle,
 250,000-card acceptance fixture completed in 3.10 seconds, peaked about 148 MiB
 above its fresh-process baseline, and kept whole-process RSS near 241 MiB.
 
-## Consumer snapshot size
-
-The two current snapshot sizes have not yet been measured in production.
-
 ## Performance evidence
 
 Each Run Report records low-cardinality collection totals: listing pages and

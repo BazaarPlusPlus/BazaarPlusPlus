@@ -29,9 +29,9 @@ Overlay records carry canonical `hero_id` separately from their display title th
 
 ## Overlay v2
 
-The Stream page builds a separate OBS browser source at `/overlay/v2`. Use `view=all` (default), `view=stash`, or `view=days` to position the two modules together or independently. The page defaults to `lang=zh`, `fx=1`, and `frame=auto`. Set `lang=en` for English, `fx=0` to skip enchantment shaders, or `frame=css` to use CSS frames. The original `/overlay` URL and its crop settings remain independent.
+`/overlay` serves v2 by default and switches between v1 and v2 according to the saved `overlay_version` setting (`/overlay/v1` and `/overlay/v2` stay pinned to their respective versions). Query parameters are only `lang` (`zh` default or `en`) and `frame` (`auto` default or `css`). Module visibility (`show_stash`, `show_days`, `show_history`) is controlled via saved Stream settings rather than URL flags.
 
-The browser polls `/api/overlay/v2/state` every 350 ms with the last ETag. The service reads schema 1 of the mod's `live-overlay.json` and joins the captured installation's local PvP battles by run ID. SQLite settlement clears the stash even if the file still says the run is live. Without a snapshot, an active run shows its record while waiting for stash data. Otherwise the most recent settled run stays visible in the day strip.
+The browser polls `/api/overlay/v2/state` every 350 ms with the last ETag. The service reads schema 1 of the mod's `live-overlay.json` and joins the captured installation's local PvP battles by run ID. SQLite settlement clears the stash even if the file still says the run is live. Without a snapshot, an active run shows its record while waiting for stash data. Settled runs (`mode === 'recent'` / history entries) appear in `HistoryRunList`, not `RunDayStrip`.
 
 The desktop mod publishes `inPvpCombat`, `activePvpBattleId` and `activePvpDay` before it queues a PvP replay. The live day strip hides the playing battle until combat ends or the game exits PvP, including entry into the live replay screen. A missing flag or missing file defers each live result for 25 seconds from its recording time. This fallback can reveal longer fights early. Neither gate affects persistence, the stash or settled runs.
 

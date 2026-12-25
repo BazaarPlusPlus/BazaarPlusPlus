@@ -1049,7 +1049,6 @@ mod tests {
             .unwrap()
         };
 
-        // When the game process is stopped, even a stale inRun=true file and active SQLite row stay idle.
         fs::write(paths::live_overlay_path(game), LIVE).unwrap();
         let stopped = read(false);
         assert_eq!(stopped.mode, "idle");
@@ -1059,7 +1058,6 @@ mod tests {
         assert!(stopped.stash_cards.is_empty());
         assert_eq!(stopped.history_runs.len(), 1);
 
-        // When the mod explicitly reports inRun=false (main menu / paused run), hide live stash & days.
         fs::write(
             paths::live_overlay_path(game),
             LIVE.replace("true", "false"),
@@ -1071,7 +1069,6 @@ mod tests {
         assert!(inactive.run.is_none());
         assert_eq!(inactive.history_runs.len(), 1);
 
-        // Invalid or unsupported live file falls back to SQLite while keeping stash hidden.
         for contents in ["{".to_owned(), LIVE.replace(":1,", ":2,")] {
             fs::write(paths::live_overlay_path(game), contents).unwrap();
             let state = read(true);

@@ -194,7 +194,6 @@ for srgb in (0, 1):
         image = astc.ASTCImage(astc.ASTCType.U8, w, h)
         api['encoder'](8, srgb).decompress(data, image, astc.ASTCSwizzle())
         assert image.data == pixels
-# Verify convert() sets m_TextureFormat == 51 and m_CompleteImageSize == len(data) for ASTC_8x8.
 tex = SimpleNamespace(
     m_Name='Board_Ground_TD',
     m_Width=1024,

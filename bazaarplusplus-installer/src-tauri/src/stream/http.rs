@@ -1191,14 +1191,12 @@ mod v2_tests {
             }
         };
 
-        // Default: /overlay serves v2, /overlay/v1 serves v1, /overlay/v2 serves v2
         assert!(body_of(OVERLAY_ROUTE).await.contains("v2-marker"));
         assert!(body_of(OVERLAY_V1_ROUTE)
             .await
             .contains("/assets/overlay.js"));
         assert!(body_of(OVERLAY_V2_ROUTE).await.contains("v2-marker"));
 
-        // Switch to v1: /overlay now serves v1, while /overlay/v2 stays pinned to v2
         settings
             .save_overlay_version(StreamOverlayVersion::V1)
             .unwrap();

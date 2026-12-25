@@ -8,11 +8,11 @@ using UnityEngine;
 namespace BazaarPlusPlus.GameInterop.Touch;
 
 /// <summary>
-/// The host's one native card rental (#396), shared by every panel that shows the game's own
-/// cards: Collection today, LiveBuild (#397) and History boards (#399) next. A panel rents a
-/// <see cref="CardRentalSubject"/> under one of its RectTransforms, reads the lease each frame,
-/// and returns it when the card leaves its view. The melon ticks the rental every frame and
-/// releases everything on a scene load; a panel switched off releases its own leases.
+/// The Mono host's shared native card rental, used by Collection, LiveBuild, and History boards.
+/// A panel rents a <see cref="CardRentalSubject"/> under one of its RectTransforms, reads the
+/// lease each frame, and returns it when the card leaves its view. <see cref="Game.OverlayPanels.DesktopOverlayPanels"/>
+/// ticks the rental every frame and releases everything on a scene load or teardown; a panel
+/// switched off releases its own leases.
 /// </summary>
 internal static class TouchCardRental
 {

@@ -29,7 +29,7 @@ device instead of starting another.
 | `run-shop` | The shop screen | HUD shortcuts, Ten-Win Builds entry, Screen Fill and its day clock |
 | `tooltip` | Tap a shop item (desktop: hover it) | The tooltip's preview switches and upgrade or enchant preview |
 | `ten-win` | `panel live_build` | Recommendation, shop, stash and board sections |
-| `collection-run` | `panel collection` | Merchant preselection and the day filter (desktop; Android preselects no merchant) |
+| `collection-run` | `panel collection` | Merchant preselection (`AndroidEncounterState` on Android) and the day filter (desktop filters by day-tier weights; Android reads the day and fails open without day-tier weights) |
 
 Dismiss an inspect sheet (back key, its X, or Escape) before the next `panel`
 command: an open modal swallows the request, and `panel` cannot tell.

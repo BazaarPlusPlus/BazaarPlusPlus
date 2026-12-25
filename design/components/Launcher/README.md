@@ -42,8 +42,6 @@ Two store images of The Bazaar, bundled in the App from `design/assets/Covers/` 
 | Wide (width at least 1.2 × height): a short cover, when the panel takes most of the window | The library hero (the hunter) | Around the hunter's face, at 70% across and 30% down the art, as near the cover's centre as the art's edges allow |
 | Otherwise: phones, foldables folded and unfolded, tablets, the cover pane | The hero capsule (the store's promotional art, with the logo) | From the top, around the logo's centre at 53% across, so the logo stays in view |
 
-The logo on the hero capsule stays clear of the system's areas, so a camera cutout or a side status bar never covers it: below the top inset and before the side inset. Where that moves the art away from the cover's edge, the art's edge is reflected into the gap, which reads as more of the same art. The Android App does not implement this yet.
-
 The images are decoded no larger than the cover needs, because the game later shares the App's process, and released when the game starts. The focus points belong to the bundled images; a new image may need new ones. The source row's tile for the publisher shows the promotional art.
 
 ## Status
@@ -90,7 +88,7 @@ The primary is the one thing to do next, written as verb + object. It is `touch-
 | failure (no status) | 重试 / Retry |
 
 - **等待适配 and 需要更新游戏 say why in a note**: "BPP 尚未适配游戏 {gameVersion}，适配版本发布前只能原版启动。" and "请先把游戏更新到 {adaptedVersion}。"
-- **The install source follows the device.** The Android App reads whether Google Play is installed and, for an update, which store installed the game (`PackageManager.getInstallSourceInfo`). A device without Google Play never sees a Google Play action.
+- **The install source follows the device.** The Android App reads whether Google Play is installed and identifies the installed game's distribution source by matching its APK signing certificate SHA-256 against the manifest's adaptations (`InstalledGame.java` / `LauncherSession.java`). A device without Google Play never sees a Google Play action.
 - **A failed launch or service step keeps its status and actions.** The failure shows as an `error` banner above them: "未能启动游戏：{reason}". The primary becomes 重试.
 
 ## App update
@@ -107,9 +105,9 @@ A download with a known size is the one progress bar in the system. It is a `pro
 
 | Key | English | Value |
 |---|---|---|
-| 游戏版本 | Game version | The installed game's version, or —: the short form of `versionName` ("1.0.12825"). |
-| 适配版本 | Adapted version | The game version this release adapts: the manifest's `game.gameVersion`. |
-| BazaarPlusPlus | BazaarPlusPlus | The App's version, "v6.2.0". |
+| 游戏版本 | Game version | The installed game's version, or —: the short form of `versionName` (e.g., `"1.0.13639"`). |
+| 适配版本 | Adapted version | The game version this release adapts for the matched source: `adaptation.game.gameVersion` from `manifest.adaptations`. |
+| BazaarPlusPlus | BazaarPlusPlus | The App's version (e.g., `"v6.8.0"`). |
 
 ## More menu
 

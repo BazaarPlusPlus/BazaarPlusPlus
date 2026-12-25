@@ -102,7 +102,7 @@ A Medium or Large item the game shrank one size for the rest of the Run (`TActio
 ## Mobile UI
 
 **Mobile UI**:
-BPP's touch surfaces, one source tree (`src/BazaarPlusPlus.Mobile/`) compiled only by the Android host ([mobile-ui.md](docs/architecture/mobile-ui.md)). The Desktop UI is the Desktop Host's mouse-and-keyboard surfaces.
+BPP's touch surfaces, one source tree (`src/BazaarPlusPlus.Mobile/`) compiled by both the Android host and the Mono host (drawn on iOS when `TouchPlatform.IsMobile` is true; [mobile-ui.md](docs/architecture/mobile-ui.md)). The Desktop UI is the Desktop Host's mouse-and-keyboard surfaces.
 _Avoid_: Android UI, touch port
 
 **Mobile Platform Port**:

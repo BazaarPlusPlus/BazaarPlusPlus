@@ -16,7 +16,7 @@
 
 补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集默认保留解释执行，便于用 `--app-only` 替换。Harmony、BepInEx 及除 Mono.Cecil、MonoMod.Utils 外的补丁基础库仍由解释器执行。
 
-Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1`，额外编译已暂存的 BazaarPlusPlus、BazaarPlusPlus.Mobile 和 BazaarPlusPlus.Ios.Helper。Core、ModApi、Storage 已在默认列表。命令行 `--no-aot-mod` 可覆盖环境变量，恢复开发模式。缺少 HOT 程序集时会打印警告，未安装模组时忽略仅供模组使用的可选依赖。
+Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1`，额外编译已暂存的 `BazaarPlusPlus` 和 `BazaarPlusPlus.Ios.Helper`。Core、ModApi、Storage 已在默认列表。命令行 `--no-aot-mod` 可覆盖环境变量，恢复开发模式。缺少 HOT 程序集时会打印警告，未安装模组时忽略仅供模组使用的可选依赖。
 
 `linked-aot.json` 记录 `aotMod`、模块名、MVID 和依赖摘要。审计按清单中的模式复核包内 DLL。`--app-only` 须沿用相同开关，切换模式、更新已编译的模组或从旧清单升级时须先完整构建。
 
@@ -24,34 +24,14 @@ Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BP
 
 `runtime/mono/patches/0005-aot-branch-islands.patch` 修复 `mono/mini/aot-runtime.c::method_address_resolve`：ARM64 的 `BL` 会修改返回地址，属于方法体，不能当作链接器跳转岛继续追踪；`B` 到自身也必须停止。UnityFramework 链接后观察到错误方法入口和自循环，原逻辑会在载入 AOT 方法表时一直占用主线程。`tests/test_aot_branch.py` 直接编译该解析函数，验证调用、跳转链和自循环。
 
-### 1.0.13639 ARM64 验证
+### 已知 AOT 编译器排除项
 
-Unity 6000.3.27f2、Release 模组和真实 FMOD 下，两端从 40 个静态模块增至 50 个。新增 UnityEngine.CoreModule、UnityEngine.AudioModule、Unity.Collections、BazaarPlusPlus.Storage、Microsoft.Data.Sqlite、SQLitePCLRaw.core、SQLitePCLRaw.batteries_v2、SQLitePCLRaw.provider.e_sqlite3、Mono.Cecil 和 MonoMod.Utils。
+`tools/mono_aot.py` 的 `COMPILER_EXCLUDES` 固定排除 15 个在 ARM64 主机 AOT 编译阶段稳定触发崩溃的 MethodDef（两端共用同一套令牌，游戏或 Unity 升级后需复验）：
 
-逐一恢复下列 15 个 MethodDef 均能复现主机编译器崩溃。两端共用同一套令牌，本次另有 176 个 Harmony 目标。
+- CoreModule 的 `UnsafeUtility.EnumEquals<T>`（`06000464`）触发 `mono_local_cprop` 崩溃；三种 OutArray 的 `BindingsMarshaller.ConvertToUnmanaged` 在生成托管包装器时触发 `create_custom_attr` 崩溃。
+- `encode_method_ref` 无法编码间接原生调用包装器，涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口，以及 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
 
-- CoreModule 的 `UnsafeUtility.EnumEquals<T>`（`06000464`）触发 `mono_local_cprop` 崩溃。三种 OutArray 的 `BindingsMarshaller.ConvertToUnmanaged` 在生成托管包装器时触发 `create_custom_attr` 崩溃。
-- `encode_method_ref` 无法编码间接原生调用包装器。涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口和 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
-
-SixLabors.ImageSharp 在输出汇编后于 `acfg_free → mono_destroy_compile` 释放无效指针，无法定位到单个方法，整库保留解释执行。
-
-两端并行构建，计时取自 `mono_aot.py`，包含排除项导出、对象生成和归档。体积单位为字节，基线为 3d3434c3 的同版本游戏与模组。
-
-| 目标 | AOT 冷编译 / 50 项全命中 | UnityFramework 基线 | 本次 | 增量 |
-| --- | --- | ---: | ---: | ---: |
-| Simulator arm64 | 28.98 s / 3.67 s | 223,450,400 | 256,420,320 | 32,969,920 |
-| Device arm64 | 28.36 s / 6.39 s | 259,073,856 | 292,322,600 | 33,248,744 |
-
-未签名 Device 包用 `package-ipa.py` 的 `package()` 做 Deflate 1 级压缩，从 3,588,511,809 增至 3,596,296,308 字节（+7,784,499）。未验证签名、真机安装或真机运行。
-
-iPhone 18 Pro 模拟器（iOS 27.2）保留登录和磁盘缓存，每次重启进程。从 Unity 的 `Built from` 到 `SystemLoader -> OnComplete`，包含网络认证，未计进程启动前段和菜单绘制。基线使用本机 master 产物，新包重新编译同版本 Release 模组。
-
-| 静态模块 | 各次耗时（秒） | 中位数（秒） |
-| --- | --- | ---: |
-| 40 | 8.851、10.585、9.801、8.455 | 9.326 |
-| 50 | 13.370、12.673、10.158、9.520、8.822 | 10.158 |
-
-全部样本中位数增加 0.832 秒。新包第一次启动与 IPA 压缩并行。仅看各自最后三次，中位数从 9.801 秒降至 9.520 秒，未观察到稳定的启动收益。新包完成自动登录、主菜单、设置和 Resume，进入第 2 天事件选择。启动日志显示插件初始化成功，未见 JIT、MVID、跳板或 Harmony 错误。两版均有 HUD 旧输入接口异常和 Addressables 缺失资源提示。
+`SixLabors.ImageSharp` 在输出汇编后于 `acfg_free → mono_destroy_compile` 释放无效指针，无法定位到单个方法，整库保留解释执行。
 
 ## Unity 外壳
 

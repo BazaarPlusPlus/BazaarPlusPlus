@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-The mod draws two UI systems inside the game: the Desktop UI in the Desktop Host's `Game/` panels and the Mobile UI in `src/BazaarPlusPlus.Mobile/`, which only the Android host compiles ([Mobile UI](../architecture/mobile-ui.md)). Both read the `ingame-*` colour tokens through a generated `InGameTheme` (`../design/README.md`, In game). Before this record the same primitives were written more than once:
+The mod draws two UI systems inside the game: the Desktop UI in the Desktop Host's `Game/` panels and the Mobile UI in `src/BazaarPlusPlus.Mobile/`, compiled by both the Android host and the Mono host (for iOS; [Mobile UI](../architecture/mobile-ui.md)). Both read the `ingame-*` colour tokens through a generated `InGameTheme` (`../design/README.md`, In game). Before this record the same primitives were written more than once:
 
 - The native `Btn_Rectangle` sprite addresses were listed by History, Ten-Win Builds and the combat status bar, each with its own load, retry and sliced-layer helper. History and Ten-Win Builds each decoded BPP's header art.
 - The button state tints (rest, hover, pressed, disabled) were the same colour literals in the desktop and Mobile History buttons. The supporter tier colours were literals on the desktop, hex strings in Core's `BPPSupporterAttribution`, and parsed back from that hex by desktop History.
@@ -31,7 +31,7 @@ Nothing kept a new literal out, so each panel drifted a little from the tokens. 
 
 ## Why this is not cosmetic unification
 
-[ADR-0003](0003-preserve-behavior-specific-boundaries.md) asks for code evidence, not visual repetition. The shared part here is a value, a runtime resource with one owner, or the mapping from a control's role to those values: the same sprite loaded three times, the same tint typed twice, and colours and controls that had already drifted. The kits own no panel behaviour, no state machine and no lifecycle. The Desktop Host does not compile the Mobile tree, so each UI system keeps its own kit, and only the tokens cross between them.
+[ADR-0003](0003-preserve-behavior-specific-boundaries.md) asks for code evidence, not visual repetition. The shared part here is a value, a runtime resource with one owner, or the mapping from a control's role to those values: the same sprite loaded three times, the same tint typed twice, and colours and controls that had already drifted. The kits own no panel behaviour, no state machine and no lifecycle. Even though the Mono host compiles the Mobile tree for iOS, each UI system keeps its own kit, and only the tokens cross between them.
 
 ## Consequences
 

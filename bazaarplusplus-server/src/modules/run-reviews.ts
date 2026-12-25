@@ -327,9 +327,9 @@ async function reviewedRunIds(
 
 /**
  * Finished Bundles of linked BPP Accounts without a stored review of `rev`,
- * newest first. One request scans at most 2,000 candidates; `next_cursor`
- * names the last scanned candidate, so a caller that skips a failed Run
- * neither repeats nor misses rows.
+ * newest first. One request scans at most 2,000 candidates and 6,000 raw rows;
+ * `next_cursor` names the last scanned candidate, so a caller that skips a
+ * failed Run neither repeats nor misses rows.
  */
 export async function listPendingRunReviews(
   request: Request,
