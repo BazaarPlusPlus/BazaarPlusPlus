@@ -1,12 +1,20 @@
 # 静态 Mono 运行时
 
-`MONO_AOT_MODE_INTERP_ONLY` 允许动态生成跳板，不能据此声称满足 iOS 设备约束。`runtime/bridge/il2cpp_on_mono.c::il2cpp_init` 在静态构建中注册 corlib AOT 模块并选择 `MONO_AOT_MODE_INTERP`；`runtime/mono/build.sh` 为 device 和 simulator-aot 禁用 JIT。静态目标还对齐 Mono 自带 `sdks/builds/ios.mk` 的配置禁用 .NET Remoting；这不影响普通本地委托，但不承诺支持远程代理和跨 AppDomain remoting。 Simulator 和 device 构建都使用静态路径。
+`MONO_AOT_MODE_INTERP_ONLY` 允许动态生成跳板，不能据此声称满足 iOS 设备约束。`runtime/bridge/il2cpp_on_mono.c::il2cpp_init` 在静态构建中注册生成表中的全部 AOT 模块并选择 `MONO_AOT_MODE_INTERP`；`runtime/mono/build.sh` 为 device 和 simulator-aot 禁用 JIT。静态目标还对齐 Mono 自带 `sdks/builds/ios.mk` 的配置禁用 .NET Remoting；这不影响普通本地委托，但不承诺支持远程代理和跨 AppDomain remoting。 Simulator 和 device 构建都使用静态路径。
 
 ## 编译与加载
 
 `runtime/mono/build-aot.sh` 使用同一份已应用补丁的源码编译 macOS ARM64 Boehm 主机编译器，`runtime/mono/aot-host/main.c` 只负责调用其 `mono_main`。主机和目标都禁用 Remoting，并使用相同 TLS 配置；`runtime/mono/patches/0006-no-remoting-build.patch` 补齐 Unity 分支在此配置下的声明和条件编译；主机保留编译器，设备和对应 Simulator 禁用 JIT。不能只按 Mono revision 选择 Unity 自带编译器：它的 GC、架构或编译功能配置可能不同，生成的 AOT 包装器会与目标运行时不兼容。脚本以对应 Apple SDK 汇编目标平台对象。
 
-`full,interp` 生成 corlib 方法及解释器跳板，`nopagetrampolines` 使用有限的静态跳板池。仅 `interp` 在当前 Mono revision 不生成所有必要的固定池。模块按 corlib 的程序集 GUID 和 GC 等信息校验；更换基础库必须重新生成。应用程序集仍可在安装后加载并解释执行。corlib 中未能 AOT 编译的方法可能回退到解释器，不能把这理解成整个游戏都已 AOT 化。
+完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大六种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL 及其在 Managed 中的全部传递依赖、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 和依赖摘要不变。
+
+`mini-runtime.c` 先查 AOT 代码，普通方法未命中时可以创建解释器入口。`interp/transform.c` 对有 AOT 模块的方法尝试原生调用。注册不保证每个方法都有机器码。补丁 0008 在解释器的 method_entry 重定向，不能拦截直接原生调用。五个目标程序集、Harmony、MonoMod、Cecil、BepInEx 均在选择时排除。`BazaarPlusPlus.dll` 包含补丁方法且经常单独更新，也保留解释执行。
+
+游戏 1.0.13639 的实测限制如下。
+
+- 主机编译器在 UnityEngine.CoreModule 的 mono_local_cprop、UnityEngine.AudioModule 和 Unity.Collections 的 encode_method_ref 崩溃。
+- CoreModule 缺少原生包装器时，直接从 AOT 调用其 internal call 会请求 JIT。模拟器在 InputSystem 初始化时触发断言，URP、UI、ResourceManager、DOTween、TextMeshPro 和适配后的 FMODUnity 出现 ExecutionEngineException。清单也排除了直接引用这些入口的 Addressables、TextCore、动画和物理模块。新增候选项时需检查这类引用，并在模拟器验证启动及补丁日志。
+- 两个平台都静态链接同一清单。模拟器执行结果不能代替真机运行验证。
 
 `runtime/mono/patches/0005-aot-branch-islands.patch` 修复 `mono/mini/aot-runtime.c::method_address_resolve`：ARM64 的 `BL` 会修改返回地址，属于方法体，不能当作链接器跳转岛继续追踪；`B` 到自身也必须停止。UnityFramework 链接后观察到错误方法入口和自循环，原逻辑会在载入 AOT 方法表时一直占用主线程。`tests/test_aot_branch.py` 直接编译该解析函数，验证调用、跳转链和自循环。
 

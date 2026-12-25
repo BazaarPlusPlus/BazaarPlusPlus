@@ -17,7 +17,7 @@ python3 runtime/engine/export.py simulator
 python3 runtime/engine/export.py device
 ```
 
-默认读取 `~/Library/Application Support/Steam/steamapps/common/The Bazaar/TheBazaar.app`。用 `--game-app` 或 `BPP_IOS_GAME_APP` 指定其他副本。构建从本地游戏读取完整版本号，用它的 mscorlib 生成 AOT 并重新适配 FMODUnity。游戏更新后请做一次完整构建。
+默认读取 `~/Library/Application Support/Steam/steamapps/common/The Bazaar/TheBazaar.app`。用 `--game-app` 或 `BPP_IOS_GAME_APP` 指定其他副本。构建从本地游戏读取完整版本号，适配 FMODUnity 后按 [AOT 清单](tools/mono_aot.py) 编译最终打包的托管程序集。游戏更新后请做一次完整构建。
 
 将 FMOD for Unity 2.02.33 放到 `build/vendor/fmodstudio20233.unitypackage`。缺包时可以加 `--fmod-stub` 做静音演示。静音模式仅提供启动所需的句柄和空操作，无法验证音频功能。包存在时始终校验并使用真实库。
 
