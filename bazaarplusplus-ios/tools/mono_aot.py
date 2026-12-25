@@ -1,5 +1,6 @@
 """Static ARM64 Mono modules for the staged Managed directory."""
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import errno
 import hashlib
 import json
@@ -11,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from assembly_refs import assembly_refs
+from assembly_refs import assembly_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / '.cache/bpp-ios/aot-v1'
@@ -30,7 +31,11 @@ UnityEngine.UI Unity.TextMeshPro Unity.InputSystem Unity.RenderPipelines.Core.Ru
 Unity.RenderPipelines.Universal.Runtime Unity.Addressables Unity.ResourceManager FMODUnity DOTween
 UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule
 """.split()
-INTERPRETED = {'BazaarPlusPlus'}
+MOD_MODULES = ('BazaarPlusPlus', 'BazaarPlusPlus.Mobile', 'BazaarPlusPlus.Ios.Helper')
+MOD_ONLY = {'BazaarPlusPlus.Core', 'BazaarPlusPlus.ModApi', 'BazaarPlusPlus.Storage',
+            'Microsoft.Data.Sqlite', 'SQLitePCLRaw.core', 'SQLitePCLRaw.batteries_v2',
+            'SQLitePCLRaw.provider.e_sqlite3', 'Mono.Cecil', 'MonoMod.Utils'}
+INTERPRETED = {'SixLabors.ImageSharp'}
 INFRA = ('0Harmony', 'Harmony', 'MonoMod', 'Mono.Cecil', 'BepInEx')
 AOT_INFRA = {'Mono.Cecil', 'MonoMod.Utils'}
 # MethodDef tokens for Unity 6000.3.27f2 and the staged game/mod dependencies.
@@ -60,12 +65,19 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def module_inputs(managed):
-    if not (managed / 'mscorlib.dll').is_file():
-        raise ValueError('Missing mscorlib.dll')
+def module_inputs(managed, aot_mod=False):
     # AOT objects embed dependency MVIDs, including those of interpreted DLLs.
     files = {p.stem: p for p in managed.glob('*.dll') if p.is_file()}
+    if 'mscorlib' not in files:
+        raise ValueError('Missing mscorlib.dll')
+    missing = set(HOT) - files.keys()
+    if 'BazaarPlusPlus' not in files:
+        missing -= MOD_ONLY
+    if missing:
+        dlls = ', '.join(name + '.dll' for name in sorted(missing))
+        print(f'warning: missing HOT assemblies in {managed}: {dlls}', file=sys.stderr)
     hashes = {}
+    mvids = {}
     references = {}
 
     def fingerprint(root):
@@ -78,18 +90,20 @@ def module_inputs(managed):
             if name not in hashes:
                 data = files[name].read_bytes()
                 hashes[name] = hashlib.sha256(data).hexdigest()
-                references[name] = assembly_refs(data)
+                mvids[name], references[name] = assembly_metadata(data)
             closure[name] = hashes[name]
             pending.extend(references[name])
-        return hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest(), frozenset(closure)
+        fingerprint_hash = hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest()
+        return fingerprint_hash, frozenset(closure), mvids[root]
 
-    return {name: fingerprint(name) for name in HOT
-            if name not in INTERPRETED and (name in AOT_INFRA or not name.startswith(INFRA))
+    return {name: fingerprint(name) for name in [*HOT, *MOD_MODULES]
+            if (aot_mod or name not in MOD_MODULES)
+            and name not in INTERPRETED and (name in AOT_INFRA or not name.startswith(INFRA))
             and name in files}
 
 
-def selected(managed):
-    return {name: digest for name, (digest, _) in module_inputs(managed).items()}
+def selected(managed, aot_mod=False):
+    return {name: digest for name, (digest, _, _) in module_inputs(managed, aot_mod).items()}
 
 
 def symbol(name):
@@ -134,10 +148,14 @@ def exclusions(managed, harmony=None):
     return ''.join(line + '\n' for line in sorted(targets)).encode()
 
 
-def receipt(managed, data=None):
+def receipt(managed, data=None, aot_mod=False):
     if data is None:
         data = exclusions(managed)
-    return {'modules': selected(managed), 'exclusionsSha256': hashlib.sha256(data).hexdigest(),
+    inputs = module_inputs(managed, aot_mod)
+    return {'aotMod': aot_mod,
+            'modules': {name: digest for name, (digest, _, _) in inputs.items()},
+            'mvids': {name: mvid for name, (_, _, mvid) in inputs.items()},
+            'exclusionsSha256': hashlib.sha256(data).hexdigest(),
             'excludedMethods': len(data.splitlines())}
 
 
@@ -146,12 +164,12 @@ def cache_key(name, dll, compiler, flags, target, sdk, script, exclusion_hash):
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
-def build(kind, managed, compiler, sdk, target):
+def build(kind, managed, compiler, sdk, target, aot_mod=False):
     start = time.monotonic()
     out = ROOT / f'build/aot-{kind}'
     out.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
-    modules = module_inputs(managed)
+    modules = module_inputs(managed, aot_mod)
     harmony = harmony_exclusions(managed)
     (out / 'harmony-aot-exclude.txt').write_bytes(harmony)
     exclude = out / 'aot-exclude.txt'
@@ -165,7 +183,7 @@ def build(kind, managed, compiler, sdk, target):
     def compile_one(name):
         flags = FLAGS + (POOLS if name == 'mscorlib' else '')
         # Inlining can reach transitive dependencies, including interpreted assemblies.
-        fingerprint, closure = modules[name]
+        fingerprint, closure, _ = modules[name]
         relevant = (line for line in targets if line.rsplit(':', 1)[0] in closure)
         exclusion_hash = hashlib.sha256('\n'.join(relevant).encode()).hexdigest()
         entry = CACHE / cache_key(name, fingerprint, host, flags, target, sdk_path, script, exclusion_hash)
@@ -209,5 +227,16 @@ def build(kind, managed, compiler, sdk, target):
     print(f'AOT {kind}: {len(modules)} modules, {sum(hits)} cached, {time.monotonic()-start:.2f}s', flush=True)
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('kind', choices=['simulator', 'device'])
+    parser.add_argument('managed', type=Path)
+    parser.add_argument('compiler', type=Path)
+    parser.add_argument('sdk')
+    parser.add_argument('target')
+    parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=os.getenv('BPP_IOS_AOT_MOD') == '1')
+    build(**vars(parser.parse_args(argv)))
+
+
 if __name__ == '__main__':
-    build(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:])
+    main()

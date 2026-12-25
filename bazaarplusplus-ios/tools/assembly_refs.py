@@ -1,10 +1,11 @@
-"""Read ECMA-335 AssemblyRef names without loading or executing game assemblies."""
+"""Read ECMA-335 Module MVID and AssemblyRef names without loading or executing game assemblies."""
 from struct import unpack_from
+from uuid import UUID
 
 
-def assembly_refs(data):
+def assembly_metadata(data):
     if not data.startswith(b'MZ'):
-        return []
+        return None, []
 
     def u16(offset):
         return unpack_from('<H', data, offset)[0]
@@ -26,7 +27,7 @@ def assembly_refs(data):
     directories = optional + {0x10b: 96, 0x20b: 112}[u16(optional)]
     cli = u32(directories + 14 * 8)
     if not cli:
-        return []
+        return None, []
     root = file_offset(u32(file_offset(cli) + 8))
     if data[root:root + 4] != b'BSJB':
         raise ValueError('Invalid CLI metadata signature')
@@ -48,11 +49,20 @@ def assembly_refs(data):
         if valid & (1 << i):
             rows[i] = u32(pos)
             pos += 4
-    if not rows[35]:
-        return []
 
     # II.24.2.6: heap widths come from HeapSizes, table indices from row counts.
     string, guid, blob = (4 if heaps & bit else 2 for bit in (1, 2, 4))
+
+    # Module is the first table. Its Mvid indexes the 1-based GUID heap.
+    mvid = None
+    if rows[0]:
+        offset = pos + 2 + string
+        slot = u16(offset) if guid == 2 else u32(offset)
+        if slot:
+            start = streams[b'#GUID'] + 16 * (slot - 1)
+            mvid = str(UUID(bytes_le=data[start:start + 16]))
+    if not rows[35]:
+        return mvid, []
 
     def index(*targets, bits=0):
         return 4 if max(rows[i] for i in targets) >= 1 << (16 - bits) else 2
@@ -92,4 +102,4 @@ def assembly_refs(data):
         start = streams[b'#Strings'] + (u16(offset) if string == 2 else u32(offset))
         names.append(data[start:data.index(b'\0', start)].decode())
         pos += 12 + 2 * blob + 2 * string
-    return names
+    return mvid, names

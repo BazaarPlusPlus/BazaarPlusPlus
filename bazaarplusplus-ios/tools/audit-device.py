@@ -128,6 +128,16 @@ def check_device_engine(out, framework):
     return {'generated': len(expected), 'retained': len(register)}
 
 
+def verify_aot_receipt(managed, exclusions, path):
+    linked = json.loads(path.read_text())
+    if not isinstance(linked.get('aotMod'), bool):
+        raise ValueError('Missing or invalid aotMod in linked-aot.json. Run a full build first.')
+    receipt = mono_aot.receipt(managed, exclusions, aot_mod=linked['aotMod'])
+    if receipt != linked:
+        raise ValueError('Packaged AOT assemblies or MVIDs differ from the linked build')
+    return receipt
+
+
 def audit(target, app, game, output):
     out = ROOT / 'build/ios' / target
     tool = ROOT / 'tools/game-audit'
@@ -144,10 +154,8 @@ def audit(target, app, game, output):
     exclusions = mono_aot.exclusions(managed)
     if exclusions != (ROOT / f'build/aot-{target}/aot-exclude.txt').read_bytes():
         raise ValueError('AOT exclusion file differs from packaged Harmony and compiler targets')
-    receipt = mono_aot.receipt(managed, exclusions)
+    receipt = verify_aot_receipt(managed, exclusions, out / 'linked-aot.json')
     modules = receipt['modules']
-    if receipt != json.loads((out / 'linked-aot.json').read_text()):
-        raise ValueError('Packaged AOT assemblies differ from the linked build')
     archive = ROOT / f'build/aot-{target}/libbpp_aot.a'
     # Corlib-only Release builds with FMOD, rounded up to whole MiB.
     baseline = (67 if target == 'device' else 32) * 1024**2
