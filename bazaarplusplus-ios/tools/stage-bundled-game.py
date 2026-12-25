@@ -75,7 +75,7 @@ def stage_data(source, player, engine, adapter, helper, mod, data):
 
 def optimize_data(data, astc, strip_trailers, seed):
     if seed:
-        shutil.copyfile(seed, data / 'Raw/bpp-preview-plans.json')
+        shutil.copyfile(seed.expanduser(), data / 'Raw/bpp-preview-plans.json')
     if astc or strip_trailers:
         python = Path.home() / '.cache/bpp-ios/astc-venv/bin/python'
         command = [str(python) if python.exists() else sys.executable,

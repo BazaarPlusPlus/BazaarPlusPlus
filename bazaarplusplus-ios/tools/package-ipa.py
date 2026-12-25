@@ -3,15 +3,22 @@
 from pathlib import Path
 import plistlib
 import subprocess
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def package(app, ipa):
-    with zipfile.ZipFile(ipa, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-        for path in sorted(app.rglob('*')):
-            archive.write(path, Path('Payload') / path.relative_to(app.parent))
+    with tempfile.NamedTemporaryFile(dir=ipa.parent, suffix='.tmp', delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            for path in sorted(app.rglob('*')):
+                archive.write(path, Path('Payload') / path.relative_to(app.parent))
+        pending.replace(ipa)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def main():

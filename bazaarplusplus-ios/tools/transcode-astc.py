@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+import errno
 from functools import lru_cache
 import gc
 import hashlib
@@ -18,6 +19,11 @@ import warnings
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.getenv('BPP_IOS_ASTC_CACHE', '~/.cache/bpp-ios/astc-v1')).expanduser()
 POLICY = 'v1-fast'
+BUILD_DIGEST = hashlib.sha256(
+    Path(__file__).read_bytes()
+    + (ROOT / 'tools/requirements-astc.txt').read_bytes()
+    + (ROOT / 'game/game.json').read_bytes()
+).digest()
 TRAILERS = 'trailers_assets_all.bundle'
 CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem')
 FORMATS = {3, 4, 10, 12, 25, 28, 29}
@@ -30,7 +36,9 @@ def policy(texture, name):
         return 'IsReadable'
     if texture.m_TextureFormat not in FORMATS:
         return 'other'
-    if max(texture.m_Width, texture.m_Height) <= 256 or name.lower().startswith(CRISP):
+    sprite = texture.m_Name.lower()
+    if (max(texture.m_Width, texture.m_Height) <= 256 or name.lower().startswith(CRISP)
+            or sprite.startswith(CRISP) or sprite.endswith('_tui')):
         return 'ASTC_4x4'
     return 'ASTC_6x6'
 
@@ -202,7 +210,7 @@ def optimize(source, output):
 
 
 def cache_key(source):
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(BUILD_DIGEST)
     version = 'webm-v1' if source.name == TRAILERS else POLICY
     digest.update(f'{version}/{source.name}\0'.encode())
     files = [source]
@@ -225,7 +233,12 @@ def process(source):
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
             counts = optimize(source, Path(tmp))
             (Path(tmp) / 'counts.json').write_text(json.dumps(counts))
-            Path(tmp).rename(entry)
+            try:
+                Path(tmp).rename(entry)
+            except OSError as error:
+                # Another build may have published this complete entry first.
+                if error.errno not in (errno.ENOTEMPTY, errno.EEXIST) or not entry.is_dir():
+                    raise
         gc.collect()  # Release UnityPy's cyclic references to the decompressed bundle.
     for path in entry.iterdir():
         if path.name != 'counts.json':
@@ -257,8 +270,7 @@ def main():
     files = [trailer] if trailer.exists() and not args.keep_trailers else []
     if not args.no_astc:
         files += [p for p in folder.glob('*.bundle') if p != trailer]
-        files += [args.data / name for name in ('sharedassets0.assets', 'resources.assets', 'globalgamemanagers.assets')
-                  if (args.data / name).exists()]
+        files += sorted(args.data.glob('*.assets'))
     files.sort(key=lambda f: -f.stat().st_size)
     CACHE.mkdir(parents=True, exist_ok=True)
     counts = Counter()

@@ -20,7 +20,7 @@
 #define BCDEC_BC4BC5_PRECISE
 #include "../../third_party/bcdec/bcdec.h"
 
-void bpp_log(const char *fmt, ...);
+void bpp_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // GraphicsFormat values (UnityEngine.Experimental.Rendering.GraphicsFormat). The engine passes the
 // linear variant of both formats.
@@ -171,7 +171,8 @@ static bool frame_stats;
 static _Atomic uint64_t decode_calls, decode_ns;
 
 static void log_decode_stats(void) {
-    bpp_log("bcdec calls=%llu total=%.3fms", atomic_load(&decode_calls), atomic_load(&decode_ns) / 1e6);
+    bpp_log("bcdec calls=%llu total=%.3fms", (unsigned long long)atomic_load(&decode_calls),
+            atomic_load(&decode_ns) / 1e6);
 }
 
 // Hook 1: called from DecompressNativeTexture for formats the iOS engine cannot decode itself.

@@ -32,7 +32,7 @@ python3 tools/build.py device
 
 ## 游戏资源
 
-两端构建默认用 0.2 秒的黑色视频替换桌面预告片，保留 Addressables 引用和 VideoClip。通过 Arm astcenc 的 Python 绑定逐级转换贴图，小图和 UI 使用 ASTC 4×4，其他使用 6×6，保留可读贴图和字体图集。缓存位于 `~/.cache/bpp-ios/astc-v1`，可用 `BPP_IOS_ASTC_CACHE` 改路径。修改编码策略或编码器版本时要更新 `tools/transcode-astc.py` 的 `POLICY`。
+两端构建默认用 0.2 秒的黑色视频替换桌面预告片，保留 Addressables 引用和 VideoClip。通过 Arm astcenc 的 Python 绑定逐级转换贴图，小图和 UI 使用 ASTC 4×4，其他使用 6×6，保留可读贴图和字体图集。缓存位于 `~/.cache/bpp-ios/astc-v1`，可用 `BPP_IOS_ASTC_CACHE` 改路径。转码脚本、编码依赖清单或游戏配置发生变化时，缓存自动失效。
 
 `tools/build.py` 和 `tools/stage-bundled-game.py` 都支持 `--no-astc` 保留原贴图、`--no-strip-trailers`（或 `BPP_IOS_KEEP_TRAILERS=1`）保留视频，以及 `--preview-plans-seed <path>` 预置 `Data/Raw/bpp-preview-plans.json`。两项优化都关闭时可跳过 Python 虚拟环境。启动应用时设置 `BPP_FRAME_STATS=1`，每五秒输出一次 bcdec 累计调用次数和耗时，每次解码一个 mip 计一次。
 

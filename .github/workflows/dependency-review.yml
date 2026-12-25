@@ -21,4 +21,7 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
+          # GHSA-rr9w-vmjp-9cg9 (Pillow <= 13.0.0 ImageMath) has no upstream patch yet.
+          # bazaarplusplus-ios/tools/transcode-astc.py decodes offline via Image.frombytes.
+          allow-ghsas: GHSA-rr9w-vmjp-9cg9
           comment-summary-in-pr: never
