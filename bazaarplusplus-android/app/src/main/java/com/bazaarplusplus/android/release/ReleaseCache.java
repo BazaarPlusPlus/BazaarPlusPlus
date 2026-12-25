@@ -5,12 +5,14 @@ import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 public final class ReleaseCache {
@@ -48,11 +50,12 @@ public final class ReleaseCache {
         this.carried = carried;
     }
 
-    public ManifestState launchManifest() throws IOException {
-        return launchManifest(2500);
+    public ManifestState launchManifest(Predicate<PlatformManifest> admitsInstalled) throws IOException {
+        return launchManifest(2500, admitsInstalled);
     }
 
-    ManifestState launchManifest(long budgetMs) throws IOException {
+    ManifestState launchManifest(long budgetMs, Predicate<PlatformManifest> admitsInstalled) throws IOException {
+        Objects.requireNonNull(admitsInstalled, "admitsInstalled");
         String key = new File(dir, "manifest.json").getAbsolutePath() + '\0' + origin.base;
         FutureTask<ManifestState> candidate = new FutureTask<>(this::manifest);
         FutureTask<ManifestState> refresh = REFRESHES.putIfAbsent(key, candidate);
@@ -68,20 +71,34 @@ public final class ReleaseCache {
             worker.setDaemon(true);
             worker.start();
         }
+        ManifestState local = null;
         try {
             try {
                 return refresh.get(budgetMs, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
-                // Let the same request finish populating the cache for the next launch.
-                ManifestState local = fallback("refresh in progress");
-                return local.manifest != null ? local : refresh.get();
+                local = fallback("refresh in progress");
+                // After a game update only the in-flight refresh may have the matching adaptation.
+                if (local.manifest != null && admitsInstalled.test(local.manifest)) return local;
+                return refresh.get();
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException(e);
+            try {
+                // Read the disk fallback before restoring the flag so NIO can open the cache.
+                return refreshFailed(local, e);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
         } catch (ExecutionException e) {
-            throw new IOException(e.getCause());
+            return refreshFailed(local, e.getCause());
         }
+    }
+
+    private ManifestState refreshFailed(ManifestState local, Throwable cause) throws IOException {
+        if (local == null) local = fallback(cause.toString());
+        if (local.manifest != null) {
+            return new ManifestState(local.manifest, true, cause.toString());
+        }
+        throw new IOException(cause);
     }
 
     public ManifestState manifest() {
