@@ -25,8 +25,9 @@
   --v2-card-edge: rgba(178, 134, 64, 0.16);
   --v2-live: #7fc267;
   --v2-stale: #dd6f62;
-  --v2-win: #5ee39b;
-  --v2-loss: #ef5e68;
+  --v2-win: #42e88d;
+  --v2-loss: #f45462;
+  --v2-rail-gold: #f6e1ae;
 }
 
 html,
@@ -44,7 +45,7 @@ body {
 .v2-overlay {
   width: 100%;
   padding: 4px;
-  container-type: inline-size;
+  container: v2-overlay / inline-size;
 }
 
 .v2-shell {
@@ -75,7 +76,7 @@ body {
   max-width: 100%;
   min-width: 0;
   white-space: nowrap;
-  font-size: clamp(1.35rem, 3.6cqi, 2.35rem);
+  font-size: clamp(1.05rem, 3.6cqi, 2.35rem);
 }
 
 .v2-header-brand {
@@ -229,6 +230,15 @@ body {
   color: rgba(217, 170, 88, 0.34);
 }
 
+/* Stash board sits directly in its row with no inner box or side padding:
+   card height follows slot width, so every reclaimed horizontal pixel makes
+   all 10 equal slots taller. */
+.v2-stash-row .v2-board-embedded {
+  padding: 12px 0 2px;
+  border-radius: 0;
+  background: transparent;
+}
+
 .bpp-board-empty {
   z-index: 1;
   font-size: 14px;
@@ -238,12 +248,12 @@ body {
 /* --- Current-Run Rows (STASH + VS aligned leading rails) --- */
 .v2-current-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 5px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 4px;
   align-items: stretch;
   width: 100%;
-  padding: 4px;
-  border-color: rgba(217, 170, 88, 0.24);
+  padding: 3px;
+  border-color: rgba(217, 170, 88, 0.28);
 }
 
 .v2-current-main {
@@ -256,12 +266,13 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  border: 1px solid rgba(217, 170, 88, 0.22);
+  border: 1px solid rgba(217, 170, 88, 0.36);
   background: linear-gradient(
     180deg,
-    rgba(217, 170, 88, 0.14),
-    rgba(217, 170, 88, 0.05)
+    rgba(28, 20, 10, 0.96),
+    rgba(14, 10, 5, 0.98)
   );
+  box-shadow: inset 0 1px 0 rgba(247, 224, 170, 0.12);
   user-select: none;
 }
 
@@ -270,16 +281,17 @@ body {
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(242, 227, 191, 0.88);
+  color: var(--v2-rail-gold);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
 }
 
 .v2-rail-vertical {
   writing-mode: vertical-rl;
   text-orientation: upright;
-  font-size: 12px;
-  letter-spacing: 0.22em;
+  font-size: clamp(8.5px, 2cqw, 12px);
+  letter-spacing: clamp(0.06em, 0.3cqw, 0.2em);
 }
 
 .v2-section-divider {
@@ -296,7 +308,7 @@ body {
 
 /* --- Current-Run Daily PvP Strip (13-col fluid grid, expands cleanly for Day 14+) --- */
 .v2-day-strip {
-  padding: 5px 5px 5px 4px;
+  padding: 4px 3px;
 }
 
 .v2-days {
@@ -310,15 +322,17 @@ body {
   min-width: 0;
 }
 
+/* Day tile: full-bleed hero portrait on top, solid result bar underneath.
+   Nothing tinted is layered over the portrait. */
 .v2-day {
   position: relative;
   display: grid;
-  place-items: center;
+  grid-template-rows: minmax(0, 1fr) 4px;
   width: 100%;
-  aspect-ratio: 1;
-  border-radius: 8px;
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
   overflow: hidden;
-  border: 1.5px solid rgba(178, 134, 64, 0.42);
+  border: 1px solid rgba(178, 134, 64, 0.42);
   background: linear-gradient(
     180deg,
     rgba(24, 18, 12, 0.96),
@@ -327,84 +341,73 @@ body {
 }
 
 .v2-day[data-result='win'] {
-  border-color: rgba(217, 170, 88, 0.82);
-  background: radial-gradient(
-    circle at 50% 48%,
-    color-mix(in srgb, var(--v2-hero-color, var(--v2-accent)) 50%, transparent)
-      0%,
-    color-mix(
-        in srgb,
-        var(--v2-hero-color, var(--v2-accent)) 22%,
-        rgba(15, 13, 9, 0.96)
-      )
-      72%,
-    rgba(12, 10, 7, 0.98) 100%
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 224, 154, 0.2);
+  border-color: rgba(66, 232, 141, 0.7);
 }
 
 .v2-day[data-result='loss'] {
-  border-color: rgba(239, 94, 104, 0.82);
-  background: radial-gradient(
-    circle at 50% 48%,
-    color-mix(
-        in srgb,
-        var(--v2-hero-color, var(--v2-loss)) 34%,
-        rgba(34, 12, 15, 0.94)
-      )
-      0%,
-    rgba(22, 9, 11, 0.97) 78%
-  );
+  border-color: rgba(244, 84, 98, 0.72);
 }
 
 .v2-day-num {
   position: absolute;
-  top: 2px;
-  left: 4px;
+  bottom: 4px;
+  left: 0;
   z-index: 3;
-  font-size: 11px;
+  min-width: 1.35em;
+  padding: 0.14em 0.2em 0.1em 0.16em;
+  border-top-right-radius: 4px;
+  background: rgba(8, 6, 3, 0.8);
+  font-size: 10px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
+  text-align: center;
   color: #f5d896;
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.98),
-    0 0 4px rgba(0, 0, 0, 0.95);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.9);
 }
 
 .v2-day[data-result='loss'] .v2-day-num {
-  color: #ff9ca4;
+  color: #ffb0b6;
 }
 
 .v2-day-portrait {
   position: relative;
   z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 78%;
-  height: 78%;
-  margin-top: 1px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.62));
-}
-
-.v2-day[data-result='loss'] .v2-day-portrait {
-  filter: saturate(0.82) brightness(0.9)
-    drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+  grid-row: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 50% 38%,
+    color-mix(in srgb, var(--v2-hero-color, var(--v2-accent)) 42%, #1a140c) 0%,
+    #0e0b07 80%
+  );
 }
 
 .v2-day-portrait .bpp-hero-badge {
+  display: block;
   background: none;
   border: 0;
   width: 100%;
   height: 100%;
   padding: 0;
-  gap: 0;
-  justify-content: center;
 }
 
 .v2-day-portrait .bpp-hero-badge-mark {
+  display: block;
   inline-size: 100%;
   block-size: 100%;
+}
+
+/* Crop the medallion art to the hero's head and shoulders; the day badge
+   sits in the bottom corner so it never covers a face. */
+.v2-day-portrait .bpp-hero-badge-icon {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 50% 12%;
+  transform: scale(1.3);
+  transform-origin: 50% 16%;
 }
 
 .v2-day-portrait .bpp-hero-badge-name {
@@ -412,25 +415,24 @@ body {
 }
 
 .v2-day-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3.5px;
-  z-index: 3;
+  grid-row: 2;
+  z-index: 2;
 }
 
 .v2-day[data-result='win'] .v2-day-bar {
   background: var(--v2-win);
-  box-shadow: 0 0 8px rgba(94, 227, 155, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .v2-day[data-result='loss'] .v2-day-bar {
   background: var(--v2-loss);
+  box-shadow: inset 0 1px 0 rgba(255, 214, 218, 0.32);
 }
 
 .v2-day-pending {
   container-type: inline-size;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
   border-style: dashed;
   border-color: rgba(217, 170, 88, 0.56);
   background: radial-gradient(
@@ -450,7 +452,7 @@ body {
 /* --- Session History Run List (V1 Heritage + UI-Kit Boards) --- */
 .v2-run-list {
   display: grid;
-  gap: 5px;
+  gap: 7px;
 }
 
 .v2-run-row {
@@ -460,20 +462,33 @@ body {
 .v2-run-card {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px;
+  gap: 6px;
   align-items: center;
   min-width: 0;
-  padding: 4px;
-  border: 1px solid var(--v2-card-edge);
-  border-radius: 7px;
+  padding: 8px 7px;
+  border: 1px solid rgba(217, 170, 88, 0.3);
+  border-radius: 8px;
   overflow: hidden;
   background:
-    linear-gradient(180deg, rgba(15, 11, 7, 0.95), rgba(7, 5, 3, 0.95)),
+    linear-gradient(180deg, rgba(26, 20, 12, 0.96), rgba(14, 10, 6, 0.97)),
     radial-gradient(
       circle at top right,
-      rgba(217, 170, 88, 0.05),
-      transparent 42%
+      rgba(217, 170, 88, 0.08),
+      transparent 44%
     );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 182, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.26);
+}
+
+.v2-run-card:has(.bpp-card-stats-flat-top) {
+  padding-top: 10px;
+}
+
+.v2-run-card .v2-board-embedded {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .v2-run-meta {
@@ -488,7 +503,7 @@ body {
   display: grid;
   width: 100%;
   height: 100%;
-  gap: 0;
+  gap: 3px;
 }
 
 .v2-meta-stack.mode-current,
@@ -585,4 +600,64 @@ body {
   .bpp-card[data-size='1']:not(:has(.bpp-card-fx)):lang(en)
   .bpp-enchant-icon {
   display: none;
+}
+
+/* --- Narrow OBS Sidebar (< 480px viewport / container) --- */
+@container v2-overlay (max-width: 471.98px) {
+  .v2-current-row {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .v2-rail-label {
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+  }
+
+  .v2-rail-vertical {
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+  }
+
+  .v2-stash-row .v2-board-embedded {
+    padding: 8px 0 1px;
+    column-gap: 2px;
+  }
+
+  .v2-days {
+    gap: 2px;
+  }
+
+  .v2-day {
+    grid-template-rows: minmax(0, 1fr) 3.5px;
+    border-radius: 4px;
+  }
+
+  .v2-day-num {
+    bottom: 3.5px;
+    font-size: 8px;
+    border-top-right-radius: 3px;
+  }
+
+  .v2-run-list {
+    gap: 6px;
+  }
+
+  .v2-run-card {
+    gap: 5px;
+    padding: 6px;
+    border-radius: 7px;
+  }
+
+  .v2-run-card .v2-board-embedded {
+    column-gap: 2px;
+  }
+
+  .v2-meta-stack {
+    gap: 2px;
+  }
+
+  .v2-run-list .bpp-card-stats {
+    display: none;
+  }
 }
