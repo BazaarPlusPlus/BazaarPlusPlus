@@ -5,6 +5,7 @@ import {
   type CardFrameMode
 } from '@bazaarplusplus/ui/game';
 import { LockKeyhole } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import type { HistoryBattleCard } from '../../types/backend';
 
 export function CardBoard({
@@ -13,7 +14,8 @@ export function CardBoard({
   unlockedSocketsMask,
   ariaLabel,
   emptyLabel,
-  className
+  className,
+  style
 }: {
   cards: (Omit<HistoryBattleCard, 'name'> & { name: string | null })[];
   frame: CardFrameMode;
@@ -21,6 +23,7 @@ export function CardBoard({
   ariaLabel: string;
   emptyLabel?: string;
   className: string;
+  style?: CSSProperties;
 }) {
   const placements = cards.map((item) => {
     const size = item.size === 2 || item.size === 3 ? item.size : 1;
@@ -33,6 +36,7 @@ export function CardBoard({
       className={`bpp-board ${className}`}
       data-fx="1"
       aria-label={ariaLabel}
+      style={style}
     >
       {Array.from({ length: 10 }, (_, slot) => {
         const occupied = placements.some(

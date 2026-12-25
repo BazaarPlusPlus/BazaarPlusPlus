@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { publishedCardSource } from '@bazaarplusplus/ui/game';
 import { OverlayV2App } from './OverlayV2App';
+import { stashColumnTemplate } from './LiveStashBoard';
 import { liveCardStats as liveStats } from '@bazaarplusplus/ui/game';
 import { readOptions } from './options';
 import type { OverlayState } from './state';
@@ -157,6 +158,11 @@ it('renders the v1 shell, full-width live stash, clean daily strip, and ui-kit s
     7
   );
   expect(slots[9].getAttribute('data-locked')).toBe('false');
+  // Empty and locked sockets shrink so the two-slot item renders taller.
+  expect(stashBoard.classList.contains('v2-stash-compact')).toBe(true);
+  expect((stashBoard as HTMLElement).style.gridTemplateColumns).toContain(
+    '0.75fr'
+  );
   expect(
     stashBoard
       .querySelector('.bpp-tier-gold[data-frame="native"] img[alt="河豚"]')
@@ -422,4 +428,27 @@ it.each([
   } finally {
     window.history.replaceState(null, '', original);
   }
+});
+
+const stashCard = (slot: number, size: 1 | 2 | 3) => ({
+  ...sampleCard,
+  instance_id: `c${slot}`,
+  slot,
+  size
+});
+
+it('shrinks empty stash sockets until the stash is full', () => {
+  expect(stashColumnTemplate([])).toBeUndefined();
+  expect(
+    stashColumnTemplate([0, 2, 4, 6, 8].map((slot) => stashCard(slot, 2)))
+  ).toBeUndefined();
+  const one = stashColumnTemplate([stashCard(0, 2)])!.split(' minmax');
+  expect(one[0]).toBe('minmax(0, 1fr)');
+  expect(one[2]).toBe('(0, 0.75fr)');
+  const nine = stashColumnTemplate([
+    stashCard(0, 3),
+    stashCard(3, 3),
+    stashCard(6, 3)
+  ]);
+  expect(nine?.endsWith('minmax(0, 0.3fr)')).toBe(true);
 });
