@@ -102,6 +102,8 @@ function useIndex(internals: ClientInternals, source: CardSource | null) {
   return useResource(internals, source && indexKey(source), load);
 }
 
+const EMPTY_TAG_LABELS: Record<string, string> = {};
+
 /** The Card Text for a locale; English when the catalog has none for it. */
 function useCardText(
   internals: ClientInternals,
@@ -120,14 +122,19 @@ function useCardText(
     [internals, url]
   );
   const text = useResource(internals, url, load);
+  const rawTagLabels = text.data?.tagLabels;
+  const tagLabels = useMemo(
+    () =>
+      language === locale
+        ? { ...rawTagLabels, ...tagLabelOverrides[locale] }
+        : EMPTY_TAG_LABELS,
+    [language, locale, rawTagLabels]
+  );
   return {
     cards: text.data?.cards,
     socketEffects: text.data?.socketEffects,
     names: text.data?.names,
-    tagLabels:
-      language === locale
-        ? { ...text.data?.tagLabels, ...tagLabelOverrides[locale] }
-        : {},
+    tagLabels,
     keywords: language === locale ? (text.data?.keywords ?? {}) : {},
     loading: index.pending || text.pending,
     error: index.error ?? text.error

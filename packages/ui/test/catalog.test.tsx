@@ -18,6 +18,7 @@ import {
   SkillTile,
   createCardCatalogClient,
   useCardCatalog,
+  useCardDefinitions,
   type CardInput,
   type GameLocale
 } from '../src/game/index';
@@ -689,5 +690,55 @@ describe('CardCatalog', () => {
       skillTiles[0]?.querySelector('.bpp-skill-frame')?.getAttribute('src')
     ).toBe('/chrome/' + skillFrameFile);
     expect(skillTiles[1]?.getAttribute('data-frame')).toBeNull();
+  });
+
+  it('keeps tagLabels referentially stable across rerenders', async () => {
+    const observed: Record<string, string>[] = [];
+    function TagLabelsProbe({ tick }: { tick: number }) {
+      const { tagLabels } = useCardDefinitions(true);
+      observed.push(tagLabels);
+      return <div data-tick={tick} data-drone={tagLabels.Drone ?? ''} />;
+    }
+
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'stable-tags' }}
+          locale="zh"
+        >
+          <TagLabelsProbe tick={1} />
+        </CardCatalog>
+      )
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('[data-drone]')?.getAttribute('data-drone')
+      ).toBe('无人机')
+    );
+
+    const afterLoad = observed.at(-1);
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'stable-tags' }}
+          locale="zh"
+        >
+          <TagLabelsProbe tick={2} />
+        </CardCatalog>
+      )
+    );
+    await act(async () =>
+      root.render(
+        <CardCatalog
+          source={{ base: '/catalog/', revision: 'stable-tags' }}
+          locale="zh"
+        >
+          <TagLabelsProbe tick={3} />
+        </CardCatalog>
+      )
+    );
+
+    expect(observed.at(-1)).toBe(afterLoad);
+    expect(observed.at(-2)).toBe(afterLoad);
   });
 });
