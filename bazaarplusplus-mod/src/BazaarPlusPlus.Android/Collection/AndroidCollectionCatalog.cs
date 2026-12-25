@@ -32,7 +32,10 @@ internal enum AndroidCollectionCatalogPace
 // individual cards instead.
 internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
 {
-    private const float SlowFrameSeconds = 0.02f;
+    internal static float SlowFrameSeconds(int targetFps) =>
+        Math.Max(0.02f, 1.25f / (targetFps > 0 ? targetFps : 30));
+
+    public void ReleaseForLowMemory() => Reset();
 
     private readonly CollectionCatalogCacheStore _cache;
     private readonly List<CollectionCardVm> _building = new();
@@ -273,7 +276,7 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
     private void ProjectSlice(AndroidCollectionCatalogPace pace)
     {
         var warm = pace == AndroidCollectionCatalogPace.Warm;
-        if (warm && Time.unscaledDeltaTime > SlowFrameSeconds)
+        if (warm && Time.unscaledDeltaTime > SlowFrameSeconds(Application.targetFrameRate))
             return; // the game is already behind this frame
         var candidates = _candidates!;
         var manager = Il2CppTheBazaar.Data.GetStatic();

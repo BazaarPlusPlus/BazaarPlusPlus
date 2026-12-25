@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppTheBazaar.QualityFramework;
@@ -7,33 +8,72 @@ namespace BazaarPlusPlus.Android.Game;
 
 // The mod's own main-thread work can trigger the game's frame-cap scaler. Adaptive Performance uses
 // separate scalers.
-internal sealed class AndroidFrameRatePriority
+internal sealed class AndroidFrameRatePriority(
+    AndroidSettings preferences,
+    AndroidPowerGovernor power
+) : IDisposable
 {
     private const float IntervalSeconds = 1f;
-    private const int MaxPreferenceFrameRate = 120;
 
-    private readonly Func<bool> _enabled;
+    private (int Request, bool Saver, bool Priority) _lastRequest;
+    private int? _originalTarget;
+    private int _writtenTarget;
     private readonly List<QualitySettingsSO.QualitySettings> _held = new();
     private PerformanceController? _controller;
     private float _nextAt;
 
-    public AndroidFrameRatePriority(Func<bool> enabled) =>
-        _enabled = enabled ?? throw new ArgumentNullException(nameof(enabled));
-
     public void Tick(float now)
     {
-        if (now < _nextAt)
+        var request = AndroidFramePolicy.Request(
+            preferences.FrameRateMode.Value,
+            power.Boost,
+            power.HighThermal
+        );
+        var saver = power.BatterySaver;
+        var key = (request, saver, Priority: preferences.FrameRatePriority.Value);
+        if (
+            now < _nextAt
+            && key == _lastRequest
+            && (!saver || Application.targetFrameRate is > 0 and <= 30)
+        )
             return;
+        _lastRequest = key;
         _nextAt = now + IntervalSeconds;
 
         var controller = Controller();
-        if (controller == null)
-            return;
-        if (_enabled())
-            Hold(controller);
-        else
+        var priority =
+            key.Priority && controller != null && !controller._adaptivePerformanceIsActive;
+        if (!priority && request == 0 && !saver)
+        {
             Release(controller);
+            return;
+        }
+
+        var thermal = ThermalCap(controller);
+        var preferred = request > 0 ? request : PreferenceFrameRate();
+        if (!priority && request == 0 && Application.targetFrameRate > 0)
+            preferred = Application.targetFrameRate;
+        var target = AndroidFramePolicy.Target(preferred, thermal, saver);
+        _originalTarget ??= Application.targetFrameRate;
+        if (
+            controller != null
+            && (priority || request > 0)
+            && !controller._adaptivePerformanceIsActive
+        )
+            Hold(controller, target);
+        else if (_held.Count != 0)
+            ReleaseSettings(controller);
+
+        if (target <= 0)
+            return;
+        if (Application.targetFrameRate != target)
+            Application.targetFrameRate = target;
+        _writtenTarget = target;
+        if (controller != null)
+            SyncTiming(controller, target);
     }
+
+    public void Dispose() => Release(_controller);
 
     private PerformanceController? Controller()
     {
@@ -59,15 +99,28 @@ internal sealed class AndroidFrameRatePriority
         return found;
     }
 
-    private void Hold(PerformanceController controller)
+    // ApplySettings can destroy the scaler while priority is held. The controller's
+    // governor retains the native tier (including its cooldown) across that change.
+    private static int ThermalCap(PerformanceController? controller)
     {
-        if (controller._adaptivePerformanceIsActive)
-            return;
+        if (controller == null)
+            return 0;
+        var tierCap = MobilePerformancePolicy.ThermalFrameRateCap(
+            controller._thermalGovernor?.Tier ?? 0
+        );
+        var scaler = controller._frameCappingScaler;
+        var scalerCap = scaler == null ? 0 : scaler.ThermalCapFps;
+        return tierCap > 0 && scalerCap > 0
+            ? Math.Min(tierCap, scalerCap)
+            : Math.Max(tierCap, scalerCap);
+    }
+
+    private void Hold(PerformanceController controller, int target)
+    {
         var settings = controller._currentQualitySetting;
         if (settings == null)
             return;
 
-        var target = PreferenceFrameRate();
         if (settings.DynamicFrameCapping)
         {
             var dropped = Application.targetFrameRate;
@@ -82,11 +135,10 @@ internal sealed class AndroidFrameRatePriority
                 ("target_frame_rate", target)
             );
         }
+    }
 
-        if (target <= 0)
-            return;
-        if (Application.targetFrameRate != target)
-            Application.targetFrameRate = target;
+    private static void SyncTiming(PerformanceController controller, int target)
+    {
         // The resolution scaler measures the GPU against this; the frame-cap scaler left it at
         // the last frame rate it set.
         var frameTimeMs = 1000f / target;
@@ -94,14 +146,30 @@ internal sealed class AndroidFrameRatePriority
             controller._targetFrameTimeing = frameTimeMs;
     }
 
-    private void Release(PerformanceController controller)
+    private void Release(PerformanceController? controller)
+    {
+        if (_originalTarget is not { } original)
+            return;
+        _originalTarget = null;
+        if (Application.targetFrameRate == _writtenTarget)
+            Application.targetFrameRate = original;
+        ReleaseSettings(controller);
+        var cap = ThermalCap(controller);
+        if (cap > 0 && (Application.targetFrameRate <= 0 || Application.targetFrameRate > cap))
+            Application.targetFrameRate = cap;
+        if (controller != null && Application.targetFrameRate > 0)
+            SyncTiming(controller, Application.targetFrameRate);
+    }
+
+    private void ReleaseSettings(PerformanceController? controller)
     {
         if (_held.Count == 0)
             return;
         foreach (var settings in _held)
             settings.DynamicFrameCapping = true;
         _held.Clear();
-        controller.ApplySettings();
+        if (controller != null)
+            controller.ApplySettings();
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Android, "android.frame_rate.released"),
             ("target_frame_rate", Application.targetFrameRate)
@@ -114,8 +182,34 @@ internal sealed class AndroidFrameRatePriority
         var data = Il2Cpp.PlayerPreferences.Data;
         if (data == null)
             return 0;
-        if (data.VideoSynchronization)
-            return (int)Math.Round(Screen.currentResolution.refreshRateRatio.value);
-        return Math.Min(data.TargetFramerate, MaxPreferenceFrameRate);
+        return AndroidFramePolicy.Preference(
+            data.VideoSynchronization
+                ? (int)Math.Round(Screen.currentResolution.refreshRateRatio.value)
+                : data.TargetFramerate
+        );
+    }
+}
+
+internal static class AndroidFramePolicy
+{
+    private const int MaxPreferenceFrameRate = 120;
+
+    public static int Preference(int fps) => Math.Min(fps, MaxPreferenceFrameRate);
+
+    public static int Request(string mode, bool boost, bool hot) =>
+        mode switch
+        {
+            "30" => 30,
+            "Auto" => boost && !hot ? 60 : 30,
+            "60" => 60,
+            _ => 0,
+        };
+
+    public static int Target(int preferred, int thermal, bool saver)
+    {
+        var cap = Math.Min(thermal > 0 ? thermal : int.MaxValue, saver ? 30 : int.MaxValue);
+        if (preferred <= 0)
+            return cap == int.MaxValue ? preferred : Preference(cap);
+        return Math.Min(Preference(preferred), cap);
     }
 }

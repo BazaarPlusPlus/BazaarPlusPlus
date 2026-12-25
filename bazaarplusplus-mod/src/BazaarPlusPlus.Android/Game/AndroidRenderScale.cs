@@ -6,72 +6,125 @@ using UnityEngine.Rendering.Universal;
 
 namespace BazaarPlusPlus.Android.Game;
 
-// The game never writes the URP asset's renderScale. Its own resolution scaler multiplies on top of
-// it through AdaptivePerformanceRenderSettings.RenderScaleMultiplier, which URP reads only when the
-// asset's useAdaptivePerformance is on.
-internal sealed class AndroidRenderScale : IDisposable
+internal readonly record struct AndroidPipelineQuality(
+    float Scale,
+    int Samples,
+    int Cascades,
+    float Distance,
+    int Resolution,
+    bool Soft
+)
+{
+    public AndroidPipelineQuality Limit(int percent, bool constrained) =>
+        new(
+            percent >= 100 ? Scale : Math.Min(Scale, Math.Max(1, percent) / 100f),
+            Math.Min(Samples, constrained ? 1 : 2),
+            Math.Min(Cascades, 1),
+            Math.Min(Distance, 20f),
+            Math.Min(Resolution, 1024),
+            Soft && !constrained
+        );
+
+    // Preserve any further reductions made by the game after our last write.
+    public AndroidPipelineQuality Rebase(
+        AndroidPipelineQuality last,
+        AndroidPipelineQuality original
+    ) =>
+        new(
+            Scale == last.Scale ? original.Scale : Scale,
+            Samples == last.Samples ? original.Samples : Samples,
+            Cascades == last.Cascades ? original.Cascades : Cascades,
+            Distance == last.Distance ? original.Distance : Distance,
+            Resolution == last.Resolution ? original.Resolution : Resolution,
+            Soft == last.Soft ? original.Soft : Soft
+        );
+}
+
+internal sealed class AndroidRenderScale(Func<int> percent, Func<bool> constrained) : IDisposable
 {
     public const int NativePercent = 100;
-    private const float IntervalSeconds = 1f;
-
-    private readonly Func<int> _percent;
     private UniversalRenderPipelineAsset? _asset;
-    private float _original;
+    private AndroidPipelineQuality _original;
+    private AndroidPipelineQuality _last;
     private float _nextAt;
-
-    public AndroidRenderScale(Func<int> percent) =>
-        _percent = percent ?? throw new ArgumentNullException(nameof(percent));
+    private bool _logged;
 
     public void Tick(float now)
     {
         if (now < _nextAt)
             return;
-        _nextAt = now + IntervalSeconds;
-
-        var percent = Math.Clamp(_percent(), 1, NativePercent);
-        if (percent == NativePercent && _asset is null)
-            return;
+        _nextAt = now + 1;
         var current =
             GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>();
-        if (
-            _asset is not null
-            && (percent == NativePercent || current == null || current.Pointer != _asset.Pointer)
-        )
+        if (_asset is not null && (current == null || current.Pointer != _asset.Pointer))
             Restore();
-        if (percent == NativePercent || current == null)
+        if (current == null)
             return;
 
-        if (_asset is null)
+        var quality = Read(current);
+        if (!_logged)
         {
-            _asset = current;
-            _original = current.renderScale;
+            _logged = true;
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.render_scale.quality_probe"),
+                ("msaa_sample_count", quality.Samples),
+                ("supports_hdr", current.supportsHDR),
+                ("shadow_cascade_count", quality.Cascades),
+                ("shadow_distance", quality.Distance),
+                ("main_light_shadowmap_resolution", quality.Resolution),
+                ("supports_soft_shadows", quality.Soft),
+                ("render_scale", quality.Scale),
+                ("supports_camera_opaque_texture", current.supportsCameraOpaqueTexture),
+                ("supports_camera_depth_texture", current.supportsCameraDepthTexture),
+                ("quality_level", QualitySettings.GetQualityLevel()),
+                ("v_sync_count", QualitySettings.vSyncCount)
+            );
         }
-        var target = percent / 100f;
-        if (Math.Abs(current.renderScale - target) < 0.001f)
-            return;
-        current.renderScale = target;
-        BppLog.InfoEvent(
-            new BppLogEvent(BppLogFeatureScope.Android, "android.render_scale.applied"),
-            ("render_scale", target),
-            ("original_render_scale", _original),
-            ("use_adaptive_performance", current.useAdaptivePerformance),
-            ("screen", $"{Screen.width}x{Screen.height}")
+        _original = _asset is null ? quality : quality.Rebase(_last, _original);
+        _asset = current;
+        _last = _original.Limit(percent(), constrained());
+        Apply(current, quality, _last);
+    }
+
+    private static AndroidPipelineQuality Read(UniversalRenderPipelineAsset asset) =>
+        new(
+            asset.renderScale,
+            asset.msaaSampleCount,
+            asset.shadowCascadeCount,
+            asset.shadowDistance,
+            asset.mainLightShadowmapResolution,
+            asset.supportsSoftShadows
         );
+
+    private static void Apply(
+        UniversalRenderPipelineAsset asset,
+        AndroidPipelineQuality current,
+        AndroidPipelineQuality target
+    )
+    {
+        if (current.Scale != target.Scale)
+            asset.renderScale = target.Scale;
+        if (current.Samples != target.Samples)
+            asset.msaaSampleCount = target.Samples;
+        if (current.Cascades != target.Cascades)
+            asset.shadowCascadeCount = target.Cascades;
+        if (current.Distance != target.Distance)
+            asset.shadowDistance = target.Distance;
+        if (current.Resolution != target.Resolution)
+            asset.mainLightShadowmapResolution = target.Resolution;
+        if (current.Soft != target.Soft)
+            asset.supportsSoftShadows = target.Soft;
     }
 
     public void Dispose() => Restore();
 
     private void Restore()
     {
-        if (_asset is null)
-            return;
-        // A destroyed asset compares equal to null and takes no write.
         if (_asset != null)
-            _asset.renderScale = _original;
-        BppLog.InfoEvent(
-            new BppLogEvent(BppLogFeatureScope.Android, "android.render_scale.restored"),
-            ("render_scale", _original)
-        );
+        {
+            var current = Read(_asset);
+            Apply(_asset, current, current.Rebase(_last, _original));
+        }
         _asset = null;
     }
 }

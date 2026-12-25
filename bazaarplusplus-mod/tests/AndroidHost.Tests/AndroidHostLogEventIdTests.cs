@@ -22,6 +22,15 @@ public sealed class AndroidHostLogEventIdTests
                 .Value!
         );
 
+        var ids = host
+            .Types.SelectMany(type => type.Methods)
+            .SelectMany(method => method.Instructions)
+            .Select(op => op.Literal)
+            .ToHashSet();
+        Assert.Contains("android.power.thermal_state", ids);
+        Assert.Contains("android.power.idle_pacer_detected", ids);
+        Assert.Contains("android.render_scale.quality_probe", ids);
+
         var violations = LogEventIdRule
             .Violations(host.Types.SelectMany(type => type.Methods), prefixes)
             .ToArray();

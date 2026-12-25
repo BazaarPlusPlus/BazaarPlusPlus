@@ -18,6 +18,26 @@ public sealed class AndroidHostThreadingRuleTests
     );
 
     [Fact]
+    public void Low_memory_callback_only_signals_the_main_thread()
+    {
+        var methods = Host
+            .Value.Types.Single(type =>
+                type.FullName == "BazaarPlusPlus.Android.Game.AndroidPowerGovernor"
+            )
+            .Methods;
+        var callback = methods.Single(method => method.Name == "OnLowMemory");
+        var call = Assert.Single(
+            callback.Instructions,
+            op => op.OpCode.StartsWith("call", StringComparison.Ordinal)
+        );
+        Assert.True(call.Targets("System.Threading.Interlocked", "Exchange"));
+        Assert.Contains(
+            methods.Single(method => method.Name == "Tick").Instructions,
+            op => op.Targets("UnityEngine.Resources", "UnloadUnusedAssets")
+        );
+    }
+
+    [Fact]
     public void No_game_task_is_awaited_outside_the_il2cpp_task_bridge()
     {
         var violations = Host

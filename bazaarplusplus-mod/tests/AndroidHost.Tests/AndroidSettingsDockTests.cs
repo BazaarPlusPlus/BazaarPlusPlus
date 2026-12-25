@@ -38,10 +38,12 @@ public sealed class AndroidSettingsDockTests
                 "GameUpdate",
                 "AnimatedHeroPortraits",
                 "FrameRatePriority",
+                "FrameRateMode",
                 "ChineseTranslationImprovements",
                 "RenderScale",
                 "TooltipPosition",
                 "RunSkillImpact",
+                "KeepScreenAwake",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -66,9 +68,11 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Action,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
             },
             dock.Rows.Select(row => row.ControlKind)
@@ -100,6 +104,7 @@ public sealed class AndroidSettingsDockTests
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RunSkillImpact",
+                "KeepScreenAwake",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "LegendaryPositionDisplay",
@@ -108,6 +113,7 @@ public sealed class AndroidSettingsDockTests
                 "VoiceSubtitlesPosition",
                 "VoiceSubtitlesEnglishFontScale",
                 "VoiceSubtitlesChineseFontScale",
+                "FrameRateMode",
                 "RenderScale",
                 "TooltipPosition",
                 "GameHistory",
@@ -398,6 +404,30 @@ public sealed class AndroidSettingsDockTests
     }
 
     [Fact]
+    public void Frame_mode_and_sleep_are_independent_of_legacy_priority()
+    {
+        var dock = new Dock();
+        var mode = dock.Row("FrameRateMode");
+        Assert.Equal("Game", dock.Android.FrameRateMode.Value);
+        Assert.Equal(
+            new[] { "Game default", "30 FPS", "Auto", "60 FPS" },
+            mode.ResolveChoiceState!("en").Options
+        );
+        Assert.Equal("自动", mode.ResolveChoiceState("zh-Hans").Options[2]);
+        Assert.Equal(
+            "自動",
+            AndroidSettingsDock.AutoRate.Resolve("zh-Hant", BppChineseLocaleMode.Taiwan)
+        );
+        mode.SelectStandardChoice!(2);
+        Assert.Equal("Auto", dock.Android.FrameRateMode.Value);
+        Assert.False(dock.Android.FrameRatePriority.Value);
+        var awake = dock.Row("KeepScreenAwake");
+        Assert.False(awake.ReadToggle!());
+        awake.WriteToggle!(true);
+        Assert.True(dock.Android.KeepScreenAwake.Value);
+    }
+
+    [Fact]
     public void Frame_rate_priority_starts_off_and_writes_the_android_setting()
     {
         var dock = new Dock();
@@ -555,6 +585,8 @@ public sealed class AndroidSettingsDockTests
                     TouchUpgradePreviewSetting.Bind(Store),
                     TouchPreviewTextSize.Bind(Store),
                     Android.FrameRatePriority,
+                    Android.FrameRateMode,
+                    Android.KeepScreenAwake,
                     Android.RenderScale,
                     TouchTooltipPosition.Bind(Store)
                 ),

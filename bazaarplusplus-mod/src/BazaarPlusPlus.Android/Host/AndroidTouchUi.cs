@@ -166,7 +166,25 @@ internal sealed class AndroidTouchUi
         }
     }
 
-    public void Tick()
+    private bool _suppressWarmup;
+    private bool CollectionOpen => _panels.OpenPanelId == TouchCollectionEntry.PanelId;
+
+    public void LowMemory()
+    {
+        if (CollectionOpen)
+            return;
+        _collectionCatalog.ReleaseForLowMemory();
+        _suppressWarmup = true;
+    }
+
+    internal static bool CanWarm(bool open, bool defer, ref bool suppressed)
+    {
+        if (open)
+            suppressed = false;
+        return !open && !defer && !suppressed;
+    }
+
+    public void Tick(bool defer)
     {
         if (_root == null)
             return;
@@ -174,8 +192,8 @@ internal sealed class AndroidTouchUi
         if (_liveBuild != null && !_liveBuildData!.Warmed)
             _liveBuildData.Warm("touch_ui");
         if (
-            !playing
-            && _panels.OpenPanelId != TouchCollectionEntry.PanelId
+            CanWarm(CollectionOpen, defer, ref _suppressWarmup)
+            && !playing
             && _collectionCatalog.IsBuilding
         )
             _collectionCatalog.Advance(AndroidCollectionCatalogPace.Warm);

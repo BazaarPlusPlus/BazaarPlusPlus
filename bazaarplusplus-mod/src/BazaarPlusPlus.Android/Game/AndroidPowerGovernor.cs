@@ -1,0 +1,244 @@
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppTheBazaar;
+using Il2CppTheBazaar.DataManagement;
+using Il2CppTheBazaar.Utilities;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+
+namespace BazaarPlusPlus.Android.Game;
+
+internal sealed class AndroidPowerPolicy
+{
+    private float _lastActivity;
+    private float _awakeSince;
+    private float _lastInput = float.NegativeInfinity;
+    private float _nextUnload;
+    private int _ownedInterval = 1;
+    public bool Yielded { get; private set; }
+
+    public void Wake(float now) => _lastActivity = _awakeSince = now;
+
+    public void StateChanged(float now) => _lastActivity = now;
+
+    public void Input(float now) => _lastInput = _lastActivity = _awakeSince = now;
+
+    public bool Boost(float now) => now - _lastInput < 0.3f;
+
+    public bool StayAwake(
+        float now,
+        bool saver,
+        bool playing,
+        Func<bool> downloading,
+        bool always
+    ) => always || playing || now - _awakeSince < (saver ? 60 : 150) || downloading();
+
+    public int Interval(float now, int fps, bool saver, bool active)
+    {
+        var idle = now - _lastActivity;
+        if (active || idle < 2.5f)
+            return 1;
+        if (saver)
+            return 3;
+        if (idle < 20)
+            return 2;
+        return fps <= 30 ? 3 : Math.Max(2, (int)Math.Round(fps / 15f));
+    }
+
+    public bool ShouldWrite(int current, int desired)
+    {
+        if (current == 1)
+            _ownedInterval = 1;
+        else if (current > 1 && current != _ownedInterval)
+            Yielded = true;
+        return !Yielded && current != desired;
+    }
+
+    public void Written(int interval) => _ownedInterval = interval;
+
+    public bool TryUnload(float now, bool playing)
+    {
+        if (playing || now < _nextUnload)
+            return false;
+        _nextUnload = now + 30;
+        return true;
+    }
+}
+
+internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseCatalog)
+    : IDisposable
+{
+    private static Application.LowMemoryCallback? _callback;
+    private static int _lowMemory;
+    private readonly AndroidPowerPolicy _policy = new();
+    private IntPtr _state;
+    private IntPtr _powerSaveMethod;
+    private bool _probeFailed;
+    private float _nextProbe;
+    private int? _thermal;
+    private int? _lastWrittenSleepTimeout;
+
+    public bool BatterySaver { get; private set; }
+    public bool HighThermal => _thermal >= 2;
+    public bool ShouldDeferBackgroundWork => BatterySaver;
+    public bool Boost { get; private set; }
+
+    public void Start()
+    {
+        Wake();
+        _callback = DelegateSupport.ConvertDelegate<Application.LowMemoryCallback>(
+            (Action)OnLowMemory
+        );
+        Application.lowMemory += _callback;
+    }
+
+    private static void OnLowMemory() => Interlocked.Exchange(ref _lowMemory, 1);
+
+    public void Wake()
+    {
+        _policy.Wake(Time.unscaledTime);
+        _nextProbe = 0;
+        Render(1);
+    }
+
+    public void Tick(float now, bool panel, bool replay)
+    {
+        var state = AppState.CurrentState;
+        var playing = replay || Data.IsInCombat || state?.TryCast<ReplayState>() != null;
+        var end = state != null && DataExtensions.IsEndOfRunState(state);
+        var pointer = Pointer.current;
+        var keyboard = Keyboard.current;
+        if (
+            pointer != null
+                && (
+                    pointer.press.isPressed
+                    || pointer.press.wasPressedThisFrame
+                    || pointer.delta.ReadValue() != Vector2.zero
+                )
+            || keyboard != null
+                && (keyboard.anyKey.isPressed || keyboard.anyKey.wasPressedThisFrame)
+        )
+            _policy.Input(now);
+        if (_state != (state?.Pointer ?? IntPtr.Zero))
+        {
+            _state = state?.Pointer ?? IntPtr.Zero;
+            _policy.StateChanged(now);
+        }
+        Boost = _policy.Boost(now);
+        var probe = now >= _nextProbe;
+        if (probe)
+        {
+            _nextProbe = now + 5;
+            Probe();
+        }
+        Render(
+            _policy.Interval(
+                now,
+                Application.targetFrameRate,
+                BatterySaver,
+                playing || panel || end
+            )
+        );
+
+        if (Interlocked.Exchange(ref _lowMemory, 0) != 0)
+        {
+            releaseCatalog();
+            if (_policy.TryUnload(now, playing || end))
+                Resources.UnloadUnusedAssets();
+        }
+
+        var awake = _policy.StayAwake(now, BatterySaver, playing, Downloading, keepAwake());
+        var timeout = awake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
+        if (probe || timeout != _lastWrittenSleepTimeout)
+        {
+            Screen.sleepTimeout = timeout;
+            _lastWrittenSleepTimeout = timeout;
+        }
+    }
+
+    // Only queried when inactivity would otherwise allow automatic screen lock.
+    private static bool Downloading() =>
+        DataDownloader.DownloadSemaphore?.CurrentCount < DataDownloader.MaxConcurrentDownloads;
+
+    private void Render(int desired)
+    {
+        if (_policy.Yielded)
+            return;
+        if (_policy.ShouldWrite(OnDemandRendering.renderFrameInterval, desired))
+        {
+            OnDemandRendering.renderFrameInterval = desired;
+            _policy.Written(desired);
+        }
+        else if (_policy.Yielded)
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.power.idle_pacer_detected")
+            );
+    }
+
+    private void Probe()
+    {
+        var raw = MobileThermalBridge.GetThermalState();
+        if (raw != _thermal)
+        {
+            _thermal = raw;
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.power.thermal_state"),
+                ("state", raw)
+            );
+        }
+        if (_probeFailed)
+            return;
+        try
+        {
+            var manager = AndroidThermalBridge._powerManager;
+            if (manager == null && AndroidThermalBridge.TryInitializePowerManager())
+                manager = AndroidThermalBridge._powerManager;
+            var handle = manager?.GetRawObject() ?? IntPtr.Zero;
+            if (handle == IntPtr.Zero)
+                throw new InvalidOperationException("PowerManager unavailable");
+            if (_powerSaveMethod == IntPtr.Zero)
+            {
+                var type = AndroidJNISafe.GetObjectClass(handle);
+                if (type == IntPtr.Zero)
+                    throw new InvalidOperationException("PowerManager class unavailable");
+                try
+                {
+                    _powerSaveMethod = AndroidJNISafe.GetMethodID(type, "isPowerSaveMode", "()Z");
+                }
+                finally
+                {
+                    AndroidJNISafe.DeleteLocalRef(type);
+                }
+                if (_powerSaveMethod == IntPtr.Zero)
+                    throw new MissingMethodException("PowerManager.isPowerSaveMode");
+            }
+            BatterySaver = AndroidJNISafe.CallBooleanMethod(
+                handle,
+                _powerSaveMethod,
+                new Il2CppStructArray<jvalue>(0L)
+            );
+        }
+        catch (Exception error)
+        {
+            _probeFailed = true;
+            BatterySaver = false;
+            BppLog.ErrorEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.power.saver_probe_failed"),
+                error
+            );
+        }
+    }
+
+    public void Dispose()
+    {
+        Render(1);
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        if (_callback != null)
+            Application.lowMemory -= _callback;
+        _callback = null;
+        Interlocked.Exchange(ref _lowMemory, 0);
+    }
+}

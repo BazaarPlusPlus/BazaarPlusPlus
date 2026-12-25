@@ -51,6 +51,8 @@ internal sealed class AndroidHostRuntime
     private AndroidVersionCheck? _versionCheck;
     private AndroidUpdatePrompt? _updatePrompt;
     private AndroidCombatReplayRuntime? _replayRuntime;
+    private Game.AndroidPowerGovernor? _power;
+    internal bool ShouldDeferBackgroundWork => _power?.ShouldDeferBackgroundWork == true;
     private Game.AndroidFrameRatePriority? _frameRate;
     private Game.AndroidRenderScale? _renderScale;
     private Game.Screenshots.AndroidEndOfRunCapture? _endOfRunCapture;
@@ -68,7 +70,7 @@ internal sealed class AndroidHostRuntime
         // Cached once: a lambda over this would allocate a delegate every frame.
         _tickTouchUi = () =>
         {
-            _touchUi?.Tick();
+            _touchUi?.Tick(ShouldDeferBackgroundWork);
             // The game re-docks the card column on every layout pass; this keeps it where the
             // player asked for when the native detours are not the last writer of the frame.
             TooltipPositionPatch.Tick();
@@ -82,6 +84,15 @@ internal sealed class AndroidHostRuntime
                 Record = () => _composition?.Tick(Time.unscaledTime),
                 Replay = () => _replayRuntime?.Tick(),
                 Panels = () => _overlayPanels?.Frame(Time.unscaledDeltaTime),
+                Power = () =>
+                    _power?.Tick(
+                        Time.unscaledTime,
+                        _overlayPanels?.OpenPanelId != null,
+                        _replayRuntime?.SavedReplays
+                            is { IsReplayStartInProgress: true }
+                                or { IsSavedReplayPlaybackActive: true }
+                    ),
+                Wake = () => _power?.Wake(),
                 MountTouch = () => _touchUi?.EnsureMounted(),
                 Touch = _tickTouchUi,
                 Quest = () => AndroidPatchHost.Features?.QuestPreview.Tick(),
@@ -159,7 +170,11 @@ internal sealed class AndroidHostRuntime
         AndroidPatchHost.OverlayPanels = _overlayPanels;
         AndroidPatchHost.Install(harmony, mode, version, _composition);
         if (mode == AndroidPatchMode.Enabled)
+        {
+            Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+            Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
             StartInteraction(settings, launch);
+        }
         _nextSummaryAt = Environment.TickCount64 + SummaryIntervalMs;
     }
 
@@ -269,12 +284,15 @@ internal sealed class AndroidHostRuntime
         _updatePrompt = null;
         _versionCheck?.Dispose();
         _versionCheck = null;
-        _frameRate = null;
-        StopRenderScale();
+        StopGraphics();
     }
 
-    private void StopRenderScale()
+    private void StopGraphics()
     {
+        Guarded("power_stop", () => _power?.Dispose());
+        _power = null;
+        Guarded("frame_rate_stop", () => _frameRate?.Dispose());
+        _frameRate = null;
         _renderScale?.Dispose();
         _renderScale = null;
     }
@@ -318,10 +336,17 @@ internal sealed class AndroidHostRuntime
                 var upgradePreview = TouchUpgradePreviewSetting.Bind(settings);
                 var previewTextSize = TouchPreviewTextSize.Bind(settings);
                 var tooltipPosition = TouchTooltipPosition.Bind(settings);
-                _frameRate = new Game.AndroidFrameRatePriority(() =>
-                    android.FrameRatePriority.Value
+                var power = new Game.AndroidPowerGovernor(
+                    () => android.KeepScreenAwake.Value,
+                    () => _touchUi?.LowMemory()
                 );
-                _renderScale = new Game.AndroidRenderScale(() => android.RenderScale.Value);
+                _power = power;
+                Guarded("power_start", power.Start);
+                _frameRate = new Game.AndroidFrameRatePriority(android, power);
+                _renderScale = new Game.AndroidRenderScale(
+                    () => android.RenderScale.Value,
+                    () => power.BatterySaver || power.HighThermal
+                );
                 var tooltipPreviewHost = new AndroidTooltipPreviewHost();
                 var previewSwitches = new TouchPreviewSwitches(tooltipPreviewHost);
                 questPreview = new Game.AndroidQuestPreview(shared);
@@ -403,6 +428,8 @@ internal sealed class AndroidHostRuntime
                         upgradePreview,
                         previewTextSize,
                         android.FrameRatePriority,
+                        android.FrameRateMode,
+                        android.KeepScreenAwake,
                         android.RenderScale,
                         tooltipPosition
                     ),
@@ -492,8 +519,7 @@ internal sealed class AndroidHostRuntime
                 _versionCheck?.Dispose();
                 _versionCheck = null;
                 _updatePrompt = null;
-                _frameRate = null;
-                StopRenderScale();
+                StopGraphics();
             },
             exception =>
             {
