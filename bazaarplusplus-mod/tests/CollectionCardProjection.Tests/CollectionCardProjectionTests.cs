@@ -3,13 +3,18 @@ using BazaarGameShared.Domain.Cards.Enchantments;
 using BazaarGameShared.Domain.Cards.Item;
 using BazaarGameShared.Domain.Cards.Quests;
 using BazaarGameShared.Domain.Cards.Skill;
+using BazaarGameShared.Domain.Cards.Socket;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Domain.Effect;
 using BazaarGameShared.Domain.Effect.Actions;
 using BazaarGameShared.Domain.Effect.AuraActions;
 using BazaarGameShared.Domain.Effect.Trigger;
+using BazaarGameShared.Domain.Prerequisites;
+using BazaarGameShared.Domain.Prerequisites.Conditionals;
+using BazaarGameShared.Domain.Targeting;
 using BazaarGameShared.Domain.Tooltips;
+using BazaarGameShared.Domain.Values;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.GameInterop.Cards;
@@ -1415,6 +1420,132 @@ public sealed class CollectionCardProjectionTests
             CollectionAbilityPlaceholders.DropAuraPlaceholders("Gain {ability.0} Gold"),
             "Text without an aura placeholder should be left alone, ability tokens included."
         );
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    public void Active_immunity_aura_is_checked_even_with_base_Multicast(int value, bool expected)
+    {
+        var template = MechanicItemTemplate(
+            new()
+            {
+                [ETier.Bronze] = Tier(
+                    attributes: new() { [ECardAttributeType.Multicast] = 2 },
+                    auraIds: ["active"]
+                ),
+            },
+            auras: new()
+            {
+                ["active"] = Aura(
+                    new TAuraActionCardModifyAttribute
+                    {
+                        AttributeType = ECardAttributeType.DestroyImmunity,
+                        Value = new TFixedValue { Value = value },
+                    }
+                ),
+                ["inactive"] = Aura(
+                    new TAuraActionCardModifyAttribute
+                    {
+                        AttributeType = ECardAttributeType.DestroyImmunity,
+                        Value = TFixedValue.One,
+                    }
+                ),
+            },
+            enchantments: new()
+            {
+                [EEnchantmentType.Radiant] = new TEnchantment
+                {
+                    Auras = new()
+                    {
+                        ["radiant"] = Aura(
+                            new TAuraActionCardModifyAttribute
+                            {
+                                AttributeType = ECardAttributeType.DestroyImmunity,
+                                Value = TFixedValue.One,
+                            }
+                        ),
+                    },
+                },
+            }
+        );
+        var facts = Project(template).Mechanics;
+        Assert.True(facts.Has(CollectionMechanic.Multicast));
+        Assert.Equal(expected, facts.Has(CollectionMechanic.Destroy));
+    }
+
+    [Fact]
+    public void Catalog_indexes_only_active_base_note_grants_before_projecting_skills_and_items()
+    {
+        var skill = CatalogTemplate(ECardType.Skill, ESpawnEligibility.Always) with
+        {
+            Id = Guid.NewGuid(),
+            StartingTier = ETier.Bronze,
+            Size = ECardSize.Small,
+        };
+        var item = MechanicItemTemplate(
+            new() { [ETier.Bronze] = Tier() },
+            hiddenTags: new() { EHiddenTag.AbsorbDestroy }
+        );
+        var excluded = item with { Id = Guid.NewGuid() };
+        static TCardAura Grant(Guid target, bool enchanted) =>
+            Aura(
+                MulticastAuraModifier() with
+                {
+                    Value = TFixedValue.One,
+                    Target = new TTargetCardSection
+                    {
+                        Conditions = new TCardConditionalAnd
+                        {
+                            Conditions =
+                            [
+                                new TCardConditionalId { Id = target },
+                                new TCardConditionalHasEnchantment
+                                {
+                                    Enchantment = EEnchantmentType.Shiny,
+                                    IsNot = !enchanted,
+                                },
+                            ],
+                        },
+                    },
+                }
+            );
+        var note = new TCardMusicNoteSocketEffect
+        {
+            Id = Guid.NewGuid(),
+            Tiers = new() { [ETier.Gold] = Tier(auraIds: ["skill", "item", "shiny"]) },
+            Auras = new()
+            {
+                ["skill"] = Aura(MulticastAuraModifier() with { Value = TFixedValue.One }) with
+                {
+                    Prerequisites =
+                    [
+                        new TPrerequisiteCardCount
+                        {
+                            Subject = new TTargetCardSection
+                            {
+                                Conditions = new TCardConditionalId { Id = skill.Id },
+                            },
+                            Amount = 1,
+                            Comparison = EComparisonOperator.GreaterThanOrEqual,
+                        },
+                    ],
+                },
+                ["item"] = Grant(item.Id, false),
+                ["shiny"] = Grant(excluded.Id, true),
+                ["inactive"] = Grant(excluded.Id, false),
+            },
+        };
+        var map = new ITCard[] { skill, item, excluded, note }.ToDictionary(card => card.Id);
+        using var session = new CollectionCatalogBuildSession(map, map);
+        Assert.True(session.Step(() => false));
+        var cards = session.Cards.ToDictionary(card => card.Id);
+        Assert.Equal(3, cards.Count);
+        Assert.True(cards[skill.Id].Mechanics.Has(CollectionMechanic.Multicast));
+        Assert.True(cards[item.Id].Mechanics.Has(CollectionMechanic.Multicast));
+        Assert.True(cards[item.Id].Mechanics.Has(CollectionMechanic.Destroy));
+        Assert.False(cards[excluded.Id].Mechanics.Has(CollectionMechanic.Multicast));
     }
 
     private static CollectionCardVm Project(

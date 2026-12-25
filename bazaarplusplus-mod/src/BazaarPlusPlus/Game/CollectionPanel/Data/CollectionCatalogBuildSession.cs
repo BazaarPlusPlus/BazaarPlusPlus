@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarGameShared.Domain.Cards;
+using BazaarGameShared.Domain.Cards.Socket;
 
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
@@ -7,6 +8,7 @@ internal sealed class CollectionCatalogBuildSession : IDisposable
 {
     private Dictionary<Guid, ITCard>.Enumerator _enumerator;
     private readonly List<CollectionCardVm> _cards;
+    private readonly HashSet<Guid> _noteMulticast = new();
 
     public CollectionCatalogBuildSession(object source, Dictionary<Guid, ITCard> map)
     {
@@ -14,6 +16,8 @@ internal sealed class CollectionCatalogBuildSession : IDisposable
         if (map == null)
             throw new ArgumentNullException(nameof(map));
 
+        foreach (var note in map.Values.OfType<TCardMusicNoteSocketEffect>())
+            CollectionMechanicFacts.IndexNoteMulticast(note, _noteMulticast);
         SourceTemplateCount = map.Count;
         _enumerator = map.GetEnumerator();
         _cards = new List<CollectionCardVm>(map.Count);
@@ -57,7 +61,11 @@ internal sealed class CollectionCatalogBuildSession : IDisposable
                 continue;
             }
 
-            var card = CollectionCardVmProjection.From(template, classification);
+            var card = CollectionCardVmProjection.From(
+                template,
+                classification,
+                _noteMulticast.Contains(template.Id)
+            );
             if (card == null)
             {
                 RejectedCount++;

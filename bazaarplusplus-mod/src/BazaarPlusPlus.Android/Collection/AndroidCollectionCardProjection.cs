@@ -4,11 +4,15 @@ using BazaarPlusPlus.Game.CollectionPanel.Data;
 using Il2CppBazaarGameShared.Domain.Cards;
 using Il2CppBazaarGameShared.Domain.Cards.Item;
 using Il2CppBazaarGameShared.Domain.Cards.Skill;
+using Il2CppBazaarGameShared.Domain.Cards.Socket;
 using Il2CppBazaarGameShared.Domain.Core;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Domain.Effect.Actions;
 using Il2CppBazaarGameShared.Domain.Effect.AuraActions;
 using Il2CppBazaarGameShared.Domain.Effect.Trigger;
+using Il2CppBazaarGameShared.Domain.Prerequisites;
+using Il2CppBazaarGameShared.Domain.Prerequisites.Conditionals;
+using Il2CppBazaarGameShared.Domain.Values;
 
 namespace BazaarPlusPlus.Android.Collection;
 
@@ -28,9 +32,18 @@ internal static class AndroidCollectionCardProjection
         ETier.Legendary,
     ];
 
-    public static CollectionCardVm? From(TCardBase template, out bool eligible)
+    public static CollectionCardVm? From(
+        TCardBase template,
+        HashSet<Guid> noteMulticast,
+        out bool eligible
+    )
     {
         var nativeType = template.Type;
+        if (
+            nativeType == ECardType.SocketEffect
+            && template.TryCast<TCardMusicNoteSocketEffect>() is { } note
+        )
+            IndexNoteMulticast(note, noteMulticast);
         eligible =
             CollectionCardEligibility.Classify(
                 nativeType == ECardType.Item || nativeType == ECardType.Skill,
@@ -66,6 +79,8 @@ internal static class AndroidCollectionCardProjection
         var tags = AndroidCardFacets.Tag.ToFacetSet(Materialize(template.Tags));
         var hiddenTags = AndroidCardFacets.HiddenTag.ToFacetSet(nativeHiddenTags);
         var mechanics = ProjectMechanics(template, nativeHiddenTags, item, skill);
+        if (noteMulticast.Contains(id))
+            mechanics |= CollectionMechanic.Multicast;
         var enchantments = item == null ? Empty : ProjectEnchantments(item);
         var internalName = template.InternalName ?? string.Empty;
         var artKey = template.ArtKey ?? string.Empty;
@@ -189,19 +204,77 @@ internal static class AndroidCollectionCardProjection
             }
 
         var auras = template.Auras;
-        if (!facts.Has(CollectionMechanic.Multicast) && auras != null)
+        if (auras != null)
             foreach (var auraId in auraIds)
             {
                 if (!auras.ContainsKey(auraId))
                     continue;
                 var modifier = auras[auraId]?.Action?.TryCast<TAuraActionCardModifyAttribute>();
-                if (modifier != null && modifier.AttributeType == ECardAttributeType.Multicast)
-                {
+                if (modifier == null)
+                    continue;
+                if (modifier.AttributeType == ECardAttributeType.Multicast)
                     facts |= CollectionMechanic.Multicast;
-                    break;
-                }
+                else if (
+                    modifier.AttributeType == ECardAttributeType.DestroyImmunity
+                    && modifier.Operation == EAttributeModifierOperation.Add
+                    && modifier.Value?.TryCast<TFixedValue>() is { Value: > 0 }
+                )
+                    facts |= CollectionMechanic.Destroy;
             }
         return facts;
+    }
+
+    // A note can grant Multicast through a required skill or to a specific item.
+    public static void IndexNoteMulticast(TCardMusicNoteSocketEffect note, HashSet<Guid> ids)
+    {
+        foreach (var tier in note.Tiers)
+        foreach (var key in tier.Value.AuraIds)
+        {
+            if (!note.Auras.ContainsKey(key))
+                continue;
+            var aura = note.Auras[key];
+            var modifier = aura?.Action?.TryCast<TAuraActionCardModifyAttribute>();
+            if (
+                aura == null
+                || modifier == null
+                || modifier.AttributeType != ECardAttributeType.Multicast
+                || modifier.Operation != EAttributeModifierOperation.Add
+                || modifier.Value?.TryCast<TFixedValue>() is not { Value: > 0 }
+            )
+                continue;
+
+            var references = new List<Guid>();
+            if (!CollectBaseIds(modifier.Target?.Conditions, references))
+                continue;
+            var basePath = true;
+            if (aura.Prerequisites != null)
+                foreach (var prerequisite in aura.Prerequisites)
+                    if (
+                        prerequisite?.TryCast<TPrerequisiteCardCount>() is { } count
+                        && !CollectBaseIds(count.Subject?.Conditions, references)
+                    )
+                    {
+                        basePath = false;
+                        break;
+                    }
+            if (basePath)
+                ids.UnionWith(references);
+        }
+    }
+
+    // A required enchantment disqualifies the entire conjunction. Its negation
+    // still matches the unenchanted card.
+    private static bool CollectBaseIds(ITCardConditional? condition, List<Guid> ids)
+    {
+        if (condition?.TryCast<TCardConditionalHasEnchantment>() is { } enchantment)
+            return enchantment.IsNot;
+        if (condition?.TryCast<TCardConditionalId>() is { } id && !id.IsNot)
+            ids.Add(Guid.Parse(id.Id.ToString()));
+        if (condition?.TryCast<TCardConditionalAnd>() is { } all)
+            foreach (var child in all.Conditions)
+                if (!CollectBaseIds(child, ids))
+                    return false;
+        return true;
     }
 
     private static CollectionMechanic ActionFacts(ITAction? action)

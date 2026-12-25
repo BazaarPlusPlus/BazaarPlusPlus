@@ -36,6 +36,22 @@ public sealed class AndroidCollectionCandidateTests : IDisposable
         Assert.Equal(new[] { item, skill, noType, numericType, notJson }.Order(), ids.Order());
     }
 
+    [Fact]
+    public void Never_spawning_music_notes_are_read_before_catalog_cards()
+    {
+        var item = Guid.NewGuid();
+        var note = Guid.NewGuid();
+        var path = Database(
+            (item, """{"Type":"Item"}"""),
+            (
+                note,
+                """{"$type":"TCardMusicNoteSocketEffect","Type":"SocketEffect","SpawningEligibility":"Never"}"""
+            ),
+            (Guid.NewGuid(), """{"$type":"TCardSocketEffect","Type":"SocketEffect"}""")
+        );
+        Assert.Equal(new[] { note, item }, AndroidCollectionCatalog.ReadCandidateIds(path));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory))
