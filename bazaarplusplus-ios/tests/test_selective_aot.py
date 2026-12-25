@@ -12,9 +12,8 @@ import mono_aot as aot
 
 
 class SelectiveAotTests(unittest.TestCase):
-    def test_never_compile_patch_targets_even_if_added_to_hot_list(self):
-        excluded = ['TheBazaarRuntime', 'Bazaar.Sdk', 'Bazaar.Sdk.Unity', 'BazaarGameClient',
-                    'Unity.Cinemachine', 'BazaarPlusPlus', '0Harmony', '0Harmony20', 'HarmonyXInterop',
+    def test_keep_mod_and_infrastructure_interpreted(self):
+        excluded = ['BazaarPlusPlus', '0Harmony', '0Harmony20', 'HarmonyXInterop',
                     'MonoMod.RuntimeDetour', 'Mono.Cecil', 'Mono.Cecil.Rocks', 'BepInEx', 'BepInEx.Core']
         with tempfile.TemporaryDirectory() as tmp, patch.object(aot, 'HOT', aot.HOT + excluded):
             managed = Path(tmp)
@@ -26,7 +25,7 @@ class SelectiveAotTests(unittest.TestCase):
             self.assertNotEqual(before, aot.selected(managed))
 
     def test_cache_identity(self):
-        args = ['System', 'dll', 'compiler', 'flags', 'target', 'sdk', 'script']
+        args = ['System', 'dll', 'compiler', 'flags', 'target', 'sdk', 'script', 'exclusions']
         key = aot.cache_key(*args)
         self.assertEqual(key, aot.cache_key(*args))
         for i in range(len(args)):
@@ -86,6 +85,9 @@ class BuildTests(unittest.TestCase):
     def run_tool(self, args, **kwargs):
         if args[0] == self.compiler:
             self.calls[args[-1].stem] = args[1]
+            exclude = Path(kwargs['env']['MONO_AOT_EXCLUDE_FILE'])
+            count = sum(line.startswith(args[-1].stem + ':') for line in exclude.read_text().splitlines())
+            print(f'Excluded {count} methods from AOT', file=kwargs['stdout'])
             Path(args[1].split('outfile=')[1]).touch()
         else:
             Path(args[args.index('-o') + 1]).touch()
@@ -108,6 +110,21 @@ class BuildTests(unittest.TestCase):
         leaf.write_bytes(leaf.read_bytes() + b'changed')
         self.build()
         self.assertEqual(list(self.calls), ['System'])
+
+    def test_new_target_invalidates_cross_assembly_callers(self):
+        (self.managed / 'TheBazaarRuntime.dll').touch()
+        self.build()
+        self.calls.clear()
+        with patch.object(aot, 'exclusions', return_value=b'TheBazaarRuntime:06000001\n'):
+            self.build()
+            self.assertEqual(set(self.calls), {'mscorlib', 'TheBazaarRuntime'})
+            self.calls.clear()
+            self.build()
+            self.assertFalse(self.calls)
+
+    def test_missing_compiler_summary_is_fatal(self):
+        with patch.object(subprocess, 'run'), self.assertRaisesRegex(RuntimeError, 'Expected 0 exclusions'):
+            self.build()
 
     def test_concurrent_publish(self):
         for count, code in enumerate((errno.EEXIST, errno.ENOTEMPTY), 1):

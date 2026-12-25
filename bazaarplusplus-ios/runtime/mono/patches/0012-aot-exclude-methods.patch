@@ -1,0 +1,162 @@
+--- a/mono/mini/aot-compiler.c
++++ b/mono/mini/aot-compiler.c
+@@ -91,6 +91,53 @@
+ 
+ #if !defined(DISABLE_AOT) && !defined(DISABLE_JIT)
+ 
++/* One immutable set for the host compiler, including cross-image callees.
++ * MethodDef tokens survive generic inflation and distinguish overloads. */
++static GHashTable *excluded_methods;
++
++static gboolean
++load_exclusions (void)
++{
++	const char *path = getenv ("MONO_AOT_EXCLUDE_FILE");
++	if (!path || excluded_methods)
++		return TRUE;
++	FILE *file = fopen (path, "r");
++	if (!file) {
++		fprintf (stderr, "Cannot open MONO_AOT_EXCLUDE_FILE: %s\n", path);
++		return FALSE;
++	}
++	excluded_methods = g_hash_table_new (g_str_hash, g_str_equal);
++	char line [1024];
++	while (fgets (line, sizeof (line), file)) {
++		line [strcspn (line, "\r\n")] = 0;
++		char *sep = strrchr (line, ':');
++		if (!sep || sep == line || strlen (sep + 1) != 8 || strncmp (sep + 1, "06", 2) ||
++		    strspn (sep + 1, "0123456789abcdef") != 8) {
++			fprintf (stderr, "Invalid MethodDef in MONO_AOT_EXCLUDE_FILE: %s\n", line);
++			fclose (file);
++			return FALSE;
++		}
++		g_hash_table_insert (excluded_methods, g_strdup (line), GINT_TO_POINTER (1));
++	}
++	gboolean ok = !ferror (file);
++	if (!ok)
++		fprintf (stderr, "Cannot read MONO_AOT_EXCLUDE_FILE: %s\n", path);
++	fclose (file);
++	return ok;
++}
++
++gboolean
++mono_aot_method_excluded (MonoMethod *method)
++{
++	if (!excluded_methods || method->wrapper_type || !method->token)
++		return FALSE;
++	MonoImage *image = m_class_get_image (method->klass);
++	char *key = g_strdup_printf ("%s:%08x", image->assembly->aname.name, method->token);
++	gboolean found = g_hash_table_lookup (excluded_methods, key) != NULL;
++	g_free (key);
++	return found;
++}
++
+ // Use MSVC toolchain, Clang for MSVC using MSVC codegen and linker, when compiling for AMD64
+ // targeting WIN32 platforms running AOT compiler on WIN32 platform with VS installation.
+ #if defined(TARGET_AMD64) && defined(TARGET_WIN32) && defined(HOST_WIN32) && defined(_MSC_VER)
+@@ -4554,6 +4601,8 @@
+ 	MonoAotCompile *acfg = current_acfg;
+ 
+ 	g_assert (acfg);
++	if (mono_aot_method_excluded (method))
++		return TRUE;
+ 	if (always_aot (method))
+ 		return FALSE;
+ 	if (acfg->aot_opts.profile_only && !g_hash_table_lookup (acfg->profile_methods, method))
+@@ -6023,6 +6072,8 @@
+ is_direct_callable (MonoAotCompile *acfg, MonoMethod *method, MonoJumpInfo *patch_info)
+ {
+ 	if ((patch_info->type == MONO_PATCH_INFO_METHOD) && (m_class_get_image (patch_info->data.method->klass) == acfg->image)) {
++		if (mono_aot_method_excluded (patch_info->data.method))
++			return FALSE;
+ 		MonoCompile *callee_cfg = (MonoCompile *)g_hash_table_lookup (acfg->method_to_cfg, patch_info->data.method);
+ 		if (callee_cfg) {
+ 			gboolean direct_callable = TRUE;
+@@ -8784,6 +8835,11 @@
+ 	gint64 jit_time_start;
+ 	JitFlags flags;
+ 
++	/* Keep MethodDef indices stable. Leave the code slot empty for both
++	 * regular methods and extra (including shared generic) instantiations. */
++	if (mono_aot_method_excluded (method))
++		return;
++
+ 	if (acfg->aot_opts.metadata_only)
+ 		return;
+ 
+@@ -13812,6 +13868,8 @@
+ 	TV_DECLARE (atv);
+ 	TV_DECLARE (btv);
+ 
++	if (!load_exclusions ())
++		return 1;
+ 	acfg = acfg_create (ass, opts);
+ 
+ 	memset (&acfg->aot_opts, 0, sizeof (acfg->aot_opts));
+@@ -14437,6 +14495,19 @@
+ 
+ 	acfg->stats.gen_time = TV_ELAPSED (atv, btv);
+ 
++	if (excluded_methods) {
++		int count = 0;
++		for (int i = 0; i < acfg->image->tables [MONO_TABLE_METHOD].rows; ++i) {
++			char *key = g_strdup_printf ("%s:%08x", acfg->image->assembly->aname.name, MONO_TOKEN_METHOD_DEF | (i + 1));
++			if (g_hash_table_lookup (excluded_methods, key)) {
++				g_assert (!acfg->cfgs [i]);
++				count++;
++			}
++			g_free (key);
++		}
++		aot_printf (acfg, "Excluded %d methods from AOT\n", count);
++	}
++
+ 	if (!acfg->aot_opts.stats)
+ 		aot_printf (acfg, "Compiled: %d/%d\n", acfg->stats.ccount, acfg->stats.mcount);
+ 
+@@ -14521,6 +14592,12 @@
+ }
+ 
+ gboolean
++mono_aot_method_excluded (MonoMethod *method)
++{
++	return FALSE;
++}
++
++gboolean
+ mono_aot_can_enter_interp (MonoMethod *method)
+ {
+ 	return FALSE;
+--- a/mono/mini/aot-compiler.h
++++ b/mono/mini/aot-compiler.h
+@@ -24,6 +24,7 @@
+ int      mono_aot_get_method_index          (MonoMethod *method);
+ MonoJumpInfo* mono_aot_patch_info_dup       (MonoJumpInfo* ji);
+ gboolean mono_aot_can_specialize (MonoMethod *method);
++gboolean mono_aot_method_excluded (MonoMethod *method);
+ gboolean mono_aot_can_enter_interp (MonoMethod *method);
+ 
+ #endif
+--- a/mono/mini/method-to-ir.c
++++ b/mono/mini/method-to-ir.c
+@@ -3898,6 +3898,8 @@
+ 	int i;
+ #endif
+ 
++	if (cfg->compile_aot && mono_aot_method_excluded (method))
++		return FALSE;
+ 	if (cfg->disable_inline)
+ 		return FALSE;
+ 	if (cfg->gsharedvt)
+--- a/mono/mini/interp/interp.c
++++ b/mono/mini/interp/interp.c
+@@ -2855,7 +2855,9 @@
+ 	if (imethod->jit_entry)
+ 		return imethod->jit_entry;
+ 
+-	if (compile && !imethod->transformed) {
++	/* AOT PLT resolution can happen after Harmony installed a redirect.
++	 * Transforming the original here would bypass method_entry's slow path. */
++	if (compile && !imethod->transformed && !imethod->redirect) {
+ 		/* Return any errors from method compilation */
+ 		mono_interp_transform_method (imethod, get_context (), error);
+ 		return_val_if_nok (error, NULL);

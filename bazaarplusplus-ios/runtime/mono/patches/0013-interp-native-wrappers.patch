@@ -1,0 +1,36 @@
+--- a/mono/mini/mini-runtime.c
++++ b/mono/mini/mini-runtime.c
+@@ -2427,6 +2427,11 @@
+ 		if ((method->iflags & METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL) && (piinfo->icflags & MONO_ICALL_FLAGS_NO_WRAPPER)) {
+ 			compiled_method = piinfo->addr;
+ 		} else {
++			/* Let the caller create an interpreter entry for the original method.
++			 * A managed-to-native wrapper returns an InterpMethod, not a callable
++			 * trampoline, and its AOT-only IL cannot be interpreted. */
++			if (mono_aot_mode == MONO_AOT_MODE_INTERP && !m_class_get_image (method->klass)->aot_module)
++				return NULL;
+ 			MonoMethod *nm = mono_marshal_get_native_wrapper (method, TRUE, mono_aot_only);
+ 			compiled_method = mono_jit_compile_method_jit_only (nm, error);
+ 			return_val_if_nok (error, NULL);
+--- a/mono/mini/interp/transform.c
++++ b/mono/mini/interp/transform.c
+@@ -8647,7 +8647,8 @@
+ 			generic_context = &generic_container->context;
+ 	}
+ 
+-	if (method->iflags & (METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL | METHOD_IMPL_ATTRIBUTE_RUNTIME)) {
++	if ((method->iflags & (METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL | METHOD_IMPL_ATTRIBUTE_RUNTIME)) ||
++	    (method->flags & METHOD_ATTRIBUTE_PINVOKE_IMPL)) {
+ 		MonoMethod *nm = NULL;
+ 		if (imethod->transformed) {
+ 			MONO_PROFILER_RAISE (jit_done, (method, imethod->jinfo));
+@@ -8655,7 +8656,8 @@
+ 		}
+ 
+ 		/* assumes all internal calls with an array this are built in... */
+-		if (method->iflags & METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL && (! mono_method_signature_internal (method)->hasthis || m_class_get_rank (method->klass) == 0)) {
++		if ((method->flags & METHOD_ATTRIBUTE_PINVOKE_IMPL) ||
++		    ((method->iflags & METHOD_IMPL_ATTRIBUTE_INTERNAL_CALL) && (!mono_method_signature_internal (method)->hasthis || m_class_get_rank (method->klass) == 0))) {
+ 			nm = mono_marshal_get_native_wrapper (method, FALSE, FALSE);
+ 			signature = mono_method_signature_internal (nm);
+ 		} else {

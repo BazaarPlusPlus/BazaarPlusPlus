@@ -77,8 +77,9 @@ def audit(target, app, game, output):
         'dotnet', str(tool / 'bin/Release/net10.0/GameAudit.dll'), str(app / 'GameData/Data/Managed')]))
     framework = app / 'Frameworks/UnityFramework.framework/UnityFramework'
     symbols = exports(framework)
-    modules = mono_aot.selected(app / 'GameData/Data/Managed')
-    if modules != json.loads((out / 'linked-aot.json').read_text()):
+    receipt = mono_aot.receipt(app / 'GameData/Data/Managed')
+    modules = receipt['modules']
+    if receipt != json.loads((out / 'linked-aot.json').read_text()):
         raise ValueError('Packaged AOT assemblies differ from the linked build')
     archive = ROOT / f'build/aot-{target}/libbpp_aot.a'
     # Corlib-only Release builds with FMOD, rounded up to whole MiB.
@@ -122,7 +123,7 @@ def audit(target, app, game, output):
         'physicalDeviceTested': False,
         'game': check_game(app, metadata, adapter),
         'nativeLibraries': components,
-        'aot': {'modules': list(modules), 'archiveBytes': archive.stat().st_size,
+        'aot': {**receipt, 'modules': list(modules), 'archiveBytes': archive.stat().st_size,
                 'frameworkBytes': framework.stat().st_size, 'growthVsCorlibEstimateBytes': growth},
         'fmodRequired': json.loads((ROOT / 'toolchain.lock.json').read_text())['fmodRequired'],
         'audio': {'sdk': 'silent stub' if silent else json.loads((ROOT / f'build/fmod-{target}/receipt.json').read_text()),
