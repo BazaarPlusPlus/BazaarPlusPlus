@@ -26,9 +26,12 @@ struct Index {
 // filters reuses the board index; changing offsets only loads the new rows.
 pub(super) fn page_context(
     conn: &rusqlite::Connection,
-    stamp: DatabaseStamp,
+    stamp: Option<DatabaseStamp>,
     query: &RunQuery,
 ) -> Result<Arc<PageContext>, HistoryReadError> {
+    let Some(stamp) = stamp else {
+        return load_context(conn, &queries::load_final_boards(conn)?, query);
+    };
     static INDEX: Mutex<Option<Index>> = Mutex::new(None);
     let mut guard = INDEX
         .lock()
@@ -44,23 +47,27 @@ pub(super) fn page_context(
     if let Some((_, page)) = index.page.as_ref().filter(|(key, _)| key == query) {
         return Ok(Arc::clone(page));
     }
+    let page = load_context(conn, &index.boards, query)?;
+    index.page = Some((query.clone(), Arc::clone(&page)));
+    Ok(page)
+}
+
+fn load_context(
+    conn: &rusqlite::Connection,
+    boards: &FinalBoards,
+    query: &RunQuery,
+) -> Result<Arc<PageContext>, HistoryReadError> {
     let spellings = queries::load_hero_spellings(conn)?;
-    let condition = query.condition(&spellings, &index.boards);
-    let option_runs = queries::load_run_ids(
-        conn,
-        &query.any_key_card().condition(&spellings, &index.boards),
-    )?;
-    let page = Arc::new(PageContext {
+    let condition = query.condition(&spellings, boards);
+    let option_runs =
+        queries::load_run_ids(conn, &query.any_key_card().condition(&spellings, boards))?;
+    Ok(Arc::new(PageContext {
         summary: queries::load_summary(conn, &condition)?,
         condition,
         heroes: spellings.heroes(),
         ratings: queries::load_hero_ratings(conn)?,
-        options: index
-            .boards
-            .key_card_options(&option_runs, query.key_card.as_deref()),
-    });
-    index.page = Some((query.clone(), Arc::clone(&page)));
-    Ok(page)
+        options: boards.key_card_options(&option_runs, query.key_card.as_deref()),
+    }))
 }
 
 /// The per-Run index lookup bounds work when a Run has many battles. A `Missing` snapshot falls back to an earlier capture.

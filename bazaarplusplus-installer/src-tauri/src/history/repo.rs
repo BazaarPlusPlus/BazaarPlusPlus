@@ -41,9 +41,10 @@ pub fn list_history_runs(
         return Ok(empty());
     }
 
-    let mut db = open_connection(database_path)?;
     let stamp = super::card_names::DatabaseStamp::read(database_path);
+    let mut db = open_connection(database_path)?;
     let conn = db.transaction()?;
+    let stamp = stamp.pin_matches(&conn)?.then_some(stamp);
     let page = super::final_board::page_context(&conn, stamp, query)?;
     let effective_limit =
         i64::try_from(limit.max(1)).map_err(|err| HistoryReadError::Failed(err.to_string()))?;

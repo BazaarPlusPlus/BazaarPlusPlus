@@ -431,6 +431,9 @@ it.each([
 });
 
 it('reuses history rows by ID across insertions but detects nested changes', () => {
+  expect(reconcileHistory(live, structuredClone(live)).history_runs).toBe(
+    live.history_runs
+  );
   const old = live.history_runs![0];
   const copy = structuredClone(old);
   const next = { ...live, history_runs: [{ ...copy, run_id: 'new' }, copy] };

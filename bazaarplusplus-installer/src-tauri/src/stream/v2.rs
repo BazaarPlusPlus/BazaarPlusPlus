@@ -648,12 +648,20 @@ fn build_snapshot(
     let db = paths::database_path(game);
     let mut db = db.is_file().then(|| open_connection(&db)).transpose()?;
     let connection = db.as_mut().map(Connection::transaction).transpose()?;
+    let mut stable = true;
     if let Some(conn) = connection.as_ref() {
         // Pin SQLite before sampling live flags even when history is cached or disabled.
         // A capture must never pair an old combat flag with a newly committed result.
-        conn.query_row("select 1 from sqlite_schema limit 1", [], |_| Ok(()))?;
+        stable = key
+            .history
+            .db
+            .as_ref()
+            .expect("game database stamp")
+            .pin_matches(conn)?;
         if state.settings.show_history {
-            if let Some((_, runs)) = cache
+            if !stable {
+                state.history_runs = history_runs(conn, from)?;
+            } else if let Some((_, runs)) = cache
                 .history
                 .as_ref()
                 .filter(|(old, _)| old == &key.history)
@@ -727,7 +735,7 @@ fn build_snapshot(
         )
         .collect();
     let cacheable = enrich_card_names(&mut all_cards, names, &mut cache.titles, &key.titles);
-    Ok((state, cacheable))
+    Ok((state, stable && cacheable))
 }
 
 #[cfg(test)]
@@ -1186,6 +1194,73 @@ mod tests {
         live["inPvpCombat"] = false.into();
         fs::write(paths::live_overlay_path(game), live.to_string()).unwrap();
         assert_eq!(count(&cache.poll(input, 200_001).unwrap().0), 3);
+    }
+
+    #[test]
+    fn same_length_wal_reuse_invalidates_overlay_and_history_pages() {
+        use crate::history::{list_history_runs, RunQuery};
+
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        let path = paths::database_path(game);
+        let wal = path.with_file_name(format!(
+            "{}-wal",
+            path.file_name().unwrap().to_str().unwrap()
+        ));
+        db.execute_batch("pragma journal_mode=wal;
+            update battle_snapshots set player_hand_json=replace(player_hand_json,'fish','tuna') where battle_id='other';
+            pragma wal_checkpoint(passive);").unwrap();
+        let metadata = |file: &Path| {
+            let meta = file.metadata().unwrap();
+            (meta.modified().unwrap(), meta.len())
+        };
+        let before = [metadata(&path), metadata(&wal)];
+        let names = GameCardNames::none();
+        let input = poll_input(game, &names);
+        let mut cache = SnapshotCache::default();
+        let mut overlay = || {
+            let bytes = cache.poll(input, 100_000).unwrap().0;
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["history_runs"][0]
+                ["board_cards"][0]["template_id"]
+                .clone()
+        };
+        let page = || {
+            list_history_runs(&path, &RunQuery::default(), 10, 0, str::to_string, &names).unwrap()
+        };
+        assert_eq!(overlay(), "tuna");
+        assert_eq!(page().key_cards[0].template_id, "tuna");
+
+        db.execute_batch("update battle_snapshots set player_hand_json=replace(player_hand_json,'tuna','fish') where battle_id='other'").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&wal)
+            .unwrap()
+            .set_modified(before[1].0)
+            .unwrap();
+        assert_eq!([metadata(&path), metadata(&wal)], before);
+        assert_eq!(overlay(), "fish");
+        assert_eq!(page().key_cards[0].template_id, "fish");
+    }
+
+    #[test]
+    fn commit_between_stamp_and_pin_bypasses_history_and_response_caches() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let db = seed(game);
+        db.execute_batch("pragma journal_mode=wal; update runs set victories=8 where run_id='b'")
+            .unwrap();
+        let names = GameCardNames::none();
+        let input = poll_input(game, &names);
+        let mut cache = SnapshotCache::default();
+        cache.poll(input, 100_000).unwrap();
+        let mut key = input.key();
+        db.execute_batch("update runs set victories=9 where run_id='b'")
+            .unwrap();
+        let (state, cacheable) = build_snapshot(&mut cache, input, &mut key, 100_001).unwrap();
+        assert!(!cacheable);
+        assert_eq!(state.history_runs[0].victories, Some(9));
+        assert_eq!(cache.history.unwrap().1[0].victories, Some(8));
     }
 
     #[test]

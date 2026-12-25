@@ -95,13 +95,17 @@ export function reconcileHistory(
 ) {
   if (!previous?.history_runs?.length || !next.history_runs?.length)
     return next;
-  const byId = new Map(previous.history_runs.map((run) => [run.run_id, run]));
+  const runs = previous.history_runs;
+  const byId = new Map(runs.map((run) => [run.run_id, run]));
   // The backend serializes fields and card attributes in a stable order.
   const history_runs = next.history_runs.map((run) => {
     const old = byId.get(run.run_id);
     return old && JSON.stringify(old) === JSON.stringify(run) ? old : run;
   });
-  return { ...next, history_runs };
+  const unchanged =
+    history_runs.length === runs.length &&
+    history_runs.every((run, index) => run === runs[index]);
+  return { ...next, history_runs: unchanged ? runs : history_runs };
 }
 
 export function useOverlayState() {
