@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Android.GameInterop;
+using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.LegendaryPosition;
@@ -417,8 +418,12 @@ internal sealed class AndroidRankDisplay : IDisposable
                     : InGameTheme.Ink;
         }
 
-        RequestRankArt(model.Rank);
-        RequestHeroArt(model.HasHeroEmblem ? model.HeroId : null);
+        // A cold badge load awaits the asset before calling back into IL2CPP for its sprite.
+        using (AndroidMainThread.Host.Enter())
+        {
+            RequestRankArt(model.Rank);
+            RequestHeroArt(model.HasHeroEmblem ? model.HeroId : null);
+        }
         LayoutRebuilder.ForceRebuildLayoutImmediate(_plaqueRoot);
     }
 

@@ -50,6 +50,24 @@ public sealed class AndroidHostThreadingRuleTests
     }
 
     [Fact]
+    public void Dual_emblem_art_requests_capture_the_android_main_thread()
+    {
+        const string display = "BazaarPlusPlus.Android.Game.AndroidRankDisplay";
+        const string pump = "BazaarPlusPlus.Android.Host.AndroidMainThread";
+        var calls = Host
+            .Value.Types.Single(type => type.FullName == display)
+            .Methods.Single(method => method.Name == "RefreshPlaque")
+            .Instructions.ToList();
+        var enter = calls.FindIndex(op => op.Targets(pump, "Enter"));
+        var dispose = calls.FindLastIndex(op => op.TargetMember == "Dispose");
+
+        Assert.True(enter >= 0 && dispose > enter, "Rank art needs a main-thread scope.");
+        var scoped = calls.GetRange(enter + 1, dispose - enter - 1);
+        Assert.Contains(scoped, op => op.Targets(display, "RequestRankArt"));
+        Assert.Contains(scoped, op => op.Targets(display, "RequestHeroArt"));
+    }
+
+    [Fact]
     public void Replay_and_history_code_never_moves_work_onto_the_pool_or_joins_tasks()
     {
         string[] namespaces =
