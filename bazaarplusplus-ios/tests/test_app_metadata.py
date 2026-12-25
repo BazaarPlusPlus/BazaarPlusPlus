@@ -20,6 +20,7 @@ def load_tool(name, filename):
 
 package_app = load_tool('package_app', 'package-app.py')
 audit_device = load_tool('audit_device', 'audit-device.py')
+build_tool = load_tool('build_tool', 'build.py')
 
 
 class AppMetadataTests(unittest.TestCase):
@@ -121,6 +122,47 @@ class AppMetadataTests(unittest.TestCase):
                 audit_device.check_app_bundle_size(Path('/unused'))
             self.assertIn('3.850 GB', str(ctx.exception))
             self.assertIn('4.0 GB', str(ctx.exception))
+
+    def test_build_enforces_device_bundle_size_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'BazaarPlusPlus.app'
+            app.mkdir()
+            (app / 'payload.bin').write_bytes(b'x' * 512)
+            with patch.object(build_tool, 'load_tool', return_value=audit_device):
+                size = build_tool.enforce_device_bundle_size(app)
+                self.assertEqual(size, {'appBundleBytes': 512, 'appBundleGB': 0.0})
+                with patch.object(audit_device, 'app_bundle_size', return_value=3_850_000_001):
+                    with self.assertRaises(ValueError) as ctx:
+                        build_tool.enforce_device_bundle_size(app)
+                    self.assertIn('exceeds hard limit', str(ctx.exception))
+
+    def test_build_main_fails_oversized_device_app_and_skips_gate_on_simulator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'toolchain.lock.json').write_text(
+                '{"fmodRequired": {"unityPackage": {"filename": "fmod.unitypackage"}}}'
+            )
+            for target in ('device', 'simulator'):
+                out = root / 'build/ios' / target
+                (out / 'GameData/Data/Managed').mkdir(parents=True)
+                (out / 'linked-aot.json').write_text('{"modules": []}')
+                (out / 'fmod-stub').touch()
+                sdk = 'iphoneos' if target == 'device' else 'iphonesimulator'
+                (out / f'app-derived/Build/Products/Release-{sdk}/BazaarPlusPlus.app').mkdir(parents=True)
+
+            with patch.object(build_tool, 'ROOT', root), \
+                    patch.object(build_tool.mono_aot, 'receipt', return_value={'modules': []}), \
+                    patch.object(build_tool.subprocess, 'run'), \
+                    patch.object(build_tool, 'load_tool', return_value=audit_device), \
+                    patch.object(audit_device, 'app_bundle_size', return_value=3_900_000_000):
+                with patch('sys.argv', ['build.py', 'device', '--fmod-stub', '--unsigned', '--app-only']):
+                    with self.assertRaises(SystemExit) as ctx:
+                        build_tool.main()
+                    self.assertIn('3.900 GB', str(ctx.exception))
+                    self.assertIn('3.850 GB', str(ctx.exception))
+
+                with patch('sys.argv', ['build.py', 'simulator', '--fmod-stub', '--app-only']):
+                    build_tool.main()
 
 
 if __name__ == '__main__':

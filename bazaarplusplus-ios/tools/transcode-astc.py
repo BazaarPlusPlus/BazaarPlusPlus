@@ -25,7 +25,8 @@ BUILD_DIGEST = hashlib.sha256(
     + (ROOT / 'game/game.json').read_bytes()
 ).digest()
 TRAILERS = 'trailers_assets_all.bundle'
-CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem')
+CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem', 'sactx-')
+CRISP_TOKENS = ('tatlas', '_ui_')
 COARSE_BUNDLES = (
     'skin_',
     'board_',
@@ -38,13 +39,22 @@ COARSE_BUNDLES = (
     'textures_',
     'projectiles_',
 )
-NORMAL_SUFFIXES = ('_n', '_normal', '_nrm')
+NORMAL_SUFFIXES = ('_n', '_tn', '_normal', '_nrm')
 ASTC_TIERS = {
     'ASTC_4x4': (4, 48),
     'ASTC_6x6': (6, 50),
     'ASTC_8x8': (8, 51),
 }
 FORMATS = {3, 4, 10, 12, 25, 28, 29}
+
+
+def is_crisp_ui(bundle, sprite):
+    return (
+        bundle.startswith(CRISP)
+        or sprite.startswith(CRISP)
+        or sprite.endswith(('_tui', '_ui'))
+        or any(token in sprite for token in CRISP_TOKENS)
+    )
 
 
 def is_normal_map(sprite):
@@ -61,8 +71,7 @@ def policy(texture, name):
     bundle = name.lower()
     sprite = texture.m_Name.lower()
     max_dim = max(texture.m_Width, texture.m_Height)
-    if (max_dim <= 256 or bundle.startswith(CRISP)
-            or sprite.startswith(CRISP) or sprite.endswith('_tui')):
+    if max_dim <= 256 or is_crisp_ui(bundle, sprite):
         return 'ASTC_4x4'
     if max_dim >= 1024 and bundle.startswith(COARSE_BUNDLES) and not is_normal_map(sprite):
         return 'ASTC_8x8'

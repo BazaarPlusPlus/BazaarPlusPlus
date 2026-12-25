@@ -14,6 +14,21 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
+
+def load_tool(name, filename):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def enforce_device_bundle_size(app):
+    audit_device = load_tool('audit_device', 'audit-device.py')
+    size = audit_device.check_app_bundle_size(app)
+    print(f"Device .app bundle size: {size['appBundleGB']:.3f} GB ({size['appBundleBytes']:,} bytes)", flush=True)
+    return size
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=['simulator', 'device'])
@@ -29,9 +44,7 @@ def main():
     args = parser.parse_args()
     build_number = args.build_number if args.build_number is not None else (os.environ.get('BPP_IOS_BUILD_NUMBER') or None)
     if build_number is not None:
-        spec = importlib.util.spec_from_file_location('package_app', ROOT / 'tools/package-app.py')
-        package_app = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(package_app)
+        package_app = load_tool('package_app', 'package-app.py')
         try:
             package_app.validate_build_number(build_number)
         except ValueError as exc:
@@ -94,6 +107,11 @@ def main():
     app = out / f'app-derived/Build/Products/Release-{sdk}/BazaarPlusPlus.app'
     if not args.unsigned:
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    if not sim:
+        try:
+            enforce_device_bundle_size(app)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     print(app)
 
 

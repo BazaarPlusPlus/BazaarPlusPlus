@@ -77,8 +77,8 @@ class OptimizationTests(unittest.TestCase):
             self.assertEqual(astc.policy(small, f'{prefix}sample.bundle'), 'ASTC_4x4')
 
         # Normal maps stay ASTC_6x6 to prevent lighting banding; unrelated _Noise textures use ASTC_8x8.
-        for normal_name in ('Board_Ground_N', 'Board_Ground_n', 'Skin_Cloth_Normal',
-                            'Carpet_Weave_NRM', 'Stash_Wood_NormalMap_T', 'hero_normalmap'):
+        for normal_name in ('Board_Ground_N', 'Board_Ground_n', 'TrophyIcon_Diamond_TN',
+                            'Skin_Cloth_Normal', 'Carpet_Weave_NRM', 'Stash_Wood_NormalMap_T', 'hero_normalmap'):
             n = SimpleNamespace(m_Name=normal_name, m_TextureFormat=25,
                                 m_Width=2048, m_Height=2048, m_IsReadable=False)
             self.assertEqual(astc.policy(n, 'board_crashsite_assets_all.bundle'), 'ASTC_6x6')
@@ -86,12 +86,29 @@ class OptimizationTests(unittest.TestCase):
                                 m_Width=1024, m_Height=1024, m_IsReadable=False)
         self.assertEqual(astc.policy(noise, 'board_crashsite_assets_all.bundle'), 'ASTC_8x8')
 
-        # Crisp UI sprites stay ASTC_4x4 even at >=1024px inside cosmetic bundles.
-        for crisp_name in ('ui_atlas', 'Icon_Large', 'Rank_Badge', 'CardUI_Frame',
-                           'Emblem_Hero', 'Skin_Overlay_TUI'):
+        # Crisp UI sprites & UI SpriteAtlases stay ASTC_4x4 even at >=1024px inside cosmetic/scene bundles.
+        for crisp_name, bundle_name in (
+            ('ui_atlas', 'skin_hero_assets_all.bundle'),
+            ('Icon_Large', 'skin_hero_assets_all.bundle'),
+            ('Rank_Badge', 'skin_hero_assets_all.bundle'),
+            ('CardUI_Frame', 'skin_hero_assets_all.bundle'),
+            ('Emblem_Hero', 'skin_hero_assets_all.bundle'),
+            ('Skin_Overlay_TUI', 'skin_hero_assets_all.bundle'),
+            ('Collections_UI_TAtlas', 'scenes_collections_assets_all.bundle'),
+            ('sactx-0-2048x2048-DXT5|BC3-Collections_UI_TAtlas-0e57ccd4', 'scenes_collections_assets_all.bundle'),
+            ('sactx-0-4096x4096-DXT5|BC3-EndOfRun_TAtlas-f189afbb', 'scenes_endofrun_assets_all.bundle'),
+            ('sactx-0-4096x2048-BC7-EndOfRun_NPOW2_Atlas-cedb7e4f', 'scenes_endofrun_scenes_all.bundle'),
+            ('sactx-0-2048x1024-DXT5|BC3-LoadingTheBazaar_Atlas-0023402e', 'scenes_loading_scenes_all.bundle'),
+            ('Hud_Panel_UI', 'scenes_collections_assets_all.bundle'),
+        ):
             c = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
                                 m_Width=2048, m_Height=2048, m_IsReadable=False)
-            self.assertEqual(astc.policy(c, 'skin_hero_assets_all.bundle'), 'ASTC_4x4')
+            self.assertEqual(astc.policy(c, bundle_name), 'ASTC_4x4')
+
+        # Non-UI VFX flipbook atlases in projectiles_* still use ASTC_8x8.
+        fx_atlas = SimpleNamespace(m_Name='FX_VortexCannon_Atlas_1_T', m_TextureFormat=25,
+                                   m_Width=1024, m_Height=1024, m_IsReadable=False)
+        self.assertEqual(astc.policy(fx_atlas, 'projectiles_assets_all.bundle'), 'ASTC_8x8')
 
         # Gameplay card_* stays ASTC_6x6 and ui_* stays ASTC_4x4 at >=1024px.
         large = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
