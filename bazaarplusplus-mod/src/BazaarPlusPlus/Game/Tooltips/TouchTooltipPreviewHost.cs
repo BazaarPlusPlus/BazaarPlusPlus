@@ -44,6 +44,10 @@ internal sealed class TouchTooltipPreviewHost : ITooltipPreviewHost
             || !ReferenceEquals(shown, _controller)
         )
         {
+            // A direct card switch skips Release. The next tooltip already owns its switch,
+            // so only clear the old card's visual here.
+            if (_cardInstance != null)
+                UpgradePreviewCardLatch.ReleaseStale(previewActive: false);
             _card = new object();
             _cardInstance = data.CardInstance;
             _controller = shown;
@@ -100,6 +104,7 @@ internal sealed class TouchTooltipPreviewHost : ITooltipPreviewHost
 
     public void Release(string reason)
     {
+        UpgradePreviewCardLatch.ReleaseStale(previewActive: false);
         _controller = null;
         _tooltip = null;
         _cardInstance = null;

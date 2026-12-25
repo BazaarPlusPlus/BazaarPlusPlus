@@ -3,6 +3,7 @@ using System.Reflection;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Mobile.Ui;
 using HarmonyLib;
+using TheBazaar.Localization;
 using TheBazaar.UI.Components;
 using TheBazaar.UIScripts;
 using UnityEngine;
@@ -350,6 +351,19 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
                     RefreshView(force: true);
                 });
                 RemoveOtherSelectables(rowRoot, choice);
+                if (TouchPlatform.IsMobile)
+                {
+                    ApplyChoiceFont(choice, rowRoot);
+                    var caption = choice.captionText;
+                    if (caption != null)
+                    {
+                        // Capture the donor's size once. A long selection must not shrink later ones.
+                        caption.fontSizeMax = caption.fontSize;
+                        caption.fontSizeMin = caption.fontSizeMax * 0.7f;
+                        caption.enableAutoSizing = true;
+                        caption.textWrappingMode = TextWrappingModes.NoWrap;
+                    }
+                }
                 break;
             default:
                 action = rowRoot.GetComponentInChildren<Button>(true);
@@ -448,6 +462,8 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
                 row.Toggle.interactable = state.Interactable;
                 break;
             case BppSettingsControlKind.Choice when row.Choice != null && state.Resolved:
+                if (TouchPlatform.IsMobile)
+                    ApplyChoiceFont(row.Choice, row.Root);
                 row.Choice.options.Clear();
                 foreach (var option in state.Options)
                     row.Choice.options.Add(new TMP_Dropdown.OptionData(option));
@@ -651,17 +667,51 @@ internal sealed class BppNativeSettingsSectionController : MonoBehaviour
             return;
         }
 
+        var best = FindRowLabel(row.Root, row.Choice);
+        if (best != null)
+            best.text = labelText;
+    }
+
+    private static TextMeshProUGUI? FindRowLabel(RectTransform root, TMP_Dropdown? choice)
+    {
         TextMeshProUGUI? best = null;
-        foreach (var label in row.Root.GetComponentsInChildren<TextMeshProUGUI>(true))
+        foreach (var label in root.GetComponentsInChildren<TextMeshProUGUI>(true))
         {
-            if (row.Choice != null && label.transform.IsChildOf(row.Choice.transform))
+            if (choice != null && label.transform.IsChildOf(choice.transform))
                 continue;
             if (best == null || label.fontSize > best.fontSize)
                 best = label;
         }
+        return best;
+    }
 
-        if (best != null)
-            best.text = labelText;
+    // The language picker uses a subset font. Its inactive template also supplies every
+    // option created when the dropdown opens, including after a change of locale.
+    private static void ApplyChoiceFont(TMP_Dropdown choice, RectTransform root)
+    {
+        var font = NotoFontFallbackRuntime._loadedSansPrimary;
+        if (font == null)
+            font = FindRowLabel(root, choice)?.font;
+        if (font == null)
+            font = TouchFonts.Body();
+        if (font == null)
+            return;
+
+        ApplyFont(choice.captionText, font);
+        ApplyFont(choice.itemText, font);
+        foreach (var label in choice.GetComponentsInChildren<TextMeshProUGUI>(true))
+            ApplyFont(label, font);
+    }
+
+    private static void ApplyFont(TMP_Text? label, TMP_FontAsset font)
+    {
+        if (label == null || label.font == font)
+            return;
+        label.font = font;
+        if (font.material != null)
+            label.fontSharedMaterial = font.material;
+        if (label.gameObject.activeInHierarchy)
+            label.ForceMeshUpdate(true, true);
     }
 
     private static void RemoveDonorRows(RectTransform sectionRoot)

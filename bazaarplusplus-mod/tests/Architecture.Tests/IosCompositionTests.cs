@@ -5,6 +5,62 @@ namespace Architecture.Tests;
 public sealed class IosCompositionTests
 {
     [Fact]
+    public void Touch_choices_replace_language_picker_fonts_on_clone_and_locale_refresh()
+    {
+        const string section = "BazaarPlusPlus.Game.Settings.BppNativeSettingsSectionController";
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var methods = build.Type(section).Methods;
+            foreach (var name in new[] { "ConfigureRow", "ApplyRow" })
+            {
+                var calls = methods.Single(m => m.Name == name).Instructions;
+                Assert.Contains(calls, op => op.TargetMember == "get_IsMobile");
+                Assert.Contains(calls, op => op.Targets(section, "ApplyChoiceFont"));
+            }
+
+            var font = methods.Single(m => m.Name == "ApplyChoiceFont").Instructions;
+            Assert.Contains(font, op => op.TargetMember == "_loadedSansPrimary");
+            Assert.Contains(font, op => op.TargetMember == "get_captionText");
+            Assert.Contains(font, op => op.TargetMember == "get_itemText");
+            Assert.Contains(font, op => op.TargetMember == "GetComponentsInChildren");
+            Assert.Contains(font, op => op.Targets(section, "ApplyFont"));
+            var clone = methods.Single(m => m.Name == "ConfigureRow").Instructions;
+            Assert.Contains(clone, op => op.TargetMember == "set_enableAutoSizing");
+            Assert.Contains(clone, op => op.TargetMember == "set_textWrappingMode");
+        }
+    }
+
+    [Theory]
+    [InlineData("TryReadShown")]
+    [InlineData("Release")]
+    public void Touch_tooltip_releases_upgrade_visual_before_replacing_or_clearing_the_card(
+        string method
+    )
+    {
+        const string host = "BazaarPlusPlus.Game.Tooltips.TouchTooltipPreviewHost";
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var calls = build.Type(host).Methods.Single(m => m.Name == method).Instructions;
+            var beforeChange = calls.TakeWhile(op =>
+                !(op.OpCode == "stfld" && op.Targets(host, "_cardInstance"))
+            );
+            Assert.Contains(
+                beforeChange,
+                op =>
+                    op.Targets(
+                        "BazaarPlusPlus.Game.Tooltips.UpgradePreviewCardLatch",
+                        "ReleaseStale"
+                    )
+            );
+            if (method == "TryReadShown")
+                Assert.DoesNotContain(
+                    calls,
+                    op => op.Targets("BazaarPlusPlus.Game.Tooltips.TouchUpgradePreview", "End")
+                );
+        }
+    }
+
+    [Fact]
     public void Pause_reaches_persistence_and_resume_restarts_discovery()
     {
         foreach (var build in CompiledArtifacts.Builds)
