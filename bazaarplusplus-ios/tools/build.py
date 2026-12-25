@@ -63,7 +63,7 @@ def main():
                 parser.error('Run a full build first (same AOT assemblies and FMOD mode required)')
         else:
             build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output)
-            exclusions = ROOT / f'build/aot-{args.target}/harmony-aot-exclude.txt'
+            exclusions = ROOT / f'build/aot-{args.target}/aot-exclude.txt'
             receipt.write_text(json.dumps(mono_aot.receipt(managed, exclusions.read_bytes())))
             if silent:
                 marker.touch()

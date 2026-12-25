@@ -14,7 +14,7 @@ import mono_aot as aot
 class SelectiveAotTests(unittest.TestCase):
     def test_keep_mod_and_infrastructure_interpreted(self):
         excluded = ['BazaarPlusPlus', '0Harmony', '0Harmony20', 'HarmonyXInterop',
-                    'MonoMod.RuntimeDetour', 'Mono.Cecil', 'Mono.Cecil.Rocks', 'BepInEx', 'BepInEx.Core']
+                    'MonoMod.RuntimeDetour', 'MonoMod.Utils.Other', 'Mono.Cecil.Rocks', 'BepInEx', 'BepInEx.Core']
         with tempfile.TemporaryDirectory() as tmp, patch.object(aot, 'HOT', aot.HOT + excluded):
             managed = Path(tmp)
             for name in [*excluded, 'mscorlib', 'MessagePack', 'System.Core', 'Unknown']:
@@ -23,6 +23,17 @@ class SelectiveAotTests(unittest.TestCase):
             self.assertEqual(list(before), ['mscorlib', 'System.Core', 'MessagePack'])
             (managed / 'MessagePack.dll').write_bytes(b'updated')
             self.assertNotEqual(before, aot.selected(managed))
+
+    def test_expanded_modules(self):
+        additions = {'UnityEngine.CoreModule', 'UnityEngine.AudioModule', 'Unity.Collections',
+                     'BazaarPlusPlus.Storage', 'Microsoft.Data.Sqlite', 'SQLitePCLRaw.core',
+                     'SQLitePCLRaw.batteries_v2', 'SQLitePCLRaw.provider.e_sqlite3',
+                     'Mono.Cecil', 'MonoMod.Utils'}
+        with tempfile.TemporaryDirectory() as tmp:
+            managed = Path(tmp)
+            for name in additions | {'mscorlib', 'SixLabors.ImageSharp', '0Harmony'}:
+                (managed / (name + '.dll')).touch()
+            self.assertEqual(set(aot.selected(managed)), additions | {'mscorlib'})
 
     def test_cache_identity(self):
         args = ['System', 'dll', 'compiler', 'flags', 'target', 'sdk', 'script', 'exclusions']
@@ -121,12 +132,46 @@ class BuildTests(unittest.TestCase):
         (self.managed / 'UnityEngine.UI.dll').touch()
         self.build()
         self.calls.clear()
-        with patch.object(aot, 'exclusions', return_value=b'TheBazaarRuntime:06000001\n'):
+        with patch.object(aot, 'harmony_exclusions', return_value=b'TheBazaarRuntime:06000001\n'):
             self.build()
             self.assertEqual(set(self.calls), {'BazaarGameClient', 'TheBazaarRuntime'})
             self.calls.clear()
             self.build()
             self.assertFalse(self.calls)
+
+    def test_compiler_exclusions_affect_receipt_and_transitive_callers_without_mod(self):
+        core = 'UnityEngine.CoreModule'
+        (self.managed / (core + '.dll')).touch()
+        (self.managed / 'UnityEngine.UI.dll').write_bytes(referencing('Middle'))
+        (self.managed / 'Middle.dll').write_bytes(referencing(core))
+        self.build()
+        out = aot.ROOT / 'build/aot-device'
+        self.assertEqual((out / 'harmony-aot-exclude.txt').read_bytes(), b'')
+        data = (out / 'aot-exclude.txt').read_bytes()
+        self.assertIn(b'UnityEngine.CoreModule:06000464\n', data)
+        linked = aot.receipt(self.managed, data)
+        self.assertEqual(linked, aot.receipt(self.managed))
+        self.assertEqual(linked['excludedMethods'], 7)
+        self.calls.clear()
+        with patch.object(aot, 'COMPILER_EXCLUDES', {}):
+            self.assertNotEqual(linked['exclusionsSha256'], aot.receipt(self.managed)['exclusionsSha256'])
+            self.build()
+            self.assertEqual(set(self.calls), {core, 'UnityEngine.UI'})
+
+    def test_app_only_receipt_ignores_mod_body_but_tracks_storage_and_targets(self):
+        mod = self.managed / 'BazaarPlusPlus.dll'
+        storage = self.managed / 'BazaarPlusPlus.Storage.dll'
+        mod.touch()
+        storage.touch()
+        with patch.object(aot, 'harmony_exclusions', return_value=b'') as harmony:
+            linked = aot.receipt(self.managed)
+            mod.write_bytes(b'new mod body')
+            self.assertEqual(linked, aot.receipt(self.managed))
+            harmony.return_value = b'BazaarPlusPlus.Storage:06000001\n'
+            self.assertNotEqual(linked, aot.receipt(self.managed))
+            harmony.return_value = b''
+            storage.write_bytes(b'new storage body')
+            self.assertNotEqual(linked, aot.receipt(self.managed))
 
     def test_missing_compiler_summary_is_fatal(self):
         with patch.object(subprocess, 'run'), self.assertRaisesRegex(RuntimeError, 'Expected 0 exclusions'):
