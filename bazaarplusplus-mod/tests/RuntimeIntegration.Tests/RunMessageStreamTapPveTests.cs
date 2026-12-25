@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages.CombatSimEvents;
+using BazaarPlusPlus.Game.StreamOverlay;
 using BazaarPlusPlus.Patches.RunLogging;
 using Xunit;
 
@@ -22,6 +23,29 @@ public sealed class RunMessageStreamTapPveTests
             var path = Path.Combine(managed, name.Name + ".dll");
             return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
         };
+    }
+
+    [Fact]
+    public void Overlay_filters_native_enum_values_without_allocating_per_scan()
+    {
+        var raw = new Dictionary<ECardAttributeType, int>
+        {
+            [ECardAttributeType.Cooldown] = 42,
+            [ECardAttributeType.Ammo] = 0,
+            [ECardAttributeType.AmmoMax] = 2,
+            [ECardAttributeType.DamageAmount] = 45,
+        };
+        var scratch = new List<KeyValuePair<string, int>>();
+        LiveStreamOverlayObserver.CollectAttributes(raw, scratch);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            LiveStreamOverlayObserver.CollectAttributes(raw, scratch);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, bytes);
+        Assert.Equal(["Ammo", "AmmoMax", "DamageAmount"], scratch.Select(p => p.Key).Order());
+        raw.Remove(ECardAttributeType.AmmoMax);
+        LiveStreamOverlayObserver.CollectAttributes(raw, scratch);
+        Assert.Equal("DamageAmount", Assert.Single(scratch).Key);
     }
 
     [Fact]

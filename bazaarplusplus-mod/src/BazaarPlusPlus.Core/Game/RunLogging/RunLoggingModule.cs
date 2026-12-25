@@ -187,6 +187,9 @@ public sealed class RunLoggingModule : IBppFeature
     public bool FlushPendingWrites(TimeSpan timeout) =>
         _queuedStore?.TryFlushPendingWrites(timeout) ?? true;
 
+    private void PublishCompletion(string id) =>
+        _eventBus.Publish(new RunLogRunCompleted { RunId = id });
+
     private void InitializeStore()
     {
         var store =
@@ -194,6 +197,8 @@ public sealed class RunLoggingModule : IBppFeature
             ?? throw new InvalidOperationException("Run logging store factory returned null.");
         _storeLifetime = store as IDisposable;
         _queuedStore = store as QueuedRunLogStore;
+        if (_queuedStore != null)
+            _queuedStore.RunCompleted += PublishCompletion;
         _sessionManager = new RunLogSessionManager(
             store,
             _utcNow,
@@ -411,7 +416,12 @@ public sealed class RunLoggingModule : IBppFeature
                 return;
 
             if (!string.IsNullOrWhiteSpace(recorded.BattleId))
-                _attachBattleToRun(recorded.BattleId, session.RunId);
+            {
+                if (_queuedStore is { } queue)
+                    queue.AttachBattle(session.RunId, recorded.BattleId, _attachBattleToRun);
+                else
+                    _attachBattleToRun(recorded.BattleId, session.RunId);
+            }
 
             var sessionManager = RequireSessionManager();
             sessionManager.AppendEvent(
@@ -761,9 +771,8 @@ public sealed class RunLoggingModule : IBppFeature
         sessionManager.CompleteRun(_deferredRunCompletion);
         _startedEventRunId = null;
         ClearDeferredRunCompletion();
-        // CompleteRun has drained the write queue and committed the row, so the seal can find it.
-        if (string.Equals(completedStatus, "completed", StringComparison.Ordinal))
-            _eventBus.Publish(new RunLogRunCompleted { RunId = completedRunId });
+        if (_queuedStore == null && completedStatus == "completed")
+            PublishCompletion(completedRunId);
         if (degradationReason.HasValue)
         {
             BppLog.WarnEvent(

@@ -25,7 +25,7 @@ internal sealed class BppDockButtonScreenLayout
     internal static Button[] FindSceneButtons() =>
         UnityEngine.Object.FindObjectsByType<Button>(
             FindObjectsInactive.Exclude,
-            FindObjectsSortMode.InstanceID
+            FindObjectsSortMode.None
         );
 
     internal bool TryResolveAndApplyCollection(
@@ -75,13 +75,18 @@ internal sealed class BppDockButtonScreenLayout
         }
 
         var gap = ResolveScreenGap(collectionRect.parent as RectTransform, localGap);
-        var blockers = CollectVisibleNativeBlockers(
-            sceneButtons,
-            viewportBounds,
-            anchorButton,
-            collectionButton,
-            anchorCanvas.targetDisplay
-        );
+        // The adjacent button follows a successful collection placement in the same
+        // pass. Both clones are BPP descendants, so the native blockers are identical.
+        var blockers =
+            beside && occupiedRect != null
+                ? _blockerScratch
+                : CollectVisibleNativeBlockers(
+                    sceneButtons,
+                    viewportBounds,
+                    anchorButton,
+                    collectionButton,
+                    anchorCanvas.targetDisplay
+                );
         if (
             occupiedRect != null
             && occupiedRect.GetComponent<Button>() is { } occupiedButton

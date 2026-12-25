@@ -8,6 +8,7 @@ namespace BazaarPlusPlus.Storage.Sqlite;
 public abstract class SqliteStoreBase
 {
     private readonly string _databasePath;
+    private readonly bool _wal;
     private readonly string _connectionString;
 
     protected SqliteStoreBase(string databasePath, SqliteOpenOptions? options = null)
@@ -16,6 +17,7 @@ public abstract class SqliteStoreBase
             throw new ArgumentException("Database path is required.", nameof(databasePath));
 
         _databasePath = databasePath;
+        _wal = (options ?? SqliteOpenOptions.Default).JournalMode == SqliteJournalMode.Wal;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _databasePath,
@@ -49,7 +51,8 @@ public abstract class SqliteStoreBase
             connection.Open();
             using var command = CreateCommand(connection);
             command.CommandText =
-                $"PRAGMA busy_timeout = {busyTimeoutMilliseconds.ToString(CultureInfo.InvariantCulture)};";
+                (_wal ? "PRAGMA synchronous = NORMAL; " : "PRAGMA synchronous = FULL; ")
+                + $"PRAGMA busy_timeout = {busyTimeoutMilliseconds.ToString(CultureInfo.InvariantCulture)};";
             command.ExecuteNonQuery();
             return connection;
         }

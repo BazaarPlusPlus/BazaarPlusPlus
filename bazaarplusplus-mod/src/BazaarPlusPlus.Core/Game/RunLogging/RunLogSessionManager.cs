@@ -21,16 +21,20 @@ public sealed class RunLogSessionManager
         _statsProvider = statsProvider;
     }
 
+    private bool _restored;
     public RunLogSessionState? ActiveSession { get; private set; }
 
     public bool HasActiveSession => ActiveSession != null;
 
     public RunLogSessionState? RestoreActiveSession()
     {
-        if (ActiveSession != null)
+        // This manager owns run transitions after startup. A queued terminal write may
+        // still leave the previous row looking active when the next run starts.
+        if (_restored)
             return ActiveSession;
 
         ActiveSession = _store.TryResumeActiveRun();
+        _restored = true;
         return ActiveSession;
     }
 

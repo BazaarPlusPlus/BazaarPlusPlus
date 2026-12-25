@@ -378,6 +378,8 @@ internal sealed class DesktopRunSkillImpactFeed(
         );
     }
 
+    private static readonly RunSkillCombatSimFrame EmptyFrame = new([], [], []);
+
     private RunSkillCombatSimFrame ProjectFrame(CombatSimFrame frame)
     {
         List<RunSkillEffectExecutedEvent>? effects = null;
@@ -422,6 +424,8 @@ internal sealed class DesktopRunSkillImpactFeed(
             }
         }
 
+        if (playerUpdates.Length == 0 && effects == null && auras == null)
+            return EmptyFrame;
         return new(
             playerUpdates,
             (IReadOnlyList<RunSkillEffectExecutedEvent>?)effects

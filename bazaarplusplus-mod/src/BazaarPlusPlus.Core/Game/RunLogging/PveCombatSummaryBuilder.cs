@@ -264,6 +264,36 @@ public sealed class PveCombatSummaryBuilder
         };
     }
 
+    // Precompute from the host enum so new Custom_ and Quest_ members are retained.
+    public static string? PlayerAttribute<T>(T value, bool player)
+        where T : struct, Enum =>
+        AttributeNames<T>.Player.TryGetValue(value, out var name) && (player || name == "Health")
+            ? name
+            : null;
+
+    public static string? CardAttribute<T>(T value)
+        where T : struct, Enum =>
+        AttributeNames<T>.Card.TryGetValue(value, out var name) ? name : null;
+
+    private static class AttributeNames<T>
+        where T : struct, Enum
+    {
+        internal static readonly Dictionary<T, string> Player = new();
+        internal static readonly Dictionary<T, string> Card = new();
+
+        static AttributeNames()
+        {
+            foreach (T value in Enum.GetValues(typeof(T)))
+            {
+                var name = value.ToString();
+                if (name == "Health" || IsPersistentPlayerAttribute(name))
+                    Player[value] = name;
+                if (IsPersistentCardAttribute(name))
+                    Card[value] = name;
+            }
+        }
+    }
+
     public static bool IsPersistentPlayerAttribute(string attributeName) =>
         attributeName
             is "Gold"

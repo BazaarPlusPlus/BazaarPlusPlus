@@ -5,6 +5,7 @@ using System.Reflection;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Ui;
+using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.NativeSkin;
@@ -238,9 +239,13 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         RefreshPlaque(classicActive);
     }
 
-    private static HeroBannerController? FindMainMenuHeroBanner()
+    private MainMenuBaseView? _menu;
+
+    private HeroBannerController? FindMainMenuHeroBanner()
     {
-        var view = Object.FindFirstObjectByType<MainMenuBaseView>();
+        if (_menu == null)
+            _menu = Object.FindFirstObjectByType<MainMenuBaseView>();
+        var view = _menu;
         if (view == null || !view.isActiveAndEnabled)
             return null;
         return HeroBannerField?.GetValue(view) as HeroBannerController;
@@ -248,8 +253,8 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
 
     private static bool IsClassicHeroSelectionActive()
     {
-        var classic = GameObject.Find("BPP_ClassicHeroSelection");
-        return classic != null && classic.activeInHierarchy;
+        var classic = ClassicHeroSelectionController.ActiveRoot;
+        return classic != null && classic.gameObject.activeInHierarchy;
     }
 
     private bool TryBuildPlaque(HeroBannerController banner)

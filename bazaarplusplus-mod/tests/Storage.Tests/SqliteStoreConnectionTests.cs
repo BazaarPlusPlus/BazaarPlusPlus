@@ -28,6 +28,7 @@ public sealed class SqliteStoreConnectionTests
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 using var connection = store.Acquire();
+                Equal(1L, Scalar(connection, "PRAGMA synchronous;"), "WAL synchronous NORMAL");
                 Equal(1L, Scalar(connection, "PRAGMA foreign_keys;"), "foreign_keys pragma");
                 Equal(2000L, Scalar(connection, "PRAGMA busy_timeout;"), "busy_timeout pragma");
             }

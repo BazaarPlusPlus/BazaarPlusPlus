@@ -171,8 +171,8 @@ internal static class RunMessageStreamTap
             encounterId,
             day,
             hour,
-            combat.Winner.ToString(),
-            combat.Loser.ToString(),
+            EnumNames.Get(combat.Winner),
+            EnumNames.Get(combat.Loser),
             frames?.Count ?? 0
         );
 
@@ -195,7 +195,7 @@ internal static class RunMessageStreamTap
                 if (entry.Value is not { Count: > 0 })
                     continue;
                 foreach (var stat in entry.Value)
-                    builder.SetCardStat(entry.Key, stat.Key.ToString(), stat.Value);
+                    builder.SetCardStat(entry.Key, EnumNames.Get(stat.Key), stat.Value);
             }
         }
 
@@ -243,7 +243,9 @@ internal static class RunMessageStreamTap
                             case CombatSimEventCardAttributeDeleted attributeDeleted:
                                 builder.RecordCardAttributeDeleted(
                                     attributeDeleted.InstanceId.Value,
-                                    attributeDeleted.AttributeType.ToString()
+                                    PveCombatSummaryBuilder.CardAttribute(
+                                        attributeDeleted.AttributeType
+                                    )
                                 );
                                 break;
                         }
@@ -276,8 +278,8 @@ internal static class RunMessageStreamTap
                 builder.RecordHealthAdjustment(
                     frameIndex,
                     isPlayer,
-                    adjustment.DamageType.ToString(),
-                    adjustment.AttributeChanged.ToString(),
+                    EnumNames.Get(adjustment.DamageType),
+                    EnumNames.Get(adjustment.AttributeChanged),
                     adjustment.Amount
                 );
             }
@@ -289,12 +291,16 @@ internal static class RunMessageStreamTap
             foreach (var entry in attributes)
             {
                 var attribute = entry.Value;
-                if (attribute == null)
+                if (
+                    attribute == null
+                    || PveCombatSummaryBuilder.PlayerAttribute(attribute.AttributeType, isPlayer)
+                        is not { } name
+                )
                     continue;
                 builder.RecordPlayerAttributeUpdate(
                     frameIndex,
                     isPlayer,
-                    attribute.AttributeType.ToString(),
+                    name,
                     attribute.PreviousValue,
                     attribute.CurrentValue
                 );
@@ -326,13 +332,13 @@ internal static class RunMessageStreamTap
             foreach (var attrEntry in attributes)
             {
                 var attribute = attrEntry.Value;
-                if (attribute == null)
+                if (
+                    attribute == null
+                    || PveCombatSummaryBuilder.CardAttribute(attribute.AttributeType)
+                        is not { } name
+                )
                     continue;
-                builder.RecordCardAttributeUpdate(
-                    instanceId,
-                    attribute.AttributeType.ToString(),
-                    attribute.CurrentValue
-                );
+                builder.RecordCardAttributeUpdate(instanceId, name, attribute.CurrentValue);
             }
         }
     }

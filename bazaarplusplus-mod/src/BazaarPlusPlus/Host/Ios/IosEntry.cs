@@ -15,11 +15,18 @@ namespace BazaarPlusPlus.Host.Ios;
 /// </summary>
 internal static class IosEntry
 {
+    internal static void ConfigureStackTraces(Action<LogType, StackTraceLogType> set)
+    {
+        set(LogType.Log, StackTraceLogType.None);
+        set(LogType.Warning, StackTraceLogType.None);
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Start()
     {
         if (Application.platform != RuntimePlatform.IPhonePlayer)
             return;
+        ConfigureStackTraces(Application.SetStackTraceLogType);
         HostPlatformKey.UseIos();
         InterpreterMethodPatcher.Install();
         var host = new GameObject("BazaarPlusPlus") { hideFlags = HideFlags.HideAndDontSave };
@@ -48,6 +55,8 @@ internal sealed class IosPlugin : MonoBehaviour
         );
         _host.Start();
     }
+
+    private void Update() => _host?.Tick();
 
     private void OnApplicationPause(bool paused) => _host?.OnApplicationPause(paused);
 

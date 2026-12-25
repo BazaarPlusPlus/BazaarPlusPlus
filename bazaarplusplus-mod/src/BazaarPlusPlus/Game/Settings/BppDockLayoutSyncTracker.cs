@@ -4,7 +4,32 @@ namespace BazaarPlusPlus.Game.Settings;
 internal sealed class BppDockLayoutSyncTracker
 {
     private static readonly float[] DelayedProbeSeconds = [0.25f, 0.5f, 1f, 2f, 4f, 8f];
-    private const float SteadyStateProbeIntervalSeconds = 2f;
+    private float _interval = 2f;
+    private (
+        float X,
+        float Y,
+        bool Available,
+        bool Live,
+        (float X, float Y)? LivePosition
+    )? _layout;
+
+    internal void ObserveLayout(
+        float x,
+        float y,
+        bool available,
+        bool live,
+        float now,
+        (float X, float Y)? livePosition
+    )
+    {
+        var layout = (x, y, available, live, livePosition);
+        if (_layout == layout)
+            return;
+        _layout = layout;
+        _interval = 2f;
+        if (_nextDelayedProbe >= DelayedProbeSeconds.Length)
+            _nextSteadyStateProbeAtSeconds = now + _interval;
+    }
 
     private readonly int _immediateSyncFrameCount;
     private string? _lastSceneName;
@@ -23,11 +48,12 @@ internal sealed class BppDockLayoutSyncTracker
         if (!string.Equals(sceneName, _lastSceneName, StringComparison.Ordinal))
         {
             _lastSceneName = sceneName;
+            _layout = null;
+            _interval = 2f;
             _pendingImmediateSyncFrames = _immediateSyncFrameCount;
             _nextDelayedProbe = 0;
             _sceneChangedAtSeconds = realtimeSeconds;
-            _nextSteadyStateProbeAtSeconds =
-                realtimeSeconds + DelayedProbeSeconds[^1] + SteadyStateProbeIntervalSeconds;
+            _nextSteadyStateProbeAtSeconds = realtimeSeconds + DelayedProbeSeconds[^1] + _interval;
         }
 
         if (_pendingImmediateSyncFrames > 0)
@@ -51,8 +77,8 @@ internal sealed class BppDockLayoutSyncTracker
             && realtimeSeconds >= _nextSteadyStateProbeAtSeconds
         )
         {
-            do _nextSteadyStateProbeAtSeconds += SteadyStateProbeIntervalSeconds;
-            while (realtimeSeconds >= _nextSteadyStateProbeAtSeconds);
+            _interval = Math.Min(8f, _interval * 2);
+            _nextSteadyStateProbeAtSeconds = realtimeSeconds + _interval;
 
             shouldProbe = true;
         }

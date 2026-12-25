@@ -13,33 +13,39 @@ public sealed class LiveStreamOverlayWriter(
 ) : IDisposable
 {
     private readonly TimeSpan _debounce = debounce ?? TimeSpan.FromMilliseconds(200);
-    private string? _publishedSignature;
-    private bool? _inRun;
-    private (LiveStreamOverlaySnapshot Snapshot, string Signature, DateTimeOffset Due)? _pending;
+    private LiveStreamOverlaySnapshot? _scheduled;
+    private Task<bool> _write = Task.FromResult(true);
+    private (LiveStreamOverlaySnapshot Snapshot, DateTimeOffset Due)? _pending;
+
+    public Task<bool> PendingWrite => _write;
 
     public void Observe(LiveStreamOverlaySnapshot snapshot, bool immediate = false)
     {
         if (!snapshot.InRun)
-        {
-            MarkInactive();
-            return;
-        }
-
-        // The timestamp is assigned only at publication, so equal content has equal JSON.
-        var signature = JsonConvert.SerializeObject(snapshot);
-        if (signature == _publishedSignature)
+            snapshot = LiveStreamOverlaySnapshot.Inactive;
+        if (
+            snapshot.SameContent(_scheduled)
+            && (!immediate || _write.IsCompleted)
+            && (!_write.IsCompleted || _write.Result)
+        )
         {
             _pending = null;
             return;
         }
-        if (!immediate && signature == _pending?.Signature)
+        if (!immediate && snapshot.SameContent(_pending?.Snapshot))
             return;
 
         var now = clock();
-        if (immediate || _inRun != true || _debounce <= TimeSpan.Zero)
-            Publish(snapshot, signature, now);
+        if (
+            immediate
+            || !snapshot.InRun
+            || _scheduled?.InRun != true
+            || _debounce <= TimeSpan.Zero
+            || (_write.IsCompleted && !_write.Result)
+        )
+            Schedule(snapshot, now, immediate);
         else
-            _pending = (snapshot, signature, now + _debounce);
+            _pending = (snapshot, now + _debounce);
     }
 
     public void FlushIfDue()
@@ -48,24 +54,31 @@ public sealed class LiveStreamOverlayWriter(
             return;
         var now = clock();
         if (now >= pending.Due)
-            Publish(pending.Snapshot, pending.Signature, now);
+            Schedule(pending.Snapshot, now, false);
     }
 
-    public void MarkInactive()
+    public void MarkInactive() => Observe(LiveStreamOverlaySnapshot.Inactive);
+
+    public void Dispose() => Observe(LiveStreamOverlaySnapshot.Inactive, immediate: true);
+
+    private void Schedule(LiveStreamOverlaySnapshot snapshot, DateTimeOffset now, bool immediate)
     {
         _pending = null;
-        if (_inRun != false)
-        {
-            var inactive = LiveStreamOverlaySnapshot.Inactive;
-            Publish(inactive, JsonConvert.SerializeObject(inactive), clock());
-        }
+        _scheduled = snapshot;
+        // Capture dispatch must not return until the mask is on disk. Sharing the same
+        // FIFO means an older stash edit can never overwrite that mask afterwards.
+        _write = _write.ContinueWith(
+            _ => Publish(snapshot, now),
+            CancellationToken.None,
+            immediate ? TaskContinuationOptions.ExecuteSynchronously : TaskContinuationOptions.None,
+            TaskScheduler.Default
+        );
+        if (immediate)
+            _write.GetAwaiter().GetResult();
     }
 
-    public void Dispose() => MarkInactive();
-
-    private void Publish(LiveStreamOverlaySnapshot snapshot, string signature, DateTimeOffset now)
+    private bool Publish(LiveStreamOverlaySnapshot snapshot, DateTimeOffset now)
     {
-        _pending = null;
         try
         {
             var json = JsonConvert.SerializeObject(
@@ -79,12 +92,13 @@ public sealed class LiveStreamOverlayWriter(
                 filePath + ".tmp",
                 temp => File.WriteAllText(temp, json)
             );
-            _publishedSignature = signature;
-            _inRun = snapshot.InRun;
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             onError?.Invoke(ex);
+            return false;
         }
     }
 }

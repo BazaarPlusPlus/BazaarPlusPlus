@@ -6,6 +6,40 @@ namespace RunLoggingPipeline.Tests;
 
 public sealed class PveCombatSummaryBuilderTests
 {
+    private enum Attribute
+    {
+        Gold,
+        Health,
+        Shield,
+        Custom_0,
+        Quest_1,
+        Cooldown,
+        SellPrice,
+    }
+
+    [Fact]
+    public void Cached_enum_filters_match_the_string_contract()
+    {
+        foreach (var attr in Enum.GetValues<Attribute>())
+        {
+            var name = attr.ToString();
+            Assert.Equal(
+                name == "Health" || PveCombatSummaryBuilder.IsPersistentPlayerAttribute(name)
+                    ? name
+                    : null,
+                PveCombatSummaryBuilder.PlayerAttribute(attr, true)
+            );
+            Assert.Equal(
+                name == "Health" ? name : null,
+                PveCombatSummaryBuilder.PlayerAttribute(attr, false)
+            );
+            Assert.Equal(
+                PveCombatSummaryBuilder.IsPersistentCardAttribute(name) ? name : null,
+                PveCombatSummaryBuilder.CardAttribute(attr)
+            );
+        }
+    }
+
     [Fact]
     public void MinimalCombatOmitsAllOptionalFields()
     {

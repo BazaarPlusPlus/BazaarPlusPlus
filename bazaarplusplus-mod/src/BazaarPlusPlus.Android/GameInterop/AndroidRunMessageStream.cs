@@ -2,6 +2,7 @@ using System.Diagnostics;
 using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.RunLogging;
+using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppBazaarGameShared.Domain.Core;
 using Il2CppBazaarGameShared.Infra.Commands;
@@ -297,8 +298,8 @@ internal static class AndroidRunMessageStream
             opening.EncounterId,
             opening.Day,
             opening.Hour,
-            combat.Winner.ToString(),
-            combat.Loser.ToString(),
+            EnumNames.Get(combat.Winner),
+            EnumNames.Get(combat.Loser),
             frames?.Count ?? 0
         );
 
@@ -323,7 +324,7 @@ internal static class AndroidRunMessageStream
                 if (string.IsNullOrEmpty(key) || value is not { Count: > 0 })
                     continue;
                 foreach (var stat in value)
-                    builder.SetCardStat(key, stat.Key.ToString(), stat.Value);
+                    builder.SetCardStat(key, EnumNames.Get(stat.Key), stat.Value);
             }
         }
 
@@ -399,7 +400,9 @@ internal static class AndroidRunMessageStream
                         {
                             builder.RecordCardAttributeDeleted(
                                 attributeDeleted.InstanceId?.Value,
-                                attributeDeleted.AttributeType.ToString()
+                                PveCombatSummaryBuilder.CardAttribute(
+                                    attributeDeleted.AttributeType
+                                )
                             );
                         }
                     }
@@ -431,8 +434,8 @@ internal static class AndroidRunMessageStream
                 builder.RecordHealthAdjustment(
                     frameIndex,
                     isPlayer,
-                    adjustment.DamageType.ToString(),
-                    adjustment.AttributeChanged.ToString(),
+                    EnumNames.Get(adjustment.DamageType),
+                    EnumNames.Get(adjustment.AttributeChanged),
                     adjustment.Amount
                 );
             }
@@ -444,12 +447,16 @@ internal static class AndroidRunMessageStream
             foreach (var entry in attributes)
             {
                 var attribute = entry.Value;
-                if (attribute == null)
+                if (
+                    attribute == null
+                    || PveCombatSummaryBuilder.PlayerAttribute(attribute.AttributeType, isPlayer)
+                        is not { } name
+                )
                     continue;
                 builder.RecordPlayerAttributeUpdate(
                     frameIndex,
                     isPlayer,
-                    attribute.AttributeType.ToString(),
+                    name,
                     attribute.PreviousValue,
                     attribute.CurrentValue
                 );
@@ -481,13 +488,13 @@ internal static class AndroidRunMessageStream
             foreach (var attrEntry in attributes)
             {
                 var attribute = attrEntry.Value;
-                if (attribute == null)
+                if (
+                    attribute == null
+                    || PveCombatSummaryBuilder.CardAttribute(attribute.AttributeType)
+                        is not { } name
+                )
                     continue;
-                builder.RecordCardAttributeUpdate(
-                    instanceId,
-                    attribute.AttributeType.ToString(),
-                    attribute.CurrentValue
-                );
+                builder.RecordCardAttributeUpdate(instanceId, name, attribute.CurrentValue);
             }
         }
     }

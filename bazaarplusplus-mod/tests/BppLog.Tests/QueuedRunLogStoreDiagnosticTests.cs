@@ -89,6 +89,32 @@ public sealed class QueuedRunLogStoreDiagnosticTests
         Assert.Single(logger.Diagnostics);
     }
 
+    [Fact]
+    public void Battle_and_terminal_writes_do_not_wait_for_a_blocked_append_and_publish_after_commit()
+    {
+        using var release = new ManualResetEventSlim();
+        var writes = new List<string>();
+        using var store = new QueuedRunLogStore(
+            new DelegatingRunLogStore
+            {
+                Append = (_, _) =>
+                {
+                    release.Wait(TimeSpan.FromSeconds(5));
+                    writes.Add("append");
+                },
+                Complete = () => writes.Add("commit"),
+            }
+        );
+        store.RunCompleted += id => writes.Add(id);
+        store.AppendEvent("run", new());
+        store.AttachBattle("run", "battle", (battle, _) => writes.Add(battle));
+        store.CompleteRun("run", new() { Status = "completed" });
+        Assert.Empty(writes);
+        release.Set();
+        Assert.True(store.TryFlushPendingWrites(TimeSpan.FromSeconds(2)));
+        Assert.Equal(["append", "battle", "commit", "run"], writes);
+    }
+
     private sealed class CapturingRunLogStoreLogger : IRunLogStoreLogger
     {
         private readonly List<RunLogStoreDiagnostic> _diagnostics = new();
@@ -131,7 +157,9 @@ public sealed class QueuedRunLogStoreDiagnosticTests
 
         public void SaveCheckpoint(string runId, RunLogCheckpoint checkpoint) { }
 
-        public void CompleteRun(string runId, RunLogCompletion completion) { }
+        internal Action? Complete { get; init; }
+
+        public void CompleteRun(string runId, RunLogCompletion completion) => Complete?.Invoke();
 
         public void MarkRunAbandoned(string runId, RunLogAbandonment abandonment) { }
     }

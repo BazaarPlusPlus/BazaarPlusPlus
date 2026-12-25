@@ -43,6 +43,7 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
     private Task<NativeLobbyHeroArt?>? _artLoad;
     private bool _artUnavailable;
     private RectTransform? _root;
+    internal static RectTransform? ActiveRoot { get; private set; }
     private CanvasGroup? _controls;
     private RectTransform? _backdrop;
     private Material? _labelMaterial;
@@ -209,6 +210,7 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
             return;
 
         _root = DesktopKit.Rect(native.Parent, "BPP_ClassicHeroSelection");
+        ActiveRoot = _root;
         _root.anchorMin = _root.anchorMax = new Vector2(0f, .5f);
         _root.pivot = new Vector2(0f, 1f);
         _root.anchoredPosition = new Vector2(60f, 29f);
@@ -439,6 +441,8 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
             Destroy(_backdrop.gameObject);
         if (_labelMaterial != null)
             Destroy(_labelMaterial);
+        if (ReferenceEquals(ActiveRoot, _root))
+            ActiveRoot = null;
         _root = null;
         _backdrop = null;
         _labelMaterial = null;

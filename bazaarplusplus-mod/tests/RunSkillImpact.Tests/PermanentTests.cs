@@ -2,6 +2,42 @@ namespace RunSkillImpact.Tests;
 
 public sealed class PermanentTests : Fixture
 {
+    [Fact]
+    public void Combat_delta_uses_first_previous_and_last_current_in_each_frame()
+    {
+        Sync(Skill("s", Gain(value: new Value.AttributeChange())));
+        Tracker.ObserveCombatSim(
+            new(
+                [
+                    new([new("HealthMax", 100, 103), new("HealthMax", 105, 109)], [Execute("s")]),
+                    new([], [Execute("s")]),
+                    new([new("HealthMax", 109, 111)], [Execute("s")]),
+                ],
+                true,
+                true
+            )
+        );
+        Assert.Equal([9, 2], Tracker.TryGetRecord("s")!.Entries.Select(e => e.Amount));
+    }
+
+    [Fact]
+    public void Empty_frames_allocate_nothing_and_effect_only_frames_still_credit_fixed_gains()
+    {
+        Sync(Skill("s", Gain()));
+        var empty = new RunSkillCombatSimInput(
+            Enumerable.Repeat(new RunSkillCombatSimFrame([], []), 1000).ToArray(),
+            true,
+            true
+        );
+        Tracker.ObserveCombatSim(empty);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Tracker.ObserveCombatSim(empty);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+        Tracker.ObserveCombatSim(new([new([], [Execute("s")])], true, true));
+        Assert.Equal(3, Tracker.TryGetRecord("s")!.Total(Kind.PermanentAttribute));
+    }
+
     [Theory]
     [InlineData("Arms Dealer", "HealthMax")]
     [InlineData("Property Mogul", "HealthMax")]

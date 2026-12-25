@@ -30,6 +30,10 @@ public class Plugin : BaseUnityPlugin
         _host.Start();
     }
 
+    private void Update() => _host?.Tick();
+
+    private void OnApplicationPause(bool paused) => _host?.OnApplicationPause(paused);
+
     protected virtual void OnDestroy()
     {
         _host?.Stop();

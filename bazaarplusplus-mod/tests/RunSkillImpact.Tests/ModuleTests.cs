@@ -29,6 +29,79 @@ public sealed class ModuleTests : Fixture, IDisposable
         return module;
     }
 
+    [Fact]
+    public void Reinitialization_after_completion_does_not_restore_the_deleted_ledger()
+    {
+        using var module = Start("run");
+        module.ObserveGameStateSync(new([Skill("s", Gain())], Attr("Gold", 0)));
+        module.ObserveGameSim(new([Execute("s")]));
+        module.Flush();
+        var store = new RunSkillImpactStateStore(DirectoryPath);
+        Assert.True(store.TryLoad("run", out var saved));
+        Assert.Single(saved!.Ledger["s"]);
+        Exit(RunExitKind.Completed);
+        _context.IsInGameRun = true;
+        _bus.Publish(new RunInitializedObserved { RunId = "run" });
+        Assert.Null(module.TryGetRecord("s"));
+        Assert.False(store.TryLoad("run", out _));
+    }
+
+    [Fact]
+    public void Trailing_debounce_detaches_mutable_state_and_dispose_drains_the_last_revision()
+    {
+        long time = 0;
+        _context.CurrentServerRunId = "run";
+        var store = new RunSkillImpactStateStore(DirectoryPath);
+        var module = new RunSkillImpactModule(
+            _bus,
+            _settings,
+            _context,
+            this,
+            DirectoryPath,
+            () => time
+        );
+        module.Start();
+        module.ObserveGameStateSync(new([Skill("s", Gain())], Attr("Gold", 0), "sync"));
+        time += 2 * System.Diagnostics.Stopwatch.Frequency;
+        module.ObserveGameSim(new([Execute("s")], "one"));
+        time += 2 * System.Diagnostics.Stopwatch.Frequency;
+        module.Tick();
+        Assert.False(store.TryLoad("run", out _));
+        time += System.Diagnostics.Stopwatch.Frequency;
+        module.Tick();
+        module.ObserveGameSim(new([Execute("s")], "two"));
+        Assert.True(SpinWait.SpinUntil(() => store.TryLoad("run", out _), 3000));
+        Assert.True(store.TryLoad("run", out var first));
+        Assert.Single(first!.Ledger["s"]);
+        Assert.Equal(["sync:sync", "sim:one"], first.MessageIds);
+        module.Dispose();
+        Assert.True(store.TryLoad("run", out var last));
+        Assert.Equal(2, last!.Ledger["s"].Count);
+        Assert.Equal("sim:two", last.MessageIds.Last());
+    }
+
+    [Fact]
+    public void Completion_delete_follows_already_queued_snapshot()
+    {
+        long now = 0;
+        _context.CurrentServerRunId = "run";
+        using var module = new RunSkillImpactModule(
+            _bus,
+            _settings,
+            _context,
+            this,
+            DirectoryPath,
+            () => now
+        );
+        module.Start();
+        module.ObserveGameSim(new([], "one"));
+        now = 3 * System.Diagnostics.Stopwatch.Frequency;
+        module.Tick();
+        Exit(RunExitKind.Completed);
+        module.Flush();
+        Assert.False(new RunSkillImpactStateStore(DirectoryPath).TryLoad("run", out _));
+    }
+
     private void Exit(RunExitKind kind)
     {
         _context.IsInGameRun = false;
@@ -55,7 +128,7 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveCombatSim(
             new([new([new("Gold", 1, 4)], [Execute("s")])], true, true, "combat")
         );
-        Assert.Single(Directory.GetFiles(DirectoryPath));
+        Assert.False(Directory.Exists(DirectoryPath));
         Exit(RunExitKind.Interrupted);
         module.Stop();
         Assert.Single(Directory.GetFiles(DirectoryPath));
@@ -70,7 +143,10 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameSim(income with { MessageId = "final" });
         Assert.Equal(9, module.TryGetRecord("s")!.ExtraIncomeGold);
         Exit(RunExitKind.Completed);
-        Assert.Empty(Directory.GetFiles(DirectoryPath));
+        module.Flush();
+        Assert.False(
+            Directory.Exists(DirectoryPath) && Directory.GetFiles(DirectoryPath).Length > 0
+        );
         Assert.Null(module.TryGetRecord("s"));
         module.Stop();
     }
@@ -83,13 +159,19 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameStateSync(sync);
         module.ObserveGameSim(new([Execute("s")], "gain"));
         _bus.Publish(new RunInitializedObserved { RunId = "new" });
-        Assert.Empty(Directory.GetFiles(DirectoryPath));
+        module.Flush();
+        Assert.False(
+            Directory.Exists(DirectoryPath) && Directory.GetFiles(DirectoryPath).Length > 0
+        );
         Assert.Null(module.TryGetRecord("s"));
         module.ObserveGameStateSync(sync);
         module.ObserveGameSim(new([Execute("s")], "gain"));
         Assert.NotNull(module.TryGetRecord("s"));
         module.DeletePersistedRun("new");
-        Assert.Empty(Directory.GetFiles(DirectoryPath));
+        module.Flush();
+        Assert.False(
+            Directory.Exists(DirectoryPath) && Directory.GetFiles(DirectoryPath).Length > 0
+        );
         module.Stop();
     }
 
@@ -105,6 +187,7 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameSim(new([Execute("s")], "254"));
         module.ObserveGameSim(new([Execute("s")], "0"));
         Assert.Equal(256, module.TryGetRecord("s")!.Entries.Count);
+        module.Flush();
         Assert.True(
             RunSkillImpactStateStore.FromDataRoot(_root.FullName).TryLoad("run", out var state)
         );
@@ -207,6 +290,7 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameStateSync(new([Skill("s", Gain())], Attr("Gold", 0)));
         module.ObserveGameSim(new([Execute("s")]));
         Assert.NotNull(module.TryGetRecord("s"));
+        module.Flush();
         File.Delete(DirectoryPath);
         module.Flush();
         Assert.True(new RunSkillImpactStateStore(DirectoryPath).TryLoad("run", out var restored));

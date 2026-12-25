@@ -29,6 +29,16 @@ public class BppDockLayoutSyncTrackerTests
         Assert.False(tracker.ShouldSync(sceneName: "MarketplaceScene", realtimeSeconds: 9f));
         Assert.True(tracker.ShouldSync(sceneName: "MarketplaceScene", realtimeSeconds: 10f));
         Assert.False(tracker.ShouldSync(sceneName: "MarketplaceScene", realtimeSeconds: 11f));
-        Assert.True(tracker.ShouldSync(sceneName: "MarketplaceScene", realtimeSeconds: 12f));
+        Assert.False(tracker.ShouldSync("MarketplaceScene", 12f));
+        Assert.True(tracker.ShouldSync("MarketplaceScene", 14f));
+        Assert.False(tracker.ShouldSync("MarketplaceScene", 18f));
+        Assert.True(tracker.ShouldSync("MarketplaceScene", 22f));
+        tracker.ObserveLayout(10, 20, true, true, 22f, (40, 20));
+        Assert.True(tracker.ShouldSync("MarketplaceScene", 24f));
+        tracker.ObserveLayout(10, 20, true, true, 24f, (40, 20));
+        Assert.False(tracker.ShouldSync("MarketplaceScene", 26f));
+        Assert.True(tracker.ShouldSync("MarketplaceScene", 28f));
+        tracker.ObserveLayout(10, 20, true, true, 28f, (45, 20));
+        Assert.True(tracker.ShouldSync("MarketplaceScene", 30f));
     }
 }
