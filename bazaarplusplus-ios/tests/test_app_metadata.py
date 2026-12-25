@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -136,6 +138,50 @@ class AppMetadataTests(unittest.TestCase):
                         build_tool.enforce_device_bundle_size(app)
                     self.assertIn('exceeds hard limit', str(ctx.exception))
 
+    def test_aot_receipt_audit_and_app_only(self):
+        aot = build_tool.mono_aot
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                'BPP_IOS_BUILD_NUMBER': '', 'BPP_IOS_AOT_MOD': '0'}), \
+                patch.object(aot, 'HOT', ['mscorlib']), patch.object(aot, 'harmony_exclusions', return_value=b''), \
+                patch.object(build_tool.subprocess, 'run'), patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            root = Path(tmp)
+            self.enterContext(patch.object(build_tool, 'ROOT', root))
+            (root / 'toolchain.lock.json').write_text('{"fmodRequired":{"unityPackage":{"filename":"stub"}}}')
+            out = root / 'build/ios/simulator'
+            managed = out / 'GameData/Data/Managed'
+            managed.mkdir(parents=True)
+            (managed / 'mscorlib.dll').touch()
+            mod = managed / 'BazaarPlusPlus.dll'
+            mod.touch()
+            (out / 'fmod-stub').touch()
+            path = out / 'linked-aot.json'
+            argv = ['build.py', 'simulator', '--app-only', '--fmod-stub']
+            for mode in (False, True):
+                linked = aot.receipt(managed, b'', aot_mod=mode)
+                path.write_text(json.dumps(linked))
+                self.assertEqual(audit_device.verify_aot_receipt(managed, b'', path), linked)
+                with patch('sys.argv', argv + (['--aot-mod'] if mode else [])):
+                    build_tool.main()
+            with patch('sys.argv', argv):
+                with self.assertRaises(SystemExit):
+                    build_tool.main()
+                self.assertIn('--aot-mod', stderr.getvalue())
+                os.environ['BPP_IOS_AOT_MOD'] = '1'
+                build_tool.main()
+                linked['mvids']['BazaarPlusPlus'] = 'stale'
+                path.write_text(json.dumps(linked))
+                with self.assertRaisesRegex(ValueError, 'MVID'):
+                    audit_device.verify_aot_receipt(managed, b'', path)
+                with self.assertRaises(SystemExit):
+                    build_tool.main()
+                path.write_text(json.dumps(aot.receipt(managed, b'', aot_mod=True)))
+                mod.write_bytes(b'rebuilt')
+                with self.assertRaises(SystemExit):
+                    build_tool.main()
+                self.assertIn('MVID', stderr.getvalue())
+                with self.assertRaisesRegex(ValueError, 'MVID'):
+                    audit_device.verify_aot_receipt(managed, b'', path)
+
     def test_build_main_fails_oversized_device_app_and_skips_gate_on_simulator(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -150,7 +196,8 @@ class AppMetadataTests(unittest.TestCase):
                 sdk = 'iphoneos' if target == 'device' else 'iphonesimulator'
                 (out / f'app-derived/Build/Products/Release-{sdk}/BazaarPlusPlus.app').mkdir(parents=True)
 
-            with patch.object(build_tool, 'ROOT', root), \
+            with patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': ''}), \
+                    patch.object(build_tool, 'ROOT', root), \
                     patch.object(build_tool.mono_aot, 'receipt', return_value={'modules': []}), \
                     patch.object(build_tool.subprocess, 'run'), \
                     patch.object(build_tool, 'load_tool', return_value=audit_device), \

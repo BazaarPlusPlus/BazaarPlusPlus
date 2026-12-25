@@ -37,6 +37,8 @@ def main():
     parser.add_argument('--fmod-stub', action='store_true', help='allow a silent demo build when the licensed package is missing')
     parser.add_argument('--unsigned', action='store_true', help='compile a device app without provisioning')
     parser.add_argument('--app-only', action='store_true', help='restage game/mod and reuse the last compiled UnityFramework')
+    parser.add_argument('--aot-mod', action='store_true', default=os.getenv('BPP_IOS_AOT_MOD') == '1',
+                        help='AOT compile the staged mod and iOS helper for release builds')
     parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
     parser.add_argument('--no-strip-trailers', action='store_true')
     parser.add_argument('--preview-plans-seed', type=Path)
@@ -83,13 +85,14 @@ def main():
     with log.open('w') as output:
         receipt = out / 'linked-aot.json'
         if args.app_only:
-            if (not receipt.exists() or json.loads(receipt.read_text()) != mono_aot.receipt(managed)
+            if (not receipt.exists() or json.loads(receipt.read_text()) != mono_aot.receipt(managed, aot_mod=args.aot_mod)
                     or marker.exists() != silent):
-                parser.error('Run a full build first (same AOT assemblies and FMOD mode required)')
+                parser.error('--app-only requires the same --aot-mod setting, AOT DLLs/MVIDs, '
+                             'exclusions and FMOD mode. Run a full build first.')
         else:
-            build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output)
+            build_framework(args.target, sim, sdk, flavor, source, out, managed, silent, fmod, output, args.aot_mod)
             exclusions = ROOT / f'build/aot-{args.target}/aot-exclude.txt'
-            receipt.write_text(json.dumps(mono_aot.receipt(managed, exclusions.read_bytes())))
+            receipt.write_text(json.dumps(mono_aot.receipt(managed, exclusions.read_bytes(), aot_mod=args.aot_mod)))
             if silent:
                 marker.touch()
             else:
@@ -115,7 +118,7 @@ def main():
     print(app)
 
 
-def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod, output):
+def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod, output, aot_mod):
     export = out / 'export'
     export.mkdir(parents=True, exist_ok=True)
     # A generated copy keeps the stock IL2CPP export available for comparison.
@@ -131,7 +134,8 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
         subprocess.run([sys.executable, str(ROOT / 'middleware/fmod/prepare.py'), target], check=True)
     for plugin in ['sqlite', 'alembic']:
         subprocess.run([sys.executable, str(ROOT / f'middleware/{plugin}/build.py'), target], check=True)
-    subprocess.run(['bash', str(ROOT / 'runtime/mono/build-aot.sh'), target, str(managed)], check=True)
+    subprocess.run(['bash', str(ROOT / 'runtime/mono/build-aot.sh'), target, str(managed),
+                    *(['--aot-mod'] if aot_mod else [])], check=True)
     subprocess.run(['bash', str(ROOT / 'runtime/build-static.sh'), target,
                     *(['--fmod-stub'] if silent else [])], check=True)
     project = export / 'Unity-iPhone.xcodeproj/project.pbxproj'

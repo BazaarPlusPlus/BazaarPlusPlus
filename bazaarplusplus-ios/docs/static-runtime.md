@@ -14,7 +14,11 @@
 
 `build/aot-<target>/harmony-aot-exclude.txt` 每行是程序集简单名、冒号和八位小写十六进制 MethodDef 令牌。令牌由暂存 DLL 决定，可区分重载并覆盖同一定义的泛型实例。构建将 Harmony 清单和 `tools/mono_aot.py` 的 `COMPILER_EXCLUDES` 按暂存程序集取并集，排序去重后写入同目录的 `aot-exclude.txt`。无模组时仍应用编译器排除项。对象缓存键包含本程序集及其传递依赖的排除项摘要，覆盖跨程序集内联。`linked-aot.json` 记录完整清单的 SHA-256。审计和 `--app-only` 从实际 Managed 重新导出并比对。审计还会从包内元数据核对每个编译器排除令牌对应的类型和方法名。
 
-补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集保留解释执行，便于用 `--app-only` 替换。Harmony、BepInEx 及除 Mono.Cecil、MonoMod.Utils 外的补丁基础库仍由解释器执行。
+补丁 0012 对普通方法和额外实例保留方法表索引，跳过代码生成、内联及直接调用。虚调用、委托和普通调用找不到原生方法体时，通过解释器入口执行。已重定向的方法在首次解析 PLT 时不能提前转换原方法，否则会跳过补丁 0008 的慢路径。值类型的解箱跳板表未命中时，使用解释器入口对应的通用跳板。模组主程序集默认保留解释执行，便于用 `--app-only` 替换。Harmony、BepInEx 及除 Mono.Cecil、MonoMod.Utils 外的补丁基础库仍由解释器执行。
+
+Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1`，额外编译已暂存的 BazaarPlusPlus、BazaarPlusPlus.Mobile 和 BazaarPlusPlus.Ios.Helper。Core、ModApi、Storage 已在默认列表。缺少 HOT 程序集时会打印警告，未安装模组时单独标注可选依赖。
+
+`linked-aot.json` 记录 `aotMod`、模块名、MVID 和依赖摘要。审计按清单中的模式复核包内 DLL。`--app-only` 须沿用相同开关，切换模式、更新已编译的模组或从旧清单升级时须先完整构建。
 
 补丁 0013 让没有 AOT 模块的 internal call 和 P/Invoke 通过原方法进入解释器，再生成解释器可执行的原生调用包装器。AOT 调用者使用托管 ABI，解释器入口按托管大小收发结构体，并保留异常展开所需的 LMF。直接解释 AOT 包装器会在 InputSystem 初始化时遇到不支持的指令 0xF0 0x0e。
 

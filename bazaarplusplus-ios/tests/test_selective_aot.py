@@ -1,4 +1,5 @@
 import errno
+import io
 import struct
 import subprocess
 from pathlib import Path
@@ -12,6 +13,43 @@ import mono_aot as aot
 
 
 class SelectiveAotTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch('sys.stderr', new_callable=io.StringIO))
+
+    def test_mod_opt_in_and_mvid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            managed = Path(tmp)
+            for name in ['mscorlib', 'BazaarPlusPlus.Core', 'BazaarPlusPlus.Mobile',
+                         'BazaarPlusPlus.Ios.Helper', '0Harmony', 'MonoMod.RuntimeDetour', 'SixLabors.ImageSharp']:
+                (managed / (name + '.dll')).touch()
+            data = bytearray(referencing('mscorlib'))
+            root = 592
+            struct.pack_into('<H', data, root + 22, 3)
+            struct.pack_into('<II8s', data, root + 56, 256, 32, b'#GUID')
+            struct.pack_into('<H', data, root + 64 + 32 + 4, 2)
+            data[root + 272:root + 288] = bytes(range(16))
+            (managed / 'BazaarPlusPlus.dll').write_bytes(data)
+            default = {'mscorlib', 'BazaarPlusPlus.Core'}
+            self.assertEqual(set(aot.selected(managed)), default)
+            linked = aot.receipt(managed, b'', aot_mod=True)
+            self.assertTrue(linked['aotMod'])
+            self.assertEqual(set(linked['modules']), default | set(aot.MOD_MODULES))
+            self.assertEqual(linked['mvids'].keys(), linked['modules'].keys())
+            self.assertEqual(linked['mvids']['BazaarPlusPlus'], '03020100-0504-0706-0809-0a0b0c0d0e0f')
+
+    def test_missing_hot_warnings(self):
+        hot = ['mscorlib', 'UnityEngine.UI', 'BazaarPlusPlus.Core']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(aot, 'HOT', hot):
+            managed = Path(tmp)
+            (managed / 'mscorlib.dll').touch()
+            aot.selected(managed)
+            self.assertIn('(unexpected): UnityEngine.UI.dll', sys.stderr.getvalue())
+            self.assertIn('(optional, no mod staged): BazaarPlusPlus.Core.dll', sys.stderr.getvalue())
+            (managed / 'BazaarPlusPlus.dll').touch()
+            with patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                aot.selected(managed)
+                self.assertIn('(unexpected): BazaarPlusPlus.Core.dll, UnityEngine.UI.dll', stderr.getvalue())
+
     def test_keep_mod_and_infrastructure_interpreted(self):
         excluded = ['BazaarPlusPlus', '0Harmony', '0Harmony20', 'HarmonyXInterop',
                     'MonoMod.RuntimeDetour', 'MonoMod.Utils.Other', 'Mono.Cecil.Rocks', 'BepInEx', 'BepInEx.Core']
@@ -88,6 +126,7 @@ class BuildTests(unittest.TestCase):
         script.touch()
         (self.managed / 'mscorlib.dll').touch()
         self.calls = {}
+        self.enterContext(patch('sys.stderr', new_callable=io.StringIO))
         self.enterContext(patch.object(aot, 'ROOT', root))
         self.enterContext(patch.object(aot, 'CACHE', root / 'cache'))
         self.enterContext(patch.object(subprocess, 'check_output', return_value='/sdk'))
