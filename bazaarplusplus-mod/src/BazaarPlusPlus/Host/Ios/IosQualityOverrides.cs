@@ -7,6 +7,7 @@ namespace BazaarPlusPlus.Host.Ios;
 
 internal interface IQualitySettingsSurface
 {
+    int QualityLevel { get; }
     int AntiAliasing { get; set; }
     ShadowQuality Shadows { get; set; }
     int ShadowCascades { get; set; }
@@ -21,11 +22,14 @@ internal interface IUrpQualitySurface
     int? ShadowCascadeCount { get; set; }
     float? ShadowDistance { get; set; }
     int? MainLightShadowmapResolution { get; set; }
+    bool? SupportsSoftShadows { get; set; }
 }
 
 internal sealed class UnityQualitySettingsSurface : IQualitySettingsSurface
 {
     internal static UnityQualitySettingsSurface Instance { get; } = new();
+
+    public int QualityLevel => QualitySettings.GetQualityLevel();
 
     public int AntiAliasing
     {
@@ -68,6 +72,9 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
     private readonly PropertyInfo? _shadowCascadeCount;
     private readonly PropertyInfo? _shadowDistance;
     private readonly PropertyInfo? _mainLightShadowmapResolution;
+    private readonly PropertyInfo? _supportsSoftShadows;
+    private readonly MethodInfo? _setSupportsSoftShadows;
+    private readonly FieldInfo? _supportsSoftShadowsField;
 
     private ReflectedUrpQualitySurface(
         object asset,
@@ -76,7 +83,10 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         PropertyInfo? msaaSampleCount,
         PropertyInfo? shadowCascadeCount,
         PropertyInfo? shadowDistance,
-        PropertyInfo? mainLightShadowmapResolution
+        PropertyInfo? mainLightShadowmapResolution,
+        PropertyInfo? supportsSoftShadows,
+        MethodInfo? setSupportsSoftShadows,
+        FieldInfo? supportsSoftShadowsField
     )
     {
         _asset = asset;
@@ -86,6 +96,9 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         _shadowCascadeCount = shadowCascadeCount;
         _shadowDistance = shadowDistance;
         _mainLightShadowmapResolution = mainLightShadowmapResolution;
+        _supportsSoftShadows = supportsSoftShadows;
+        _setSupportsSoftShadows = setSupportsSoftShadows;
+        _supportsSoftShadowsField = supportsSoftShadowsField;
     }
 
     public int InstanceId { get; }
@@ -115,6 +128,12 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         set => Write(_mainLightShadowmapResolution, value);
     }
 
+    public bool? SupportsSoftShadows
+    {
+        get => ReadSoftShadows();
+        set => WriteSoftShadows(value);
+    }
+
     internal static ReflectedUrpQualitySurface? TryCreate(RenderPipelineAsset? asset)
     {
         if (asset == null || asset.GetType().FullName != UniversalPipelineAssetTypeName)
@@ -137,7 +156,17 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         var cascades = WritableProperty(type, "shadowCascadeCount", typeof(int));
         var distance = WritableProperty(type, "shadowDistance", typeof(float));
         var shadowmap = WritableProperty(type, "mainLightShadowmapResolution", typeof(int));
-        if (msaa == null && cascades == null && distance == null && shadowmap == null)
+        var softShadowsProp = ReadableProperty(type, "supportsSoftShadows", typeof(bool));
+        var softShadowsSetter = softShadowsProp?.GetSetMethod(nonPublic: true);
+        var softShadowsField = softShadowsSetter == null ? FindSoftShadowsField(type) : null;
+        var hasSoftShadows = softShadowsSetter != null || softShadowsField != null;
+        if (
+            msaa == null
+            && cascades == null
+            && distance == null
+            && shadowmap == null
+            && !hasSoftShadows
+        )
             return null;
 
         return new ReflectedUrpQualitySurface(
@@ -147,8 +176,43 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
             msaa,
             cascades,
             distance,
-            shadowmap
+            shadowmap,
+            hasSoftShadows ? softShadowsProp : null,
+            softShadowsSetter,
+            softShadowsField
         );
+    }
+
+    private bool? ReadSoftShadows()
+    {
+        if (!IsAlive)
+            return null;
+        try
+        {
+            if (_supportsSoftShadows != null)
+                return _supportsSoftShadows.GetValue(_asset) is bool value ? value : null;
+            if (_supportsSoftShadowsField != null)
+                return _supportsSoftShadowsField.GetValue(_asset) is bool value ? value : null;
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void WriteSoftShadows(bool? value)
+    {
+        if (value is not { } actual || !IsAlive)
+            return;
+        try
+        {
+            if (_setSupportsSoftShadows != null)
+                _setSupportsSoftShadows.Invoke(_asset, [actual]);
+            else
+                _supportsSoftShadowsField?.SetValue(_asset, actual);
+        }
+        catch (Exception) { }
     }
 
     private T? Read<T>(PropertyInfo? property)
@@ -186,6 +250,23 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
             ? property
             : null;
     }
+
+    private static PropertyInfo? ReadableProperty(Type type, string name, Type propertyType)
+    {
+        var property = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+        return property is { CanRead: true } && property.PropertyType == propertyType
+            ? property
+            : null;
+    }
+
+    private static FieldInfo? FindSoftShadowsField(Type type)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var field =
+            type.GetField("m_SoftShadowsSupported", flags)
+            ?? type.GetField("m_SupportsSoftShadows", flags);
+        return field is { FieldType: var fieldType } && fieldType == typeof(bool) ? field : null;
+    }
 }
 
 /// <summary>
@@ -204,7 +285,7 @@ internal sealed class IosQualityOverrides : IDisposable
     internal const int MaxMainLightShadowmapResolution = 1024;
 
     private readonly IQualitySettingsSurface _quality;
-    private QualitySnapshot? _originalQuality;
+    private readonly Dictionary<int, QualitySnapshot> _originalQualityByLevel = new();
     private IUrpQualitySurface? _modifiedUrp;
     private UrpSnapshot _originalUrp;
 
@@ -232,31 +313,36 @@ internal sealed class IosQualityOverrides : IDisposable
     public void Dispose()
     {
         RestoreUrpAsset();
-        if (_originalQuality is { } original)
+        try
         {
-            try
+            var activeLevel = _quality.QualityLevel;
+            if (_originalQualityByLevel.TryGetValue(activeLevel, out var original))
             {
                 _quality.AntiAliasing = original.AntiAliasing;
                 _quality.Shadows = original.Shadows;
                 _quality.ShadowCascades = original.ShadowCascades;
                 _quality.ShadowDistance = original.ShadowDistance;
             }
-            catch (Exception) { }
-            _originalQuality = null;
         }
+        catch (Exception) { }
+        _originalQualityByLevel.Clear();
     }
 
     private void ApplyQualitySettings(bool reduceMsaa)
     {
         try
         {
-            _originalQuality ??= new QualitySnapshot(
-                _quality.AntiAliasing,
-                _quality.Shadows,
-                _quality.ShadowCascades,
-                _quality.ShadowDistance
-            );
-            var original = _originalQuality.Value;
+            var level = _quality.QualityLevel;
+            if (!_originalQualityByLevel.TryGetValue(level, out var original))
+            {
+                original = new QualitySnapshot(
+                    _quality.AntiAliasing,
+                    _quality.Shadows,
+                    _quality.ShadowCascades,
+                    _quality.ShadowDistance
+                );
+                _originalQualityByLevel[level] = original;
+            }
 
             var maxAa = reduceMsaa ? ReducedMaxQualityMsaa : NormalMaxQualityMsaa;
             var desiredAa = Math.Min(original.AntiAliasing, maxAa);
@@ -301,7 +387,8 @@ internal sealed class IosQualityOverrides : IDisposable
                 currentUrp.MsaaSampleCount,
                 currentUrp.ShadowCascadeCount,
                 currentUrp.ShadowDistance,
-                currentUrp.MainLightShadowmapResolution
+                currentUrp.MainLightShadowmapResolution,
+                currentUrp.SupportsSoftShadows
             );
             _modifiedUrp = currentUrp;
         }
@@ -337,6 +424,9 @@ internal sealed class IosQualityOverrides : IDisposable
             if (currentUrp.MainLightShadowmapResolution is { } curRes && curRes > desiredRes)
                 currentUrp.MainLightShadowmapResolution = desiredRes;
         }
+
+        if (_originalUrp.SupportsSoftShadows.HasValue && currentUrp.SupportsSoftShadows == true)
+            currentUrp.SupportsSoftShadows = false;
     }
 
     private void RestoreUrpAsset()
@@ -354,6 +444,8 @@ internal sealed class IosQualityOverrides : IDisposable
                 _modifiedUrp.ShadowDistance = distance;
             if (_originalUrp.MainLightShadowmapResolution is { } resolution)
                 _modifiedUrp.MainLightShadowmapResolution = resolution;
+            if (_originalUrp.SupportsSoftShadows is { } softShadows)
+                _modifiedUrp.SupportsSoftShadows = softShadows;
         }
 
         _modifiedUrp = null;
@@ -371,6 +463,7 @@ internal sealed class IosQualityOverrides : IDisposable
         int? MsaaSampleCount,
         int? ShadowCascadeCount,
         float? ShadowDistance,
-        int? MainLightShadowmapResolution
+        int? MainLightShadowmapResolution,
+        bool? SupportsSoftShadows
     );
 }

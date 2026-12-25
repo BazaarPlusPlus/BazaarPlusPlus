@@ -339,10 +339,58 @@ public sealed class TouchGraphicsTests : IDisposable
 
     private sealed class FakeQualitySettings : IQualitySettingsSurface
     {
+        public int QualityLevel { get; set; } = 2;
         public int AntiAliasing { get; set; } = 4;
         public ShadowQuality Shadows { get; set; } = ShadowQuality.All;
         public int ShadowCascades { get; set; } = 2;
         public float ShadowDistance { get; set; } = 40f;
+    }
+
+    private sealed class MultiLevelQualitySettings : IQualitySettingsSurface
+    {
+        public sealed class LevelState
+        {
+            public int AntiAliasing { get; set; }
+            public ShadowQuality Shadows { get; set; }
+            public int ShadowCascades { get; set; }
+            public float ShadowDistance { get; set; }
+        }
+
+        private readonly Dictionary<int, LevelState> _levels;
+
+        public MultiLevelQualitySettings(int initialLevel, Dictionary<int, LevelState> levels)
+        {
+            QualityLevel = initialLevel;
+            _levels = levels;
+        }
+
+        public int QualityLevel { get; set; }
+
+        public LevelState Level(int level) => _levels[level];
+
+        public int AntiAliasing
+        {
+            get => _levels[QualityLevel].AntiAliasing;
+            set => _levels[QualityLevel].AntiAliasing = value;
+        }
+
+        public ShadowQuality Shadows
+        {
+            get => _levels[QualityLevel].Shadows;
+            set => _levels[QualityLevel].Shadows = value;
+        }
+
+        public int ShadowCascades
+        {
+            get => _levels[QualityLevel].ShadowCascades;
+            set => _levels[QualityLevel].ShadowCascades = value;
+        }
+
+        public float ShadowDistance
+        {
+            get => _levels[QualityLevel].ShadowDistance;
+            set => _levels[QualityLevel].ShadowDistance = value;
+        }
     }
 
     private sealed class FakeUrpAsset
@@ -351,8 +399,15 @@ public sealed class TouchGraphicsTests : IDisposable
         public int shadowCascadeCount { get; set; } = 2;
         public float shadowDistance { get; set; } = 40f;
         public int mainLightShadowmapResolution { get; set; } = 2048;
+        public bool supportsSoftShadows { get; internal set; } = true;
         public bool supportsCameraOpaqueTexture { get; set; } = true;
         public bool supportsCameraDepthTexture { get; set; } = true;
+    }
+
+    private sealed class FieldBackedSoftShadowsUrpAsset
+    {
+        private bool m_SoftShadowsSupported = true;
+        public bool supportsSoftShadows => m_SoftShadowsSupported;
     }
 
     [Fact]
@@ -366,7 +421,7 @@ public sealed class TouchGraphicsTests : IDisposable
 
         var overrides = new IosQualityOverrides(quality);
 
-        // Normal mode caps MSAA to 2 and shadows to HardOnly / 1 cascade / 20m / 1024px
+        // Normal mode caps MSAA to 2, disables URP soft shadows, and caps shadows to HardOnly / 1 cascade / 20m / 1024px
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
         Assert.Equal(2, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.HardOnly, quality.Shadows);
@@ -376,6 +431,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(1, urp1.shadowCascadeCount);
         Assert.Equal(20f, urp1.shadowDistance);
         Assert.Equal(1024, urp1.mainLightShadowmapResolution);
+        Assert.False(urp1.supportsSoftShadows);
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
@@ -383,31 +439,35 @@ public sealed class TouchGraphicsTests : IDisposable
         overrides.Apply(lowPowerMode: true, thermalTier: 0, surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(1, urp1.msaaSampleCount);
+        Assert.False(urp1.supportsSoftShadows);
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
-        // Exiting LPM restores normal 2x MSAA cap
+        // Exiting LPM restores normal 2x MSAA cap while keeping soft shadows disabled
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
         Assert.Equal(2, quality.AntiAliasing);
         Assert.Equal(2, urp1.msaaSampleCount);
+        Assert.False(urp1.supportsSoftShadows);
 
         // Thermal tier >= Serious (2) disables MSAA again
         overrides.Apply(lowPowerMode: false, thermalTier: 2, surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(1, urp1.msaaSampleCount);
 
-        // Switching URP asset restores the previous asset and applies overrides to the new asset
+        // Switching URP asset restores the previous asset (including supportsSoftShadows) and applies overrides to the new asset
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
         Assert.Equal(4, urp1.msaaSampleCount);
         Assert.Equal(2, urp1.shadowCascadeCount);
         Assert.Equal(40f, urp1.shadowDistance);
         Assert.Equal(2048, urp1.mainLightShadowmapResolution);
+        Assert.True(urp1.supportsSoftShadows);
         Assert.Equal(2, urp2.msaaSampleCount);
         Assert.Equal(1, urp2.shadowCascadeCount);
         Assert.Equal(20f, urp2.shadowDistance);
         Assert.Equal(1024, urp2.mainLightShadowmapResolution);
+        Assert.False(urp2.supportsSoftShadows);
 
-        // Dispose restores QualitySettings and active URP asset to original defaults
+        // Dispose restores QualitySettings and active URP asset (including supportsSoftShadows) to original defaults
         overrides.Dispose();
         Assert.Equal(4, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.All, quality.Shadows);
@@ -417,6 +477,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(2, urp2.shadowCascadeCount);
         Assert.Equal(40f, urp2.shadowDistance);
         Assert.Equal(4096, urp2.mainLightShadowmapResolution);
+        Assert.True(urp2.supportsSoftShadows);
     }
 
     [Fact]
@@ -435,6 +496,7 @@ public sealed class TouchGraphicsTests : IDisposable
             shadowCascadeCount = 1,
             shadowDistance = 10f,
             mainLightShadowmapResolution = 512,
+            supportsSoftShadows = false,
         };
         var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(urp, 1, () => true)!;
         using var overrides = new IosQualityOverrides(quality);
@@ -448,6 +510,92 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(1, urp.shadowCascadeCount);
         Assert.Equal(10f, urp.shadowDistance);
         Assert.Equal(512, urp.mainLightShadowmapResolution);
+        Assert.False(urp.supportsSoftShadows);
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_track_per_level_baselines_across_high_to_low_switches_and_dispose()
+    {
+        var quality = new MultiLevelQualitySettings(
+            initialLevel: 2,
+            new Dictionary<int, MultiLevelQualitySettings.LevelState>
+            {
+                [2] = new()
+                {
+                    AntiAliasing = 4,
+                    Shadows = ShadowQuality.All,
+                    ShadowCascades = 2,
+                    ShadowDistance = 40f,
+                },
+                [0] = new()
+                {
+                    AntiAliasing = 0,
+                    Shadows = ShadowQuality.Disable,
+                    ShadowCascades = 0,
+                    ShadowDistance = 10f,
+                },
+            }
+        );
+        var overrides = new IosQualityOverrides(quality);
+
+        // Apply on PC High (level 2): caps 4x -> 2x MSAA and shadows
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(2, quality.Level(2).AntiAliasing);
+        Assert.Equal(ShadowQuality.HardOnly, quality.Level(2).Shadows);
+        Assert.Equal(1, quality.Level(2).ShadowCascades);
+        Assert.Equal(20f, quality.Level(2).ShadowDistance);
+
+        // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
+        quality.QualityLevel = 0;
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+
+        // Dispose while on PC Low restores PC Low's own baseline (never writes PC High into PC Low)
+        overrides.Dispose();
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+
+        // Switching from applied PC High to an unapplied PC Low and disposing also leaves PC Low untouched
+        quality.QualityLevel = 2;
+        quality.Level(2).AntiAliasing = 4;
+        var secondOverrides = new IosQualityOverrides(quality);
+        secondOverrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        Assert.Equal(2, quality.Level(2).AntiAliasing);
+        quality.QualityLevel = 0;
+        secondOverrides.Dispose();
+        Assert.Equal(0, quality.Level(0).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
+        Assert.Equal(0, quality.Level(0).ShadowCascades);
+        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_supports_soft_shadows_via_field_fallback_and_probe_includes_it()
+    {
+        var quality = new FakeQualitySettings();
+        var fieldOnlyUrp = new FieldBackedSoftShadowsUrpAsset();
+        var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(fieldOnlyUrp, 77, () => true)!;
+        Assert.Contains("supportsSoftShadows", IosQualityProbe.UrpProperties);
+        Assert.Equal(
+            "supportsSoftShadows=True",
+            IosQualityProbe.Format(
+                typeof(FieldBackedSoftShadowsUrpAsset),
+                fieldOnlyUrp,
+                "supportsSoftShadows"
+            )
+        );
+
+        var overrides = new IosQualityOverrides(quality);
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        Assert.False(fieldOnlyUrp.supportsSoftShadows);
+
+        overrides.Dispose();
+        Assert.True(fieldOnlyUrp.supportsSoftShadows);
     }
 
     [Fact]

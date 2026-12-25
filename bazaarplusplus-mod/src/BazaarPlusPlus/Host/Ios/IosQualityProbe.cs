@@ -19,7 +19,7 @@ internal static class IosQualityProbe
         "globalTextureMipmapLimit",
     ];
 
-    private static readonly string[] UrpProperties =
+    internal static readonly string[] UrpProperties =
     [
         "renderScale",
         "msaaSampleCount",
@@ -29,6 +29,7 @@ internal static class IosQualityProbe
         "shadowDistance",
         "shadowCascadeCount",
         "mainLightShadowmapResolution",
+        "supportsSoftShadows",
         "additionalLightsRenderingMode",
     ];
 
