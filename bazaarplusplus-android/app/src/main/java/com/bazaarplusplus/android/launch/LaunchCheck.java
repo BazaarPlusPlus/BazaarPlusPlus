@@ -80,7 +80,8 @@ final class LaunchCheck {
 
         ReleaseCache cache = new ReleaseCache(AppFiles.releaseCache(context, dev != null), origin, Download::http,
                 () -> CarriedRelease.manifest(context.getAssets(), origin));
-        ReleaseCache.ManifestState manifest = cache.launchManifest();
+        File devInterop = DevOverrides.interop(context);
+        ReleaseCache.ManifestState manifest = cache.launchManifest(local -> admitsInstalled(local, hash, devInterop));
         AppLog.i(BppApplication.TAG, "manifest " + origin.manifestUrl() + ": " + manifest);
 
         List<LaunchGate.Adapted> adaptations = null;
@@ -91,7 +92,6 @@ final class LaunchCheck {
                         adaptation.game.versionCode, adaptation.game.hash));
             }
         }
-        File devInterop = DevOverrides.interop(context);
         LaunchGate.Decision decision = LaunchGate.decide(new LaunchGate.Inputs(
                 new LaunchGate.Installed(game.versionCode, hash, game.signers,
                         game.contents(context.getNoBackupFilesDir()).injectedLoader),
@@ -102,6 +102,14 @@ final class LaunchCheck {
                 + (modsFailed ? ", last plugin install failed" : ""));
         return new LaunchCheck(game, hash, facts, origin, manifest, decision, trusted, installedMods, modsFailed,
                 devInterop);
+    }
+
+    static boolean admitsInstalled(PlatformManifest manifest, GameCodeHash hash, File devInterop) {
+        if (devInterop != null) return true;
+        for (PlatformManifest.Adaptation adaptation : manifest.adaptations.values()) {
+            if (hash.equals(adaptation.game.hash)) return true;
+        }
+        return false;
     }
 
     private static String gamePackage(String override) {

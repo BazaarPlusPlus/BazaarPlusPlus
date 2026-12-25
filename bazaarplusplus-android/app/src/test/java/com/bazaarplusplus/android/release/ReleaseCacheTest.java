@@ -119,12 +119,57 @@ public class ReleaseCacheTest {
             return new ByteArrayInputStream(fixture.getBytes(StandardCharsets.UTF_8));
         }, () -> carried);
         try {
-            assertNull(slow.launchManifest(10).manifest.app);
+            assertNull(slow.launchManifest(10, manifest -> true).manifest.app);
         } finally {
             release.countDown();
         }
         while (!new java.io.File(tmp.getRoot(), "manifest.json").exists()) Thread.sleep(5);
         assertNotNull(cache().manifest().manifest.app);
+    }
+
+    private ReleaseCache.ManifestState launchWithStaleCache(Download.Source response) throws Exception {
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        assertFalse(cache().manifest().fromCache);
+        CountDownLatch timedOut = new CountDownLatch(1);
+        ReleaseCache slow = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, url -> () -> {
+            try {
+                timedOut.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return response.open();
+        }, () -> null);
+        try {
+            return slow.launchManifest(10, manifest -> {
+                timedOut.countDown();
+                return false;
+            });
+        } finally {
+            timedOut.countDown();
+        }
+    }
+
+    @Test(timeout = 5000)
+    public void staleCacheWaitsForTheRefreshBeyondTheBudget() throws Exception {
+        ReleaseCache.ManifestState result = launchWithStaleCache(network.apply(ReleaseOrigin.PUBLIC.manifestUrl()));
+        assertFalse(result.fromCache);
+        assertNotNull(result.manifest);
+    }
+
+    @Test(timeout = 5000)
+    public void staleCacheStillExplainsTheBlockedLaunchWhenOffline() throws Exception {
+        ReleaseCache.ManifestState result = launchWithStaleCache(() -> { throw new IOException("offline"); });
+        assertTrue(result.fromCache);
+        assertNotNull(result.manifest);
+        assertEquals("offline", result.networkError);
+    }
+
+    @Test(timeout = 5000)
+    public void exceptionalRefreshRetainsTheStaleCacheForDiagnostics() throws Exception {
+        ReleaseCache.ManifestState result = launchWithStaleCache(() -> { throw new IllegalStateException("failed"); });
+        assertTrue(result.fromCache);
+        assertNotNull(result.manifest);
+        assertTrue(result.networkError.contains("failed"));
     }
 
     @Test
@@ -138,7 +183,8 @@ public class ReleaseCacheTest {
 
     @Test(timeout = 5000)
     public void overlappingLaunchesShareOneDaemonFetchAcrossCacheInstances() throws Exception {
-        carried = carriedFixture();
+        served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
+        assertFalse(cache().manifest().fromCache);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger requests = new AtomicInteger();
@@ -157,9 +203,11 @@ public class ReleaseCacheTest {
         ReleaseCache retry = new ReleaseCache(tmp.getRoot(), new ReleaseOrigin(ReleaseOrigin.PUBLIC.base), slow,
                 () -> carried);
         try {
-            assertTrue(first.launchManifest(10).fromCache);
+            ReleaseCache.ManifestState local = first.launchManifest(10, manifest -> true);
+            assertTrue(local.fromCache);
+            assertEquals("refresh in progress", local.networkError);
             started.await();
-            assertTrue(retry.launchManifest(100).fromCache);
+            assertTrue(retry.launchManifest(100, manifest -> true).fromCache);
             assertEquals(1, requests.get());
         } finally {
             release.countDown();
@@ -170,7 +218,7 @@ public class ReleaseCacheTest {
     public void timeoutWithoutValidFallbackStillUsesTheOriginalRequest() throws Exception {
         com.bazaarplusplus.android.io.AtomicFiles.writeUtf8(new java.io.File(tmp.getRoot(), "manifest.json"), "{}");
         served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
-        ReleaseCache.ManifestState result = cache().launchManifest(0);
+        ReleaseCache.ManifestState result = cache().launchManifest(0, manifest -> true);
         assertFalse(result.fromCache);
         assertNotNull(result.manifest.app);
     }
