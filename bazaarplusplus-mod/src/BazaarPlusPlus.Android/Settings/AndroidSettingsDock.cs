@@ -38,6 +38,8 @@ internal sealed record AndroidSettingsDockSettings(
     ISetting<bool> UpgradePreview,
     ISetting<int> PreviewTextSize,
     ISetting<bool> FrameRatePriority,
+    ISetting<string> FrameRateMode,
+    ISetting<bool> KeepScreenAwake,
     ISetting<int> RenderScale,
     ISetting<TooltipPositionPreset> TooltipPosition
 );
@@ -68,6 +70,15 @@ internal static class AndroidSettingsDock
         "Could not check for a game update",
         "无法检查游戏更新",
         "無法檢查遊戲更新"
+    );
+
+    private static readonly LocalizedTextSet FrameRate = new("Frame rate", "帧率", "幀率");
+    private static readonly LocalizedTextSet GameRate = new("Game default", "跟随游戏", "跟隨遊戲");
+    internal static readonly LocalizedTextSet AutoRate = new("Auto", "自动", "自動");
+    private static readonly LocalizedTextSet KeepAwake = new(
+        "Keep screen awake",
+        "保持屏幕常亮",
+        "保持螢幕常亮"
     );
 
     public static readonly LocalizedTextSet FrameRatePriorityLabel = new(
@@ -216,6 +227,35 @@ internal static class AndroidSettingsDock
                 _ => settings.FrameRatePriority.Value,
                 (_, enabled) => settings.FrameRatePriority.Value = enabled,
                 enabled => LogChanged("Graphics", "FrameRatePriority", enabled)
+            )
+        );
+        registry.Register(
+            new CyclingSettingsDockEntry<string>(
+                BppSettingsDockOrder.FrameRateMode,
+                "FrameRateMode",
+                language => FrameRate.Resolve(language, L.CurrentMode),
+                ["Game", "30", "Auto", "60"],
+                _ => settings.FrameRateMode.Value,
+                (_, mode) => settings.FrameRateMode.Value = mode,
+                mode => mode != "Game",
+                (mode, language) =>
+                    mode switch
+                    {
+                        "Game" => GameRate.Resolve(language, L.CurrentMode),
+                        "Auto" => AutoRate.Resolve(language, L.CurrentMode),
+                        _ => mode + " FPS",
+                    },
+                mode => LogChanged("Graphics", "FrameRateMode", mode)
+            )
+        );
+        registry.Register(
+            CyclingSettingsDockEntry<bool>.Toggle(
+                BppSettingsDockOrder.KeepScreenAwake,
+                "KeepScreenAwake",
+                language => KeepAwake.Resolve(language, L.CurrentMode),
+                _ => settings.KeepScreenAwake.Value,
+                (_, enabled) => settings.KeepScreenAwake.Value = enabled,
+                enabled => LogChanged("Graphics", "KeepScreenAwake", enabled)
             )
         );
         registry.Register(

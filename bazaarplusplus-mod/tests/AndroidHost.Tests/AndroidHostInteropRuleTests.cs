@@ -171,6 +171,13 @@ public sealed class AndroidHostInteropRuleTests
 
         var forbidden = new HashSet<(string Owner, string Name)>
         {
+            ("UnityEngine.Screen", "get_sleepTimeout"),
+            ("UnityEngine.Application", "GetStackTraceLogType"),
+            ("UnityEngine.Application", "set_runInBackground"),
+            ("UnityEngine.Application", "get_backgroundLoadingPriority"),
+            ("UnityEngine.Application", "set_backgroundLoadingPriority"),
+            ("UnityEngine.Input", "get_anyKeyDown"),
+            ("UnityEngine.Input", "get_mousePositionDelta"),
             ("UnityEngine.Renderer", "get_forceRenderingOff"),
             ("UnityEngine.Renderer", "set_forceRenderingOff"),
             ("UnityEngine.SystemInfo", "get_supportsAsyncGPUReadback"),
@@ -186,7 +193,23 @@ public sealed class AndroidHostInteropRuleTests
                     Name: reader.GetString(member.Name)
                 )
             )
-            .Where(forbidden.Contains)
+            .Where(member =>
+                forbidden.Contains(member)
+                || member.Owner == "UnityEngine.QualitySettings"
+                    && (
+                        member.Name.StartsWith("get_shadow", StringComparison.Ordinal)
+                        || member.Name.StartsWith("set_shadow", StringComparison.Ordinal)
+                        || member.Name
+                            is "get_globalTextureMipmapLimit"
+                                or "set_globalTextureMipmapLimit"
+                                or "get_anisotropicFiltering"
+                                or "set_anisotropicFiltering"
+                                or "get_softParticles"
+                                or "set_softParticles"
+                                or "get_realtimeReflectionProbes"
+                                or "set_realtimeReflectionProbes"
+                    )
+            )
             .Distinct()
             .OrderBy(member => member.Owner, StringComparer.Ordinal)
             .ThenBy(member => member.Name, StringComparer.Ordinal)

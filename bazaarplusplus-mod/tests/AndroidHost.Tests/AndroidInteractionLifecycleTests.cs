@@ -29,6 +29,8 @@ public sealed class AndroidInteractionLifecycleTests
                 "record",
                 "replay",
                 "panels",
+                "guard:power",
+                "power",
                 "mount",
                 "guard:touch_ui",
                 "touch",
@@ -109,6 +111,8 @@ public sealed class AndroidInteractionLifecycleTests
         Assert.Equal(
             new[]
             {
+                "guard:scene_loaded:power",
+                "wake",
                 "guard:scene_loaded:upgrade_preview",
                 "release",
                 "guard:scene_loaded:combat_status",
@@ -123,6 +127,8 @@ public sealed class AndroidInteractionLifecycleTests
                 "pause_touch",
                 "pause_record",
                 "guard:app_lifecycle:resume",
+                "guard:resume:power",
+                "wake",
                 "resume_record",
             },
             events
@@ -224,6 +230,7 @@ public sealed class AndroidInteractionLifecycleTests
         Assert.Equal(
             new[]
             {
+                "wake",
                 "failed:scene_loaded:upgrade_preview",
                 "reset",
                 "scene_portraits",
@@ -270,6 +277,8 @@ public sealed class AndroidInteractionLifecycleTests
             Record = Named("record"),
             Replay = Named("replay"),
             Panels = Named("panels"),
+            Power = Named("power"),
+            Wake = Named("wake"),
             MountTouch = Named("mount"),
             Touch = Named("touch"),
             Quest = Named("quest"),

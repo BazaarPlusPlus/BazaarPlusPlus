@@ -20,10 +20,25 @@ internal sealed class AndroidSettings
             false,
             "Keep the game at its own frame-rate setting under load. The game then lowers only the render resolution, as it does without BazaarPlusPlus. Off leaves the game's own frame-rate scaling on."
         );
+        FrameRateMode = store.Bind(
+            "Graphics",
+            "FrameRateMode",
+            "Game",
+            "Game, 30, Auto (60 on input and 30 at rest), or 60."
+        );
+        KeepScreenAwake = store.Bind(
+            "Graphics",
+            "KeepScreenAwake",
+            false,
+            "Prevent automatic screen lock while the game is open."
+        );
         RenderScale = TouchRenderScaleSetting.Bind(store);
     }
 
     public ISetting<bool> FrameRatePriority { get; }
+
+    public ISetting<string> FrameRateMode { get; }
+    public ISetting<bool> KeepScreenAwake { get; }
 
     public ISetting<int> RenderScale { get; }
 

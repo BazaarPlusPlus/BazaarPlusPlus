@@ -16,6 +16,9 @@ public sealed class AndroidSettingsDockTests
     public void Rows_follow_the_shared_dock_order()
     {
         var dock = new Dock();
+        Assert.Equal(BppSettingsDockOrder.FrameRateMode, dock.Order["FrameRateMode"]);
+        Assert.True(dock.Order["FrameRatePriority"] < dock.Order["FrameRateMode"]);
+        Assert.Single(dock.Order.Values, order => order == BppSettingsDockOrder.FrameRateMode);
 
         Assert.Equal(
             new[]
@@ -42,6 +45,8 @@ public sealed class AndroidSettingsDockTests
                 "RenderScale",
                 "TooltipPosition",
                 "RunSkillImpact",
+                "KeepScreenAwake",
+                "FrameRateMode",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -70,6 +75,8 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Choice,
                 BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Toggle,
+                BppSettingsControlKind.Choice,
             },
             dock.Rows.Select(row => row.ControlKind)
         );
@@ -100,6 +107,7 @@ public sealed class AndroidSettingsDockTests
                 "FrameRatePriority",
                 "ChineseTranslationImprovements",
                 "RunSkillImpact",
+                "KeepScreenAwake",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "LegendaryPositionDisplay",
@@ -110,6 +118,7 @@ public sealed class AndroidSettingsDockTests
                 "VoiceSubtitlesChineseFontScale",
                 "RenderScale",
                 "TooltipPosition",
+                "FrameRateMode",
                 "GameHistory",
                 "GameUpdate",
             },
@@ -398,6 +407,30 @@ public sealed class AndroidSettingsDockTests
     }
 
     [Fact]
+    public void Frame_mode_and_sleep_are_independent_of_legacy_priority()
+    {
+        var dock = new Dock();
+        var mode = dock.Row("FrameRateMode");
+        Assert.Equal("Game", dock.Android.FrameRateMode.Value);
+        Assert.Equal(
+            new[] { "Game default", "30 FPS", "Auto", "60 FPS" },
+            mode.ResolveChoiceState!("en").Options
+        );
+        Assert.Equal("自动", mode.ResolveChoiceState("zh-Hans").Options[2]);
+        Assert.Equal(
+            "自動",
+            AndroidSettingsDock.AutoRate.Resolve("zh-Hant", BppChineseLocaleMode.Taiwan)
+        );
+        mode.SelectStandardChoice!(2);
+        Assert.Equal("Auto", dock.Android.FrameRateMode.Value);
+        Assert.False(dock.Android.FrameRatePriority.Value);
+        var awake = dock.Row("KeepScreenAwake");
+        Assert.False(awake.ReadToggle!());
+        awake.WriteToggle!(true);
+        Assert.True(dock.Android.KeepScreenAwake.Value);
+    }
+
+    [Fact]
     public void Frame_rate_priority_starts_off_and_writes_the_android_setting()
     {
         var dock = new Dock();
@@ -555,6 +588,8 @@ public sealed class AndroidSettingsDockTests
                     TouchUpgradePreviewSetting.Bind(Store),
                     TouchPreviewTextSize.Bind(Store),
                     Android.FrameRatePriority,
+                    Android.FrameRateMode,
+                    Android.KeepScreenAwake,
                     Android.RenderScale,
                     TouchTooltipPosition.Bind(Store)
                 ),
@@ -571,11 +606,9 @@ public sealed class AndroidSettingsDockTests
                         Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}")
                 )
             );
-            Rows = registry
-                .MaterializeWithOrder(Shared)
-                .OrderBy(row => row.Order)
-                .Select(row => row.Definition)
-                .ToArray();
+            var entries = registry.MaterializeWithOrder(Shared);
+            Order = entries.ToDictionary(row => row.Definition.Key, row => row.Order);
+            Rows = entries.OrderBy(row => row.Order).Select(row => row.Definition).ToArray();
         }
 
         public MemoryStore Store { get; } = new();
@@ -583,6 +616,8 @@ public sealed class AndroidSettingsDockTests
         public BppSettings Shared { get; }
 
         public AndroidSettings Android { get; }
+
+        public IReadOnlyDictionary<string, int> Order { get; }
 
         public IReadOnlyList<BppSettingsDockDefinition> Rows { get; }
 

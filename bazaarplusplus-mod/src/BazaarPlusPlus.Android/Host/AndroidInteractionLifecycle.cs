@@ -32,6 +32,7 @@ internal sealed class AndroidInteractionLifecycle
         _operations.Record();
         _operations.Replay();
         _operations.Panels();
+        _operations.Guarded("power", _operations.Power);
         _operations.MountTouch();
         _operations.Guarded("touch_ui", _operations.Touch);
         _operations.Guarded("quest_preview", _operations.Quest);
@@ -60,6 +61,7 @@ internal sealed class AndroidInteractionLifecycle
 
     public void SceneLoaded(bool mainMenu)
     {
+        _operations.Guarded("scene_loaded:power", _operations.Wake);
         _operations.Guarded("scene_loaded:upgrade_preview", _operations.ReleaseUpgrade);
         _operations.Guarded("scene_loaded:combat_status", _operations.ResetCombat);
         _operations.Guarded("scene_loaded:hero_portraits", _operations.SceneHeroPortraits);
@@ -79,7 +81,10 @@ internal sealed class AndroidInteractionLifecycle
                     _operations.PauseRecord();
                 }
                 else
+                {
+                    _operations.Guarded("resume:power", _operations.Wake);
                     _operations.ResumeRecord();
+                }
             }
         );
 
@@ -107,6 +112,8 @@ internal sealed record AndroidInteractionOperations
     public required Action Record { get; init; }
     public required Action Replay { get; init; }
     public required Action Panels { get; init; }
+    public required Action Power { get; init; }
+    public required Action Wake { get; init; }
     public required Action MountTouch { get; init; }
     public required Action Touch { get; init; }
     public required Action Quest { get; init; }
