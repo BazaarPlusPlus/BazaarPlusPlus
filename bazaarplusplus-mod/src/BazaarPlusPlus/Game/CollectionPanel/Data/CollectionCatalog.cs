@@ -66,7 +66,8 @@ internal sealed class CollectionCatalog
     // Projection touches game templates on the Unity main thread. Closed warmup and open loading share the same build session.
     public CollectionCatalogWarmupStatus AdvanceBuild(
         float frameBudgetMs,
-        out CollectionCatalogBuildResult? completed
+        out CollectionCatalogBuildResult? completed,
+        int? minimumTemplates = null
     )
     {
         completed = null;
@@ -125,7 +126,7 @@ internal sealed class CollectionCatalog
                     / System.Diagnostics.Stopwatch.Frequency;
                 return elapsedMs >= Math.Max(0f, frameBudgetMs);
             },
-            minimumTemplates: frameBudgetMs <= 1f ? 8 : 32
+            minimumTemplates: minimumTemplates ?? (frameBudgetMs <= 1f ? 8 : 32)
         );
         if (!sessionCompleted)
         {

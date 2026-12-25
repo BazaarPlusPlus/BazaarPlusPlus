@@ -14,6 +14,7 @@ using BazaarPlusPlus.Game.RunLifecycle;
 using BazaarPlusPlus.GameInterop.CombatReplay;
 using BazaarPlusPlus.GameInterop.Files;
 using BazaarPlusPlus.GameInterop.Tooltips;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Storage.Paths;
@@ -64,6 +65,12 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
 
     public bool HasPendingPersistence => _persistence?.HasPendingPersistence == true;
 
+    // Monster fights still feed run logging independently of the desktop video recorder.
+    internal static PvpOpeningKinds CaptureOpenings =>
+        TouchPlatform.IsMobile
+            ? PvpOpeningKinds.PvpCombat
+            : PvpOpeningKinds.PvpCombat | PvpOpeningKinds.MonsterCombat;
+
     private void Awake()
     {
         Instance = this;
@@ -93,7 +100,7 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
             _services.RunContext,
             _services.RunSnapshot,
             static () => DateTimeOffset.UtcNow,
-            PvpOpeningKinds.PvpCombat | PvpOpeningKinds.MonsterCombat
+            CaptureOpenings
         );
         var catalog = new SavedReplayCatalog(_persistence.Catalog, _persistence.PayloadStore);
         SavedReplays = new SavedReplayPlayback(

@@ -5,6 +5,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using BazaarPlusPlus;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
@@ -72,6 +74,12 @@ public sealed class IosDirectLoginPatchesTests
             if (mobile)
                 HostPlatformKey.UseIos();
             Assert.Equal(settings, DesktopComposition.SettingsTarget);
+            Assert.Equal(
+                mobile
+                    ? PvpOpeningKinds.PvpCombat
+                    : PvpOpeningKinds.PvpCombat | PvpOpeningKinds.MonsterCombat,
+                CombatReplayRuntime.CaptureOpenings
+            );
             Assert.Equal(platform, DesktopComposition.BundlePlatform);
             var desktopPatches = typeof(DesktopComposition)
                 .Assembly.GetTypes()

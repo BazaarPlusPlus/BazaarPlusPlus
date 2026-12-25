@@ -4,12 +4,15 @@ using System.Globalization;
 using System.Reflection;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.NativeSkin;
 using BazaarPlusPlus.GameInterop.Ranks;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure.DesktopKit;
 using BazaarPlusPlus.Infrastructure.UiTokens;
+using BazaarPlusPlus.Mobile;
 using HarmonyLib;
 using TheBazaar;
 using TheBazaar.AppFramework;
@@ -18,10 +21,11 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using UiKit = BazaarPlusPlus.Mobile.Ui.UiKit;
 
 namespace BazaarPlusPlus.Game.LegendaryPosition;
 
-// Option A2 compact native brass-bordered dual-emblem plaque + Desktop hover roster card.
+// The roster opens on hover on desktop and on tap on a touch platform.
 internal sealed class MainMenuRankPlaqueController : MonoBehaviour
 {
     private const float PlaqueHeight = 72f;
@@ -57,6 +61,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
     private IDisposable? _rankSubscription;
     private bool _heroEventSubscribed;
     private bool _dirty = true;
+    private HeroSelection _selection;
     private int _skinGeneration = -1;
     private string _lastLanguage = string.Empty;
     private bool _lastClassicActive;
@@ -77,7 +82,8 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
     private TextMeshProUGUI? _popoverHeaderTitle;
     private TextMeshProUGUI? _popoverHeaderValue;
     private RectTransform? _popoverRowsRoot;
-    private bool _hovered;
+    private bool _popoverOpen;
+    private RectTransform? _tapTarget;
 
     private DualEmblemPlaqueModel? _lastModel;
 
@@ -110,6 +116,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             try
             {
                 Events.HeroChanged.AddListener(OnHeroChanged, this);
+                Events.RandomHeroModeChanged.AddListener(OnRandomHeroModeChanged, this);
                 _heroEventSubscribed = true;
             }
             catch { }
@@ -136,6 +143,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             try
             {
                 Events.HeroChanged.RemoveListener(OnHeroChanged);
+                Events.RandomHeroModeChanged.RemoveListener(OnRandomHeroModeChanged);
             }
             catch { }
             _heroEventSubscribed = false;
@@ -144,11 +152,10 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         _rankSubscription = null;
     }
 
-    private void OnHeroChanged(EHero _)
-    {
-        _dirty = true;
-        LegendaryPositionUiRefresh.TryRefreshVisibleHeroBanners();
-    }
+    // Coalesce both events until the game has committed the selection for this frame.
+    private void OnHeroChanged(EHero _) => _selection = default;
+
+    private void OnRandomHeroModeChanged(bool _) => _selection = default;
 
     private void OnRankRefreshed()
     {
@@ -163,11 +170,28 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
 
         TrySubscribeEvents();
 
+        if (SceneLoader.ActiveScene != SceneID.HeroSelectScene)
+        {
+            _selection = default;
+            DestroyPlaque();
+            return;
+        }
+
         var mode = _config.LegendaryPositionDisplayModeConfig.Value;
-        if (
-            mode != LegendaryPositionDisplayMode.DualEmblemBar
-            || SceneLoader.ActiveScene != SceneID.HeroSelectScene
-        )
+        var hero = DesktopRankDisplayService.ResolveMainMenuHero(out var random);
+        if (_selection.Changed(hero, random, Data.HasActiveRun))
+        {
+            _dirty = true;
+            if (
+                mode
+                is LegendaryPositionDisplayMode.DualEmblemBar
+                    or LegendaryPositionDisplayMode.HeroPositionWithRating
+                    or LegendaryPositionDisplayMode.PositionWithRating
+            )
+                LegendaryPositionUiRefresh.TryRefreshVisibleHeroBanners();
+        }
+
+        if (mode != LegendaryPositionDisplayMode.DualEmblemBar)
         {
             DestroyPlaque();
             return;
@@ -180,7 +204,9 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             return;
         }
 
-        DesktopNativeSkin.RequestKitArt();
+        if (_popoverOpen && TouchPlatform.IsMobile && (TouchBlocked() || PressedOutside()))
+            SetPopoverOpen(false);
+
         var artUpdated = _rankBadges.Tick() | _heroEmblems.Tick();
         if (_skinGeneration != DesktopNativeSkin.Generation)
         {
@@ -246,12 +272,23 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         _plaqueRoot = root;
 
         _plaquePlate = AddBackdropLayer(root, "Plate", DesktopKitArt.Plate, InGameTheme.Dialog);
-        _plaquePlate.raycastTarget = true;
+        _plaquePlate.raycastTarget = !TouchPlatform.IsMobile;
         _plaqueEdge = AddBackdropLayer(root, "Edge", DesktopKitArt.Edge, InGameTheme.RuleStrong);
         _plaqueEdge.raycastTarget = false;
 
-        var hover = root.gameObject.AddComponent<PointerHoverRelay>();
-        hover.Changed += OnHoverChanged;
+        if (TouchPlatform.IsMobile)
+        {
+            // The plaque isn't a Selectable. Stretch an invisible target without resizing its art.
+            _tapTarget = DesktopKit.Fill(DesktopKit.Rect(root, "BPP_HitArea"));
+            _tapTarget.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            UiKit.HitArea(_tapTarget);
+            _tapTarget.gameObject.AddComponent<PointerTapRelay>().Tapped += OnPlaqueTapped;
+        }
+        else
+        {
+            var hover = root.gameObject.AddComponent<PointerHoverRelay>();
+            hover.Changed += SetPopoverOpen;
+        }
 
         var group = root.gameObject.AddComponent<HorizontalLayoutGroup>();
         group.padding = new RectOffset(22, 24, 10, 10);
@@ -316,7 +353,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         popoverCanvas.sortingOrder = PopoverSortingOrder;
 
         var group = popover.gameObject.AddComponent<CanvasGroup>();
-        group.blocksRaycasts = false;
+        group.blocksRaycasts = TouchPlatform.IsMobile;
         group.interactable = false;
 
         _popoverPlate = AddBackdropLayer(
@@ -325,6 +362,12 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             DesktopKitArt.Ground,
             InGameTheme.Dialog
         );
+        if (TouchPlatform.IsMobile)
+        {
+            // Consume roster taps above the native hero buttons without toggling the plaque.
+            popover.gameObject.AddComponent<GraphicRaycaster>();
+            _popoverPlate.raycastTarget = true;
+        }
         _popoverEdge = AddBackdropLayer(
             popover,
             "Edge",
@@ -404,6 +447,8 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         var data = DesktopRankDisplayService.ReadMainMenuRankData();
         if (data == null)
         {
+            _lastModel = null;
+            _popoverOpen = false;
             _plaqueRoot.gameObject.SetActive(false);
             return;
         }
@@ -449,6 +494,19 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
 
         RefreshPopover(model);
         LayoutRebuilder.ForceRebuildLayoutImmediate(_plaqueRoot);
+        if (_tapTarget != null)
+        {
+            var canvas = _plaqueRoot.GetComponentInParent<Canvas>().rootCanvas;
+            var bounds = TouchNativeHud.ScreenBounds(_plaqueRoot, canvas, Screen.height);
+            if (bounds.Height > 0f)
+            {
+                var scale = bounds.Height / PlaqueHeight;
+                _tapTarget.sizeDelta = new Vector2(
+                    TouchMetrics.MissingTargetPixels(bounds.Width, Screen.dpi) / scale,
+                    TouchMetrics.MissingTargetPixels(bounds.Height, Screen.dpi) / scale
+                );
+            }
+        }
     }
 
     private void RefreshPopover(DualEmblemPlaqueModel model)
@@ -456,7 +514,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         if (_popoverRoot == null || _popoverRowsRoot == null)
             return;
 
-        var visible = _hovered && model.RosterRows.Count > 0;
+        var visible = _popoverOpen && model.RosterRows.Count > 0;
         _popoverRoot.gameObject.SetActive(visible);
         if (!visible)
             return;
@@ -550,11 +608,36 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         return heroId;
     }
 
-    private void OnHoverChanged(bool hovered)
+    private static bool TouchBlocked() =>
+        TouchNativeHud.HasPopup || MobilePlatform.Port.OpenPanelId != null;
+
+    private void OnPlaqueTapped() =>
+        SetPopoverOpen(
+            OpenAfterTap(_popoverOpen, TouchBlocked(), _lastModel?.RosterRows.Count ?? 0)
+        );
+
+    internal static bool OpenAfterTap(bool open, bool blocked, int rows) =>
+        !open && !blocked && rows > 0;
+
+    private bool PressedOutside()
     {
-        if (_hovered == hovered)
+        var pointer = UnityEngine.InputSystem.Pointer.current;
+        if (pointer == null || !pointer.press.wasPressedThisFrame)
+            return false;
+        if (_tapTarget == null || _popoverRoot == null)
+            return true;
+        var point = pointer.position.ReadValue();
+        var canvas = _tapTarget.GetComponentInParent<Canvas>().rootCanvas;
+        var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        return !RectTransformUtility.RectangleContainsScreenPoint(_tapTarget, point, camera)
+            && !RectTransformUtility.RectangleContainsScreenPoint(_popoverRoot, point, camera);
+    }
+
+    private void SetPopoverOpen(bool open)
+    {
+        if (_popoverOpen == open)
             return;
-        _hovered = hovered;
+        _popoverOpen = open;
         if (_lastModel != null)
             RefreshPopover(_lastModel);
     }
@@ -644,7 +727,8 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
 
     private void DestroyPlaque()
     {
-        _hovered = false;
+        _popoverOpen = false;
+        _tapTarget = null;
         _lastModel = null;
         if (_plaqueRoot != null)
         {
@@ -665,6 +749,27 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         _popoverHeaderTitle = null;
         _popoverHeaderValue = null;
         _popoverRowsRoot = null;
+    }
+
+    internal struct HeroSelection
+    {
+        private (EHero Hero, bool Random, bool HasActiveRun)? _previous;
+
+        internal bool Changed(EHero hero, bool random, bool hasActiveRun)
+        {
+            var current = (hero, random, hasActiveRun);
+            if (_previous == current)
+                return false;
+            _previous = current;
+            return true;
+        }
+    }
+
+    private sealed class PointerTapRelay : MonoBehaviour, IPointerClickHandler
+    {
+        internal event Action? Tapped;
+
+        public void OnPointerClick(PointerEventData eventData) => Tapped?.Invoke();
     }
 
     private sealed class PointerHoverRelay

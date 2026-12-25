@@ -327,17 +327,28 @@ internal sealed class DesktopHostRuntime
         // PatchAll aborts on the first bad target. Apply classes independently so only the affected
         // feature degrades, and mark the attempt first so teardown unpatches partial installs.
         _patchesApplied = true;
+        ApplyPatchClasses(
+            AccessTools.GetTypesFromAssembly(typeof(DesktopHostRuntime).Assembly),
+            type => _harmony.CreateClassProcessor(type).Patch()
+        );
+    }
+
+    internal static void ApplyPatchClasses(IEnumerable<Type> types, Action<Type> patch)
+    {
         var failedClasses = 0;
-        // GetTypesFromAssembly tolerates unloadable types. Harmony's class processor ignores non-patch types.
-        foreach (var type in AccessTools.GetTypesFromAssembly(typeof(DesktopHostRuntime).Assembly))
+        Exception? firstException = null;
+        string? firstFailedType = null;
+        foreach (var type in types)
         {
             try
             {
-                _harmony.CreateClassProcessor(type).Patch();
+                patch(type);
             }
             catch (Exception ex)
             {
                 failedClasses++;
+                firstException ??= ex;
+                firstFailedType ??= type.FullName ?? type.Name;
                 BppLog.DebugEvent(
                     new BppLogEvent(BppLogFeatureScope.Plugin, "plugin.patch.apply_failed"),
                     ex,
@@ -357,6 +368,8 @@ internal sealed class DesktopHostRuntime
                     "plugin.patches.degraded",
                     storm: ["reason_code"]
                 ),
+                firstException!,
+                ("first_failed_patch", firstFailedType),
                 ("failed_patch_count", failedClasses),
                 ("reason_code", PluginLogReasonCode.PatchClassesFailed)
             );

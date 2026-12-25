@@ -4,6 +4,7 @@ using BazaarGameShared.Infra.Messages;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.GameInterop.Touch;
 using HarmonyLib;
 using TheBazaar;
 
@@ -39,7 +40,8 @@ internal class CombatSimPatch
                 new CombatSimSnapshot(message.MessageId, message.Data?.Frames?.Count ?? 0)
             )
         );
-        BppPatchHost.Features.PostCombatImpact.ObserveCombatSimulation(message.Data);
+        if (!TouchPlatform.IsMobile)
+            BppPatchHost.Features.PostCombatImpact.ObserveCombatSimulation(message.Data);
         return true;
     }
 }

@@ -225,7 +225,8 @@ internal sealed class DesktopComposition : IDisposable
         _core.Register(_runLifecycle);
         _core.Register(_combatReplayModule);
         _core.Register(_combatStatusBarModule);
-        _core.Register(_postCombatImpactModule);
+        if (!TouchPlatform.IsMobile)
+            _core.Register(_postCombatImpactModule);
         _core.Register(_runSkillImpactModule);
         _core.Register(_voiceSubtitlesInteropModule);
         _core.Register(_voiceSubtitlesModule);
@@ -437,7 +438,7 @@ internal sealed class DesktopComposition : IDisposable
             )
         );
         if (graphics != null)
-            _mountables.Register(new TouchHudMount(graphics));
+            _mountables.Register(new TouchHudMount(graphics, _voiceSubtitlesModule));
         _mountables.Register(
             new ComponentMount<CosmeticNameOverlayObserver>(
                 (observer, services) => observer.Initialize(services.Config)

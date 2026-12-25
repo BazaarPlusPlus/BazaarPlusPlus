@@ -5,6 +5,57 @@ namespace Architecture.Tests;
 public sealed class IosCompositionTests
 {
     [Fact]
+    public void Mobile_skips_impact_registration_and_projection_but_publishes_combat_events()
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var register = build
+                .Type("BazaarPlusPlus.DesktopComposition")
+                .Instructions.SkipWhile(op =>
+                    op.TargetMember != "_combatStatusBarModule" || op.OpCode != "ldfld"
+                )
+                .TakeWhile(op => op.TargetMember != "_postCombatImpactModule")
+                .ToArray();
+            Assert.Contains(register, op => op.TargetMember == "get_IsMobile");
+
+            var prefix = build
+                .Type("BazaarPlusPlus.Patches.Combat.CombatSimPatch")
+                .Methods.Single(m => m.Name == "Prefix")
+                .Instructions;
+            var projection = prefix
+                .SkipWhile(op => op.TargetMember != "Publish")
+                .TakeWhile(op => op.TargetMember != "ObserveCombatSimulation")
+                .ToArray();
+            Assert.Contains(projection, op => op.TargetMember == "get_IsMobile");
+            Assert.Contains(prefix, op => op.TargetMember == "ObserveCombatSimulation");
+        }
+    }
+
+    [Fact]
+    public void Rank_roster_uses_click_and_hover_and_dismisses_over_other_touch_surfaces()
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var plaque = build.Type(
+                "BazaarPlusPlus.Game.LegendaryPosition.MainMenuRankPlaqueController"
+            );
+            var attach = plaque.Methods.Single(m => m.Name == "TryBuildPlaque").Instructions;
+            Assert.Contains(attach, op => op.TargetMember == "get_IsMobile");
+            Assert.Contains(attach, op => op.TargetMember == "OnPlaqueTapped");
+            Assert.Contains(attach, op => op.TargetMember == "add_Changed");
+            Assert.Contains(plaque.Methods, m => m.Name == "OnPointerClick");
+            Assert.Contains(plaque.Instructions, op => op.TargetMember == "RandomHeroModeChanged");
+            var tick = plaque.Methods.Single(m => m.Name == "LateUpdate").Instructions;
+            Assert.DoesNotContain(tick, op => op.TargetMember == "RequestKitArt");
+            Assert.Contains(tick, op => op.TargetMember == "TryRefreshVisibleHeroBanners");
+            Assert.Contains(tick, op => op.TargetMember == "PressedOutside");
+            var blocked = plaque.Methods.Single(m => m.Name == "TouchBlocked").Instructions;
+            Assert.Contains(blocked, op => op.TargetMember == "get_HasPopup");
+            Assert.Contains(blocked, op => op.TargetMember == "get_OpenPanelId");
+        }
+    }
+
+    [Fact]
     public void Touch_choices_replace_language_picker_fonts_on_clone_and_locale_refresh()
     {
         const string section = "BazaarPlusPlus.Game.Settings.BppNativeSettingsSectionController";

@@ -33,6 +33,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata
+      Include="BppIosMonoMod"
+      Value="$(MSBuildThisFileDirectory)../../../bazaarplusplus-installer/src-tauri/resources/SourceForBuild/macos/BepInEx/core/MonoMod.Utils.dll"
+    />
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>BppGameLibraries</_Parameter1>
       <_Parameter2>$(BppGameLibraries)</_Parameter2>
