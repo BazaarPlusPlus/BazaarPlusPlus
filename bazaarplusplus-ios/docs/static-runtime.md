@@ -6,7 +6,7 @@
 
 `runtime/mono/build-aot.sh` 使用同一份已应用补丁的源码编译 macOS ARM64 Boehm 主机编译器，`runtime/mono/aot-host/main.c` 只负责调用其 `mono_main`。主机和目标都禁用 Remoting，并使用相同 TLS 配置；`runtime/mono/patches/0006-no-remoting-build.patch` 补齐 Unity 分支在此配置下的声明和条件编译；主机保留编译器，设备和对应 Simulator 禁用 JIT。不能只按 Mono revision 选择 Unity 自带编译器：它的 GC、架构或编译功能配置可能不同，生成的 AOT 包装器会与目标运行时不兼容。脚本以对应 Apple SDK 汇编目标平台对象。
 
-完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大六种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 摘要不变。
+完整构建从最终的 Managed 目录选择 `tools/mono_aot.py` 中存在的程序集。每个 DLL 用 `full,interp,deterministic` 生成 ARM64 汇编，再分别以 iphoneos 和 iphonesimulator 的目标三元组汇编。仅 corlib 扩大六种静态跳板池，`nopagetrampolines` 禁止动态分配跳板页。构建按 CPU 数并行，按 DLL 及其在 Managed 中的全部传递依赖、主机编译器、脚本内容、参数和 SDK 目标在 `~/.cache/bpp-ios/aot-v1/` 复用对象文件。每次重新生成注册表和 `libbpp_aot.a`。单个模块的编译日志在 `build/aot-<target>/`。直接使用 `--app-only` 要求已链接清单及对应 DLL 和依赖摘要不变。
 
 `mini-runtime.c` 先查 AOT 代码，普通方法未命中时可以创建解释器入口。`interp/transform.c` 对有 AOT 模块的方法尝试原生调用。注册不保证每个方法都有机器码。补丁 0008 在解释器的 method_entry 重定向，不能拦截直接原生调用。五个目标程序集、Harmony、MonoMod、Cecil、BepInEx 均在选择时排除。`BazaarPlusPlus.dll` 包含补丁方法且经常单独更新，也保留解释执行。
 

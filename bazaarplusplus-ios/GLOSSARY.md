@@ -2,7 +2,7 @@
 
 **Host** — The native app in `app/` starts Unity and forwards scene events.
 
-**Runtime** — UnityFramework embeds Unity, Mono, corlib AOT, the IL2CPP bridge and native middleware.
+**Runtime** — UnityFramework embeds Unity, Mono, selective Mono AOT, the IL2CPP bridge and native middleware.
 
 **Shell** — The Unity project in `runtime/engine/shell/` supplies the iOS export and engine registrations.
 

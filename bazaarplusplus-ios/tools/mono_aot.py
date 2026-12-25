@@ -4,11 +4,14 @@ import errno
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+
+from assembly_refs import assembly_refs
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / '.cache/bpp-ios/aot-v1'
@@ -30,7 +33,7 @@ INTERPRETED = {'TheBazaarRuntime', 'Bazaar.Sdk', 'Bazaar.Sdk.Unity', 'BazaarGame
 INFRA = ('0Harmony', 'Harmony', 'MonoMod', 'Mono.Cecil', 'BepInEx')
 FLAGS = 'full,interp,deterministic,asmonly,static,mtriple=arm64-ios,nopagetrampolines'
 POOLS = (',ntrampolines=32768,nrgctx-trampolines=65536,nimt-trampolines=8192'
-         ',nunbox-arbitrary-trampolines=16384,nftnptr-arg-trampolines=4096,ngsharedvt-trampolines=8192')
+         ',nunbox-arbitrary-trampolines=16384,nftnptr-arg-trampolines=32768,ngsharedvt-trampolines=8192')
 
 
 def digest(path):
@@ -40,13 +43,33 @@ def digest(path):
 def selected(managed):
     if not (managed / 'mscorlib.dll').is_file():
         raise ValueError('Missing mscorlib.dll')
-    return {name: digest(managed / (name + '.dll')) for name in HOT
+    # AOT objects embed dependency MVIDs, including those of interpreted DLLs.
+    files = {p.stem: p for p in managed.glob('*.dll') if p.is_file()}
+    hashes = {}
+    references = {}
+
+    def fingerprint(root):
+        pending = [root]
+        closure = {}
+        while pending:
+            name = pending.pop()
+            if name in closure or name not in files:
+                continue
+            if name not in hashes:
+                data = files[name].read_bytes()
+                hashes[name] = hashlib.sha256(data).hexdigest()
+                references[name] = assembly_refs(data)
+            closure[name] = hashes[name]
+            pending.extend(references[name])
+        return hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest()
+
+    return {name: fingerprint(name) for name in HOT
             if name not in INTERPRETED and not name.startswith(INFRA)
-            and (managed / (name + '.dll')).is_file()}
+            and name in files}
 
 
 def symbol(name):
-    return 'mono_aot_module_' + name.replace('.', '_') + '_info'
+    return 'mono_aot_module_' + re.sub(r'[^A-Za-z0-9_]', '_', name) + '_info'
 
 
 def registration(names):
@@ -82,10 +105,15 @@ def build(kind, managed, compiler, sdk, target):
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
             work = Path(tmp)
             asm = work / (name + '.s')
-            with (out / (name + '.log')).open('w') as log:
-                subprocess.run([compiler, f'--aot={flags},outfile={asm}', managed / (name + '.dll')],
-                               env=dict(os.environ, MONO_PATH=str(managed)), check=True,
-                               stdout=log, stderr=subprocess.STDOUT)
+            log_path = out / (name + '.log')
+            try:
+                with log_path.open('w') as log:
+                    subprocess.run([compiler, f'--aot={flags},outfile={asm}', managed / (name + '.dll')],
+                                   env=dict(os.environ, MONO_PATH=str(managed)), check=True,
+                                   stdout=log, stderr=subprocess.STDOUT)
+            except subprocess.CalledProcessError as error:
+                tail = '\n'.join(log_path.read_text(errors='replace').splitlines()[-12:])
+                raise RuntimeError(f'AOT failed for {name}. See {log_path}\n{tail}') from error
             subprocess.run([*clang, asm, '-o', work / obj.name], check=True)
             asm.unlink()
             try:
