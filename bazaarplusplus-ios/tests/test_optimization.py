@@ -215,6 +215,70 @@ assert tex.m_CompleteImageSize == expected_size
 assert counts['ASTC_8x8'] == 1
 """], cwd=TOOLS, check=True)
 
+    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
+    def test_encoder_decodes_rgb24_and_bcn_without_pillow(self):
+        subprocess.run([str(ASTC_PYTHON), '-c', """
+import runpy
+import sys
+from types import SimpleNamespace
+import astc_encoder as astc
+import etcpak
+
+sys.modules['PIL'] = None
+sys.modules['PIL.Image'] = None
+api = runpy.run_path('transcode-astc.py')
+
+def decode_astc(data, width, height):
+    image = astc.ASTCImage(astc.ASTCType.U8, width, height)
+    api['encoder'](4, 0).decompress(data, image, astc.ASTCSwizzle())
+    return image.data
+
+# RGB24 -> RGBA32 across a multi-mip chain down to 1x1.
+rgb_red = bytes((255, 0, 0))
+rgb_blue = bytes((0, 0, 255))
+rgb_tex = SimpleNamespace(m_Width=4, m_Height=2, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=3)
+rgb_encoded = api['encode'](rgb_tex, rgb_red * 8 + rgb_blue * 2 + rgb_red, 4)
+assert len(rgb_encoded) == 48
+assert decode_astc(rgb_encoded[:16], 4, 2) == bytes((255, 0, 0, 255)) * 8
+assert decode_astc(rgb_encoded[16:32], 2, 1) == bytes((0, 0, 255, 255)) * 2
+assert decode_astc(rgb_encoded[32:48], 1, 1) == bytes((255, 0, 0, 255))
+
+# BC1 (10), BC3 (12), and BC7 (25) with B/R swap, alpha, and sub-block mip sizes.
+solid_red = bytes((255, 0, 0, 255)) * 16
+semi_blue = bytes((0, 0, 255, 128)) * 16
+cases = [
+    (10, etcpak.compress_bc1(solid_red, 4, 4), (255, 0, 0, 255)),
+    (12, etcpak.compress_bc3(semi_blue, 4, 4), (0, 0, 255, 128)),
+    (25, etcpak.compress_bc7(semi_blue, 4, 4, None), (0, 0, 255, 128)),
+]
+for fmt, block, expected in cases:
+    tex = SimpleNamespace(m_Width=4, m_Height=4, m_MipCount=3, m_ColorSpace=0, m_TextureFormat=fmt)
+    encoded = api['encode'](tex, block * 3, 4)
+    assert len(encoded) == 48
+    for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
+        pixels = decode_astc(encoded[mip * 16:(mip + 1) * 16], w, h)
+        assert len(pixels) == w * h * 4
+        for i in range(0, len(pixels), 4):
+            assert all(abs(pixels[i + c] - expected[c]) <= 2 for c in range(4)), (fmt, w, h, pixels[i:i + 4], expected)
+    odd = SimpleNamespace(m_Width=3, m_Height=3, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt)
+    odd_encoded = api['encode'](odd, block, 4)
+    assert len(odd_encoded) == 16
+    odd_pixels = decode_astc(odd_encoded, 3, 3)
+    assert len(odd_pixels) == 36
+    for i in range(0, len(odd_pixels), 4):
+        assert all(abs(odd_pixels[i + c] - expected[c]) <= 2 for c in range(4)), (fmt, 3, 3, odd_pixels[i:i + 4], expected)
+
+# Truncated mip payloads fail cleanly before slicing/decoding.
+for fmt, payload in ((3, b'\\x00' * 11), (10, b'\\x00' * 7)):
+    bad = SimpleNamespace(m_Width=2, m_Height=2, m_MipCount=1, m_ColorSpace=0, m_TextureFormat=fmt)
+    try:
+        api['encode'](bad, payload, 4)
+    except ValueError as error:
+        assert 'incomplete mip 0' in str(error), error
+    else:
+        raise AssertionError(f'expected ValueError for fmt={fmt}')
+"""], cwd=TOOLS, check=True)
+
     def test_cache_covers_policy_and_stream_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
