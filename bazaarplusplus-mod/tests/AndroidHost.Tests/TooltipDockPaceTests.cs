@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Mobile.Previews;
 using Xunit;
 
@@ -90,5 +91,16 @@ public sealed class TooltipDockPaceTests
         Assert.False(pace.Advance(everyEntryHooked: true, out var poll));
         Assert.False(poll);
         Assert.False(pace.Settling);
+    }
+
+    [Fact]
+    public void Mirror_follows_open_animation_then_polls_settled_descendants()
+    {
+        var pace = new MirrorLayoutPace();
+        for (int i = 0; i < 3; i++)
+            Assert.True(pace.Measure(default, true));
+        for (int i = 1; i < TooltipDockPace.PollEveryFrames; i++)
+            Assert.False(pace.Measure(default, false));
+        Assert.True(pace.Measure(default, false));
     }
 }

@@ -10,6 +10,7 @@ internal sealed class TouchScreenFillCanvases
     private readonly IScreenFillHost _host;
 
     private readonly Dictionary<int, (CanvasScaler Scaler, float Match)> _original = new();
+    private readonly Dictionary<int, CanvasScaler> _rejected = new();
     private readonly List<int> _destroyed = new();
 
     public TouchScreenFillCanvases(IScreenFillHost host) => _host = host;
@@ -27,44 +28,59 @@ internal sealed class TouchScreenFillCanvases
                 )
                     scaler.matchWidthOrHeight = match;
             _original.Clear();
+            _rejected.Clear();
             return;
         }
         foreach (var (id, retained) in _original)
+        {
             if (!MobilePlatform.Port.IsAlive(retained.Scaler))
                 _destroyed.Add(id);
+            else
+                ApplyMatch(retained.Scaler, retained.Match, aspect);
+        }
         foreach (var id in _destroyed)
             _original.Remove(id);
         _destroyed.Clear();
+        foreach (var (id, scaler) in _rejected)
+            if (!MobilePlatform.Port.IsAlive(scaler))
+                _destroyed.Add(id);
+        foreach (var id in _destroyed)
+            _rejected.Remove(id);
+        _destroyed.Clear();
+
         foreach (var scaler in _host.CanvasScalers())
         {
-            if (
-                !MobilePlatform.Port.IsAlive(scaler)
-                || scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize
-            )
+            if (!MobilePlatform.Port.IsAlive(scaler))
                 continue;
             var id = scaler.GetInstanceID();
-            if (
-                !_original.TryGetValue(id, out var retained)
-                || !MobilePlatform.Port.IsAlive(retained.Scaler)
-            )
+            if (_original.ContainsKey(id) || _rejected.ContainsKey(id))
+                continue;
+            if (scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
             {
                 var reference = scaler.referenceResolution;
                 var original = scaler.matchWidthOrHeight;
                 if (
-                    !ScreenFill.TakesCanvas(
+                    ScreenFill.TakesCanvas(
                         reference.x,
                         reference.y,
                         original,
                         scaler.gameObject.name
                     )
                 )
+                {
+                    _original[id] = (scaler, original);
+                    ApplyMatch(scaler, original, aspect);
                     continue;
-                retained = (scaler, original);
-                _original[id] = retained;
+                }
             }
-            var match = ScreenFill.GameCanvasMatch(aspect, retained.Match);
-            if (Math.Abs(scaler.matchWidthOrHeight - match) > 0.001f)
-                scaler.matchWidthOrHeight = match;
+            _rejected[id] = scaler;
         }
+    }
+
+    private static void ApplyMatch(CanvasScaler scaler, float original, float aspect)
+    {
+        var match = ScreenFill.GameCanvasMatch(aspect, original);
+        if (Math.Abs(scaler.matchWidthOrHeight - match) > 0.001f)
+            scaler.matchWidthOrHeight = match;
     }
 }

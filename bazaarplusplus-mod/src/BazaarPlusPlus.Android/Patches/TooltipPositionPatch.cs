@@ -39,6 +39,7 @@ internal static partial class TooltipPositionPatch
 
     // Which frames are worth a full check. See TooltipDockPace.
     private static TooltipDockPace _pace;
+    private static MirrorLayoutPace _mirror;
 
     // Set by Tick, consumed by LateTick so the second pass only happens on a frame that ran at all.
     private static bool _ranThisFrame;
@@ -383,11 +384,15 @@ internal static partial class TooltipPositionPatch
             }
             // CheckClock runs at willRenderCanvases, after the final dock write.
             var left = AnyDockedLeft();
-            if (MonsterDetailLayout.HasChanges || left)
+            if (!left)
+                _mirror = default;
+            // Keep ticking on close so each layout can finish its restore grace period.
+            var measure = !left || MeasureMirror();
+            if (measure && (MonsterDetailLayout.HasChanges || left))
                 MonsterDetailLayout.Tick();
             // The lock panel (level / enchantment pickers) is placed by the game after the column, so
             // it needs the same last word to stay out from under it.
-            if (_raised != null || CardLockVariantDock.HasChanges || left)
+            if (measure && (_raised != null || CardLockVariantDock.HasChanges || left))
                 CardLockVariantDock.Tick();
             CenterRaisedCard();
         }
@@ -395,6 +400,42 @@ internal static partial class TooltipPositionPatch
         {
             ReportOnce("tooltip_position_late", exception);
         }
+    }
+
+    private static bool MeasureMirror()
+    {
+        var host = Il2CppTheBazaar.Data.TooltipParentComponent;
+        if (host == null)
+            return true;
+        var input = new MirrorInput(
+            ColumnInput(host.CardTooltipController),
+            ColumnInput(host.SecondaryCardTooltipController),
+            _raised?.Pointer ?? 0,
+            CardLockVariantPanel.Active?.Pointer ?? 0,
+            Screen.width,
+            Screen.height
+        );
+        return _mirror.Measure(input, _pace.Settling);
+    }
+
+    private static MirrorColumn ColumnInput(CardTooltipController? controller)
+    {
+        if (
+            controller == null
+            || !_docks.TryGetValue(controller.Pointer, out var dock)
+            || !dock.Left
+        )
+            return default;
+        var rect = dock.LiveRect;
+        return new(
+            controller.Pointer,
+            controller.CurrentCard?.Pointer ?? 0,
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            dock.Closing
+        );
     }
 
     /// <summary>Docks both columns once. False when the tooltip host is not up yet.</summary>
@@ -603,6 +644,7 @@ internal static partial class TooltipPositionPatch
         foreach (var dock in _docks.Values)
             RestoreClock(dock);
         RestoreAll();
+        _mirror = default;
         MonsterDetailLayout.Reset();
         CardLockVariantDock.Reset();
         TooltipDockDetours.ClearAnchor();
@@ -644,5 +686,40 @@ internal static partial class TooltipPositionPatch
         dock = new Dock();
         _docks[pointer] = dock;
         return dock;
+    }
+}
+
+internal readonly record struct MirrorColumn(
+    nint Owner,
+    nint Card,
+    float X,
+    float Y,
+    float Width,
+    float Height,
+    bool Closing
+);
+
+internal readonly record struct MirrorInput(
+    MirrorColumn Primary,
+    MirrorColumn Secondary,
+    nint Raised,
+    nint Panel,
+    int Width,
+    int Height
+);
+
+internal struct MirrorLayoutPace
+{
+    private MirrorInput? _previous;
+    private int _frames;
+
+    public bool Measure(MirrorInput input, bool settling)
+    {
+        // Descendants can finish layout without changing the outer rect. Keep the slow poll.
+        if (!settling && _previous == input && ++_frames < TooltipDockPace.PollEveryFrames)
+            return false;
+        _previous = input;
+        _frames = 0;
+        return true;
     }
 }

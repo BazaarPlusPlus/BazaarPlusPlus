@@ -70,6 +70,14 @@ internal sealed class AndroidUpdatePrompt
 
     public void Tick()
     {
+        var gamePending = _gameRequiresUpdate && !_toldForGame;
+        var update = _check.Update;
+        var version = _check.LatestVersion;
+        if (!gamePending && (update == null || version == null || version == ReadAsked()))
+        {
+            _menuSince = null;
+            return;
+        }
         // Only the main menu asks; the loading scene the game adds on top leaves it active.
         if (!AndroidLobbyScene.IsActive())
         {
@@ -85,15 +93,13 @@ internal sealed class AndroidUpdatePrompt
         )
             return;
 
-        if (_gameRequiresUpdate && !_toldForGame)
+        if (gamePending)
         {
             _toldForGame = true;
             TellGameUpdate(popups, "game_requires_update", _check.Update?.PublishedGameVersion);
             return;
         }
-        var update = _check.Update;
-        var version = _check.LatestVersion;
-        if (update == null || version == null || version == ReadAsked())
+        if (update == null || version == null)
             return;
         WriteAsked(version);
         if (update.Reason == AndroidUpdateReason.GameUpdated)

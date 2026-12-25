@@ -34,6 +34,8 @@ internal sealed class AndroidRankDisplay : IDisposable
     private bool _lastRandom;
     private bool _lastHasActiveRun;
 
+    private readonly SceneProbe _viewProbe = new(1f, 1f);
+    private MainMenuBaseView? _menuView;
     private HeroBannerController? _attachedBanner;
     private RectTransform? _plaqueRoot;
     private Image? _plaqueBackground;
@@ -82,6 +84,8 @@ internal sealed class AndroidRankDisplay : IDisposable
         var mode = Mode;
         if (!AndroidLobbyScene.IsActive())
         {
+            _menuView = null;
+            _viewProbe.Reset();
             DestroyPlaque();
             return;
         }
@@ -318,12 +322,16 @@ internal sealed class AndroidRankDisplay : IDisposable
         catch { }
     }
 
-    private static HeroBannerController? FindMainMenuHeroBanner()
+    private HeroBannerController? FindMainMenuHeroBanner()
     {
-        var view = Object.FindFirstObjectByType<MainMenuBaseView>();
-        if (view == null || view.WasCollected || !view.isActiveAndEnabled)
-            return null;
-        return view._heroBanner;
+        var view = _menuView;
+        if (view is null || view.WasCollected || view == null || !view.isActiveAndEnabled)
+        {
+            if (!_viewProbe.TryStart((int)AndroidLobbyScene.Lobby, Time.unscaledTime))
+                return null;
+            _menuView = view = Object.FindFirstObjectByType<MainMenuBaseView>();
+        }
+        return view != null && view.isActiveAndEnabled ? view._heroBanner : null;
     }
 
     private bool TryBuildPlaque(HeroBannerController banner)

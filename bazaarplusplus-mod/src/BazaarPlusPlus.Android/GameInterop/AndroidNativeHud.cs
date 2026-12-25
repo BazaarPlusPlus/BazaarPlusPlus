@@ -56,34 +56,83 @@ internal static class AndroidNativeHud
         }
     }
 
+    internal static int Scene
+    {
+        get
+        {
+            try
+            {
+                return (int)Il2Cpp.SceneLoader.ActiveScene;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+    }
+
+    internal static bool InRun(int scene) => scene == (int)Il2CppTheBazaar.SceneID.GameScene;
+
+    private static readonly SceneProbe AnchorProbe = new(0.5f, 2f);
+
     public static Button? FindSettingsButton(out bool inRun)
     {
-        inRun = true;
-        foreach (
-            var fight in UnityEngine.Object.FindObjectsByType<Il2Cpp.FightMenuDialog>(
-                FindObjectsInactive.Include,
-                FindObjectsSortMode.InstanceID
-            )
-        )
+        var scene = Scene;
+        inRun = InRun(scene);
+        if (!inRun && scene != (int)AndroidLobbyScene.Lobby)
         {
-            var button = fight.SettingButton?.GetButton();
-            if (Active(button))
-                return button;
+            AnchorProbe.Reset();
+            return null;
         }
-        inRun = false;
-        foreach (
-            var view in UnityEngine.Object.FindObjectsByType<Il2Cpp.SettingDialogsView>(
+        if (!AnchorProbe.TryStart(scene, Time.unscaledTime))
+            return null;
+        var button = inRun ? FightButton() : MenuButton();
+        if (button != null)
+            AnchorProbe.Reset();
+        return button;
+    }
+
+    private static Button? FightButton() =>
+        FirstActive(
+            UnityEngine.Object.FindObjectsByType<Il2Cpp.FightMenuDialog>(
                 FindObjectsInactive.Include,
-                FindObjectsSortMode.InstanceID
-            )
-        )
+                FindObjectsSortMode.None
+            ),
+            static fight => fight.SettingButton?.GetButton(),
+            Active
+        );
+
+    private static Button? MenuButton() =>
+        FirstActive(
+            UnityEngine.Object.FindObjectsByType<Il2Cpp.SettingDialogsView>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None
+            ),
+            static view => view.MainMenuSettingOptionButton,
+            Active,
+            static view => view.HeroSelectSettingOptionButton
+        );
+
+    // The settings view may be inactive while its button is live. Filter the buttons themselves.
+    internal static TButton? FirstActive<TView, TButton>(
+        IEnumerable<TView> views,
+        Func<TView, TButton?> primary,
+        Func<TButton?, bool> active,
+        Func<TView, TButton?>? secondary = null
+    )
+        where TButton : class
+    {
+        foreach (var view in views)
         {
-            var mainMenu = view.MainMenuSettingOptionButton;
-            if (Active(mainMenu))
-                return mainMenu;
-            var heroSelect = view.HeroSelectSettingOptionButton;
-            if (Active(heroSelect))
-                return heroSelect;
+            var button = primary(view);
+            if (active(button))
+                return button;
+            if (secondary != null)
+            {
+                button = secondary(view);
+                if (active(button))
+                    return button;
+            }
         }
         return null;
     }
@@ -110,5 +159,28 @@ internal static class AndroidNativeHud
             (top.x - bottom.x) * scale,
             (top.y - bottom.y) * scale
         );
+    }
+}
+
+internal sealed class SceneProbe(float initial, float maximum)
+{
+    private int? _scene;
+    private float _next;
+    private float _delay;
+
+    public void Reset() => _scene = null;
+
+    public bool TryStart(int scene, float now)
+    {
+        if (_scene != scene)
+        {
+            _scene = scene;
+            _delay = initial;
+        }
+        else if (now < _next)
+            return false;
+        _next = now + _delay;
+        _delay = Math.Min(maximum, _delay * 2);
+        return true;
     }
 }
