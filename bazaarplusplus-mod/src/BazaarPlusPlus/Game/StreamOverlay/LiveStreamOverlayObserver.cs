@@ -19,6 +19,16 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
     private LiveStreamOverlayWriter? _writer;
     private LiveStreamOverlayFeed? _feed;
     private IDisposable? _captureSubscription;
+    private IDisposable? _messages;
+    private readonly List<LiveStreamOverlayCard> _cards = new(10);
+    private readonly List<KeyValuePair<string, int>> _attributes = new(13);
+    private static readonly Dictionary<ECardAttributeType, string> AttributeNames = Enum.GetValues(
+            typeof(ECardAttributeType)
+        )
+        .Cast<ECardAttributeType>()
+        .Distinct()
+        .Where(a => LiveStreamOverlayAttributeFilter.IsDisplayed(EnumNames.Get(a)))
+        .ToDictionary(a => a, a => EnumNames.Get(a));
 
     internal void Initialize(IBppServices services)
     {
@@ -31,7 +41,11 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
         _feed = new LiveStreamOverlayFeed(
             _writer,
             Capture,
-            static () => CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true
+            static () => CombatReplayRuntime.Instance?.IsSavedReplayPlaybackActive == true,
+            () => services.RunContext.IsInGameRun
+        );
+        _messages = services.EventBus.Subscribe<RunMessageStreamFrameObserved>(_ =>
+            _feed.Invalidate()
         );
         _captureSubscription = services.EventBus.Subscribe<PvpBattleCaptured>(_feed.OnPvpCaptured);
         Events.CombatEnded.AddListener(OnCombatEnded, this);
@@ -40,6 +54,7 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
 
     private void OnStateChanged(StateChangedEvent change)
     {
+        _feed?.Invalidate();
         var inPvp = change.CurrentState is PVPCombatState;
         if ((change.PreviousState is PVPCombatState) != inPvp)
             _feed?.SetPvpCombat(inPvp);
@@ -70,16 +85,23 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
         var stats = probe.TryGetPlayerStats(out var player) ? player : null;
         var rank = probe.TryGetRankSnapshot(basics?.Hero, out var standing) ? standing : null;
         var container = Data.Run?.Player?.Stash?.Container;
-        var cards = new List<LiveStreamOverlayCard>();
+        var count = 0;
         if (Data.Run?.Player != null)
         {
             foreach (var card in Data.GetCards<Card>(ECombatantId.Player, EInventorySection.Stash))
             {
-                if (card?.Type == ECardType.Item)
-                    cards.Add(CaptureCard(card));
+                if (card?.Type != ECardType.Item)
+                    continue;
+                if (count == _cards.Count)
+                    _cards.Add(CaptureCard(card, null));
+                else
+                    _cards[count] = CaptureCard(card, _cards[count]);
+                count++;
             }
         }
 
+        if (_cards.Count > count)
+            _cards.RemoveRange(count, _cards.Count - count);
         return new LiveStreamOverlaySnapshot
         {
             RunId = context.CurrentServerRunId,
@@ -97,34 +119,85 @@ internal sealed class LiveStreamOverlayObserver : MonoBehaviour
             PlayerRating = rank?.Rating,
             UnlockedStashSocketsMask =
                 container == null ? 0x3FF : (int)(container.UnlockedSockets & 0x3FF),
-            StashCards = cards,
+            StashCards = _cards,
         };
     }
 
-    private static LiveStreamOverlayCard CaptureCard(Card card) =>
-        new(
-            card.InstanceId.ToString(),
-            card.TemplateId.ToString(),
-            card.Template?.InternalName,
-            card.Size switch
-            {
-                ECardSize.Medium => 2,
-                ECardSize.Large => 3,
-                _ => 1,
-            },
-            (int?)DesktopCardFacets.CapturedSocket(card.LeftSocketId),
-            card.Tier.ToString(),
-            card.GetEnchantment()?.ToString(),
-            card.Attributes?.Select(pair => new KeyValuePair<string, int>(
-                pair.Key.ToString(),
-                pair.Value
-            ))
-        );
+    private LiveStreamOverlayCard CaptureCard(Card card, LiveStreamOverlayCard? previous)
+    {
+        var id = card.InstanceId.ToString();
+        var name = card.Template?.InternalName;
+        var size = card.Size switch
+        {
+            ECardSize.Medium => 2,
+            ECardSize.Large => 3,
+            _ => 1,
+        };
+        var slot = (int?)DesktopCardFacets.CapturedSocket(card.LeftSocketId);
+        var tier = EnumNames.Get(card.Tier);
+        var enchant = card.GetEnchantment() is { } value ? EnumNames.Get(value) : null;
+        if (enchant == "None")
+            enchant = null;
+        CollectAttributes(card.Attributes, _attributes);
+
+        if (
+            previous != null
+            && previous.InstanceId == id
+            && previous.Name == name
+            && previous.Size == size
+            && previous.Slot == slot
+            && previous.Tier == tier
+            && previous.Enchant == enchant
+            && Guid.TryParse(previous.TemplateId, out var template)
+            && template == card.TemplateId
+            && MatchesAttributes(previous.Attributes, _attributes)
+        )
+            return previous;
+        return new(id, card.TemplateId.ToString(), name, size, slot, tier, enchant, _attributes);
+    }
+
+    internal static void CollectAttributes(
+        Dictionary<ECardAttributeType, int>? attributes,
+        List<KeyValuePair<string, int>> target
+    )
+    {
+        target.Clear();
+        if (attributes == null)
+            return;
+        foreach (var pair in attributes)
+        {
+            if (!AttributeNames.TryGetValue(pair.Key, out var key))
+                continue;
+            if (
+                pair.Value > 0
+                || (
+                    pair.Key == ECardAttributeType.Ammo
+                    && attributes.TryGetValue(ECardAttributeType.AmmoMax, out var max)
+                    && max > 0
+                )
+            )
+                target.Add(new(key, pair.Value));
+        }
+    }
+
+    private static bool MatchesAttributes(
+        IReadOnlyDictionary<string, int> published,
+        List<KeyValuePair<string, int>> current
+    )
+    {
+        if (published.Count != current.Count)
+            return false;
+        foreach (var pair in current)
+            if (!published.TryGetValue(pair.Key, out var old) || old != pair.Value)
+                return false;
+        return true;
+    }
 
     private void OnDestroy()
     {
         Events.StateChanged.RemoveListener(OnStateChanged);
         Events.CombatEnded.RemoveListener(OnCombatEnded);
+        _messages?.Dispose();
         _captureSubscription?.Dispose();
         _writer?.Dispose();
     }

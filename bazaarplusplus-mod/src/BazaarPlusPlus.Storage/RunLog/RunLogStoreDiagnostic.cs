@@ -14,6 +14,9 @@ public enum RunLogStoreWriteOperation
     SaveCheckpoint,
     DrainBarrier,
     SetPlayerAccountId,
+    CompleteRun,
+    MarkRunAbandoned,
+    AttachBattle,
 }
 
 public sealed class RunLogStoreDiagnostic

@@ -1,7 +1,9 @@
 using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Core.Cards;
+using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.RunSkillImpact;
+using BazaarPlusPlus.Infrastructure;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core;
 using Il2CppBazaarGameShared.Domain.Core.Types;
@@ -11,6 +13,7 @@ using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.CombatSimEvents;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppBazaarGameShared.Infra.Messages.Shared;
+using Il2CppInterop.Runtime;
 using Il2CppTheBazaar;
 using static BazaarPlusPlus.Android.Game.AndroidRunSkillTemplateProvider;
 using Native = Il2CppSystem.Collections.Generic;
@@ -22,7 +25,8 @@ namespace BazaarPlusPlus.Android.Game;
 // Project synchronously. Even messages queued by Core before run initialization hold no proxies.
 internal sealed class AndroidRunSkillImpactFeed(
     RunSkillImpactModule module,
-    AndroidRunSkillTemplateProvider templates
+    AndroidRunSkillTemplateProvider templates,
+    BppSettings config
 )
 {
     private readonly Dictionary<string, Guid> _instanceTemplates = new(StringComparer.Ordinal);
@@ -33,13 +37,31 @@ internal sealed class AndroidRunSkillImpactFeed(
     {
         if (AndroidReplayGuard.IsActive)
             return;
-        if (message.TryCast<NetMessageRunInitialized>() != null)
+        var type = IL2CPP.il2cpp_object_get_class(message.Pointer);
+        if (type == Il2CppClassPointerStore<NetMessageRunInitialized>.NativeClassPtr)
+        {
             Reset();
-        else if (message.TryCast<NetMessageGameStateSync>() is { } sync && sync.Data != null)
+            return;
+        }
+        if (!config.EnableRunSkillImpactConfig.Value)
+            return;
+        if (
+            type == Il2CppClassPointerStore<NetMessageGameStateSync>.NativeClassPtr
+            && message.TryCast<NetMessageGameStateSync>() is { } sync
+            && sync.Data != null
+        )
             Sync(sync.Data, sync.MessageId);
-        else if (message.TryCast<NetMessageGameSim>() is { } sim && sim.Data != null)
+        else if (
+            type == Il2CppClassPointerStore<NetMessageGameSim>.NativeClassPtr
+            && message.TryCast<NetMessageGameSim>() is { } sim
+            && sim.Data != null
+        )
             Game(sim.Data, sim.MessageId, isRerollCommandResponse);
-        else if (message.TryCast<NetMessageCombatSim>() is { } combat && combat.Data != null)
+        else if (
+            type == Il2CppClassPointerStore<NetMessageCombatSim>.NativeClassPtr
+            && message.TryCast<NetMessageCombatSim>() is { } combat
+            && combat.Data != null
+        )
             Combat(combat.Data, combat.MessageId);
     }
 
@@ -231,7 +253,7 @@ internal sealed class AndroidRunSkillImpactFeed(
                     var delta = attr.Value;
                     changes.Add(
                         new(
-                            attr.Key.ToString(),
+                            EnumNames.Get(attr.Key),
                             delta.DeltaType == EAttributeDeltaType.Delete
                                 ? RunSkillAttributeDeltaKind.Delete
                                 : RunSkillAttributeDeltaKind.Update,
@@ -338,29 +360,29 @@ internal sealed class AndroidRunSkillImpactFeed(
 
     private void Combat(CombatSim combat, string messageId)
     {
+        var effectClass = Il2CppClassPointerStore<CombatSimEventEffectExecuted>.NativeClassPtr;
+        var auraClass = Il2CppClassPointerStore<CombatSimEventEffectAuraExecuted>.NativeClassPtr;
         var frames = new List<RunSkillCombatSimFrame>();
         if (combat.Frames != null)
             foreach (var frame in combat.Frames)
             {
                 if (frame == null)
                     continue;
-                var updates = new List<RunSkillPlayerAttributeUpdate>();
-                var effects = new List<RunSkillEffectExecutedEvent>();
-                var auras = new List<RunSkillEffectAuraExecutedEvent>();
-                if (frame.PlayerUpdates?.Attributes is { } attributes)
-                    foreach (var pair in attributes)
+                List<RunSkillPlayerAttributeUpdate>? updates = null;
+                List<RunSkillEffectExecutedEvent>? effects = null;
+                List<RunSkillEffectAuraExecutedEvent>? auras = null;
+                if (frame.Events is { } events)
+                    for (var index = 0; index < events.Count; index++)
                     {
-                        var a = pair.Value;
-                        if (a != null)
-                            updates.Add(
-                                new(a.AttributeType.ToString(), a.PreviousValue, a.CurrentValue)
-                            );
-                    }
-                if (frame.Events != null)
-                    foreach (var e in frame.Events)
-                    {
-                        if (e?.TryCast<CombatSimEventEffectExecuted>() is { } effect)
-                            effects.Add(
+                        var e = events[index];
+                        if (e == null)
+                            continue;
+                        var type = IL2CPP.il2cpp_object_get_class(e.Pointer);
+                        if (
+                            type == effectClass
+                            && e.TryCast<CombatSimEventEffectExecuted>() is { } effect
+                        )
+                            (effects ??= new()).Add(
                                 Effect(
                                     effect.EffectId,
                                     effect.ActionType,
@@ -369,8 +391,11 @@ internal sealed class AndroidRunSkillImpactFeed(
                                     effect.Target
                                 )
                             );
-                        else if (e?.TryCast<CombatSimEventEffectAuraExecuted>() is { } aura)
-                            auras.Add(
+                        else if (
+                            type == auraClass
+                            && e.TryCast<CombatSimEventEffectAuraExecuted>() is { } aura
+                        )
+                            (auras ??= new()).Add(
                                 Aura(
                                     aura.EffectId,
                                     Source(() => aura.Source),
@@ -379,7 +404,20 @@ internal sealed class AndroidRunSkillImpactFeed(
                                 )
                             );
                     }
-                frames.Add(new(updates, effects, auras));
+                if (effects == null)
+                    continue;
+                if (frame.PlayerUpdates?.Attributes is { } attributes)
+                    foreach (var pair in attributes)
+                    {
+                        var a = pair.Value;
+                        if (a != null)
+                            (updates ??= new()).Add(
+                                new(EnumNames.Get(a.AttributeType), a.PreviousValue, a.CurrentValue)
+                            );
+                    }
+                frames.Add(
+                    new(updates ?? (IReadOnlyList<RunSkillPlayerAttributeUpdate>)[], effects, auras)
+                );
             }
         module.ObserveCombatSim(
             new(
@@ -406,7 +444,7 @@ internal sealed class AndroidRunSkillImpactFeed(
     ) =>
         new(
             id,
-            action.ToString(),
+            EnumNames.Get(action),
             source,
             trigger,
             target?.TryCast<EffectTargetPlayer>()?.Target == ECombatantId.Player,

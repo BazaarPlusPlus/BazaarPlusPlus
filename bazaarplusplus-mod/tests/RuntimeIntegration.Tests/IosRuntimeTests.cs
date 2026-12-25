@@ -18,6 +18,16 @@ namespace RuntimeIntegration.Tests;
 public sealed class IosRuntimeTests
 {
     [Fact]
+    public void Ios_disables_only_log_and_warning_stack_traces()
+    {
+        var calls = new Dictionary<UnityEngine.LogType, UnityEngine.StackTraceLogType>();
+        IosEntry.ConfigureStackTraces(calls.Add);
+        Assert.Equal(2, calls.Count);
+        Assert.Equal(UnityEngine.StackTraceLogType.None, calls[UnityEngine.LogType.Log]);
+        Assert.Equal(UnityEngine.StackTraceLogType.None, calls[UnityEngine.LogType.Warning]);
+    }
+
+    [Fact]
     public void Bundled_MonoMod_initializes_before_correcting_only_unknown_device_architectures()
     {
         var path = typeof(IosRuntimeTests)

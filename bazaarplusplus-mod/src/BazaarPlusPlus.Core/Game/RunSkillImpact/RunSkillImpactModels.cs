@@ -54,13 +54,14 @@ public sealed record RunSkillDiscount(
 
 public sealed class RunSkillImpactPersistedState
 {
-    public Dictionary<string, List<RunSkillImpactEntry>> Ledger { get; } = new();
-    public Dictionary<string, RunSkillCardSnapshot> Cards { get; } = new();
-    public Dictionary<string, int> PlayerAttributes { get; } = new();
-    public HashSet<RunSkillAuraTarget> ActiveAuraTargets { get; } = [];
-    public Dictionary<string, int> BaseBuyPrices { get; } = new();
-    public Dictionary<string, List<RunSkillDiscount>> CardDiscountEffects { get; } = new();
-    public List<string> MessageIds { get; } = [];
+    public Dictionary<string, List<RunSkillImpactEntry>> Ledger { get; private set; } = new();
+    public Dictionary<string, RunSkillCardSnapshot> Cards { get; private set; } = new();
+    public Dictionary<string, int> PlayerAttributes { get; private set; } = new();
+    public HashSet<RunSkillAuraTarget> ActiveAuraTargets { get; private set; } = [];
+    public Dictionary<string, int> BaseBuyPrices { get; private set; } = new();
+    public Dictionary<string, List<RunSkillDiscount>> CardDiscountEffects { get; private set; } =
+        new();
+    public List<string> MessageIds { get; private set; } = [];
     public int Day { get; set; } = 1;
     public int Hour { get; set; }
     public Guid? Encounter { get; set; }
@@ -73,4 +74,29 @@ public sealed class RunSkillImpactPersistedState
     public bool? LastCombatWasPve { get; set; }
     public bool? LastCombatWinner { get; set; }
     public CardTier? LastCombatTier { get; set; }
+
+    internal RunSkillImpactPersistedState Snapshot()
+    {
+        var copy = (RunSkillImpactPersistedState)MemberwiseClone();
+        copy.Ledger = Ledger.ToDictionary(p => p.Key, p => new List<RunSkillImpactEntry>(p.Value));
+        copy.Cards = Cards.ToDictionary(
+            p => p.Key,
+            p =>
+                p.Value with
+                {
+                    Attributes = p.Value.Attributes?.ToDictionary(a => a.Key, a => a.Value),
+                    Tags = p.Value.Tags?.ToArray(),
+                    HiddenTags = p.Value.HiddenTags?.ToArray(),
+                }
+        );
+        copy.PlayerAttributes = new(PlayerAttributes);
+        copy.ActiveAuraTargets = new(ActiveAuraTargets);
+        copy.BaseBuyPrices = new(BaseBuyPrices);
+        copy.CardDiscountEffects = CardDiscountEffects.ToDictionary(
+            p => p.Key,
+            p => new List<RunSkillDiscount>(p.Value)
+        );
+        copy.MessageIds = new(MessageIds);
+        return copy;
+    }
 }

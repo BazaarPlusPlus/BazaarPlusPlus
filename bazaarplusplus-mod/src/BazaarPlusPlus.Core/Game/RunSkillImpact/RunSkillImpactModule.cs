@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.RunContext;
@@ -14,8 +15,9 @@ public sealed class RunSkillImpactModule(
     BppSettings config,
     IRunContext runContext,
     IRunSkillTemplateProvider templates,
-    string? stateDirectory = null
-) : IBppFeature
+    string? stateDirectory = null,
+    Func<long>? timestamp = null
+) : IBppFeature, IDisposable
 {
     private readonly object _gate = new();
     private readonly RunSkillImpactStateStore? _store = string.IsNullOrWhiteSpace(stateDirectory)
@@ -26,7 +28,23 @@ public sealed class RunSkillImpactModule(
     private IDisposable? _lifecycle;
     private RunSkillImpactTracker? _tracker;
     private string? _runId;
-    private bool _dirty;
+    private volatile bool _dirty;
+    private long _due;
+    private readonly Func<long> _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+    private Task<bool> _tail = Task.FromResult(true);
+    private Task<bool>? _lastSave;
+
+    public void Dispose() => Stop();
+
+    // Hosts pump this on the Unity thread. The worker never touches live tracker collections.
+    public void Tick()
+    {
+        if (!_dirty || _timestamp() < _due)
+            return;
+        lock (_gate)
+            if (_dirty && _timestamp() >= _due)
+                QueueSnapshot();
+    }
 
     public void Start()
     {
@@ -80,6 +98,7 @@ public sealed class RunSkillImpactModule(
         _early.Clear();
         _runId = null;
         _tracker = null;
+        _lastSave = null;
         _dirty = false;
     }
 
@@ -87,14 +106,15 @@ public sealed class RunSkillImpactModule(
     {
         if (string.IsNullOrWhiteSpace(id) || id == _runId)
             return;
-        Flush();
+        QueueSnapshot();
+        _lastSave = null;
         _runId = id;
         RunSkillImpactPersistedState? restored = null;
         if (_store != null)
         {
             Access(() => _store.TryLoad(id!, out restored), "load");
             if (restored == null)
-                Access(() => _store.PruneExcept(id), "prune");
+                Queue(() => _store.PruneExcept(id), "prune");
         }
         _tracker = new(templates, restored);
         _dirty = false;
@@ -103,7 +123,6 @@ public sealed class RunSkillImpactModule(
             var frame = _early.Dequeue();
             Apply(frame.Message, frame.Replay);
         }
-        Flush();
     }
 
     public void ObserveGameStateSync(RunSkillGameStateSyncInput sync) =>
@@ -138,7 +157,6 @@ public sealed class RunSkillImpactModule(
                 return;
             }
             Apply(message, replay);
-            Flush();
         }
     }
 
@@ -154,28 +172,52 @@ public sealed class RunSkillImpactModule(
             ids.Add(message!);
         }
         replay(_tracker);
-        _dirty = true;
+        if (_store != null)
+        {
+            _due = _timestamp() + 3 * Stopwatch.Frequency;
+            _dirty = true;
+        }
+    }
+
+    private void Queue(Action action, string operation)
+    {
+        _tail = _tail.ContinueWith(_ => Access(action, operation), TaskScheduler.Default);
+    }
+
+    private void QueueSnapshot()
+    {
+        if (_store == null || _tracker == null || _runId is not { } id)
+            return;
+        if (!_dirty && _lastSave is not { IsCompletedSuccessfully: true, Result: false })
+            return;
+        var state = _tracker.State.Snapshot();
+        Queue(() => _store.Save(id, state), "save");
+        _lastSave = _tail;
+        _dirty = false;
     }
 
     public void Flush()
     {
         lock (_gate)
         {
-            if (
-                _dirty
-                && _store != null
-                && _tracker != null
-                && _runId != null
-                && Access(() => _store.Save(_runId, _tracker.State), "save")
-            )
-                _dirty = false;
+            QueueSnapshot();
+            _tail.Wait(500);
         }
     }
 
     public void DeletePersistedRun(string runId)
     {
         lock (_gate)
-            Access(() => _store?.Delete(runId), "delete");
+        {
+            if (_store == null)
+                return;
+            if (runId == _runId)
+            {
+                _dirty = false;
+                _lastSave = null;
+            }
+            Queue(() => _store.Delete(runId), "delete");
+        }
     }
 
     private static bool Access(Action action, string operation)

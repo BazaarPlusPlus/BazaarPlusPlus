@@ -132,7 +132,11 @@ internal sealed class AndroidComposition
             templates,
             PathConstants.RunSkillImpact(dataRoot)
         );
-        RunSkillImpactFeed = new AndroidRunSkillImpactFeed(RunSkillImpact, templates);
+        RunSkillImpactFeed = new AndroidRunSkillImpactFeed(
+            RunSkillImpact,
+            templates,
+            services.Config
+        );
         _core.Register(RunSkillImpact);
         var gameDataCache = TryGetGameDataCacheDirectory();
         _runLoggingModule = new RunLoggingModule(
@@ -282,6 +286,7 @@ internal sealed class AndroidComposition
     public void Tick(float nowSeconds)
     {
         AndroidRunMessageStream.Tick(EventBus);
+        RunSkillImpact.Tick();
         BattleCapture.Tick();
         _uploads?.Tick(nowSeconds);
     }

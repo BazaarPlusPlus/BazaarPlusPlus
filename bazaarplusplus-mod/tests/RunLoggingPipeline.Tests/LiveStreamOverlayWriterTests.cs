@@ -14,7 +14,11 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
-    private JsonObject Read() => JsonNode.Parse(TestInputs.Scratch(StatePath))!.AsObject();
+    private JsonObject Read(LiveStreamOverlayWriter writer)
+    {
+        writer.PendingWrite.GetAwaiter().GetResult();
+        return JsonNode.Parse(TestInputs.Scratch(StatePath))!.AsObject();
+    }
 
     private static LiveStreamOverlayCard Card(
         string id,
@@ -32,6 +36,72 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             enchant,
             attributes
         );
+
+    [Fact]
+    public void Idle_feed_skips_capture_and_invalidations_coalesce()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now);
+        var active = false;
+        var calls = 0;
+        var feed = new LiveStreamOverlayFeed(
+            writer,
+            () =>
+            {
+                calls++;
+                return new();
+            },
+            () => false,
+            () => active
+        );
+        for (var i = 0; i < 100; i++)
+            feed.Tick(i);
+        Assert.Equal(0, calls);
+        active = true;
+        feed.Tick(100);
+        feed.Tick(100.25f);
+        feed.Tick(100.5f);
+        Assert.Equal(1, calls);
+        feed.Invalidate();
+        feed.Invalidate();
+        feed.Tick(100.75f);
+        Assert.Equal(2, calls);
+        feed.Tick(103);
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
+    public void Equal_rebuilt_cards_allocate_nothing_during_diff_and_mask_follows_queued_edits()
+    {
+        using var writer = new LiveStreamOverlayWriter(StatePath, () => _now, TimeSpan.Zero);
+        LiveStreamOverlaySnapshot Make() =>
+            new()
+            {
+                StashCards =
+                [
+                    Card("a", 0, null, new Dictionary<string, int> { { "DamageAmount", 3 } }),
+                ],
+            };
+        writer.Observe(Make());
+        var equal = Make();
+        writer.Observe(equal);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            writer.Observe(equal);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+        for (int i = 0; i < 10; i++)
+            writer.Observe(equal with { Gold = i });
+        writer.Observe(
+            equal with
+            {
+                InPvpCombat = true,
+                ActivePvpBattleId = "battle",
+            },
+            immediate: true
+        );
+        Assert.True(writer.PendingWrite.IsCompletedSuccessfully);
+        Assert.Equal("battle", Read(writer)["activePvpBattleId"]!.GetValue<string>());
+    }
 
     [Fact]
     public void PublishesExactContractWithLiveAttributesAndEmptyAmmo()
@@ -84,7 +154,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             }
             """
         );
-        var actual = Read();
+        var actual = Read(writer);
         Assert.True(JsonNode.DeepEquals(expected, actual), actual.ToJsonString());
         Assert.Equal(
             new[] { "Ammo", "AmmoMax", "BurnApplyAmount", "DamageAmount", "Multicast" },
@@ -107,11 +177,11 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             feed.SetPvpCombat(true);
         snapshot = snapshot with { StashCards = [Card("a", 2)] };
         feed.Tick(0.25f);
-        Assert.Empty(Read()["stashCards"]!.AsArray());
+        Assert.Empty(Read(writer)["stashCards"]!.AsArray());
 
         // Receive publishes before enqueue, without another frame or any elapsed debounce.
         bus.Publish(new PvpBattleCaptured("run", "battle", 10));
-        var playing = Read();
+        var playing = Read(writer);
         Assert.True(playing["inPvpCombat"]!.GetValue<bool>());
         Assert.Equal("battle", playing["activePvpBattleId"]!.GetValue<string>());
         Assert.Equal(10, playing["activePvpDay"]!.GetValue<int>());
@@ -119,14 +189,14 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         feed.SetPvpCombat(true);
         _now = _now.AddMinutes(1);
         feed.Tick(60);
-        Assert.True(JsonNode.DeepEquals(playing, Read()));
+        Assert.True(JsonNode.DeepEquals(playing, Read(writer)));
 
         snapshot = snapshot with { Gold = 5 };
         feed.Tick(60.25f);
-        Assert.Null(Read()["gold"]);
+        Assert.Null(Read(writer)["gold"]);
         // CombatEnded or PVPCombatState -> live ReplayState, before Continue.
         feed.SetPvpCombat(false);
-        var revealed = Read();
+        var revealed = Read(writer);
         Assert.False(revealed["inPvpCombat"]!.GetValue<bool>());
         Assert.Null(revealed["activePvpBattleId"]);
         Assert.Null(revealed["activePvpDay"]);
@@ -134,7 +204,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         feed.SetPvpCombat(false);
         _now = _now.AddSeconds(1);
         feed.Tick(61);
-        Assert.True(JsonNode.DeepEquals(revealed, Read()));
+        Assert.True(JsonNode.DeepEquals(revealed, Read(writer)));
     }
 
     [Fact]
@@ -147,7 +217,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             () => false
         );
         feed.OnPvpCaptured(new PvpBattleCaptured("run", "battle", 10));
-        var playing = Read();
+        var playing = Read(writer);
         Assert.True(playing["inRun"]!.GetValue<bool>());
         Assert.True(playing["inPvpCombat"]!.GetValue<bool>());
         Assert.Equal("run", playing["runId"]!.GetValue<string>());
@@ -162,7 +232,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         var snapshot = new LiveStreamOverlaySnapshot { Day = 10 };
         var feed = new LiveStreamOverlayFeed(writer, () => snapshot, () => saved);
         feed.Tick(0);
-        var original = Read();
+        var original = Read(writer);
         snapshot = snapshot with { Gold = 42 };
         feed.Tick(0.25f);
         saved = true;
@@ -172,10 +242,10 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         feed.SetPvpCombat(true);
         feed.OnPvpCaptured(new PvpBattleCaptured("saved", "replay", 3));
         feed.SetPvpCombat(false);
-        Assert.True(JsonNode.DeepEquals(original, Read()));
+        Assert.True(JsonNode.DeepEquals(original, Read(writer)));
         saved = false;
         feed.Tick(1);
-        Assert.False(Read()["inRun"]!.GetValue<bool>());
+        Assert.False(Read(writer)["inRun"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -231,7 +301,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             ],
         };
         writer.Observe(active);
-        var first = Read();
+        var first = Read(writer);
         Assert.Equal(1023, first["unlockedStashSocketsMask"]!.GetValue<int>());
         var cards = first["stashCards"]!.AsArray();
         Assert.Equal(
@@ -259,7 +329,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         _now = _now.AddSeconds(1);
         writer.FlushIfDue();
         Assert.Equal(originalWrite, File.GetLastWriteTimeUtc(StatePath));
-        Assert.True(JsonNode.DeepEquals(first, Read()));
+        Assert.True(JsonNode.DeepEquals(first, Read(writer)));
     }
 
     [Fact]
@@ -275,17 +345,17 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         _now = _now.AddMilliseconds(199);
         writer.Observe(latest);
         writer.FlushIfDue();
-        Assert.Empty(Read()["stashCards"]!.AsArray());
+        Assert.Empty(Read(writer)["stashCards"]!.AsArray());
         _now = _now.AddMilliseconds(1);
         writer.FlushIfDue();
-        var published = Read();
+        var published = Read(writer);
         Assert.Equal(4, published["stashCards"]![0]!["slot"]!.GetValue<int>());
         Assert.Equal(_now.ToUnixTimeMilliseconds(), published["updatedAtMs"]!.GetValue<long>());
         writer.Observe(empty);
         writer.Observe(latest);
         _now = _now.AddSeconds(1);
         writer.FlushIfDue();
-        Assert.True(JsonNode.DeepEquals(published, Read()));
+        Assert.True(JsonNode.DeepEquals(published, Read(writer)));
         Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
     }
 
@@ -303,13 +373,16 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         writer.Observe(unlocked);
         _now = _now.AddMilliseconds(200);
         writer.FlushIfDue();
-        Assert.Equal(1, Read()["unlockedStashSocketsMask"]!.GetValue<int>());
+        Assert.Equal(1, Read(writer)["unlockedStashSocketsMask"]!.GetValue<int>());
         attributes["DamageAmount"] = 5;
         writer.Observe(unlocked with { StashCards = [Card("a", 0, null, attributes)] });
         attributes.Clear();
         _now = _now.AddMilliseconds(200);
         writer.FlushIfDue();
-        Assert.Equal(5, Read()["stashCards"]![0]!["attributes"]!["DamageAmount"]!.GetValue<int>());
+        Assert.Equal(
+            5,
+            Read(writer)["stashCards"]![0]!["attributes"]!["DamageAmount"]!.GetValue<int>()
+        );
     }
 
     [Fact]
@@ -327,7 +400,7 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
             StashCards = [Card("a", 1)],
         };
         writer.MarkInactive();
-        var inactive = Read();
+        var inactive = Read(writer);
         var expected = JsonNode.Parse(
             """
             {
@@ -341,26 +414,26 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         );
         Assert.True(JsonNode.DeepEquals(expected, inactive), inactive.ToJsonString());
         writer.Observe(active);
-        Assert.True(Read()["inRun"]!.GetValue<bool>());
+        Assert.True(Read(writer)["inRun"]!.GetValue<bool>());
         writer.Observe(active with { Gold = 9 });
         writer.Observe(active with { InRun = false });
-        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        Assert.True(JsonNode.DeepEquals(inactive, Read(writer)));
         writer.Observe(active);
         writer.Observe(active with { Gold = 8 });
         writer.MarkInactive();
-        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        Assert.True(JsonNode.DeepEquals(inactive, Read(writer)));
         _now = _now.AddMinutes(2);
         writer.FlushIfDue();
         writer.MarkInactive();
-        Assert.True(JsonNode.DeepEquals(inactive, Read()));
+        Assert.True(JsonNode.DeepEquals(inactive, Read(writer)));
         writer.Observe(active);
         writer.Dispose();
-        Assert.False(Read()["inRun"]!.GetValue<bool>());
+        Assert.False(Read(writer)["inRun"]!.GetValue<bool>());
         Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
     }
 
     [Fact]
-    public void FailedPromotionCleansStagingFileAndRetriesSameContent()
+    public async Task FailedPromotionCleansStagingFileAndRetriesSameContent()
     {
         Directory.CreateDirectory(StatePath);
         var errors = new List<Exception>();
@@ -372,13 +445,14 @@ public sealed class LiveStreamOverlayWriterTests : IDisposable
         );
         var active = new LiveStreamOverlaySnapshot { Gold = 3 };
         writer.Observe(active);
+        Assert.False(await writer.PendingWrite);
         Assert.Single(errors);
         Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
         Directory.Delete(StatePath);
         writer.Observe(active);
-        Assert.Equal(3, Read()["gold"]!.GetValue<int>());
+        Assert.Equal(3, Read(writer)["gold"]!.GetValue<int>());
         writer.Observe(active with { Gold = 4 });
-        Assert.Equal(4, Read()["gold"]!.GetValue<int>());
+        Assert.Equal(4, Read(writer)["gold"]!.GetValue<int>());
         Assert.Single(errors);
     }
 }

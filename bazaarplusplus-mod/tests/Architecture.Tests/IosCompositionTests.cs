@@ -5,6 +5,44 @@ namespace Architecture.Tests;
 public sealed class IosCompositionTests
 {
     [Fact]
+    public void Ios_configures_traces_and_lobby_uses_destroy_aware_caches()
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var start = build
+                .Type("BazaarPlusPlus.Host.Ios.IosEntry")
+                .Methods.Single(m => m.Name == "Start")
+                .Instructions.ToArray();
+            Assert.Contains(
+                start,
+                i => i.Targets("UnityEngine.Application", "SetStackTraceLogType")
+            );
+            Assert.Contains(start, i => i.TargetMember == "ConfigureStackTraces");
+            var plaque = build.Type(
+                "BazaarPlusPlus.Game.LegendaryPosition.MainMenuRankPlaqueController"
+            );
+            var banner = plaque
+                .Methods.Single(m => m.Name == "FindMainMenuHeroBanner")
+                .Instructions;
+            var guard = banner.TakeWhile(i => i.TargetMember != "FindFirstObjectByType").ToArray();
+            Assert.Contains(guard, i => i.TargetMember == "_menu" && i.OpCode == "ldfld");
+            Assert.Contains(guard, i => i.Targets("UnityEngine.Object", "op_Equality"));
+            Assert.Contains(banner, i => i.TargetMember == "_menu" && i.OpCode == "stfld");
+            var classic = plaque
+                .Methods.Single(m => m.Name == "IsClassicHeroSelectionActive")
+                .Instructions;
+            Assert.Contains(classic, i => i.TargetMember == "get_ActiveRoot");
+            Assert.Contains(classic, i => i.Targets("UnityEngine.Object", "op_Inequality"));
+            Assert.DoesNotContain(classic, i => i.TargetMember == "Find");
+            var scan = build
+                .Type("BazaarPlusPlus.Game.Settings.BppDockButtonScreenLayout")
+                .Methods.Single(m => m.Name == "FindSceneButtons")
+                .Instructions;
+            Assert.Single(scan, i => i.TargetMember == "FindObjectsByType");
+        }
+    }
+
+    [Fact]
     public void Mobile_skips_impact_registration_and_projection_but_publishes_combat_events()
     {
         foreach (var build in CompiledArtifacts.Builds)

@@ -116,14 +116,32 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         return session;
     }
 
-    public void SetPlayerAccountIdOnce(string runId, string? playerAccountId)
+    internal void WriteBatch(Action<SqliteConnection, SqliteTransaction> write)
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        write(connection, transaction);
+        transaction.Commit();
+    }
+
+    public void SetPlayerAccountIdOnce(string runId, string? playerAccountId) =>
+        WriteBatch(
+            (connection, transaction) =>
+                SetPlayerAccountIdOnce(connection, transaction, runId, playerAccountId)
+        );
+
+    internal static void SetPlayerAccountIdOnce(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string? playerAccountId
+    )
     {
         var normalizedAccountId = NormalizeAccountId(playerAccountId);
         if (normalizedAccountId == null)
             return;
 
-        using var connection = OpenConnection();
-        using var command = CreateCommand(connection);
+        using var command = CreateCommand(connection, transaction);
         command.CommandText = $"""
             UPDATE {RunLogSchema.RunsTableName}
             SET player_account_id = $playerAccountId
@@ -135,11 +153,17 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         command.ExecuteNonQuery();
     }
 
-    public void AppendEvent(string runId, RunLogEvent entry)
+    public void AppendEvent(string runId, RunLogEvent entry) =>
+        WriteBatch((connection, transaction) => AppendEvent(connection, transaction, runId, entry));
+
+    internal static void AppendEvent(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        RunLogEvent entry
+    )
     {
         var payloadJson = JsonConvert.SerializeObject(entry, SerializerSettings);
-        using var connection = OpenConnection();
-        using var transaction = connection.BeginTransaction();
 
         using var command = CreateCommand(connection, transaction);
         command.CommandText = $"""
@@ -179,14 +203,21 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         AddNullableInt32(updateRun, "$day", entry.Day);
         AddNullableInt32(updateRun, "$hour", entry.Hour);
         updateRun.ExecuteNonQuery();
-
-        transaction.Commit();
     }
 
-    public void SaveCheckpoint(string runId, RunLogCheckpoint checkpoint)
+    public void SaveCheckpoint(string runId, RunLogCheckpoint checkpoint) =>
+        WriteBatch(
+            (connection, transaction) => SaveCheckpoint(connection, transaction, runId, checkpoint)
+        );
+
+    internal static void SaveCheckpoint(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        RunLogCheckpoint checkpoint
+    )
     {
-        using var connection = OpenConnection();
-        using var command = CreateCommand(connection);
+        using var command = CreateCommand(connection, transaction);
         command.CommandText = $"""
             UPDATE {RunLogSchema.RunsTableName}
             SET last_seq = $lastSeq,

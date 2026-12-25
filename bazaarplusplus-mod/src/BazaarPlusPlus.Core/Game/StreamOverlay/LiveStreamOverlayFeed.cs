@@ -6,19 +6,35 @@ namespace BazaarPlusPlus.Game.StreamOverlay;
 public sealed class LiveStreamOverlayFeed(
     LiveStreamOverlayWriter writer,
     Func<LiveStreamOverlaySnapshot> capture,
-    Func<bool> isSavedReplay
+    Func<bool> isSavedReplay,
+    Func<bool>? inRun = null
 )
 {
     private LiveStreamOverlaySnapshot _latest = LiveStreamOverlaySnapshot.Inactive;
     private float _nextPoll;
+    private float _nextRefresh;
+    private bool _dirty = true;
+
+    public void Invalidate() => _dirty = true;
 
     public void Tick(float now)
     {
         if (isSavedReplay())
             return;
 
-        if (now >= _nextPoll)
+        if (inRun != null && !inRun())
         {
+            _latest = LiveStreamOverlaySnapshot.Inactive;
+            writer.MarkInactive();
+            return;
+        }
+
+        // Message dispatch precedes mutation. Sample after dispatch, with a sparse
+        // fallback for local stash edits and late rank updates without a message.
+        if (now >= _nextPoll && (inRun == null || _dirty || !_latest.InRun || now >= _nextRefresh))
+        {
+            _dirty = false;
+            _nextRefresh = now + 2f;
             _nextPoll = now + 0.25f;
             var snapshot = capture();
             if (snapshot.InRun && _latest.InPvpCombat)

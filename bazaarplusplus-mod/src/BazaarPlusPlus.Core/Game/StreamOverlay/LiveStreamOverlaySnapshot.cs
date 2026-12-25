@@ -34,6 +34,39 @@ public sealed record LiveStreamOverlaySnapshot
     public int? PlayerRating { get; init; }
     public int UnlockedStashSocketsMask { get; init; } = 0x3FF;
 
+    internal bool SameContent(LiveStreamOverlaySnapshot? other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (
+            other == null
+            || InRun != other.InRun
+            || InPvpCombat != other.InPvpCombat
+            || ActivePvpBattleId != other.ActivePvpBattleId
+            || ActivePvpDay != other.ActivePvpDay
+            || RunId != other.RunId
+            || Hero != other.Hero
+            || GameMode != other.GameMode
+            || Day != other.Day
+            || Hour != other.Hour
+            || Victories != other.Victories
+            || Losses != other.Losses
+            || Prestige != other.Prestige
+            || Level != other.Level
+            || Gold != other.Gold
+            || Income != other.Income
+            || PlayerRank != other.PlayerRank
+            || PlayerRating != other.PlayerRating
+            || UnlockedStashSocketsMask != other.UnlockedStashSocketsMask
+            || _cards.Count != other._cards.Count
+        )
+            return false;
+        for (var i = 0; i < _cards.Count; i++)
+            if (!_cards[i].SameContent(other._cards[i]))
+                return false;
+        return true;
+    }
+
     private readonly IReadOnlyList<LiveStreamOverlayCard> _cards =
         Array.Empty<LiveStreamOverlayCard>();
     public IReadOnlyList<LiveStreamOverlayCard> StashCards
@@ -71,6 +104,31 @@ public sealed class LiveStreamOverlayCard(
         string.IsNullOrWhiteSpace(enchant) || enchant == "None" ? null : enchant;
     public IReadOnlyDictionary<string, int> Attributes { get; } =
         LiveStreamOverlayAttributeFilter.Filter(attributes);
+
+    internal bool SameContent(LiveStreamOverlayCard other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (
+            InstanceId != other.InstanceId
+            || TemplateId != other.TemplateId
+            || Name != other.Name
+            || Size != other.Size
+            || Slot != other.Slot
+            || Tier != other.Tier
+            || Enchant != other.Enchant
+            || Attributes.Count != other.Attributes.Count
+        )
+            return false;
+        foreach (var key in LiveStreamOverlayAttributeFilter.Keys)
+            if (
+                Attributes.TryGetValue(key, out var a)
+                    != other.Attributes.TryGetValue(key, out var b)
+                || a != b
+            )
+                return false;
+        return true;
+    }
 }
 
 public static class LiveStreamOverlayAttributeFilter
@@ -90,6 +148,11 @@ public static class LiveStreamOverlayAttributeFilter
         "CooldownMax",
         "SellPrice",
     };
+
+    internal static readonly string[] Keys = DisplayAttributes.Append("Ammo").ToArray();
+
+    public static bool IsDisplayed(string name) =>
+        name == "Ammo" || DisplayAttributes.Contains(name);
 
     public static IReadOnlyDictionary<string, int> Filter(
         IEnumerable<KeyValuePair<string, int>>? attributes

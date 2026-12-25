@@ -471,6 +471,8 @@ internal sealed class DesktopComposition : IDisposable
 
     public void Start() => _core.Start();
 
+    public void Tick() => _runSkillImpactModule.Tick();
+
     public void OnApplicationPause(bool paused)
     {
         if (!paused)

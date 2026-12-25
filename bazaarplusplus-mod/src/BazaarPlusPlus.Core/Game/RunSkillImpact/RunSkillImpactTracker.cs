@@ -11,6 +11,8 @@ public sealed partial class RunSkillImpactTracker(
     public RunSkillImpactPersistedState State { get; } = restored ?? new();
     private Dictionary<string, RunSkillCardSnapshot> Cards => State.Cards;
     private string? _message;
+    private readonly Dictionary<string, int> _combatStart = new();
+    private readonly Dictionary<string, int> _combatChanges = new();
 
     public RunSkillImpactRecord? TryGetRecord(string id) =>
         State.Ledger.TryGetValue(id, out var entries) ? new(entries.ToArray()) : null;
@@ -166,12 +168,23 @@ public sealed partial class RunSkillImpactTracker(
         State.LastCombatWasPve = combat.IsPve;
         State.LastCombatWinner = combat.PlayerWon;
         State.LastCombatTier = combat.EncounterTier ?? State.EncounterTier;
-        foreach (var frame in combat.Frames)
+        for (var i = 0; i < combat.Frames.Count; i++)
         {
-            var changes = frame
-                .PlayerAttributeUpdates.GroupBy(u => u.AttributeType)
-                .ToDictionary(g => g.Key, g => g.Last().CurrentValue - g.First().PreviousValue);
-            Permanent(frame.EffectExecutions, frame.AuraExecutions ?? [], changes, true);
+            var frame = combat.Frames[i];
+            // Permanent can only credit effects targeting the player. Aura and attribute
+            // updates are frame-local evidence, never carried to the next frame.
+            if (frame.EffectExecutions.Count == 0)
+                continue;
+            _combatStart.Clear();
+            _combatChanges.Clear();
+            for (var j = 0; j < frame.PlayerAttributeUpdates.Count; j++)
+            {
+                var update = frame.PlayerAttributeUpdates[j];
+                _combatStart.TryAdd(update.AttributeType, update.PreviousValue);
+                _combatChanges[update.AttributeType] =
+                    update.CurrentValue - _combatStart[update.AttributeType];
+            }
+            Permanent(frame.EffectExecutions, frame.AuraExecutions ?? [], _combatChanges, true);
         }
     }
 

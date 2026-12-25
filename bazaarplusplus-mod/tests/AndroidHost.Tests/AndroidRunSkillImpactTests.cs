@@ -46,6 +46,16 @@ public sealed class AndroidRunSkillImpactTests
             .Single(a => a.Key == "BppAndroidHostAssembly")
             .Value!;
         var host = CompiledAssembly.Load(path);
+        var feed = host.Types.Single(t =>
+            t.FullName == "BazaarPlusPlus.Android.Game.AndroidRunSkillImpactFeed"
+        );
+        var observe = feed.Methods.Single(m => m.Name == "ObserveMessage").Instructions.ToList();
+        var gate = observe.FindIndex(i => i.TargetMember == "get_EnableRunSkillImpactConfig");
+        Assert.True(gate > 0);
+        Assert.Contains(observe.Take(gate), i => i.TargetMember == "Reset");
+        Assert.Contains(observe.Skip(gate), i => i.TargetMember == "Combat");
+        var combat = feed.Methods.Single(m => m.Name == "Combat").Instructions;
+        Assert.Contains(combat, i => i.TargetMember == "il2cpp_object_get_class");
         var calls = host
             .Types.SelectMany(t => t.Instructions)
             .Where(i => i.IsMemberAccess)

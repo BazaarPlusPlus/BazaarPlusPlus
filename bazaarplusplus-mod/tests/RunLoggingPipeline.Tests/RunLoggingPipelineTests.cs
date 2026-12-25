@@ -42,6 +42,51 @@ public sealed class RunLoggingPipelineTests : IDisposable
     }
 
     [Fact]
+    public void Pending_events_share_a_transaction_and_flush_observes_the_commit()
+    {
+        var h = new Harness(Path.Combine(_root, "batch"));
+        using var queue = new QueuedRunLogStore(new RunLogStore(h.Paths));
+        queue.CreateRun(new() { RunId = "batch", StartedAtUtc = h.Clock.Now });
+        // The first insert cannot commit by itself. The second satisfies its deferred FK.
+        h.Execute(
+            """
+            CREATE TABLE parent(id INTEGER PRIMARY KEY);
+            CREATE TABLE child(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER first_event AFTER INSERT ON run_events WHEN NEW.seq = 1
+            BEGIN INSERT INTO child VALUES (1); END;
+            CREATE TRIGGER second_event AFTER INSERT ON run_events WHEN NEW.seq = 2
+            BEGIN INSERT INTO parent VALUES (1); END;
+            """
+        );
+        using var release = new ManualResetEventSlim();
+        queue.AttachBattle("batch", "hold", (_, _) => release.Wait(TimeSpan.FromSeconds(5)));
+        queue.AppendEvent(
+            "batch",
+            new()
+            {
+                Seq = 1,
+                Kind = "one",
+                Ts = h.Clock.Now,
+            }
+        );
+        queue.AppendEvent(
+            "batch",
+            new()
+            {
+                Seq = 2,
+                Kind = "two",
+                Ts = h.Clock.Now,
+            }
+        );
+        queue.SaveCheckpoint("batch", new() { LastSeq = 2, LastSeenAtUtc = h.Clock.Now });
+        release.Set();
+        Assert.True(queue.TryFlushPendingWrites(TimeSpan.FromSeconds(3)));
+        Assert.Equal(2, h.Count("SELECT COUNT(*) FROM run_events"));
+        Assert.Equal(1, h.Count("SELECT COUNT(*) FROM child"));
+        Assert.Equal(2, h.Count("SELECT last_seq FROM runs"));
+    }
+
+    [Fact]
     public void SharedProjectsLoadTheBindingOutput() => RequireSharedTarget();
 
     [Fact]
@@ -96,7 +141,7 @@ public sealed class RunLoggingPipelineTests : IDisposable
         var bus = new InMemoryBppEventBus();
         var completed = new List<(string RunId, string? Status)>();
         bus.Subscribe<RunLogRunCompleted>(done =>
-            completed.Add((done.RunId, h.Status(done.RunId)))
+            completed.Add((done.RunId, h.CommittedStatus(done.RunId)))
         );
         var module = h.CreateModule(bus, observeRankRefresh: true);
         module.Start();
@@ -392,7 +437,7 @@ public sealed class RunLoggingPipelineTests : IDisposable
         var bus = new InMemoryBppEventBus();
         var completed = new List<(string RunId, string? Status)>();
         bus.Subscribe<RunLogRunCompleted>(done =>
-            completed.Add((done.RunId, h.Status(done.RunId)))
+            completed.Add((done.RunId, h.CommittedStatus(done.RunId)))
         );
         var module = h.CreateModule(bus);
         Check.That(h.StoresCreated == 0, "1: constructing the module must not create its store.");
@@ -996,8 +1041,12 @@ internal sealed class Harness
     internal string? Status(string runId)
     {
         Drain();
-        return Text($"SELECT status FROM runs WHERE run_id='{runId}'");
+        return CommittedStatus(runId);
     }
+
+    // Completion observers run on the writer, so read from another connection without draining.
+    internal string? CommittedStatus(string runId) =>
+        HistoryDatabaseArtifacts.Text(Database, $"SELECT status FROM runs WHERE run_id='{runId}'");
 
     internal long Count(string sql)
     {
@@ -1020,10 +1069,11 @@ internal sealed class Harness
         command.ExecuteNonQuery();
     }
 
-    // QueuedRunLogStore writes events and checkpoints on its worker. Its terminal writes drain the
-    // queue first (DrainPendingWrites); one aimed at a run id with no row changes nothing else.
-    private void Drain() =>
-        LiveStore?.MarkRunAbandoned("drain-barrier-without-row", new RunLogAbandonment());
+    private void Drain()
+    {
+        if (LiveStore != null)
+            Check.That(LiveStore.TryFlushPendingWrites(TimeSpan.FromSeconds(2)), "store drained");
+    }
 }
 
 internal sealed class ListLogSink(List<string> lines) : IBppLogSink

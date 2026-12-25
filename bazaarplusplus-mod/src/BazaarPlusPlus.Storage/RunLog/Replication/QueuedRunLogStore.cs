@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Concurrent;
+using Microsoft.Data.Sqlite;
 
 namespace BazaarPlusPlus.Storage.RunLog.Replication;
 
@@ -50,8 +51,12 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         return _innerStore.CreateRun(request);
     }
 
-    // The active Run's account ID may lag the queue. CompleteRun drains it before publishing
-    // completion to the seal worker, and resuming a Run re-enqueues a write dropped at shutdown.
+    // The terminal write follows account updates in FIFO order.
+    public event Action<string>? RunCompleted;
+
+    public void AttachBattle(string runId, string battleId, Action<string, string> attach) =>
+        EnqueueWrite(RunLogStoreWriteOperation.AttachBattle, runId, () => attach(battleId, runId));
+
     public void SetPlayerAccountIdOnce(string runId, string? playerAccountId)
     {
         var accountId = RunLogStore.NormalizeAccountId(playerAccountId);
@@ -61,7 +66,8 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         EnqueueWrite(
             RunLogStoreWriteOperation.SetPlayerAccountId,
             runId,
-            () => _innerStore.SetPlayerAccountIdOnce(runId, accountId)
+            () => _innerStore.SetPlayerAccountIdOnce(runId, accountId),
+            (c, t) => RunLogStore.SetPlayerAccountIdOnce(c, t, runId, accountId)
         );
     }
 
@@ -70,7 +76,8 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         EnqueueWrite(
             RunLogStoreWriteOperation.AppendEvent,
             runId,
-            () => _innerStore.AppendEvent(runId, entry)
+            () => _innerStore.AppendEvent(runId, entry),
+            (c, t) => RunLogStore.AppendEvent(c, t, runId, entry)
         );
     }
 
@@ -79,20 +86,32 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         EnqueueWrite(
             RunLogStoreWriteOperation.SaveCheckpoint,
             runId,
-            () => _innerStore.SaveCheckpoint(runId, checkpoint)
+            () => _innerStore.SaveCheckpoint(runId, checkpoint),
+            (c, t) => RunLogStore.SaveCheckpoint(c, t, runId, checkpoint)
         );
     }
 
     public void CompleteRun(string runId, RunLogCompletion completion)
     {
-        DrainPendingWrites(runId);
-        _innerStore.CompleteRun(runId, completion);
+        EnqueueWrite(
+            RunLogStoreWriteOperation.CompleteRun,
+            runId,
+            () =>
+            {
+                _innerStore.CompleteRun(runId, completion);
+                if (completion.Status == "completed")
+                    RunCompleted?.Invoke(runId);
+            }
+        );
     }
 
     public void MarkRunAbandoned(string runId, RunLogAbandonment abandonment)
     {
-        DrainPendingWrites(runId);
-        _innerStore.MarkRunAbandoned(runId, abandonment);
+        EnqueueWrite(
+            RunLogStoreWriteOperation.MarkRunAbandoned,
+            runId,
+            () => _innerStore.MarkRunAbandoned(runId, abandonment)
+        );
     }
 
     // Bounded non-throwing flush for lifecycle pauses (e.g. Android OnPause) so queued writes reach
@@ -168,27 +187,12 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         _signal.Dispose();
     }
 
-    private void DrainPendingWrites(string runId)
-    {
-        // Use TaskCompletionSource instead of a disposable wait handle so a late worker completion
-        // after timeout cannot throw ObjectDisposedException.
-        var drained = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        EnqueueWrite(
-            RunLogStoreWriteOperation.DrainBarrier,
-            runId,
-            () => drained.TrySetResult(true)
-        );
-        if (!drained.Task.Wait(_shutdownDrainTimeout))
-        {
-            throw new TimeoutException(
-                "Timed out while waiting for queued run logging writes to drain."
-            );
-        }
-    }
-
-    private void EnqueueWrite(RunLogStoreWriteOperation operation, string runId, Action action)
+    private void EnqueueWrite(
+        RunLogStoreWriteOperation operation,
+        string runId,
+        Action action,
+        Action<SqliteConnection, SqliteTransaction>? batch = null
+    )
     {
         if (action == null)
             throw new ArgumentNullException(nameof(action));
@@ -203,7 +207,7 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
                 );
             }
 
-            _pending.Enqueue(new QueuedWrite(operation, runId, action));
+            _pending.Enqueue(new QueuedWrite(operation, runId, action, batch));
             _signal.Release();
         }
     }
@@ -212,28 +216,25 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
     {
         try
         {
+            var batch = new List<QueuedWrite>(64);
             while (true)
             {
                 while (_pending.TryDequeue(out var write))
                 {
-                    Interlocked.Increment(ref _activeWrites);
-                    try
-                    {
-                        write.Execute();
-                    }
-                    catch (Exception ex)
-                    {
-                        if (Volatile.Read(ref _shutdownDrainTimedOut) == 0)
-                        {
-                            _logger?.Emit(
-                                RunLogStoreDiagnostic.WriteFailed(write.Operation, write.RunId, ex)
-                            );
-                        }
-                    }
-                    finally
-                    {
-                        Interlocked.Decrement(ref _activeWrites);
-                    }
+                    batch.Add(write);
+                    // External connections, completion callbacks and drain barriers must see a commit.
+                    if (_innerStore is RunLogStore && write.Batch != null)
+                        while (
+                            batch.Count < 64
+                            && _pending.TryPeek(out var next)
+                            && next.Batch != null
+                            && _pending.TryDequeue(out next)
+                        )
+                            batch.Add(next);
+                    Volatile.Write(ref _activeWrites, batch.Count);
+                    ExecuteBatch(batch);
+                    Volatile.Write(ref _activeWrites, 0);
+                    batch.Clear();
                 }
 
                 if (Volatile.Read(ref _stopRequested) == 1 && _pending.IsEmpty)
@@ -250,20 +251,64 @@ public sealed class QueuedRunLogStore : IRunLogStore, IDisposable
         }
     }
 
+    private void ExecuteBatch(List<QueuedWrite> batch)
+    {
+        if (batch.Count > 1 && _innerStore is RunLogStore sqlite)
+        {
+            try
+            {
+                sqlite.WriteBatch(
+                    (connection, transaction) =>
+                    {
+                        foreach (var write in batch)
+                            write.Batch!(connection, transaction);
+                    }
+                );
+                return;
+            }
+            catch (Exception)
+            {
+                // Rolled back. Isolate a bad event and retain the other writes and diagnostics.
+            }
+        }
+        foreach (var write in batch)
+        {
+            try
+            {
+                write.Execute();
+            }
+            catch (Exception ex)
+            {
+                if (Volatile.Read(ref _shutdownDrainTimedOut) == 0)
+                    _logger?.Emit(
+                        RunLogStoreDiagnostic.WriteFailed(write.Operation, write.RunId, ex)
+                    );
+            }
+        }
+    }
+
     private int PendingWriteCount() => _pending.Count + Volatile.Read(ref _activeWrites);
 
     private readonly struct QueuedWrite
     {
-        public QueuedWrite(RunLogStoreWriteOperation operation, string runId, Action action)
+        public QueuedWrite(
+            RunLogStoreWriteOperation operation,
+            string runId,
+            Action action,
+            Action<SqliteConnection, SqliteTransaction>? batch = null
+        )
         {
             Operation = operation;
             RunId = runId;
             Action = action;
+            Batch = batch;
         }
 
         public RunLogStoreWriteOperation Operation { get; }
 
         public string RunId { get; }
+
+        public Action<SqliteConnection, SqliteTransaction>? Batch { get; }
 
         private Action Action { get; }
 
