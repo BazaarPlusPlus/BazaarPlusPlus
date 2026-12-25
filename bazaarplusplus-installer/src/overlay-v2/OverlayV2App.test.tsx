@@ -360,6 +360,43 @@ it('hides unavailable stash without a placeholder and keeps days and history', a
   expect(container.querySelector('.v2-run-row')).not.toBeNull();
 });
 
+it('aligns history row badge stack height and width to rendered card frame height including stack gap', async () => {
+  const originalGetRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalGetComputedStyle = window.getComputedStyle;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      if (this.classList.contains('bpp-card-frame')) {
+        return new DOMRect(0, 10, 40, 103);
+      }
+      if (this.classList.contains('v2-run-visual')) {
+        return new DOMRect(0, 0, 400, 120);
+      }
+      return originalGetRect.call(this);
+    }
+  );
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const style = originalGetComputedStyle(el, pseudo);
+    if (el instanceof HTMLElement && el.classList.contains('v2-meta-stack')) {
+      return new Proxy(style, {
+        get(target, prop) {
+          return prop === 'rowGap' ? '3px' : Reflect.get(target, prop);
+        }
+      });
+    }
+    return style;
+  });
+
+  try {
+    await render('', { ...live, catalog_revision: 'native' });
+    const meta = container.querySelector<HTMLElement>('.v2-run-meta')!;
+    expect(meta.style.height).toBe('103px');
+    // (103 - 3) * 0.5 = 50px so each 1:1 badge is 50x50 with a 3px gap -> 103px total
+    expect(meta.style.width).toBe('50px');
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it.each([
   ['/overlay', 1],
   ['/overlay/v2', 0]

@@ -22,7 +22,8 @@ function HistoryRunRow({
   displayMode: StreamOverlayDisplayMode;
   frame: CardFrameMode;
 }) {
-  const { locale } = useCardCatalog();
+  const catalog = useCardCatalog();
+  const { locale } = catalog;
   const zh = locale === 'zh';
   const metaRef = useRef<HTMLElement | null>(null);
   const visualRef = useRef<HTMLDivElement | null>(null);
@@ -33,17 +34,34 @@ function HistoryRunRow({
     const visual = visualRef.current;
     if (!meta || !visual) return;
 
+    const getMeasureTarget = (): HTMLElement =>
+      visual.querySelector<HTMLElement>('.bpp-card-frame') ??
+      visual.querySelector<HTMLElement>('.bpp-board-card') ??
+      visual.querySelector<HTMLElement>('.bpp-board-slot') ??
+      visual.querySelector<HTMLElement>('.v2-strip-stage img') ??
+      visual;
+
     const syncHeight = () => {
-      const visualHeight = visual.getBoundingClientRect().height;
+      const measuredHeight = getMeasureTarget().getBoundingClientRect().height;
+      const visualHeight =
+        measuredHeight > 0
+          ? measuredHeight
+          : visual.getBoundingClientRect().height;
       if (visualHeight <= 0) return;
+
+      const stack = meta.querySelector<HTMLElement>('.v2-meta-stack');
+      const gap = stack
+        ? Number.parseFloat(getComputedStyle(stack).rowGap) || 0
+        : 0;
       const targetHeight = Math.round(visualHeight * 100) / 100;
-      const targetWidth = Math.round(targetHeight * ratio * 100) / 100;
+      const targetWidth =
+        Math.round(Math.max(0, (targetHeight - gap) * ratio) * 100) / 100;
       const prevHeight = Number.parseFloat(meta.style.height) || 0;
       const prevWidth = Number.parseFloat(meta.style.width) || 0;
-      if (Math.abs(targetHeight - prevHeight) > 0.25) {
+      if (Math.abs(targetHeight - prevHeight) > 0.1) {
         meta.style.height = `${targetHeight}px`;
       }
-      if (Math.abs(targetWidth - prevWidth) > 0.25) {
+      if (Math.abs(targetWidth - prevWidth) > 0.1) {
         meta.style.width = `${targetWidth}px`;
       }
     };
@@ -53,7 +71,7 @@ function HistoryRunRow({
     const observer = new ResizeObserver(syncHeight);
     observer.observe(visual);
     return () => observer.disconnect();
-  }, [ratio, run.board_cards.length, run.strip_url]);
+  }, [catalog, frame, ratio, run.board_cards.length, run.strip_url]);
 
   const title = heroName(run.hero || 'Unknown', locale);
   const winsSrc = winsBadgeAsset(run.victories, run.prestige);
