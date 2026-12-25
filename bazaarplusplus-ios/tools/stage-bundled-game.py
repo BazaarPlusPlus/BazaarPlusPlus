@@ -7,6 +7,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,11 +73,29 @@ def stage_data(source, player, engine, adapter, helper, mod, data):
     subprocess.run(['cp', '-cRL', str(source / 'StreamingAssets'), str(data / 'Raw')], check=True)
 
 
+def optimize_data(data, astc, strip_trailers, seed):
+    if seed:
+        shutil.copyfile(seed, data / 'Raw/bpp-preview-plans.json')
+    if astc or strip_trailers:
+        python = Path.home() / '.cache/bpp-ios/astc-venv/bin/python'
+        command = [str(python) if python.exists() else sys.executable,
+                   str(ROOT / 'tools/transcode-astc.py'), str(data)]
+        if not astc:
+            command.append('--no-astc')
+        if not strip_trailers:
+            command.append('--keep-trailers')
+        subprocess.run(command, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=['simulator', 'device'])
     parser.add_argument('--game-app', type=Path, default=os.getenv('BPP_IOS_GAME_APP') or DEFAULT_GAME)
     parser.add_argument('--mod-dir', type=Path)
+    parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
+    parser.add_argument('--strip-trailers', action=argparse.BooleanOptionalAction,
+                        default=os.getenv('BPP_IOS_KEEP_TRAILERS') != '1')
+    parser.add_argument('--preview-plans-seed', type=Path)
     args = parser.parse_args()
     game = args.game_app.expanduser().resolve()
     source = game / PROFILE['dataPath']
@@ -106,6 +125,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         data = Path(tmp) / 'Data'
         stage_data(source, player, engine, adapter / 'FMODUnity.dll', helper, mod, data)
+        optimize_data(data, not args.no_astc, args.strip_trailers, args.preview_plans_seed)
         target = out / 'GameData'
         if target.exists():
             shutil.rmtree(target)

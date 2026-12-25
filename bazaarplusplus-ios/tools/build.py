@@ -20,6 +20,9 @@ def main():
     parser.add_argument('--fmod-stub', action='store_true', help='allow a silent demo build when the licensed package is missing')
     parser.add_argument('--unsigned', action='store_true', help='compile a device app without provisioning')
     parser.add_argument('--app-only', action='store_true', help='restage game/mod and reuse the last compiled UnityFramework')
+    parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
+    parser.add_argument('--no-strip-trailers', action='store_true')
+    parser.add_argument('--preview-plans-seed', type=Path)
     args = parser.parse_args()
     sim = args.target == 'simulator'
     if sim and args.unsigned:
@@ -41,6 +44,12 @@ def main():
         stage += ['--game-app', str(args.game_app)]
     if args.mod_dir:
         stage += ['--mod-dir', str(args.mod_dir)]
+    if args.no_astc:
+        stage.append('--no-astc')
+    if args.no_strip_trailers:
+        stage.append('--no-strip-trailers')
+    if args.preview_plans_seed:
+        stage += ['--preview-plans-seed', str(args.preview_plans_seed)]
     subprocess.run(stage, check=True)
     managed = out / 'GameData/Data/Managed'
     marker = out / 'fmod-stub'

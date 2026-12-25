@@ -7,7 +7,9 @@
 #include <dispatch/dispatch.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
+#include <stdatomic.h>
 #include <stdbool.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,6 +167,13 @@ static void decode_block_row(const struct decode_job *j, int by) {
     }
 }
 
+static bool frame_stats;
+static _Atomic uint64_t decode_calls, decode_ns;
+
+static void log_decode_stats(void) {
+    bpp_log("bcdec calls=%llu total=%.3fms", atomic_load(&decode_calls), atomic_load(&decode_ns) / 1e6);
+}
+
 // Hook 1: called from DecompressNativeTexture for formats the iOS engine cannot decode itself.
 // Decodes a width x height BC image into a dst_width x dst_height image of dst_format. It runs on the
 // engine's render thread, which the main thread waits on every frame, so large images are decoded in
@@ -173,9 +182,8 @@ bool bpp_decompress_native_texture(int src_format, int dst_format, int width, in
                                   int dst_width, int dst_height, uint8_t *dst) {
     if (width <= 0 || height <= 0 || dst_width <= 0 || dst_height <= 0 ||
         width > INT_MAX - 3 || height > INT_MAX - 3 || dst_width > INT_MAX / 16) return false;
-    static int logged;
-    if (logged < 8) {
-        logged++;
+    static _Atomic int logged;
+    if (atomic_fetch_add(&logged, 1) < 8) {
         bpp_log("decompress src=%d dst=%d %dx%d -> %dx%d", src_format, dst_format, width, height, dst_width, dst_height);
     }
     struct decode_job j = {src_format, dst_format, width, height, dst_width, dst_height};
@@ -195,17 +203,22 @@ bool bpp_decompress_native_texture(int src_format, int dst_format, int width, in
     j.src = src; j.dst = dst;
     j.dst_pitch = (size_t)dst_width * j.out_size;
     j.blocks_x = (width + 3) / 4; j.blocks_y = (height + 3) / 4;
+    uint64_t start = frame_stats ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
     if ((size_t)j.blocks_x * j.blocks_y < 4096) {
         for (int by = 0; by < j.blocks_y; by++) decode_block_row(&j, by);
-        return true;
+    } else {
+        const int rows_per_chunk = 8;
+        size_t chunks = (size_t)(j.blocks_y + rows_per_chunk - 1) / rows_per_chunk;
+        dispatch_apply(chunks, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t c) {
+            int end = (int)(c + 1) * rows_per_chunk;
+            if (end > j.blocks_y) end = j.blocks_y;
+            for (int by = (int)c * rows_per_chunk; by < end; by++) decode_block_row(&j, by);
+        });
     }
-    const int rows_per_chunk = 8;
-    size_t chunks = (size_t)(j.blocks_y + rows_per_chunk - 1) / rows_per_chunk;
-    dispatch_apply(chunks, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t c) {
-        int end = (int)(c + 1) * rows_per_chunk;
-        if (end > j.blocks_y) end = j.blocks_y;
-        for (int by = (int)c * rows_per_chunk; by < end; by++) decode_block_row(&j, by);
-    });
+    if (frame_stats) {
+        atomic_fetch_add(&decode_ns, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start);
+        atomic_fetch_add(&decode_calls, 1);
+    }
     return true;
 }
 
@@ -252,5 +265,17 @@ static void on_add_image(const struct mach_header *mh, intptr_t slide) {
 
 __attribute__((constructor)) static void engine_hooks_init(void) {
     _dyld_register_func_for_add_image(on_add_image);
+    const char *stats = getenv("BPP_FRAME_STATS");
+    if (stats && !strcmp(stats, "1")) {
+        frame_stats = true;
+        // Log even when no BC textures ever reach the fallback.
+        static dispatch_source_t timer;
+        timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+                                  5 * NSEC_PER_SEC, NSEC_PER_SEC / 10);
+        dispatch_source_set_event_handler(timer, ^{ log_decode_stats(); });
+        dispatch_resume(timer);
+    }
 }
 #endif
