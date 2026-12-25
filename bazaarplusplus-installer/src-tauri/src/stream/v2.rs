@@ -1197,6 +1197,35 @@ mod tests {
     }
 
     #[test]
+    fn closed_wal_overlay_reuses_the_serialized_response() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path();
+        let writer = seed(game);
+        writer
+            .execute_batch("pragma journal_mode=wal; update runs set victories=8 where run_id='b'")
+            .unwrap();
+        drop(writer);
+        let path = paths::database_path(game);
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = path.as_os_str().to_owned();
+            sidecar.push(suffix);
+            assert!(!Path::new(&sidecar).exists());
+        }
+        let names = GameCardNames::none();
+        let mut input = poll_input(game, &names);
+        input.game_running = false;
+        let mut cache = SnapshotCache::default();
+        let (first, _) = cache.poll(input, 100_000).unwrap();
+        let (second, _) = cache.poll(input, 100_350).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&first).unwrap()["history_runs"][0]
+                ["victories"],
+            8
+        );
+        assert_eq!(first.as_ptr(), second.as_ptr());
+    }
+
+    #[test]
     fn same_length_wal_reuse_invalidates_overlay_and_history_pages() {
         use crate::history::{list_history_runs, RunQuery};
 

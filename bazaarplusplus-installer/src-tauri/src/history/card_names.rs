@@ -106,7 +106,7 @@ impl DatabaseStamp {
             bytes[20..].copy_from_slice(&header[92..96]);
             bytes
         });
-        Self {
+        let mut stamp = Self {
             path: path.to_owned(),
             main: main.as_ref().and_then(FileStamp::new),
             wal: wal_meta.as_ref().and_then(FileStamp::new),
@@ -114,7 +114,20 @@ impl DatabaseStamp {
             wal_header: wal_meta.and_then(|_| prefix(&wal)),
             // Both WalIndexHdr copies change at publication, after the WAL write.
             wal_index: locked_file_header(&shm, shm.metadata().ok().as_ref()),
+        };
+        // Opening a cleanly closed WAL database creates empty sidecars before
+        // the first read. Ignore them only if both WalIndexHdr copies agree
+        // and neither a commit (iChange) nor a frame (mxFrame) is present.
+        if stamp.wal_header.is_none()
+            && stamp.wal.as_ref().is_none_or(|file| file.len == 0)
+            && stamp.wal_index.as_ref().is_none_or(|index| {
+                index[..48] == index[48..] && index[8..12] == [0; 4] && index[16..20] == [0; 4]
+            })
+        {
+            stamp.wal = None;
+            stamp.wal_index = None;
         }
+        stamp
     }
 
     pub(crate) fn pin_matches(&self, conn: &rusqlite::Transaction<'_>) -> rusqlite::Result<bool> {
