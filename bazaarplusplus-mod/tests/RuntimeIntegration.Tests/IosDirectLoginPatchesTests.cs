@@ -800,15 +800,16 @@ public sealed class IosDirectLoginPatchesTests
         Assert.Null(twoTrackPlan.NextTrackToPreload);
         Assert.Empty(twoTrackPlan.InactiveTrackPairsToUnload);
 
-        // 4. Real-world edge cases from 1.0.13639 catalog:
-        //    - Duplicate consecutive banks (Music_Soundtrack_Ice_SO repeats Music_Ice_05_Desolation)
-        //    - Trailing whitespace bank name (Music_Soundtrack_Mak_SO: "Music_Mak_06_YyhansProcession.assets ")
+        // 4. Edge cases:
+        //    - Duplicate consecutive banks (real 1.0.13639 Music_Soundtrack_Ice_SO repeats Music_Ice_05_Desolation)
+        //    - Synthetic trailing-whitespace bank name (defensive coverage for SoundManager's trailing-space warning path;
+        //      shipped Mak asset-bank string is 36 bytes without trailing space)
         IosFmodBankPolicy.BankPair[] iceTracks =
         [
             new("Music_Ice_04_Auroras", "Music_Ice_04_Auroras.assets"),
             new("Music_Ice_05_Desolation", "Music_Ice_05_Desolation.assets"),
             new("Music_Ice_05_Desolation", "Music_Ice_05_Desolation.assets"),
-            new("Music_Mak_06_YyhansProcession", "Music_Mak_06_YyhansProcession.assets "),
+            new("Music_Synthetic_Trailing", "Music_Synthetic_Trailing.assets "),
         ];
         var dupPlan = IosFmodBankPolicy.PlanMusicWindow(
             iceTracks,
@@ -885,6 +886,441 @@ public sealed class IosDirectLoginPatchesTests
         Assert.Equal(IosFmodBankPolicy.IosVoBankCacheCapacity, (int)countProp.GetValue(lru)!);
         Assert.True((bool)contains.Invoke(lru, ["VO_Heroes_Vanessa"])!);
         Assert.True((bool)contains.Invoke(lru, ["VO_Heroes_Karnok"])!);
+    }
+
+    [Fact]
+    public async Task Ios_fmod_pending_music_pair_excludes_in_flight_from_sweeps_and_reconciles_halves_independently()
+    {
+        var ownership = new IosFmodBankPolicy.MusicBankOwnershipState();
+        var loaded = new Dictionary<string, IosFmodBankPolicy.BankCategory>(StringComparer.Ordinal)
+        {
+            ["Master"] = IosFmodBankPolicy.BankCategory.Master,
+            ["Common"] = IosFmodBankPolicy.BankCategory.Sfx,
+            ["Music_Old_01"] = IosFmodBankPolicy.BankCategory.Music,
+            ["Music_Old_01.assets"] = IosFmodBankPolicy.BankCategory.Music,
+        };
+        var pairB = new IosFmodBankPolicy.BankPair("Music_B_01", "Music_B_01.assets");
+
+        List<IosFmodBankPolicy.LoadedBankSnapshot> Snapshot() =>
+            loaded
+                .Select(kvp => new IosFmodBankPolicy.LoadedBankSnapshot(kvp.Key, kvp.Value))
+                .ToList();
+
+        // Scenario A: Cancellation between B.assets registration and B metadata completion.
+        var session1 = ownership.BeginSoundtrackSession();
+        var assetRegistered = new TaskCompletionSource<bool>();
+        var allowMetadataComplete = new TaskCompletionSource<bool>();
+        var played = 0;
+
+        var load1 = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session1,
+            CancellationToken.None,
+            loadPlaylistAsync: () => Task.FromResult<string?>("Soundtrack_B"),
+            releasePlaylistHandle: () => { },
+            getInitialTrackPair: _ => pairB,
+            activatePlaylist: _ => { },
+            loadInitialBankPairAsync: async pair =>
+            {
+                loaded[pair.AssetBank] = IosFmodBankPolicy.BankCategory.Music;
+                assetRegistered.SetResult(true);
+                await allowMetadataComplete.Task;
+                loaded[pair.MetadataBank] = IosFmodBankPolicy.BankCategory.Music;
+                return true;
+            },
+            reconcileStalePair: pair =>
+            {
+                var toUnload = IosFmodBankPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    pair,
+                    Snapshot(),
+                    activeKeepBanks: null,
+                    pendingMusicBanks: ownership.SnapshotPendingMusicBanks()
+                );
+                foreach (var name in toUnload)
+                    loaded.Remove(name);
+            },
+            playInitialTrack: (_, _, _) => played++
+        );
+
+        await assetRegistered.Task;
+
+        // UnloadSoundTrack runs mid-flight: invalidates session and sweeps residual music banks.
+        // B.assets MUST NOT be swept mid-flight while B is pending; Music_Old_01 IS swept.
+        ownership.InvalidateSoundtrackSession();
+        var sweptMidFlight = IosFmodBankPolicy.SelectMusicBanksForFullSweep(
+            Snapshot(),
+            pendingMusicBanks: ownership.SnapshotPendingMusicBanks()
+        );
+        Assert.Equal(["Music_Old_01", "Music_Old_01.assets"], sweptMidFlight);
+        foreach (var name in sweptMidFlight)
+            loaded.Remove(name);
+        Assert.True(loaded.ContainsKey(pairB.AssetBank));
+
+        // Now B metadata finishes -> stale completion reconciles BOTH halves independently -> zero leak!
+        allowMetadataComplete.SetResult(true);
+        Assert.False(await load1);
+        Assert.Equal(0, played);
+        Assert.False(loaded.ContainsKey(pairB.MetadataBank));
+        Assert.False(loaded.ContainsKey(pairB.AssetBank));
+        Assert.True(loaded.ContainsKey("Master"));
+        Assert.True(loaded.ContainsKey("Common"));
+
+        // Verify single-half reconcile even if only metadata half is present in Banks (e.g. external partial state)
+        loaded[pairB.MetadataBank] = IosFmodBankPolicy.BankCategory.Music;
+        var singleHalf = IosFmodBankPolicy.SelectHalfBanksToUnloadOnReconcile(
+            pairB,
+            Snapshot(),
+            activeKeepBanks: null,
+            pendingMusicBanks: ownership.SnapshotPendingMusicBanks()
+        );
+        Assert.Equal([pairB.MetadataBank], singleHalf);
+        loaded.Remove(pairB.MetadataBank);
+
+        // Scenario B: Immediate same-bank reload during an in-flight load.
+        // Load 1 starts for pairB -> invalidated -> Load 2 starts for the SAME pairB while Load 1 is in-flight.
+        var session2 = ownership.BeginSoundtrackSession();
+        var load2Gate = new TaskCompletionSource<bool>();
+        var load2Started = new TaskCompletionSource<bool>();
+        var load3Gate = new TaskCompletionSource<bool>();
+
+        var firstInFlight = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session2,
+            CancellationToken.None,
+            loadPlaylistAsync: () => Task.FromResult<string?>("Soundtrack_B_Old"),
+            releasePlaylistHandle: () => { },
+            getInitialTrackPair: _ => pairB,
+            activatePlaylist: _ => { },
+            loadInitialBankPairAsync: async pair =>
+            {
+                loaded[pair.AssetBank] = IosFmodBankPolicy.BankCategory.Music;
+                load2Started.SetResult(true);
+                await load2Gate.Task;
+                loaded[pair.MetadataBank] = IosFmodBankPolicy.BankCategory.Music;
+                return true;
+            },
+            reconcileStalePair: pair =>
+            {
+                var toUnload = IosFmodBankPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    pair,
+                    Snapshot(),
+                    activeKeepBanks: null,
+                    pendingMusicBanks: ownership.SnapshotPendingMusicBanks()
+                );
+                foreach (var name in toUnload)
+                    loaded.Remove(name);
+            },
+            playInitialTrack: (_, _, _) => played++
+        );
+
+        await load2Started.Task;
+
+        // Replacement soundtrack immediately starts for the SAME pairB before firstInFlight finishes.
+        var session3 = ownership.BeginSoundtrackSession();
+        var replacementLoad = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session3,
+            CancellationToken.None,
+            loadPlaylistAsync: () => Task.FromResult<string?>("Soundtrack_B_New"),
+            releasePlaylistHandle: () => { },
+            getInitialTrackPair: _ => pairB,
+            activatePlaylist: _ => { },
+            loadInitialBankPairAsync: async pair =>
+            {
+                await load3Gate.Task;
+                loaded[pair.AssetBank] = IosFmodBankPolicy.BankCategory.Music;
+                loaded[pair.MetadataBank] = IosFmodBankPolicy.BankCategory.Music;
+                return true;
+            },
+            reconcileStalePair: pair =>
+            {
+                var toUnload = IosFmodBankPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    pair,
+                    Snapshot(),
+                    activeKeepBanks: null,
+                    pendingMusicBanks: ownership.SnapshotPendingMusicBanks()
+                );
+                foreach (var name in toUnload)
+                    loaded.Remove(name);
+            },
+            playInitialTrack: (_, _, _) => played++
+        );
+
+        // First load completes while replacementLoad still holds pending ref for pairB -> MUST NOT unload!
+        load2Gate.SetResult(true);
+        Assert.False(await firstInFlight);
+        Assert.True(loaded.ContainsKey(pairB.MetadataBank));
+        Assert.True(loaded.ContainsKey(pairB.AssetBank));
+
+        // Replacement load finishes -> plays cleanly with both halves intact!
+        load3Gate.SetResult(true);
+        Assert.True(await replacementLoad);
+        Assert.Equal(1, played);
+        Assert.True(loaded.ContainsKey(pairB.MetadataBank));
+        Assert.True(loaded.ContainsKey(pairB.AssetBank));
+    }
+
+    [Fact]
+    public async Task Ios_tutorial_vo_coordinator_coalesces_overlapping_loads_and_preserves_reclaimed_pair()
+    {
+        var coordinator = new IosFmodBankPolicy.TutorialVoCoordinator();
+        var tutorialPair = new IosFmodBankPolicy.BankPair("Tutorial", "Tutorial.assets");
+        var isLoaded = false;
+        var loadStarts = 0;
+        var unloads = 0;
+        var loadGate = new TaskCompletionSource<bool>();
+
+        // 1. Overlapping LoadTutorialVO calls (PreloadCoreTutorial + PreloadSecondaryTutorial):
+        //    must coalesce to a single load and NEVER unload while still claimed.
+        var first = coordinator.RequestLoadAsync(
+            tutorialPair,
+            _ => isLoaded,
+            async _ =>
+            {
+                loadStarts++;
+                var ok = await loadGate.Task;
+                isLoaded = ok;
+                return ok;
+            },
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        var second = coordinator.RequestLoadAsync(
+            tutorialPair,
+            _ => isLoaded,
+            _ =>
+            {
+                loadStarts++;
+                return Task.FromResult(true);
+            },
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+
+        Assert.Equal(1, loadStarts);
+        Assert.Same(first, second);
+
+        // 2. Unload -> reclaim same pair while the in-flight load is still running:
+        //    must NOT unload mid-flight and completion must keep the reclaimed pair loaded!
+        coordinator.Unload(
+            tutorialPair,
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        Assert.Equal(0, unloads);
+        Assert.Null(coordinator.ClaimedPair);
+
+        var third = coordinator.RequestLoadAsync(
+            tutorialPair,
+            _ => isLoaded,
+            _ =>
+            {
+                loadStarts++;
+                return Task.FromResult(true);
+            },
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        Assert.Equal(1, loadStarts);
+        Assert.Equal(tutorialPair, coordinator.ClaimedPair);
+
+        loadGate.SetResult(true);
+        Assert.True(await first);
+        Assert.True(await third);
+        Assert.True(isLoaded);
+        Assert.Equal(0, unloads);
+
+        // 3. Unload after completion reconciles immediately; unload while in-flight without reclaim
+        //    unloads upon completion.
+        coordinator.Unload(
+            tutorialPair,
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        Assert.Equal(1, unloads);
+        Assert.False(isLoaded);
+
+        var secondGate = new TaskCompletionSource<bool>();
+        var cancelledLoad = coordinator.RequestLoadAsync(
+            tutorialPair,
+            _ => isLoaded,
+            async _ =>
+            {
+                var ok = await secondGate.Task;
+                isLoaded = ok;
+                return ok;
+            },
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        coordinator.Unload(
+            tutorialPair,
+            _ =>
+            {
+                unloads++;
+                isLoaded = false;
+            }
+        );
+        Assert.Equal(1, unloads); // deferred until in-flight load settles
+
+        secondGate.SetResult(true);
+        Assert.False(await cancelledLoad);
+        Assert.Equal(2, unloads);
+        Assert.False(isLoaded);
+    }
+
+    [Fact]
+    public async Task Ios_fmod_next_track_preload_falls_forward_bounded_to_one_playlist_traversal()
+    {
+        IosFmodBankPolicy.BankPair[] album =
+        [
+            new("Music_T0", "Music_T0.assets"),
+            new("Music_T1", "Music_T1.assets"),
+            new("Music_T2", "Music_T2.assets"),
+            new("Music_T3", "Music_T3.assets"),
+        ];
+        IosFmodBankPolicy.LoadedBankSnapshot[] loaded =
+        [
+            new("Music_T0", IosFmodBankPolicy.BankCategory.Music),
+            new("Music_T0.assets", IosFmodBankPolicy.BankCategory.Music),
+        ];
+
+        var candidates = IosFmodBankPolicy.BuildPreloadCandidateOrder(album, 0, loaded);
+        Assert.Equal(3, candidates.Count);
+        Assert.Equal([1, 2, 3], candidates.Select(c => c.TrackIndex).ToArray());
+
+        // Track 1 fails -> falls forward to Track 2 -> succeeds and records preloaded pair
+        var ownership = new IosFmodBankPolicy.MusicBankOwnershipState();
+        var (session, windowGen) = ownership.BeginMusicWindow();
+        var attempts = new List<string>();
+        var reconciled = new List<string>();
+
+        var chosen = await IosFmodBankPolicy.PreloadNextTrackWithFallbackCoreAsync(
+            ownership,
+            session,
+            windowGen,
+            candidates,
+            isWindowStillValid: () => true,
+            loadBankPairAsync: pair =>
+            {
+                attempts.Add(pair.MetadataBank);
+                return Task.FromResult(pair.MetadataBank == "Music_T2");
+            },
+            reconcileStaleOrFailedPair: pair => reconciled.Add(pair.MetadataBank)
+        );
+
+        Assert.NotNull(chosen);
+        Assert.Equal(2, chosen!.Value.TrackIndex);
+        Assert.Equal(["Music_T1", "Music_T2"], attempts);
+        Assert.Equal(["Music_T1"], reconciled);
+        Assert.Equal(album[2], ownership.GetPreloadedTrackPair());
+
+        // All candidates fail -> stops after exactly one bounded traversal (never infinite loops)
+        var ownership2 = new IosFmodBankPolicy.MusicBankOwnershipState();
+        var (session2, windowGen2) = ownership2.BeginMusicWindow();
+        var allFailAttempts = new List<string>();
+        var noneChosen = await IosFmodBankPolicy.PreloadNextTrackWithFallbackCoreAsync(
+            ownership2,
+            session2,
+            windowGen2,
+            candidates,
+            isWindowStillValid: () => true,
+            loadBankPairAsync: pair =>
+            {
+                allFailAttempts.Add(pair.MetadataBank);
+                return Task.FromResult(false);
+            },
+            reconcileStaleOrFailedPair: _ => { }
+        );
+        Assert.Null(noneChosen);
+        Assert.Equal(["Music_T1", "Music_T2", "Music_T3"], allFailAttempts);
+    }
+
+    [Fact]
+    public async Task Ios_sound_bank_loader_without_lease_never_unloads_another_active_loaders_bank()
+    {
+        var tracker = new IosFmodBankPolicy.SoundBankLoaderTracker();
+        var pair = new IosFmodBankPolicy.BankPair("PropSfx", "PropSfx.assets");
+        var activeLoader = new object();
+        var neverStartedLoader = new object();
+        var unloaded = new List<IosFmodBankPolicy.BankPair>();
+
+        await tracker.StartAsync(
+            activeLoader,
+            pair,
+            _ => Task.FromResult(true),
+            p => unloaded.Add(p)
+        );
+
+        // Loader destroyed between Awake and Start (no lease): must return immediately without unloading.
+        tracker.Stop(neverStartedLoader, p => unloaded.Add(p));
+        Assert.Empty(unloaded);
+
+        // Destroying the active lease holder unloads the bank exactly once.
+        tracker.Stop(activeLoader, p => unloaded.Add(p));
+        Assert.Equal([pair], unloaded);
+    }
+
+    [Fact]
+    public async Task Ios_menu_entry_during_pending_playlist_load_cancels_and_never_starts_gameplay_music()
+    {
+        var ownership = new IosFmodBankPolicy.MusicBankOwnershipState();
+        var session = ownership.BeginSoundtrackSession();
+        using var cts = new CancellationTokenSource();
+        var playlistGate = new TaskCompletionSource<string?>();
+        var playlistReleased = 0;
+        var playlistActivated = 0;
+        var initialBankLoads = 0;
+        var tracksPlayed = 0;
+
+        var pendingSoundtrack = IosFmodBankPolicy.RunSoundtrackLoadCoreAsync(
+            ownership,
+            session,
+            cts.Token,
+            loadPlaylistAsync: () => playlistGate.Task,
+            releasePlaylistHandle: () => playlistReleased++,
+            getInitialTrackPair: _ => new IosFmodBankPolicy.BankPair("Music_T0", "Music_T0.assets"),
+            activatePlaylist: _ => playlistActivated++,
+            loadInitialBankPairAsync: _ =>
+            {
+                initialBankLoads++;
+                return Task.FromResult(true);
+            },
+            reconcileStalePair: _ => { },
+            playInitialTrack: (_, _, _) => tracksPlayed++
+        );
+
+        // Player returns to Main Menu while Addressables.LoadAssetAsync<SoundtrackSO> is still pending:
+        // StartMenuAudio invalidates session and cancels _soundtrackLoadCts.
+        ownership.InvalidateSoundtrackSession();
+        cts.Cancel();
+
+        // Addressables load later completes with a valid SoundtrackSO result.
+        playlistGate.SetResult("Soundtrack_Vanessa");
+
+        Assert.False(await pendingSoundtrack);
+        Assert.Equal(1, playlistReleased);
+        Assert.Equal(0, playlistActivated);
+        Assert.Equal(0, initialBankLoads);
+        Assert.Equal(0, tracksPlayed);
     }
 
     private sealed class TrackingLease : IDisposable
