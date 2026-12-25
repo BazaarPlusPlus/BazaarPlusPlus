@@ -68,8 +68,9 @@ internal static class AndroidReplayBootstrap
             BootstrapTimeout
         );
         Stage(battleId, "bootstrap_managers");
-        await AndroidReplayGameServices.BootstrapManagersAsync();
+        // GameServiceManager.Init needs AppState.SharedVariablesSo to load the board UI.
         AndroidReplayGameServices.EnsureAppStateHandlersInitialized();
+        await AndroidReplayGameServices.BootstrapManagersAsync();
         Stage(battleId, "wait_bootstrap_ready");
         await AndroidReplayGameServices.WaitUntilAsync(IsBootstrapReady, BootstrapTimeout);
         await Il2CppTasks.AwaitAsync(

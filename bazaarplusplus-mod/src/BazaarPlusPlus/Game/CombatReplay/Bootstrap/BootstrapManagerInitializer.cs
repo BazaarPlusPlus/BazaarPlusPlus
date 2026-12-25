@@ -32,6 +32,7 @@ internal static class BootstrapManagerInitializer
         var boardBuilder = new BoardBuilder();
         runManager.BoardBuilder = boardBuilder;
         var boardManager = await boardBuilder.SetUpBoard(boardReference);
+        AppStateHandlerInstaller.EnsureAppStateHandlersInitialized();
         await gameServiceManager.Init(boardManager);
     }
 

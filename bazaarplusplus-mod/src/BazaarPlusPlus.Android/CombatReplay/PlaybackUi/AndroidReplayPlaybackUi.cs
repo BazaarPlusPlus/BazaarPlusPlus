@@ -76,6 +76,13 @@ internal static class AndroidReplayPlaybackUi
     public static async Task PrepareHealthBarsAsync(IReplayPlaybackOutcomeSink outcome)
     {
         var (player, opponent) = ResolveBoardUiControllers();
+        if (player == null || opponent == null)
+            outcome.ReportDegradation(
+                ReplayPlaybackReasonCode.PresentationWarmupFailed,
+                new InvalidOperationException(
+                    $"Replay BoardUIController missing (player={player == null}, opponent={opponent == null})."
+                )
+            );
         if (player != null)
             Bind(player, registerPlayerHealthBar: true, outcome);
         if (opponent != null)

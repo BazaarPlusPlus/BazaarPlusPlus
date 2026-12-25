@@ -53,6 +53,8 @@ internal static class AndroidReplayGameServices
         processor ??= NetworkManager.GetInstance()?.GetProcessor();
         var shared = AppState._sharedVariablesSo;
         if (shared == null)
+            shared = Services.Get<GameInstance>()?._sharedVariablesSo;
+        if (shared == null)
         {
             foreach (var candidate in Resources.FindObjectsOfTypeAll<SharedVariablesSO>())
             {
@@ -116,6 +118,7 @@ internal static class AndroidReplayGameServices
             "BoardBuilder.SetUpBoard",
             ManagerSetupTimeout
         );
+        EnsureAppStateHandlersInitialized();
         await Il2CppTasks.AwaitAsync(
             gameServiceManager.Init(boardManager),
             "GameServiceManager.Init",
