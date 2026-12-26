@@ -19,8 +19,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "lefthook": "^2.3.2",
-    "playwright": "1.66.0",
+    "lefthook": "^2.3.3",
+    "playwright": "1.66.1",
     "smol-toml": "^1.9.1",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
