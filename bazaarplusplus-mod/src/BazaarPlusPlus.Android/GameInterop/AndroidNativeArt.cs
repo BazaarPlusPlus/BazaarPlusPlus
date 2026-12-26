@@ -199,7 +199,6 @@ internal sealed class AndroidNativeArt
                     _button = button.DefaultImage;
                 if (Alive(button.ClickedImage))
                 {
-                    _button = button.DefaultImage;
                     _selected = button.ClickedImage;
                     return;
                 }
@@ -230,7 +229,6 @@ internal sealed class AndroidNativeArt
             var tagFrame = settings.TagFrame;
             if (Alive(tagFrame))
             {
-                _frame = frame;
                 _tagFrame = tagFrame;
                 return;
             }
