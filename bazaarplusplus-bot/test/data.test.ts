@@ -1,3 +1,4 @@
+import { UserError } from '../src/commands';
 import { releaseMessage } from '../src/releases';
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -79,7 +80,7 @@ test('an aborted caller does not poison a later request', async () => {
   expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
 
-test('Data.resolve runs player search and bindings lookup in parallel and batches visibility into one IN query', async () => {
+test('Data.resolve prefers the only recent bound player over a stale name while batching visibility', async () => {
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3)'
@@ -125,15 +126,43 @@ test('Data.resolve runs player search and bindings lookup in parallel and batche
     })
   );
 
-  // Ambiguous error preserves candidate ordering: saved first, then recent bound.
-  await expect(pending).rejects.toThrow(
-    '有多个已绑定的同名玩家，请使用「战绩 account:账号ID」：\nacc-saved\nacc-recent-bound'
-  );
+  await expect(pending).resolves.toEqual({
+    account_id: 'acc-recent-bound',
+    display_name: '同名玩家'
+  });
   const inQueries = preparedSql.filter((sql) =>
     sql.includes('WHERE account_id IN (')
   );
   expect(inQueries).toHaveLength(1);
 });
+
+test.each([0, 2])(
+  'Data.resolve keeps duplicate bound names ambiguous with %i recent players',
+  async (count) => {
+    const name = `同名玩家-${count}`;
+    const players = ['acc-a', 'acc-b'].map((account_id) => ({
+      account_id,
+      display_name: name
+    }));
+    await env.DB.batch(
+      players.map((p) =>
+        env.DB.prepare(
+          'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3)'
+        ).bind(`member-${count}-${p.account_id}`, p.account_id, p.display_name)
+      )
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ players: players.slice(0, count) }))
+    );
+
+    const result = new Data(env, signal()).resolve('caller', name);
+    await expect(result).rejects.toBeInstanceOf(UserError);
+    await expect(result).rejects.toThrow(
+      '有多个已绑定的同名玩家，请使用「战绩 account:账号ID」：\nacc-a\nacc-b'
+    );
+  }
+);
 
 test('Data.resolve handles empty candidates without issuing an IN query', async () => {
   const preparedSql: string[] = [];
