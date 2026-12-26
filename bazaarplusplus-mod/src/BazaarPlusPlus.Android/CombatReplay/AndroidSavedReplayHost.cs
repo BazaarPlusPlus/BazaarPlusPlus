@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
 
@@ -178,11 +179,15 @@ internal sealed class AndroidSavedReplayStart(
 {
     private AndroidReplayBootstrapContext? _context;
 
+    private EHero? _replayPlayerHero;
+
     public void Prepare()
     {
         opponent.Cleanup(outcome.BattleId);
-        opponent.ApplySelectedHeroOverride(manifest);
+        _replayPlayerHero = opponent.ApplySelectedHeroOverride(manifest);
         Data.ResetRunData();
+        if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
+            player.Hero = hero;
     }
 
     public bool NeedsBootstrap => !AndroidReplayBootstrap.IsBootstrapReady();
@@ -190,8 +195,10 @@ internal sealed class AndroidSavedReplayStart(
     public async Task<bool> BootstrapAsync()
     {
         var bootstrappedFromLobby = await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(
-            outcome.BattleId
+            outcome.BattleId,
+            _replayPlayerHero
         );
+        opponent.RestoreWarmPortrait = !bootstrappedFromLobby && _replayPlayerHero.HasValue;
         _context = AndroidReplayBootstrap.ResolveDependencies();
         return bootstrappedFromLobby;
     }

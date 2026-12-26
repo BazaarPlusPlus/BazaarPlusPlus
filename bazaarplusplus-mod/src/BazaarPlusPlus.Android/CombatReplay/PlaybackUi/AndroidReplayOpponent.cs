@@ -21,8 +21,8 @@ namespace BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
-    private EHero? _originalSelectedHero;
-    private bool _selectedHeroOverridden;
+    private EHero? _originalMenuHero;
+    private EHero? _originalRunHero;
 
     public async Task EnsureTemporaryPortraitAsync(
         PvpBattleManifest manifest,
@@ -124,30 +124,69 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
-    public void ApplySelectedHeroOverride(PvpBattleManifest manifest)
+    internal bool RestoreWarmPortrait { get; set; }
+
+    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
     {
-        if (manifest?.Participants == null)
-            return;
-        if (!TryParseHero(manifest.Participants.PlayerHero, out var replayHero))
-            return;
-        _originalSelectedHero = Data.SelectedHero;
-        if (_originalSelectedHero == replayHero)
+        RestoreSelectedHeroOverride();
+        if (!TryParseHero(manifest?.Participants?.PlayerHero, out var replayHero))
+            return null;
+
+        _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;
+        if (Data.MenuSelection is { } menu && menu.Hero != replayHero)
         {
-            _selectedHeroOverridden = false;
-            _originalSelectedHero = null;
-            return;
+            _originalMenuHero = menu.Hero;
+            menu.SetHero(replayHero, false);
         }
-        ClientCache.RunConfig.SetSelectedHero(replayHero);
-        _selectedHeroOverridden = true;
+        return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
-        if (!_selectedHeroOverridden || _originalSelectedHero is not { } original)
-            return;
-        ClientCache.RunConfig.SetSelectedHero(original);
-        _selectedHeroOverridden = false;
-        _originalSelectedHero = null;
+        var original = _originalRunHero;
+        var refresh = RestoreWarmPortrait;
+        _originalRunHero = null;
+        RestoreWarmPortrait = false;
+        var menuHero = _originalMenuHero;
+        _originalMenuHero = null;
+        try
+        {
+            if (menuHero is { } saved)
+                Data.MenuSelection?.SetHero(saved, false);
+        }
+        finally
+        {
+            if (original is { } hero && Data.Run?.Player is { } player)
+            {
+                player.Hero = hero;
+                if (refresh)
+                    _ = RefreshPlayerPortraitAsync();
+            }
+        }
+    }
+
+    internal static async Task RefreshPlayerPortraitAsync()
+    {
+        try
+        {
+            var board = BoardManager.Instance;
+            if (board != null)
+                await Il2CppTasks.AwaitAsync(
+                    board.RefreshPlayerPortraitAsync(false),
+                    "BoardManager.RefreshPlayerPortraitAsync"
+                );
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "player_portrait")]
+            );
+        }
     }
 
     public static void EnsureOpponentIdentity(
@@ -182,7 +221,7 @@ internal sealed class AndroidReplayOpponent
         );
     }
 
-    private static bool TryParseHero(string? heroId, out EHero hero)
+    internal static bool TryParseHero(string? heroId, out EHero hero)
     {
         hero = default;
         if (string.IsNullOrWhiteSpace(heroId))
@@ -190,7 +229,9 @@ internal sealed class AndroidReplayOpponent
         var trimmed = heroId.Trim();
         if (TheDragonsHeroId.IsAlias(trimmed))
             return AndroidCardFacets.Hero.TryToSource(CardHero.TheDragons, out hero);
-        return Enum.TryParse(trimmed, true, out hero);
+        return Enum.TryParse(trimmed, true, out hero)
+            && Enum.IsDefined(typeof(EHero), hero)
+            && hero != EHero.Common;
     }
 
     private static ETier PortraitTier(PvpBattleManifest manifest) =>

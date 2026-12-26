@@ -5,6 +5,7 @@ using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2Cpp;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppNetworking;
 using Il2CppTheBazaar;
@@ -97,7 +98,7 @@ internal static class AndroidReplayGameServices
     public static void TriggerCombatSequenceCreated(NetMessageProcessor processor) =>
         processor.CombatSequenceCreated?.Invoke();
 
-    public static async Task BootstrapManagersAsync()
+    public static async Task BootstrapManagersAsync(EHero? replayPlayerHero)
     {
         var runManager =
             Services.Get<RunManager>()
@@ -113,6 +114,9 @@ internal static class AndroidReplayGameServices
             ?? throw new MissingFieldException("RunManager", "_baseBoardReference");
         var boardBuilder = new BoardBuilder();
         runManager.BoardBuilder = boardBuilder;
+        // BuildPlayerSkin prefers the run player over the account's paused run or menu hero.
+        if (replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
+            player.Hero = hero;
         var boardManager = await Il2CppTasks.AwaitAsync(
             boardBuilder.SetUpBoard(boardReference),
             "BoardBuilder.SetUpBoard",

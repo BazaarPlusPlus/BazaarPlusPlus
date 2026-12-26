@@ -4,6 +4,8 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Patches.Combat;
@@ -34,8 +36,9 @@ public sealed class CombatReplayStagingCompatibilityTests
         var initialized = false;
         var boardUiLoaded = false;
 
-        Task BootstrapManagersAsync()
+        Task BootstrapManagersAsync(EHero? hero)
         {
+            Assert.Equal(EHero.Pygmalien, hero);
             try
             {
                 _ = sharedVariables!.GetType();
@@ -54,7 +57,8 @@ public sealed class CombatReplayStagingCompatibilityTests
 
         await ReplayBootstrap.InitializeManagersAndHandlersAsync(
             () => sharedVariables = new object(),
-            BootstrapManagersAsync
+            BootstrapManagersAsync,
+            EHero.Pygmalien
         );
 
         Assert.True(initialized);
@@ -67,13 +71,21 @@ public sealed class CombatReplayStagingCompatibilityTests
         AssertAsyncOrder(
             typeof(ReplayBootstrap),
             "EnsureBootstrapReadyAsync",
+            "ReplayBootstrap.IsBootstrapReady",
+            "Player.set_Hero",
+            "OpponentPortraitController.RefreshPlayerPortraitAsync",
+            "Data.ResetRunData",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "BootstrapManagerInitializer.BootstrapManagersAsync",
-            "ReplayBootstrap.InitializeManagersAndHandlersAsync"
+            "ReplayBootstrap.InitializeManagersAndHandlersAsync",
+            "ReplayBootstrap.IsBootstrapReady"
         );
         AssertAsyncOrder(
             typeof(BootstrapManagerInitializer),
             "BootstrapManagersAsync",
+            "Run.get_Player",
+            "Player.set_Hero",
+            "BoardBuilder.SetUpBoard",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "GameServiceManager.Init"
         );
@@ -108,6 +120,96 @@ public sealed class CombatReplayStagingCompatibilityTests
         );
     }
 
+    [Fact]
+    public void Paused_account_hero_cannot_short_circuit_replay_selection()
+    {
+        var apply = typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!;
+        Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
+
+        AssertOrder(
+            apply,
+            "RestoreSelectedHeroOverride",
+            "get_Hero",
+            "_originalRunHero",
+            "OverrideSelection"
+        );
+        AssertOrder(
+            typeof(DesktopSavedReplayStart).GetMethod("Prepare")!,
+            "ApplySelectedHeroOverride",
+            "ResetRunData",
+            "set_Hero"
+        );
+        AssertOrder(
+            typeof(OpponentPortraitController).GetMethod("RestoreSelectedHeroOverride")!,
+            "set_Hero",
+            "RefreshPlayerPortraitAsync"
+        );
+
+        static void AssertOrder(MethodInfo method, params string[] expected)
+        {
+            Assert.Equal(expected, Members(method).Select(m => m.Name).Where(expected.Contains));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Common")]
+    [InlineData("UnknownHero")]
+    [InlineData("999")]
+    public void Invalid_replay_hero_is_ignored(string? id) =>
+        Assert.False(CombatReplayHeroIdentity.TryParse(id, out _));
+
+    [Fact]
+    public void Legacy_replay_uses_run_config_only_without_a_menu_field()
+    {
+        Selections.RunConfig = new(EHero.Vanessa);
+        var controller = new OpponentPortraitController(_ => { });
+        controller.OverrideSelection(typeof(object), typeof(Selections), EHero.Pygmalien);
+        Assert.Equal(EHero.Pygmalien, Selections.RunConfig.Hero);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(EHero.Vanessa, Selections.RunConfig.Hero);
+    }
+
+    [Theory]
+    [InlineData("Pygmalien", EHero.Vanessa, EHero.Pygmalien)]
+    [InlineData("Pygmalien", EHero.Pygmalien, EHero.Vanessa)]
+    [InlineData("TheDragons", EHero.Pygmalien, EHero.Vanessa)]
+    public void Modern_replay_only_overrides_menu(string id, EHero menu, EHero config)
+    {
+        Assert.True(CombatReplayHeroIdentity.TryParse(id, out var hero));
+        Selections.MenuSelection = new(menu);
+        Selections.RunConfig = new(config);
+        var controller = new OpponentPortraitController(_ => { });
+        controller.OverrideSelection(typeof(Selections), typeof(Selections), hero);
+        Assert.Equal(hero, Selections.MenuSelection.Hero);
+        Assert.Equal(config, Selections.RunConfig.Hero);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(menu, Selections.MenuSelection.Hero);
+        Assert.Equal(config, Selections.RunConfig.Hero);
+        Assert.False(Selections.MenuSelection.Notified);
+        Assert.False(Selections.RunConfig.Notified);
+    }
+
+    private static class Selections
+    {
+        internal static Selection MenuSelection = null!;
+        public static Selection RunConfig = null!;
+    }
+
+    private sealed class Selection(EHero hero)
+    {
+        public EHero Hero { get; private set; } = hero;
+        public bool Notified { get; private set; }
+
+        public void SetHero(EHero value, bool notify)
+        {
+            Hero = value;
+            Notified |= notify;
+        }
+
+        public void SetSelectedHero(EHero value) => SetHero(value, true);
+    }
+
     private static void AssertAsyncOrder(Type type, string name, params string[] expected)
     {
         var method = AccessTools.DeclaredMethod(type, name);
@@ -117,6 +219,8 @@ public sealed class CombatReplayStagingCompatibilityTests
         var calls = Members(AccessTools.DeclaredMethod(stateMachine, "MoveNext"))
             .OfType<MethodInfo>()
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        if (name == "BootstrapManagersAsync")
+            Assert.DoesNotContain("Data.ResetRunData", calls);
         Assert.Equal(expected, calls.Where(expected.Contains));
     }
 
