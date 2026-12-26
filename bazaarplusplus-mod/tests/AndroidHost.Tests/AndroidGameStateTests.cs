@@ -50,7 +50,7 @@ public sealed class AndroidGameStateTests
     }
 
     [Fact]
-    public void Replay_applies_spawn_identity_and_unregisters_before_synthetic_identity_and_on_exit()
+    public void Replay_applies_spawn_identity_and_unregisters_before_synthetic_identity()
     {
         using var host = OpenHost();
         var calls = Calls(host, "AndroidReplayOpponent", "EnsureOpponentIdentity");
@@ -74,6 +74,21 @@ public sealed class AndroidGameStateTests
             i.OpCode == OpCodes.Stfld
             && i.Operand is FieldReference { Name: "_ownsOpponentIdentity" }
         );
+        var spawn = setup.Single(i => i.Operand is MethodReference { Name: "get_PvpOpponent" });
+        var participants = setup.First(i =>
+            i.Operand is MethodReference { Name: "get_Participants" }
+        );
+        // A spawn opponent bypasses missing participants and still claims ownership.
+        Assert.Contains(
+            setup,
+            i =>
+                i.Offset > spawn.Offset
+                && i.Offset < participants.Offset
+                && i.OpCode.Code is Code.Brtrue or Code.Brtrue_S
+                && i.Operand is Instruction target
+                && target.Offset > participants.Offset
+                && target.Offset <= claim.Offset
+        );
         Assert.Equal(OpCodes.Ldc_I4_1, claim.Previous.OpCode);
         Assert.True(
             claim.Offset
@@ -94,6 +109,9 @@ public sealed class AndroidGameStateTests
         var unregister = cleanup.Single(i =>
             i.Operand is MethodReference { Name: "UnregisterOpponentCollectibles" }
         );
+        var portrait = cleanup.First(i =>
+            i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference { Name: "_portrait" }
+        );
         Assert.Equal(OpCodes.Ldc_I4_0, reset.Previous.OpCode);
         Assert.True(reset.Offset < clear.Offset && clear.Offset < unregister.Offset);
         Assert.Contains(
@@ -104,6 +122,7 @@ public sealed class AndroidGameStateTests
                 && i.OpCode.Code is Code.Brfalse or Code.Brfalse_S
                 && i.Operand is Instruction target
                 && target.Offset > unregister.Offset
+                && target.Offset <= portrait.Offset
         );
     }
 

@@ -225,17 +225,19 @@ internal sealed class AndroidReplayOpponent
         IReplayPlaybackOutcomeSink outcome
     )
     {
-        if (manifest?.Participants == null)
+        var pvpOpponent = spawnMessage?.Data?.CurrentState?.PvpOpponent;
+        if (pvpOpponent is null && manifest?.Participants == null)
             return;
+
         _ownsOpponentIdentity = true;
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        if (pvpOpponent is not null)
         {
             Data.ApplySimPvpOpponent(pvpOpponent);
             return;
         }
 
         CollectionManager.UnregisterOpponentCollectibles();
-        if (!TryParseHero(manifest.Participants.OpponentHero, out var opponentHero))
+        if (!TryParseHero(manifest!.Participants.OpponentHero, out var opponentHero))
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentIdentityUnavailable);
             return;

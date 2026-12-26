@@ -247,7 +247,7 @@ public sealed class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void Replay_applies_spawn_or_legacy_collectibles_and_clears_opponent_on_exit()
+    public void Replay_applies_spawn_or_legacy_collectibles()
     {
         var controller = typeof(OpponentPortraitController);
         var ensure = controller.GetMethod("EnsureOpponentIdentity")!;
@@ -277,19 +277,41 @@ public sealed class CombatReplayStagingCompatibilityTests
         var controller = typeof(OpponentPortraitController);
         var ownership = AccessTools.Field(controller, "_ownsOpponentIdentity");
         var setup = Instructions(controller.GetMethod("EnsureOpponentIdentity")!);
-        var claim = setup.FindIndex(i => i.StoresField(ownership));
-        Assert.True(
-            claim > 0 && claim < setup.FindIndex(i => Equals(i.operand, "ApplySimPvpOpponent"))
+        var claim = setup.IndexOf(setup.Single(i => i.StoresField(ownership)));
+        var spawn = setup.FindIndex(i =>
+            i.operand is MemberInfo { Name: "get_PvpOpponent" or "PvpOpponent" }
         );
+        var participants = setup.FindIndex(i =>
+            i.operand is MethodInfo { Name: "get_Participants" }
+        );
+        // A spawn opponent bypasses missing participants and still claims ownership.
+        Assert.True(spawn >= 0 && spawn < participants && participants < claim);
+        Assert.Contains(
+            setup.Skip(spawn + 1).Take(participants - spawn - 1),
+            i =>
+                (i.opcode == OpCodes.Brtrue || i.opcode == OpCodes.Brtrue_S)
+                && i.operand is Label target
+                && setup
+                    .Skip(participants + 1)
+                    .Take(claim - participants)
+                    .Any(next => next.labels.Contains(target))
+        );
+        Assert.True(claim < setup.FindIndex(i => Equals(i.operand, "ApplySimPvpOpponent")));
         Assert.Equal(OpCodes.Ldc_I4_1, setup[claim - 1].opcode);
 
         var cleanup = Instructions(controller.GetMethod("Cleanup")!);
-        var read = cleanup.FindIndex(i => i.LoadsField(ownership));
-        var reset = cleanup.FindIndex(i => i.StoresField(ownership));
-        var clear = cleanup.FindIndex(i => i.operand is MethodInfo { Name: "set_SimPvpOpponent" });
-        var unregister = cleanup.FindIndex(i =>
-            i.operand is MethodInfo { Name: "UnregisterOpponentCollectibles" }
+        var read = cleanup.IndexOf(cleanup.Single(i => i.LoadsField(ownership)));
+        var reset = cleanup.IndexOf(cleanup.Single(i => i.StoresField(ownership)));
+        var clear = cleanup.IndexOf(
+            cleanup.Single(i => i.operand is MethodInfo { Name: "set_SimPvpOpponent" })
         );
+        var unregister = cleanup.IndexOf(
+            cleanup.Single(i => i.operand is MethodInfo { Name: "UnregisterOpponentCollectibles" })
+        );
+        var portrait = cleanup.FindIndex(i =>
+            i.LoadsField(AccessTools.Field(controller, "_portrait"))
+        );
+        Assert.True(portrait > unregister);
         Assert.True(read >= 0 && read < reset && reset < clear && clear < unregister);
         Assert.Equal(OpCodes.Ldc_I4_0, cleanup[reset - 1].opcode);
         Assert.Contains(
@@ -297,7 +319,10 @@ public sealed class CombatReplayStagingCompatibilityTests
             i =>
                 (i.opcode == OpCodes.Brfalse || i.opcode == OpCodes.Brfalse_S)
                 && i.operand is Label target
-                && cleanup.Skip(unregister + 1).Any(next => next.labels.Contains(target))
+                && cleanup
+                    .Skip(unregister + 1)
+                    .Take(portrait - unregister)
+                    .Any(next => next.labels.Contains(target))
         );
     }
 

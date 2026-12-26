@@ -276,11 +276,12 @@ internal sealed class OpponentPortraitController
         IReplayPlaybackOutcomeSink outcome
     )
     {
-        if (manifest?.Participants == null)
+        var pvpOpponent = spawnMessage?.Data?.CurrentState?.PvpOpponent;
+        if (pvpOpponent is null && manifest?.Participants == null)
             return;
 
         _ownsOpponentIdentity = true;
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        if (pvpOpponent is not null)
         {
             // Older clients update the opponent inline during message injection.
             var apply = typeof(Data).GetMethod("ApplySimPvpOpponent", [typeof(SimPvpOpponent)]);
@@ -298,7 +299,7 @@ internal sealed class OpponentPortraitController
 
         if (
             !CombatReplayHeroIdentity.TryParse(
-                manifest.Participants.OpponentHero,
+                manifest!.Participants.OpponentHero,
                 out var opponentHero
             )
         )
