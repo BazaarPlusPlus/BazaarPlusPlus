@@ -47,10 +47,23 @@ jobs:
       - name: Smoke test server health
         if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
         run: curl --fail --silent --show-error --max-time 30 https://mod-api-v6.bazaarplusplus.com/health
-      - name: Deploy bot
+      - name: Check remote D1 migrations before bot deploy
         if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
         working-directory: bazaarplusplus-bot
         run: |
           bun install --frozen-lockfile
+          bun run wrangler d1 migrations list bazaarplusplus-bot-db --remote -c wrangler.consumer.toml
+      - name: Deploy bot
+        if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
+        working-directory: bazaarplusplus-bot
+        run: |
           bun run wrangler deploy
           bun run wrangler deploy -c wrangler.consumer.toml
+      - name: Smoke test bot webhook
+        if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
+        run: |
+          status=$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' https://qqbot.bazaarplusplus.com/webhook)
+          if [ "$status" != 405 ]; then
+            echo "Expected GET /webhook to return HTTP 405, got $status" >&2
+            exit 1
+          fi
