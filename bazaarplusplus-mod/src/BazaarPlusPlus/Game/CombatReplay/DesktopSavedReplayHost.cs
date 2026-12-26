@@ -162,7 +162,7 @@ internal sealed class DesktopSavedReplayStart(
 
     public async Task PrepareOpponentAsync()
     {
-        OpponentPortraitController.EnsureOpponentIdentity(manifest, Sequence.SpawnMessage, outcome);
+        portrait.EnsureOpponentIdentity(manifest, Sequence.SpawnMessage, outcome);
         await portrait.EnsureTemporaryOpponentPortraitAsync(manifest, outcome);
     }
 

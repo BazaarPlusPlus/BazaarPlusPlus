@@ -21,6 +21,7 @@ namespace BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
+    private bool _ownsOpponentIdentity;
     private EHero? _originalMenuHero;
     private EHero? _originalRunHero;
 
@@ -94,21 +95,25 @@ internal sealed class AndroidReplayOpponent
 
     public void Cleanup(string? battleId)
     {
-        try
+        if (_ownsOpponentIdentity)
         {
-            Data.SimPvpOpponent = null;
-            CollectionManager.UnregisterOpponentCollectibles();
-        }
-        catch (Exception ex)
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.CombatReplay,
-                    "combat_replay.playback.cleanup_observed"
-                ),
-                ex,
-                () => [("stage", "opponent_identity")]
-            );
+            _ownsOpponentIdentity = false;
+            try
+            {
+                Data.SimPvpOpponent = null;
+                CollectionManager.UnregisterOpponentCollectibles();
+            }
+            catch (Exception ex)
+            {
+                BppLog.DebugEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.CombatReplay,
+                        "combat_replay.playback.cleanup_observed"
+                    ),
+                    ex,
+                    () => [("stage", "opponent_identity")]
+                );
+            }
         }
 
         if (_portrait != null)
@@ -214,22 +219,25 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
-    public static void EnsureOpponentIdentity(
+    public void EnsureOpponentIdentity(
         PvpBattleManifest manifest,
         NetMessageGameSim spawnMessage,
         IReplayPlaybackOutcomeSink outcome
     )
     {
-        if (manifest?.Participants == null)
+        var pvpOpponent = spawnMessage?.Data?.CurrentState?.PvpOpponent;
+        if (pvpOpponent is null && manifest?.Participants == null)
             return;
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+
+        _ownsOpponentIdentity = true;
+        if (pvpOpponent is not null)
         {
             Data.ApplySimPvpOpponent(pvpOpponent);
             return;
         }
 
         CollectionManager.UnregisterOpponentCollectibles();
-        if (!TryParseHero(manifest.Participants.OpponentHero, out var opponentHero))
+        if (!TryParseHero(manifest!.Participants.OpponentHero, out var opponentHero))
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentIdentityUnavailable);
             return;
