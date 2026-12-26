@@ -23,7 +23,7 @@ required-version = "==0.13.7"
 dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "ty==1.4.0",
 ]
 
