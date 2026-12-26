@@ -6,6 +6,7 @@ using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
@@ -77,10 +78,16 @@ internal sealed class OpponentPortraitController
                 cardSkinIds = Array.Empty<string>(),
             };
 
+        var useLocalSkin = ReplaySavedStateRules.UseLocalOpponentSkin(
+            loadout.accountId,
+            manifest.Participants.OpponentAccountId,
+            BppClientCacheBridge.TryGetProfileAccountId(),
+            loadout.heroSkinIds?.Length
+        );
 #pragma warning disable CS0618
-        var skinData =
-            await collectionManager.GetEquippedHeroSkin(hero.Value, loadout)
-            ?? await collectionManager.GetEquippedHeroSkin(hero.Value);
+        var skinData = useLocalSkin
+            ? await collectionManager.GetEquippedHeroSkin(hero.Value)
+            : await collectionManager.GetEquippedHeroSkin(hero.Value, loadout);
 #pragma warning restore CS0618
         if (skinData == null)
         {
@@ -112,6 +119,23 @@ internal sealed class OpponentPortraitController
 
     public void Cleanup(string? battleId = null)
     {
+        try
+        {
+            Data.SimPvpOpponent = null;
+            CollectionManager.UnregisterOpponentCollectibles();
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "opponent_identity")]
+            );
+        }
+
         if (_portrait != null)
         {
             try
@@ -146,6 +170,8 @@ internal sealed class OpponentPortraitController
         }
     }
 
+    internal static EHero? ReplayPlayerHeroOverride { get; private set; }
+
     internal bool RestoreWarmPortrait { get; set; }
 
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
@@ -165,6 +191,7 @@ internal sealed class OpponentPortraitController
             typeof(Data).Assembly.GetType("TheBazaar.ClientCache"),
             replayHero
         );
+        ReplayPlayerHeroOverride = replayHero;
         return replayHero;
     }
 
@@ -186,6 +213,7 @@ internal sealed class OpponentPortraitController
 
     public void RestoreSelectedHeroOverride()
     {
+        ReplayPlayerHeroOverride = null;
         var original = _originalRunHero;
         var refresh = RestoreWarmPortrait;
         _originalRunHero = null;
@@ -246,8 +274,21 @@ internal sealed class OpponentPortraitController
         if (manifest?.Participants == null)
             return;
 
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent != null)
+        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        {
+            // Older clients update the opponent inline during message injection.
+            var apply = typeof(Data).GetMethod("ApplySimPvpOpponent", [typeof(SimPvpOpponent)]);
+            if (apply != null)
+                apply.Invoke(null, [pvpOpponent]);
+            else
+            {
+                Data.SimPvpOpponent = pvpOpponent;
+                Data.UpdateOpponentCollectibles();
+            }
             return;
+        }
+
+        CollectionManager.UnregisterOpponentCollectibles();
 
         if (
             !CombatReplayHeroIdentity.TryParse(
@@ -337,7 +378,14 @@ internal sealed class OpponentPortraitController
 
         void Set(EHero hero) => setter.Invoke(target, menu ? [hero, false] : [hero]);
         Set(replayHero);
-        return () => Set(original);
+        return () =>
+        {
+            if (
+                target.GetType().GetProperty("Hero")?.GetValue(target) is EHero current
+                && current == replayHero
+            )
+                Set(original);
+        };
     }
 
     private static ERank? TryParseRank(string? rank)

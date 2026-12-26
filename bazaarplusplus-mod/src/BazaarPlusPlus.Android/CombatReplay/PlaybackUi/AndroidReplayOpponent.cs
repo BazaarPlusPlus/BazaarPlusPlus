@@ -57,15 +57,18 @@ internal sealed class AndroidReplayOpponent
             Services.Get<CollectionManager>()
             ?? throw new InvalidOperationException("CollectionManager is unavailable.");
         var loadout = opponent?.PlayerLoadout ?? EmptyLoadout(manifest);
-        var skin =
-            await Il2CppTasks.AwaitAsync(
-                collection.GetEquippedHeroSkin(hero.Value, loadout),
-                "CollectionManager.GetEquippedHeroSkin(loadout)"
-            )
-            ?? await Il2CppTasks.AwaitAsync(
-                collection.GetEquippedHeroSkin(hero.Value),
-                "CollectionManager.GetEquippedHeroSkin"
-            );
+        var useLocalSkin = ReplaySavedStateRules.UseLocalOpponentSkin(
+            loadout.accountId,
+            manifest.Participants.OpponentAccountId,
+            AndroidClientCache.TryGetProfileAccountId(),
+            loadout.heroSkinIds?.Length
+        );
+        var skin = await Il2CppTasks.AwaitAsync(
+            useLocalSkin
+                ? collection.GetEquippedHeroSkin(hero.Value)
+                : collection.GetEquippedHeroSkin(hero.Value, loadout),
+            "CollectionManager.GetEquippedHeroSkin"
+        );
         if (skin == null)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
@@ -91,6 +94,23 @@ internal sealed class AndroidReplayOpponent
 
     public void Cleanup(string? battleId)
     {
+        try
+        {
+            Data.SimPvpOpponent = null;
+            CollectionManager.UnregisterOpponentCollectibles();
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "opponent_identity")]
+            );
+        }
+
         if (_portrait != null)
         {
             try
@@ -124,6 +144,8 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
+    internal static EHero? ReplayPlayerHeroOverride { get; private set; }
+
     internal bool RestoreWarmPortrait { get; set; }
 
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
@@ -138,11 +160,14 @@ internal sealed class AndroidReplayOpponent
             _originalMenuHero = menu.Hero;
             menu.SetHero(replayHero, false);
         }
+        ReplayPlayerHeroOverride = replayHero;
         return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
+        var replayHero = ReplayPlayerHeroOverride;
+        ReplayPlayerHeroOverride = null;
         var original = _originalRunHero;
         var refresh = RestoreWarmPortrait;
         _originalRunHero = null;
@@ -151,8 +176,8 @@ internal sealed class AndroidReplayOpponent
         _originalMenuHero = null;
         try
         {
-            if (menuHero is { } saved)
-                Data.MenuSelection?.SetHero(saved, false);
+            if (menuHero is { } saved && Data.MenuSelection is { } menu && menu.Hero == replayHero)
+                menu.SetHero(saved, false);
         }
         finally
         {
@@ -197,8 +222,13 @@ internal sealed class AndroidReplayOpponent
     {
         if (manifest?.Participants == null)
             return;
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent != null)
+        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        {
+            Data.ApplySimPvpOpponent(pvpOpponent);
             return;
+        }
+
+        CollectionManager.UnregisterOpponentCollectibles();
         if (!TryParseHero(manifest.Participants.OpponentHero, out var opponentHero))
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentIdentityUnavailable);

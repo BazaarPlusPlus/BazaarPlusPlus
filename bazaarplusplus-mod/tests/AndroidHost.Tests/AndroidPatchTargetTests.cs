@@ -44,7 +44,17 @@ public sealed class AndroidPatchTargetTests
                 var owner = ((TypeReference)args[0].Value).Resolve();
                 var name = (string)args[1].Value;
                 var candidates = owner.Methods.Where(method => method.Name == name);
-                if (args.Count > 2)
+                if (args.Count == 3 && args[2].Type.FullName == "HarmonyLib.MethodType")
+                {
+                    var getter = args[2]
+                        .Type.Resolve()
+                        .Fields.Single(field => field.Name == "Getter");
+                    Assert.Equal(getter.Constant, args[2].Value);
+                    candidates = owner.Methods.Where(method =>
+                        method.IsGetter && method.Name == "get_" + name
+                    );
+                }
+                else if (args.Count > 2)
                 {
                     var parameters = ((CustomAttributeArgument[])args[2].Value)
                         .Select(arg => ((TypeReference)arg.Value).FullName)
@@ -70,6 +80,14 @@ public sealed class AndroidPatchTargetTests
                     );
                 }
                 var target = Assert.Single(candidates);
+                if (patch.type.Name == nameof(AndroidReplaySelectedHeroPatch))
+                {
+                    Assert.Equal("Il2CppTheBazaar.Data", owner.FullName);
+                    Assert.Equal("get_SelectedHero", target.Name);
+                    Assert.True(target.IsStatic);
+                    Assert.Empty(target.Parameters);
+                    Assert.Equal(typeof(EHero).FullName, target.ReturnType.FullName);
+                }
                 if (!target.IsStatic)
                     CheckReceiver(owner, name);
 

@@ -1,5 +1,7 @@
 #nullable enable
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 
 namespace BazaarPlusPlus.Patches;
 
@@ -7,6 +9,9 @@ internal static class BppPatchHost
 {
     private static IBppServices? _services;
     private static BppPatchFeatures? _features;
+
+    internal static EHero? ReplayPlayerHeroOverride =>
+        OpponentPortraitController.ReplayPlayerHeroOverride;
 
     public static IBppServices Services =>
         _services

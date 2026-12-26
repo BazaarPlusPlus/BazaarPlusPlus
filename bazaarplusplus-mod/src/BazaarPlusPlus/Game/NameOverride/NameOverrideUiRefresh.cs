@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.GameInterop;
 using TheBazaar;
 using Object = UnityEngine.Object;
@@ -9,8 +10,9 @@ internal static class NameOverrideUiRefresh
 {
     internal static void TryRefreshVisibleHeroBanners()
     {
+        var profileName = BppClientCacheBridge.TryGetProfileUsername();
         var displayName = BppClientCacheBridge.TryGetProfileDisplayUsername();
-        if (string.IsNullOrWhiteSpace(displayName))
+        if (string.IsNullOrWhiteSpace(profileName) || string.IsNullOrWhiteSpace(displayName))
             return;
 
         var banners = Object.FindObjectsByType<HeroBannerController>(
@@ -21,10 +23,18 @@ internal static class NameOverrideUiRefresh
 
         foreach (var banner in banners)
         {
-            if (banner == null || !banner.isActiveAndEnabled)
+            if (banner == null || !banner.isActiveAndEnabled || banner._heroName == null)
                 continue;
 
-            banner.SetHeroName(displayName, 0);
+            if (
+                NameOverrideRules.ShouldRefreshBanner(
+                    DesktopRankDisplayService.IsOpponentBanner(banner),
+                    profileName,
+                    banner._heroName.text,
+                    PlayerProfile.MaskedUsername
+                )
+            )
+                banner.SetHeroName(displayName, 0);
         }
     }
 }

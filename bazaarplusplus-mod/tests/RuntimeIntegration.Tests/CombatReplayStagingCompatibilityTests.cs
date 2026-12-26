@@ -8,6 +8,9 @@ using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
+using BazaarPlusPlus.Game.LegendaryPosition;
+using BazaarPlusPlus.Game.Lobby;
+using BazaarPlusPlus.Game.NameOverride;
 using BazaarPlusPlus.Patches.Combat;
 using HarmonyLib;
 using Xunit;
@@ -190,6 +193,25 @@ public sealed class CombatReplayStagingCompatibilityTests
         Assert.False(Selections.RunConfig.Notified);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replay_preserves_a_later_hero_choice(bool modern)
+    {
+        var selection = new Selection(EHero.Vanessa);
+        Selections.MenuSelection = Selections.RunConfig = selection;
+        var controller = new OpponentPortraitController(_ => { });
+        controller.OverrideSelection(
+            modern ? typeof(Selections) : typeof(object),
+            typeof(Selections),
+            EHero.Pygmalien
+        );
+        Assert.Equal(EHero.Pygmalien, selection.Hero);
+        selection.SetHero(EHero.Karnok, false);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(EHero.Karnok, selection.Hero);
+    }
+
     private static class Selections
     {
         internal static Selection MenuSelection = null!;
@@ -224,17 +246,128 @@ public sealed class CombatReplayStagingCompatibilityTests
         Assert.Equal(expected, calls.Where(expected.Contains));
     }
 
-    private static IEnumerable<MemberInfo> Members(MethodInfo method)
+    [Fact]
+    public void Replay_applies_spawn_or_legacy_collectibles_and_clears_opponent_on_exit()
+    {
+        var controller = typeof(OpponentPortraitController);
+        var ensure = controller.GetMethod("EnsureOpponentIdentity")!;
+        var instructions = Instructions(ensure);
+        Assert.Contains(instructions, i => Equals(i.operand, "ApplySimPvpOpponent"));
+        Assert.Equal(
+            [
+                "set_SimPvpOpponent",
+                "UpdateOpponentCollectibles",
+                "UnregisterOpponentCollectibles",
+                "set_SimPvpOpponent",
+            ],
+            Members(ensure)
+                .Select(m => m.Name)
+                .Where(n =>
+                    n
+                        is "set_SimPvpOpponent"
+                            or "UpdateOpponentCollectibles"
+                            or "UnregisterOpponentCollectibles"
+                )
+        );
+        var cleanup = Members(controller.GetMethod("Cleanup")!).Select(m => m.Name);
+        Assert.Contains("set_SimPvpOpponent", cleanup);
+        Assert.Contains("UnregisterOpponentCollectibles", cleanup);
+    }
+
+    [Fact]
+    public void Selected_hero_prefix_only_overrides_during_saved_replay()
+    {
+        var property = typeof(OpponentPortraitController).GetProperty(
+            "ReplayPlayerHeroOverride",
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+        var controller = new OpponentPortraitController(_ => { });
+        var result = EHero.Vanessa;
+        try
+        {
+            property.SetValue(null, EHero.Common);
+            Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
+            property.SetValue(null, EHero.Karnok);
+            Assert.False(CombatReplaySelectedHeroPatch.Prefix(ref result));
+            Assert.Equal(EHero.Karnok, result);
+        }
+        finally
+        {
+            controller.RestoreSelectedHeroOverride();
+        }
+        Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
+        Assert.Contains(
+            Members(typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!),
+            m => m.Name == "set_ReplayPlayerHeroOverride"
+        );
+    }
+
+    [Theory]
+    [InlineData("ReadEndOfRunRankData")]
+    [InlineData("ResolveMainMenuHero")]
+    public void Rank_checks_run_hero_before_falling_back_to_selection(string name)
+    {
+        var method = typeof(DesktopRankDisplayService).GetMethod(
+            name,
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+        var body = Instructions(method);
+        var hero = body.FindIndex(i => i.operand is MemberInfo { Name: "get_Hero" });
+        var selection = body.FindIndex(i => i.operand is MemberInfo { Name: "get_SelectedHero" });
+        Assert.True(hero >= 0 && selection > hero);
+        Assert.Contains(
+            body.Skip(hero + 1).Take(selection - hero - 1),
+            i => i.opcode.FlowControl == FlowControl.Cond_Branch
+        );
+    }
+
+    [Fact]
+    public void Name_refresh_checks_opponent_and_displayed_name_before_writing()
+    {
+        var refresh = typeof(NameOverrideUiRefresh).GetMethod(
+            "TryRefreshVisibleHeroBanners",
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+        Assert.Equal(
+            ["IsOpponentBanner", "ShouldRefreshBanner", "SetHeroName"],
+            Members(refresh)
+                .Select(m => m.Name)
+                .Where(n => n is "IsOpponentBanner" or "ShouldRefreshBanner" or "SetHeroName")
+        );
+    }
+
+    [Fact]
+    public void Classic_tiles_use_unlock_for_alpha_and_ownership_for_random_pool()
+    {
+        var type = typeof(ClassicHeroSelectionController);
+        var update = type.GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(
+            ["OwnsHero", "HasUnlockedHero", "SetAlpha", "IsHeroInRandomPool"],
+            Members(update)
+                .Select(m => m.Name)
+                .Where(n =>
+                    n is "OwnsHero" or "HasUnlockedHero" or "SetAlpha" or "IsHeroInRandomPool"
+                )
+        );
+        Assert.Contains(
+            Members(
+                type.GetMethod("IsRandomCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
+            ),
+            m => m.Name == "OwnsHero"
+        );
+    }
+
+    private static IEnumerable<MemberInfo> Members(MethodInfo method) =>
+        Instructions(method).Select(i => i.operand).OfType<MemberInfo>();
+
+    private static List<CodeInstruction> Instructions(MethodInfo method)
     {
         var generator = new DynamicMethod(
             "ReadReplayBootstrap",
             typeof(void),
             Type.EmptyTypes
         ).GetILGenerator();
-        return PatchProcessor
-            .GetOriginalInstructions(method, generator)
-            .Select(instruction => instruction.operand)
-            .OfType<MemberInfo>();
+        return PatchProcessor.GetOriginalInstructions(method, generator);
     }
 
     [Fact]
