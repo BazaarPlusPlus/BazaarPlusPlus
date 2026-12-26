@@ -1,3 +1,4 @@
+import { legacy, linkBotIdentities } from './fixtures/bot-identity';
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -788,4 +789,41 @@ test('pending review discovery stops at the raw time-window budget even when the
     'edge-run-00001',
     'edge-run-00000'
   ]);
+});
+
+test('Bot identity, name and upload queries use indexed lookups', async () => {
+  await linkBotIdentities(env.DB);
+  const queries = recordD1(env.DB);
+  for (const path of [
+    'players?name=Uploader',
+    `players?account_id=${legacy}`,
+    `bundles?account_id=${legacy}`,
+    'bundles?account_id=123'
+  ]) {
+    const response = await worker.fetch(
+      new Request(`https://worker.test/bot/${path}`, {
+        headers: { Authorization: `Bearer ${env.BOT_STATS_TOKEN}` }
+      }),
+      env
+    );
+    expect(response.status).toBe(200);
+  }
+  vi.restoreAllMocks();
+  expect(
+    await plan(
+      query(
+        queries,
+        /FROM ghost_battle_summaries g INDEXED BY idx_ghost_player_name/
+      )
+    )
+  ).toContain('idx_ghost_player_name');
+  expect(
+    await plan(queries.find((q) => q.sql.includes('AS canonical'))!)
+  ).toContain('idx_bpp_account_game_identities_account');
+  for (const q of queries) {
+    const detail = await plan(q);
+    expect(detail).not.toMatch(/SCAN (?!CONSTANT ROW)/);
+    if (q.sql.includes('FROM bundles'))
+      expect(detail).toContain('idx_bundles_uploader_stored');
+  }
 });

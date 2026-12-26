@@ -1,3 +1,4 @@
+import { legacy, sdk, linkBotIdentities } from '../fixtures/bot-identity';
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
 import worker from '../../src/index';
@@ -92,18 +93,22 @@ test('hides legacy zero uploaders and rejects their bundle feed before querying 
   expect(prepare).not.toHaveBeenCalled();
 });
 
-test('account pages preserve the fixed window and equal-timestamp cursor without truncation', async () => {
+test('verified account pages preserve the fixed window and equal-timestamp cursor without truncation', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  const legacy = 'abc12345-1234-1234-1234-123456789abc';
+  const sdk = '1000000928219';
+  await linkBotIdentities(env.DB, legacy, sdk);
   const values = Array.from({ length: 103 }, (_, i) => {
     const id = `01J${String(i + 100).padStart(23, '0')}`;
     return env.DB.prepare(
       `INSERT INTO bundles (
         bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
         object_bytes, client_created_at_ms, stored_at_ms, available_at_ms, has_screenshot
-      ) VALUES (?, ?, 'pages', ?, ?, 10, ?, ?, ?, 0)`
+      ) VALUES (?, ?, ?, ?, ?, 10, ?, ?, ?, 0)`
     ).bind(
       id,
       `page-${i}`,
+      i % 2 ? legacy : sdk,
       `bundles/2026-11-16/${id}.bundle`,
       'a'.repeat(64),
       NOW,
@@ -113,9 +118,9 @@ test('account pages preserve the fixed window and equal-timestamp cursor without
   });
   await env.DB.batch(values);
   await seed('elsewhere', 5, FROM);
-  await seed('pages', 6, NOW);
-  await seed('pages', 7, FROM - 1);
-  const firstResponse = await request('/bot/bundles?account_id=pages');
+  await seed(legacy, 6, NOW);
+  await seed(legacy, 7, FROM - 1);
+  const firstResponse = await request(`/bot/bundles?account_id=${sdk}`);
   expect(firstResponse.status).toBe(200);
   const first = await firstResponse.json<BotBundlesResponse>();
   expect(first.items).toHaveLength(100);
@@ -124,16 +129,57 @@ test('account pages preserve the fixed window and equal-timestamp cursor without
   const last = first.next_after!;
   const second = await (
     await request(
-      `/bot/bundles?account_id=pages&stored_from_ms=${FROM}&stored_before_ms=${NOW}&after_stored_at_ms=${last.stored_at_ms}&after_bundle_id=${last.bundle_id}`
+      `/bot/bundles?account_id=${legacy}&stored_from_ms=${FROM}&stored_before_ms=${NOW}&after_stored_at_ms=${last.stored_at_ms}&after_bundle_id=${last.bundle_id}`
     )
   ).json<BotBundlesResponse>();
   expect(second.items).toHaveLength(3);
+  expect(
+    [...first.items, ...second.items].map((item) => item.uploader_account_id)
+  ).toEqual(Array.from({ length: 103 }, (_, i) => (i % 2 ? legacy : sdk)));
   expect(second.next_after).toBeNull();
   expect(
     new Set([...first.items, ...second.items].map((i) => i.bundle_id)).size
   ).toBe(103);
 });
+test('verified names fold into the SDK identity and prefer recent projections over account names', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  await linkBotIdentities(env.DB);
+  const byId = async (id: string) =>
+    (await request(`/bot/players?account_id=${id}`)).json();
+  expect(await byId(legacy)).toEqual({
+    players: [{ account_id: sdk, display_name: 'Fallback' }],
+    has_more: false
+  });
+  expect(await byId('987')).toEqual({ players: [], has_more: false });
+  await seed(legacy, 31, FROM);
+  await seed(sdk, 32, FROM + 1);
+  await env.DB.prepare(
+    "UPDATE ghost_battle_summaries SET player_display_name='Bridged' WHERE uploader_account_id IN (?1, ?2)"
+  )
+    .bind(legacy, sdk)
+    .run();
+  const expected = {
+    players: [{ account_id: sdk, display_name: 'Bridged' }],
+    has_more: false
+  };
+  expect(await (await request('/bot/players?name=Bridged')).json()).toEqual(
+    expected
+  );
+  await env.DB.prepare(
+    "UPDATE ghost_battle_summaries SET player_display_name='Previous' WHERE uploader_account_id=?1"
+  )
+    .bind(legacy)
+    .run();
+  expect(await byId(legacy)).toEqual(expected);
+  expect(await byId(sdk)).toEqual(expected);
+});
+
 test.each([
+  '/bot/players',
+  '/bot/players?account_id=00000000-0000-0000-0000-000000000000',
+  '/bot/players?account_id=9223372036854775808',
+  '/bot/players?account_id=invalid',
+  '/bot/players?name=x&account_id=123',
   '/bot/players?name=',
   '/bot/players?name=a&name=b',
   '/bot/bundles?account_id=a&extra=1',
@@ -142,7 +188,11 @@ test.each([
   '/bot/bundles?account_id=a&stored_before_ms=9999999999999'
 ])('validates %s', async (path) => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
-  expect((await request(path)).status).toBe(400);
+  const response = await request(path);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: 'invalid_query' }
+  });
 });
 test('the Bot secret can be provisioned independently of the existing consumers', async () => {
   const response = await worker.fetch(

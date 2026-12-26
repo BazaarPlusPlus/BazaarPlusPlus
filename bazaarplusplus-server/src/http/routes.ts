@@ -62,7 +62,8 @@ export const ROUTES = [
     }),
     docs: {
       tags: ['Bot'],
-      summary: 'Find recent uploaders by exact game name',
+      summary:
+        'Supply exactly one of name (exact match) or account_id (non-zero UUID or positive SDK int64)',
       requestParams: { query: BotPlayersQuery },
       responses: {
         '200': {

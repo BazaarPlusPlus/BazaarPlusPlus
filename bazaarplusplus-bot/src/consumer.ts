@@ -1,13 +1,23 @@
 import type { Env, Job } from './env';
 import {
   type Names,
+  DAY,
   HELP,
   heroName,
   UserError,
   parseCommand,
   queryWindow
 } from './commands';
-import { Data, builds, cardArt, heroes, names, type CardArt } from './data';
+import {
+  Data,
+  isLegacyUuid,
+  isSdkAccountId,
+  builds,
+  cardArt,
+  heroes,
+  names,
+  type CardArt
+} from './data';
 import { decodeBundle, readBounded } from './bundle';
 import type { BundleRef, Run } from './model';
 import { accepted, heroBaseline } from './stats';
@@ -35,6 +45,82 @@ interface Hooks {
   mark?: (step: string, value?: number) => void;
   image?: () => void;
 }
+async function reportBundles(
+  data: Data,
+  player: Awaited<ReturnType<Data['resolve']>>,
+  reportFrom: number,
+  now: number,
+  signal: AbortSignal
+) {
+  const legacy = isLegacyUuid(player.account_id);
+  const cutoff = now - 3 * DAY;
+  const sdkIds = new Set<string>();
+  const refs = new Map<string, BundleRef>();
+  let recent = false;
+  let pages = 0;
+  async function collect(account: string, from: number) {
+    let cursor: Awaited<ReturnType<Data['page']>>['next_after'] = null;
+    do {
+      signal.throwIfAborted();
+      if (++pages > MAX_PAGES)
+        throw new UserError('上传记录过多，请缩短查询时间后重试。');
+      const page = await data.page(account, from, now, cursor);
+      for (const ref of page.items) {
+        const uploader = ref.uploader_account_id ?? account;
+        if (isSdkAccountId(uploader)) sdkIds.add(uploader);
+        if (ref.stored_at_ms >= cutoff) recent = true;
+        if (ref.stored_at_ms >= reportFrom && !refs.has(ref.bundle_id))
+          refs.set(ref.bundle_id, { ...ref, uploader_account_id: uploader });
+      }
+      cursor = page.next_after;
+    } while (cursor);
+  }
+  // Short reports still need the full inactivity window before changing a binding.
+  await collect(
+    player.account_id,
+    legacy ? Math.min(reportFrom, cutoff) : reportFrom
+  );
+  const name = player.display_name;
+  if (legacy && sdkIds.size === 1) {
+    await data
+      .upgradeLegacyBinding(player.account_id, [...sdkIds][0])
+      .catch(() => {});
+  } else if (
+    legacy &&
+    !sdkIds.size &&
+    !recent &&
+    name.trim() &&
+    !name.startsWith('account:') &&
+    !isLegacyUuid(name) &&
+    !isSdkAccountId(name)
+  ) {
+    const found = await data.players({ name }).catch(() => null);
+    if (found && !found.has_more) {
+      const matches = found.players.filter((p) => isSdkAccountId(p.account_id));
+      if (matches.length === 1) {
+        const sdk = matches[0];
+        await collect(sdk.account_id, reportFrom);
+        await data
+          .upgradeLegacyBinding(
+            player.account_id,
+            sdk.account_id,
+            sdk.display_name
+          )
+          .catch(() => {});
+      }
+    }
+  }
+  const limited = refs.size > MAX_BUNDLES;
+  const selected = [...refs.values()]
+    .sort(
+      (a, b) =>
+        a.stored_at_ms - b.stored_at_ms ||
+        a.bundle_id.localeCompare(b.bundle_id)
+    )
+    .slice(-MAX_BUNDLES);
+  return { selected, limited };
+}
+
 export async function replyFor(
   job: Job,
   env: Env,
@@ -90,28 +176,13 @@ export async function replyFor(
   const runs: Run[] = [];
   let downloaded = 0;
   let skipped = 0;
-  let cursor: Awaited<ReturnType<Data['page']>>['next_after'] = null;
-  let selected: BundleRef[] = [];
-  let limited = false;
-  let pages = 0;
-  do {
-    signal.throwIfAborted();
-    if (pages >= MAX_PAGES)
-      throw new UserError('上传记录过多，请缩短查询时间后重试。');
-    const page = await data.page(player.account_id, window.from, now, cursor);
-    pages++;
-    selected.push(...page.items);
-    selected.sort(
-      (a, b) =>
-        a.stored_at_ms - b.stored_at_ms ||
-        a.bundle_id.localeCompare(b.bundle_id)
-    );
-    if (selected.length > MAX_BUNDLES) {
-      limited = true;
-      selected = selected.slice(-MAX_BUNDLES);
-    }
-    cursor = page.next_after;
-  } while (cursor);
+  const { selected, limited } = await reportBundles(
+    data,
+    player,
+    window.from,
+    now,
+    signal
+  );
   const downloads = new Map<number, Promise<Uint8Array>>();
   const download = (i: number) => {
     const ref = selected[i];
@@ -131,7 +202,11 @@ export async function replyFor(
     downloaded++;
     let run: Run;
     try {
-      run = await decodeBundle(bytes, ref, player.account_id);
+      run = await decodeBundle(
+        bytes,
+        ref,
+        ref.uploader_account_id ?? player.account_id
+      );
     } catch {
       skipped++;
       continue;
@@ -155,7 +230,9 @@ export async function replyFor(
         : '这段时间没有符合条件的已上传完成局。刚结束的对局请等上传完成后再查。'
     );
   const input: ReportInput = {
-    name: player.display_name,
+    name: player.display_name.startsWith('account:')
+      ? player.account_id
+      : player.display_name,
     runs,
     from: window.from,
     before: window.before,

@@ -96,6 +96,27 @@ interface Player {
   account_id: string;
   display_name: string;
 }
+export function isLegacyUuid(id: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    id
+  );
+}
+export function isSdkAccountId(id: string) {
+  return (
+    /^[1-9][0-9]{0,18}$/.test(id) && BigInt(id) <= 9_223_372_036_854_775_807n
+  );
+}
+export function isZeroUuid(id: string) {
+  return id.toLowerCase() === '00000000-0000-0000-0000-000000000000';
+}
+function preferUniqueSdk(candidates: readonly Player[]): Player | null {
+  if (candidates.length < 2) return null;
+  const others = candidates.filter((p) => !isLegacyUuid(p.account_id));
+  return others.length === 1 && isSdkAccountId(others[0].account_id)
+    ? others[0]
+    : null;
+}
+
 interface BundlePage {
   window: { stored_from_ms: number; stored_before_ms: number };
   items: BundleRef[];
@@ -130,6 +151,23 @@ export class Data {
         : {})
     });
   }
+  players(query: { name: string } | { account_id: string }) {
+    return this.get<{ players: Player[]; has_more: boolean }>(
+      '/bot/players',
+      query
+    );
+  }
+  async upgradeLegacyBinding(
+    oldId: string,
+    newId: string,
+    displayName?: string
+  ) {
+    await this.env.DB.prepare(
+      'UPDATE bindings SET account_id=?2, display_name=COALESCE(?3, display_name) WHERE account_id=?1'
+    )
+      .bind(oldId, newId, displayName ?? null)
+      .run();
+  }
   async bind(
     member: string,
     name: string,
@@ -139,25 +177,27 @@ export class Data {
     let player: Player;
     if (name.startsWith('account:')) {
       const id = name.slice(8);
-      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))
+      if (isZeroUuid(id) || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))
         throw new UserError('游戏账号 ID 格式不正确。');
-      if (!(await this.page(id, from, before)).items.length)
+      const found = await this.players({ account_id: id }).catch(() => null);
+      player = found?.players?.[0] ?? { account_id: id, display_name: id };
+      if (!(await this.page(player.account_id, from, before)).items.length)
         throw new UserError('这个账号最近7天没有上传记录，请先完成一局。');
-      player = { account_id: id, display_name: name };
     } else {
-      const found = await this.get<{ players: Player[]; has_more: boolean }>(
-        '/bot/players',
-        { name }
-      );
+      const found = await this.players({ name });
       if (!found.players.length)
         throw new UserError(
           '最近7天没有找到这个游戏名。请确认拼写并完成一局；名字索引未收录时，可用「绑定 account:游戏账号ID」。'
         );
-      if (found.players.length > 1 || found.has_more)
+      const choice =
+        found.players.length === 1
+          ? found.players[0]
+          : preferUniqueSdk(found.players);
+      if (found.has_more || !choice)
         throw new UserError(
           `有多个同名账号，请用「绑定 account:账号ID」选择：\n${found.players.map((p) => p.account_id).join('\n')}`
         );
-      player = found.players[0];
+      player = choice;
     }
     await this.env.DB.prepare(
       'INSERT INTO bindings(member_openid, account_id, display_name) VALUES (?1, ?2, ?3) ON CONFLICT(member_openid) DO UPDATE SET account_id=excluded.account_id, display_name=excluded.display_name'
@@ -191,9 +231,7 @@ export class Data {
       candidates = [{ account_id: name.slice(8), display_name: name }];
     else {
       const [recent, saved] = await Promise.all([
-        this.get<{ players: Player[] }>('/bot/players', {
-          name
-        }),
+        this.players({ name }),
         this.env.DB.prepare(
           'SELECT DISTINCT account_id, display_name FROM bindings WHERE display_name=?1'
         )
@@ -233,6 +271,8 @@ export class Data {
     if (visible.length > 1) {
       const active = visible.filter((p) => recentIds.has(p.account_id));
       if (active.length === 1) return active[0];
+      const sdk = preferUniqueSdk(active.length ? active : visible);
+      if (sdk) return sdk;
       throw new UserError(
         `有多个已绑定的同名玩家，请使用「战绩 account:账号ID」：\n${visible.map((p) => p.account_id).join('\n')}`
       );

@@ -32,6 +32,7 @@ export interface Run {
   battles: Battle[];
 }
 export interface BundleRef {
+  uploader_account_id?: string;
   bundle_id: string;
   run_id: string;
   sha256: string;
