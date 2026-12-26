@@ -24,6 +24,25 @@ public sealed class TouchGraphicsTests : IDisposable
         File.Delete(_path);
     }
 
+    [Theory]
+    [InlineData(0, 0, false, false)]
+    [InlineData(1, 0, false, false)]
+    [InlineData(0, 1, false, true)]
+    [InlineData(2, 0, false, true)]
+    [InlineData(3, 0, false, true)]
+    [InlineData(0, 0, true, true)]
+    public void Ios_uploads_defer_for_low_power_serious_heat_or_playback(
+        int thermal,
+        int lowPower,
+        bool playing,
+        bool expected
+    )
+    {
+        var governor = new TouchPowerGovernor();
+        governor.PollThermal(0, () => thermal, () => lowPower);
+        Assert.Equal(expected, governor.DeferUploads(playing));
+    }
+
     [Fact]
     public void Touch_choices_apply_and_persist_without_a_desktop_graphics_controller()
     {

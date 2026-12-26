@@ -21,7 +21,7 @@ internal sealed class BackgroundUploadPump : MonoBehaviour
     }
 
     private void Update() =>
-        _pump?.Tick(Time.unscaledTime, deferBackground: TouchGraphics.LowPowerMode);
+        _pump?.Tick(Time.unscaledTime, deferBackground: TouchGraphics.DeferUploads);
 
     private void OnDestroy()
     {

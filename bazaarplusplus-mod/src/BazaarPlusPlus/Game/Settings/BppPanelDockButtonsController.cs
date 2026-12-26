@@ -149,7 +149,11 @@ internal sealed class BppPanelDockButtonsController
         ApplyVisibility();
     }
 
-    private void OnRectTransformDimensionsChange() => SyncDockButtonPlacement();
+    private void OnRectTransformDimensionsChange()
+    {
+        if (isActiveAndEnabled)
+            _layoutSync.MarkDimensionsChanged();
+    }
 
     private void SyncDockButtonPlacement()
     {

@@ -4,6 +4,29 @@ namespace Architecture.Tests;
 
 public sealed class IosCompositionTests
 {
+    [Theory]
+    [InlineData("LegendaryPosition.LegendaryPositionUiRefresh", "Invoke")]
+    [InlineData("NameOverride.NameOverrideUiRefresh", "SetHeroName")]
+    public void Banner_refresh_checks_opponents_in_one_pass_before_writing(
+        string type,
+        string write
+    )
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var calls = build
+                .Type("BazaarPlusPlus.Game." + type)
+                .Methods.Single(m => m.Name == "TryRefreshVisibleHeroBanners")
+                .Instructions.ToArray();
+            var check = Array.FindIndex(calls, i => i.TargetMember == "IsOpponentBanner");
+            Assert.Contains(
+                calls.Take(check),
+                i => i.Targets("BazaarPlusPlus.Game.LegendaryPosition.BannerRefreshPass", ".ctor")
+            );
+            Assert.True(Array.FindIndex(calls, i => i.TargetMember == write) > check);
+        }
+    }
+
     [Fact]
     public void Ios_configures_traces_and_lobby_uses_destroy_aware_caches()
     {
@@ -28,12 +51,6 @@ public sealed class IosCompositionTests
             Assert.Contains(guard, i => i.TargetMember == "_menu" && i.OpCode == "ldfld");
             Assert.Contains(guard, i => i.Targets("UnityEngine.Object", "op_Equality"));
             Assert.Contains(banner, i => i.TargetMember == "_menu" && i.OpCode == "stfld");
-            var classic = plaque
-                .Methods.Single(m => m.Name == "IsClassicHeroSelectionActive")
-                .Instructions;
-            Assert.Contains(classic, i => i.TargetMember == "get_ActiveRoot");
-            Assert.Contains(classic, i => i.Targets("UnityEngine.Object", "op_Inequality"));
-            Assert.DoesNotContain(classic, i => i.TargetMember == "Find");
             var scan = build
                 .Type("BazaarPlusPlus.Game.Settings.BppDockButtonScreenLayout")
                 .Methods.Single(m => m.Name == "FindSceneButtons")

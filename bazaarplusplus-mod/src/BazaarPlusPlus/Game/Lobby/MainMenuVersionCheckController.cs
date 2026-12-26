@@ -22,8 +22,6 @@ internal sealed class MainMenuVersionCheckController : MonoBehaviour
     private Task? _checkTask;
     private int _observedRevision;
 
-    private void Awake() { }
-
     public void Initialize(IBppServices services)
     {
         var platformKey = HostPlatformKey.Current;

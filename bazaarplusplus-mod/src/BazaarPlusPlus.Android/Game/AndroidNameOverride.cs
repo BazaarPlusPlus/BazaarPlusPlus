@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Android.GameInterop;
+using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.NameOverride;
 using Il2Cpp;
 using Il2CppTheBazaar;
@@ -16,11 +17,17 @@ internal static class AndroidNameOverride
         if (string.IsNullOrWhiteSpace(profileName) || string.IsNullOrWhiteSpace(displayName))
             return;
 
+        using var pass = new BannerRefreshPass();
         foreach (
             var banner in Object.FindObjectsByType<HeroBannerController>(FindObjectsSortMode.None)
         )
         {
-            if (banner == null || !banner.isActiveAndEnabled || banner._heroName == null)
+            if (
+                banner == null
+                || banner.WasCollected
+                || !banner.isActiveAndEnabled
+                || banner._heroName == null
+            )
                 continue;
             if (
                 NameOverrideRules.ShouldRefreshBanner(
@@ -39,7 +46,12 @@ internal static class AndroidNameOverride
     {
         if (banner == null || banner.WasCollected)
             return false;
-        var bannerId = banner.GetInstanceID();
+        return BannerRefreshPass.IsOpponent(banner.GetInstanceID(), CollectOpponentBannerIds);
+    }
+
+    private static HashSet<int> CollectOpponentBannerIds()
+    {
+        var ids = new HashSet<int>();
         foreach (
             var transition in Object.FindObjectsByType<SearchOpponentTransition>(
                 FindObjectsInactive.Include,
@@ -47,10 +59,15 @@ internal static class AndroidNameOverride
             )
         )
         {
-            var opponent = transition?._opponentView?._bannerController;
-            if (opponent != null && !opponent.WasCollected && opponent.GetInstanceID() == bannerId)
-                return true;
+            if (transition == null || transition.WasCollected)
+                continue;
+            var view = transition._opponentView;
+            if (view == null || view.WasCollected)
+                continue;
+            var opponent = view._bannerController;
+            if (opponent != null && !opponent.WasCollected)
+                ids.Add(opponent.GetInstanceID());
         }
-        return false;
+        return ids;
     }
 }

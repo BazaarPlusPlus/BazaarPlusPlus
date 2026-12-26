@@ -17,6 +17,29 @@ public sealed class AndroidPatchTargetTests
             .Single(attribute => attribute.Key == key)
             .Value!;
 
+    [Theory]
+    [InlineData("AndroidRankDisplay", "UpdateRank")]
+    [InlineData("AndroidNameOverride", "SetHeroName")]
+    public void Banner_refresh_checks_opponents_in_one_pass_before_writing(
+        string type,
+        string write
+    )
+    {
+        using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
+        var refresh = host.GetType("BazaarPlusPlus.Android.Game." + type)
+            .Methods.Single(m => m.Name == "TryRefreshVisibleHeroBanners");
+        var calls = refresh
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Where(m =>
+                m.DeclaringType.Name == "BannerRefreshPass"
+                || m.Name == "IsOpponent"
+                || m.Name == write
+            )
+            .Select(m => m.Name);
+        Assert.Equal([".ctor", "IsOpponent", write], calls);
+    }
+
     [Fact]
     public void Every_Harmony_patch_has_one_target_and_matching_parameter_bindings()
     {

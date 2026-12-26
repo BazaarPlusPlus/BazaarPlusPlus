@@ -289,6 +289,8 @@ internal sealed class TouchPowerGovernor
         return changed;
     }
 
+    internal bool DeferUploads(bool playing) => LowPowerMode || ThermalTier >= 2 || playing;
+
     internal int ResolveTargetFrameRate(int userTargetFps) =>
         ResolveTargetFrameRate(userTargetFps, _thermalGovernor.Tier, LowPowerMode);
 
@@ -414,6 +416,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
     private string? _initialQualityLog;
     private string? _initialUrpLog;
     internal static bool LowPowerMode { get; private set; }
+    internal static bool DeferUploads { get; private set; }
     private bool _thermalScaleCapApplied;
     private PerformanceController? _controller;
     private float? _originalFrameTime;
@@ -443,6 +446,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
                 IosNativeThermalReader.GetLowPowerMode
             );
             LowPowerMode = _powerGovernor.LowPowerMode;
+            DeferUploads = _powerGovernor.DeferUploads(playing);
             if (policyChanged)
             {
                 MobileRenderSettings.SetThermalRenderScaleCap(
@@ -629,6 +633,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
     public void Dispose()
     {
         LowPowerMode = false;
+        DeferUploads = false;
         if (Screen.sleepTimeout != _originalSleep)
             Screen.sleepTimeout = _originalSleep;
         if (_powerGovernor != null && OnDemandRendering.renderFrameInterval != 1)

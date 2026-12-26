@@ -1,4 +1,5 @@
 #nullable enable
+using System.Reflection;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.Patches;
@@ -11,6 +12,17 @@ namespace BazaarPlusPlus.Game.LegendaryPosition;
 
 internal static class LegendaryPositionUiRefresh
 {
+    private static readonly MethodInfo? UpdateRankMethod = AccessTools.Method(
+        typeof(HeroBannerController),
+        "UpdateRank",
+        [typeof(ERank), typeof(int), typeof(int?)]
+    );
+    private static readonly MethodInfo? SetLeaderboardPositionMethod = AccessTools.Method(
+        typeof(HeroBannerController),
+        "SetLeaderboardPosition",
+        [typeof(int?)]
+    );
+
     internal static void TryRefreshVisibleDisplays()
     {
         MainMenuRankPlaqueController.RequestRefresh();
@@ -32,17 +44,7 @@ internal static class LegendaryPositionUiRefresh
         if (banners == null || banners.Length == 0)
             return;
 
-        var updateRank = AccessTools.Method(
-            typeof(HeroBannerController),
-            "UpdateRank",
-            [typeof(ERank), typeof(int), typeof(int?)]
-        );
-        var setLeaderboardPosition = AccessTools.Method(
-            typeof(HeroBannerController),
-            "SetLeaderboardPosition",
-            [typeof(int?)]
-        );
-
+        using var pass = new BannerRefreshPass();
         foreach (var banner in banners)
         {
             if (
@@ -52,10 +54,10 @@ internal static class LegendaryPositionUiRefresh
             )
                 continue;
 
-            if (updateRank != null && rankEnum.HasValue)
-                updateRank.Invoke(banner, [rankEnum.Value, division, leaderboardPosition]);
+            if (UpdateRankMethod != null && rankEnum.HasValue)
+                UpdateRankMethod.Invoke(banner, [rankEnum.Value, division, leaderboardPosition]);
             else
-                setLeaderboardPosition?.Invoke(banner, [leaderboardPosition]);
+                SetLeaderboardPositionMethod?.Invoke(banner, [leaderboardPosition]);
         }
     }
 

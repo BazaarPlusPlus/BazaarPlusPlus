@@ -21,6 +21,7 @@ internal static class NameOverrideUiRefresh
         if (banners == null || banners.Length == 0)
             return;
 
+        using var pass = new BannerRefreshPass();
         foreach (var banner in banners)
         {
             if (banner == null || !banner.isActiveAndEnabled || banner._heroName == null)
