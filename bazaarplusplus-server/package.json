@@ -23,7 +23,7 @@
     "zod-openapi": "6.0.3"
   },
   "devDependencies": {
-    "@cfworker/json-schema": "4.1.8",
+    "@cfworker/json-schema": "4.1.9",
     "@cloudflare/vitest-pool-workers": "0.23.0",
     "@cloudflare/workers-types": "5.20261210.1",
     "@types/node": "^26.6.12",
