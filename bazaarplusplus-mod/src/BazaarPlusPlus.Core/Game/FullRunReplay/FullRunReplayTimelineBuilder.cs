@@ -1,3 +1,4 @@
+using System.Globalization;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Storage.RunLog;
 using Newtonsoft.Json;
@@ -62,7 +63,7 @@ public static class FullRunReplayTimelineBuilder
                 (args?["desiredSockets"] as JArray)
                     ?.OfType<JValue>()
                     .Where(v => v.Value != null)
-                    .Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .Select(v => v.ToString(CultureInfo.InvariantCulture))
                     .ToArray()
                     ?? [],
                 group.Frames.AsReadOnly(),
@@ -95,7 +96,7 @@ public static class FullRunReplayTimelineBuilder
             {
                 current = new Group(row);
                 if (
-                    row.Command == "SendInitializeRun"
+                    row.Command is "SendInitializeRun" or "ReestablishSession"
                     && groups.Count == 1
                     && setup.Frames.Count == 0
                 )
@@ -132,9 +133,11 @@ public static class FullRunReplayTimelineBuilder
                         current = null;
                 }
             }
-            else if (row.Kind is "pve_combat_recorded" or "pvp_combat_recorded")
+            else if (row.Kind == "pve_combat_recorded")
                 current = null;
         }
+        if (groups.Count > 1 && setup.Command == null && setup.Frames.Count == 0)
+            groups.RemoveAt(0);
         return groups;
     }
 
@@ -174,17 +177,20 @@ public static class FullRunReplayTimelineBuilder
     )
     {
         var remaining = battles.ToList();
-        // Reserve exact matches before using sequential fallback for missing or drifted hours.
-        foreach (var exact in new[] { true, false })
+        // Reserve exact slots first, then same-day battles. Only unknown days permit
+        // sequential fallback so an incomplete archive cannot shift all later fights.
+        Match((s, b) => s.Day == b.Day && s.Hour == b.Hour);
+        Match((s, b) => s.Day.HasValue && s.Day == b.Day);
+        Match((s, b) => !s.Day.HasValue || !b.Day.HasValue);
+
+        void Match(Func<FullRunReplayStep, FullRunPvpBattleRecord, bool> matches)
         {
             for (int i = 0; i < steps.Count && remaining.Count > 0; i++)
             {
                 var step = steps[i];
                 if (step.Kind != PvpCombat || step.PvpBattle != null)
                     continue;
-                var index = exact
-                    ? remaining.FindIndex(b => b.Day == step.Day && b.Hour == step.Hour)
-                    : 0;
+                var index = remaining.FindIndex(b => matches(step, b));
                 if (index < 0)
                     continue;
                 var battle = remaining[index];
@@ -221,11 +227,18 @@ public static class FullRunReplayTimelineBuilder
 
     private static string? Scalar(JObject? obj, string key) =>
         obj?[key] is JValue { Value: not null } value
-            ? value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            ? value.ToString(CultureInfo.InvariantCulture)
             : null;
 
     private static int? Number(JObject obj, string key) =>
-        int.TryParse(Scalar(obj, key), out var value) ? value : null;
+        int.TryParse(
+            Scalar(obj, key),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var value
+        )
+            ? value
+            : null;
 
     private static FullRunReplayStepKind CommandKind(string? command) =>
         command switch

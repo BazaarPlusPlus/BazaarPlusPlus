@@ -234,10 +234,174 @@ public sealed class FullRunReplayTests
         Assert.False(FullRunReplayGuard.IsActive);
     }
 
+    [Theory]
+    [InlineData("ReestablishSession")]
+    [InlineData("SendSelectEncounter")]
+    [InlineData(null)]
+    public void SetupStartsAtFirstRecordedFrames(string? command)
+    {
+        var events = new List<FullRunStreamEventRecord>
+        {
+            Msg(3),
+            Msg(4),
+            Cmd(5, "ReestablishSession"),
+            Msg(6),
+        };
+        if (command != null)
+            events.Insert(0, Cmd(1, command));
+        var steps = FullRunReplayTimelineBuilder
+            .Build(Run() with { Events = events }, Inspect)
+            .Steps;
+        Assert.Equal(2, steps.Count);
+        Assert.Equal(Setup, steps[0].Kind);
+        Assert.Equal(command, steps[0].Command);
+        Assert.Equal(new long[] { 3, 4 }, steps[0].Messages.Select(m => m.Seq));
+        Assert.Equal("ReestablishSession", steps[1].Command);
+    }
+
+    [Fact]
+    public void DelayedBattleRecordDoesNotSplitAnUnlinkedCommand()
+    {
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(3),
+                Msg(4),
+                Cmd(5, "SendSelectEncounter"),
+                new(6, 6, "pvp_combat_recorded"),
+                Msg(8),
+            ],
+        };
+        var steps = FullRunReplayTimelineBuilder.Build(run, Inspect).Steps;
+        Assert.Equal(2, steps.Count);
+        Assert.Equal(8, Assert.Single(steps[1].Messages).Seq);
+    }
+
+    [Fact]
+    public void MissingHoursPreserveSuccessivePveFights()
+    {
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(3),
+                Msg(4),
+                Msg(14),
+                new(15, 15, "pve_combat_recorded", PayloadJson: """{"day":1,"frame_count":40}"""),
+                Msg(16),
+                Msg(17),
+                new(18, 18, "pve_combat_recorded", PayloadJson: """{"day":1,"frame_count":60}"""),
+            ],
+        };
+        var steps = FullRunReplayTimelineBuilder
+            .Build(run, b => b[0] == 17 ? Inspect([14]) : Inspect(b))
+            .Steps;
+        Assert.Equal(
+            new int?[] { 40, 60 },
+            steps.Where(s => s.Kind == PveCombat).Select(s => s.PveSummary?.FrameCount)
+        );
+    }
+
+    [Fact]
+    public void DriftedHourPrefersSameDayAndNeverTakesAnotherKnownDay()
+    {
+        var other = Run().Battles[1] with { Day = 2 };
+        var run = Run() with { Battles = [other, Run().Battles[0]] };
+        Assert.Equal(
+            "wrong",
+            FullRunReplayTimelineBuilder.Build(run, Inspect).Steps[7].PvpBattle?.BattleId
+        );
+        Assert.Null(
+            FullRunReplayTimelineBuilder
+                .Build(run with { Battles = [other] }, Inspect)
+                .Steps[7]
+                .PvpBattle
+        );
+    }
+
+    [Fact]
+    public async Task UnknownDayAdvancesToFirstKnownDay()
+    {
+        var session = new FullRunReplaySession(new Host());
+        try
+        {
+            await session.StartAsync(Run() with { Events = [Msg(4), Msg(20)] });
+            Assert.Null(session.Snapshot.CurrentStep!.Day);
+            Assert.True(session.Snapshot.CanStepNextDay);
+            await session.StepNextDayAsync();
+            Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CancellationPreservesPositionAndRestartRepairsHostFailure()
+    {
+        var host = new Host();
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.StepNextAsync(new CancellationToken(true));
+            Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+            Assert.NotNull(session.Snapshot.StatusMessage);
+            Assert.Empty(host.Applied);
+            await session.StepNextAsync();
+            host.Pause = new();
+            host.Pause.SetException(new InvalidOperationException("apply failed"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.StepNextAsync());
+            Assert.Equal(FullRunReplayPhase.Faulted, session.Snapshot.Phase);
+            Assert.Equal(1, session.Snapshot.CurrentIndex);
+            await session.RestartAsync();
+            Assert.Equal(0, Assert.Single(host.Resets));
+            Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+            Assert.Equal(0, session.Snapshot.CurrentIndex);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PvpHandoffFailureLeavesNavigationAvailable(bool cancel)
+    {
+        var host = new Host
+        {
+            PvpError = cancel
+                ? new OperationCanceledException()
+                : new InvalidOperationException("no payload"),
+        };
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.StepNextDayAsync();
+            await session.StepPreviousAsync();
+            await session.PlayCurrentPvpAsync();
+            Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+            Assert.NotNull(session.Snapshot.StatusMessage);
+            Assert.Equal(7, session.Snapshot.CurrentIndex);
+            await session.StepNextAsync();
+            Assert.Equal(8, session.Snapshot.CurrentIndex);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
+
     private sealed class Host : IFullRunReplayHost
     {
         public bool StartSuccess = true;
         public bool FailExit;
+        public Exception? PvpError;
         public int Exits;
         public TaskCompletionSource? Pause;
         public List<(int, bool)> Applied { get; } = new();
@@ -275,6 +439,8 @@ public sealed class FullRunReplayTests
             CancellationToken ct
         )
         {
+            if (PvpError != null)
+                throw PvpError;
             Played = battle.BattleId;
             return Task.CompletedTask;
         }

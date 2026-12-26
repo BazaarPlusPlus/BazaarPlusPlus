@@ -117,7 +117,8 @@ public sealed class FullRunReplaySession(
     public Task StepPreviousAsync(CancellationToken ct = default) =>
         NavigateAsync(() => index - 1, true, ct);
 
-    public Task RestartAsync(CancellationToken ct = default) => NavigateAsync(() => 0, true, ct);
+    public Task RestartAsync(CancellationToken ct = default) =>
+        NavigateAsync(() => 0, true, ct, restart: true);
 
     public Task StepNextDecisionAsync(CancellationToken ct = default) =>
         NavigateAsync(() => FindNext(false), false, ct);
@@ -129,32 +130,55 @@ public sealed class FullRunReplaySession(
     {
         var steps = timeline!.Steps;
         for (int i = index + 1; i < steps.Count; i++)
-            if (nextDay ? steps[i].Day > steps[index].Day : steps[i].IsDecisionStep)
+        {
+            if (
+                !nextDay ? steps[i].IsDecisionStep
+                : steps[index].Day is { } currentDay ? steps[i].Day > currentDay
+                : steps[i].Day.HasValue
+            )
                 return i;
+        }
         return -1;
     }
 
-    private Task NavigateAsync(Func<int> destination, bool reset, CancellationToken ct) =>
-        RunReadyAsync(async () =>
-        {
-            var target = destination();
-            var run = timeline!;
-            if (target < 0 || target >= run.Steps.Count)
-                return;
-            Publish(Stepping);
-            if (reset)
+    private Task NavigateAsync(
+        Func<int> destination,
+        bool reset,
+        CancellationToken ct,
+        bool restart = false
+    ) =>
+        RunReadyAsync(
+            async () =>
             {
-                await host.ResetToStepAsync(run, target, ct);
-                index = target;
-                return;
-            }
-            while (index < target)
-            {
-                ct.ThrowIfCancellationRequested();
-                await host.ApplyStepAsync(run.Steps[index + 1], index + 1 < target, ct);
-                index++;
-            }
-        });
+                var target = destination();
+                var run = timeline!;
+                if (target < 0 || target >= run.Steps.Count)
+                    return;
+                if (ct.IsCancellationRequested && snapshot.Phase == Ready)
+                {
+                    Publish(Ready, "Navigation cancelled.");
+                    return;
+                }
+                Publish(Stepping);
+                if (reset)
+                {
+                    await host.ResetToStepAsync(run, target, ct);
+                    index = target;
+                    return;
+                }
+                while (index < target)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        Publish(Ready, "Navigation cancelled.");
+                        return;
+                    }
+                    await host.ApplyStepAsync(run.Steps[index + 1], index + 1 < target, ct);
+                    index++;
+                }
+            },
+            restart
+        );
 
     public Task PlayCurrentPvpAsync(CancellationToken ct = default) =>
         RunReadyAsync(async () =>
@@ -163,16 +187,29 @@ public sealed class FullRunReplaySession(
                 return;
             var step = snapshot.CurrentStep!;
             Publish(PlayingPvp);
-            await host.PlayPvpCombatAsync(step, step.PvpBattle!, ct);
+            try
+            {
+                await host.PlayPvpCombatAsync(step, step.PvpBattle!, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                Publish(Ready, "PvP playback cancelled.");
+            }
+            catch (Exception ex)
+            {
+                Publish(Ready, "PvP playback failed. " + ex.Message);
+            }
         });
 
-    private async Task RunReadyAsync(Func<Task> operation)
+    private async Task RunReadyAsync(Func<Task> operation, bool restart = false)
     {
         if (!gate.Wait(0))
             return;
         try
         {
-            if (snapshot.Phase != Ready)
+            var canRecover =
+                restart && snapshot.Phase == Faulted && guard != null && timeline != null;
+            if (snapshot.Phase != Ready && !canRecover)
                 return;
             await operation();
             if (snapshot.Phase != Ready)

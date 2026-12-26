@@ -53,6 +53,14 @@ public sealed class RunLoggingPipelineTests : IDisposable
         using (FullRunReplayGuard.Begin("recorded"))
         {
             h.Activate(bus, "recorded");
+            bus.Publish(
+                new PvpBattleRecorded
+                {
+                    BattleId = "late",
+                    RunId = "live",
+                    CombatKind = "PVPCombat",
+                }
+            );
             bus.Publish(new RunMessageStreamFrameObserved { Message = [1] });
             h.EndRun(bus, RunExitKind.Completed);
         }

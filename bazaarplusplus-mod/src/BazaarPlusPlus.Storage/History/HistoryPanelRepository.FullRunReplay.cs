@@ -35,6 +35,7 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
         using var transaction = connection.BeginTransaction(deferred: true);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        command.CommandTimeout = 2;
         command.Parameters.AddWithValue("$run", runId);
         command.CommandText = $"""
             SELECT hero, game_mode, final_day, victories, losses, status FROM runs WHERE run_id = $run;
@@ -44,7 +45,7 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
             ORDER BY seq;
             SELECT battle_id, day, hour, opponent_name, opponent_hero, result, local_payload_state
             FROM battles WHERE run_id = $run AND source = 'LOCAL'
-            ORDER BY day, hour, recorded_at_ms;
+            ORDER BY day IS NULL, day, hour IS NULL, hour, recorded_at_ms;
             """;
         using var reader = command.ExecuteReader();
         if (!reader.Read())

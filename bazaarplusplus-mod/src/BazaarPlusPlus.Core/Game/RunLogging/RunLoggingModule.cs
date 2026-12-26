@@ -408,7 +408,7 @@ public sealed class RunLoggingModule : IBppFeature
     {
         try
         {
-            var inRun = _runContext.IsInGameRun;
+            var inRun = !FullRunReplayGuard.IsActive && _runContext.IsInGameRun;
             if (!string.Equals(recorded.CombatKind, "PVPCombat", StringComparison.Ordinal))
                 return;
 

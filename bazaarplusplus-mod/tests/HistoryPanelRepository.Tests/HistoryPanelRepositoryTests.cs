@@ -23,12 +23,15 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         RunLogSchema.EnsureInitialized(connection);
         InsertRun(connection, "run", 100, 200);
         InsertRun(connection, "other", 50, 70);
+        InsertLocalBattle(connection, "unknown-day", "run");
+        InsertLocalBattle(connection, "unknown-hour", "run");
         InsertLocalBattle(connection, "later", "run");
         InsertLocalBattle(connection, "first", "run");
         InsertLocalBattle(connection, "unrelated", "other");
         ExecuteSql(
             path,
             """
+            UPDATE battles SET day=1 WHERE battle_id='unknown-hour';
             UPDATE battles SET day=2,hour=5 WHERE battle_id='later';
             UPDATE battles SET day=1,hour=6,opponent_name='Rival',local_payload_state='ready' WHERE battle_id='first';
             INSERT INTO run_events (run_id,seq,ts_at_ms,kind,payload_json) VALUES
@@ -47,6 +50,16 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         var runs = repository.ListRuns(new(Limit: 10)).Rows;
         Xunit.Assert.True(runs.Single(r => r.RunId == "run").HasFullRunReplay);
         Xunit.Assert.False(runs.Single(r => r.RunId == "other").HasFullRunReplay);
+        var model = new HistoryPanelViewModel
+        {
+            Runs = [runs.Single(r => r.RunId == "run")],
+            SectionMode = HistorySectionMode.Runs,
+        };
+        Xunit.Assert.True(model.HasFullRunReplay);
+        model.SectionMode = HistorySectionMode.Ghost;
+        Xunit.Assert.False(model.HasFullRunReplay);
+        model.SectionMode = HistorySectionMode.Favorites;
+        Xunit.Assert.False(model.HasFullRunReplay);
         Xunit.Assert.Null(repository.LoadFullRunReplay("missing"));
         var replay = repository.LoadFullRunReplay("run")!;
         Xunit.Assert.Equal("Vanessa", replay.Hero);
@@ -59,7 +72,10 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         Xunit.Assert.Equal(2, replay.Events[2].RespondsToCommand);
         Xunit.Assert.Equal(103, replay.Events[2].TsAtMs);
         Xunit.Assert.Equal(new byte[] { 1, 2 }, replay.Events[2].MessageBytes);
-        Xunit.Assert.Equal(new[] { "first", "later" }, replay.Battles.Select(b => b.BattleId));
+        Xunit.Assert.Equal(
+            new[] { "first", "unknown-hour", "later", "unknown-day" },
+            replay.Battles.Select(b => b.BattleId)
+        );
         Xunit.Assert.Equal("Rival", replay.Battles[0].OpponentName);
         Xunit.Assert.Equal("ready", replay.Battles[0].LocalPayloadState);
     }
