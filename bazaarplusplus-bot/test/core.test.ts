@@ -298,3 +298,31 @@ test('hero reports distinguish scored and completed denominators and render buil
     '瓦内莎 40%'
   );
 });
+
+test.each([1, 3, 7] as const)(
+  'midnight keeps the selected %i-day label and resolves CSS aliases',
+  (days) => {
+    const input = {
+      name: '玩家',
+      runs: [sample],
+      names,
+      ...queryWindow(Date.parse('2026-08-04T00:00:00+08:00'), days),
+      art: {},
+      skipped: 0
+    };
+    const html = statsHtml(input);
+    const label = days === 1 ? '今日' : '近' + days + '天';
+    expect(html).toContain(label);
+    expect(statsText(input)).toContain(label);
+    expect(html).toContain('--bpp-hero-unknown:var(--bpp-text-3)');
+    expect(html).not.toMatch(/--bpp-[a-z0-9-]+:\{[a-z0-9-]+\}/);
+  }
+);
+test('unknown hero suggestions use Chinese names without CDN translations', () => {
+  expect(parseCommand('瓦内莎', { heroes: {}, names: {} }).hero).toBe(
+    'Vanessa'
+  );
+  expect(() => parseCommand('英雄 ?', { heroes: {}, names: {} })).toThrow(
+    '凡妮莎'
+  );
+});

@@ -200,3 +200,72 @@ test.each([401, 403])(
     expect(fetchMock).toHaveBeenCalledTimes(4);
   }
 );
+
+test('invalid token lifetime falls back to 7200 seconds and still refreshes early', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+  const mock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({ access_token: 'first', expires_in: 'invalid' })
+    )
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(
+      Response.json({ access_token: 'second', expires_in: 7200 })
+    )
+    .mockResolvedValueOnce(Response.json({}));
+  const client = new QQClient(env, new AbortController().signal);
+  await client.text(job, 'hi');
+  clock.mockReturnValue(7079999);
+  await client.text(job, 'hi');
+  clock.mockReturnValue(7080000);
+  await client.text(job, 'hi');
+  expect(mock).toHaveBeenCalledTimes(5);
+  expect(mock.mock.calls[4][1]?.headers).toMatchObject({
+    Authorization: 'QQBot second'
+  });
+});
+
+test.each([11241, 11242, 11243, 11244])(
+  'QQ REST code %i refreshes credentials',
+  async (code) => {
+    const mock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ access_token: 'first' }))
+      .mockResolvedValueOnce(Response.json({ code }))
+      .mockResolvedValueOnce(Response.json({ access_token: 'second' }))
+      .mockResolvedValueOnce(Response.json({}));
+    await new QQClient(env, new AbortController().signal).text(job, 'hi');
+    expect(mock.mock.calls[3][1]?.headers).toMatchObject({
+      Authorization: 'QQBot second'
+    });
+  }
+);
+
+test('a late 401 cancels its body and reuses the token refreshed by another request', async () => {
+  let finish!: (value: Response) => void;
+  const delayed = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const mock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ access_token: 'first' }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ access_token: 'second' }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({}));
+  const client = new QQClient(env, new AbortController().signal);
+  await client.text(job, 'warm');
+  const pending = client.text(job, 'slow');
+  await client.text(job, 'fast');
+  const late = new Response('expired', { status: 401 });
+  finish(late);
+  await pending;
+  expect(late.bodyUsed).toBe(true);
+  expect(mock).toHaveBeenCalledTimes(7);
+  expect(mock.mock.calls[6][1]?.headers).toMatchObject({
+    Authorization: 'QQBot second'
+  });
+});

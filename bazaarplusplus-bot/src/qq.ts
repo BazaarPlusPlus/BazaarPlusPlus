@@ -65,7 +65,7 @@ export class QQClient {
   ): Promise<Record<string, unknown>> {
     const appId = this.credentials.QQ_BOT_APP_ID;
     let token = tokens.get(appId);
-    if (!token || Date.now() >= token.expires) {
+    if (!token || !(Date.now() < token.expires)) {
       const response = await fetch(
         'https://bots.qq.com/app/getAppAccessToken',
         {
@@ -84,9 +84,11 @@ export class QQClient {
       }>();
       if (!response.ok || !data.access_token)
         throw new QQError(0, response.status);
+      const ttl = Number(data.expires_in);
+      const seconds = Number.isFinite(ttl) && ttl > 0 ? ttl : 7200;
       token = {
         value: data.access_token,
-        expires: Date.now() + (Number(data.expires_in ?? 7200) - 120) * 1000
+        expires: Date.now() + (seconds - 120) * 1000
       };
       tokens.set(appId, token);
     }
@@ -106,12 +108,13 @@ export class QQClient {
     const code = Number(data.code ?? 0);
     if (
       response.status === 401 ||
-      code === 4004 ||
+      [11241, 11242, 11243, 11244].includes(code) ||
       /token.*(invalid|expired|过期|无效|失效)|(invalid|expired).*token/i.test(
         typeof data.message === 'string' ? data.message : ''
       )
     ) {
-      tokens.delete(appId);
+      if (response.status === 401) await response.body?.cancel();
+      if (tokens.get(appId)?.value === token.value) tokens.delete(appId);
       if (retry) return this.post(path, body, false);
       throw new QQError(code, response.status);
     }

@@ -17,24 +17,37 @@ export async function render(
       waitUntil: 'domcontentloaded',
       timeout: 20_000
     });
-    await page.evaluate(async () => {
+    const wait = page.evaluate(async () => {
+      const urls = new Set<string>();
       const images = Array.from(document.images);
       for (const card of Array.from(document.querySelectorAll('.card'))) {
         const url =
           getComputedStyle(card).backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
-        if (!url) continue;
+        if (url) urls.add(url);
+      }
+      for (const url of urls) {
         const image = new Image();
         image.src = url;
         images.push(image);
       }
-      await Promise.race([
-        Promise.allSettled([
-          document.fonts.ready,
-          ...images.map((image) => image.decode())
-        ]),
-        new Promise((resolve) => setTimeout(resolve, 5000))
+      await Promise.allSettled([
+        document.fonts.ready,
+        ...images.map((image) => image.decode())
       ]);
     });
+    // Chromium can suspend DOM timers when page scripts are disabled.
+    wait.catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        wait,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 5000);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
     mark('content');
     const main = await page.$('main');
     if (!main) throw new Error('The report has no main element');
@@ -45,6 +58,6 @@ export async function render(
       first.length > 4.5 * 1024 * 1024 ? await capture(70) : first
     );
   } finally {
-    await page.close();
+    await page.close().catch(() => {});
   }
 }

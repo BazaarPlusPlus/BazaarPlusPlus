@@ -4,6 +4,7 @@ import domain from '../../governance/domain/heroes.json';
 export const HEROES = domain.heroes.map(({ id }) => id) as readonly string[];
 const normalizeHeroName = (value: string) => value.trim().toLocaleLowerCase();
 const aliasMap = new Map<string, string>([
+  ['瓦内莎', 'Vanessa'],
   ...Object.entries(aliases.aliases as Record<string, string>).map(
     ([alias, id]) => [normalizeHeroName(alias), id] as const
   ),
@@ -18,6 +19,8 @@ export interface Names {
   heroes: Record<string, string>;
   names: Record<string, string>;
 }
+export const heroName = (hero: string, names: Names) =>
+  names.heroes[hero] ?? domain.heroes.find((h) => h.id === hero)?.zh ?? hero;
 export class UserError extends Error {}
 export type Days = 1 | 3 | 7;
 export interface Command {
@@ -103,7 +106,7 @@ export function parseCommand(content: string, names: Names): Command {
     const hero = heroFor(rest, names);
     if (!hero)
       throw new UserError(
-        `请选择英雄：${HEROES.map((h) => names.heroes[h] ?? h).join('、')}`
+        `请选择英雄：${HEROES.map((h) => heroName(h, names)).join('、')}`
       );
     return { kind, hero };
   }

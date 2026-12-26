@@ -227,3 +227,34 @@ test('seven-day reports download only the latest 60 uploads across pages', async
   expect(reply.text).toContain('仅统计最近 60 份上传');
   expect(reply.html).toContain('仅统计最近 60 份上传');
 });
+
+test('unbounded pagination stops before claiming old uploads are the latest', async () => {
+  await env.DB.prepare(
+    "INSERT INTO bindings VALUES ('pages','golden-account','玩家')"
+  ).run();
+  let pages = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (typeof url === 'string' && url.includes('/bot/bundles')) {
+      pages++;
+      return Response.json({
+        items: [],
+        next_after: { stored_at_ms: pages, bundle_id: 'id' }
+      });
+    }
+    return Response.json({ heroes: {}, names: {} });
+  });
+  await expect(
+    replyFor(
+      {
+        messageId: 'm',
+        groupId: 'g',
+        memberId: 'pages',
+        content: '周报',
+        timestamp: Date.now()
+      },
+      env,
+      new AbortController().signal
+    )
+  ).rejects.toThrow('缩短查询时间');
+  expect(pages).toBe(10);
+});

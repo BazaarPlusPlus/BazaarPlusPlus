@@ -1,6 +1,6 @@
 import tokens from '../../design/tokens.json';
 import domain from '../../governance/domain/heroes.json';
-import { DAY, beijingDate, type Names } from './commands';
+import { DAY, heroName as label, beijingDate, type Names } from './commands';
 import { CARD_ART, type CardArt } from './data';
 import type { BuildSnapshot, Card, HeroSnapshot, Run } from './model';
 import {
@@ -25,8 +25,6 @@ const n = (v: number | null) =>
 const signed = (v: number) => `${v > 0 ? '+' : ''}${n(v)}`;
 const pct = (a: number, b: number) =>
   b ? `${Math.round((a / b) * 100)}%` : '—';
-const label = (hero: string, names: Names) =>
-  names.heroes[hero] ?? domain.heroes.find((h) => h.id === hero)?.zh ?? hero;
 const nameOf = (name: string, names: Names) => {
   const english = names.cards?.[name] ?? name;
   return (
@@ -36,7 +34,7 @@ const nameOf = (name: string, names: Names) => {
 };
 const span = (from: number, before: number) => {
   const first = beijingDate(from);
-  const last = beijingDate(before - 1);
+  const last = beijingDate(before);
   return first === last ? first : `${first} 至 ${last.slice(5)}`;
 };
 const RANKS: Record<string, string> = {
@@ -50,7 +48,10 @@ const TIERS = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];
 const colours = new Map(
   tokens.color.tokens
     .filter((t) => !t.name.startsWith('ingame-'))
-    .map((t) => [t.name, t.value.dark])
+    .map((t) => [
+      t.name,
+      t.value.dark.replace(/^\{([a-z0-9-]+)\}$/, 'var(--bpp-$1)')
+    ])
 );
 const colour = (key: string, fallback = 'text-2') =>
   `var(--bpp-${colours.has(key) ? key : fallback})`;
@@ -132,7 +133,7 @@ export interface ReportInput {
   limit?: number;
 }
 const windowLabel = (input: ReportInput) => {
-  const days = Math.ceil((input.before - input.from) / DAY);
+  const days = Math.floor((input.before - input.from) / DAY) + 1;
   return days === 1 ? '今日' : `近${days}天`;
 };
 const time = (run: Run) =>
@@ -258,7 +259,7 @@ export function heroHtml(
     ['金 · 十胜', gold, 'tier-gold'],
     ['银', silver, 'tier-silver'],
     ['铜', bronze, 'tier-bronze'],
-    ['厄运', total - perfect - gold - silver - bronze, 'text-3']
+    ['厄运', Math.max(0, total - perfect - gold - silver - bronze), 'text-3']
   ];
   const { known_count, sum_days } = all.ten_win_days;
   const meanDay = known_count
@@ -286,7 +287,7 @@ export function heroHtml(
     .slice(0, 3)
     .map(([, layout, [, wins, , p75]]) =>
       row(
-        `<div class="side"><b>${wins}</b>次十胜${p75 == null ? '' : `<small>P75 · D${p75}</small>`}</div>`,
+        `<div class="side"><b>${escape(wins ?? '—')}</b>次十胜${p75 == null ? '' : `<small>P75 · D${escape(p75)}</small>`}</div>`,
         layoutCards(builds, layout),
         names,
         art

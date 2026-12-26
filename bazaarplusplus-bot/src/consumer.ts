@@ -2,6 +2,7 @@ import type { Env, Job } from './env';
 import {
   type Names,
   HELP,
+  heroName,
   UserError,
   parseCommand,
   queryWindow
@@ -24,6 +25,7 @@ import type { Browser } from '@cloudflare/puppeteer';
 import { openBrowser, render } from './render';
 
 const MAX_BUNDLES = 60;
+const MAX_PAGES = 10;
 interface Reply {
   text: string;
   html?: string;
@@ -78,7 +80,7 @@ export async function replyFor(
       };
     const { runs } = heroBaseline(snapshot, hero);
     return {
-      text: `${translations.heroes[hero] ?? hero} · ${snapshot.window.start} 至 ${snapshot.window.end}（UTC）\n完成 ${runs.completed} 局，十胜 ${runs.ten_win} 局`,
+      text: `${heroName(hero, translations)} · ${snapshot.window.start} 至 ${snapshot.window.end}（UTC）\n完成 ${runs.completed} 局，十胜 ${runs.ten_win} 局`,
       html: heroHtml(hero, snapshot, corpus, translations, await art)
     };
   }
@@ -89,16 +91,27 @@ export async function replyFor(
   let downloaded = 0;
   let skipped = 0;
   let cursor: Awaited<ReturnType<Data['page']>>['next_after'] = null;
-  const refs: BundleRef[] = [];
+  let selected: BundleRef[] = [];
+  let limited = false;
+  let pages = 0;
   do {
+    signal.throwIfAborted();
+    if (pages >= MAX_PAGES)
+      throw new UserError('上传记录过多，请缩短查询时间后重试。');
     const page = await data.page(player.account_id, window.from, now, cursor);
-    refs.push(...page.items);
+    pages++;
+    selected.push(...page.items);
+    selected.sort(
+      (a, b) =>
+        a.stored_at_ms - b.stored_at_ms ||
+        a.bundle_id.localeCompare(b.bundle_id)
+    );
+    if (selected.length > MAX_BUNDLES) {
+      limited = true;
+      selected = selected.slice(-MAX_BUNDLES);
+    }
     cursor = page.next_after;
   } while (cursor);
-  const limited = refs.length > MAX_BUNDLES;
-  const selected = refs
-    .sort((a, b) => a.stored_at_ms - b.stored_at_ms)
-    .slice(-MAX_BUNDLES);
   const downloads = new Map<number, Promise<Uint8Array>>();
   const download = (i: number) => {
     const ref = selected[i];
