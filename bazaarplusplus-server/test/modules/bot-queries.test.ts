@@ -21,11 +21,17 @@ function request(
     env
   );
 }
-async function seed(account: string, id: number, at: number) {
+async function seed(
+  account: string,
+  id: number,
+  at: number,
+  opponentAccountId = account
+) {
   const fixture = await bundleData({
     bundleId: `01J${String(id).padStart(23, '0')}`,
     runId: `run-${id}`,
     uploaderAccountId: account,
+    opponentAccountId,
     battleId: `battle-${id}`,
     createdAtMs: NOW
   });
@@ -65,6 +71,27 @@ test('exact name lookup deduplicates accounts, returns collisions, and excludes 
     has_more: false
   });
 });
+test('hides legacy zero uploaders and rejects their bundle feed before querying D1', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  const zero = '00000000-0000-0000-0000-000000000000';
+  await seed('real', 20, FROM);
+  await seed(zero, 21, FROM, 'real');
+  const players = await (
+    await request('/bot/players?name=Uploader')
+  ).json<BotPlayersResponse>();
+  expect(players.players.map((player) => player.account_id)).toContain('real');
+  expect(players.players.map((player) => player.account_id)).not.toContain(
+    zero
+  );
+  const prepare = vi.spyOn(env.DB, 'prepare');
+  const response = await request(`/bot/bundles?account_id=${zero}`);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: 'invalid_query', message: 'Invalid account_id' }
+  });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
 test('account pages preserve the fixed window and equal-timestamp cursor without truncation', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   const values = Array.from({ length: 103 }, (_, i) => {

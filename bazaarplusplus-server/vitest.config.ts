@@ -53,6 +53,7 @@ export default defineConfig({
       },
       miniflare: {
         bindings: {
+          PUBLIC_DOCS_ENABLED: 'true',
           TEST_MIGRATIONS: await readD1Migrations(migrationsPath),
           REVIEWS_TEST_MIGRATIONS: await readD1Migrations(
             path.join(rootDir, 'migrations-reviews')

@@ -42,6 +42,87 @@ describe('POST /bundles', () => {
     ).toEqual({ player_account_id: 'account-uploader' });
   });
 
+  test('stores legacy runs without registering the zero uploader and projects only eligible real opponents', async () => {
+    const zero = '00000000-0000-0000-0000-000000000000';
+    await env.DB.prepare(
+      "INSERT INTO bundle_uploaders (player_account_id) VALUES ('real')"
+    ).run();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fixture = await makeBundleFixture({
+      bundleId: '01J00000000000000000000013',
+      runId: 'legacy-real',
+      uploaderAccountId: zero,
+      opponentAccountId: 'real'
+    });
+    const response = await worker.fetch(
+      uploadRequest(fixture.body, fixture.headers),
+      env
+    );
+    expect(response.status).toBe(201);
+    expect(
+      await env.DB.prepare(
+        "SELECT uploader_account_id FROM bundles WHERE run_id = 'legacy-real'"
+      ).first()
+    ).toEqual({ uploader_account_id: zero });
+    expect(
+      await env.DB.prepare(
+        'SELECT player_account_id FROM bundle_uploaders WHERE player_account_id = ?'
+      )
+        .bind(zero)
+        .first()
+    ).toBeNull();
+    const self = await makeBundleFixture({
+      bundleId: '01J00000000000000000000002',
+      runId: 'run-002',
+      battleId: 'zero-self',
+      uploaderAccountId: zero
+    });
+    expect(
+      (await worker.fetch(uploadRequest(self.body, self.headers), env)).status
+    ).toBe(201);
+    expect(
+      await env.DB.prepare(
+        'SELECT opponent_account_id FROM ghost_battle_summaries WHERE uploader_account_id = ?'
+      )
+        .bind(zero)
+        .all()
+        .then((r) => r.results)
+    ).toEqual([{ opponent_account_id: 'real' }]);
+    expect(log.mock.calls.flat().join(' ')).not.toContain(
+      'bundle.projection.duplicate'
+    );
+  });
+
+  test('ignores a zero opponent even when previously registered as an uploader', async () => {
+    const zero = '00000000-0000-0000-0000-000000000000';
+    await env.DB.prepare(
+      'INSERT INTO bundle_uploaders (player_account_id) VALUES (?)'
+    )
+      .bind(zero)
+      .run();
+    const fixture = await makeBundleFixture({
+      bundleId: '01J00000000000000000000014',
+      runId: 'legacy-opponent',
+      opponentAccountId: zero
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const response = await worker.fetch(
+      uploadRequest(fixture.body, fixture.headers),
+      env
+    );
+    expect(response.status).toBe(201);
+    expect(
+      await env.DB.prepare(
+        'SELECT battle_id FROM ghost_battle_summaries WHERE opponent_account_id = ?'
+      )
+        .bind(zero)
+        .first()
+    ).toBeNull();
+    expect(log.mock.calls.flat().join(' ')).not.toContain(
+      'bundle.projection.duplicate'
+    );
+  });
+
   test('logs where a stored upload waited', async () => {
     const fixture = await makeBundleFixture({
       bundleId: '01J00000000000000000000008',

@@ -470,6 +470,24 @@ describe('owner reviews and public Share IDs', () => {
     );
   }
 
+  test('limits public shares by client before querying reviews', async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const prepare = vi.spyOn(env.REVIEWS_DB, 'prepare');
+    const response = await handleWebApiRequest(
+      new Request(`${SITE_ORIGIN}/api/reviews/shared/abcd1234`, {
+        headers: { 'CF-Connecting-IP': '192.0.2.1' }
+      }),
+      { ...env, SHARED_REVIEW_RATE_LIMITER: { limit } }
+    );
+    expect(limit).toHaveBeenCalledWith({ key: '192.0.2.1' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await response.json()).toMatchObject({
+      error: { code: 'rate_limited' }
+    });
+  });
+
   describe('GET /api/reviews/achievements', () => {
     const path = '/api/reviews/achievements';
     const empty = { totalReviewed: 0, titles: {}, badges: {} };

@@ -7,6 +7,8 @@ export interface Env {
   BUNDLE_UPLOAD_RATE_LIMITER: RateLimit;
   ACCOUNT_RATE_LIMITER: RateLimit;
   LOGIN_EMAIL_RATE_LIMITER: RateLimit;
+  SHARED_REVIEW_RATE_LIMITER: RateLimit;
+  PUBLIC_DOCS_ENABLED?: string;
   EMAIL?: SendEmail;
 
   R2_ACCOUNT_ID: string;

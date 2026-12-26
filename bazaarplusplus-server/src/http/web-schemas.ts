@@ -265,13 +265,24 @@ export function buildWebApiOpenApiDocument() {
         undefined,
         z.object({ runId: z.string() })
       ),
-      '/api/reviews/shared/{shareId}': jsonOperation(
-        'get',
-        SharedReviewResponseSchema,
-        'Read a public review share',
-        undefined,
-        z.object({ shareId: z.string() })
-      ),
+      '/api/reviews/shared/{shareId}': {
+        get: {
+          tags: ['Web Account'],
+          summary: 'Read a public review share',
+          requestParams: { path: z.object({ shareId: z.string() }) },
+          responses: {
+            '200': response(
+              SharedReviewResponseSchema,
+              'Read a public review share'
+            ),
+            ...errors,
+            '429': response(
+              ApiErrorResponse,
+              'rate_limited: 60 requests per minute per client. Retry-After: 60 seconds.'
+            )
+          }
+        }
+      },
       '/api/reviews/achievements': jsonOperation(
         'get',
         ReviewAchievementsResponse,

@@ -1,4 +1,9 @@
-import { validBundleId, validIdentifier } from '../bundle/manifest';
+import {
+  isZeroUuid,
+  validBundleId,
+  validIdentifier,
+  ZERO_UUID
+} from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
 import { oneQueryValue } from '../http/request';
@@ -43,6 +48,7 @@ export async function findBotPlayers(
       FROM ghost_battle_summaries g INDEXED BY idx_ghost_player_name
       JOIN bundles b ON b.bundle_id = g.bundle_id
       WHERE g.player_display_name = ?1 AND b.stored_at_ms >= ?2 AND b.stored_at_ms < ?3
+        AND lower(g.uploader_account_id) != '${ZERO_UUID}'
       GROUP BY g.uploader_account_id ORDER BY g.uploader_account_id LIMIT 21
     `)
       .bind(name, recentStart(now, 7), now)
@@ -67,7 +73,7 @@ export async function collectBotBundles(
     'after_bundle_id'
   ]);
   const account = oneQueryValue(values, 'account_id', true);
-  if (!account || !validIdentifier(account))
+  if (!account || !validIdentifier(account) || isZeroUuid(account))
     throw apiError('invalid_query', 'Invalid account_id');
   const now = Date.now();
   const from = integer(values.get('stored_from_ms'), recentStart(now, 3));
