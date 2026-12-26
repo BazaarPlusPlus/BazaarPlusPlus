@@ -120,28 +120,42 @@ public sealed class FullRunReplaySession(
 
     public Task StepNextAsync(CancellationToken ct = default)
     {
-        if (snapshot.Phase == PlayingPvp)
+        var current = snapshot;
+        if (current.Phase == PlayingPvp)
         {
+            var pvpIndex = current.CurrentIndex;
             // Exactly one skip owns the cancellation source. Queue advancement before
             // signalling the host so it cannot overlap combat cleanup.
             var active = Interlocked.Exchange(ref playback, null);
             if (active == null)
                 return Task.CompletedTask;
-            return SkipPvpAsync(active, ct);
+            return SkipPvpAsync(active, pvpIndex, ct);
         }
         return RunReadyAsync(() =>
             IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, false, ct)
         );
     }
 
-    private async Task SkipPvpAsync(CancellationTokenSource active, CancellationToken ct)
+    internal async Task SkipPvpAsync(
+        CancellationTokenSource active,
+        int pvpIndex,
+        CancellationToken ct
+    )
     {
         using (active)
         {
-            var target = index + 1;
-            var advance = RunReadyAsync(() => MoveToAsync(target, false, ct), wait: true);
-            active.Cancel();
-            await advance;
+            var advance = RunReadyAsync(
+                () => index == pvpIndex ? MoveToAsync(pvpIndex + 1, false, ct) : Task.CompletedTask,
+                wait: true
+            );
+            try
+            {
+                active.Cancel();
+            }
+            finally
+            {
+                await advance;
+            }
         }
     }
 
@@ -284,7 +298,16 @@ public sealed class FullRunReplaySession(
 
     public async Task ExitAsync(CancellationToken ct = default)
     {
-        // Exit is queued, never dropped like a duplicate navigation click.
+        // Playback owns the gate until the host has finished combat cleanup.
+        using var active = Interlocked.Exchange(ref playback, null);
+        try
+        {
+            active?.Cancel();
+        }
+        catch (AggregateException)
+        {
+            // Cancellation callbacks may fail. Scene teardown must still run.
+        }
         await gate.WaitAsync();
         try
         {

@@ -586,6 +586,105 @@ public sealed class FullRunReplayTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExitCancelsCombatAndWaitsForCleanup(bool throwingCallback)
+    {
+        var host = new Host
+        {
+            CombatCleanup = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var session = new FullRunReplaySession(host);
+        using var fallback = new CancellationTokenSource();
+        await session.StartAsync(Run());
+        await session.JumpToStepAsync(7);
+        var play = session.StepNextAsync(fallback.Token);
+        using var registration = host.CombatToken.Register(() =>
+        {
+            if (throwingCallback)
+                throw new InvalidOperationException("callback failed");
+        });
+        var exit = session.ExitAsync();
+        try
+        {
+            Assert.True(host.CombatToken.IsCancellationRequested);
+            Assert.False(exit.IsCompleted);
+            Assert.Equal(0, host.Exits);
+            Assert.True(FullRunReplayGuard.IsActive);
+        }
+        finally
+        {
+            host.CombatCleanup.SetResult();
+            if (!host.CombatToken.IsCancellationRequested)
+            {
+                registration.Dispose();
+                fallback.Cancel();
+            }
+            await Task.WhenAll(play, exit).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.Equal(1, host.Exits);
+        Assert.Equal(FullRunReplayPhase.Idle, session.Snapshot.Phase);
+        Assert.False(FullRunReplayGuard.IsActive);
+    }
+
+    [Fact]
+    public async Task DelayedSkipAfterNaturalCompletionDoesNotAdvanceTwice()
+    {
+        var host = new Host();
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.JumpToStepAsync(7);
+            var pvpIndex = session.Snapshot.CurrentIndex;
+            await session.StepNextAsync();
+            await session.StepNextAsync();
+            // Simulate a skip that acquired the source but queued behind another Next.
+            await session.SkipPvpAsync(
+                new CancellationTokenSource(),
+                pvpIndex,
+                CancellationToken.None
+            );
+            Assert.Equal(8, session.Snapshot.CurrentIndex);
+            Assert.Equal(8, host.Applied.Count);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ThrowingSkipCallbackStillWaitsForAdvance()
+    {
+        var host = new Host
+        {
+            CombatCleanup = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.JumpToStepAsync(7);
+            var play = session.StepNextAsync();
+            using var registration = host.CombatToken.Register(() =>
+                throw new InvalidOperationException("callback failed")
+            );
+            var skip = session.StepNextAsync();
+            Assert.False(skip.IsCompleted);
+            host.CombatCleanup.SetResult();
+            await Assert.ThrowsAsync<AggregateException>(() => skip);
+            await play;
+            Assert.Equal(8, session.Snapshot.CurrentIndex);
+        }
+        finally
+        {
+            host.CombatCleanup.TrySetResult();
+            await session.ExitAsync();
+        }
+    }
+
     private sealed class Host : IFullRunReplayHost
     {
         public bool StartSuccess = true;
