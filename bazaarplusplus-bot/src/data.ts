@@ -186,6 +186,7 @@ export class Data {
       return player;
     }
     let candidates: Player[];
+    let recentIds = new Set<string>();
     if (name.startsWith('account:'))
       candidates = [{ account_id: name.slice(8), display_name: name }];
     else {
@@ -199,6 +200,7 @@ export class Data {
           .bind(name)
           .all<Player>()
       ]);
+      recentIds = new Set(recent.players.map((p) => p.account_id));
       candidates = [
         ...new Map(
           [...saved.results, ...recent.players].map((p) => [p.account_id, p])
@@ -228,10 +230,13 @@ export class Data {
     }
     const visible = candidates.filter((p) => boundIds.has(p.account_id));
     if (!visible.length) throw new UserError('这个玩家没有绑定，不能查询。');
-    if (visible.length > 1)
+    if (visible.length > 1) {
+      const active = visible.filter((p) => recentIds.has(p.account_id));
+      if (active.length === 1) return active[0];
       throw new UserError(
         `有多个已绑定的同名玩家，请使用「战绩 account:账号ID」：\n${visible.map((p) => p.account_id).join('\n')}`
       );
+    }
     return visible[0];
   }
 }
