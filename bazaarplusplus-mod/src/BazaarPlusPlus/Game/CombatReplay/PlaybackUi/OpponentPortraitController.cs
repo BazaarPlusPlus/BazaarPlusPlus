@@ -6,6 +6,7 @@ using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarGameShared.TempoNet.Enums;
 using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
@@ -77,10 +78,16 @@ internal sealed class OpponentPortraitController
                 cardSkinIds = Array.Empty<string>(),
             };
 
+        var useLocalSkin = ReplaySavedStateRules.UseLocalOpponentSkin(
+            loadout.accountId,
+            manifest.Participants.OpponentAccountId,
+            BppClientCacheBridge.TryGetProfileAccountId(),
+            loadout.heroSkinIds?.Length
+        );
 #pragma warning disable CS0618
-        var skinData =
-            await collectionManager.GetEquippedHeroSkin(hero.Value, loadout)
-            ?? await collectionManager.GetEquippedHeroSkin(hero.Value);
+        var skinData = useLocalSkin
+            ? await collectionManager.GetEquippedHeroSkin(hero.Value)
+            : await collectionManager.GetEquippedHeroSkin(hero.Value, loadout);
 #pragma warning restore CS0618
         if (skinData == null)
         {
@@ -371,7 +378,14 @@ internal sealed class OpponentPortraitController
 
         void Set(EHero hero) => setter.Invoke(target, menu ? [hero, false] : [hero]);
         Set(replayHero);
-        return () => Set(original);
+        return () =>
+        {
+            if (
+                target.GetType().GetProperty("Hero")?.GetValue(target) is EHero current
+                && current == replayHero
+            )
+                Set(original);
+        };
     }
 
     private static ERank? TryParseRank(string? rank)

@@ -86,6 +86,35 @@ public sealed class AndroidGameStateTests
         );
     }
 
+    [Fact]
+    public void Menu_restore_compares_current_hero_with_captured_override_before_writing()
+    {
+        using var host = OpenHost();
+        var body = Body(host, "AndroidReplayOpponent", "RestoreSelectedHeroOverride").ToArray();
+        var calls = body.Select(i => i.Operand).OfType<MethodReference>().Select(m => m.Name);
+        Assert.Equal(
+            ["get_ReplayPlayerHeroOverride", "set_ReplayPlayerHeroOverride", "get_Hero", "SetHero"],
+            calls.Where(n =>
+                n
+                    is "get_ReplayPlayerHeroOverride"
+                        or "set_ReplayPlayerHeroOverride"
+                        or "get_Hero"
+                        or "SetHero"
+            )
+        );
+        var read = body.Single(i => i.Operand is MethodReference { Name: "get_Hero" });
+        var write = body.Single(i => i.Operand is MethodReference { Name: "SetHero" });
+        Assert.Contains(
+            body,
+            i =>
+                i.Offset > read.Offset
+                && i.Offset < write.Offset
+                && i.OpCode.FlowControl == FlowControl.Cond_Branch
+                && i.Operand is Instruction target
+                && target.Offset > write.Offset
+        );
+    }
+
     [Theory]
     [InlineData("ReadEndOfRunRankData")]
     [InlineData("ResolveMainMenuHero")]

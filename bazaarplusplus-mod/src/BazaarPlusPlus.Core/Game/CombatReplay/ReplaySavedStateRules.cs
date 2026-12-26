@@ -4,6 +4,26 @@ namespace BazaarPlusPlus.Game.CombatReplay;
 
 public static class ReplaySavedStateRules
 {
+    public static bool UseLocalOpponentSkin(
+        string? loadoutAccountId,
+        string? manifestAccountId,
+        string? localAccountId,
+        int? heroSkinCount
+    )
+    {
+        if (heroSkinCount is > 0 || string.IsNullOrWhiteSpace(localAccountId))
+            return false;
+
+        var opponentId = string.IsNullOrWhiteSpace(loadoutAccountId)
+            ? manifestAccountId
+            : loadoutAccountId;
+        return string.Equals(
+            opponentId?.Trim(),
+            localAccountId.Trim(),
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
     public static uint ResolvePositiveUInt(uint rawValue, int? manifestValue)
     {
         if (rawValue > 0)

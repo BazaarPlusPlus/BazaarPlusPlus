@@ -193,6 +193,25 @@ public sealed class CombatReplayStagingCompatibilityTests
         Assert.False(Selections.RunConfig.Notified);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replay_preserves_a_later_hero_choice(bool modern)
+    {
+        var selection = new Selection(EHero.Vanessa);
+        Selections.MenuSelection = Selections.RunConfig = selection;
+        var controller = new OpponentPortraitController(_ => { });
+        controller.OverrideSelection(
+            modern ? typeof(Selections) : typeof(object),
+            typeof(Selections),
+            EHero.Pygmalien
+        );
+        Assert.Equal(EHero.Pygmalien, selection.Hero);
+        selection.SetHero(EHero.Karnok, false);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(EHero.Karnok, selection.Hero);
+    }
+
     private static class Selections
     {
         internal static Selection MenuSelection = null!;

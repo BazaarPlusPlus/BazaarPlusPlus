@@ -57,15 +57,18 @@ internal sealed class AndroidReplayOpponent
             Services.Get<CollectionManager>()
             ?? throw new InvalidOperationException("CollectionManager is unavailable.");
         var loadout = opponent?.PlayerLoadout ?? EmptyLoadout(manifest);
-        var skin =
-            await Il2CppTasks.AwaitAsync(
-                collection.GetEquippedHeroSkin(hero.Value, loadout),
-                "CollectionManager.GetEquippedHeroSkin(loadout)"
-            )
-            ?? await Il2CppTasks.AwaitAsync(
-                collection.GetEquippedHeroSkin(hero.Value),
-                "CollectionManager.GetEquippedHeroSkin"
-            );
+        var useLocalSkin = ReplaySavedStateRules.UseLocalOpponentSkin(
+            loadout.accountId,
+            manifest.Participants.OpponentAccountId,
+            AndroidClientCache.TryGetProfileAccountId(),
+            loadout.heroSkinIds?.Length
+        );
+        var skin = await Il2CppTasks.AwaitAsync(
+            useLocalSkin
+                ? collection.GetEquippedHeroSkin(hero.Value)
+                : collection.GetEquippedHeroSkin(hero.Value, loadout),
+            "CollectionManager.GetEquippedHeroSkin"
+        );
         if (skin == null)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
@@ -163,6 +166,7 @@ internal sealed class AndroidReplayOpponent
 
     public void RestoreSelectedHeroOverride()
     {
+        var replayHero = ReplayPlayerHeroOverride;
         ReplayPlayerHeroOverride = null;
         var original = _originalRunHero;
         var refresh = RestoreWarmPortrait;
@@ -172,8 +176,8 @@ internal sealed class AndroidReplayOpponent
         _originalMenuHero = null;
         try
         {
-            if (menuHero is { } saved)
-                Data.MenuSelection?.SetHero(saved, false);
+            if (menuHero is { } saved && Data.MenuSelection is { } menu && menu.Hero == replayHero)
+                menu.SetHero(saved, false);
         }
         finally
         {
