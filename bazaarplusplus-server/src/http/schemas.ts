@@ -236,9 +236,12 @@ export const BotPlayersResponse = z
   })
   .meta({ id: 'BotPlayersResponse' });
 export type BotPlayersResponse = z.infer<typeof BotPlayersResponse>;
-export const BotPlayersQuery = z.strictObject({
-  name: z.string().min(1).max(128)
-});
+export const BotPlayersQuery = z
+  .strictObject({
+    name: z.string().min(1).max(128).optional(),
+    account_id: identifier.optional()
+  })
+  .refine((q) => (q.name === undefined) !== (q.account_id === undefined));
 export const BotBundlesResponse = z
   .strictObject({
     window: z.strictObject({
@@ -249,6 +252,7 @@ export const BotBundlesResponse = z
       z.strictObject({
         bundle_id: bundleId,
         run_id: identifier,
+        uploader_account_id: identifier,
         stored_at_ms: unixMs,
         sha256: sha256Hex,
         ...download

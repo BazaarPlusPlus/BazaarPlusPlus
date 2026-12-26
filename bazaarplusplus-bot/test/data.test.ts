@@ -228,3 +228,93 @@ test('status and downloads share manifests for two minutes', async () => {
   await releaseMessage(true, signal());
   expect(mock).toHaveBeenCalledTimes(10);
 });
+
+const uuid = '12345678-1234-1234-1234-123456789abc';
+const sdkId = '1000000928218';
+const player = (account_id: string) => ({ account_id, display_name: 'S1eep' });
+
+test.each([
+  { ids: [sdkId, uuid], more: false, accepted: true },
+  { ids: [sdkId, '123'], more: false, accepted: false },
+  { ids: [uuid, uuid.replace('1', '2')], more: false, accepted: false },
+  { ids: [sdkId, uuid], more: true, accepted: false },
+  { ids: [sdkId, '9223372036854775808'], more: false, accepted: false }
+])(
+  'bind disambiguates $ids with has_more=$more',
+  async ({ ids, more, accepted }) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ players: ids.map(player), has_more: more })
+    );
+    const data = new Data(env, signal());
+    const binding = data.bind('bind-name', 'S1eep', 1, 2);
+    if (!accepted) return expect(binding).rejects.toThrow('多个同名');
+    await binding;
+    expect(await data.resolve('bind-name')).toEqual(player(sdkId));
+    await data.unbind('bind-name');
+  }
+);
+
+test.each(['indexed', 'unindexed', 'unavailable', 'canonical'])(
+  'explicit binding uses clean names and checks uploads (%s)',
+  async (mode) => {
+    const id = mode === 'canonical' ? uuid : sdkId;
+    const urls: URL[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const request = new URL(url);
+      urls.push(request);
+      if (request.pathname === '/bot/players') {
+        if (mode === 'unavailable') throw new Error('offline');
+        return Response.json({
+          players: mode === 'unindexed' ? [] : [player(sdkId)],
+          has_more: false
+        });
+      }
+      return Response.json({ items: [{}] });
+    });
+    const data = new Data(env, signal());
+    await data.bind('explicit', 'account:' + id, 1, 2);
+    expect(
+      urls.map((url) => [url.pathname, url.searchParams.get('account_id')])
+    ).toEqual([
+      ['/bot/players', id],
+      ['/bot/bundles', sdkId]
+    ]);
+    expect(await data.resolve('explicit')).toEqual({
+      account_id: sdkId,
+      display_name: ['indexed', 'canonical'].includes(mode) ? 'S1eep' : sdkId
+    });
+    await data.unbind('explicit');
+  }
+);
+
+test('explicit binding rejects zero UUID before lookup', async () => {
+  const fetchImpl = vi.fn();
+  vi.stubGlobal('fetch', fetchImpl);
+  await expect(
+    new Data(env, signal()).bind(
+      'zero',
+      'account:00000000-0000-0000-0000-000000000000',
+      1,
+      2
+    )
+  ).rejects.toThrow('游戏账号 ID 格式不正确。');
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test.each([[], [uuid, sdkId], [uuid]].map((ids) => ({ ids })))(
+  'resolve prefers the only active binding then the unique visible SDK with $ids active',
+  async ({ ids }) => {
+    const data = new Data(env, signal());
+    for (const id of [uuid, sdkId])
+      await env.DB.prepare("INSERT INTO bindings VALUES (?1,?1,'S1eep')")
+        .bind(id)
+        .run();
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ players: ids.map(player), has_more: false })
+    );
+    expect(await data.resolve('caller', 'S1eep')).toEqual(
+      player(ids.length === 1 ? uuid : sdkId)
+    );
+    for (const id of [uuid, sdkId]) await data.unbind(id);
+  }
+);

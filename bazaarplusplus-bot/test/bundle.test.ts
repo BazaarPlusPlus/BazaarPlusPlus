@@ -1,3 +1,5 @@
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { Data } from '../src/data';
 import { Buffer } from 'node:buffer';
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -16,14 +18,31 @@ afterEach(() => {
   vi.mocked(render).mockReset();
   vi.mocked(openBrowser).mockClear();
 });
-async function fixture() {
-  const payload = Buffer.from(encoded.trim(), 'base64');
+async function fixture(account = 'golden-account', index = 902) {
+  let payload = Buffer.from(encoded.trim(), 'base64');
+  if (account !== 'golden-account') {
+    // Replace the MessagePack fixstr in Run slot 2, including its length prefix.
+    const raw = gunzipSync(payload);
+    const pos = raw.indexOf('golden-account');
+    const prefix =
+      account.length < 32 ? [0xa0 + account.length] : [0xd9, account.length];
+    payload = Buffer.from(
+      gzipSync(
+        Buffer.concat([
+          raw.subarray(0, pos - 1),
+          Buffer.from(prefix),
+          Buffer.from(account),
+          raw.subarray(pos + 'golden-account'.length)
+        ])
+      )
+    );
+  }
   const manifest = {
     bundle_version: 6,
-    bundle_id: '01J00000000000000000000902',
+    bundle_id: `01J${String(index).padStart(23, '0')}`,
     run: {
       run_id: 'payload-run',
-      player_account_id: 'golden-account',
+      player_account_id: account,
       run_format_version: 6,
       payload: {
         offset: 0,
@@ -183,15 +202,18 @@ test('a query that fails after the browser started still closes it', async () =>
 test('seven-day reports download only the latest 60 uploads across pages', async () => {
   const now = Date.parse('2026-08-04T04:00:00Z');
   vi.spyOn(Date, 'now').mockReturnValue(now);
-  const { bytes, ref } = await fixture();
+  const files = await Promise.all(
+    Array.from({ length: 62 }, (_, i) => fixture('golden-account', i))
+  );
+  const base = files[0].ref.download_url;
   await env.DB.prepare(
     "INSERT INTO bindings VALUES ('heavy','golden-account','玩家')"
   ).run();
   const downloaded: number[] = [];
   const items = Array.from({ length: 62 }, (_, i) => ({
-    ...ref,
+    ...files[i].ref,
     stored_at_ms: now - 62 + i,
-    download_url: `${ref.download_url}/${i}`
+    download_url: `${base}/${i}`
   }));
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const address = url instanceof Request ? url.url : String(url);
@@ -206,9 +228,10 @@ test('seven-day reports download only the latest 60 uploads across pages', async
           : { items: items.slice(0, 30), next_after: items[29] }
       );
     }
-    if (address.startsWith(ref.download_url)) {
-      downloaded.push(Number(address.split('/').at(-1)));
-      return new Response(bytes.slice().buffer);
+    if (address.startsWith(base)) {
+      const index = Number(address.split('/').at(-1));
+      downloaded.push(index);
+      return new Response(files[index].bytes.slice().buffer);
     }
     return Response.json({ heroes: {}, names: {} });
   });
@@ -257,4 +280,158 @@ test('unbounded pagination stops before claiming old uploads are the latest', as
     )
   ).rejects.toThrow('缩短查询时间');
   expect(pages).toBe(10);
+});
+
+test.each([
+  'bridge',
+  'bridge UUID',
+  'bridge placeholder',
+  'bridge empty',
+  'bridge offline',
+  'self and SDK',
+  'other UUID',
+  'self and other UUID',
+  'overflow',
+  'inactive',
+  'recent',
+  'short report',
+  'ambiguous',
+  'truncated',
+  'placeholder',
+  'lookup failure',
+  'write failure',
+  'page limit'
+])('legacy reports handle %s', async (mode) => {
+  const now = Date.parse('2026-08-04T04:00:00Z');
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const uuid = '12345678-1234-1234-1234-123456789abc';
+  const sdk = '1000000928218';
+  const memberId = 'legacy-' + mode;
+  const bridged = mode.startsWith('bridge');
+  const stale = bridged && mode !== 'bridge';
+  const display =
+    mode === 'placeholder' || mode === 'bridge placeholder'
+      ? 'account:' + uuid
+      : stale
+        ? uuid
+        : 'S1eep';
+  const other = uuid.replace('1', '2');
+  const candidates: Record<string, string[]> = {
+    ambiguous: [sdk, '456'],
+    'other UUID': [other, sdk],
+    'self and other UUID': [uuid, other, sdk],
+    'self and SDK': [uuid.toUpperCase(), sdk],
+    overflow: [sdk, '9223372036854775808'],
+    'bridge empty': []
+  };
+  let lookupId: string | null = null;
+  await env.DB.prepare('INSERT INTO bindings VALUES (?1,?2,?3)')
+    .bind(memberId, uuid, display)
+    .run();
+  if (mode === 'write failure')
+    vi.spyOn(Data.prototype, 'upgradeLegacyBinding').mockRejectedValue(
+      new Error('unavailable')
+    );
+  const old = await fixture(uuid, 1);
+  const current = await fixture(sdk, 2);
+  old.ref.stored_at_ms = now - (mode === 'recent' ? 3 : 4) * 86400000;
+  if (mode === 'short report') old.ref.stored_at_ms = now - 2 * 86_400_000;
+  current.ref.stored_at_ms = now - 1;
+  current.ref.download_url += '/sdk';
+  let lookups = 0;
+  const accounts: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/bot/players') {
+      lookups++;
+      lookupId = url.searchParams.get('account_id');
+      if (mode === 'lookup failure' || mode === 'bridge offline')
+        throw new Error('offline');
+      const ids = candidates[mode] ?? [sdk];
+      return Response.json({
+        players: ids.map((account_id) => ({
+          account_id,
+          display_name: 'S1eep'
+        })),
+        has_more: mode === 'truncated'
+      });
+    }
+    if (url.pathname === '/bot/bundles') {
+      const id = url.searchParams.get('account_id')!;
+      accounts.push(id);
+      if (mode === 'short report')
+        expect(url.searchParams.get('stored_from_ms')).toBe(
+          String(now - 3 * 86_400_000)
+        );
+      if (bridged)
+        return Response.json({
+          items: [
+            { ...old.ref, uploader_account_id: uuid },
+            { ...current.ref, uploader_account_id: sdk }
+          ],
+          next_after: null
+        });
+      return Response.json({
+        items: id === uuid ? [old.ref] : [old.ref, current.ref],
+        next_after:
+          mode === 'page limit' && (accounts.length < 9 || id === sdk)
+            ? old.ref
+            : null
+      });
+    }
+    if (url.href === old.ref.download_url)
+      return new Response(old.bytes.slice().buffer);
+    if (url.href === current.ref.download_url)
+      return new Response(current.bytes.slice().buffer);
+    return Response.json({ heroes: {}, names: {} });
+  });
+  const reply = replyFor(
+    {
+      messageId: 'm',
+      groupId: 'g',
+      memberId,
+      content: mode === 'short report' ? '今日' : '周报',
+      timestamp: now
+    },
+    env,
+    AbortSignal.timeout(10000)
+  );
+  if (mode === 'short report') {
+    await expect(reply).rejects.toThrow('没有符合条件');
+    expect(lookups).toBe(0);
+    return;
+  }
+  if (mode === 'page limit') {
+    await expect(reply).rejects.toThrow('缩短查询时间');
+    expect(accounts).toHaveLength(10);
+    expect(accounts.at(-1)).toBe(sdk);
+    return;
+  }
+  const result = await reply;
+  const merged = ['inactive', 'self and SDK', 'write failure'].includes(mode);
+  expect(accounts).toEqual(merged ? [uuid, sdk] : [uuid]);
+  expect(lookups).toBe(
+    ['bridge', 'recent', 'placeholder'].includes(mode) ? 0 : 1
+  );
+  expect(result.text).toContain(merged || bridged ? '完成 2 局' : '完成 1 局');
+  expect(result.html).not.toContain('account:' + uuid);
+  const binding = await new Data(env, new AbortController().signal).resolve(
+    memberId
+  );
+  expect(binding.account_id).toBe(
+    bridged || (merged && mode !== 'write failure') ? sdk : uuid
+  );
+  if (stale) {
+    expect(lookupId).toBe(sdk);
+    const expected = ['bridge empty', 'bridge offline'].includes(mode)
+      ? sdk
+      : 'S1eep';
+    expect(binding.display_name).toBe(expected);
+    expect(result.html).toContain(expected);
+    expect(result.text).toContain(expected);
+    expect(result.html).not.toContain(uuid);
+  }
+  await env.DB.prepare('DELETE FROM bindings WHERE member_openid=?1')
+    .bind(memberId)
+    .run();
 });

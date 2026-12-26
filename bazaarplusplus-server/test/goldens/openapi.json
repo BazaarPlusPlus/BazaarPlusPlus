@@ -38,7 +38,7 @@
         "tags": [
           "Bot"
         ],
-        "summary": "Find recent uploaders by exact game name",
+        "summary": "Supply exactly one of name (exact match) or account_id (non-zero UUID or positive SDK int64)",
         "security": [
           {
             "BotStatsToken": []
@@ -52,8 +52,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
-            },
-            "required": true
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "description": "Opaque identity"
+            }
           }
         ],
         "responses": {
@@ -2359,6 +2367,11 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
                   "description": "Opaque identity"
                 },
+                "uploader_account_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                  "description": "Opaque identity"
+                },
                 "stored_at_ms": {
                   "type": "integer",
                   "minimum": 0,
@@ -2385,6 +2398,7 @@
               "required": [
                 "bundle_id",
                 "run_id",
+                "uploader_account_id",
                 "stored_at_ms",
                 "sha256",
                 "download_url",
