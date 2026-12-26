@@ -5,7 +5,6 @@ using System.Reflection;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Ui;
-using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.NativeSkin;
@@ -65,7 +64,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
     private HeroSelection _selection;
     private int _skinGeneration = -1;
     private string _lastLanguage = string.Empty;
-    private bool _lastClassicActive;
+    private readonly RankSubscriptionRetry _subscriptionRetry = new();
 
     private HeroBannerController? _attachedBanner;
     private RectTransform? _plaqueRoot;
@@ -110,8 +109,16 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         DestroyPlaque();
     }
 
+    private void OnEnable() => _subscriptionRetry.Reset();
+
     private void TrySubscribeEvents()
     {
+        if (
+            (_heroEventSubscribed && _rankSubscription != null)
+            || !_subscriptionRetry.TryStart(Time.unscaledTime)
+        )
+            return;
+
         if (!_heroEventSubscribed)
         {
             try
@@ -215,11 +222,9 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             artUpdated = true;
         }
 
-        var classicActive = IsClassicHeroSelectionActive();
         var language = PlayerPreferences.Data.LanguageCode ?? string.Empty;
-        if (classicActive != _lastClassicActive || language != _lastLanguage)
+        if (language != _lastLanguage)
         {
-            _lastClassicActive = classicActive;
             _lastLanguage = language;
             _dirty = true;
         }
@@ -236,7 +241,7 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             return;
 
         _dirty = false;
-        RefreshPlaque(classicActive);
+        RefreshPlaque();
     }
 
     private MainMenuBaseView? _menu;
@@ -249,12 +254,6 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         if (view == null || !view.isActiveAndEnabled)
             return null;
         return HeroBannerField?.GetValue(view) as HeroBannerController;
-    }
-
-    private static bool IsClassicHeroSelectionActive()
-    {
-        var classic = ClassicHeroSelectionController.ActiveRoot;
-        return classic != null && classic.gameObject.activeInHierarchy;
     }
 
     private bool TryBuildPlaque(HeroBannerController banner)
@@ -440,9 +439,8 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
         popover.gameObject.SetActive(false);
     }
 
-    private void RefreshPlaque(bool classicActive)
+    private void RefreshPlaque()
     {
-        _ = classicActive;
         if (_plaqueRoot == null)
             return;
 

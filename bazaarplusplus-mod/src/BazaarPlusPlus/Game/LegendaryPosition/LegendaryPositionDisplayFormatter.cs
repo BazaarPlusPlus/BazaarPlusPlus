@@ -20,6 +20,10 @@ internal sealed class DesktopRankDisplayService
         typeof(SearchOpponentTransition),
         "_opponentView"
     );
+    private static readonly FieldInfo? OpponentBannerField =
+        OpponentViewField == null
+            ? null
+            : AccessTools.Field(OpponentViewField.FieldType, "_bannerController");
     private static readonly FieldInfo? RankDivisionField = AccessTools.Field(
         typeof(HeroBannerController),
         "_rankDivisionLabel"
@@ -40,30 +44,33 @@ internal sealed class DesktopRankDisplayService
 
     internal static bool IsOpponentBanner(HeroBannerController banner)
     {
-        if (banner == null)
-            return false;
+        return banner != null
+            && BannerRefreshPass.IsOpponent(banner.GetInstanceID(), CollectOpponentBannerIds);
+    }
+
+    private static HashSet<int> CollectOpponentBannerIds()
+    {
+        var ids = new HashSet<int>();
+        if (OpponentViewField == null || OpponentBannerField == null)
+            return ids;
         var transitions = Object.FindObjectsByType<SearchOpponentTransition>(
             FindObjectsInactive.Include,
             FindObjectsSortMode.None
         );
-        if (transitions == null || transitions.Length == 0)
-            return false;
-        var bannerId = banner.GetInstanceID();
+        if (transitions == null)
+            return ids;
         foreach (var transition in transitions)
         {
             if (transition == null)
                 continue;
-            var opponentView = OpponentViewField?.GetValue(transition);
+            var opponentView = OpponentViewField.GetValue(transition);
             if (opponentView == null)
                 continue;
-            var opponentBanner = Traverse
-                .Create(opponentView)
-                .Field("_bannerController")
-                .GetValue<HeroBannerController>();
-            if (opponentBanner != null && opponentBanner.GetInstanceID() == bannerId)
-                return true;
+            var opponentBanner = OpponentBannerField.GetValue(opponentView) as HeroBannerController;
+            if (opponentBanner != null)
+                ids.Add(opponentBanner.GetInstanceID());
         }
-        return false;
+        return ids;
     }
 
     internal void ApplyHeroBannerLeaderboardPosition(

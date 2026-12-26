@@ -28,6 +28,7 @@ internal sealed class AndroidRankDisplay : IDisposable
     private static readonly Vector2 PlaquePosition = new(256f, -254f);
 
     private readonly BppSettings _config;
+    private readonly RankSubscriptionRetry _subscriptionRetry = new();
     private IDisposable? _rankSubscription;
     private bool _dirty = true;
     private EHero _lastHero = EHero.Common;
@@ -256,6 +257,7 @@ internal sealed class AndroidRankDisplay : IDisposable
         var division = data?.Division ?? 0;
         var position = AndroidGameIds.Optional(data?.OverallPosition);
 
+        using var pass = new BannerRefreshPass();
         foreach (
             var banner in Object.FindObjectsByType<HeroBannerController>(FindObjectsSortMode.None)
         )
@@ -311,6 +313,8 @@ internal sealed class AndroidRankDisplay : IDisposable
 
     private void TrySubscribeRankRefresh()
     {
+        if (!_subscriptionRetry.TryStart(Time.unscaledTime))
+            return;
         try
         {
             _rankSubscription = AndroidClientCache.SubscribeRankRefreshed(() =>

@@ -6,6 +6,20 @@ namespace BazaarPlusPlus.Tests.SettingsDockRegistry;
 public class BppDockLayoutSyncTrackerTests
 {
     [Fact]
+    public void Dimensions_changes_coalesce_with_each_other_and_scheduled_probes()
+    {
+        var tracker = new BppDockLayoutSyncTracker(1);
+        Assert.True(tracker.ShouldSync("Lobby", 0));
+        tracker.MarkDimensionsChanged();
+        tracker.MarkDimensionsChanged();
+        Assert.True(tracker.ShouldSync("Lobby", .1f));
+        Assert.False(tracker.ShouldSync("Lobby", .11f));
+        tracker.MarkDimensionsChanged();
+        Assert.True(tracker.ShouldSync("Lobby", .25f));
+        Assert.False(tracker.ShouldSync("Lobby", .26f));
+    }
+
+    [Fact]
     public void Scene_name_change_restarts_immediate_sync_window()
     {
         var tracker = new BppDockLayoutSyncTracker(immediateSyncFrameCount: 2);

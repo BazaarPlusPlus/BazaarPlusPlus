@@ -4,6 +4,10 @@ namespace BazaarPlusPlus.Game.Settings;
 internal sealed class BppDockLayoutSyncTracker
 {
     private static readonly float[] DelayedProbeSeconds = [0.25f, 0.5f, 1f, 2f, 4f, 8f];
+    private bool _dimensionsChanged;
+
+    internal void MarkDimensionsChanged() => _dimensionsChanged = true;
+
     private float _interval = 2f;
     private (
         float X,
@@ -45,6 +49,8 @@ internal sealed class BppDockLayoutSyncTracker
 
     internal bool ShouldSync(string sceneName, float realtimeSeconds)
     {
+        var shouldProbe = _dimensionsChanged;
+        _dimensionsChanged = false;
         if (!string.Equals(sceneName, _lastSceneName, StringComparison.Ordinal))
         {
             _lastSceneName = sceneName;
@@ -62,7 +68,6 @@ internal sealed class BppDockLayoutSyncTracker
             return true;
         }
 
-        var shouldProbe = false;
         while (
             _nextDelayedProbe < DelayedProbeSeconds.Length
             && realtimeSeconds >= _sceneChangedAtSeconds + DelayedProbeSeconds[_nextDelayedProbe]
