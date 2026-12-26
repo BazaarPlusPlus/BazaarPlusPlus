@@ -158,10 +158,15 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         foreach (
             var expected in new[]
             {
+                "EncounterCardVFXController.get_highlightEffect",
                 "EncounterCardVFXController.OnHoverEnter",
                 "EncounterCardVFXController.OnHoverExit",
                 "CardVFXController.PlayHintEffectVFX",
                 "CardVFXController.StopHintEffectVFX",
+                "ParticleSystem.get_isPlaying",
+                "ParticleSystem.Play",
+                "FocusIndicator.get_icon",
+                "FocusIndicator.get__worldTarget",
                 "FocusIndicator.Show",
                 "FocusIndicator.Hide",
             }
@@ -189,6 +194,8 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "NativeSkin.Frame",
                 "NativeSkin.Select",
                 "NativeSkin.Tag",
+                "NativeSkinArtChange.HasLostBuiltSprite",
+                "NativeSkinArtChange.NeedsRebuild",
                 "FullRunReplayDrawerState.Toggle",
                 "FullRunReplayDrawerState.OnPhaseChanged",
                 "UiActions.OnTap",
@@ -196,6 +203,8 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             }
         )
             Assert.Contains(expected, hudCalls);
+        // Never tie canvas rebuilds to NativeSkin.NeedsRefresh (infinite rebuild when TagFrame is absent).
+        Assert.DoesNotContain("NativeSkin.get_NeedsRefresh", hudCalls);
 
         var shortcutsTick = host
             .Types.Single(t => t.Name == "TouchShortcuts")

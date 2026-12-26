@@ -193,6 +193,10 @@ public sealed partial class CombatReplayStagingCompatibilityTests
                 "ObjectLayers.get_aboveBoardLayer",
                 "TouchNativeHud.FindSettingsButton",
                 "TouchNativeArt.RoundArtFor",
+                "DesktopExitPlacementKey.Create",
+                "Canvas.get_scaleFactor",
+                "Canvas.get_renderMode",
+                "Canvas.get_worldCamera",
                 "FullRunReplayDrawerState.Toggle",
                 "FullRunReplayDrawerState.OnPhaseChanged",
             }
@@ -204,6 +208,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             .SelectMany(t =>
                 t.GetMethods(
                     BindingFlags.Instance
+                        | BindingFlags.Static
                         | BindingFlags.Public
                         | BindingFlags.NonPublic
                         | BindingFlags.DeclaredOnly
@@ -216,10 +221,15 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         foreach (
             var expected in new[]
             {
+                "EncounterCardVFXController.highlightEffect",
                 "EncounterCardVFXController.OnHoverEnter",
                 "EncounterCardVFXController.OnHoverExit",
                 "CardVFXController.PlayHintEffectVFX",
                 "CardVFXController.StopHintEffectVFX",
+                "ParticleSystem.get_isPlaying",
+                "ParticleSystem.Play",
+                "FocusIndicator.icon",
+                "FocusIndicator._worldTarget",
                 "FocusIndicator.Show",
                 "FocusIndicator.Hide",
             }

@@ -537,16 +537,37 @@ internal sealed class DesktopFullRunReplayHost(
 
         public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) => vfx != null;
 
-        public void EnterEncounterHover(EncounterCardVFXController vfx)
+        public bool TryStartEncounterHighlight(EncounterCardVFXController vfx)
         {
             try
             {
+                if (vfx.highlightEffect == null || vfx.highlightEffect.gameObject == null)
+                    return false;
                 vfx.OnHoverEnter();
+                if (IsEncounterHighlightActive(vfx))
+                    return true;
+                vfx.OnHoverExit();
+                return false;
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
-        public void ExitEncounterHover(EncounterCardVFXController vfx)
+        public bool IsEncounterHighlightActive(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                return IsParticleVisiblyPlaying(vfx.highlightEffect);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopEncounterHighlight(EncounterCardVFXController vfx)
         {
             try
             {
@@ -558,25 +579,73 @@ internal sealed class DesktopFullRunReplayHost(
         public CardVFXController? FindHintVfx(CardController card)
         {
             var vfx = card.VFXController;
-            return vfx != null && vfx.hintEffectVFX != null ? vfx : null;
+            return vfx != null && vfx.hintEffectVFX != null && vfx.hintEffectVFX.gameObject != null
+                ? vfx
+                : null;
         }
 
         public bool IsCardVfxAlive(CardVFXController? vfx) => vfx != null;
 
-        public void PlayHintVfx(CardVFXController vfx)
+        public bool TryStartHintHighlight(CardVFXController vfx)
         {
             try
             {
-                vfx.PlayHintEffectVFX();
+                var particle = vfx.hintEffectVFX;
+                if (particle == null || particle.gameObject == null)
+                    return false;
+                try
+                {
+                    vfx.PlayHintEffectVFX();
+                }
+                catch (Exception)
+                {
+                    // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
+                    // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
+                }
+                if (!IsParticleVisiblyPlaying(particle))
+                {
+                    if (!particle.gameObject.activeSelf)
+                        particle.gameObject.SetActive(true);
+                    particle.Play();
+                }
+                return IsParticleVisiblyPlaying(particle);
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
-        public void StopHintVfx(CardVFXController vfx)
+        public bool IsHintHighlightActive(CardVFXController vfx)
+        {
+            try
+            {
+                return IsParticleVisiblyPlaying(vfx.hintEffectVFX);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopHintHighlight(CardVFXController vfx)
         {
             try
             {
                 vfx.StopHintEffectVFX();
+            }
+            catch (Exception) { }
+            try
+            {
+                var particle = vfx.hintEffectVFX;
+                if (particle != null && particle.gameObject != null)
+                {
+                    particle.Stop(
+                        withChildren: true,
+                        ParticleSystemStopBehavior.StopEmittingAndClear
+                    );
+                    particle.gameObject.SetActive(false);
+                }
             }
             catch (Exception) { }
         }
@@ -585,10 +654,11 @@ internal sealed class DesktopFullRunReplayHost(
         {
             try
             {
-                if (FocusIndicator.Instance == null)
+                var indicator = FocusIndicator.Instance;
+                if (indicator == null || indicator.icon == null)
                     return false;
                 FocusIndicator.Show(card, FocusSide.Up);
-                return true;
+                return IsFocusIndicatorShowing(card);
             }
             catch (Exception)
             {
@@ -596,14 +666,36 @@ internal sealed class DesktopFullRunReplayHost(
             }
         }
 
-        public void HideFocusIndicator()
+        public bool IsFocusIndicatorShowing(CardController card)
         {
             try
             {
-                if (FocusIndicator.Instance != null)
+                var indicator = FocusIndicator.Instance;
+                return indicator != null
+                    && indicator.icon != null
+                    && indicator.icon.gameObject.activeInHierarchy
+                    && indicator._worldTarget == card;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void HideFocusIndicatorIfShowing(CardController card)
+        {
+            try
+            {
+                if (IsFocusIndicatorShowing(card))
                     FocusIndicator.Hide();
             }
             catch (Exception) { }
         }
+
+        private static bool IsParticleVisiblyPlaying(ParticleSystem? particle) =>
+            particle != null
+            && particle.gameObject != null
+            && particle.gameObject.activeInHierarchy
+            && particle.isPlaying;
     }
 }

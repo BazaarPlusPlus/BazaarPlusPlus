@@ -594,16 +594,40 @@ internal sealed class AndroidFullRunReplayHost(
         public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) =>
             vfx is { WasCollected: false };
 
-        public void EnterEncounterHover(EncounterCardVFXController vfx)
+        public bool TryStartEncounterHighlight(EncounterCardVFXController vfx)
         {
             try
             {
+                if (
+                    vfx.highlightEffect is not { WasCollected: false } effect
+                    || effect.gameObject is not { WasCollected: false }
+                )
+                    return false;
                 vfx.OnHoverEnter();
+                if (IsEncounterHighlightActive(vfx))
+                    return true;
+                vfx.OnHoverExit();
+                return false;
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
-        public void ExitEncounterHover(EncounterCardVFXController vfx)
+        public bool IsEncounterHighlightActive(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                return IsParticleVisiblyPlaying(vfx.highlightEffect);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopEncounterHighlight(EncounterCardVFXController vfx)
         {
             try
             {
@@ -618,7 +642,9 @@ internal sealed class AndroidFullRunReplayHost(
             {
                 var vfx = card.VFXController;
                 return
-                    vfx is { WasCollected: false } && vfx.hintEffectVFX is { WasCollected: false }
+                    vfx is { WasCollected: false }
+                    && vfx.hintEffectVFX is { WasCollected: false } particle
+                    && particle.gameObject is { WasCollected: false }
                     ? vfx
                     : null;
             }
@@ -630,20 +656,67 @@ internal sealed class AndroidFullRunReplayHost(
 
         public bool IsCardVfxAlive(CardVFXController? vfx) => vfx is { WasCollected: false };
 
-        public void PlayHintVfx(CardVFXController vfx)
+        public bool TryStartHintHighlight(CardVFXController vfx)
         {
             try
             {
-                vfx.PlayHintEffectVFX();
+                if (
+                    vfx.hintEffectVFX is not { WasCollected: false } particle
+                    || particle.gameObject is not { WasCollected: false } go
+                )
+                    return false;
+                try
+                {
+                    vfx.PlayHintEffectVFX();
+                }
+                catch (Exception)
+                {
+                    // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
+                    // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
+                }
+                if (!IsParticleVisiblyPlaying(particle))
+                {
+                    if (!go.activeSelf)
+                        go.SetActive(true);
+                    particle.Play();
+                }
+                return IsParticleVisiblyPlaying(particle);
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
-        public void StopHintVfx(CardVFXController vfx)
+        public bool IsHintHighlightActive(CardVFXController vfx)
+        {
+            try
+            {
+                return IsParticleVisiblyPlaying(vfx.hintEffectVFX);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopHintHighlight(CardVFXController vfx)
         {
             try
             {
                 vfx.StopHintEffectVFX();
+            }
+            catch (Exception) { }
+            try
+            {
+                if (
+                    vfx.hintEffectVFX is { WasCollected: false } particle
+                    && particle.gameObject is { WasCollected: false } go
+                )
+                {
+                    particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    go.SetActive(false);
+                }
             }
             catch (Exception) { }
         }
@@ -652,10 +725,14 @@ internal sealed class AndroidFullRunReplayHost(
         {
             try
             {
-                if (FocusIndicator.Instance is not { WasCollected: false })
+                var indicator = FocusIndicator.Instance;
+                if (
+                    indicator is not { WasCollected: false }
+                    || indicator.icon is not { WasCollected: false }
+                )
                     return false;
                 FocusIndicator.Show(card, FocusSide.Up);
-                return true;
+                return IsFocusIndicatorShowing(card);
             }
             catch (Exception)
             {
@@ -663,14 +740,39 @@ internal sealed class AndroidFullRunReplayHost(
             }
         }
 
-        public void HideFocusIndicator()
+        public bool IsFocusIndicatorShowing(CardController card)
         {
             try
             {
-                if (FocusIndicator.Instance is { WasCollected: false })
+                var indicator = FocusIndicator.Instance;
+                return indicator is { WasCollected: false }
+                    && indicator.icon is { WasCollected: false } icon
+                    && icon.gameObject is { WasCollected: false } iconGo
+                    && iconGo.activeInHierarchy
+                    && indicator._worldTarget is { WasCollected: false } worldTarget
+                    && card is { WasCollected: false }
+                    && worldTarget.Pointer == card.Pointer;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void HideFocusIndicatorIfShowing(CardController card)
+        {
+            try
+            {
+                if (IsFocusIndicatorShowing(card))
                     FocusIndicator.Hide();
             }
             catch (Exception) { }
         }
+
+        private static bool IsParticleVisiblyPlaying(ParticleSystem? particle) =>
+            particle is { WasCollected: false }
+            && particle.gameObject is { WasCollected: false } go
+            && go.activeInHierarchy
+            && particle.isPlaying;
     }
 }

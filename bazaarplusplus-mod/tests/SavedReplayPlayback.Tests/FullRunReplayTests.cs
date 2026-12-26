@@ -804,29 +804,33 @@ public sealed class FullRunReplayTests
         Assert.Equal(0, encVfx.ExitCalls);
         Assert.Equal(1, adapter.FocusShowCalls);
 
-        // Step change to a normal item card with hint VFX (and no FocusIndicator):
-        // old encounter VFX + owned FocusIndicator clean up cleanly; hint VFX activates.
+        // Step change to a normal item card with hint VFX:
+        // old encounter VFX + owned FocusIndicator clean up cleanly; then test with no FocusIndicator.
         var hintVfx = new FakeCardVfx();
         var itemCard = new FakeCard { HintVfx = hintVfx };
         adapter.Cards["item-1"] = itemCard;
-        adapter.FocusIndicatorAvailable = false;
 
         Assert.True(coordinator.Update("item-1"));
         Assert.Equal(1, encVfx.ExitCalls);
         Assert.Equal(1, adapter.FocusHideCalls);
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.True(coordinator.OwnsFocusIndicator);
         Assert.Equal(1, hintVfx.PlayCalls);
         Assert.Equal(0, hintVfx.StopCalls);
+
+        // Explicitly clear while FocusIndicator is alive, then disable FocusIndicator for the bare card.
+        coordinator.Clear();
+        Assert.Equal(1, hintVfx.StopCalls);
+        Assert.Equal(2, adapter.FocusHideCalls);
+        adapter.FocusIndicatorAvailable = false;
 
         // Card without any VFX or FocusIndicator: returns false so 2D fallback badge can show,
         // and clearing does NOT call FocusIndicator.Hide() because we don't own it.
         var bareCard = new FakeCard();
         adapter.Cards["bare-1"] = bareCard;
         Assert.False(coordinator.Update("bare-1"));
-        Assert.Equal(1, hintVfx.StopCalls);
         Assert.False(coordinator.NativeHighlightActive);
         Assert.False(coordinator.OwnsFocusIndicator);
-        Assert.Equal(1, adapter.FocusHideCalls);
+        Assert.Equal(2, adapter.FocusHideCalls);
 
         // If FocusIndicator later becomes available while still on the bare card, it attaches.
         adapter.FocusIndicatorAvailable = true;
@@ -838,9 +842,9 @@ public sealed class FullRunReplayTests
         coordinator.Clear();
         Assert.False(coordinator.OwnsFocusIndicator);
         Assert.False(coordinator.NativeHighlightActive);
-        Assert.Equal(2, adapter.FocusHideCalls);
+        Assert.Equal(3, adapter.FocusHideCalls);
         coordinator.Clear();
-        Assert.Equal(2, adapter.FocusHideCalls);
+        Assert.Equal(3, adapter.FocusHideCalls);
     }
 
     [Fact]
@@ -867,9 +871,264 @@ public sealed class FullRunReplayTests
         Assert.Equal(1, secondVfx.EnterCalls);
     }
 
+    [Fact]
+    public void FailedOrNoOpNativeEffectsKeepFallbackBadgeVisible()
+    {
+        var adapter = new FakeHighlightAdapter
+        {
+            FocusIndicatorAvailable = true,
+            FocusIndicatorHasIcon = false,
+        };
+        var coordinator = new FullRunReplayHighlightCoordinator<
+            FakeCard,
+            FakeEncounterVfx,
+            FakeCardVfx
+        >(adapter);
+
+        // Encounter VFX with missing highlightEffect + FocusIndicator with null icon:
+        // neither activates visibly, so fallback badge must remain visible.
+        var brokenEnc = new FakeEncounterVfx { HasHighlightEffect = false };
+        adapter.Cards["enc-no-effect"] = new FakeCard { EncounterVfx = brokenEnc };
+        Assert.False(coordinator.Update("enc-no-effect"));
+        Assert.Equal(0, brokenEnc.EnterCalls);
+        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.False(coordinator.NativeHighlightActive);
+
+        // Card hint VFX that fails to play + FocusIndicator with null icon: stays false.
+        var brokenHint = new FakeCardVfx { CanPlay = false };
+        adapter.Cards["item-broken-hint"] = new FakeCard { HintVfx = brokenHint };
+        Assert.False(coordinator.Update("item-broken-hint"));
+        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.False(coordinator.NativeHighlightActive);
+
+        coordinator.Clear();
+        Assert.Equal(0, adapter.FocusHideCalls);
+        Assert.Equal(0, brokenEnc.ExitCalls);
+    }
+
+    [Fact]
+    public void DisplacedFocusAndStoppedEncounterVfxRelinquishOwnershipWithoutClearingUnrelatedFocus()
+    {
+        var adapter = new FakeHighlightAdapter { FocusIndicatorAvailable = true };
+        var coordinator = new FullRunReplayHighlightCoordinator<
+            FakeCard,
+            FakeEncounterVfx,
+            FakeCardVfx
+        >(adapter);
+
+        var encVfx = new FakeEncounterVfx();
+        var targetCard = new FakeCard { EncounterVfx = encVfx };
+        var unrelatedCard = new FakeCard();
+        adapter.Cards["enc-1"] = targetCard;
+
+        Assert.True(coordinator.Update("enc-1"));
+        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.Equal(1, adapter.FocusShowCalls);
+
+        // Native navigation retargets FocusIndicator to an unrelated card while encounter VFX is still playing.
+        adapter.FocusTarget = unrelatedCard;
+        Assert.True(coordinator.Update("enc-1"));
+        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Equal(0, adapter.FocusHideCalls);
+        // Must not steal FocusIndicator back on subsequent ticks.
+        Assert.Equal(1, adapter.FocusShowCalls);
+        Assert.Same(unrelatedCard, adapter.FocusTarget);
+
+        // Native encounter inspection now stops encounter hover VFX too -> fallback badge must activate!
+        encVfx.Playing = false;
+        Assert.False(coordinator.Update("enc-1"));
+        Assert.False(coordinator.NativeHighlightActive);
+        Assert.Same(unrelatedCard, adapter.FocusTarget);
+
+        // Clearing must NOT hide unrelated native focus or call OnHoverExit on already-stopped VFX.
+        coordinator.Clear();
+        Assert.Equal(0, adapter.FocusHideCalls);
+        Assert.Equal(0, encVfx.ExitCalls);
+        Assert.Same(unrelatedCard, adapter.FocusTarget);
+
+        // Also verify Clear() directly protects unrelated focus even before an intervening Update() tick.
+        var card2 = new FakeCard();
+        adapter.Cards["bare-2"] = card2;
+        Assert.True(coordinator.Update("bare-2"));
+        Assert.True(coordinator.OwnsFocusIndicator);
+        adapter.FocusTarget = unrelatedCard;
+        coordinator.Clear();
+        Assert.Equal(0, adapter.FocusHideCalls);
+        Assert.Same(unrelatedCard, adapter.FocusTarget);
+    }
+
+    [Fact]
+    public void NativeSkinArtChangeDoesNotRebuildWhenOptionalTagFrameIsAbsent()
+    {
+        var button = new FakeSprite();
+        var frame = new FakeSprite();
+        var selected = new FakeSprite();
+        var tagFrame = new FakeSprite();
+        static bool Alive(FakeSprite? s) => s is { Alive: true };
+        static bool Same(FakeSprite a, FakeSprite b) => ReferenceEquals(a, b);
+
+        // Optional TagFrame absent at build time and still absent: ZERO rebuilds.
+        Assert.False(NativeSkinArtChange.HasLostBuiltSprite(button, selected, frame, null, Alive));
+        Assert.False(
+            NativeSkinArtChange.NeedsRebuild(
+                button,
+                selected,
+                frame,
+                null,
+                button,
+                selected,
+                frame,
+                null,
+                Alive,
+                Same
+            )
+        );
+
+        // TagFrame later becomes available: rebuild once to adopt it.
+        Assert.True(
+            NativeSkinArtChange.NeedsRebuild(
+                button,
+                selected,
+                frame,
+                null,
+                button,
+                selected,
+                frame,
+                tagFrame,
+                Alive,
+                Same
+            )
+        );
+
+        // Once built with TagFrame, identical sprites do not rebuild.
+        Assert.False(
+            NativeSkinArtChange.NeedsRebuild(
+                button,
+                selected,
+                frame,
+                tagFrame,
+                button,
+                selected,
+                frame,
+                tagFrame,
+                Alive,
+                Same
+            )
+        );
+
+        // If a sprite used by the canvas is collected/destroyed, detect immediately.
+        frame.Alive = false;
+        Assert.True(
+            NativeSkinArtChange.HasLostBuiltSprite(button, selected, frame, tagFrame, Alive)
+        );
+        Assert.True(
+            NativeSkinArtChange.NeedsRebuild(
+                button,
+                selected,
+                frame,
+                tagFrame,
+                button,
+                selected,
+                new FakeSprite(),
+                tagFrame,
+                Alive,
+                Same
+            )
+        );
+    }
+
+    [Fact]
+    public void DesktopExitPlacementKeyInvalidatesOnScaleModeCameraOrRectChange()
+    {
+        var baseline = DesktopExitPlacementKey.Create(
+            2560,
+            1440,
+            renderMode: 0,
+            worldCameraId: 0,
+            scaleFactor: 1.0f,
+            rootWidth: 1920f,
+            rootHeight: 1080f,
+            leftEdge: 2400f,
+            centerY: 1380f,
+            gearWidth: 64f,
+            gearHeight: 64f
+        );
+        Assert.Equal(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.0f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.333f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                1,
+                42,
+                1.0f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.0f,
+                2560f,
+                1440f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+    }
+
+    private sealed class FakeSprite
+    {
+        public bool Alive { get; set; } = true;
+    }
+
     private sealed class FakeEncounterVfx
     {
         public bool Alive { get; set; } = true;
+        public bool HasHighlightEffect { get; set; } = true;
+        public bool Playing { get; set; }
         public int EnterCalls { get; set; }
         public int ExitCalls { get; set; }
     }
@@ -877,6 +1136,8 @@ public sealed class FullRunReplayTests
     private sealed class FakeCardVfx
     {
         public bool Alive { get; set; } = true;
+        public bool CanPlay { get; set; } = true;
+        public bool Playing { get; set; }
         public int PlayCalls { get; set; }
         public int StopCalls { get; set; }
     }
@@ -893,6 +1154,8 @@ public sealed class FullRunReplayTests
     {
         public Dictionary<string, FakeCard> Cards { get; } = new(StringComparer.Ordinal);
         public bool FocusIndicatorAvailable { get; set; }
+        public bool FocusIndicatorHasIcon { get; set; } = true;
+        public FakeCard? FocusTarget { get; set; }
         public int FocusShowCalls { get; private set; }
         public int FocusHideCalls { get; private set; }
 
@@ -908,28 +1171,65 @@ public sealed class FullRunReplayTests
 
         public bool IsEncounterVfxAlive(FakeEncounterVfx? vfx) => vfx is { Alive: true };
 
-        public void EnterEncounterHover(FakeEncounterVfx vfx) => vfx.EnterCalls++;
+        public bool TryStartEncounterHighlight(FakeEncounterVfx vfx)
+        {
+            if (!vfx.HasHighlightEffect)
+                return false;
+            vfx.EnterCalls++;
+            vfx.Playing = true;
+            return true;
+        }
 
-        public void ExitEncounterHover(FakeEncounterVfx vfx) => vfx.ExitCalls++;
+        public bool IsEncounterHighlightActive(FakeEncounterVfx vfx) =>
+            vfx.HasHighlightEffect && vfx.Playing;
+
+        public void StopEncounterHighlight(FakeEncounterVfx vfx)
+        {
+            vfx.ExitCalls++;
+            vfx.Playing = false;
+        }
 
         public FakeCardVfx? FindHintVfx(FakeCard card) =>
             card.HintVfx is { Alive: true } vfx ? vfx : null;
 
         public bool IsCardVfxAlive(FakeCardVfx? vfx) => vfx is { Alive: true };
 
-        public void PlayHintVfx(FakeCardVfx vfx) => vfx.PlayCalls++;
-
-        public void StopHintVfx(FakeCardVfx vfx) => vfx.StopCalls++;
-
-        public bool TryShowFocusIndicator(FakeCard card)
+        public bool TryStartHintHighlight(FakeCardVfx vfx)
         {
-            if (!FocusIndicatorAvailable)
+            vfx.PlayCalls++;
+            if (!vfx.CanPlay)
                 return false;
-            FocusShowCalls++;
+            vfx.Playing = true;
             return true;
         }
 
-        public void HideFocusIndicator() => FocusHideCalls++;
+        public bool IsHintHighlightActive(FakeCardVfx vfx) => vfx.Playing;
+
+        public void StopHintHighlight(FakeCardVfx vfx)
+        {
+            vfx.StopCalls++;
+            vfx.Playing = false;
+        }
+
+        public bool TryShowFocusIndicator(FakeCard card)
+        {
+            if (!FocusIndicatorAvailable || !FocusIndicatorHasIcon)
+                return false;
+            FocusShowCalls++;
+            FocusTarget = card;
+            return true;
+        }
+
+        public bool IsFocusIndicatorShowing(FakeCard card) =>
+            FocusIndicatorAvailable && FocusIndicatorHasIcon && ReferenceEquals(FocusTarget, card);
+
+        public void HideFocusIndicatorIfShowing(FakeCard card)
+        {
+            if (!IsFocusIndicatorShowing(card))
+                return;
+            FocusHideCalls++;
+            FocusTarget = null;
+        }
     }
 
     private sealed class Host : IFullRunReplayHost

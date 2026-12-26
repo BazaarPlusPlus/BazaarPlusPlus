@@ -23,6 +23,7 @@ internal sealed class TouchFullRunReplayHud(
     // cards slides cleanly over the replay HUD.
     internal const int SortingOrder = 149;
     private const float AnchorRetryInterval = 0.5f;
+    private const float SkinRetryInterval = 0.5f;
 
     private readonly List<(int Day, Button Button, Image Plate)> _days = new();
     private readonly FullRunReplayDrawerState _drawerState = new();
@@ -37,6 +38,8 @@ internal sealed class TouchFullRunReplayHud(
     private TouchHistoryBadges? _badges;
     private TouchCloseIcon? _closeIcon;
     private NativeSkin? _skin;
+    private NativeSkinArt? _builtArt;
+    private float _nextSkinCheck;
 
     private Button? _gearAnchor;
     private RectTransform? _gearRect;
@@ -66,15 +69,23 @@ internal sealed class TouchFullRunReplayHud(
         var port = MobilePlatform.Port;
         var gearBounds = ReadGearBounds(port);
         var key = BuildLayoutKey(gearBounds);
-        var skinStale = _skin == null || _skin.NeedsRefresh;
-        if (!port.IsAlive(_root) || key != _layoutKey || skinStale)
+        var needsBuild = !port.IsAlive(_root) || key != _layoutKey;
+        NativeSkinArt? nextArt = null;
+        if (needsBuild)
+            nextArt = port.ReadNativeSkinArt();
+        else if (TryReadChangedSkinArt(port, out var updatedArt))
+        {
+            needsBuild = true;
+            nextArt = updatedArt;
+        }
+        if (needsBuild)
         {
             DestroyCanvas();
             if (port.GameFont() is not { } font)
                 return;
             try
             {
-                Build(snapshot, font, gearBounds);
+                Build(snapshot, font, gearBounds, nextArt!);
                 _layoutKey = key;
                 _shown = null;
             }
@@ -122,15 +133,73 @@ internal sealed class TouchFullRunReplayHud(
         return $"{screen}|gear {(int)MathF.Round(g.Left)},{(int)MathF.Round(g.Top)},{(int)MathF.Round(g.Width)},{(int)MathF.Round(g.Height)}";
     }
 
-    private void Build(FullRunReplayHudSnapshot snapshot, TMP_FontAsset font, TouchRect? gear)
+    private bool TryReadChangedSkinArt(IMobilePlatformPort port, out NativeSkinArt changedArt)
+    {
+        changedArt = null!;
+        if (_builtArt == null)
+        {
+            changedArt = port.ReadNativeSkinArt();
+            return true;
+        }
+        var lostBuilt = NativeSkinArtChange.HasLostBuiltSprite(
+            _builtArt.Button,
+            _builtArt.Selected,
+            _builtArt.Frame,
+            _builtArt.TagFrame,
+            port.IsAlive
+        );
+        var allPresent =
+            _builtArt.Button != null
+            && _builtArt.Selected != null
+            && _builtArt.Frame != null
+            && _builtArt.TagFrame != null;
+        if (!lostBuilt && (allPresent || Time.unscaledTime < _nextSkinCheck))
+            return false;
+
+        _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
+        var latest = port.ReadNativeSkinArt();
+        if (
+            !NativeSkinArtChange.NeedsRebuild(
+                _builtArt.Button,
+                _builtArt.Selected,
+                _builtArt.Frame,
+                _builtArt.TagFrame,
+                latest.Button,
+                latest.Selected,
+                latest.Frame,
+                latest.TagFrame,
+                port.IsAlive,
+                static (a, b) => ReferenceEquals(a, b) || a == b
+            )
+        )
+            return false;
+
+        changedArt = latest;
+        return true;
+    }
+
+    private void Build(
+        FullRunReplayHudSnapshot snapshot,
+        TMP_FontAsset font,
+        TouchRect? gear,
+        NativeSkinArt rawArt
+    )
     {
         _chinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
         _root = UiKit.CreateOverlayCanvas("BPP.FullRunReplay", SortingOrder);
         var m = _metrics = TouchScreen.Read();
+        var port = MobilePlatform.Port;
         _plates ??= TouchPlates.TryLoad();
         _badges ??= TouchHistoryBadges.TryLoad();
         _closeIcon ??= new TouchCloseIcon();
-        _skin = new NativeSkin(_plates, HistoryHeaderArtwork.TouchMultiplier(m));
+        _builtArt = new NativeSkinArt(
+            port.IsAlive(rawArt.Button) ? rawArt.Button : null,
+            port.IsAlive(rawArt.Selected) ? rawArt.Selected : null,
+            port.IsAlive(rawArt.Frame) ? rawArt.Frame : null,
+            port.IsAlive(rawArt.TagFrame) ? rawArt.TagFrame : null
+        );
+        _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
+        _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
 
         var layout = TouchHudLayout.FullRunReplay(m, gear);
         BuildTopPlaque(font, m, layout.Plaque);
@@ -585,6 +654,7 @@ internal sealed class TouchFullRunReplayHud(
             UnityEngine.Object.Destroy(_root);
         _root = null;
         _layoutKey = null;
+        _builtArt = null;
         _shown = null;
         _days.Clear();
     }

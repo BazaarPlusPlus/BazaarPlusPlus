@@ -76,3 +76,108 @@ public static class FullRunReplayHudText
             : "Run complete";
     }
 }
+
+/// <summary>
+/// Pure change-detection for the 4 native skin sprite slots so Mobile HUD rebuilds only when
+/// usable artwork actually changes (gained, replaced, or destroyed) and never loops when an
+/// optional sprite such as <c>TagFrame</c> remains absent.
+/// </summary>
+public static class NativeSkinArtChange
+{
+    public static bool HasLostBuiltSprite<TSprite>(
+        TSprite? builtButton,
+        TSprite? builtSelected,
+        TSprite? builtFrame,
+        TSprite? builtTagFrame,
+        Func<TSprite?, bool> isAlive
+    )
+        where TSprite : class =>
+        (builtButton != null && !isAlive(builtButton))
+        || (builtSelected != null && !isAlive(builtSelected))
+        || (builtFrame != null && !isAlive(builtFrame))
+        || (builtTagFrame != null && !isAlive(builtTagFrame));
+
+    public static bool NeedsRebuild<TSprite>(
+        TSprite? builtButton,
+        TSprite? builtSelected,
+        TSprite? builtFrame,
+        TSprite? builtTagFrame,
+        TSprite? currentButton,
+        TSprite? currentSelected,
+        TSprite? currentFrame,
+        TSprite? currentTagFrame,
+        Func<TSprite?, bool> isAlive,
+        Func<TSprite, TSprite, bool> isSame
+    )
+        where TSprite : class =>
+        SlotChanged(builtButton, currentButton, isAlive, isSame)
+        || SlotChanged(builtSelected, currentSelected, isAlive, isSame)
+        || SlotChanged(builtFrame, currentFrame, isAlive, isSame)
+        || SlotChanged(builtTagFrame, currentTagFrame, isAlive, isSame);
+
+    private static bool SlotChanged<TSprite>(
+        TSprite? built,
+        TSprite? current,
+        Func<TSprite?, bool> isAlive,
+        Func<TSprite, TSprite, bool> isSame
+    )
+        where TSprite : class
+    {
+        var builtAlive = built != null && isAlive(built);
+        if (built != null && !builtAlive)
+            return true;
+        var currentAlive = current != null && isAlive(current);
+        if (!builtAlive && !currentAlive)
+            return false;
+        if (builtAlive != currentAlive)
+            return true;
+        return !isSame(built!, current!);
+    }
+}
+
+/// <summary>
+/// Quantized cache key for Desktop's top-right Exit button placement so any change in
+/// resolution, canvas scale, render mode, world camera, root rect, or Settings bar rect
+/// invalidates cached placement cleanly.
+/// </summary>
+public readonly record struct DesktopExitPlacementKey(
+    int ScreenWidth,
+    int ScreenHeight,
+    int RenderMode,
+    int WorldCameraId,
+    int ScaleMilli,
+    int RootWidthTenths,
+    int RootHeightTenths,
+    int LeftEdgeTenths,
+    int CenterYTenths,
+    int GearWidthTenths,
+    int GearHeightTenths
+)
+{
+    public static DesktopExitPlacementKey Create(
+        int screenWidth,
+        int screenHeight,
+        int renderMode,
+        int worldCameraId,
+        float scaleFactor,
+        float rootWidth,
+        float rootHeight,
+        float leftEdge,
+        float centerY,
+        float gearWidth,
+        float gearHeight
+    ) =>
+        new(
+            screenWidth,
+            screenHeight,
+            renderMode,
+            worldCameraId,
+            (int)MathF.Round(scaleFactor * 1000f),
+            (int)MathF.Round(rootWidth * 10f),
+            (int)MathF.Round(rootHeight * 10f),
+            (int)MathF.Round(leftEdge * 10f),
+            (int)MathF.Round(centerY * 10f),
+            (int)MathF.Round(gearWidth * 10f),
+            (int)MathF.Round(gearHeight * 10f)
+        );
+}

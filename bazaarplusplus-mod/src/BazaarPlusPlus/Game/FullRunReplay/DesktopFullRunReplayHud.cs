@@ -67,9 +67,7 @@ internal sealed class DesktopFullRunReplayHud(
     private Canvas? _exitAnchorCanvas;
     private float _nextAnchorCheck;
     private bool _exitUsingNativeRing;
-    private int _lastExitScreenW;
-    private int _lastExitScreenH;
-    private Vector4 _lastExitAnchorKey;
+    private DesktopExitPlacementKey? _lastExitPlacementKey;
 
     internal void Tick()
     {
@@ -512,14 +510,27 @@ internal sealed class DesktopFullRunReplayHud(
             && nativeCanvas.planeDistance < camera.farClipPlane
         )
         {
+            var changed = false;
             if (_canvas.renderMode != RenderMode.ScreenSpaceCamera)
+            {
                 _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                changed = true;
+            }
             if (_canvas.worldCamera != camera)
+            {
                 _canvas.worldCamera = camera;
+                changed = true;
+            }
             if (!Mathf.Approximately(_canvas.planeDistance, nativeCanvas.planeDistance))
+            {
                 _canvas.planeDistance = nativeCanvas.planeDistance;
+                changed = true;
+            }
             if (_canvas.sortingLayerID != nativeCanvas.sortingLayerID)
+            {
                 _canvas.sortingLayerID = nativeCanvas.sortingLayerID;
+                changed = true;
+            }
             // AboveBoard transition covers start at order 0 (new day) and 14 (PvP).
             if (_canvas.sortingOrder != -1)
                 _canvas.sortingOrder = -1;
@@ -529,15 +540,32 @@ internal sealed class DesktopFullRunReplayHud(
                 _root.layer = layer;
                 Helpers.UpdateLayerRecursive(_root, layer);
             }
+            if (changed)
+            {
+                ((RectTransform)_root.transform).ForceUpdateRectTransforms();
+                _lastExitPlacementKey = null;
+            }
             return;
         }
 
+        var overlayChanged = false;
         if (_canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+        {
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            overlayChanged = true;
+        }
         if (_canvas.worldCamera != null)
+        {
             _canvas.worldCamera = null;
+            overlayChanged = true;
+        }
         if (_canvas.sortingOrder != FallbackSortingOrder)
             _canvas.sortingOrder = FallbackSortingOrder;
+        if (overlayChanged)
+        {
+            ((RectTransform)_root.transform).ForceUpdateRectTransforms();
+            _lastExitPlacementKey = null;
+        }
     }
 
     private void SyncExitButtonAnchor()
@@ -554,7 +582,7 @@ internal sealed class DesktopFullRunReplayHud(
             _exitAnchor = TouchNativeHud.FindSettingsButton(out _);
             _exitAnchorRect = _exitAnchor?.GetComponent<RectTransform>();
             _exitAnchorCanvas = _exitAnchorRect?.GetComponentInParent<Canvas>()?.rootCanvas;
-            _lastExitAnchorKey = default;
+            _lastExitPlacementKey = null;
         }
 
         if (
@@ -577,19 +605,31 @@ internal sealed class DesktopFullRunReplayHud(
             return;
         }
 
-        var leftEdge = FindLeftmostTopBarEdge(_exitAnchor, _exitAnchorCanvas, gearScreen);
-        var key = new Vector4(leftEdge, gearScreen.center.y, gearScreen.width, gearScreen.height);
-        if (
-            _exitUsingNativeRing
-            && _lastExitScreenW == Screen.width
-            && _lastExitScreenH == Screen.height
-            && Vector4.SqrMagnitude(key - _lastExitAnchorKey) < 0.25f
-        )
+        var rootRect = (RectTransform)_root.transform;
+        var scale = _canvas.scaleFactor;
+        var rootSize = rootRect.rect.size;
+        if (!float.IsFinite(scale) || scale <= 0.001f || rootSize.x <= 1f || rootSize.y <= 1f)
             return;
 
         var uiCamera =
             _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
-        var rootRect = (RectTransform)_root.transform;
+        var leftEdge = FindLeftmostTopBarEdge(_exitAnchor, _exitAnchorCanvas, gearScreen);
+        var key = DesktopExitPlacementKey.Create(
+            Screen.width,
+            Screen.height,
+            (int)_canvas.renderMode,
+            uiCamera != null ? uiCamera.GetInstanceID() : 0,
+            scale,
+            rootSize.x,
+            rootSize.y,
+            leftEdge,
+            gearScreen.center.y,
+            gearScreen.width,
+            gearScreen.height
+        );
+        if (_exitUsingNativeRing && _lastExitPlacementKey == key)
+            return;
+
         var gapPixels = Mathf.Max(6f, gearScreen.width * 0.14f);
         var targetCenter = new Vector2(
             leftEdge - gapPixels - gearScreen.width * 0.5f,
@@ -609,10 +649,13 @@ internal sealed class DesktopFullRunReplayHud(
             return;
         }
 
-        var scale = _canvas.scaleFactor > 0.001f ? _canvas.scaleFactor : 1f;
         var canvasSize = new Vector2(gearScreen.width / scale, gearScreen.height / scale);
         if (!_exitUsingNativeRing)
-            ApplyNativeRingArt(_exitAnchor, _exitAnchorRect, _exitAnchorCanvas, canvasSize);
+        {
+            ApplyNativeRingArt(_exitAnchor, _exitAnchorRect, _exitAnchorCanvas);
+            if (!_exitUsingNativeRing)
+                return;
+        }
 
         _exitRect.anchorMin = _exitRect.anchorMax = _exitRect.pivot = new Vector2(0.5f, 0.5f);
         _exitRect.sizeDelta = canvasSize;
@@ -633,17 +676,10 @@ internal sealed class DesktopFullRunReplayHud(
             var iconSide = Mathf.Clamp(Mathf.Min(canvasSize.x, canvasSize.y) * 0.44f, 14f, 24f);
             _exitIconRect.sizeDelta = new Vector2(iconSide, iconSide);
         }
-        _lastExitScreenW = Screen.width;
-        _lastExitScreenH = Screen.height;
-        _lastExitAnchorKey = key;
+        _lastExitPlacementKey = key;
     }
 
-    private void ApplyNativeRingArt(
-        Button gear,
-        RectTransform gearRect,
-        Canvas gearCanvas,
-        Vector2 canvasSize
-    )
+    private void ApplyNativeRingArt(Button gear, RectTransform gearRect, Canvas gearCanvas)
     {
         if (_exitRingContainer == null || _exitButton == null)
             return;
@@ -662,17 +698,12 @@ internal sealed class DesktopFullRunReplayHud(
         foreach (var layer in art.Layers)
         {
             var part = DesktopKit.Rect(_exitRingContainer, "RingLayer");
-            part.anchorMin = new Vector2(0f, 1f);
-            part.anchorMax = new Vector2(0f, 1f);
-            part.pivot = new Vector2(0f, 1f);
-            part.anchoredPosition = new Vector2(
-                layer.Bounds.Left * canvasSize.x,
-                -layer.Bounds.Top * canvasSize.y
-            );
-            part.sizeDelta = new Vector2(
-                layer.Bounds.Width * canvasSize.x,
-                layer.Bounds.Height * canvasSize.y
-            );
+            // Normalized anchors ensure native ring layers stretch cleanly whenever the
+            // Exit button resizes across CanvasScaler passes or window resizes.
+            part.anchorMin = new Vector2(layer.Bounds.Left, 1f - layer.Bounds.Bottom);
+            part.anchorMax = new Vector2(layer.Bounds.Right, 1f - layer.Bounds.Top);
+            part.offsetMin = Vector2.zero;
+            part.offsetMax = Vector2.zero;
             var image = part.gameObject.AddComponent<Image>();
             image.sprite = layer.Sprite;
             image.color = layer.Color;
@@ -694,7 +725,7 @@ internal sealed class DesktopFullRunReplayHud(
     private void SwitchExitToFallback()
     {
         _exitUsingNativeRing = false;
-        _lastExitAnchorKey = default;
+        _lastExitPlacementKey = null;
         if (_exitRingContainer != null)
             _exitRingContainer.gameObject.SetActive(false);
         if (_exitFallbackPlate != null)
@@ -973,7 +1004,7 @@ internal sealed class DesktopFullRunReplayHud(
         _exitAnchorRect = null;
         _exitAnchorCanvas = null;
         _exitUsingNativeRing = false;
-        _lastExitAnchorKey = default;
+        _lastExitPlacementKey = null;
         _skinGeneration = -1;
         _days.Clear();
         _plaques.Clear();
