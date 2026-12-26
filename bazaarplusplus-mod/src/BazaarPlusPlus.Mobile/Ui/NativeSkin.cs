@@ -5,15 +5,20 @@ namespace BazaarPlusPlus.Mobile.Ui;
 
 internal sealed class NativeSkin
 {
-    private readonly NativeSkinArt _art = MobilePlatform.Port.ReadNativeSkinArt();
+    private readonly NativeSkinArt _art;
     private readonly Sprite? _plate;
     private readonly Sprite? _selectedPlate;
     private readonly float _plateMultiplier;
 
-    public NativeSkin() { }
+    public NativeSkin()
+        : this(MobilePlatform.Port.ReadNativeSkinArt(), null, 0f) { }
 
     public NativeSkin(TouchPlates? plates, float multiplier)
+        : this(MobilePlatform.Port.ReadNativeSkinArt(), plates, multiplier) { }
+
+    public NativeSkin(NativeSkinArt art, TouchPlates? plates, float multiplier)
     {
+        _art = art;
         _plate = plates?.HeaderNormal;
         _selectedPlate = plates?.HeaderSelected;
         _plateMultiplier = multiplier;

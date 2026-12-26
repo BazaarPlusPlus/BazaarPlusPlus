@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
@@ -14,6 +15,8 @@ using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
+using Il2CppTheBazaar.Game.Cards;
+using Il2CppTheBazaar.Inputs.Navigation;
 using UnityEngine;
 using Cards = Il2CppSystem.Collections.Generic.List<Il2CppBazaarGameClient.Domain.Models.Cards.Card>;
 
@@ -26,9 +29,18 @@ internal sealed class AndroidFullRunReplayHost(
 ) : IFullRunReplayHost
 {
     private readonly AndroidReplayOpponent _opponent = new();
+    private readonly FullRunReplayHighlightCoordinator<
+        CardController,
+        EncounterCardVFXController,
+        CardVFXController
+    > _highlight = new(AndroidHighlightAdapter.Instance);
     private AndroidReplayBootstrapContext? _context;
     private FullRunReplayTimeline? _timeline;
     private Cards? _previousEntities;
+
+    internal bool UpdateNativeHighlight(string? instanceId) => _highlight.Update(instanceId);
+
+    internal void ClearNativeHighlight() => _highlight.Clear();
 
     private static Cards SnapshotCards()
     {
@@ -138,6 +150,7 @@ internal sealed class AndroidFullRunReplayHost(
 
     public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
     {
+        _highlight.Clear();
         if (fastForward)
             _previousEntities ??= SnapshotCards();
         else if (_previousEntities != null)
@@ -354,6 +367,7 @@ internal sealed class AndroidFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
         Data.ResetRunData();
@@ -370,6 +384,7 @@ internal sealed class AndroidFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         var catalog = new SavedReplayCatalog(composition.Battles, composition.Replays);
         using var lease =
             composition.ReplayGate.TryAcquirePlayback()
@@ -440,6 +455,7 @@ internal sealed class AndroidFullRunReplayHost(
             {
                 AndroidReplayPlaybackUi.ClearBoardUi();
                 _opponent.Cleanup(battle.BattleId);
+                _highlight.Clear();
                 if (!exiting())
                     await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
             }
@@ -450,6 +466,7 @@ internal sealed class AndroidFullRunReplayHost(
     {
         try
         {
+            _highlight.Clear();
             if (_timeline != null)
             {
                 try
@@ -502,21 +519,262 @@ internal sealed class AndroidFullRunReplayHost(
         return null;
     }
 
+    private static bool IsUnityAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
+        value is { WasCollected: false } && value != null;
+
     public static Vector3? TryGetCardWorldPosition(string instanceId)
     {
         try
         {
             if (
-                Data.ContainsCard(instanceId)
-                && Data.GetCard(instanceId) is { WasCollected: false } card
-                && Data.CardAndSkillLookup?.GetCardController(card)
-                    is { WasCollected: false } controller
-                && controller.transform is { WasCollected: false } transform
-                && controller.gameObject.activeInHierarchy
+                TryResolveCardController(instanceId) is { } controller
+                && IsUnityAlive(controller.transform)
             )
-                return transform.position;
+                return controller.transform.position;
         }
         catch (Exception) { }
         return null;
+    }
+
+    internal static CardController? TryResolveCardController(string instanceId)
+    {
+        try
+        {
+            if (
+                IsUnityAlive(BoardManager.Instance)
+                && Data.ContainsCard(instanceId)
+                && Data.GetCard(instanceId) is { WasCollected: false } card
+                && Data.CardAndSkillLookup?.GetCardController(card) is { } controller
+                && IsUnityAlive(controller)
+                && IsUnityAlive(controller.gameObject)
+                && controller.gameObject.activeInHierarchy
+            )
+                return controller;
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    private sealed class AndroidHighlightAdapter
+        : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
+    {
+        internal static readonly AndroidHighlightAdapter Instance = new();
+
+        public CardController? ResolveLiveCard(string instanceId) =>
+            TryResolveCardController(instanceId);
+
+        public bool IsCardAlive(CardController? card)
+        {
+            try
+            {
+                return IsUnityAlive(card)
+                    && IsUnityAlive(card.gameObject)
+                    && card.gameObject.activeInHierarchy;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public bool IsSameCard(CardController? first, CardController? second) =>
+            IsUnityAlive(first) && IsUnityAlive(second) && first.Pointer == second.Pointer;
+
+        public EncounterCardVFXController? FindEncounterVfx(CardController card)
+        {
+            try
+            {
+                var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
+                return IsUnityAlive(vfx) ? vfx : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) => IsUnityAlive(vfx);
+
+        public bool TryStartEncounterHighlight(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                if (
+                    !IsUnityAlive(vfx)
+                    || !IsUnityAlive(vfx.highlightEffect)
+                    || !IsUnityAlive(vfx.highlightEffect.gameObject)
+                )
+                    return false;
+                vfx.OnHoverEnter();
+                if (IsEncounterHighlightActive(vfx))
+                    return true;
+                vfx.OnHoverExit();
+                return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public bool IsEncounterHighlightActive(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                return IsUnityAlive(vfx) && IsParticleVisiblyPlaying(vfx.highlightEffect);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopEncounterHighlight(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                if (IsUnityAlive(vfx))
+                    vfx.OnHoverExit();
+            }
+            catch (Exception) { }
+        }
+
+        public CardVFXController? FindHintVfx(CardController card)
+        {
+            try
+            {
+                var vfx = card.VFXController;
+                return
+                    IsUnityAlive(vfx)
+                    && IsUnityAlive(vfx.hintEffectVFX)
+                    && IsUnityAlive(vfx.hintEffectVFX.gameObject)
+                    ? vfx
+                    : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public bool IsCardVfxAlive(CardVFXController? vfx) => IsUnityAlive(vfx);
+
+        public bool TryStartHintHighlight(CardVFXController vfx)
+        {
+            try
+            {
+                if (
+                    !IsUnityAlive(vfx)
+                    || !IsUnityAlive(vfx.hintEffectVFX)
+                    || !IsUnityAlive(vfx.hintEffectVFX.gameObject)
+                )
+                    return false;
+                var particle = vfx.hintEffectVFX;
+                var go = particle.gameObject;
+                try
+                {
+                    vfx.PlayHintEffectVFX();
+                }
+                catch (Exception)
+                {
+                    // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
+                    // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
+                }
+                if (!IsParticleVisiblyPlaying(particle))
+                {
+                    if (!go.activeSelf)
+                        go.SetActive(true);
+                    particle.Play();
+                }
+                return IsParticleVisiblyPlaying(particle);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public bool IsHintHighlightActive(CardVFXController vfx)
+        {
+            try
+            {
+                return IsUnityAlive(vfx) && IsParticleVisiblyPlaying(vfx.hintEffectVFX);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void StopHintHighlight(CardVFXController vfx)
+        {
+            if (!IsUnityAlive(vfx))
+                return;
+            try
+            {
+                vfx.StopHintEffectVFX();
+            }
+            catch (Exception) { }
+            try
+            {
+                if (IsUnityAlive(vfx.hintEffectVFX) && IsUnityAlive(vfx.hintEffectVFX.gameObject))
+                {
+                    vfx.hintEffectVFX.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    vfx.hintEffectVFX.gameObject.SetActive(false);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        public bool TryShowFocusIndicator(CardController card)
+        {
+            try
+            {
+                var indicator = FocusIndicator.Instance;
+                if (!IsUnityAlive(indicator) || !IsUnityAlive(indicator.icon))
+                    return false;
+                FocusIndicator.Show(card, FocusSide.Up);
+                return IsFocusIndicatorShowing(card);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public bool IsFocusIndicatorShowing(CardController card)
+        {
+            try
+            {
+                var indicator = FocusIndicator.Instance;
+                return IsUnityAlive(indicator)
+                    && IsUnityAlive(indicator.icon)
+                    && IsUnityAlive(indicator.icon.gameObject)
+                    && indicator.icon.gameObject.activeInHierarchy
+                    && IsUnityAlive(indicator._worldTarget)
+                    && IsUnityAlive(card)
+                    && indicator._worldTarget.Pointer == card.Pointer;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void HideFocusIndicatorIfShowing(CardController card)
+        {
+            try
+            {
+                if (IsFocusIndicatorShowing(card))
+                    FocusIndicator.Hide();
+            }
+            catch (Exception) { }
+        }
+
+        private static bool IsParticleVisiblyPlaying(ParticleSystem? particle) =>
+            IsUnityAlive(particle)
+            && IsUnityAlive(particle.gameObject)
+            && particle.gameObject.activeInHierarchy
+            && particle.isPlaying;
     }
 }

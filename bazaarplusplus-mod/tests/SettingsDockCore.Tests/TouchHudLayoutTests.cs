@@ -235,6 +235,43 @@ public sealed class TouchHudLayoutTests
 
     [Theory]
     [MemberData(nameof(Screens))]
+    public void Full_run_replay_hud_fits_safe_area_and_clears_settings_exit_bar(string name)
+    {
+        var metrics = Metrics(name);
+        var safe = metrics.SafeArea;
+        foreach (var gear in Gears(metrics))
+        {
+            var anchored = TouchHudLayout.FullRunReplay(metrics, gear);
+            Assert.True(anchored.ExitAnchoredToGear);
+            Assert.True(safe.Contains(anchored.Plaque));
+            Assert.True(safe.Contains(anchored.Drawer));
+            Assert.True(safe.Contains(anchored.ExitButton));
+            Assert.True(
+                anchored.Plaque.Width <= metrics.Dp(TouchHudLayout.FullRunPlaqueMaxWidthDp) + 0.01f
+            );
+            Assert.True(anchored.Plaque.Height >= metrics.MinTarget);
+            Assert.True(anchored.ExitButton.Width >= metrics.MinTarget);
+            Assert.True(anchored.ExitButton.Height >= metrics.MinTarget);
+            Assert.False(anchored.ExitButton.Overlaps(gear));
+            Assert.False(anchored.Plaque.Overlaps(anchored.ExitButton));
+            Assert.False(anchored.Plaque.Overlaps(gear));
+            Assert.True(anchored.Drawer.Top > anchored.Plaque.Bottom);
+            Assert.Equal(anchored.Plaque.Left, anchored.Drawer.Left, 0.01f);
+            Assert.Equal(anchored.Plaque.Width, anchored.Drawer.Width, 0.01f);
+        }
+
+        var fallback = TouchHudLayout.FullRunReplay(metrics, null);
+        Assert.False(fallback.ExitAnchoredToGear);
+        Assert.True(safe.Contains(fallback.Plaque));
+        Assert.True(safe.Contains(fallback.Drawer));
+        Assert.True(safe.Contains(fallback.ExitButton));
+        Assert.True(fallback.ExitButton.Width >= metrics.MinTarget);
+        Assert.True(fallback.ExitButton.Height >= metrics.MinTarget);
+        Assert.False(fallback.Plaque.Overlaps(fallback.ExitButton));
+    }
+
+    [Theory]
+    [MemberData(nameof(Screens))]
     public void No_clock_beside_a_vault_read_it_cannot_sit_beside(string name)
     {
         var metrics = Metrics(name);

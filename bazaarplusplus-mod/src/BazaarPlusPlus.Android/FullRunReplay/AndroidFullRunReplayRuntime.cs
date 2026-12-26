@@ -13,6 +13,7 @@ namespace BazaarPlusPlus.Android.FullRunReplay;
 internal sealed class AndroidFullRunReplayRuntime : IDisposable
 {
     private readonly HistoryPanelRepository _repository;
+    private readonly AndroidFullRunReplayHost _host;
     private readonly FullRunReplaySession _session;
     private readonly TouchFullRunReplayHud _hud;
     private bool _loading;
@@ -22,12 +23,14 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
     public AndroidFullRunReplayRuntime(AndroidComposition composition)
     {
         _repository = new HistoryPanelRepository(composition.DatabasePath);
-        _session = new(new AndroidFullRunReplayHost(composition, OnExited, () => _exiting));
+        _host = new AndroidFullRunReplayHost(composition, OnExited, () => _exiting);
+        _session = new(_host);
         _hud = new(
             _session,
             ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
-            AndroidFullRunReplayHost.TryGetCardWorldPosition
+            AndroidFullRunReplayHost.TryGetCardWorldPosition,
+            _host.UpdateNativeHighlight
         );
     }
 
@@ -79,11 +82,18 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
             && _session.Snapshot.Phase is FullRunReplayPhase.Ready or FullRunReplayPhase.Faulted
             && (AndroidLobbyScene.IsActive() || !SceneLoader.IsSceneLoaded(SceneID.GameScene))
         )
+        {
+            _host.ClearNativeHighlight();
             return TryExit();
+        }
         return false;
     }
 
-    private void OnExited() => _hud.Dispose();
+    private void OnExited()
+    {
+        _host.ClearNativeHighlight();
+        _hud.Dispose();
+    }
 
     public bool TryExit()
     {
@@ -117,6 +127,7 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _host.ClearNativeHighlight();
         TryExit();
         _hud.Dispose();
     }

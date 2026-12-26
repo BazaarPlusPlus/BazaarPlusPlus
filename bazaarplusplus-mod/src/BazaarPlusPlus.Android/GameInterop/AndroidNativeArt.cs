@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -12,12 +13,16 @@ internal sealed class AndroidNativeArt
 
     public readonly record struct RoundArt(IReadOnlyList<ButtonLayer> Layers, TouchRect? Icon);
 
-    // Keep both sprites from the same donor. An optional sprite that was never found does not
-    // trigger a rescan.
+    // Keep both sprites from the same donor. When an optional sprite (Selected / TagFrame) is
+    // absent, rescan on a throttle so late-loaded UI can populate it without per-frame scans.
+    private const float OptionalScanInterval = 2f;
+
     private static Sprite? _button;
     private static Sprite? _selected;
     private static Sprite? _frame;
     private static Sprite? _tagFrame;
+    private static float _nextOptionalPopupScan;
+    private static float _nextOptionalTooltipScan;
 
     public Sprite? Button { get; }
     public Sprite? Selected { get; }
@@ -29,14 +34,25 @@ internal sealed class AndroidNativeArt
         var scanned = false;
         try
         {
-            if (!Alive(_button) || Lost(_selected))
+            var now = Time.unscaledTime;
+            if (
+                !Alive(_button)
+                || Lost(_selected)
+                || (_selected is null && now >= _nextOptionalPopupScan)
+            )
             {
                 scanned = true;
+                _nextOptionalPopupScan = now + OptionalScanInterval;
                 ScanPopupButtons();
             }
-            if (!Alive(_frame) || Lost(_tagFrame))
+            if (
+                !Alive(_frame)
+                || Lost(_tagFrame)
+                || (_tagFrame is null && now >= _nextOptionalTooltipScan)
+            )
             {
                 scanned = true;
+                _nextOptionalTooltipScan = now + OptionalScanInterval;
                 ScanTooltipFrames();
             }
         }
@@ -165,41 +181,62 @@ internal sealed class AndroidNativeArt
 
     private static void ScanPopupButtons()
     {
-        _button = null;
-        _selected = null;
+        if (!Alive(_button))
+            _button = null;
+        if (!Alive(_selected))
+            _selected = null;
         foreach (var popup in Resources.FindObjectsOfTypeAll<Il2CppTheBazaar.GenericPopup>())
         {
-            if (popup._buttons == null)
+            if (popup is not { WasCollected: false } || popup == null || popup._buttons == null)
                 continue;
             foreach (var button in popup._buttons)
             {
-                if (button == null || button.DefaultImage == null)
+                if (button is not { WasCollected: false } || button == null)
                     continue;
-                _selected = button.ClickedImage;
-                _button = button.DefaultImage;
-                return;
+                if (!Alive(button.DefaultImage))
+                    continue;
+                if (_button is null)
+                    _button = button.DefaultImage;
+                if (Alive(button.ClickedImage))
+                {
+                    _selected = button.ClickedImage;
+                    return;
+                }
             }
         }
     }
 
     private static void ScanTooltipFrames()
     {
-        _frame = null;
-        _tagFrame = null;
+        if (!Alive(_frame))
+            _frame = null;
+        if (!Alive(_tagFrame))
+            _tagFrame = null;
         foreach (
             var tooltip in Resources.FindObjectsOfTypeAll<Il2CppTheBazaar.UI.Tooltips.BaseTooltipController>()
         )
         {
-            var frame = tooltip.bronzeFrameSettings?.BackgroundFrame;
-            if (frame == null)
+            if (tooltip is not { WasCollected: false } || tooltip == null)
                 continue;
-            _tagFrame = tooltip.bronzeFrameSettings?.TagFrame;
-            _frame = frame;
-            return;
+            var settings = tooltip.bronzeFrameSettings;
+            if (settings == null)
+                continue;
+            var frame = settings.BackgroundFrame;
+            if (!Alive(frame))
+                continue;
+            if (_frame is null)
+                _frame = frame;
+            var tagFrame = settings.TagFrame;
+            if (Alive(tagFrame))
+            {
+                _tagFrame = tagFrame;
+                return;
+            }
         }
     }
 
-    private static bool Alive(Sprite? sprite) => sprite != null && !sprite.WasCollected;
+    private static bool Alive([NotNullWhen(true)] Sprite? sprite) =>
+        sprite is { WasCollected: false } && sprite != null;
 
     // Captured, then destroyed or collected; a reference check, so a never-found sprite is not lost.
     private static bool Lost(Sprite? sprite) => sprite is not null && !Alive(sprite);

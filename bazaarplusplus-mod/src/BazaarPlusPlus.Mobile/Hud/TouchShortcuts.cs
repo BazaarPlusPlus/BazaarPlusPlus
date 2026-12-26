@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Core.Ui;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -46,6 +47,12 @@ internal sealed class TouchShortcuts : IDisposable
 
     public void Tick(bool panelOpen)
     {
+        var fullRunReplay = FullRunReplayGuard.IsActive;
+        if (fullRunReplay)
+        {
+            Hide();
+            return;
+        }
         var port = MobilePlatform.Port;
         var playing = port.PlayState().IsPlaying;
         // Keep the hidden gear reference across combat to avoid another scene search and relayout.
@@ -62,13 +69,20 @@ internal sealed class TouchShortcuts : IDisposable
             _laidOutAnchor = null;
         }
         var anchorAvailable = _anchor != null && _anchor.gameObject.activeInHierarchy;
-        var visible = HudVisibility.TouchShortcuts(default, panelOpen, playing, anchorAvailable);
+        var visible = HudVisibility.TouchShortcuts(
+            default,
+            panelOpen,
+            playing,
+            anchorAvailable,
+            fullRunReplay
+        );
         if (visible)
             visible = HudVisibility.TouchShortcuts(
                 port.ReadNativeHud(),
                 panelOpen,
                 playing,
-                anchorAvailable
+                anchorAvailable,
+                fullRunReplay
             );
         SetActive(_shortcuts?.gameObject, visible);
         if (!visible)

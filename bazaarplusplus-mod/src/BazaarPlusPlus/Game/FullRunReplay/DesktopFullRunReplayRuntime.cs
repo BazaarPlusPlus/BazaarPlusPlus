@@ -10,6 +10,7 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 internal sealed class DesktopFullRunReplayRuntime : IDisposable
 {
     private readonly HistoryPanelRepository _repository;
+    private readonly DesktopFullRunReplayHost _host;
     private readonly FullRunReplaySession _session;
     private readonly DesktopFullRunReplayHud _hud;
     private bool _loading;
@@ -23,8 +24,9 @@ internal sealed class DesktopFullRunReplayRuntime : IDisposable
     )
     {
         _repository = new HistoryPanelRepository(path);
-        _session = new(new DesktopFullRunReplayHost(catalog, gate, OnExited, () => _exiting));
-        _hud = new(_session, ExitAsync);
+        _host = new DesktopFullRunReplayHost(catalog, gate, OnExited, () => _exiting);
+        _session = new(_host);
+        _hud = new(_session, ExitAsync, _host.UpdateNativeHighlight);
     }
 
     private static bool InLobby =>
@@ -84,7 +86,11 @@ internal sealed class DesktopFullRunReplayRuntime : IDisposable
         }
     }
 
-    private void OnExited() => _hud.Dispose();
+    private void OnExited()
+    {
+        _host.ClearNativeHighlight();
+        _hud.Dispose();
+    }
 
     private async Task ExitAsync()
     {
@@ -114,6 +120,7 @@ internal sealed class DesktopFullRunReplayRuntime : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _host.ClearNativeHighlight();
         if (FullRunReplayGuard.IsActive)
             _ = ExitAsync();
         _hud.Dispose();
