@@ -113,6 +113,9 @@ public sealed class HistoryPanelViewModel
 
     public int SelectedRunIndex { get; set; }
 
+    public bool HasFullRunReplay =>
+        (uint)SelectedRunIndex < (uint)Runs.Count && Runs[SelectedRunIndex].HasFullRunReplay;
+
     public int SelectedBattleIndex { get; set; }
 
     public string ReplayButtonText { get; set; } = string.Empty;

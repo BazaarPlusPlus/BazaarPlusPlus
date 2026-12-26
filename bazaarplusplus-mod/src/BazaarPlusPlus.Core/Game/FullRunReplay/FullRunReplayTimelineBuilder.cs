@@ -1,0 +1,244 @@
+using BazaarPlusPlus.Game.HistoryPanel.Data;
+using BazaarPlusPlus.Storage.RunLog;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
+
+namespace BazaarPlusPlus.Game.FullRunReplay;
+
+public static class FullRunReplayTimelineBuilder
+{
+    private sealed class Group(FullRunStreamEventRecord? command)
+    {
+        public FullRunStreamEventRecord? Command { get; } = command;
+        public List<FullRunReplayMessageFrame> Frames { get; } = new();
+    }
+
+    public static FullRunReplayTimeline Build(
+        FullRunReplayRecord run,
+        Func<byte[], FullRunMessageMetadata>? inspectMessage = null,
+        IReadOnlyList<FullRunReviewHint>? hints = null
+    )
+    {
+        var groups = GroupFrames(run.Events, inspectMessage);
+        var steps = new List<FullRunReplayStep>();
+        int? day = null,
+            hour = null;
+        string? state = null;
+        foreach (var group in groups)
+        {
+            var command = group.Command;
+            var args = ParseObject(command?.CommandArgsJson);
+            var transition = false;
+            var kind = steps.Count == 0 ? Setup : CommandKind(command?.Command);
+            foreach (var frame in group.Frames)
+            {
+                var meta = frame.Metadata;
+                day = meta.Day ?? day;
+                hour = meta.Hour ?? hour;
+                var changed =
+                    meta.HasStateTransition || (meta.StateName != null && meta.StateName != state);
+                transition |= changed;
+                state = meta.StateName ?? state;
+                if (changed && steps.Count > 0)
+                    kind = state switch
+                    {
+                        "Combat" => PveCombat,
+                        "PVPCombat" => PvpCombat,
+                        "EndRunVictory" or "EndRunDefeat" => EndRun,
+                        _ => kind,
+                    };
+            }
+            var step = new FullRunReplayStep(
+                steps.Count,
+                day,
+                hour,
+                state,
+                kind,
+                command?.Command,
+                command?.CommandArgsJson,
+                Scalar(args, "id") ?? Scalar(args, "instanceId") ?? Scalar(args, "cardId"),
+                Scalar(args, "targetSection"),
+                (args?["desiredSockets"] as JArray)
+                    ?.OfType<JValue>()
+                    .Where(v => v.Value != null)
+                    .Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .ToArray()
+                    ?? [],
+                group.Frames.AsReadOnly(),
+                transition
+            );
+            if (step.IsDecisionStep && kind != Setup && hints != null)
+                step = step with
+                {
+                    ReviewHint = hints.FirstOrDefault(h => h.Day == day && h.Hour == hour),
+                };
+            steps.Add(step);
+        }
+        AttachPve(steps, run.Events);
+        AttachPvp(steps, run.Battles);
+        return new(run, steps.AsReadOnly());
+    }
+
+    private static List<Group> GroupFrames(
+        IReadOnlyList<FullRunStreamEventRecord> events,
+        Func<byte[], FullRunMessageMetadata>? inspect
+    )
+    {
+        var setup = new Group(null);
+        var groups = new List<Group> { setup };
+        var commands = new Dictionary<long, Group>();
+        Group? current = setup;
+        foreach (var row in events)
+        {
+            if (row.Kind == RunMessageStreamKinds.Command)
+            {
+                current = new Group(row);
+                if (
+                    row.Command == "SendInitializeRun"
+                    && groups.Count == 1
+                    && setup.Frames.Count == 0
+                )
+                    groups[0] = setup = current;
+                else
+                    groups.Add(current);
+                commands[row.CommandNumber ?? row.Seq] = current;
+            }
+            else if (
+                row.Kind == RunMessageStreamKinds.Message
+                && row.MessageBytes is { Length: > 0 } bytes
+            )
+            {
+                var owner = current;
+                if (row.RespondsToCommand is long number)
+                    commands.TryGetValue(number, out owner);
+                if (owner == null)
+                {
+                    owner = new Group(null);
+                    groups.Add(owner);
+                }
+                var metadata = inspect?.Invoke(bytes) ?? default;
+                owner.Frames.Add(new(row.Seq, bytes, metadata));
+                // An aggregate can tag both opening and closing sims with the same reply.
+                // Stop at the opening so the host can hand off combat before applying the close.
+                if (
+                    (owner == setup && metadata.MessageKind == FullRunMessageKind.GameSim)
+                    || metadata.StateName is "Combat" or "PVPCombat"
+                )
+                {
+                    if (owner.Command is { } command)
+                        commands.Remove(command.CommandNumber ?? command.Seq);
+                    if (current == owner)
+                        current = null;
+                }
+            }
+            else if (row.Kind is "pve_combat_recorded" or "pvp_combat_recorded")
+                current = null;
+        }
+        return groups;
+    }
+
+    private static void AttachPve(
+        List<FullRunReplayStep> steps,
+        IReadOnlyList<FullRunStreamEventRecord> events
+    )
+    {
+        foreach (var row in events)
+        {
+            if (row.Kind != "pve_combat_recorded" || ParseObject(row.PayloadJson) is not { } body)
+                continue;
+            var summary = new FullRunPveSummary(
+                Scalar(body, "encounter_id"),
+                Number(body, "day"),
+                Number(body, "hour"),
+                Scalar(body, "winner"),
+                Scalar(body, "loser"),
+                Number(body, "frame_count") ?? 0,
+                Number(body, "gold_thresholds_hit") ?? 0,
+                Number(body, "xp_thresholds_hit") ?? 0
+            );
+            var candidates = steps.Where(s =>
+                s.Kind == PveCombat && s.PveSummary == null && s.Messages.Any(m => m.Seq < row.Seq)
+            );
+            var target =
+                candidates.LastOrDefault(s => s.Day == summary.Day && s.Hour == summary.Hour)
+                ?? candidates.LastOrDefault();
+            if (target != null)
+                steps[target.Index] = target with { PveSummary = summary };
+        }
+    }
+
+    private static void AttachPvp(
+        List<FullRunReplayStep> steps,
+        IReadOnlyList<FullRunPvpBattleRecord> battles
+    )
+    {
+        var remaining = battles.ToList();
+        // Reserve exact matches before using sequential fallback for missing or drifted hours.
+        foreach (var exact in new[] { true, false })
+        {
+            for (int i = 0; i < steps.Count && remaining.Count > 0; i++)
+            {
+                var step = steps[i];
+                if (step.Kind != PvpCombat || step.PvpBattle != null)
+                    continue;
+                var index = exact
+                    ? remaining.FindIndex(b => b.Day == step.Day && b.Hour == step.Hour)
+                    : 0;
+                if (index < 0)
+                    continue;
+                var battle = remaining[index];
+                remaining.RemoveAt(index);
+                steps[i] = step with
+                {
+                    PvpBattle = new(
+                        battle.BattleId,
+                        battle.Day,
+                        battle.Hour,
+                        battle.OpponentName,
+                        battle.OpponentHero,
+                        battle.Result,
+                        battle.LocalPayloadState == "ready"
+                    ),
+                };
+            }
+        }
+    }
+
+    private static JObject? ParseObject(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        try
+        {
+            return JObject.Parse(json!);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Scalar(JObject? obj, string key) =>
+        obj?[key] is JValue { Value: not null } value
+            ? value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+
+    private static int? Number(JObject obj, string key) =>
+        int.TryParse(Scalar(obj, key), out var value) ? value : null;
+
+    private static FullRunReplayStepKind CommandKind(string? command) =>
+        command switch
+        {
+            "SendSelectEncounter" => SelectEncounter,
+            "SendSelectItem" => SelectItem,
+            "SendSelectSkill" => SelectSkill,
+            "SendMoveItem" => MoveItem,
+            "SendSellCard" => SellCard,
+            "SendReRollSelection" => Reroll,
+            "SendCommitToPedestal" => CommitToPedestal,
+            "SendExitCurrentState" => ExitState,
+            "SendAbandonRun" => AbandonRun,
+            _ => ServerUpdate,
+        };
+}

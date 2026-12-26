@@ -31,7 +31,8 @@ public static class HistoryRunColumns
         + RunTotal("losses", -1)
         + ", ended_at_ms, "
         + "player_peak_rating, final_player_peak_rating, final_player_rank, final_player_rating, final_player_rating_delta, "
-        + $"CASE WHEN {BundleQueueStore.ProtectedRunCondition(RunLogSchema.RunsTableName)} THEN 1 ELSE 0 END AS seal_protected";
+        + $"CASE WHEN {BundleQueueStore.ProtectedRunCondition(RunLogSchema.RunsTableName)} THEN 1 ELSE 0 END AS seal_protected, "
+        + $"EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = runs.run_id AND e.kind = '{RunMessageStreamKinds.Message}') AS has_full_run_replay";
 }
 
 public static class HistoryPanelRowMapper
@@ -79,6 +80,7 @@ public static class HistoryPanelRowMapper
                 peak.HasValue
                 && rating == peak
                 && (startPeak.HasValue ? peak > startPeak : delta > 0),
+            HasFullRunReplay = reader.GetInt64(reader.GetOrdinal("has_full_run_replay")) != 0,
             IsSealProtected = reader.GetInt64(reader.GetOrdinal("seal_protected")) != 0,
         };
     }

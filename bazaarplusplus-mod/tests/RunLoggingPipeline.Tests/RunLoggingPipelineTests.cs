@@ -4,6 +4,7 @@ using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Game.RunLogging;
@@ -39,6 +40,28 @@ public sealed class RunLoggingPipelineTests : IDisposable
     {
         SqliteConnection.ClearAllPools();
         Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public void FullRunPlaybackDoesNotLogOrBufferFramesForTheNextRun()
+    {
+        var h = new Harness(Path.Combine(_root, "full-replay"));
+        var bus = new InMemoryBppEventBus();
+        var module = h.CreateModule(bus);
+        module.Start();
+        h.Probe.Basics = Basics(day: 1, hour: 1, victories: 0, losses: 0);
+        using (FullRunReplayGuard.Begin("recorded"))
+        {
+            h.Activate(bus, "recorded");
+            bus.Publish(new RunMessageStreamFrameObserved { Message = [1] });
+            h.EndRun(bus, RunExitKind.Completed);
+        }
+        h.Activate(bus, "live");
+        bus.Publish(new RunMessageStreamFrameObserved { Message = [2] });
+        Assert.True(module.FlushPendingWrites(TimeSpan.FromSeconds(2)));
+        Assert.Equal(0, h.Count("SELECT COUNT(*) FROM runs WHERE run_id='recorded'"));
+        Assert.Equal(1, h.Count("SELECT COUNT(*) FROM run_events WHERE kind='stream_message'"));
+        module.Stop();
     }
 
     [Theory]

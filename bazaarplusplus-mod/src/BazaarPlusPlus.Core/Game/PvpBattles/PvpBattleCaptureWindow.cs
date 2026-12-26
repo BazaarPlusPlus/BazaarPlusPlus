@@ -2,6 +2,7 @@
 using System.Globalization;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.RunContext;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 
@@ -43,7 +44,7 @@ public sealed class PvpBattleCaptureWindow<TMessage>
 
     public PvpBattleCapture? Observe(TMessage message)
     {
-        if (message == null)
+        if (message == null || FullRunReplayGuard.IsActive)
             return null;
         try
         {

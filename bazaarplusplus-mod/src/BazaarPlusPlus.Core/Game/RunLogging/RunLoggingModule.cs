@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Storage.RunLog;
@@ -264,7 +265,7 @@ public sealed class RunLoggingModule : IBppFeature
     {
         lock (_lifecycleGate)
         {
-            if (!_started || _stopped)
+            if (!_started || _stopped || FullRunReplayGuard.IsActive)
                 return;
             OnRunInitializedObservedUnderLock(observed);
         }
@@ -302,7 +303,7 @@ public sealed class RunLoggingModule : IBppFeature
     {
         lock (_lifecycleGate)
         {
-            if (!_started || _stopped)
+            if (!_started || _stopped || FullRunReplayGuard.IsActive)
                 return;
             try
             {
@@ -327,7 +328,7 @@ public sealed class RunLoggingModule : IBppFeature
     {
         lock (_lifecycleGate)
         {
-            if (!_started || _stopped)
+            if (!_started || _stopped || FullRunReplayGuard.IsActive)
                 return;
             OnRunLifecycleChangedUnderLock(change);
         }

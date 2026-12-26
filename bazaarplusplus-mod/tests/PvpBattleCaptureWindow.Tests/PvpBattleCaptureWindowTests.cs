@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Core.Cards;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using Microsoft.Data.Sqlite;
@@ -8,6 +9,20 @@ namespace BazaarPlusPlus.Tests.PvpBattles;
 
 public sealed class PvpBattleCaptureWindowTests
 {
+    [Fact]
+    public void FullRunPlaybackDoesNotOpenOrPersistBattles()
+    {
+        using var h = new WindowHarness();
+        using (FullRunReplayGuard.Begin("recorded"))
+        {
+            Assert.Null(h.Feed(FakeMessage.Opening()));
+            Assert.Null(h.Feed(FakeMessage.Combat()));
+            Assert.Null(h.Feed(FakeMessage.Sim()));
+            Assert.Empty(h.Reads.PartsAsked);
+        }
+        Assert.NotNull(h.Battle());
+    }
+
     [Fact]
     public void OpeningCombatAndClosingSimCaptureOneBattle()
     {
