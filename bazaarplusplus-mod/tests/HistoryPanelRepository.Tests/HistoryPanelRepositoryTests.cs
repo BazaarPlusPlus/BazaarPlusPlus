@@ -14,6 +14,73 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
     public void Dispose() => TestRoot.Delete(root);
 
     [Fact]
+    public void FullRunReplayReadsOnlyLocalOrderedFramesAndBattles()
+    {
+        var path = Path.Combine(root, "history.db");
+        Directory.CreateDirectory(root);
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        RunLogSchema.EnsureInitialized(connection);
+        InsertRun(connection, "run", 100, 200);
+        InsertRun(connection, "other", 50, 70);
+        InsertLocalBattle(connection, "unknown-day", "run");
+        InsertLocalBattle(connection, "unknown-hour", "run");
+        InsertLocalBattle(connection, "later", "run");
+        InsertLocalBattle(connection, "first", "run");
+        InsertLocalBattle(connection, "unrelated", "other");
+        ExecuteSql(
+            path,
+            """
+            UPDATE battles SET day=1 WHERE battle_id='unknown-hour';
+            UPDATE battles SET day=2,hour=5 WHERE battle_id='later';
+            UPDATE battles SET day=1,hour=6,opponent_name='Rival',local_payload_state='ready' WHERE battle_id='first';
+            INSERT INTO run_events (run_id,seq,ts_at_ms,kind,payload_json) VALUES
+                ('run',5,105,'pve_combat_recorded','{"frame_count":284}'),
+                ('run',3,103,'stream_message','{"message":"AQI=","responds_to_seq":2}'),
+                ('run',2,102,'stream_command','{"command":"SendSelectEncounter","command_args":{"id":"abc"}}'),
+                ('run',1,101,'run_started','{}'),
+                ('run',4,104,'stream_message','{"message":"!!"}'),
+                ('run',6,106,'stream_message','{'),
+                ('run',7,107,'pvp_combat_recorded','{}'),
+                ('run',8,108,'run_completed','{}'),
+                ('other',1,101,'stream_command','{}');
+            """
+        );
+        var repository = new HistoryPanelRepository(path);
+        var runs = repository.ListRuns(new(Limit: 10)).Rows;
+        Xunit.Assert.True(runs.Single(r => r.RunId == "run").HasFullRunReplay);
+        Xunit.Assert.False(runs.Single(r => r.RunId == "other").HasFullRunReplay);
+        var model = new HistoryPanelViewModel
+        {
+            Runs = [runs.Single(r => r.RunId == "run")],
+            SectionMode = HistorySectionMode.Runs,
+        };
+        Xunit.Assert.True(model.HasFullRunReplay);
+        model.SectionMode = HistorySectionMode.Ghost;
+        Xunit.Assert.False(model.HasFullRunReplay);
+        model.SectionMode = HistorySectionMode.Favorites;
+        Xunit.Assert.False(model.HasFullRunReplay);
+        Xunit.Assert.Null(repository.LoadFullRunReplay("missing"));
+        var replay = repository.LoadFullRunReplay("run")!;
+        Xunit.Assert.Equal("Vanessa", replay.Hero);
+        Xunit.Assert.Equal("Ranked", replay.GameMode);
+        Xunit.Assert.Equal("completed", replay.Status);
+        Xunit.Assert.Equal(new long[] { 1, 2, 3, 5, 7 }, replay.Events.Select(e => e.Seq));
+        Xunit.Assert.Equal("SendSelectEncounter", replay.Events[1].Command);
+        Xunit.Assert.Equal("""{"id":"abc"}""", replay.Events[1].CommandArgsJson);
+        Xunit.Assert.Equal(2, replay.Events[1].CommandNumber);
+        Xunit.Assert.Equal(2, replay.Events[2].RespondsToCommand);
+        Xunit.Assert.Equal(103, replay.Events[2].TsAtMs);
+        Xunit.Assert.Equal(new byte[] { 1, 2 }, replay.Events[2].MessageBytes);
+        Xunit.Assert.Equal(
+            new[] { "first", "unknown-hour", "later", "unknown-day" },
+            replay.Battles.Select(b => b.BattleId)
+        );
+        Xunit.Assert.Equal("Rival", replay.Battles[0].OpponentName);
+        Xunit.Assert.Equal("ready", replay.Battles[0].LocalPayloadState);
+    }
+
+    [Fact]
     public void DeletesProtectsImportsAndListsRuns()
     {
         var paths = new TestPaths(root);

@@ -36,6 +36,7 @@
     />
     <!-- ModApi keeps MessagePack private; the payload store needs it at run time. -->
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
   <ItemGroup>

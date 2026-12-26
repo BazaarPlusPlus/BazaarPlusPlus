@@ -89,5 +89,7 @@ public sealed class HistoryRunRecord
 
     public bool IsNewPeak { get; init; }
 
+    public bool HasFullRunReplay { get; init; }
+
     public bool IsSealProtected { get; init; }
 }
