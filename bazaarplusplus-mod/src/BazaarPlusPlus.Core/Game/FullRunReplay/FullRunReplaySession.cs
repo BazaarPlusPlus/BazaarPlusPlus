@@ -27,7 +27,11 @@ public sealed record FullRunReplayHudSnapshot(
     string? StatusMessage
 )
 {
-    public bool CanStepNext => Phase == Ready && UpcomingStep != null;
+    public IReadOnlyList<FullRunDaySegment> DaySegments { get; init; } = [];
+    public bool IsCurrentStepPlayablePvp { get; init; }
+    public bool CanStepNext =>
+        (Phase == Ready && IsCurrentStepPlayablePvp)
+        || (Phase is Ready or PlayingPvp && UpcomingStep != null);
     public bool CanStepPrev => Phase == Ready && CurrentIndex > 0;
     public bool CanPlayPvp => Phase == Ready && CurrentStep?.PvpBattle?.HasLocalPayload == true;
     public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
@@ -42,6 +46,9 @@ public sealed class FullRunReplaySession(
     private IDisposable? guard;
     private FullRunReplayTimeline? timeline;
     private int index = -1;
+    private bool hasPlayedCurrentPvp;
+    private CancellationTokenSource? playback;
+    public bool IsCurrentStepPlayablePvp => snapshot.IsCurrentStepPlayablePvp;
     private volatile FullRunReplayHudSnapshot snapshot = new(
         Idle,
         null,
@@ -111,14 +118,48 @@ public sealed class FullRunReplaySession(
         }
     }
 
-    public Task StepNextAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => index + 1, false, ct);
+    public Task StepNextAsync(CancellationToken ct = default)
+    {
+        if (snapshot.Phase == PlayingPvp)
+        {
+            // Exactly one skip owns the cancellation source. Queue advancement before
+            // signalling the host so it cannot overlap combat cleanup.
+            var active = Interlocked.Exchange(ref playback, null);
+            if (active == null)
+                return Task.CompletedTask;
+            return SkipPvpAsync(active, ct);
+        }
+        return RunReadyAsync(() =>
+            IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, false, ct)
+        );
+    }
+
+    private async Task SkipPvpAsync(CancellationTokenSource active, CancellationToken ct)
+    {
+        using (active)
+        {
+            var target = index + 1;
+            var advance = RunReadyAsync(() => MoveToAsync(target, false, ct), wait: true);
+            active.Cancel();
+            await advance;
+        }
+    }
 
     public Task StepPreviousAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => index - 1, true, ct);
+        NavigateAsync(() => index - 1, false, ct);
 
     public Task RestartAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => 0, true, ct, restart: true);
+        RunReadyAsync(() => MoveToAsync(0, true, ct, forceReset: true), recover: true);
+
+    public Task JumpToStepAsync(int stepIndex, CancellationToken ct = default) =>
+        NavigateAsync(() => stepIndex, true, ct);
+
+    public Task JumpToDayAsync(int day, CancellationToken ct = default) =>
+        NavigateAsync(
+            () => timeline!.DaySegments.FirstOrDefault(s => s.Day == day)?.StartStepIndex ?? -1,
+            true,
+            ct
+        );
 
     public Task StepNextDecisionAsync(CancellationToken ct = default) =>
         NavigateAsync(() => FindNext(false), false, ct);
@@ -141,78 +182,93 @@ public sealed class FullRunReplaySession(
         return -1;
     }
 
-    private Task NavigateAsync(
-        Func<int> destination,
-        bool reset,
+    private Task NavigateAsync(Func<int> destination, bool jump, CancellationToken ct) =>
+        RunReadyAsync(() => MoveToAsync(destination(), jump, ct), recover: jump);
+
+    private async Task MoveToAsync(
+        int target,
+        bool jump,
         CancellationToken ct,
-        bool restart = false
-    ) =>
-        RunReadyAsync(
-            async () =>
+        bool forceReset = false
+    )
+    {
+        var run = timeline!;
+        var reset = forceReset || target < index || snapshot.Phase == Faulted;
+        if (target < 0 || target >= run.Steps.Count || (!reset && target == index))
+            return;
+        if (ct.IsCancellationRequested)
+        {
+            if (snapshot.Phase == Ready)
+                Publish(Ready, "Navigation cancelled.");
+            return;
+        }
+        Publish(Stepping);
+        if (reset)
+        {
+            await host.ResetToStepAsync(run, target, ct);
+            index = target;
+            hasPlayedCurrentPvp = false;
+            return;
+        }
+        while (index < target)
+        {
+            if (ct.IsCancellationRequested)
             {
-                var target = destination();
-                var run = timeline!;
-                if (target < 0 || target >= run.Steps.Count)
-                    return;
-                if (ct.IsCancellationRequested && snapshot.Phase == Ready)
-                {
-                    Publish(Ready, "Navigation cancelled.");
-                    return;
-                }
-                Publish(Stepping);
-                if (reset)
-                {
-                    await host.ResetToStepAsync(run, target, ct);
-                    index = target;
-                    return;
-                }
-                while (index < target)
-                {
-                    if (ct.IsCancellationRequested)
-                    {
-                        Publish(Ready, "Navigation cancelled.");
-                        return;
-                    }
-                    await host.ApplyStepAsync(run.Steps[index + 1], index + 1 < target, ct);
-                    index++;
-                }
-            },
-            restart
-        );
+                Publish(Ready, "Navigation cancelled.");
+                return;
+            }
+            await host.ApplyStepAsync(run.Steps[index + 1], jump || index + 1 < target, ct);
+            index++;
+            hasPlayedCurrentPvp = false;
+        }
+    }
 
     public Task PlayCurrentPvpAsync(CancellationToken ct = default) =>
-        RunReadyAsync(async () =>
-        {
-            if (!snapshot.CanPlayPvp)
-                return;
-            var step = snapshot.CurrentStep!;
-            Publish(PlayingPvp);
-            try
-            {
-                await host.PlayPvpCombatAsync(step, step.PvpBattle!, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                Publish(Ready, "PvP playback cancelled.");
-            }
-            catch (Exception ex)
-            {
-                Publish(Ready, "PvP playback failed. " + ex.Message);
-            }
-        });
+        RunReadyAsync(() => PlayPvpAsync(ct));
 
-    private async Task RunReadyAsync(Func<Task> operation, bool restart = false)
+    private async Task PlayPvpAsync(CancellationToken ct)
     {
-        if (!gate.Wait(0))
+        if (!snapshot.CanPlayPvp)
+            return;
+        var step = snapshot.CurrentStep!;
+        var source = CancellationTokenSource.CreateLinkedTokenSource(ct, CancellationToken.None);
+        var token = source.Token;
+        playback = source;
+        // A failed handoff must still leave Next usable. Explicit play can retry.
+        hasPlayedCurrentPvp = true;
+        try
+        {
+            Publish(PlayingPvp);
+            await host.PlayPvpCombatAsync(step, step.PvpBattle!, token);
+        }
+        catch (OperationCanceledException)
+        {
+            Publish(Ready, "PvP playback cancelled.");
+        }
+        catch (Exception ex)
+        {
+            Publish(Ready, "PvP playback failed. " + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref playback, null)?.Dispose();
+        }
+    }
+
+    private async Task RunReadyAsync(Func<Task> operation, bool recover = false, bool wait = false)
+    {
+        if (wait)
+            await gate.WaitAsync();
+        else if (!gate.Wait(0))
             return;
         try
         {
             var canRecover =
-                restart && snapshot.Phase == Faulted && guard != null && timeline != null;
+                recover && snapshot.Phase == Faulted && guard != null && timeline != null;
             if (snapshot.Phase != Ready && !canRecover)
                 return;
             await operation();
-            if (snapshot.Phase != Ready)
+            if (snapshot.Phase is Stepping or PlayingPvp)
                 Publish(Ready);
         }
         catch (Exception ex)
@@ -256,6 +312,7 @@ public sealed class FullRunReplaySession(
     {
         timeline = null;
         index = -1;
+        hasPlayedCurrentPvp = false;
         guard?.Dispose();
         guard = null;
     }
@@ -268,18 +325,26 @@ public sealed class FullRunReplaySession(
     {
         run ??= timeline?.Run;
         var steps = timeline?.Steps;
+        var current = index >= 0 ? steps![index] : null;
         snapshot = new(
             phase,
             run?.RunId,
             run?.Hero,
             index,
             steps?.Count ?? 0,
-            index >= 0 ? steps![index] : null,
+            current,
             index + 1 < steps?.Count ? steps[index + 1] : null,
             phase == Ready && FindNext(false) >= 0,
             phase == Ready && FindNext(true) >= 0,
             error
-        );
+        )
+        {
+            DaySegments = timeline?.DaySegments ?? [],
+            IsCurrentStepPlayablePvp =
+                !hasPlayedCurrentPvp
+                && current
+                    is { Kind: FullRunReplayStepKind.PvpCombat, PvpBattle.HasLocalPayload: true },
+        };
         SnapshotChanged?.Invoke(snapshot);
     }
 }

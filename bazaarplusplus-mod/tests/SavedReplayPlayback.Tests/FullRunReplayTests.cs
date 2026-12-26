@@ -397,11 +397,202 @@ public sealed class FullRunReplayTests
         }
     }
 
+    [Fact]
+    public void ConsecutiveMovesKeepFirstTargetAndAllFrames()
+    {
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(3),
+                Msg(4),
+                Cmd(5, "SendMoveItem", """{"instanceId":"first","targetSection":"Hand"}"""),
+                Msg(7, 5),
+                Cmd(8, "SendMoveItem", """{"instanceId":"second"}"""),
+                Msg(9),
+                Msg(10),
+                Cmd(11, "SendMoveItem"),
+                Msg(12),
+                Cmd(13, "SendSellCard"),
+            ],
+        };
+        var steps = FullRunReplayTimelineBuilder.Build(run, Inspect).Steps;
+        Assert.Equal(3, steps.Count);
+        var moves = steps[1];
+        Assert.Equal(3, moves.ActionCount);
+        Assert.Equal("first", moves.TargetInstanceId);
+        Assert.Equal("Hand", moves.TargetSection);
+        Assert.Equal(new long[] { 7, 9, 10, 12 }, moves.Messages.Select(m => m.Seq));
+        Assert.Equal("调整摆盘 (3次)", moves.FormatUpcomingAction(true));
+        Assert.Equal("Rearrange board", moves.FormatUpcomingAction(false));
+        Assert.Equal(2, steps[2].Index);
+    }
+
+    [Theory]
+    [InlineData("SendSelectItem")]
+    [InlineData("SendSellCard")]
+    [InlineData("SendReRollSelection")]
+    public void OtherCommandsSeparateMoveGroups(string command)
+    {
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(3),
+                Msg(4),
+                Cmd(5, "SendMoveItem"),
+                Msg(7),
+                Cmd(8, command),
+                Msg(9),
+                Cmd(10, "SendMoveItem"),
+                Msg(11),
+            ],
+        };
+        Assert.Equal(4, FullRunReplayTimelineBuilder.Build(run, Inspect).Steps.Count);
+    }
+
+    [Theory]
+    [InlineData(2, 1, false)]
+    [InlineData(1, 2, false)]
+    [InlineData(1, 1, true)]
+    public void MoveGroupsRespectDayHourAndTransition(int day, int hour, bool transition)
+    {
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(3),
+                Msg(4),
+                Cmd(5, "SendMoveItem"),
+                Msg(7),
+                Cmd(8, "SendMoveItem"),
+                Msg(9),
+            ],
+        };
+        var steps = FullRunReplayTimelineBuilder
+            .Build(
+                run,
+                b =>
+                    b[0] == 9
+                        ? new FullRunMessageMetadata(
+                            Day: day,
+                            Hour: hour,
+                            HasStateTransition: transition
+                        )
+                        : Inspect(b)
+            )
+            .Steps;
+        Assert.Equal(3, steps.Count);
+    }
+
+    [Fact]
+    public async Task DayStripJumpsToOpeningAndRecoversFromFaults()
+    {
+        var host = new Host();
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            Assert.Equal(
+                new[]
+                {
+                    new FullRunDaySegment(1, 0, 7, "win"),
+                    new FullRunDaySegment(2, 8, 9, null),
+                },
+                session.Snapshot.DaySegments
+            );
+            await session.JumpToDayAsync(2);
+            Assert.Equal(8, session.Snapshot.CurrentIndex);
+            Assert.Equal(8, host.Applied.Count);
+            Assert.All(host.Applied, a => Assert.True(a.Item2));
+            await session.JumpToDayAsync(2);
+            await session.JumpToDayAsync(99);
+            Assert.Empty(host.Resets);
+            Assert.Equal(8, host.Applied.Count);
+            await session.JumpToStepAsync(9);
+            await session.JumpToDayAsync(2);
+            await session.JumpToDayAsync(1);
+            Assert.Equal(new[] { 8, 0 }, host.Resets);
+            host.Pause = new();
+            host.Pause.SetException(new InvalidOperationException("failed"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.StepNextAsync());
+            await session.JumpToDayAsync(99);
+            Assert.Equal(FullRunReplayPhase.Faulted, session.Snapshot.Phase);
+            await session.JumpToDayAsync(2);
+            Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+            Assert.Equal(8, host.Resets.Last());
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+        Assert.Empty(session.Snapshot.DaySegments);
+    }
+
+    [Fact]
+    public async Task NextPlaysBattleOnlyOncePerVisit()
+    {
+        var host = new Host();
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.JumpToStepAsync(7);
+            Assert.True(session.IsCurrentStepPlayablePvp);
+            await session.StepNextAsync();
+            Assert.Equal("battle", host.Played);
+            Assert.False(session.IsCurrentStepPlayablePvp);
+            Assert.Equal(7, session.Snapshot.CurrentIndex);
+            await session.StepNextAsync();
+            Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
+            await session.StepPreviousAsync();
+            Assert.True(session.IsCurrentStepPlayablePvp);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
+
+    [Fact]
+    public async Task NextDuringBattleWaitsForCleanupAndAdvancesOnce()
+    {
+        var host = new Host
+        {
+            CombatCleanup = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            await session.StartAsync(Run());
+            await session.JumpToStepAsync(7);
+            var play = session.StepNextAsync();
+            Assert.True(session.Snapshot.CanStepNext);
+            Assert.Equal(FullRunReplayPhase.PlayingPvp, session.Snapshot.Phase);
+            var skip = session.StepNextAsync();
+            Assert.True(host.CombatToken.IsCancellationRequested);
+            await session.StepNextAsync();
+            Assert.False(skip.IsCompleted);
+            Assert.Equal(7, host.Applied.Count);
+            host.CombatCleanup.SetResult();
+            await Task.WhenAll(play, skip);
+            Assert.Equal(8, session.Snapshot.CurrentIndex);
+            Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+        }
+        finally
+        {
+            host.CombatCleanup.TrySetResult();
+            await session.ExitAsync();
+        }
+    }
+
     private sealed class Host : IFullRunReplayHost
     {
         public bool StartSuccess = true;
         public bool FailExit;
         public Exception? PvpError;
+        public TaskCompletionSource? CombatCleanup;
+        public CancellationToken CombatToken;
         public int Exits;
         public TaskCompletionSource? Pause;
         public List<(int, bool)> Applied { get; } = new();
@@ -433,7 +624,7 @@ public sealed class FullRunReplayTests
             return Task.CompletedTask;
         }
 
-        public Task PlayPvpCombatAsync(
+        public async Task PlayPvpCombatAsync(
             FullRunReplayStep step,
             FullRunPvpBattleRef battle,
             CancellationToken ct
@@ -442,7 +633,18 @@ public sealed class FullRunReplayTests
             if (PvpError != null)
                 throw PvpError;
             Played = battle.BattleId;
-            return Task.CompletedTask;
+            CombatToken = ct;
+            if (CombatCleanup != null)
+            {
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                finally
+                {
+                    await CombatCleanup.Task;
+                }
+            }
         }
 
         public Task ExitRunSceneAsync(CancellationToken ct)

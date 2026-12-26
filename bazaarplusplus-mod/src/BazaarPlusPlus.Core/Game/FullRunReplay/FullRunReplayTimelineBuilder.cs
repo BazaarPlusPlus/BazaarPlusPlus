@@ -74,7 +74,25 @@ public static class FullRunReplayTimelineBuilder
                 {
                     ReviewHint = hints.FirstOrDefault(h => h.Day == day && h.Hour == hour),
                 };
-            steps.Add(step);
+            if (
+                step.Kind == MoveItem
+                && !transition
+                && steps.LastOrDefault() is { Kind: MoveItem, HasStateTransition: false } previous
+                && (previous.Day, previous.Hour, previous.StateName) == (day, hour, state)
+            )
+            {
+                steps[previous.Index] = previous with
+                {
+                    ActionCount = previous.ActionCount + 1,
+                    Messages = previous
+                        .Messages.Concat(step.Messages)
+                        .OrderBy(m => m.Seq)
+                        .ToList()
+                        .AsReadOnly(),
+                };
+            }
+            else
+                steps.Add(step);
         }
         AttachPve(steps, run.Events);
         AttachPvp(steps, run.Battles);

@@ -79,10 +79,32 @@ public sealed record FullRunReviewHint(
     double WinRateDelta
 );
 
+public sealed record FullRunDaySegment(
+    int Day,
+    int StartStepIndex,
+    int EndStepIndex,
+    string? PvpResult
+);
+
 public sealed record FullRunReplayTimeline(
     FullRunReplayRecord Run,
     IReadOnlyList<FullRunReplayStep> Steps
-);
+)
+{
+    public IReadOnlyList<FullRunDaySegment> DaySegments { get; } =
+        Steps
+            .Where(s => s.Day.HasValue)
+            .GroupBy(s => s.Day!.Value)
+            .OrderBy(g => g.Key)
+            .Select(g => new FullRunDaySegment(
+                g.Key,
+                g.First().Index,
+                g.Last().Index,
+                g.Select(s => s.PvpBattle?.Result).FirstOrDefault(result => result != null)
+            ))
+            .ToList()
+            .AsReadOnly();
+}
 
 public sealed record FullRunReplayStep(
     int Index,
@@ -102,6 +124,8 @@ public sealed record FullRunReplayStep(
     FullRunReviewHint? ReviewHint = null
 )
 {
+    public int ActionCount { get; init; } = 1;
+
     public bool IsDecisionStep =>
         HasStateTransition
         || Kind
@@ -174,6 +198,9 @@ public sealed record FullRunReplayStep(
             SelectEncounter => Target(isChinese ? "选择遭遇" : "Choose encounter"),
             SelectItem => Target(isChinese ? "购买" : "Buy"),
             SelectSkill => Target(isChinese ? "选择技能" : "Choose skill"),
+            MoveItem when ActionCount > 1 => isChinese
+                ? $"调整摆盘 ({ActionCount}次)"
+                : "Rearrange board",
             MoveItem when TargetSection is "Hand" or "Board" => isChinese
                 ? "移至棋盘"
                 : "Move to board",
