@@ -10,7 +10,7 @@
         "zod-openapi": "6.0.3",
       },
       "devDependencies": {
-        "@cfworker/json-schema": "4.1.8",
+        "@cfworker/json-schema": "4.1.9",
         "@cloudflare/vitest-pool-workers": "0.23.0",
         "@cloudflare/workers-types": "5.20261210.1",
         "@types/node": "^26.6.12",
@@ -34,7 +34,7 @@
     "sharp": "0.35.5",
   },
   "packages": {
-    "@cfworker/json-schema": ["@cfworker/json-schema@4.1.8", "", {}, "sha512-VwbbNDbsYFimYnp9xSdm37HwWj8EAomlWWdPB37wzxUF6CREMB5jXvJB2+/EwLiOVmbyotefzWekLWCwVhMM8Q=="],
+    "@cfworker/json-schema": ["@cfworker/json-schema@4.1.9", "", {}, "sha512-H7IlKgkw7PsiKYpvVEPPZgQAv7kEKuobC4LWVdOW3REgcedGVx214jIwIOWlLSIrKl7497rUlr8upIZG5YqPRQ=="],
 
     "@cloudflare/kv-asset-handler": ["@cloudflare/kv-asset-handler@0.5.1", "", {}, "sha512-48OysfSW3MkQY1XjkhkpPkgrEkOvgfoyHzA2eyX5wpzFpijC02uWigv3hkNdJdT3C7ybW/U17yYHXeR68pLeww=="],
 
