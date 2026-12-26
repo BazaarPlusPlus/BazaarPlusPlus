@@ -5,6 +5,8 @@ using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Mobile.FullRunReplay;
+using Il2Cpp;
+using Il2CppTheBazaar;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
@@ -15,13 +17,15 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
     private readonly TouchFullRunReplayHud _hud;
     private bool _loading;
     private bool _disposed;
+    private bool _exiting;
 
     public AndroidFullRunReplayRuntime(AndroidComposition composition)
     {
         _repository = new HistoryPanelRepository(composition.DatabasePath);
-        _session = new(new AndroidFullRunReplayHost(composition, OnExited));
+        _session = new(new AndroidFullRunReplayHost(composition, OnExited, () => _exiting));
         _hud = new(
             _session,
+            ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
             AndroidFullRunReplayHost.TryGetCardWorldPosition
         );
@@ -29,9 +33,14 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
 
     public bool Active => _loading || FullRunReplayGuard.IsActive;
 
-    public async Task<bool> StartAsync(string runId)
+    public Task<bool> StartAsync(string runId)
     {
         using var scope = AndroidMainThread.Host.Enter();
+        return StartOnMainThreadAsync(runId);
+    }
+
+    private async Task<bool> StartOnMainThreadAsync(string runId)
+    {
         if (_disposed || Active || AndroidReplayGuard.IsActive || !AndroidLobbyScene.IsActive())
             return false;
         _loading = true;
@@ -53,7 +62,8 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
             return;
         try
         {
-            _hud.Tick();
+            if (!OnSceneChanged())
+                _hud.Tick();
         }
         catch (Exception ex)
         {
@@ -62,20 +72,34 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
         }
     }
 
+    public bool OnSceneChanged()
+    {
+        if (
+            FullRunReplayGuard.IsActive
+            && _session.Snapshot.Phase is FullRunReplayPhase.Ready or FullRunReplayPhase.Faulted
+            && (AndroidLobbyScene.IsActive() || !SceneLoader.IsSceneLoaded(SceneID.GameScene))
+        )
+            return TryExit();
+        return false;
+    }
+
     private void OnExited() => _hud.Dispose();
 
     public bool TryExit()
     {
         if (!Active)
             return false;
-        _loading = false;
+        using var scope = AndroidMainThread.Host.Enter();
         _ = ExitAsync();
         return true;
     }
 
     private async Task ExitAsync()
     {
-        using var scope = AndroidMainThread.Host.Enter();
+        if (_exiting)
+            return;
+        _loading = false;
+        _exiting = true;
         try
         {
             await _session.ExitAsync();
@@ -83,6 +107,10 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
         catch (Exception ex)
         {
             AndroidPatchHost.ReportProbeError("full_run_exit", ex);
+        }
+        finally
+        {
+            _exiting = false;
         }
     }
 

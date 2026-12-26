@@ -67,18 +67,26 @@ public sealed class FullRunHistoryTests
                 }
                 : null,
         };
+        var lobby = true;
+        var refreshes = 0;
         using var coordinator = new HistoryPanelCoordinator(
             state,
             deps,
-            () => { },
+            () => refreshes++,
             () => { },
             new(
                 () => calls.Add("hide"),
                 () => calls.Add("show"),
                 () => harness.Playback,
-                () => true
+                () => lobby
             )
         );
+        lobby = false;
+        Assert.False(await coordinator.TryReplaySelectedRunAsync());
+        lobby = true;
+        state.DeletingRunId = run.RunId;
+        Assert.False(await coordinator.TryReplaySelectedRunAsync());
+        state.DeletingRunId = null;
         var start = coordinator.TryReplaySelectedRunAsync();
         coordinator.TickHidden();
         if (!recorded || !available)
@@ -107,6 +115,10 @@ public sealed class FullRunHistoryTests
             else
                 launch.SetResult(false);
             Assert.False(await start);
+            Assert.False(coordinator.ReplayReturnPending);
+            Assert.False(string.IsNullOrWhiteSpace(state.StatusMessage));
+            Assert.Equal(1, refreshes);
+            coordinator.TickHidden();
         }
         Assert.Equal(["hide", "selected", "show"], calls);
     }

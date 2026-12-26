@@ -11,6 +11,7 @@ namespace BazaarPlusPlus.Mobile.FullRunReplay;
 
 internal sealed class TouchFullRunReplayHud(
     FullRunReplaySession session,
+    Func<Task> exit,
     Func<string, string?> resolveCardName,
     Func<string, Vector3?> tryGetTargetWorldPosition
 ) : IDisposable
@@ -40,7 +41,7 @@ internal sealed class TouchFullRunReplayHud(
             return;
         }
         var key = TouchScreen.Key();
-        if (_root == null || key != _key)
+        if (!MobilePlatform.Port.IsAlive(_root) || key != _key)
         {
             Dispose();
             if (MobilePlatform.Port.GameFont() is not { } font)
@@ -113,7 +114,7 @@ internal sealed class TouchFullRunReplayHud(
             () => session.StepNextAsync(),
             true
         ).Button;
-        Control("Exit", row, new(width - h, 0, h, h), "✕", () => session.ExitAsync());
+        Control("Exit", row, new(width - h, 0, h, h), "✕", exit);
 
         // Keep a thin painted strip and extend the transparent hit area down to 48 dp.
         var (scroll, content) = TouchHistoryUi.Scroll(
@@ -123,6 +124,7 @@ internal sealed class TouchFullRunReplayHud(
             true
         );
         _strip = scroll;
+        scroll.gameObject.SetActive(snapshot.DaySegments.Count > 0);
         var dayWidth = Math.Max(h, width / Math.Max(1, snapshot.DaySegments.Count));
         content.sizeDelta = new(dayWidth * snapshot.DaySegments.Count, h);
         foreach (var segment in snapshot.DaySegments)
@@ -171,7 +173,9 @@ internal sealed class TouchFullRunReplayHud(
             -Vector2.one * m.Dp(1)
         );
         UiKit.Fill(face, InGameTheme.Panel, false);
-        Label(face, InGameTheme.AccentBright).text = _chinese ? "▼ 玩家选择" : "▼ Chosen";
+        var badge = Label(face, InGameTheme.AccentBright);
+        badge.text = _chinese ? "▼ 玩家选择" : "▼ Chosen";
+        MobilePlatform.Port.CoverText(badge);
 
         TextMeshProUGUI Label(Transform parent, Color color)
         {
@@ -237,7 +241,7 @@ internal sealed class TouchFullRunReplayHud(
         MobilePlatform.Port.CoverText(_preview);
         _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
         _prev.interactable = s.CanStepPrev;
-        _next.interactable = s.CanStepNext || s.IsCurrentStepPlayablePvp || s.Phase == PlayingPvp;
+        _next.interactable = s.CanStepNext || s.Phase == PlayingPvp;
         for (var i = 0; i < _days.Count; i++)
         {
             var (day, button, plate) = _days[i];
@@ -276,7 +280,12 @@ internal sealed class TouchFullRunReplayHud(
 
     private void Highlight(string? id)
     {
-        if (id != null && tryGetTargetWorldPosition(id) is { } world && Camera.main is { } camera)
+        if (
+            id != null
+            && tryGetTargetWorldPosition(id) is { } world
+            && Camera.main is { } camera
+            && MobilePlatform.Port.IsAlive(camera)
+        )
         {
             var point = camera.WorldToScreenPoint(world);
             var scale = _metrics.CanvasHeight / Screen.height;
@@ -309,7 +318,7 @@ internal sealed class TouchFullRunReplayHud(
 
     public void Dispose()
     {
-        if (_root != null)
+        if (MobilePlatform.Port.IsAlive(_root))
             UnityEngine.Object.Destroy(_root);
         _root = null;
         _shown = null;

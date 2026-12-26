@@ -306,6 +306,12 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         );
     }
 
+    public bool CanReplayRun(HistoryRunRecord? run) =>
+        _launchFullRunReplay != null
+        && run is { HasFullRunReplay: true }
+        && run.RunId != _state.DeletingRunId
+        && _replayReturn.LobbyActive();
+
     public async Task<bool> TryReplaySelectedRunAsync()
     {
         if (
@@ -313,7 +319,8 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
             || _replayReturnPending
             || _state.ReplayActionInProgress
             || _state.SectionMode != HistorySectionMode.Runs
-            || _state.GetSelectedRun(GetFilteredRuns()) is not { HasFullRunReplay: true } run
+            || _state.GetSelectedRun(GetFilteredRuns()) is not { } run
+            || !CanReplayRun(run)
         )
             return false;
 
@@ -335,11 +342,21 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         }
         if (_replayReturnPending)
         {
-            _replayReturn.Show();
-            SetStatusMessage(
-                HistoryPanelText.ReplayFailed(failure ?? run.RunId),
-                StatusSeverity.Failure
-            );
+            try
+            {
+                _replayReturn.Show();
+            }
+            finally
+            {
+                _replayReturnPending = false;
+                SetStatusMessage(
+                    failure == null
+                        ? HistoryPanelText.FullReplayFailed()
+                        : HistoryPanelText.ReplayFailed(failure),
+                    StatusSeverity.Failure
+                );
+                _requestUiRefresh();
+            }
         }
         return false;
     }

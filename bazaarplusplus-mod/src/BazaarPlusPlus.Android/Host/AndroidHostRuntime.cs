@@ -327,6 +327,8 @@ internal sealed class AndroidHostRuntime
 
     private void StopReplay()
     {
+        if (_overlayPanels != null)
+            _overlayPanels.ExitFullRunReplay = null;
         _fullRunReplay?.Dispose();
         _fullRunReplay = null;
         _replayRuntime?.Dispose();
@@ -587,8 +589,7 @@ internal sealed class AndroidHostRuntime
             {
                 _historyPanel?.Dispose();
                 _historyPanel = null;
-                _replayRuntime?.Dispose();
-                _replayRuntime = null;
+                StopReplay();
             },
             exception =>
                 BppLog.ErrorEvent(
@@ -683,6 +684,7 @@ internal sealed class AndroidHostRuntime
         _summaryForced = true;
         _nextSummaryAt = Math.Min(_nextSummaryAt, Environment.TickCount64 + SceneSummaryDelayMs);
         _interaction.SceneLoaded(sceneName == MainMenuSceneName);
+        _fullRunReplay?.OnSceneChanged();
     }
 
     private static void RefreshNativePreview()

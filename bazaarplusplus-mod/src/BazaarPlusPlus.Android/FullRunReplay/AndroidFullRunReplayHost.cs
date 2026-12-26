@@ -6,23 +6,38 @@ using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.FullRunReplay;
 using Il2Cpp;
+using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core.Types;
+using Il2CppBazaarGameShared.Domain.Players;
 using Il2CppBazaarGameShared.Domain.Runs;
 using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
 using UnityEngine;
+using Cards = Il2CppSystem.Collections.Generic.List<Il2CppBazaarGameClient.Domain.Models.Cards.Card>;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
-internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, Action onExited)
-    : IFullRunReplayHost
+internal sealed class AndroidFullRunReplayHost(
+    AndroidComposition composition,
+    Action onExited,
+    Func<bool> exiting
+) : IFullRunReplayHost
 {
     private readonly AndroidReplayOpponent _opponent = new();
     private AndroidReplayBootstrapContext? _context;
     private FullRunReplayTimeline? _timeline;
-    private bool _needsReconcile;
+    private Cards? _previousEntities;
+
+    private static Cards SnapshotCards()
+    {
+        var cards = new Cards();
+        foreach (var card in Data.Entities.Values)
+            if (card is { WasCollected: false })
+                cards.Add(card);
+        return cards;
+    }
 
     private static INetMessage Decode(byte[] bytes) =>
         AndroidReplayMessages.Deserialize<INetMessage>(bytes, "full_run_stream");
@@ -75,7 +90,6 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
 
     public async Task<bool> StartRunSceneAsync(FullRunReplayTimeline timeline, CancellationToken ct)
     {
-        using var scope = AndroidMainThread.Host.Enter();
         if (
             !timeline
                 .Steps[0]
@@ -89,10 +103,11 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         _timeline = timeline;
         var hero = _opponent.ApplySelectedHeroOverride(timeline.Run.Hero);
         await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(timeline.Run.RunId, hero);
+        BoardManager.Instance.SetReadOnlyInspectionMode(true);
         _context = AndroidReplayBootstrap.ResolveDependencies();
         var setup = timeline.Steps[0];
         await ApplyStepAsync(setup, false, ct);
-        if (!setup.Messages.Any(f => f.Metadata.MessageKind == FullRunMessageKind.GameSim))
+        if (_previousEntities != null)
             await ReconcileAsync(false);
         return true;
     }
@@ -104,21 +119,28 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
                 or ERunState.EndRunVictory
                 or ERunState.EndRunDefeat;
 
-    private static void StripTransitions(NetMessageGameSim sim)
+    private static void SanitizeSimEvents(NetMessageGameSim sim)
     {
-        var events = sim.Data.Events;
+        if (sim?.Data?.Events is not { } events)
+            return;
         for (int i = events.Count - 1; i >= 0; i--)
+        {
+            var item = events[i];
             if (
-                events[i]?.TryCast<GameSimEventStateTransitioned>() is { } change
-                && Blocked(change.ToState)
+                item == null
+                || item.TryCast<GameSimEventRunCompleted>() != null
+                || item.TryCast<GameSimEventStateTransitioned>() is { } change
+                    && Blocked(change.ToState)
             )
                 events.RemoveAt(i);
+        }
     }
 
     public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
     {
-        using var scope = AndroidMainThread.Host.Enter();
-        if (!fastForward && _needsReconcile)
+        if (fastForward)
+            _previousEntities ??= SnapshotCards();
+        else if (_previousEntities != null)
             await ReconcileAsync(true);
         foreach (var frame in step.Messages)
         {
@@ -138,17 +160,20 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
             }
             else if (message.TryCast<NetMessageGameStateSync>() is { } sync)
             {
+                _previousEntities ??= SnapshotCards();
                 Data.UpdateFromStateSync(sync);
+                SetEncounter(sync.Data.CurrentState?.CurrentEncounterId);
                 Data.AssignHoursInADay();
                 if (!fastForward && step.Index != 0)
                     await ReconcileAsync(false);
             }
             else if (message.TryCast<NetMessageGameSim>() is { } sim)
             {
-                StripTransitions(sim);
+                // Fold the encounter ID even for transitions that must never reach AppState.
                 if (fastForward)
                     Fold(sim);
-                else
+                SanitizeSimEvents(sim);
+                if (!fastForward)
                 {
                     var handler = _context!.GameSimHandler;
                     AppState._cachedGameSim = sim;
@@ -161,18 +186,28 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
                 }
             }
         }
-        _needsReconcile = fastForward;
     }
 
     private static void Fold(NetMessageGameSim sim)
     {
+        if (sim?.Data?.Events is not { } events)
+            return;
+        var transformed = new Il2CppSystem.Collections.Generic.List<GameSimEventCardTransformed>();
+        var reverted =
+            new Il2CppSystem.Collections.Generic.List<GameSimEventCardTransformReverted>();
         // Data updates attributes only for existing cards. Materialize newly dealt and
         // spawned cards before applying their deltas, without playing deal animations.
         var spawned = new Il2CppSystem.Collections.Generic.List<GameSimEventCardSpawned>();
         var disposed = new Il2CppSystem.Collections.Generic.List<GameSimEventCardDisposed>();
-        foreach (var item in sim.Data.Events)
+        foreach (var item in events)
         {
-            if (item.TryCast<GameSimEventCardDealt>() is { } deal)
+            if (item == null)
+                continue;
+            if (item.TryCast<GameSimEventCardTransformed>() is { } transform)
+                transformed.Add(transform);
+            else if (item.TryCast<GameSimEventCardTransformReverted>() is { } revert)
+                reverted.Add(revert);
+            else if (item.TryCast<GameSimEventCardDealt>() is { } deal)
                 Data.GetOrCreateCard(deal.InstanceId, deal.TemplateId, deal.Type);
             else if (item.TryCast<GameSimEventCardSpawned>() is { } spawn)
                 spawned.Add(spawn);
@@ -181,6 +216,16 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         }
         var handler = AppState._gameSimHandler;
         handler._transformedCards.Clear();
+        if (transformed.Count > 0)
+            handler.ProcessCardTransformedEvents(
+                transformed.Cast<Il2CppSystem.Collections.Generic.IEnumerable<GameSimEventCardTransformed>>(),
+                sim.Data.Cards
+            );
+        if (reverted.Count > 0)
+            handler.ProcessTransformRevertedEvents(
+                reverted.Cast<Il2CppSystem.Collections.Generic.IEnumerable<GameSimEventCardTransformReverted>>(),
+                sim.Data.Cards
+            );
         if (spawned.Count > 0)
             handler.ProcessCardSpawnedEvents(
                 spawned.Cast<Il2CppSystem.Collections.Generic.IEnumerable<GameSimEventCardSpawned>>(),
@@ -189,11 +234,81 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
             );
         Data.UpdateFromGameSimAsync(sim);
         AppState._cachedGameSim = sim;
+        foreach (var item in events)
+            if (item != null)
+                FoldEvent(item);
         if (disposed.Count > 0)
             handler.ProcessCardDisposedEvents(
                 disposed.Cast<Il2CppSystem.Collections.Generic.IEnumerable<GameSimEventCardDisposed>>(),
                 false,
                 false
+            );
+    }
+
+    private static void SetEncounter(string? id) =>
+        Data.CurrentEncounterId = AndroidGameIds.Optional<Il2CppSystem.Guid>(
+            Guid.TryParse(id, out var guid) ? Il2CppSystem.Guid.Parse(guid.ToString()) : null
+        );
+
+    private static Card? FindCard(string id) => Data.ContainsCard(id) ? Data.GetCard(id) : null;
+
+    private static void FoldEvent(IGameSimEvent item)
+    {
+        var run = Data.Run;
+        if (item.TryCast<GameSimEventStateTransitioned>() is { } transition)
+            SetEncounter(transition.CurrentEncounterId);
+        else if (item.TryCast<GameSimEventSocketsUnlocked>() is { } sockets)
+        {
+            run.Player.Hand.Container.UnlockedSockets = sockets.UnlockedSocketsBitmask;
+            run.Player.Socket.Container.UnlockedSockets = sockets.UnlockedSocketsBitmask;
+        }
+        else if (
+            item.TryCast<GameSimEventPlayerSkillEquipped>() is { } equip
+            && FindCard(equip.InstanceId)?.TryCast<SkillCard>() is { } skill
+        )
+        {
+            var skills = (equip.Owner == ECombatantId.Player ? run.Player : run.Opponent).Skills;
+            if (!skills.Contains(skill))
+                skills.Add(skill);
+        }
+        else if (
+            item.TryCast<GameSimEventCardPurchased>() is { } purchase
+            && FindCard(purchase.InstanceId) is { } bought
+        )
+        {
+            if (AndroidGameIds.Unboxed(() => purchase.CombatantId) is { } owner)
+                bought.Owner = (
+                    owner == ECombatantId.Player ? run.Player : run.Opponent
+                ).Cast<IPlayer>();
+            bought.Section = AndroidGameIds.Optional(
+                AndroidGameIds.Unboxed(() => purchase.Section)
+            );
+            bought.LeftSocketId = AndroidGameIds.Optional(
+                AndroidGameIds.Unboxed(() => purchase.LeftSocketId)
+            );
+        }
+        else if (
+            item.TryCast<GameSimEventCardMoved>() is { } move
+            && FindCard(move.InstanceId) is { } moved
+        )
+        {
+            moved.Owner = (
+                move.Owner == ECombatantId.Player ? run.Player : run.Opponent
+            ).Cast<IPlayer>();
+            moved.Section = AndroidGameIds.Optional<EInventorySection>(move.ToInventory);
+            moved.LeftSocketId = AndroidGameIds.Optional<EContainerSocketId>(move.ToSocket);
+        }
+        else if (
+            item.TryCast<GameSimEventCardUpgraded>() is { } upgrade
+            && FindCard(upgrade.InstanceId) is { } upgraded
+        )
+            upgraded.Tier = upgrade.NewTier;
+        else if (
+            item.TryCast<GameSimEventCardEnchanted>() is { } enchant
+            && FindCard(enchant.InstanceId)?.TryCast<ItemCard>() is { } enchanted
+        )
+            enchanted.Enchantment = AndroidGameIds.Optional(
+                AndroidGameIds.Unboxed(() => enchant.EnchantmentType)
             );
     }
 
@@ -221,11 +336,16 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         )
             await Il2CppTasks.AwaitAsync(AppState.SetState(state), "Restore run state");
         await Il2CppTasks.AwaitAsync(
+            AppState._gameStateHandler.SyncItems(_previousEntities!, true),
+            "Sync replay items"
+        );
+        await Il2CppTasks.AwaitAsync(
             BoardManager.Instance.ReconcilePresentationAfterStateSyncAsync(true),
             "Reconcile observed board"
         );
         await AndroidReplayGameServices.RebuildSkillPresentationAsync();
-        _needsReconcile = false;
+        BoardManager.Instance.SetReadOnlyInspectionMode(true);
+        _previousEntities = null;
     }
 
     public async Task ResetToStepAsync(
@@ -234,7 +354,7 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         CancellationToken ct
     )
     {
-        using var scope = AndroidMainThread.Host.Enter();
+        _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
         Data.ResetRunData();
         if (AndroidReplayOpponent.TryParseHero(timeline.Run.Hero, out var hero))
@@ -250,7 +370,6 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         CancellationToken ct
     )
     {
-        using var scope = AndroidMainThread.Host.Enter();
         var catalog = new SavedReplayCatalog(composition.Battles, composition.Replays);
         using var lease =
             composition.ReplayGate.TryAcquirePlayback()
@@ -262,8 +381,8 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
             catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
         var sequence = AndroidCombatReplayLoader.Load(payload);
         // The saved payload is decoded independently of the timeline frames.
-        StripTransitions(sequence.SpawnMessage);
-        StripTransitions(sequence.DespawnMessage);
+        SanitizeSimEvents(sequence.SpawnMessage);
+        SanitizeSimEvents(sequence.DespawnMessage);
         var outcome = new ReplayPlaybackLogOperation(
             battle.BattleId,
             CombatReplayPlaybackSource.LocalSaved,
@@ -295,27 +414,48 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
                 {
                     if (replay.IsReplaying)
                         AppState._combatSimHandler.CancelCombat();
-                    await Il2CppTasks.AwaitAsync(AppState.PopState(), "Leave PvP replay");
+                    try
+                    {
+                        await AndroidMainThread.Host.WhenAsync(
+                            () =>
+                                AppState.CurrentState?.TryCast<ReplayState>()?.IsReplaying != true
+                                && BoardManager.Instance?.StorageMoving != true,
+                            TimeSpan.FromSeconds(5)
+                        );
+                    }
+                    catch (TimeoutException)
+                    {
+                        // A cancelled native replay may never clear its playback flag.
+                    }
+                    if (AppState.CurrentState?.TryCast<ReplayState>() != null)
+                        await Il2CppTasks.AwaitAsync(
+                            AppState.CanPopState()
+                                ? AppState.PopState()
+                                : AppState.SetState<EmptyState>(true),
+                            "Leave PvP replay"
+                        );
                 }
             }
             finally
             {
                 AndroidReplayPlaybackUi.ClearBoardUi();
                 _opponent.Cleanup(battle.BattleId);
-                await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
+                if (!exiting())
+                    await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
             }
         }
     }
 
     public Task ExitRunSceneAsync(CancellationToken ct)
     {
-        using var scope = AndroidMainThread.Host.Enter();
         try
         {
             if (_timeline != null)
             {
                 try
                 {
+                    if (BoardManager.Instance is { WasCollected: false } board)
+                        board.SetReadOnlyInspectionMode(false);
                     _opponent.Cleanup(null);
                 }
                 finally
@@ -327,7 +467,11 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
                     }
                     finally
                     {
-                        Services.Get<RunManager>()?.ReturnToMainMenu();
+                        if (
+                            !AndroidLobbyScene.IsActive()
+                            && SceneLoader.IsSceneLoaded(SceneID.GameScene)
+                        )
+                            Services.Get<RunManager>()?.ReturnToMainMenu();
                     }
                 }
             }
@@ -336,7 +480,7 @@ internal sealed class AndroidFullRunReplayHost(AndroidComposition composition, A
         {
             _timeline = null;
             _context = null;
-            _needsReconcile = false;
+            _previousEntities = null;
             onExited();
         }
         return Task.CompletedTask;

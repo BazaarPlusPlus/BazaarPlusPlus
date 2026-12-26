@@ -137,6 +137,9 @@ public static partial class HistoryPanelText
         return FormatSimple("Opening replay...", "正在启动回放...");
     }
 
+    public static string FullReplayFailed() =>
+        FormatSimple("Couldn’t open full replay.", "无法打开整局回放。");
+
     public static string ReplayFailed(string details)
     {
         return FormatSimple($"Couldn't start replay: {details}", $"回放失败：{details}");

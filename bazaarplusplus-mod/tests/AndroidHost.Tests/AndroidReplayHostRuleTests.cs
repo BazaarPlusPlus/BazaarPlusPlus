@@ -53,8 +53,12 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.DoesNotContain(
             calls,
             call =>
-                call.Name == "get_Entities"
-                || call.DeclaringType.Name is "InstanceId" or "RunConfigurationCache"
+                call.DeclaringType.Name is "InstanceId" or "RunConfigurationCache"
+                || (
+                    call.DeclaringType.FullName.Contains("Dictionary`2<", StringComparison.Ordinal)
+                    && call.DeclaringType.FullName.Contains("InstanceId", StringComparison.Ordinal)
+                    && call.Parameters.Count != 0
+                )
         );
         foreach (var name in new[] { "ContainsCard", "GetCard" })
             Assert.Contains(
@@ -64,6 +68,63 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                     && call.Name == name
                     && call.Parameters[0].ParameterType.FullName == "System.String"
             );
+    }
+
+    [Fact]
+    public void Full_run_syncs_cards_before_presentation_and_suppresses_completion()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+        var replay = host.Types.Single(t => t.Name == "AndroidFullRunReplayHost");
+        MethodReference[] Calls(string name)
+        {
+            var method =
+                replay.Methods.FirstOrDefault(m =>
+                    m.Name == name
+                    && !m.CustomAttributes.Any(a =>
+                        a.AttributeType.Name == "AsyncStateMachineAttribute"
+                    )
+                )
+                ?? replay
+                    .NestedTypes.Single(t =>
+                        t.Name.StartsWith("<" + name + ">", StringComparison.Ordinal)
+                    )
+                    .Methods.Single(m => m.Name == "MoveNext");
+            return method
+                .Body.Instructions.Select(i => i.Operand)
+                .OfType<MethodReference>()
+                .ToArray();
+        }
+        Assert.Equal(
+            [
+                "SyncItems",
+                "ReconcilePresentationAfterStateSyncAsync",
+                "RebuildSkillPresentationAsync",
+                "SetReadOnlyInspectionMode",
+            ],
+            Calls("ReconcileAsync")
+                .Select(c => c.Name)
+                .Where(n =>
+                    n
+                        is "SyncItems"
+                            or "ReconcilePresentationAfterStateSyncAsync"
+                            or "RebuildSkillPresentationAsync"
+                            or "SetReadOnlyInspectionMode"
+                )
+        );
+        foreach (var name in new[] { "StartRunSceneAsync", "ExitRunSceneAsync" })
+            Assert.Contains(Calls(name), c => c.Name == "SetReadOnlyInspectionMode");
+        var sanitize = Calls("SanitizeSimEvents");
+        Assert.Contains(
+            sanitize,
+            c =>
+                c is GenericInstanceMethod cast
+                && cast.GenericArguments.Any(t => t.Name == "GameSimEventRunCompleted")
+        );
+        Assert.Contains(sanitize, c => c.Name == "RemoveAt");
+        Assert.Contains(Calls("ApplyStepAsync"), c => c.Name == "SanitizeSimEvents");
+        Assert.Equal(2, Calls("PlayPvpCombatAsync").Count(c => c.Name == "SanitizeSimEvents"));
     }
 
     [Fact]

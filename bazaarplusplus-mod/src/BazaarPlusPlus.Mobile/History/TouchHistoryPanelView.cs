@@ -879,7 +879,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _fullReplay.Set(
             HistoryPanelText.FullReplay(),
             true,
-            enabled: !m.PageLoading && !m.ReplayButtonBusy
+            enabled: m.FullReplayEnabled && !m.PageLoading && !m.ReplayButtonBusy
         );
         _replay.Set(
             m.ReplayButtonText,
