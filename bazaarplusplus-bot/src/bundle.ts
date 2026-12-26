@@ -95,12 +95,12 @@ export async function decodeRun(
   if (root[0] !== 6 || root[1] !== runId || root[2] !== accountId)
     throw new Error('Run identity/version mismatch');
   const r = slots(root[3], 22);
-  number(r[6]); // Validate the Run day without retaining it.
   return {
     id: text(root[1]),
     account: text(root[2]),
     hero: canonicalHero(text(r[0])),
     status: text(r[5]).trim().toLowerCase(),
+    day: number(r[6]),
     ended: number(r[4]),
     rank: optionalText(r[12])?.trim() ?? null,
     wins: number(r[8]),

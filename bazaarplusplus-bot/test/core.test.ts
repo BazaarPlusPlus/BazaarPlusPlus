@@ -6,8 +6,14 @@ import { decodeRun, skipRunField } from '../src/bundle';
 import { MessagePack } from '../src/msgpack';
 import { parseCommand, queryWindow, type Names } from '../src/commands';
 import { accepted, finalCards, summarize } from '../src/stats';
-import { statsHtml } from '../src/report';
-import type { Run } from '../src/model';
+import {
+  statsHtml,
+  statsText,
+  heroHtml,
+  heroesOverviewHtml,
+  heroesOverviewText
+} from '../src/report';
+import type { Run, HeroSnapshot } from '../src/model';
 const names: Names = {
   heroes: { Vanessa: '瓦内莎', TheDragons: '双龙' },
   names: {}
@@ -30,6 +36,7 @@ test('decodes the mod golden into the analyzer-owned projection', () => {
     rank: e.final_rank,
     status: e.status,
     ended: Date.parse(e.ended_at_utc),
+    day: e.run_day,
     wins: e.victories,
     prestige: e.prestige,
     rating: e.final_rating,
@@ -77,16 +84,17 @@ test('skips event bodies and enforces the 64 MiB limit without buffering the pay
   );
 });
 test('a bare @ asks for the own stats; the rest of 战绩 is the name', () => {
-  expect(parseCommand('<@!123>', names)).toEqual({ kind: '战绩' });
+  expect(parseCommand('<@!123>', names)).toEqual({ kind: '战绩', days: 3 });
   expect(parseCommand('<@!123> /战绩 张 三', names)).toEqual({
     kind: '战绩',
+    days: 3,
     name: '张 三'
   });
   expect(parseCommand('战绩 "今天"', names).name).toBe('今天');
   expect(parseCommand('英雄 双龙', names).hero).toBe('TheDragons');
   expect(parseCommand('英雄 the dragons', names).hero).toBe('TheDragons');
   expect(parseCommand('英雄 HERO8', names).hero).toBe('TheDragons');
-  expect(() => parseCommand('英雄', names)).toThrow('请选择英雄');
+  expect(parseCommand('英雄', names)).toEqual({ kind: '英雄' });
   expect(parseCommand('绑定 瓦内莎', names).name).toBe('瓦内莎');
   expect(() => parseCommand('最近', names)).toThrow('@我');
 });
@@ -148,8 +156,8 @@ test('perfect counts and badge colours use final prestige', () => {
     art: {},
     skipped: 0
   });
-  expect(html.match(/color:#D8B7FF/g)).toHaveLength(1);
-  expect(html.match(/color:#E5C777/g)).toHaveLength(2);
+  expect(html.match(/class="perfect"/g)).toHaveLength(1);
+  expect(html.match(/<b>10胜/g)).toHaveLength(3);
 });
 test('rendering escapes user text and labels partial reports', () => {
   const html = statsHtml({
@@ -166,4 +174,127 @@ test('rendering escapes user text and labels partial reports', () => {
   expect(html).toContain('<b>传奇</b><small>段位</small>');
   expect(html).toContain('BazaarPlusPlus');
   expect(html).toContain('不完整统计');
+});
+
+test('aliases, direct heroes, and named calendar windows', () => {
+  for (const [kind, verbs] of Object.entries({
+    帮助: ['help', '?', '？'],
+    状态: ['STATUS'],
+    下载: ['dl', 'download'],
+    英雄: ['hero', 'heroes'],
+    解绑: ['unbind'],
+    战绩: ['stats', 'me']
+  })) {
+    for (const v of verbs) expect(parseCommand(v, names).kind).toBe(kind);
+  }
+  expect(parseCommand('bind 张 三', names)).toEqual({
+    kind: '绑定',
+    name: '张 三'
+  });
+  for (const v of ['瓦内莎', 'vanessa', '英雄 Vanessa'])
+    expect(parseCommand(v, names)).toEqual({ kind: '英雄', hero: 'Vanessa' });
+  for (const v of ['战绩 张 三 7天', 'stats 7天 张 三'])
+    expect(parseCommand(v, names)).toEqual({
+      kind: '战绩',
+      name: '张 三',
+      days: 7
+    });
+  for (const v of ['今日', '今天', '1天'])
+    expect(parseCommand(v, names).days).toBe(1);
+  for (const v of ['本周', '周报', '7天', '战绩 7天'])
+    expect(parseCommand(v, names)).toEqual({ kind: '战绩', days: 7 });
+  expect(parseCommand('3天', names).days).toBe(3);
+  const now = Date.parse('2026-12-02T16:01:00Z');
+  expect(queryWindow(now, 1).from).toBe(Date.parse('2026-12-02T16:00:00Z'));
+  expect(queryWindow(now, 7).from).toBe(Date.parse('2026-11-26T16:00:00Z'));
+});
+
+test('player reports include Beijing end time, day, and Legendary score changes', () => {
+  const ended = Date.parse('2026-08-03T17:02:00Z');
+  const input = {
+    name: '玩家',
+    runs: [
+      {
+        ...sample,
+        ended,
+        day: 10,
+        delta: 12,
+        wins: 10,
+        losses: 0,
+        prestige: 20
+      }
+    ],
+    names,
+    ...queryWindow(ended + 1, 7),
+    art: {},
+    skipped: 0
+  };
+  for (const output of [statsText(input), statsHtml(input)]) {
+    for (const value of ['近7天', '08-04 01:02', 'D10', '+12', '完美'])
+      expect(output).toContain(value);
+  }
+  expect(
+    statsText({ ...input, runs: [{ ...input.runs[0], rank: 'Gold' }] })
+  ).not.toContain('+12');
+});
+
+test('hero reports distinguish scored and completed denominators and render build P75', () => {
+  const snapshot: HeroSnapshot = {
+    schema_version: 6,
+    kind: 'heroes',
+    window: { start: '2026-08-01', end: '2026-08-07', days: 7 },
+    days: [
+      {
+        day: '2026-08-01',
+        rows: [
+          {
+            hero: 'Vanessa',
+            segment: 'legend',
+            runs: { completed: 10, scored: 8, ten_win: 4 },
+            outcomes: { perfect: 2, gold: 2, silver: 1, bronze: 2 },
+            ten_win_days: { known_count: 0, sum_days: 0 },
+            matchups: [
+              { opponent_hero: 'Stelle', wins: 4, losses: 1, decided: 5 },
+              { opponent_hero: 'Mak', wins: 1, losses: 4, decided: 5 },
+              { opponent_hero: 'Jules', wins: 1, losses: 0, decided: 1 }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const html = heroHtml(
+    'Vanessa',
+    snapshot,
+    {
+      schema_version: 6,
+      kind: 'ten_win_builds',
+      schemas: { build: [], layout: [], stats: [] },
+      cards: ['item'],
+      enchantments: ['Fiery'],
+      heroes: {
+        Vanessa: { builds: [[[0], [[0, 0, 4, 0, 2]], [10, 4, 4000, 13, 0]]] }
+      }
+    },
+    names,
+    {}
+  );
+  for (const value of [
+    '完美 25%',
+    '80%',
+    '20%',
+    '5 场',
+    'P75 · D13',
+    'var(--bpp-tier-diamond)',
+    'var(--bpp-enchant-fiery)',
+    'var(--bpp-hero-stelle)'
+  ])
+    expect(html).toContain(value);
+  expect(html).not.toContain('var(--bpp-hero-jules)');
+  const meta = heroesOverviewHtml(snapshot, names);
+  expect(meta.match(/class="rate"/g)).toHaveLength(8);
+  expect(meta).toContain('25%');
+  expect(heroesOverviewText(snapshot, names).split('\n')[1]).toContain(
+    '瓦内莎 40%'
+  );
 });

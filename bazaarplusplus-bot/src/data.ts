@@ -8,7 +8,7 @@ import type { BuildSnapshot, BundleRef, HeroSnapshot } from './model';
 
 const CDN = 'https://cdn.bazaarplusplus.com';
 const JSON_CACHE_TTL_MS = 5 * 60 * 1000;
-const JSON_CACHE_MAX_ENTRIES = 8;
+const JSON_CACHE_MAX_ENTRIES = 9;
 const SQLITE_IN_CHUNK_SIZE = 90;
 const jsonCache = new Map<string, { expiresAt: number; value: unknown }>();
 let cacheFetch: typeof fetch | undefined;
@@ -44,15 +44,15 @@ export async function json<T>(
   return response.json<T>();
 }
 
-async function cachedJson<T>(
+export async function cachedJson<T>(
   url: string,
   signal: AbortSignal,
-  token?: string,
+  ttlMs = JSON_CACHE_TTL_MS,
   transform: (value: unknown) => T = (value) => value as T
 ): Promise<T> {
   resetJsonCacheIfFetchChanged();
   if (signal.aborted) throw abortReason(signal);
-  const key = `${token ?? ''}\n${url}`;
+  const key = url;
   const now = Date.now();
   const cached = jsonCache.get(key);
   if (cached && cached.expiresAt > now) {
@@ -62,14 +62,14 @@ async function cachedJson<T>(
   }
   if (cached) jsonCache.delete(key);
   const epoch = cacheEpoch;
-  return json<unknown>(url, signal, token)
+  return json<unknown>(url, signal)
     .then(transform)
     .then((value) => {
       if (epoch !== cacheEpoch) return value;
       jsonCache.delete(key);
       jsonCache.set(key, {
         value,
-        expiresAt: Date.now() + JSON_CACHE_TTL_MS
+        expiresAt: Date.now() + ttlMs
       });
       while (jsonCache.size > JSON_CACHE_MAX_ENTRIES)
         jsonCache.delete(jsonCache.keys().next().value as string);
@@ -142,7 +142,7 @@ export class Data {
       if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))
         throw new UserError('游戏账号 ID 格式不正确。');
       if (!(await this.page(id, from, before)).items.length)
-        throw new UserError('这个账号最近3天没有上传记录，请先完成一局。');
+        throw new UserError('这个账号最近7天没有上传记录，请先完成一局。');
       player = { account_id: id, display_name: name };
     } else {
       const found = await this.get<{ players: Player[]; has_more: boolean }>(
@@ -151,7 +151,7 @@ export class Data {
       );
       if (!found.players.length)
         throw new UserError(
-          '最近3天没有找到这个游戏名。请确认拼写并完成一局；名字索引未收录时，可用「绑定 account:游戏账号ID」。'
+          '最近7天没有找到这个游戏名。请确认拼写并完成一局；名字索引未收录时，可用「绑定 account:游戏账号ID」。'
         );
       if (found.players.length > 1 || found.has_more)
         throw new UserError(

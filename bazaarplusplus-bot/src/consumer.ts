@@ -8,14 +8,22 @@ import {
 } from './commands';
 import { Data, builds, cardArt, heroes, names, type CardArt } from './data';
 import { decodeBundle, readBounded } from './bundle';
-import type { Run } from './model';
-import { accepted } from './stats';
-import { heroHtml, statsHtml, statsText, type ReportInput } from './report';
+import type { BundleRef, Run } from './model';
+import { accepted, heroBaseline } from './stats';
+import {
+  heroesOverviewHtml,
+  heroesOverviewText,
+  heroHtml,
+  statsHtml,
+  statsText,
+  type ReportInput
+} from './report';
 import { QQClient, QQError } from './qq';
 import { releaseMessage } from './releases';
 import type { Browser } from '@cloudflare/puppeteer';
 import { openBrowser, render } from './render';
 
+const MAX_BUNDLES = 60;
 interface Reply {
   text: string;
   html?: string;
@@ -43,25 +51,34 @@ export async function replyFor(
   const data = new Data(env, signal);
   if (command.kind === '解绑') return { text: await data.unbind(job.memberId) };
   const now = Date.now();
-  const window = queryWindow(job.timestamp);
+  const window = queryWindow(
+    job.timestamp,
+    command.kind === '绑定' ? 7 : command.days
+  );
   if (command.kind === '绑定')
     return {
       text: await data.bind(job.memberId, command.name!, window.from, now)
     };
-  const art = cardArt(signal).catch((): CardArt => ({}));
+  const art =
+    command.kind === '英雄' && !command.hero
+      ? Promise.resolve<CardArt>({})
+      : cardArt(signal).catch((): CardArt => ({}));
   if (command.kind === '英雄') {
     image();
+    const hero = command.hero;
     const [snapshot, corpus] = await Promise.all([
       heroes(signal).catch(() => null),
-      builds(signal).catch(() => null)
+      hero ? builds(signal).catch(() => null) : null
     ]);
     if (!snapshot) throw new UserError('英雄数据暂时无法读取，请稍后再试。');
-    const hero = command.hero!;
-    const rows = snapshot.days
-      .flatMap((d) => d.rows)
-      .filter((r) => r.hero === hero);
+    if (!hero)
+      return {
+        text: heroesOverviewText(snapshot, translations),
+        html: heroesOverviewHtml(snapshot, translations)
+      };
+    const { runs } = heroBaseline(snapshot, hero);
     return {
-      text: `${translations.heroes[hero] ?? hero} · ${snapshot.window.start} 至 ${snapshot.window.end}（UTC）\n完成 ${rows.reduce((s, r) => s + r.runs.completed, 0)} 局，十胜 ${rows.reduce((s, r) => s + r.runs.ten_win, 0)} 局`,
+      text: `${translations.heroes[hero] ?? hero} · ${snapshot.window.start} 至 ${snapshot.window.end}（UTC）\n完成 ${runs.completed} 局，十胜 ${runs.ten_win} 局`,
       html: heroHtml(hero, snapshot, corpus, translations, await art)
     };
   }
@@ -72,43 +89,49 @@ export async function replyFor(
   let downloaded = 0;
   let skipped = 0;
   let cursor: Awaited<ReturnType<Data['page']>>['next_after'] = null;
+  const refs: BundleRef[] = [];
   do {
     const page = await data.page(player.account_id, window.from, now, cursor);
-    const downloads = new Map<number, Promise<Uint8Array>>();
-    const download = (i: number) => {
-      const ref = page.items[i];
-      if (!ref || downloads.has(i)) return;
-      const bytes = fetch(ref.download_url, { signal }).then((r) =>
-        readBounded(r, 8_388_607)
-      );
-      // A download left behind by an early exit must not raise an unhandled rejection.
-      bytes.catch(() => {});
-      downloads.set(i, bytes);
-    };
-    for (const [i, ref] of page.items.entries()) {
-      signal.throwIfAborted();
-      for (let ahead = i; ahead < i + 4; ahead++) download(ahead);
-      const bytes = await downloads.get(i)!;
-      downloads.delete(i);
-      downloaded++;
-      let run: Run;
-      try {
-        run = await decodeBundle(bytes, ref, player.account_id);
-      } catch {
-        skipped++;
-        continue;
-      }
-      if (
-        !accepted(run) ||
-        run.ended === null ||
-        run.ended < window.from ||
-        run.ended >= window.before
-      )
-        continue;
-      runs.push(run);
-    }
+    refs.push(...page.items);
     cursor = page.next_after;
   } while (cursor);
+  const limited = refs.length > MAX_BUNDLES;
+  const selected = refs
+    .sort((a, b) => a.stored_at_ms - b.stored_at_ms)
+    .slice(-MAX_BUNDLES);
+  const downloads = new Map<number, Promise<Uint8Array>>();
+  const download = (i: number) => {
+    const ref = selected[i];
+    if (!ref || downloads.has(i)) return;
+    const bytes = fetch(ref.download_url, { signal }).then((r) =>
+      readBounded(r, 8_388_607)
+    );
+    // A download left behind by an early exit must not raise an unhandled rejection.
+    bytes.catch(() => {});
+    downloads.set(i, bytes);
+  };
+  for (const [i, ref] of selected.entries()) {
+    signal.throwIfAborted();
+    for (let ahead = i; ahead < i + 4; ahead++) download(ahead);
+    const bytes = await downloads.get(i)!;
+    downloads.delete(i);
+    downloaded++;
+    let run: Run;
+    try {
+      run = await decodeBundle(bytes, ref, player.account_id);
+    } catch {
+      skipped++;
+      continue;
+    }
+    if (
+      !accepted(run) ||
+      run.ended === null ||
+      run.ended < window.from ||
+      run.ended >= window.before
+    )
+      continue;
+    runs.push(run);
+  }
   mark('bundles');
   mark('count', downloaded);
   runs.sort((a, b) => a.ended! - b.ended! || a.id.localeCompare(b.id));
@@ -125,6 +148,7 @@ export async function replyFor(
     before: window.before,
     names: translations,
     art: await art,
+    limit: limited ? MAX_BUNDLES : undefined,
     skipped
   };
   return { text: statsText(input), html: statsHtml(input) };

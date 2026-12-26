@@ -48,8 +48,9 @@ test('exact name lookup deduplicates accounts, returns collisions, and excludes 
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   await seed('a', 1, FROM);
   await seed('a', 2, NOW - 10);
-  await seed('b', 3, NOW - 1);
-  await seed('old', 4, FROM - 1);
+  const start = FROM - 4 * 86_400_000;
+  await seed('b', 3, start);
+  await seed('old', 4, start - 1);
   const response = await request('/bot/players?name=Uploader');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
@@ -131,8 +132,8 @@ test('the Bot secret can be provisioned independently of the existing consumers'
   expect(existing.status).toBe(400);
 });
 
-test('a request queued just before Beijing midnight retains its original three-day start', async () => {
-  const start = Date.parse('2026-11-14T00:00:00+08:00');
+test('a request queued just before Beijing midnight retains its original seven-day start', async () => {
+  const start = Date.parse('2026-11-10T00:00:00+08:00');
   const now = Date.parse('2026-11-17T00:02:00+08:00');
   vi.spyOn(Date, 'now').mockReturnValue(now);
   expect(
@@ -142,4 +143,12 @@ test('a request queued just before Beijing midnight retains its original three-d
       )
     ).status
   ).toBe(200);
+});
+
+test('rejects a start beyond seven days and the five-minute queue allowance', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  const start = NOW - 7 * 86_400_000 - 300_001;
+  expect(
+    (await request(`/bot/bundles?account_id=a&stored_from_ms=${start}`)).status
+  ).toBe(400);
 });

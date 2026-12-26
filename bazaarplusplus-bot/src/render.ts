@@ -9,15 +9,42 @@ export async function render(
   mark: (step: string) => void = () => {}
 ): Promise<Uint8Array> {
   const page = await (await browser).newPage();
-  page.setDefaultTimeout(20_000);
-  await page.setViewport({ width: 720, height: 100, deviceScaleFactor: 2 });
-  await page.setJavaScriptEnabled(false);
-  await page.setContent(html, { waitUntil: 'load', timeout: 20_000 });
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  mark('content');
-  const main = await page.$('main');
-  if (!main) throw new Error('The report has no main element');
-  return new Uint8Array(await main.screenshot({ type: 'jpeg', quality: 85 }));
+  try {
+    page.setDefaultTimeout(20_000);
+    await page.setViewport({ width: 720, height: 100, deviceScaleFactor: 2 });
+    await page.setJavaScriptEnabled(false);
+    await page.setContent(html, {
+      waitUntil: 'domcontentloaded',
+      timeout: 20_000
+    });
+    await page.evaluate(async () => {
+      const images = Array.from(document.images);
+      for (const card of Array.from(document.querySelectorAll('.card'))) {
+        const url =
+          getComputedStyle(card).backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
+        if (!url) continue;
+        const image = new Image();
+        image.src = url;
+        images.push(image);
+      }
+      await Promise.race([
+        Promise.allSettled([
+          document.fonts.ready,
+          ...images.map((image) => image.decode())
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 5000))
+      ]);
+    });
+    mark('content');
+    const main = await page.$('main');
+    if (!main) throw new Error('The report has no main element');
+    const capture = (quality: number) =>
+      main.screenshot({ type: 'jpeg', quality });
+    const first = await capture(85);
+    return new Uint8Array(
+      first.length > 4.5 * 1024 * 1024 ? await capture(70) : first
+    );
+  } finally {
+    await page.close();
+  }
 }

@@ -1,7 +1,12 @@
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
 import webhook from '../src/webhook';
-import { signature, validSignature } from '../src/qq';
+import {
+  QQClient,
+  clearTokenCache,
+  signature,
+  validSignature
+} from '../src/qq';
 import { cardArt, Data } from '../src/data';
 import { handleJob } from '../src/consumer';
 import type { Job } from '../src/env';
@@ -12,7 +17,10 @@ const job: Job = {
   content: '帮助',
   timestamp: Date.now()
 };
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  clearTokenCache();
+  vi.restoreAllMocks();
+});
 test('matches QQ official challenge and signature vectors', () => {
   expect(signature('DG5g3B4j9X2KOErG', '1725442341Arq0D5A61EgUu4OxUvOp')).toBe(
     '87befc99c42c651b3aac0278e71ada338433ae26fcb24307bdc5ad38c1adc2d01bcfcadc0842edac85e85205028a1132afe09280305f13aa6909ffc2d652c706'
@@ -149,5 +157,46 @@ test.each([{}, { fx: { item: 'fx-0123456789abcdef0123.json' } }])(
     expect(await cardArt(new AbortController().signal)).toEqual({
       item: '0123456789abcdef0123.webp'
     });
+  }
+);
+
+test('QQ tokens are reused by app across jobs until two minutes before expiry', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+  let tokens = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+    typeof url === 'string' && url.includes('getAppAccessToken')
+      ? Response.json({ access_token: `token${++tokens}`, expires_in: '7200' })
+      : Response.json({})
+  );
+  const send = (id: string) =>
+    new QQClient(
+      { ...env, QQ_BOT_APP_ID: id },
+      new AbortController().signal
+    ).text(job, 'hi');
+  await send('one');
+  await send('one');
+  await send('two');
+  expect(tokens).toBe(2);
+  clock.mockReturnValue(7080000);
+  await send('one');
+  expect(tokens).toBe(3);
+});
+test.each([401, 403])(
+  'QQ refreshes a rejected token once on %s',
+  async (status) => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) =>
+        typeof url === 'string' && url.includes('getAppAccessToken')
+          ? Response.json({ access_token: 'token', expires_in: 7200 })
+          : Response.json(
+              status === 401 ? {} : { message: 'access_token expired' },
+              { status }
+            )
+      );
+    await expect(
+      new QQClient(env, new AbortController().signal).text(job, 'hi')
+    ).rejects.toMatchObject({ status });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   }
 );

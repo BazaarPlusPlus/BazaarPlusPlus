@@ -7,8 +7,8 @@ import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
 
 const DAY = 86_400_000;
 const PAGE_SIZE = 100;
-const recentStart = (now: number) =>
-  Math.floor((now + DAY / 3) / DAY) * DAY - DAY / 3 - 2 * DAY;
+const recentStart = (now: number, days: number) =>
+  Math.floor((now + DAY / 3) / DAY) * DAY - DAY / 3 - (days - 1) * DAY;
 function query(request: Request, allowed: string[]): URLSearchParams {
   const values = new URL(request.url).searchParams;
   for (const key of values.keys()) {
@@ -45,7 +45,7 @@ export async function findBotPlayers(
       WHERE g.player_display_name = ?1 AND b.stored_at_ms >= ?2 AND b.stored_at_ms < ?3
       GROUP BY g.uploader_account_id ORDER BY g.uploader_account_id LIMIT 21
     `)
-      .bind(name, recentStart(now), now)
+      .bind(name, recentStart(now, 7), now)
       .all<{ account_id: string; display_name: string }>();
     return {
       players: rows.results.slice(0, 20),
@@ -70,12 +70,12 @@ export async function collectBotBundles(
   if (!account || !validIdentifier(account))
     throw apiError('invalid_query', 'Invalid account_id');
   const now = Date.now();
-  const from = integer(values.get('stored_from_ms'), recentStart(now));
+  const from = integer(values.get('stored_from_ms'), recentStart(now, 3));
   const before = integer(values.get('stored_before_ms'), now);
-  if (from < now - 3 * DAY - 5 * 60_000 || from >= before || before > now)
+  if (from < now - 7 * DAY - 5 * 60_000 || from >= before || before > now)
     throw apiError(
       'invalid_query',
-      'Candidate window exceeds three days plus five minutes of queue time'
+      'Candidate window exceeds seven days plus five minutes of queue time'
     );
   const cursorTime = values.get('after_stored_at_ms');
   const cursorId = values.get('after_bundle_id');

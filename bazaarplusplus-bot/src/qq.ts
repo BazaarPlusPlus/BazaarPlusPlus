@@ -46,9 +46,11 @@ export class QQError extends Error {
     super(`QQ request failed (${status}, ${code})`);
   }
 }
+const tokens = new Map<string, { value: string; expires: number }>();
+export function clearTokenCache() {
+  tokens.clear();
+}
 export class QQClient {
-  private token = '';
-  private expires = 0;
   constructor(
     private readonly credentials: {
       QQ_BOT_APP_ID: string;
@@ -58,9 +60,12 @@ export class QQClient {
   ) {}
   private async post(
     path: string,
-    body: object
+    body: object,
+    retry = true
   ): Promise<Record<string, unknown>> {
-    if (Date.now() >= this.expires) {
+    const appId = this.credentials.QQ_BOT_APP_ID;
+    let token = tokens.get(appId);
+    if (!token || Date.now() >= token.expires) {
       const response = await fetch(
         'https://bots.qq.com/app/getAppAccessToken',
         {
@@ -75,25 +80,42 @@ export class QQClient {
       );
       const data = await response.json<{
         access_token?: string;
-        expires_in?: number;
+        expires_in?: number | string;
       }>();
       if (!response.ok || !data.access_token)
         throw new QQError(0, response.status);
-      this.token = data.access_token;
-      this.expires = Date.now() + (Number(data.expires_in) - 120) * 1000;
+      token = {
+        value: data.access_token,
+        expires: Date.now() + (Number(data.expires_in ?? 7200) - 120) * 1000
+      };
+      tokens.set(appId, token);
     }
     const response = await fetch(`https://api.sgroup.qq.com${path}`, {
       method: 'POST',
       headers: {
-        Authorization: `QQBot ${this.token}`,
+        Authorization: `QQBot ${token.value}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(body),
       signal: this.signal
     });
-    const data = await response.json<Record<string, unknown>>();
-    if (!response.ok)
-      throw new QQError(Number(data.code ?? 0), response.status);
+    const data: Record<string, unknown> =
+      response.status === 401
+        ? {}
+        : await response.json<Record<string, unknown>>();
+    const code = Number(data.code ?? 0);
+    if (
+      response.status === 401 ||
+      code === 4004 ||
+      /token.*(invalid|expired|过期|无效|失效)|(invalid|expired).*token/i.test(
+        typeof data.message === 'string' ? data.message : ''
+      )
+    ) {
+      tokens.delete(appId);
+      if (retry) return this.post(path, body, false);
+      throw new QQError(code, response.status);
+    }
+    if (!response.ok || code) throw new QQError(code, response.status);
     return data;
   }
   async text(job: Job, content: string): Promise<void> {
