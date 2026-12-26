@@ -20,6 +20,7 @@ internal sealed class OpponentPortraitController
 {
     private readonly Action<UnityEngine.Object> _destroyHandle;
     private EncounterController? _portrait;
+    private bool _ownsOpponentIdentity;
     private Action? _restoreSelection;
     private EHero? _originalRunHero;
 
@@ -119,21 +120,25 @@ internal sealed class OpponentPortraitController
 
     public void Cleanup(string? battleId = null)
     {
-        try
+        if (_ownsOpponentIdentity)
         {
-            Data.SimPvpOpponent = null;
-            CollectionManager.UnregisterOpponentCollectibles();
-        }
-        catch (Exception ex)
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.CombatReplay,
-                    "combat_replay.playback.cleanup_observed"
-                ),
-                ex,
-                () => [("stage", "opponent_identity")]
-            );
+            _ownsOpponentIdentity = false;
+            try
+            {
+                Data.SimPvpOpponent = null;
+                CollectionManager.UnregisterOpponentCollectibles();
+            }
+            catch (Exception ex)
+            {
+                BppLog.DebugEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.CombatReplay,
+                        "combat_replay.playback.cleanup_observed"
+                    ),
+                    ex,
+                    () => [("stage", "opponent_identity")]
+                );
+            }
         }
 
         if (_portrait != null)
@@ -265,7 +270,7 @@ internal sealed class OpponentPortraitController
         }
     }
 
-    public static void EnsureOpponentIdentity(
+    public void EnsureOpponentIdentity(
         PvpBattleManifest manifest,
         NetMessageGameSim spawnMessage,
         IReplayPlaybackOutcomeSink outcome
@@ -274,6 +279,7 @@ internal sealed class OpponentPortraitController
         if (manifest?.Participants == null)
             return;
 
+        _ownsOpponentIdentity = true;
         if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
         {
             // Older clients update the opponent inline during message injection.

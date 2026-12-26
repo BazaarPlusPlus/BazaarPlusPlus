@@ -63,9 +63,48 @@ public sealed class AndroidGameStateTests
                         or "set_SimPvpOpponent"
             )
         );
-        var cleanup = Calls(host, "AndroidReplayOpponent", "Cleanup");
-        Assert.Contains("set_SimPvpOpponent", cleanup);
-        Assert.Contains("UnregisterOpponentCollectibles", cleanup);
+    }
+
+    [Fact]
+    public void Only_an_owned_opponent_is_cleared_and_ownership_is_consumed_before_cleanup()
+    {
+        using var host = OpenHost();
+        var setup = Body(host, "AndroidReplayOpponent", "EnsureOpponentIdentity");
+        var claim = setup.Single(i =>
+            i.OpCode == OpCodes.Stfld
+            && i.Operand is FieldReference { Name: "_ownsOpponentIdentity" }
+        );
+        Assert.Equal(OpCodes.Ldc_I4_1, claim.Previous.OpCode);
+        Assert.True(
+            claim.Offset
+                < setup
+                    .Single(i => i.Operand is MethodReference { Name: "ApplySimPvpOpponent" })
+                    .Offset
+        );
+
+        var cleanup = Body(host, "AndroidReplayOpponent", "Cleanup");
+        var read = cleanup.Single(i =>
+            i.OpCode == OpCodes.Ldfld
+            && i.Operand is FieldReference { Name: "_ownsOpponentIdentity" }
+        );
+        var reset = cleanup.Single(i => i.OpCode == OpCodes.Stfld && i.Operand == read.Operand);
+        var clear = cleanup.Single(i =>
+            i.Operand is MethodReference { Name: "set_SimPvpOpponent" }
+        );
+        var unregister = cleanup.Single(i =>
+            i.Operand is MethodReference { Name: "UnregisterOpponentCollectibles" }
+        );
+        Assert.Equal(OpCodes.Ldc_I4_0, reset.Previous.OpCode);
+        Assert.True(reset.Offset < clear.Offset && clear.Offset < unregister.Offset);
+        Assert.Contains(
+            cleanup,
+            i =>
+                i.Offset > read.Offset
+                && i.Offset < reset.Offset
+                && i.OpCode.Code is Code.Brfalse or Code.Brfalse_S
+                && i.Operand is Instruction target
+                && target.Offset > unregister.Offset
+        );
     }
 
     [Fact]

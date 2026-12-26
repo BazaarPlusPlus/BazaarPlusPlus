@@ -401,6 +401,8 @@ public sealed class SavedReplayPlaybackTests
         var terminal = h.SingleTerminal();
         Assert.Contains(" reason_code=starting_publish_failed", terminal);
         Assert.Contains("starting subscriber boom", terminal);
+        Assert.Contains("start:opponent", h.Timeline);
+        Assert.Contains($"cleanup:StartFailed:first:{BattleA}", h.Timeline);
         Assert.Contains($"ended:{BattleA}:start-failed:failed=True", h.Timeline);
         Assert.True(h.LeaseIsFree());
     }
@@ -602,12 +604,15 @@ public sealed class SavedReplayPlaybackTests
 
         h.Playback.OnReplayStateExited();
         Assert.Contains($"ended:{BattleA}:state-exit:failed=True", h.Timeline);
+        Assert.Contains("start:opponent", h.Timeline);
+        Assert.Contains($"cleanup:StateExit:first:{BattleA}", h.Timeline);
         Assert.Empty(h.Terminals());
         Assert.Equal(0, h.Host.MenuReturns);
         Assert.False(h.LeaseIsFree());
 
         gate.SetResult();
 
+        Assert.Contains($"cleanup:StartFailed:first:{BattleA}", h.Timeline);
         var terminal = h.SingleTerminal();
         Assert.Contains(" end_reason_code=start_failed", terminal);
         Assert.Contains(" reason_code=start_exception", terminal);

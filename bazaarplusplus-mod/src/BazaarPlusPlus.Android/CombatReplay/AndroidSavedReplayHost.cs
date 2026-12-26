@@ -205,7 +205,7 @@ internal sealed class AndroidSavedReplayStart(
 
     public async Task PrepareOpponentAsync()
     {
-        AndroidReplayOpponent.EnsureOpponentIdentity(manifest, sequence.SpawnMessage, outcome);
+        opponent.EnsureOpponentIdentity(manifest, sequence.SpawnMessage, outcome);
         await opponent.EnsureTemporaryPortraitAsync(manifest, outcome);
     }
 

@@ -269,9 +269,36 @@ public sealed class CombatReplayStagingCompatibilityTests
                             or "UnregisterOpponentCollectibles"
                 )
         );
-        var cleanup = Members(controller.GetMethod("Cleanup")!).Select(m => m.Name);
-        Assert.Contains("set_SimPvpOpponent", cleanup);
-        Assert.Contains("UnregisterOpponentCollectibles", cleanup);
+    }
+
+    [Fact]
+    public void Only_an_owned_opponent_is_cleared_and_ownership_is_consumed_before_cleanup()
+    {
+        var controller = typeof(OpponentPortraitController);
+        var ownership = AccessTools.Field(controller, "_ownsOpponentIdentity");
+        var setup = Instructions(controller.GetMethod("EnsureOpponentIdentity")!);
+        var claim = setup.FindIndex(i => i.StoresField(ownership));
+        Assert.True(
+            claim > 0 && claim < setup.FindIndex(i => Equals(i.operand, "ApplySimPvpOpponent"))
+        );
+        Assert.Equal(OpCodes.Ldc_I4_1, setup[claim - 1].opcode);
+
+        var cleanup = Instructions(controller.GetMethod("Cleanup")!);
+        var read = cleanup.FindIndex(i => i.LoadsField(ownership));
+        var reset = cleanup.FindIndex(i => i.StoresField(ownership));
+        var clear = cleanup.FindIndex(i => i.operand is MethodInfo { Name: "set_SimPvpOpponent" });
+        var unregister = cleanup.FindIndex(i =>
+            i.operand is MethodInfo { Name: "UnregisterOpponentCollectibles" }
+        );
+        Assert.True(read >= 0 && read < reset && reset < clear && clear < unregister);
+        Assert.Equal(OpCodes.Ldc_I4_0, cleanup[reset - 1].opcode);
+        Assert.Contains(
+            cleanup.Skip(read + 1).Take(reset - read - 1),
+            i =>
+                (i.opcode == OpCodes.Brfalse || i.opcode == OpCodes.Brfalse_S)
+                && i.operand is Label target
+                && cleanup.Skip(unregister + 1).Any(next => next.labels.Contains(target))
+        );
     }
 
     [Fact]

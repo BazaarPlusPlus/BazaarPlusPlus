@@ -21,6 +21,7 @@ namespace BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
+    private bool _ownsOpponentIdentity;
     private EHero? _originalMenuHero;
     private EHero? _originalRunHero;
 
@@ -94,21 +95,25 @@ internal sealed class AndroidReplayOpponent
 
     public void Cleanup(string? battleId)
     {
-        try
+        if (_ownsOpponentIdentity)
         {
-            Data.SimPvpOpponent = null;
-            CollectionManager.UnregisterOpponentCollectibles();
-        }
-        catch (Exception ex)
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.CombatReplay,
-                    "combat_replay.playback.cleanup_observed"
-                ),
-                ex,
-                () => [("stage", "opponent_identity")]
-            );
+            _ownsOpponentIdentity = false;
+            try
+            {
+                Data.SimPvpOpponent = null;
+                CollectionManager.UnregisterOpponentCollectibles();
+            }
+            catch (Exception ex)
+            {
+                BppLog.DebugEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.CombatReplay,
+                        "combat_replay.playback.cleanup_observed"
+                    ),
+                    ex,
+                    () => [("stage", "opponent_identity")]
+                );
+            }
         }
 
         if (_portrait != null)
@@ -214,7 +219,7 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
-    public static void EnsureOpponentIdentity(
+    public void EnsureOpponentIdentity(
         PvpBattleManifest manifest,
         NetMessageGameSim spawnMessage,
         IReplayPlaybackOutcomeSink outcome
@@ -222,6 +227,7 @@ internal sealed class AndroidReplayOpponent
     {
         if (manifest?.Participants == null)
             return;
+        _ownsOpponentIdentity = true;
         if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
         {
             Data.ApplySimPvpOpponent(pvpOpponent);
