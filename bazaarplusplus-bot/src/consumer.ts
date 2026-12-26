@@ -81,9 +81,22 @@ async function reportBundles(
     legacy ? Math.min(reportFrom, cutoff) : reportFrom
   );
   const name = player.display_name;
+  let reportName = name.startsWith('account:') ? player.account_id : name;
   if (legacy && sdkIds.size === 1) {
+    const [sdkId] = sdkIds;
+    const placeholder = name.startsWith('account:') || isLegacyUuid(name);
+    if (placeholder) {
+      const resolved = await data
+        .players({ account_id: sdkId })
+        .catch(() => null);
+      reportName = resolved?.players?.[0]?.display_name ?? sdkId;
+    }
     await data
-      .upgradeLegacyBinding(player.account_id, [...sdkIds][0])
+      .upgradeLegacyBinding(
+        player.account_id,
+        sdkId,
+        placeholder ? reportName : undefined
+      )
       .catch(() => {});
   } else if (
     legacy &&
@@ -96,9 +109,11 @@ async function reportBundles(
   ) {
     const found = await data.players({ name }).catch(() => null);
     if (found && !found.has_more) {
-      const matches = found.players.filter((p) => isSdkAccountId(p.account_id));
-      if (matches.length === 1) {
-        const sdk = matches[0];
+      const others = found.players.filter(
+        (p) => p.account_id.toLowerCase() !== player.account_id.toLowerCase()
+      );
+      if (others.length === 1 && isSdkAccountId(others[0].account_id)) {
+        const sdk = others[0];
         await collect(sdk.account_id, reportFrom);
         await data
           .upgradeLegacyBinding(
@@ -118,7 +133,7 @@ async function reportBundles(
         a.bundle_id.localeCompare(b.bundle_id)
     )
     .slice(-MAX_BUNDLES);
-  return { selected, limited };
+  return { selected, limited, reportName };
 }
 
 export async function replyFor(
@@ -176,7 +191,7 @@ export async function replyFor(
   const runs: Run[] = [];
   let downloaded = 0;
   let skipped = 0;
-  const { selected, limited } = await reportBundles(
+  const { selected, limited, reportName } = await reportBundles(
     data,
     player,
     window.from,
@@ -230,9 +245,7 @@ export async function replyFor(
         : '这段时间没有符合条件的已上传完成局。刚结束的对局请等上传完成后再查。'
     );
   const input: ReportInput = {
-    name: player.display_name.startsWith('account:')
-      ? player.account_id
-      : player.display_name,
+    name: reportName,
     runs,
     from: window.from,
     before: window.before,

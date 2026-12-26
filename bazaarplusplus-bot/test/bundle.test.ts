@@ -284,6 +284,14 @@ test('unbounded pagination stops before claiming old uploads are the latest', as
 
 test.each([
   'bridge',
+  'bridge UUID',
+  'bridge placeholder',
+  'bridge empty',
+  'bridge offline',
+  'self and SDK',
+  'other UUID',
+  'self and other UUID',
+  'overflow',
   'inactive',
   'recent',
   'short report',
@@ -299,7 +307,24 @@ test.each([
   const uuid = '12345678-1234-1234-1234-123456789abc';
   const sdk = '1000000928218';
   const memberId = 'legacy-' + mode;
-  const display = mode === 'placeholder' ? 'account:' + uuid : 'S1eep';
+  const bridged = mode.startsWith('bridge');
+  const stale = bridged && mode !== 'bridge';
+  const display =
+    mode === 'placeholder' || mode === 'bridge placeholder'
+      ? 'account:' + uuid
+      : stale
+        ? uuid
+        : 'S1eep';
+  const other = uuid.replace('1', '2');
+  const candidates: Record<string, string[]> = {
+    ambiguous: [sdk, '456'],
+    'other UUID': [other, sdk],
+    'self and other UUID': [uuid, other, sdk],
+    'self and SDK': [uuid.toUpperCase(), sdk],
+    overflow: [sdk, '9223372036854775808'],
+    'bridge empty': []
+  };
+  let lookupId: string | null = null;
   await env.DB.prepare('INSERT INTO bindings VALUES (?1,?2,?3)')
     .bind(memberId, uuid, display)
     .run();
@@ -319,8 +344,10 @@ test.each([
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname === '/bot/players') {
       lookups++;
-      if (mode === 'lookup failure') throw new Error('offline');
-      const ids = mode === 'ambiguous' ? [sdk, '456'] : [sdk];
+      lookupId = url.searchParams.get('account_id');
+      if (mode === 'lookup failure' || mode === 'bridge offline')
+        throw new Error('offline');
+      const ids = candidates[mode] ?? [sdk];
       return Response.json({
         players: ids.map((account_id) => ({
           account_id,
@@ -336,7 +363,7 @@ test.each([
         expect(url.searchParams.get('stored_from_ms')).toBe(
           String(now - 3 * 86_400_000)
         );
-      if (mode === 'bridge')
+      if (bridged)
         return Response.json({
           items: [
             { ...old.ref, uploader_account_id: uuid },
@@ -381,21 +408,29 @@ test.each([
     return;
   }
   const result = await reply;
-  const merged = ['inactive', 'write failure'].includes(mode);
+  const merged = ['inactive', 'self and SDK', 'write failure'].includes(mode);
   expect(accounts).toEqual(merged ? [uuid, sdk] : [uuid]);
   expect(lookups).toBe(
     ['bridge', 'recent', 'placeholder'].includes(mode) ? 0 : 1
   );
-  expect(result.text).toContain(
-    merged || mode === 'bridge' ? '完成 2 局' : '完成 1 局'
-  );
+  expect(result.text).toContain(merged || bridged ? '完成 2 局' : '完成 1 局');
   expect(result.html).not.toContain('account:' + uuid);
   const binding = await new Data(env, new AbortController().signal).resolve(
     memberId
   );
   expect(binding.account_id).toBe(
-    ['bridge', 'inactive'].includes(mode) ? sdk : uuid
+    bridged || (merged && mode !== 'write failure') ? sdk : uuid
   );
+  if (stale) {
+    expect(lookupId).toBe(sdk);
+    const expected = ['bridge empty', 'bridge offline'].includes(mode)
+      ? sdk
+      : 'S1eep';
+    expect(binding.display_name).toBe(expected);
+    expect(result.html).toContain(expected);
+    expect(result.text).toContain(expected);
+    expect(result.html).not.toContain(uuid);
+  }
   await env.DB.prepare('DELETE FROM bindings WHERE member_openid=?1')
     .bind(memberId)
     .run();
