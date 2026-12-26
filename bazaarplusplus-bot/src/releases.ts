@@ -10,7 +10,9 @@ import {
   decodeMainlandDownloadUrl,
   platformManifestPath
 } from '../../release/downloads';
-import { json } from './data';
+import { cachedJson } from './data';
+
+const RELEASE_TTL = 120_000;
 
 export async function releaseMessage(
   status: boolean,
@@ -19,16 +21,17 @@ export async function releaseMessage(
   const platforms = ['windows', 'macos', 'android'] as const;
   const fetched = await Promise.allSettled(
     platforms.map((p) =>
-      json<Record<string, unknown>>(
+      cachedJson<Record<string, unknown>>(
         `${RELEASE_BASE_URL}/${platformManifestPath(DOWNLOAD_PLATFORM_KEYS[p === 'macos' ? 'mac' : p])}`,
-        signal
+        signal,
+        RELEASE_TTL
       )
     )
   );
   const online = status
     ? await Promise.allSettled([
-        json(GAME_STATUS_URL, signal),
-        json(ANDROID_GAME_STATUS_URL, signal)
+        cachedJson(GAME_STATUS_URL, signal, RELEASE_TTL),
+        cachedJson(ANDROID_GAME_STATUS_URL, signal, RELEASE_TTL)
       ])
     : [];
   const desktop =

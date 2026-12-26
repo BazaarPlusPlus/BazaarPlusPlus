@@ -1,19 +1,19 @@
 # BazaarPlusPlus QQ Bot
 
-在群里 @ 机器人查询最近三天战绩；只 @ 不带文字就是查自己。`src/commands.ts` 的 `HELP` 是命令列表和用法的唯一来源。
+在群里 @ 机器人查询今日、近 3 天或近 7 天战绩；只 @ 不带文字就是查自己。`src/commands.ts` 的 `HELP` 是命令列表和用法的唯一来源。
 
 ## 领域术语
 
 跨项目术语遵循[根词汇表](../GLOSSARY.md)（`Bundle`、`Run`、`Card Art`）与[分析器词汇表](../bazaarplusplus-analyzer/GLOSSARY.md)（`Accepted Run`、`Ten-Win Run`、`Build Identity`）。本服务自有两个核心概念：
 
 - **Binding**：将一个 QQ `member_openid` 映射到一个游戏账号及绑定时使用的显示名，独立于群组；多个 QQ 用户可绑定同一游戏账号。它是可见性 opt-in，不是归属证明；只要至少存在一条 Binding，任何人都可以查询该账号，解绑只删除调用者自己的 Binding。
-- **Player Report**：针对北京时间当天及前两天内结束的已完成 `Accepted Run` 实时计算的战报视图；任务结束后不保留任何 Run 或 Battle 数据。
+- **Player Report**：针对所选北京时间窗口内结束的已完成 `Accepted Run` 实时计算的战报视图；任务结束后不保留任何 Run 或 Battle 数据。
 
 ## 数据和处理
 
 Webhook 只验签、处理 QQ 验证挑战、将消息放入 Queue 并 ACK。consumer 确定是图片命令后立即启动 Browser Run，与数据处理并行。它下载这个账号的候选 Bundle，逐份校验 SHA-256、流式解压 Run，跳过事件正文与录像，结算截图只校验不绘制，计算后渲染 JPEG。图片生成或上传失败时发送文字。每次回复记录一条 `bot.timing` 日志，含各步骤耗时和 Bundle 数。所有回复携带原始消息 ID 和固定序号；QQ 的重复消息错误视为已处理。超过被动回复时限的任务直接丢弃。
 
-时间固定为北京时间今天和前两天。候选 Bundle 按上传时间选到处理开始，最终按 Run 结束时间过滤，因此支持前一天结束、当天上传的对局。异常客户端时钟不作修正。仅统计已上传、英雄与最终段位可识别的完成局；统计语义以 analyzer 的 `docs/specs/consumer-data-contract.md` 为准。战绩图每局一行：左边是胜负和英雄，右边是最终阵容，新局在上，最多画 `ROWS` 局。图片宽度跟随最宽的阵容。缺失数据保留为空；无法解码的 Bundle 在图中标注为不完整统计。
+默认统计北京时间今天和前两天，可选今天或含今天的七天。候选 Bundle 按上传时间选到处理开始，最终按 Run 结束时间过滤，因此支持前一天结束、当天上传的对局。异常客户端时钟不作修正。仅统计已上传、英雄与最终段位可识别的完成局；统计语义以 analyzer 的 `docs/specs/consumer-data-contract.md` 为准。战绩图每局一行：左边是胜负和英雄，右边是最终阵容，新局在上，最多画 `ROWS` 局。图片固定宽 720 px，按十格排布。超过 60 份上传时仅解码最新 60 份，并在战报注明。超过 10 页时提示缩短查询时间。缺失数据保留为空；无法解码的 Bundle 在图中标注为不完整统计。
 
 D1 只存 Binding。按游戏名查找依赖 server 的合格 Ghost 投影；找不到时可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。重名时要求显式选择账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
 

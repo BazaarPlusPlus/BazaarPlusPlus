@@ -1,3 +1,4 @@
+import { releaseMessage } from '../src/releases';
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
 import { clearDataCache, Data, names } from '../src/data';
@@ -183,4 +184,18 @@ test('Data.resolve chunks IN queries safely past SQLite parameter limits', async
     display_name: '大批候选'
   });
   expect(inQueries).toHaveLength(2);
+});
+
+test('status and downloads share manifests for two minutes', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+  const mock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({}));
+  await releaseMessage(true, signal());
+  await releaseMessage(false, signal());
+  await releaseMessage(true, signal());
+  expect(mock).toHaveBeenCalledTimes(5);
+  clock.mockReturnValue(120000);
+  await releaseMessage(true, signal());
+  expect(mock).toHaveBeenCalledTimes(10);
 });

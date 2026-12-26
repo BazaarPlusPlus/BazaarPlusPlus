@@ -93,3 +93,22 @@ export function summarize(runs: Run[]) {
       : null
   };
 }
+
+export function heroStandings(snapshot: HeroSnapshot) {
+  return HEROES.map((hero) => {
+    const all = heroBaseline(snapshot, hero);
+    const legend = heroBaseline(snapshot, hero, 'legend');
+    const { completed, ten_win, scored: known } = all.runs;
+    return {
+      hero,
+      completed,
+      rate: completed ? ten_win / completed : null,
+      legend: legend.runs.completed
+        ? legend.runs.ten_win / legend.runs.completed
+        : null,
+      perfect: known ? all.outcomes.perfect / known : null
+    };
+  }).sort(
+    (a, b) => (b.rate ?? -1) - (a.rate ?? -1) || b.completed - a.completed
+  );
+}

@@ -231,7 +231,7 @@
       "name": "Design tokens projection",
       "tier": "C1",
       "producer": "design/tokens.json",
-      "consumers": ["ui", "site", "mod", "android"],
+      "consumers": ["ui", "site", "mod", "android", "bot"],
       "schemaPaths": ["design/tokens.json"],
       "fixturePaths": ["design/build.test.ts"],
       "compatibilitySla": "Backward compatible within the published major version",

@@ -179,3 +179,82 @@ test('a query that fails after the browser started still closes it', async () =>
   expect(render).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });
+
+test('seven-day reports download only the latest 60 uploads across pages', async () => {
+  const now = Date.parse('2026-08-04T04:00:00Z');
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const { bytes, ref } = await fixture();
+  await env.DB.prepare(
+    "INSERT INTO bindings VALUES ('heavy','golden-account','玩家')"
+  ).run();
+  const downloaded: number[] = [];
+  const items = Array.from({ length: 62 }, (_, i) => ({
+    ...ref,
+    stored_at_ms: now - 62 + i,
+    download_url: `${ref.download_url}/${i}`
+  }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const address = url instanceof Request ? url.url : String(url);
+    if (address.includes('/bot/bundles')) {
+      const query = new URL(address).searchParams;
+      expect(query.get('stored_from_ms')).toBe(
+        String(Date.parse('2026-07-29T00:00:00+08:00'))
+      );
+      return Response.json(
+        query.has('after_bundle_id')
+          ? { items: items.slice(30), next_after: null }
+          : { items: items.slice(0, 30), next_after: items[29] }
+      );
+    }
+    if (address.startsWith(ref.download_url)) {
+      downloaded.push(Number(address.split('/').at(-1)));
+      return new Response(bytes.slice().buffer);
+    }
+    return Response.json({ heroes: {}, names: {} });
+  });
+  const reply = await replyFor(
+    {
+      messageId: 'm',
+      groupId: 'g',
+      memberId: 'heavy',
+      content: '周报',
+      timestamp: now
+    },
+    env,
+    AbortSignal.timeout(10000)
+  );
+  expect(downloaded).toEqual(Array.from({ length: 60 }, (_, i) => i + 2));
+  expect(reply.text).toContain('仅统计最近 60 份上传');
+  expect(reply.html).toContain('仅统计最近 60 份上传');
+});
+
+test('unbounded pagination stops before claiming old uploads are the latest', async () => {
+  await env.DB.prepare(
+    "INSERT INTO bindings VALUES ('pages','golden-account','玩家')"
+  ).run();
+  let pages = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (typeof url === 'string' && url.includes('/bot/bundles')) {
+      pages++;
+      return Response.json({
+        items: [],
+        next_after: { stored_at_ms: pages, bundle_id: 'id' }
+      });
+    }
+    return Response.json({ heroes: {}, names: {} });
+  });
+  await expect(
+    replyFor(
+      {
+        messageId: 'm',
+        groupId: 'g',
+        memberId: 'pages',
+        content: '周报',
+        timestamp: Date.now()
+      },
+      env,
+      new AbortController().signal
+    )
+  ).rejects.toThrow('缩短查询时间');
+  expect(pages).toBe(10);
+});

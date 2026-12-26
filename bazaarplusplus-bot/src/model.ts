@@ -20,6 +20,7 @@ export interface Run {
   account: string;
   hero: string;
   status: string;
+  day: number | null;
   ended: number | null;
   rank: string | null;
   wins: number | null;
