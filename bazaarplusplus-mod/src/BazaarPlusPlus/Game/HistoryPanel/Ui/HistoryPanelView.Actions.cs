@@ -29,6 +29,7 @@ internal sealed partial class HistoryPanelView
     private GameObject _bppAccountForm = null!;
     private KitButton _deleteButton = null!,
         _recordButton = null!,
+        _fullReplayButton = null!,
         _replayButton = null!,
         _healthButton = null!,
         _accountToggle = null!,
@@ -63,6 +64,13 @@ internal sealed partial class HistoryPanelView
         _statusLabel = Flexible(kit.Text(actions.transform, string.Empty, KitTextRole.Caption));
         _statusLabel.textWrappingMode = TextWrappingModes.Normal;
         CreateFavoriteButton(kit, actions.transform);
+        _fullReplayButton = kit.Button(
+            actions.transform,
+            HistoryPanelText.FullReplay(),
+            KitButtonKind.Secondary,
+            KitSize.Md,
+            _fullReplay
+        );
         _recordButton = kit.Button(
             actions.transform,
             string.Empty,
@@ -247,6 +255,11 @@ internal sealed partial class HistoryPanelView
         _deleteButton.gameObject.SetActive(m.DeleteButtonVisible && hasRows);
         _deleteButton.Label = m.DeleteButtonText;
         _deleteButton.interactable = m.DeleteButtonEnabled && !m.PageLoading;
+        _fullReplayButton.gameObject.SetActive(
+            m.SectionMode == HistorySectionMode.Runs && m.HasFullRunReplay
+        );
+        _fullReplayButton.Label = HistoryPanelText.FullReplay();
+        _fullReplayButton.interactable = m.FullReplayEnabled && !m.PageLoading;
         _recordButton.gameObject.SetActive(m.RecordAndReplayButtonVisible && hasBattle);
         _recordButton.Label = m.RecordAndReplayButtonText;
         _recordButton.interactable = m.RecordAndReplayButtonEnabled && !m.PageLoading;

@@ -79,7 +79,8 @@ internal sealed class HistoryPanelMount : IBppMountable
                 HistoryPanelDecisions.ResolveAccountLinkGate(
                     services.Config.BazaarDbUploadEnabled.Value,
                     services.GameBuild.Channel
-                )
+                ),
+            combatReplayRuntime.FullRunReplays is { } fullRun ? fullRun.StartAsync : null
         );
         _localeChangedSubscription = services.EventBus.Subscribe<ChineseLocaleModeChanged>(_ =>
             HistoryPanel.RefreshLocalization()

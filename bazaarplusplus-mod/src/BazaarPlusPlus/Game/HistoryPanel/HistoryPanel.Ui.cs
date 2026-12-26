@@ -19,6 +19,7 @@ internal sealed partial class HistoryPanel
                 () => SetHistoryVisible(false),
                 _uiRefresh.Guard(() => TryReplaySelectedBattle(false)),
                 _uiRefresh.Guard(() => TryReplaySelectedBattle(true)),
+                _uiRefresh.Guard(TryReplaySelectedRun),
                 _uiRefresh.Guard(TryDeleteSelectedRun),
                 TryCheckServerHealth,
                 _uiRefresh.Guard<string?>(SubmitAccountLinkCode),

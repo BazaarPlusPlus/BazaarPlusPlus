@@ -10,6 +10,8 @@ internal static class BppPatchHost
     private static IBppServices? _services;
     private static BppPatchFeatures? _features;
 
+    internal static bool FullRunReplayActive => Game.FullRunReplay.FullRunReplayGuard.IsActive;
+
     internal static EHero? ReplayPlayerHeroOverride =>
         OpponentPortraitController.ReplayPlayerHeroOverride;
 

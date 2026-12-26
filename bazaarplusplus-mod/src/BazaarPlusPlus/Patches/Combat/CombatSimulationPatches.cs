@@ -21,6 +21,9 @@ internal class CombatSimPatch
         ref Task __result
     )
     {
+        if (BppPatchHost.FullRunReplayActive)
+            return true;
+
         if (
             CombatReplayRuntime.Instance?.TryDeferCurrentReplaySimulation(
                 __instance,
@@ -52,6 +55,7 @@ internal class CombatFrameAdvancePatch
     [HarmonyPostfix]
     private static void Postfix()
     {
-        BppPatchHost.Services.EventBus.Publish(CombatFrameAdvanced.Instance);
+        if (!BppPatchHost.FullRunReplayActive)
+            BppPatchHost.Services.EventBus.Publish(CombatFrameAdvanced.Instance);
     }
 }

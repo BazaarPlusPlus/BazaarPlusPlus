@@ -23,6 +23,7 @@ internal sealed partial class HistoryPanelView : IDisposable
     private readonly Transform _parent;
     private readonly Action _close;
     private readonly Action _replay;
+    private readonly Action _fullReplay;
     private readonly Action<int> _selectRun;
     private readonly Action<int> _selectBattle;
     private readonly Action<HistorySectionMode> _section;
@@ -72,6 +73,7 @@ internal sealed partial class HistoryPanelView : IDisposable
         Action close,
         Action replay,
         Action record,
+        Action fullReplay,
         Action delete,
         Action checkHealth,
         Action<string?> submitAccountCode,
@@ -89,6 +91,7 @@ internal sealed partial class HistoryPanelView : IDisposable
         _close = close;
         _replay = replay;
         _record = record;
+        _fullReplay = fullReplay;
         _delete = delete;
         _checkHealth = checkHealth;
         _submitAccountCode = submitAccountCode;

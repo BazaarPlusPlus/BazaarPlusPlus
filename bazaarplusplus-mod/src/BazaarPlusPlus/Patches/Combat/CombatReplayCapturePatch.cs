@@ -15,7 +15,7 @@ internal static class CombatReplayCapturePatch
     [HarmonyPostfix]
     private static void Postfix(INetMessage message, object[] __args)
     {
-        if (NetMessageDispatchSeam.IsSpectatePlayback(__args))
+        if (BppPatchHost.FullRunReplayActive || NetMessageDispatchSeam.IsSpectatePlayback(__args))
             return;
 
         if (message is not NetMessageGameSim && message is not NetMessageCombatSim)
