@@ -22,7 +22,7 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     public IDisposable EnterMainThread() => AndroidMainThread.Host.Enter();
 
     public bool IsAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
-        value != null && !value.WasCollected;
+        value is { WasCollected: false } && value != null;
 
     public T Cast<T>(UnityEngine.Object value)
         where T : UnityEngine.Object => value.Cast<T>();

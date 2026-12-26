@@ -149,10 +149,10 @@ internal sealed class TouchFullRunReplayHud(
             port.IsAlive
         );
         var allPresent =
-            _builtArt.Button != null
-            && _builtArt.Selected != null
-            && _builtArt.Frame != null
-            && _builtArt.TagFrame != null;
+            port.IsAlive(_builtArt.Button)
+            && port.IsAlive(_builtArt.Selected)
+            && port.IsAlive(_builtArt.Frame)
+            && port.IsAlive(_builtArt.TagFrame);
         if (!lostBuilt && (allPresent || Time.unscaledTime < _nextSkinCheck))
             return false;
 

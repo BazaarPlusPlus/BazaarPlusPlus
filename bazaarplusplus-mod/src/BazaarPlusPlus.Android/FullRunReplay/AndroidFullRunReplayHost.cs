@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
@@ -518,15 +519,18 @@ internal sealed class AndroidFullRunReplayHost(
         return null;
     }
 
+    private static bool IsUnityAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
+        value is { WasCollected: false } && value != null;
+
     public static Vector3? TryGetCardWorldPosition(string instanceId)
     {
         try
         {
             if (
-                TryResolveCardController(instanceId) is { WasCollected: false } controller
-                && controller.transform is { WasCollected: false } transform
+                TryResolveCardController(instanceId) is { } controller
+                && IsUnityAlive(controller.transform)
             )
-                return transform.position;
+                return controller.transform.position;
         }
         catch (Exception) { }
         return null;
@@ -537,13 +541,13 @@ internal sealed class AndroidFullRunReplayHost(
         try
         {
             if (
-                BoardManager.Instance is { WasCollected: false }
+                IsUnityAlive(BoardManager.Instance)
                 && Data.ContainsCard(instanceId)
                 && Data.GetCard(instanceId) is { WasCollected: false } card
-                && Data.CardAndSkillLookup?.GetCardController(card)
-                    is { WasCollected: false } controller
-                && controller.gameObject is { WasCollected: false } go
-                && go.activeInHierarchy
+                && Data.CardAndSkillLookup?.GetCardController(card) is { } controller
+                && IsUnityAlive(controller)
+                && IsUnityAlive(controller.gameObject)
+                && controller.gameObject.activeInHierarchy
             )
                 return controller;
         }
@@ -563,9 +567,9 @@ internal sealed class AndroidFullRunReplayHost(
         {
             try
             {
-                return card is { WasCollected: false }
-                    && card.gameObject is { WasCollected: false } go
-                    && go.activeInHierarchy;
+                return IsUnityAlive(card)
+                    && IsUnityAlive(card.gameObject)
+                    && card.gameObject.activeInHierarchy;
             }
             catch (Exception)
             {
@@ -574,16 +578,14 @@ internal sealed class AndroidFullRunReplayHost(
         }
 
         public bool IsSameCard(CardController? first, CardController? second) =>
-            first is { WasCollected: false }
-            && second is { WasCollected: false }
-            && first.Pointer == second.Pointer;
+            IsUnityAlive(first) && IsUnityAlive(second) && first.Pointer == second.Pointer;
 
         public EncounterCardVFXController? FindEncounterVfx(CardController card)
         {
             try
             {
                 var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
-                return vfx is { WasCollected: false } ? vfx : null;
+                return IsUnityAlive(vfx) ? vfx : null;
             }
             catch (Exception)
             {
@@ -591,16 +593,16 @@ internal sealed class AndroidFullRunReplayHost(
             }
         }
 
-        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) =>
-            vfx is { WasCollected: false };
+        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) => IsUnityAlive(vfx);
 
         public bool TryStartEncounterHighlight(EncounterCardVFXController vfx)
         {
             try
             {
                 if (
-                    vfx.highlightEffect is not { WasCollected: false } effect
-                    || effect.gameObject is not { WasCollected: false }
+                    !IsUnityAlive(vfx)
+                    || !IsUnityAlive(vfx.highlightEffect)
+                    || !IsUnityAlive(vfx.highlightEffect.gameObject)
                 )
                     return false;
                 vfx.OnHoverEnter();
@@ -619,7 +621,7 @@ internal sealed class AndroidFullRunReplayHost(
         {
             try
             {
-                return IsParticleVisiblyPlaying(vfx.highlightEffect);
+                return IsUnityAlive(vfx) && IsParticleVisiblyPlaying(vfx.highlightEffect);
             }
             catch (Exception)
             {
@@ -631,7 +633,8 @@ internal sealed class AndroidFullRunReplayHost(
         {
             try
             {
-                vfx.OnHoverExit();
+                if (IsUnityAlive(vfx))
+                    vfx.OnHoverExit();
             }
             catch (Exception) { }
         }
@@ -642,9 +645,9 @@ internal sealed class AndroidFullRunReplayHost(
             {
                 var vfx = card.VFXController;
                 return
-                    vfx is { WasCollected: false }
-                    && vfx.hintEffectVFX is { WasCollected: false } particle
-                    && particle.gameObject is { WasCollected: false }
+                    IsUnityAlive(vfx)
+                    && IsUnityAlive(vfx.hintEffectVFX)
+                    && IsUnityAlive(vfx.hintEffectVFX.gameObject)
                     ? vfx
                     : null;
             }
@@ -654,17 +657,20 @@ internal sealed class AndroidFullRunReplayHost(
             }
         }
 
-        public bool IsCardVfxAlive(CardVFXController? vfx) => vfx is { WasCollected: false };
+        public bool IsCardVfxAlive(CardVFXController? vfx) => IsUnityAlive(vfx);
 
         public bool TryStartHintHighlight(CardVFXController vfx)
         {
             try
             {
                 if (
-                    vfx.hintEffectVFX is not { WasCollected: false } particle
-                    || particle.gameObject is not { WasCollected: false } go
+                    !IsUnityAlive(vfx)
+                    || !IsUnityAlive(vfx.hintEffectVFX)
+                    || !IsUnityAlive(vfx.hintEffectVFX.gameObject)
                 )
                     return false;
+                var particle = vfx.hintEffectVFX;
+                var go = particle.gameObject;
                 try
                 {
                     vfx.PlayHintEffectVFX();
@@ -692,7 +698,7 @@ internal sealed class AndroidFullRunReplayHost(
         {
             try
             {
-                return IsParticleVisiblyPlaying(vfx.hintEffectVFX);
+                return IsUnityAlive(vfx) && IsParticleVisiblyPlaying(vfx.hintEffectVFX);
             }
             catch (Exception)
             {
@@ -702,6 +708,8 @@ internal sealed class AndroidFullRunReplayHost(
 
         public void StopHintHighlight(CardVFXController vfx)
         {
+            if (!IsUnityAlive(vfx))
+                return;
             try
             {
                 vfx.StopHintEffectVFX();
@@ -709,13 +717,10 @@ internal sealed class AndroidFullRunReplayHost(
             catch (Exception) { }
             try
             {
-                if (
-                    vfx.hintEffectVFX is { WasCollected: false } particle
-                    && particle.gameObject is { WasCollected: false } go
-                )
+                if (IsUnityAlive(vfx.hintEffectVFX) && IsUnityAlive(vfx.hintEffectVFX.gameObject))
                 {
-                    particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    go.SetActive(false);
+                    vfx.hintEffectVFX.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    vfx.hintEffectVFX.gameObject.SetActive(false);
                 }
             }
             catch (Exception) { }
@@ -726,10 +731,7 @@ internal sealed class AndroidFullRunReplayHost(
             try
             {
                 var indicator = FocusIndicator.Instance;
-                if (
-                    indicator is not { WasCollected: false }
-                    || indicator.icon is not { WasCollected: false }
-                )
+                if (!IsUnityAlive(indicator) || !IsUnityAlive(indicator.icon))
                     return false;
                 FocusIndicator.Show(card, FocusSide.Up);
                 return IsFocusIndicatorShowing(card);
@@ -745,13 +747,13 @@ internal sealed class AndroidFullRunReplayHost(
             try
             {
                 var indicator = FocusIndicator.Instance;
-                return indicator is { WasCollected: false }
-                    && indicator.icon is { WasCollected: false } icon
-                    && icon.gameObject is { WasCollected: false } iconGo
-                    && iconGo.activeInHierarchy
-                    && indicator._worldTarget is { WasCollected: false } worldTarget
-                    && card is { WasCollected: false }
-                    && worldTarget.Pointer == card.Pointer;
+                return IsUnityAlive(indicator)
+                    && IsUnityAlive(indicator.icon)
+                    && IsUnityAlive(indicator.icon.gameObject)
+                    && indicator.icon.gameObject.activeInHierarchy
+                    && IsUnityAlive(indicator._worldTarget)
+                    && IsUnityAlive(card)
+                    && indicator._worldTarget.Pointer == card.Pointer;
             }
             catch (Exception)
             {
@@ -770,9 +772,9 @@ internal sealed class AndroidFullRunReplayHost(
         }
 
         private static bool IsParticleVisiblyPlaying(ParticleSystem? particle) =>
-            particle is { WasCollected: false }
-            && particle.gameObject is { WasCollected: false } go
-            && go.activeInHierarchy
+            IsUnityAlive(particle)
+            && IsUnityAlive(particle.gameObject)
+            && particle.gameObject.activeInHierarchy
             && particle.isPlaying;
     }
 }

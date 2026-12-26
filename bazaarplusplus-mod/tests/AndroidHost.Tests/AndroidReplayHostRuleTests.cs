@@ -218,6 +218,61 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
     }
 
     [Fact]
+    public void Il2cpp_unity_liveness_checks_was_collected_before_unity_null_operator()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+
+        void AssertWasCollectedBeforeUnityNull(string typeName, string methodName)
+        {
+            var method = host
+                .Types.Single(t => t.Name == typeName)
+                .Methods.Single(m => m.Name == methodName);
+            var calls = method
+                .Body.Instructions.Select(i => i.Operand)
+                .OfType<MethodReference>()
+                .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+                .ToList();
+            var wasCollectedIndex = calls.FindIndex(c =>
+                c.EndsWith(".get_WasCollected", StringComparison.Ordinal)
+            );
+            var unityOpIndex = calls.FindIndex(c => c == "Object.op_Inequality");
+            Assert.True(
+                wasCollectedIndex >= 0,
+                $"{typeName}.{methodName} must check WasCollected."
+            );
+            Assert.True(
+                unityOpIndex > wasCollectedIndex,
+                $"{typeName}.{methodName} must check WasCollected ({wasCollectedIndex}) strictly before UnityEngine.Object.op_Inequality ({unityOpIndex})."
+            );
+        }
+
+        AssertWasCollectedBeforeUnityNull("AndroidMobilePlatform", "IsAlive");
+        AssertWasCollectedBeforeUnityNull("AndroidNativeArt", "Alive");
+        AssertWasCollectedBeforeUnityNull("AndroidFullRunReplayHost", "IsUnityAlive");
+
+        var tryReadSkin = host
+            .Types.Single(t => t.Name == "TouchFullRunReplayHud")
+            .Methods.Single(m => m.Name == "TryReadChangedSkinArt")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        Assert.Contains("IMobilePlatformPort.IsAlive", tryReadSkin);
+        Assert.DoesNotContain("Object.op_Inequality", tryReadSkin);
+
+        var nativeArtCtor = host
+            .Types.Single(t => t.Name == "AndroidNativeArt")
+            .Methods.Single(m => m.Name == ".ctor")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        Assert.Contains("Time.get_unscaledTime", nativeArtCtor);
+    }
+
+    [Fact]
     public void Replay_silently_overrides_only_menu_and_restores_run_before_refresh()
     {
         using var host = ModuleDefinition.ReadModule(

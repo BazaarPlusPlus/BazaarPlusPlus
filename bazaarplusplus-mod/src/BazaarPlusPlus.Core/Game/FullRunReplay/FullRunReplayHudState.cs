@@ -92,10 +92,10 @@ public static class NativeSkinArtChange
         Func<TSprite?, bool> isAlive
     )
         where TSprite : class =>
-        (builtButton != null && !isAlive(builtButton))
-        || (builtSelected != null && !isAlive(builtSelected))
-        || (builtFrame != null && !isAlive(builtFrame))
-        || (builtTagFrame != null && !isAlive(builtTagFrame));
+        (builtButton is not null && !isAlive(builtButton))
+        || (builtSelected is not null && !isAlive(builtSelected))
+        || (builtFrame is not null && !isAlive(builtFrame))
+        || (builtTagFrame is not null && !isAlive(builtTagFrame));
 
     public static bool NeedsRebuild<TSprite>(
         TSprite? builtButton,
@@ -123,10 +123,10 @@ public static class NativeSkinArtChange
     )
         where TSprite : class
     {
-        var builtAlive = built != null && isAlive(built);
-        if (built != null && !builtAlive)
+        var builtAlive = built is not null && isAlive(built);
+        if (built is not null && !builtAlive)
             return true;
-        var currentAlive = current != null && isAlive(current);
+        var currentAlive = current is not null && isAlive(current);
         if (!builtAlive && !currentAlive)
             return false;
         if (builtAlive != currentAlive)
