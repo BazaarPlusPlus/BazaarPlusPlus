@@ -376,6 +376,14 @@
   changes retain History, dialogs and draft, closing rental overlays.
   Combat and replay close History. Coordinator restores selection after
   session ends in active lobby unless cancelled (touch.history.return_cancelled).
+- AndroidFullRunReplayRuntime starts from lobby History. FullRunReplayGuard
+  suppresses live initialization and capture while two static, argumentless
+  BoardManager queries enable the observed board. Strip combat and end-run
+  transitions from decoded simulations before playback. Fold intermediate
+  steps on jumps and reconcile the board and skills before the landing step.
+  Saved PvP pushes ReplayState temporarily. Pop it and rebuild the current
+  step before advancing. Back and the HUD close button exit to the lobby,
+  where History consumes the pending return.
 - AndroidCombatReplayRuntime ticks, guards and listens to Events.StateChanged.
   SavedReplayPlayback leases saved battles throughout playback. AndroidSavedReplayHost
   caches row probes five seconds and cleans up without restoring opening

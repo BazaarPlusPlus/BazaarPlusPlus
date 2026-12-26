@@ -35,6 +35,38 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
     }
 
     [Fact]
+    public void Full_run_targets_use_string_card_lookups_only()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+        var calls = host.GetTypes()
+            .Where(type =>
+                type.FullName.Contains("AndroidFullRunReplayHost", StringComparison.Ordinal)
+            )
+            .SelectMany(type => type.Methods)
+            .Where(method => method.HasBody)
+            .SelectMany(method => method.Body.Instructions)
+            .Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .ToArray();
+        Assert.DoesNotContain(
+            calls,
+            call =>
+                call.Name == "get_Entities"
+                || call.DeclaringType.Name is "InstanceId" or "RunConfigurationCache"
+        );
+        foreach (var name in new[] { "ContainsCard", "GetCard" })
+            Assert.Contains(
+                calls,
+                call =>
+                    call.DeclaringType.Name == "Data"
+                    && call.Name == name
+                    && call.Parameters[0].ParameterType.FullName == "System.String"
+            );
+    }
+
+    [Fact]
     public void Replay_silently_overrides_only_menu_and_restores_run_before_refresh()
     {
         using var host = ModuleDefinition.ReadModule(

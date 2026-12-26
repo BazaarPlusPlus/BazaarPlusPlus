@@ -160,6 +160,7 @@ internal sealed partial class TouchHistoryPanelView
             _delete.GameObject,
             _favorite.GameObject,
             _skills.GameObject,
+            _fullReplay.GameObject,
             _replay.GameObject,
             _rail.Scroll.gameObject,
             _railNewer.GameObject,

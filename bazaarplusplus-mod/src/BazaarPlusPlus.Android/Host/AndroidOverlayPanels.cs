@@ -39,6 +39,8 @@ internal sealed class AndroidOverlayPanels
         _host.ObserveScene(_sceneToken);
     }
 
+    public Func<bool>? ExitFullRunReplay { get; set; }
+
     public string? OpenPanelId => _host.OpenPanelId;
 
     public IOverlayPanelHandle Register(OverlayPanelRegistration registration)
@@ -85,7 +87,13 @@ internal sealed class AndroidOverlayPanels
         if (firstSighting)
             _presses++;
 
-        if (_host.OpenPanelId == null && _closeTooltipPreview?.Invoke("back_key") == true)
+        if (
+            _host.OpenPanelId == null
+            && (
+                _closeTooltipPreview?.Invoke("back_key") == true
+                || ExitFullRunReplay?.Invoke() == true
+            )
+        )
         {
             _consumedFrame = frame;
             _consumed++;

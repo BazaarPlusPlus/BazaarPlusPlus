@@ -308,6 +308,9 @@ internal sealed class TouchHistoryPanel : IDisposable
                 _uiRefresh.Guard(() =>
                     _ = _coordinator.TryReplaySelectedBattleAsync(ActiveSelectedBattle, false)
                 ),
+                _dependencies.LaunchFullRunReplay == null
+                    ? null
+                    : _uiRefresh.Guard(() => _ = _coordinator.TryReplaySelectedRunAsync()),
                 _uiRefresh.Guard<int>(_coordinator.SelectRun),
                 _uiRefresh.Guard<int>(_coordinator.SelectBattle),
                 _coordinator.SetSectionMode,

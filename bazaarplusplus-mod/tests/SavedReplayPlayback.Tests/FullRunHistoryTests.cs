@@ -1,0 +1,113 @@
+using BazaarPlusPlus.Game.FullRunReplay;
+using BazaarPlusPlus.Game.HistoryPanel;
+using BazaarPlusPlus.Game.HistoryPanel.AccountLink;
+using BazaarPlusPlus.Game.HistoryPanel.Data;
+using BazaarPlusPlus.Tests.SavedReplays;
+using Xunit;
+
+public sealed class FullRunHistoryTests
+{
+    [Theory]
+    [InlineData(false, true, "")]
+    [InlineData(true, false, "")]
+    [InlineData(true, true, "reject")]
+    [InlineData(true, true, "throw")]
+    [InlineData(true, true, "exit")]
+    public async Task Launch_requires_a_record_and_host_and_preserves_return(
+        bool recorded,
+        bool available,
+        string outcome
+    )
+    {
+        using var harness = new SavedReplayPlaybackHarness();
+        var run = new HistoryRunRecord(
+            "selected",
+            "Vanessa",
+            "Ranked",
+            default,
+            null,
+            default,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "completed"
+        )
+        {
+            HasFullRunReplay = recorded,
+        };
+        var state = new HistoryPanelState { RunPage = new([run], default, default, 1, 1) };
+        var calls = new List<string>();
+        var launch = new TaskCompletionSource<bool>();
+        var deps = new HistoryPanelDependencies(
+            harness.Services.RunContext,
+            null!,
+            null!,
+            null,
+            null,
+            null,
+            new BazaarDbAccountLinkStore(_ => false, _ => { }),
+            () => 0,
+            () => null
+        )
+        {
+            LaunchFullRunReplay = available
+                ? id =>
+                {
+                    calls.Add(id);
+                    return launch.Task;
+                }
+                : null,
+        };
+        using var coordinator = new HistoryPanelCoordinator(
+            state,
+            deps,
+            () => { },
+            () => { },
+            new(
+                () => calls.Add("hide"),
+                () => calls.Add("show"),
+                () => harness.Playback,
+                () => true
+            )
+        );
+        var start = coordinator.TryReplaySelectedRunAsync();
+        coordinator.TickHidden();
+        if (!recorded || !available)
+        {
+            Assert.False(await start);
+            Assert.Empty(calls);
+            return;
+        }
+        Assert.Equal(["hide", "selected"], calls);
+        Assert.False(await coordinator.TryReplaySelectedRunAsync());
+        if (outcome == "exit")
+        {
+            using (FullRunReplayGuard.Begin(run.RunId))
+            {
+                launch.SetResult(true);
+                Assert.True(await start);
+                coordinator.TickHidden();
+                Assert.Equal(["hide", "selected"], calls);
+            }
+            coordinator.TickHidden();
+        }
+        else
+        {
+            if (outcome == "throw")
+                launch.SetException(new InvalidOperationException("failed"));
+            else
+                launch.SetResult(false);
+            Assert.False(await start);
+        }
+        Assert.Equal(["hide", "selected", "show"], calls);
+    }
+}

@@ -146,7 +146,8 @@ internal sealed class AndroidTouchUi
         _root = UiKit.CreateOverlayCanvas("BPP.TouchUi", UiKit.SortingOrder);
         if (_openHistory != null)
         {
-            Func<bool> offered = () => true;
+            Func<bool> offered = () =>
+                !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive;
             Action open = () =>
                 AndroidUiActions.Run("open_History", () => _openHistory(MenuSource));
             _historyMenu = new AndroidNavigationMenuEntry(

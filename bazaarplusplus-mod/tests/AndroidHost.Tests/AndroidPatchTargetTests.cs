@@ -59,6 +59,23 @@ public sealed class AndroidPatchTargetTests
             )
             .ToArray();
         Assert.NotEmpty(patches);
+        var fullRun = patches
+            .Where(p => p.type.Namespace == "BazaarPlusPlus.Android.FullRunReplay")
+            .ToArray();
+        Assert.Equal(
+            ["IsObservedBoardSyncActive", "IsObservedBoardViewActive"],
+            fullRun.Select(p => (string)p.attribute.ConstructorArguments[1].Value).Order()
+        );
+        foreach (var patch in fullRun)
+        {
+            var args = patch.attribute.ConstructorArguments;
+            var owner = ((TypeReference)args[0].Value).Resolve();
+            Assert.Equal("Il2Cpp.BoardManager", owner.FullName);
+            var method = Assert.Single(owner.Methods, m => m.Name == (string)args[1].Value);
+            Assert.True(method.IsStatic);
+            Assert.Empty(method.Parameters);
+            Assert.Equal("System.Boolean", method.ReturnType.FullName);
+        }
         Assert.All(
             patches,
             patch =>

@@ -169,7 +169,9 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     private static TouchPlayState CapturePlay() =>
         new(
             Il2CppTheBazaar.Data.IsInCombat,
-            Il2CppTheBazaar.AppState.CurrentState?.TryCast<Il2CppTheBazaar.ReplayState>() != null,
+            BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+                || Il2CppTheBazaar.AppState.CurrentState?.TryCast<Il2CppTheBazaar.ReplayState>()
+                    != null,
             Il2Cpp.BoardManager.Instance?.IsRecapViewOpen == true
         );
 
