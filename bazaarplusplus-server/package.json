@@ -25,14 +25,14 @@
   "devDependencies": {
     "@cfworker/json-schema": "4.1.9",
     "@cloudflare/vitest-pool-workers": "0.23.0",
-    "@cloudflare/workers-types": "5.20261210.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@types/node": "^26.6.12",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12",
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.0"
   },
   "overrides": {
     "sharp": "0.35.5",
