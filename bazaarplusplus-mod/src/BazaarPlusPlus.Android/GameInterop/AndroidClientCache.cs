@@ -47,6 +47,21 @@ internal static class AndroidClientCache
         }
     }
 
+    public static bool TryGetPlayerLeaderboardPosition(out int? position)
+    {
+        try
+        {
+            var ranking = Session?.RatingRanking;
+            position = ranking == null ? null : AndroidGameIds.Unboxed(() => ranking.Position);
+            return position.HasValue;
+        }
+        catch
+        {
+            position = null;
+            return false;
+        }
+    }
+
     public static bool TryGetRank(
         string? hero,
         out string? rank,

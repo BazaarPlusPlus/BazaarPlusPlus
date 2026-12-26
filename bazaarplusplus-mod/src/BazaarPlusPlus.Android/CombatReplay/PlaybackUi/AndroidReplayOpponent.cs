@@ -91,6 +91,23 @@ internal sealed class AndroidReplayOpponent
 
     public void Cleanup(string? battleId)
     {
+        try
+        {
+            Data.SimPvpOpponent = null;
+            CollectionManager.UnregisterOpponentCollectibles();
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "opponent_identity")]
+            );
+        }
+
         if (_portrait != null)
         {
             try
@@ -124,6 +141,8 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
+    internal static EHero? ReplayPlayerHeroOverride { get; private set; }
+
     internal bool RestoreWarmPortrait { get; set; }
 
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
@@ -138,11 +157,13 @@ internal sealed class AndroidReplayOpponent
             _originalMenuHero = menu.Hero;
             menu.SetHero(replayHero, false);
         }
+        ReplayPlayerHeroOverride = replayHero;
         return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
+        ReplayPlayerHeroOverride = null;
         var original = _originalRunHero;
         var refresh = RestoreWarmPortrait;
         _originalRunHero = null;
@@ -197,8 +218,13 @@ internal sealed class AndroidReplayOpponent
     {
         if (manifest?.Participants == null)
             return;
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent != null)
+        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        {
+            Data.ApplySimPvpOpponent(pvpOpponent);
             return;
+        }
+
+        CollectionManager.UnregisterOpponentCollectibles();
         if (!TryParseHero(manifest.Participants.OpponentHero, out var opponentHero))
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentIdentityUnavailable);

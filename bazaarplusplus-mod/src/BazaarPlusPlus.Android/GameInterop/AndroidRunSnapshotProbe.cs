@@ -57,9 +57,6 @@ internal sealed class AndroidRunSnapshotProbe : IRunSnapshotProbe
         return true;
     }
 
-    public bool TryGetLeaderboardPosition(out int? position)
-    {
-        position = null;
-        return false;
-    }
+    public bool TryGetLeaderboardPosition(out int? position) =>
+        AndroidClientCache.TryGetPlayerLeaderboardPosition(out position);
 }

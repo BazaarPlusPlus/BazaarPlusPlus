@@ -16,6 +16,20 @@ namespace BazaarPlusPlus.Game.Lobby;
 
 internal sealed class ClassicHeroSelectionController : MonoBehaviour
 {
+    private static readonly Func<EHero, bool> HasUnlockedHero =
+        typeof(HeroManager)
+            .GetMethod(
+                "HasUnlockedHero",
+                System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic,
+                null,
+                [typeof(EHero)],
+                null
+            )
+            ?.CreateDelegate(typeof(Func<EHero, bool>)) as Func<EHero, bool>
+        ?? HeroManager.OwnsHero;
+
     private const float GlowTransitionSeconds = .14f;
     private const float GlowHiddenScale = .95f;
 
@@ -122,7 +136,9 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
         {
             var owned = HeroManager.OwnsHero(tile.Hero);
             hasOwnedHero |= owned;
-            tile.Icon.canvasRenderer.SetAlpha(owned ? 1f : .8f);
+            tile.Icon.canvasRenderer.SetAlpha(
+                (random ? owned : HasUnlockedHero(tile.Hero)) ? 1f : .8f
+            );
             var highlighted = random
                 ? owned && NativeLobbyHeroSelection.IsHeroInRandomPool(tile.Hero)
                 : selected == tile.Hero;

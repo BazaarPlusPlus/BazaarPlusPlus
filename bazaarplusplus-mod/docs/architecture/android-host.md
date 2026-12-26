@@ -14,9 +14,9 @@
   Copy pinned serializer dependencies locally.
 - Both sources bind `Bazaar.Sdk` directly. Read ID, token and rank from
   `AccountSessionCoordinator`. Profile notifications complete
-  refresh only on a new ranking instance. Online builds
-  log `android.build_channel.probe server_option=missing`. Only PTR has
-  `Config.ServerOption`. Online cannot verify nested-type visibility.
+  refresh only on a new ranking instance. The build probe logs
+  `sdk_environment` from `Config.GetSdkEnvironment()`. Staging and Ptr
+  isolate preview runs. Only older clients without that method use `Config.ServerOption`.
 - Root `../release/payload.json` drives `../release/generated/Payload.targets`.
   `just mod::android-deploy` uses `run-as` on the debug App. BPP assemblies
   go in `MelonLoader/Mods/`, third parties in `MelonLoader/UserLibs/`.

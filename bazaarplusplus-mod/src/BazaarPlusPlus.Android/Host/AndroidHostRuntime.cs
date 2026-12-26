@@ -157,10 +157,10 @@ internal sealed class AndroidHostRuntime
             ("game_version", Application.version)
         );
         LogPathProbe();
-        var serverOption = LogBuildChannelProbe();
+        var isPreview = LogBuildChannelProbe();
         var launch = AndroidLaunch.Read(MelonEnvironment.UserDataDirectory, version);
         _composition = StartRecordChain(
-            serverOption,
+            isPreview,
             settings,
             endOfRunCapture: mode == AndroidPatchMode.Enabled
         );
@@ -619,7 +619,7 @@ internal sealed class AndroidHostRuntime
     }
 
     private static AndroidComposition? StartRecordChain(
-        bool? hasServerOption,
+        bool? isPreview,
         IniSettingsStore? settings,
         bool endOfRunCapture
     )
@@ -633,10 +633,7 @@ internal sealed class AndroidHostRuntime
                 BppPluginVersion.Initialize(
                     Path.Combine(Path.GetDirectoryName(location)!, "BazaarPlusPlus.dll")
                 );
-            var gameBuild = GameBuildInfoResolver.Resolve(
-                Application.version ?? "",
-                hasServerOption
-            );
+            var gameBuild = GameBuildInfoResolver.Resolve(Application.version ?? "", isPreview);
             var dataRoot = AndroidPaths.DataRoot(MelonEnvironment.MelonBaseDirectory);
             var composition = new AndroidComposition(
                 dataRoot,
@@ -781,11 +778,34 @@ internal sealed class AndroidHostRuntime
         }
     }
 
-    // The desktop uses Config.ServerOption as a PTR signal. Both online Android snapshots lack it.
+    internal static bool? IsPreviewEnvironment(string? environment) =>
+        environment switch
+        {
+            "Production" => false,
+            "Staging" or "Ptr" => true,
+            _ => null,
+        };
+
     private static bool? LogBuildChannelProbe()
     {
         try
         {
+            var method = AccessTools.Method(
+                typeof(Il2CppTheBazaar.Config),
+                "GetSdkEnvironment",
+                Type.EmptyTypes
+            );
+            if (method != null)
+            {
+                var environment = method.Invoke(null, null)?.ToString();
+                BppLog.InfoEvent(
+                    new BppLogEvent(BppLogFeatureScope.Android, "android.build_channel.probe"),
+                    ("game_version", Application.version),
+                    ("sdk_environment", environment)
+                );
+                return IsPreviewEnvironment(environment);
+            }
+
             var serverOption = AccessTools.Inner(typeof(Il2CppTheBazaar.Config), "ServerOption");
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Android, "android.build_channel.probe"),

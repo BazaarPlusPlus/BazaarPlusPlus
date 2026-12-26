@@ -112,6 +112,23 @@ internal sealed class OpponentPortraitController
 
     public void Cleanup(string? battleId = null)
     {
+        try
+        {
+            Data.SimPvpOpponent = null;
+            CollectionManager.UnregisterOpponentCollectibles();
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "opponent_identity")]
+            );
+        }
+
         if (_portrait != null)
         {
             try
@@ -146,6 +163,8 @@ internal sealed class OpponentPortraitController
         }
     }
 
+    internal static EHero? ReplayPlayerHeroOverride { get; private set; }
+
     internal bool RestoreWarmPortrait { get; set; }
 
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
@@ -165,6 +184,7 @@ internal sealed class OpponentPortraitController
             typeof(Data).Assembly.GetType("TheBazaar.ClientCache"),
             replayHero
         );
+        ReplayPlayerHeroOverride = replayHero;
         return replayHero;
     }
 
@@ -186,6 +206,7 @@ internal sealed class OpponentPortraitController
 
     public void RestoreSelectedHeroOverride()
     {
+        ReplayPlayerHeroOverride = null;
         var original = _originalRunHero;
         var refresh = RestoreWarmPortrait;
         _originalRunHero = null;
@@ -246,8 +267,21 @@ internal sealed class OpponentPortraitController
         if (manifest?.Participants == null)
             return;
 
-        if (spawnMessage?.Data?.CurrentState?.PvpOpponent != null)
+        if (spawnMessage?.Data?.CurrentState?.PvpOpponent is { } pvpOpponent)
+        {
+            // Older clients update the opponent inline during message injection.
+            var apply = typeof(Data).GetMethod("ApplySimPvpOpponent", [typeof(SimPvpOpponent)]);
+            if (apply != null)
+                apply.Invoke(null, [pvpOpponent]);
+            else
+            {
+                Data.SimPvpOpponent = pvpOpponent;
+                Data.UpdateOpponentCollectibles();
+            }
             return;
+        }
+
+        CollectionManager.UnregisterOpponentCollectibles();
 
         if (
             !CombatReplayHeroIdentity.TryParse(

@@ -4,6 +4,7 @@ using BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Infrastructure.Logging;
 using HarmonyLib;
 using Il2Cpp;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.Game.CardFrames;
 using Il2CppTheBazaar.UI.EncounterPicker;
@@ -171,6 +172,25 @@ internal static class AndroidReplayPriceTagVfxPatch
         if (!AndroidReplayPatchCounters.ReplayActive)
             return true;
         AndroidReplayPatchCounters.VisualSkipped();
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(Data), nameof(Data.SelectedHero), MethodType.Getter)]
+internal static class AndroidReplaySelectedHeroPatch
+{
+    [HarmonyPrefix]
+    internal static bool Prefix(ref EHero __result)
+    {
+        // CurrentRun takes precedence over menu selection while a live run is paused.
+        if (
+            AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+            || AndroidReplayOpponent.ReplayPlayerHeroOverride is not { } hero
+            || hero == EHero.Common
+        )
+            return true;
+
+        __result = hero;
         return false;
     }
 }

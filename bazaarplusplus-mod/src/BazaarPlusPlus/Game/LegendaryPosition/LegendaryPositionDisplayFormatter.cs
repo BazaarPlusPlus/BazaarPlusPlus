@@ -185,7 +185,10 @@ internal sealed class DesktopRankDisplayService
 
     private static RankDisplayData? ReadEndOfRunRankData()
     {
-        var hero = Data.Run?.Player?.Hero ?? Data.SelectedHero;
+        var hero =
+            Data.Run?.Player is { Hero: var runHero } && runHero != EHero.Common
+                ? runHero
+                : Data.SelectedHero;
         var heroId = BppClientCacheBridge.HeroIdFromClientHero(hero);
         return BppClientCacheBridge.TryGetRankDisplayData(heroId, isRandomHero: false, out var data)
             ? data
@@ -195,9 +198,12 @@ internal sealed class DesktopRankDisplayService
     internal static EHero ResolveMainMenuHero(out bool isRandomHero)
     {
         isRandomHero = !Data.HasActiveRun && PlayerPreferences.Data.RandomHeroEnabled;
-        if (Data.HasActiveRun && Data.Run?.Player != null)
-            return Data.Run.Player.Hero;
-        return Data.SelectedHero;
+        return
+            Data.Run?.Player is { Hero: var runHero }
+            && runHero != EHero.Common
+            && Data.HasActiveRun
+            ? runHero
+            : Data.SelectedHero;
     }
 
     private static void SetRankDisplayLabel(
