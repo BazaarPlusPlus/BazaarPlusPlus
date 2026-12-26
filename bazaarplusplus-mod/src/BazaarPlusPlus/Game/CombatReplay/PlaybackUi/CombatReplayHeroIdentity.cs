@@ -26,7 +26,9 @@ internal static class CombatReplayHeroIdentity
         if (TheDragonsHeroIdentity.IsAlias(trimmed))
             return TheDragonsHeroIdentity.TryResolve(trimmed, resolveExactName, out hero);
 
-        return Enum.TryParse(trimmed, ignoreCase: true, out hero);
+        return Enum.TryParse(trimmed, ignoreCase: true, out hero)
+            && Enum.IsDefined(typeof(EHero), hero)
+            && hero != EHero.Common;
     }
 
     private static EHero? TryResolveExactEnumName(string name)

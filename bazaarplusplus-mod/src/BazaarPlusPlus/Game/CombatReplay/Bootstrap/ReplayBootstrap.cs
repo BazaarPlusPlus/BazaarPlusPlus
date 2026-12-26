@@ -14,7 +14,18 @@ internal static class ReplayBootstrap
     internal static async Task<bool> EnsureBootstrapReadyAsync(EHero? replayPlayerHero)
     {
         if (IsBootstrapReady())
+        {
+            if (
+                replayPlayerHero is { } hero
+                && hero != EHero.Common
+                && Data.Run?.Player is { } player
+            )
+            {
+                player.Hero = hero;
+                await OpponentPortraitController.RefreshPlayerPortraitAsync();
+            }
             return false;
+        }
 
         Data.ResetRunData();
         if (!SceneLoader.IsSceneLoaded(SceneID.GameScene))

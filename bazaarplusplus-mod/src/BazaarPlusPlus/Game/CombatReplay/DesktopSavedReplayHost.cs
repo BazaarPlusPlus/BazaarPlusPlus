@@ -143,6 +143,8 @@ internal sealed class DesktopSavedReplayStart(
         portrait.Cleanup(outcome.BattleId);
         _replayPlayerHero = portrait.ApplySelectedHeroOverride(manifest);
         Data.ResetRunData();
+        if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
+            player.Hero = hero;
     }
 
     public bool NeedsBootstrap => !ReplayBootstrap.IsBootstrapReady();
@@ -152,6 +154,7 @@ internal sealed class DesktopSavedReplayStart(
         var bootstrappedFromLobby = await ReplayBootstrap.EnsureBootstrapReadyAsync(
             _replayPlayerHero
         );
+        portrait.RestoreWarmPortrait = !bootstrappedFromLobby && _replayPlayerHero.HasValue;
         _context = ReplayBootstrap.ResolveDependencies(outcome);
         _sequence = await decode;
         return bootstrappedFromLobby;

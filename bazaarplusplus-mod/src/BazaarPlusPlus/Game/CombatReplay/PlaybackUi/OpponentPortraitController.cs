@@ -19,8 +19,8 @@ internal sealed class OpponentPortraitController
 {
     private readonly Action<UnityEngine.Object> _destroyHandle;
     private EncounterController? _portrait;
-    private Action? _restoreMenuHero;
-    private Action? _restoreRunConfigHero;
+    private Action? _restoreSelection;
+    private EHero? _originalRunHero;
 
     public OpponentPortraitController(Action<UnityEngine.Object> destroyHandle)
     {
@@ -146,34 +146,95 @@ internal sealed class OpponentPortraitController
         }
     }
 
+    internal bool RestoreWarmPortrait { get; set; }
+
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
     {
+        RestoreSelectedHeroOverride();
         if (
             !CombatReplayHeroIdentity.TryParse(
                 manifest?.Participants?.PlayerHero,
                 out var replayHero
             )
-            || replayHero == EHero.Common
         )
             return null;
 
-        var clientCache = typeof(Data).Assembly.GetType("TheBazaar.ClientCache", false);
-        return ApplySelectedHeroOverride(typeof(Data), clientCache, replayHero);
+        _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;
+        OverrideSelection(
+            typeof(Data),
+            typeof(Data).Assembly.GetType("TheBazaar.ClientCache"),
+            replayHero
+        );
+        return replayHero;
     }
 
-    internal EHero ApplySelectedHeroOverride(Type data, Type? clientCache, EHero replayHero)
+    internal void OverrideSelection(Type data, Type? clientCache, EHero replayHero)
     {
-        _restoreMenuHero = OverrideHero(data, "MenuSelection", replayHero);
-        _restoreRunConfigHero = OverrideHero(clientCache, "RunConfig", replayHero);
-        return replayHero;
+        const BindingFlags flags =
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var menu = data.GetField("MenuSelection", flags);
+        // Modern RunConfig.SetSelectedHero broadcasts HeroChanged even while the lobby is live.
+        _restoreSelection =
+            menu != null
+                ? OverrideHero(menu.GetValue(null), true, replayHero)
+                : OverrideHero(
+                    clientCache?.GetField("RunConfig", flags)?.GetValue(null),
+                    false,
+                    replayHero
+                );
     }
 
     public void RestoreSelectedHeroOverride()
     {
-        _restoreMenuHero?.Invoke();
-        _restoreRunConfigHero?.Invoke();
-        _restoreMenuHero = null;
-        _restoreRunConfigHero = null;
+        var original = _originalRunHero;
+        var refresh = RestoreWarmPortrait;
+        _originalRunHero = null;
+        RestoreWarmPortrait = false;
+        var restore = _restoreSelection;
+        _restoreSelection = null;
+        try
+        {
+            restore?.Invoke();
+        }
+        finally
+        {
+            if (original is { } hero && Data.Run?.Player is { } player)
+            {
+                player.Hero = hero;
+                if (refresh)
+                    _ = RefreshPlayerPortraitAsync();
+            }
+        }
+    }
+
+    internal static async Task RefreshPlayerPortraitAsync()
+    {
+        try
+        {
+            var board = Singleton<BoardManager>.Instance;
+            if (board == null)
+                return;
+            var refresh = typeof(BoardManager).GetMethod(
+                "RefreshPlayerPortraitAsync",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                [typeof(bool)],
+                null
+            );
+            if (refresh?.Invoke(board, [false]) is Task task)
+                await task;
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "player_portrait")]
+            );
+        }
     }
 
     public static void EnsureOpponentIdentity(
@@ -260,18 +321,14 @@ internal sealed class OpponentPortraitController
         return ETier.Bronze;
     }
 
-    private static Action? OverrideHero(Type? owner, string field, EHero replayHero)
+    private static Action? OverrideHero(object? target, bool menu, EHero replayHero)
     {
-        var target = owner
-            ?.GetField(field, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-            ?.GetValue(null);
         if (
             target?.GetType().GetProperty("Hero")?.GetValue(target) is not EHero original
             || original == replayHero
         )
             return null;
 
-        var menu = field == "MenuSelection";
         var setter = menu
             ? target.GetType().GetMethod("SetHero", [typeof(EHero), typeof(bool)])
             : target.GetType().GetMethod("SetSelectedHero", [typeof(EHero)]);

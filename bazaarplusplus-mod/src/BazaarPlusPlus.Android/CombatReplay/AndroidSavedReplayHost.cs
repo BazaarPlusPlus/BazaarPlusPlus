@@ -186,6 +186,8 @@ internal sealed class AndroidSavedReplayStart(
         opponent.Cleanup(outcome.BattleId);
         _replayPlayerHero = opponent.ApplySelectedHeroOverride(manifest);
         Data.ResetRunData();
+        if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
+            player.Hero = hero;
     }
 
     public bool NeedsBootstrap => !AndroidReplayBootstrap.IsBootstrapReady();
@@ -196,6 +198,7 @@ internal sealed class AndroidSavedReplayStart(
             outcome.BattleId,
             _replayPlayerHero
         );
+        opponent.RestoreWarmPortrait = !bootstrappedFromLobby && _replayPlayerHero.HasValue;
         _context = AndroidReplayBootstrap.ResolveDependencies();
         return bootstrappedFromLobby;
     }

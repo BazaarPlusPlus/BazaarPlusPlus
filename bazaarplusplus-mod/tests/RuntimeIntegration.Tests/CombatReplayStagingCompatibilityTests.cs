@@ -5,6 +5,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Patches.Combat;
@@ -70,10 +71,14 @@ public sealed class CombatReplayStagingCompatibilityTests
         AssertAsyncOrder(
             typeof(ReplayBootstrap),
             "EnsureBootstrapReadyAsync",
+            "ReplayBootstrap.IsBootstrapReady",
+            "Player.set_Hero",
+            "OpponentPortraitController.RefreshPlayerPortraitAsync",
             "Data.ResetRunData",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "BootstrapManagerInitializer.BootstrapManagersAsync",
-            "ReplayBootstrap.InitializeManagersAndHandlersAsync"
+            "ReplayBootstrap.InitializeManagersAndHandlersAsync",
+            "ReplayBootstrap.IsBootstrapReady"
         );
         AssertAsyncOrder(
             typeof(BootstrapManagerInitializer),
@@ -121,34 +126,68 @@ public sealed class CombatReplayStagingCompatibilityTests
         var apply = typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!;
         Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
 
-        Selections.MenuSelection = new(EHero.Vanessa);
+        AssertOrder(
+            apply,
+            "RestoreSelectedHeroOverride",
+            "get_Hero",
+            "_originalRunHero",
+            "OverrideSelection"
+        );
+        AssertOrder(
+            typeof(DesktopSavedReplayStart).GetMethod("Prepare")!,
+            "ApplySelectedHeroOverride",
+            "ResetRunData",
+            "set_Hero"
+        );
+        AssertOrder(
+            typeof(OpponentPortraitController).GetMethod("RestoreSelectedHeroOverride")!,
+            "set_Hero",
+            "RefreshPlayerPortraitAsync"
+        );
+
+        static void AssertOrder(MethodInfo method, params string[] expected)
+        {
+            Assert.Equal(expected, Members(method).Select(m => m.Name).Where(expected.Contains));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Common")]
+    [InlineData("UnknownHero")]
+    [InlineData("999")]
+    public void Invalid_replay_hero_is_ignored(string? id) =>
+        Assert.False(CombatReplayHeroIdentity.TryParse(id, out _));
+
+    [Fact]
+    public void Legacy_replay_uses_run_config_only_without_a_menu_field()
+    {
+        Selections.RunConfig = new(EHero.Vanessa);
         var controller = new OpponentPortraitController(_ => { });
-        controller.ApplySelectedHeroOverride(typeof(Selections), null, EHero.Pygmalien);
-        Assert.Equal(EHero.Pygmalien, Selections.MenuSelection.Hero);
+        controller.OverrideSelection(typeof(object), typeof(Selections), EHero.Pygmalien);
+        Assert.Equal(EHero.Pygmalien, Selections.RunConfig.Hero);
         controller.RestoreSelectedHeroOverride();
-        Assert.Equal(EHero.Vanessa, Selections.MenuSelection.Hero);
+        Assert.Equal(EHero.Vanessa, Selections.RunConfig.Hero);
     }
 
     [Theory]
     [InlineData("Pygmalien", EHero.Vanessa, EHero.Pygmalien)]
     [InlineData("Pygmalien", EHero.Pygmalien, EHero.Vanessa)]
     [InlineData("TheDragons", EHero.Pygmalien, EHero.Vanessa)]
-    public void Replay_restores_each_selection_independently(string id, EHero menu, EHero config)
+    public void Modern_replay_only_overrides_menu(string id, EHero menu, EHero config)
     {
         Assert.True(CombatReplayHeroIdentity.TryParse(id, out var hero));
         Selections.MenuSelection = new(menu);
         Selections.RunConfig = new(config);
         var controller = new OpponentPortraitController(_ => { });
-        Assert.Equal(
-            hero,
-            controller.ApplySelectedHeroOverride(typeof(Selections), typeof(Selections), hero)
-        );
+        controller.OverrideSelection(typeof(Selections), typeof(Selections), hero);
         Assert.Equal(hero, Selections.MenuSelection.Hero);
-        Assert.Equal(hero, Selections.RunConfig.Hero);
+        Assert.Equal(config, Selections.RunConfig.Hero);
         controller.RestoreSelectedHeroOverride();
         Assert.Equal(menu, Selections.MenuSelection.Hero);
         Assert.Equal(config, Selections.RunConfig.Hero);
         Assert.False(Selections.MenuSelection.Notified);
+        Assert.False(Selections.RunConfig.Notified);
     }
 
     private static class Selections
@@ -168,7 +207,7 @@ public sealed class CombatReplayStagingCompatibilityTests
             Notified |= notify;
         }
 
-        public void SetSelectedHero(EHero value) => Hero = value;
+        public void SetSelectedHero(EHero value) => SetHero(value, true);
     }
 
     private static void AssertAsyncOrder(Type type, string name, params string[] expected)

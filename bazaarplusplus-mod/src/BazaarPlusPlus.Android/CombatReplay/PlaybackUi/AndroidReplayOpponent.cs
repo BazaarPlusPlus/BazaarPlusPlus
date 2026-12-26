@@ -22,7 +22,7 @@ internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
     private EHero? _originalMenuHero;
-    private EHero? _originalRunConfigHero;
+    private EHero? _originalRunHero;
 
     public async Task EnsureTemporaryPortraitAsync(
         PvpBattleManifest manifest,
@@ -124,35 +124,69 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
+    internal bool RestoreWarmPortrait { get; set; }
+
     public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
     {
-        if (
-            !TryParseHero(manifest?.Participants?.PlayerHero, out var replayHero)
-            || replayHero == EHero.Common
-        )
+        RestoreSelectedHeroOverride();
+        if (!TryParseHero(manifest?.Participants?.PlayerHero, out var replayHero))
             return null;
 
+        _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;
         if (Data.MenuSelection is { } menu && menu.Hero != replayHero)
         {
             _originalMenuHero = menu.Hero;
             menu.SetHero(replayHero, false);
-        }
-        if (ClientCache.RunConfig is { } config && config.Hero != replayHero)
-        {
-            _originalRunConfigHero = config.Hero;
-            config.SetSelectedHero(replayHero);
         }
         return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
-        if (_originalMenuHero is { } menuHero)
-            Data.MenuSelection?.SetHero(menuHero, false);
-        if (_originalRunConfigHero is { } configHero)
-            ClientCache.RunConfig?.SetSelectedHero(configHero);
+        var original = _originalRunHero;
+        var refresh = RestoreWarmPortrait;
+        _originalRunHero = null;
+        RestoreWarmPortrait = false;
+        var menuHero = _originalMenuHero;
         _originalMenuHero = null;
-        _originalRunConfigHero = null;
+        try
+        {
+            if (menuHero is { } saved)
+                Data.MenuSelection?.SetHero(saved, false);
+        }
+        finally
+        {
+            if (original is { } hero && Data.Run?.Player is { } player)
+            {
+                player.Hero = hero;
+                if (refresh)
+                    _ = RefreshPlayerPortraitAsync();
+            }
+        }
+    }
+
+    internal static async Task RefreshPlayerPortraitAsync()
+    {
+        try
+        {
+            var board = BoardManager.Instance;
+            if (board != null)
+                await Il2CppTasks.AwaitAsync(
+                    board.RefreshPlayerPortraitAsync(false),
+                    "BoardManager.RefreshPlayerPortraitAsync"
+                );
+        }
+        catch (Exception ex)
+        {
+            BppLog.DebugEvent(
+                new BppLogEvent(
+                    BppLogFeatureScope.CombatReplay,
+                    "combat_replay.playback.cleanup_observed"
+                ),
+                ex,
+                () => [("stage", "player_portrait")]
+            );
+        }
     }
 
     public static void EnsureOpponentIdentity(
@@ -195,7 +229,9 @@ internal sealed class AndroidReplayOpponent
         var trimmed = heroId.Trim();
         if (TheDragonsHeroId.IsAlias(trimmed))
             return AndroidCardFacets.Hero.TryToSource(CardHero.TheDragons, out hero);
-        return Enum.TryParse(trimmed, true, out hero);
+        return Enum.TryParse(trimmed, true, out hero)
+            && Enum.IsDefined(typeof(EHero), hero)
+            && hero != EHero.Common;
     }
 
     private static ETier PortraitTier(PvpBattleManifest manifest) =>

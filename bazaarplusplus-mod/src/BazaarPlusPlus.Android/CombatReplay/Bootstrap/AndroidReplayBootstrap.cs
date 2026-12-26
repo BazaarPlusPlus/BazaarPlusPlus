@@ -34,7 +34,18 @@ internal static class AndroidReplayBootstrap
     )
     {
         if (IsBootstrapReady())
+        {
+            if (
+                replayPlayerHero is { } hero
+                && hero != EHero.Common
+                && Data.Run?.Player is { } player
+            )
+            {
+                player.Hero = hero;
+                await AndroidReplayOpponent.RefreshPlayerPortraitAsync();
+            }
             return false;
+        }
 
         Stage(battleId, "lobby_bootstrap");
         Data.ResetRunData();
