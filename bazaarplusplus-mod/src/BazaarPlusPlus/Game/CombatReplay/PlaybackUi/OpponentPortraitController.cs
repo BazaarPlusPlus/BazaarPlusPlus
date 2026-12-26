@@ -19,8 +19,8 @@ internal sealed class OpponentPortraitController
 {
     private readonly Action<UnityEngine.Object> _destroyHandle;
     private EncounterController? _portrait;
-    private EHero? _originalSelectedHero;
-    private bool _selectedHeroOverridden;
+    private Action? _restoreMenuHero;
+    private Action? _restoreRunConfigHero;
 
     public OpponentPortraitController(Action<UnityEngine.Object> destroyHandle)
     {
@@ -146,36 +146,34 @@ internal sealed class OpponentPortraitController
         }
     }
 
-    public void ApplySelectedHeroOverride(PvpBattleManifest manifest)
+    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
     {
-        if (manifest?.Participants == null)
-            return;
-
         if (
-            !CombatReplayHeroIdentity.TryParse(manifest.Participants.PlayerHero, out var replayHero)
+            !CombatReplayHeroIdentity.TryParse(
+                manifest?.Participants?.PlayerHero,
+                out var replayHero
+            )
+            || replayHero == EHero.Common
         )
-            return;
+            return null;
 
-        _originalSelectedHero = Data.SelectedHero;
-        if (_originalSelectedHero.Value == replayHero)
-        {
-            _selectedHeroOverridden = false;
-            _originalSelectedHero = null;
-            return;
-        }
+        var clientCache = typeof(Data).Assembly.GetType("TheBazaar.ClientCache", false);
+        return ApplySelectedHeroOverride(typeof(Data), clientCache, replayHero);
+    }
 
-        SetSelectedHero(replayHero);
-        _selectedHeroOverridden = true;
+    internal EHero ApplySelectedHeroOverride(Type data, Type? clientCache, EHero replayHero)
+    {
+        _restoreMenuHero = OverrideHero(data, "MenuSelection", replayHero);
+        _restoreRunConfigHero = OverrideHero(clientCache, "RunConfig", replayHero);
+        return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
-        if (!_selectedHeroOverridden || !_originalSelectedHero.HasValue)
-            return;
-
-        SetSelectedHero(_originalSelectedHero.Value);
-        _selectedHeroOverridden = false;
-        _originalSelectedHero = null;
+        _restoreMenuHero?.Invoke();
+        _restoreRunConfigHero?.Invoke();
+        _restoreMenuHero = null;
+        _restoreRunConfigHero = null;
     }
 
     public static void EnsureOpponentIdentity(
@@ -262,21 +260,27 @@ internal sealed class OpponentPortraitController
         return ETier.Bronze;
     }
 
-    private static void SetSelectedHero(EHero hero)
+    private static Action? OverrideHero(Type? owner, string field, EHero replayHero)
     {
-        var clientCacheType = typeof(Data).Assembly.GetType("TheBazaar.ClientCache", false);
-        var runConfigField = clientCacheType?.GetField(
-            "RunConfig",
-            BindingFlags.Static | BindingFlags.Public
-        );
-        var runConfig = runConfigField?.GetValue(null);
-        var setSelectedHeroMethod = runConfig
-            ?.GetType()
-            .GetMethod("SetSelectedHero", BindingFlags.Instance | BindingFlags.Public);
-        if (setSelectedHeroMethod == null)
-            throw new MissingMethodException("TheBazaar.RunConfigurationCache", "SetSelectedHero");
+        var target = owner
+            ?.GetField(field, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            ?.GetValue(null);
+        if (
+            target?.GetType().GetProperty("Hero")?.GetValue(target) is not EHero original
+            || original == replayHero
+        )
+            return null;
 
-        setSelectedHeroMethod.Invoke(runConfig, new object[] { hero });
+        var menu = field == "MenuSelection";
+        var setter = menu
+            ? target.GetType().GetMethod("SetHero", [typeof(EHero), typeof(bool)])
+            : target.GetType().GetMethod("SetSelectedHero", [typeof(EHero)]);
+        if (setter == null)
+            return null;
+
+        void Set(EHero hero) => setter.Invoke(target, menu ? [hero, false] : [hero]);
+        Set(replayHero);
+        return () => Set(original);
     }
 
     private static ERank? TryParseRank(string? rank)

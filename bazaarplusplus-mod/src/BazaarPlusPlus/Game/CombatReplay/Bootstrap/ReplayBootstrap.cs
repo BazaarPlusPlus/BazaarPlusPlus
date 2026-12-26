@@ -1,5 +1,6 @@
 #nullable enable
 
+using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
@@ -10,7 +11,7 @@ namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 
 internal static class ReplayBootstrap
 {
-    internal static async Task<bool> EnsureBootstrapReadyAsync()
+    internal static async Task<bool> EnsureBootstrapReadyAsync(EHero? replayPlayerHero)
     {
         if (IsBootstrapReady())
             return false;
@@ -34,7 +35,8 @@ internal static class ReplayBootstrap
         );
         await InitializeManagersAndHandlersAsync(
             AppStateHandlerInstaller.EnsureAppStateHandlersInitialized,
-            BootstrapManagerInitializer.BootstrapManagersAsync
+            BootstrapManagerInitializer.BootstrapManagersAsync,
+            replayPlayerHero
         );
         await BootstrapManagerInitializer.WaitUntilAsync(
             IsBootstrapReady,
@@ -51,12 +53,13 @@ internal static class ReplayBootstrap
 
     internal static Task InitializeManagersAndHandlersAsync(
         Action initializeHandlers,
-        Func<Task> bootstrapManagers
+        Func<EHero?, Task> bootstrapManagers,
+        EHero? replayPlayerHero
     )
     {
         // GameServiceManager.Init reads AppState.SharedVariablesSo to load both bars and the clock.
         initializeHandlers();
-        return bootstrapManagers();
+        return bootstrapManagers(replayPlayerHero);
     }
 
     internal static ReplayBootstrapContext ResolveDependencies(IReplayPlaybackOutcomeSink outcome)

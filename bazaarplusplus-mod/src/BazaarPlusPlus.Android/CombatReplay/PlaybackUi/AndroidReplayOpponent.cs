@@ -21,8 +21,8 @@ namespace BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
-    private EHero? _originalSelectedHero;
-    private bool _selectedHeroOverridden;
+    private EHero? _originalMenuHero;
+    private EHero? _originalRunConfigHero;
 
     public async Task EnsureTemporaryPortraitAsync(
         PvpBattleManifest manifest,
@@ -124,30 +124,35 @@ internal sealed class AndroidReplayOpponent
         }
     }
 
-    public void ApplySelectedHeroOverride(PvpBattleManifest manifest)
+    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
     {
-        if (manifest?.Participants == null)
-            return;
-        if (!TryParseHero(manifest.Participants.PlayerHero, out var replayHero))
-            return;
-        _originalSelectedHero = Data.SelectedHero;
-        if (_originalSelectedHero == replayHero)
+        if (
+            !TryParseHero(manifest?.Participants?.PlayerHero, out var replayHero)
+            || replayHero == EHero.Common
+        )
+            return null;
+
+        if (Data.MenuSelection is { } menu && menu.Hero != replayHero)
         {
-            _selectedHeroOverridden = false;
-            _originalSelectedHero = null;
-            return;
+            _originalMenuHero = menu.Hero;
+            menu.SetHero(replayHero, false);
         }
-        ClientCache.RunConfig.SetSelectedHero(replayHero);
-        _selectedHeroOverridden = true;
+        if (ClientCache.RunConfig is { } config && config.Hero != replayHero)
+        {
+            _originalRunConfigHero = config.Hero;
+            config.SetSelectedHero(replayHero);
+        }
+        return replayHero;
     }
 
     public void RestoreSelectedHeroOverride()
     {
-        if (!_selectedHeroOverridden || _originalSelectedHero is not { } original)
-            return;
-        ClientCache.RunConfig.SetSelectedHero(original);
-        _selectedHeroOverridden = false;
-        _originalSelectedHero = null;
+        if (_originalMenuHero is { } menuHero)
+            Data.MenuSelection?.SetHero(menuHero, false);
+        if (_originalRunConfigHero is { } configHero)
+            ClientCache.RunConfig?.SetSelectedHero(configHero);
+        _originalMenuHero = null;
+        _originalRunConfigHero = null;
     }
 
     public static void EnsureOpponentIdentity(
@@ -182,7 +187,7 @@ internal sealed class AndroidReplayOpponent
         );
     }
 
-    private static bool TryParseHero(string? heroId, out EHero hero)
+    internal static bool TryParseHero(string? heroId, out EHero hero)
     {
         hero = default;
         if (string.IsNullOrWhiteSpace(heroId))

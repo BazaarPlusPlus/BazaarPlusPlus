@@ -1,6 +1,8 @@
 #nullable enable
 
 using System.Reflection;
+using BazaarGameShared.Domain.Core.Types;
+using TheBazaar;
 using TheBazaar.AppFramework;
 using UnityEngine.AddressableAssets;
 
@@ -8,7 +10,7 @@ namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 
 internal static class BootstrapManagerInitializer
 {
-    internal static async Task BootstrapManagersAsync()
+    internal static async Task BootstrapManagersAsync(EHero? replayPlayerHero)
     {
         var runManager = Services.Get<RunManager>();
         if (runManager == null)
@@ -31,6 +33,9 @@ internal static class BootstrapManagerInitializer
 
         var boardBuilder = new BoardBuilder();
         runManager.BoardBuilder = boardBuilder;
+        // BuildPlayerSkin prefers the run player over the account's paused run or menu hero.
+        if (replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
+            player.Hero = hero;
         var boardManager = await boardBuilder.SetUpBoard(boardReference);
         AppStateHandlerInstaller.EnsureAppStateHandlersInitialized();
         await gameServiceManager.Init(boardManager);

@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2Cpp;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 
 namespace BazaarPlusPlus.Android.CombatReplay.Bootstrap;
@@ -27,7 +28,10 @@ internal static class AndroidReplayBootstrap
             && AppState._gameSimHandler != null;
     }
 
-    public static async Task<bool> EnsureBootstrapReadyAsync(string battleId)
+    public static async Task<bool> EnsureBootstrapReadyAsync(
+        string battleId,
+        EHero? replayPlayerHero
+    )
     {
         if (IsBootstrapReady())
             return false;
@@ -70,7 +74,7 @@ internal static class AndroidReplayBootstrap
         Stage(battleId, "bootstrap_managers");
         // GameServiceManager.Init needs AppState.SharedVariablesSo to load the board UI.
         AndroidReplayGameServices.EnsureAppStateHandlersInitialized();
-        await AndroidReplayGameServices.BootstrapManagersAsync();
+        await AndroidReplayGameServices.BootstrapManagersAsync(replayPlayerHero);
         Stage(battleId, "wait_bootstrap_ready");
         await AndroidReplayGameServices.WaitUntilAsync(IsBootstrapReady, BootstrapTimeout);
         await Il2CppTasks.AwaitAsync(

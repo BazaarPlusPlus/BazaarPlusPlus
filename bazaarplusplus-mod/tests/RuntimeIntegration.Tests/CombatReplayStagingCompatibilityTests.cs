@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Patches.Combat;
@@ -34,8 +35,9 @@ public sealed class CombatReplayStagingCompatibilityTests
         var initialized = false;
         var boardUiLoaded = false;
 
-        Task BootstrapManagersAsync()
+        Task BootstrapManagersAsync(EHero? hero)
         {
+            Assert.Equal(EHero.Pygmalien, hero);
             try
             {
                 _ = sharedVariables!.GetType();
@@ -54,7 +56,8 @@ public sealed class CombatReplayStagingCompatibilityTests
 
         await ReplayBootstrap.InitializeManagersAndHandlersAsync(
             () => sharedVariables = new object(),
-            BootstrapManagersAsync
+            BootstrapManagersAsync,
+            EHero.Pygmalien
         );
 
         Assert.True(initialized);
@@ -67,6 +70,7 @@ public sealed class CombatReplayStagingCompatibilityTests
         AssertAsyncOrder(
             typeof(ReplayBootstrap),
             "EnsureBootstrapReadyAsync",
+            "Data.ResetRunData",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "BootstrapManagerInitializer.BootstrapManagersAsync",
             "ReplayBootstrap.InitializeManagersAndHandlersAsync"
@@ -74,6 +78,9 @@ public sealed class CombatReplayStagingCompatibilityTests
         AssertAsyncOrder(
             typeof(BootstrapManagerInitializer),
             "BootstrapManagersAsync",
+            "Run.get_Player",
+            "Player.set_Hero",
+            "BoardBuilder.SetUpBoard",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "GameServiceManager.Init"
         );
@@ -108,6 +115,62 @@ public sealed class CombatReplayStagingCompatibilityTests
         );
     }
 
+    [Fact]
+    public void Paused_account_hero_cannot_short_circuit_replay_selection()
+    {
+        var apply = typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!;
+        Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
+
+        Selections.MenuSelection = new(EHero.Vanessa);
+        var controller = new OpponentPortraitController(_ => { });
+        controller.ApplySelectedHeroOverride(typeof(Selections), null, EHero.Pygmalien);
+        Assert.Equal(EHero.Pygmalien, Selections.MenuSelection.Hero);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(EHero.Vanessa, Selections.MenuSelection.Hero);
+    }
+
+    [Theory]
+    [InlineData("Pygmalien", EHero.Vanessa, EHero.Pygmalien)]
+    [InlineData("Pygmalien", EHero.Pygmalien, EHero.Vanessa)]
+    [InlineData("TheDragons", EHero.Pygmalien, EHero.Vanessa)]
+    public void Replay_restores_each_selection_independently(string id, EHero menu, EHero config)
+    {
+        Assert.True(CombatReplayHeroIdentity.TryParse(id, out var hero));
+        Selections.MenuSelection = new(menu);
+        Selections.RunConfig = new(config);
+        var controller = new OpponentPortraitController(_ => { });
+        Assert.Equal(
+            hero,
+            controller.ApplySelectedHeroOverride(typeof(Selections), typeof(Selections), hero)
+        );
+        Assert.Equal(hero, Selections.MenuSelection.Hero);
+        Assert.Equal(hero, Selections.RunConfig.Hero);
+        controller.RestoreSelectedHeroOverride();
+        Assert.Equal(menu, Selections.MenuSelection.Hero);
+        Assert.Equal(config, Selections.RunConfig.Hero);
+        Assert.False(Selections.MenuSelection.Notified);
+    }
+
+    private static class Selections
+    {
+        internal static Selection MenuSelection = null!;
+        public static Selection RunConfig = null!;
+    }
+
+    private sealed class Selection(EHero hero)
+    {
+        public EHero Hero { get; private set; } = hero;
+        public bool Notified { get; private set; }
+
+        public void SetHero(EHero value, bool notify)
+        {
+            Hero = value;
+            Notified |= notify;
+        }
+
+        public void SetSelectedHero(EHero value) => Hero = value;
+    }
+
     private static void AssertAsyncOrder(Type type, string name, params string[] expected)
     {
         var method = AccessTools.DeclaredMethod(type, name);
@@ -117,6 +180,8 @@ public sealed class CombatReplayStagingCompatibilityTests
         var calls = Members(AccessTools.DeclaredMethod(stateMachine, "MoveNext"))
             .OfType<MethodInfo>()
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        if (name == "BootstrapManagersAsync")
+            Assert.DoesNotContain("Data.ResetRunData", calls);
         Assert.Equal(expected, calls.Where(expected.Contains));
     }
 

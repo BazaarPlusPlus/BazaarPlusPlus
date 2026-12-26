@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
@@ -134,11 +135,13 @@ internal sealed class DesktopSavedReplayStart(
     private CombatSequenceMessages Sequence =>
         _sequence ?? throw new InvalidOperationException("The replay payload was not decoded.");
 
+    private EHero? _replayPlayerHero;
+
     public void Prepare()
     {
         ReplayOpeningStateRestorer.Cleanup();
         portrait.Cleanup(outcome.BattleId);
-        portrait.ApplySelectedHeroOverride(manifest);
+        _replayPlayerHero = portrait.ApplySelectedHeroOverride(manifest);
         Data.ResetRunData();
     }
 
@@ -146,7 +149,9 @@ internal sealed class DesktopSavedReplayStart(
 
     public async Task<bool> BootstrapAsync()
     {
-        var bootstrappedFromLobby = await ReplayBootstrap.EnsureBootstrapReadyAsync();
+        var bootstrappedFromLobby = await ReplayBootstrap.EnsureBootstrapReadyAsync(
+            _replayPlayerHero
+        );
         _context = ReplayBootstrap.ResolveDependencies(outcome);
         _sequence = await decode;
         return bootstrappedFromLobby;
