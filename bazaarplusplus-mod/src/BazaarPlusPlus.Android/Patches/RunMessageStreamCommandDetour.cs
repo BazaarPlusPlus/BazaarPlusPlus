@@ -113,7 +113,7 @@ internal static unsafe class RunMessageStreamCommandDetour
             var bus = AndroidPatchHost.Composition?.EventBus;
             try
             {
-                if (bus != null)
+                if (bus != null && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive)
                     sent = AndroidRunMessageStream.OnCommand(
                         bus,
                         command,

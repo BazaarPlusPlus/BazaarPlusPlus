@@ -184,7 +184,7 @@ internal sealed class AndroidSavedReplayStart(
     public void Prepare()
     {
         opponent.Cleanup(outcome.BattleId);
-        _replayPlayerHero = opponent.ApplySelectedHeroOverride(manifest);
+        _replayPlayerHero = opponent.ApplySelectedHeroOverride(manifest.Participants?.PlayerHero);
         Data.ResetRunData();
         if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
             player.Hero = hero;

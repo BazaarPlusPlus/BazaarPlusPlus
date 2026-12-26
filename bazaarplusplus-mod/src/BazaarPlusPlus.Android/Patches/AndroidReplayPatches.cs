@@ -75,7 +75,10 @@ internal static class AndroidReplayFinalizeRunInitializationPatch
     [HarmonyPrefix]
     private static bool Prefix(ref Il2CppSystem.Threading.Tasks.Task __result)
     {
-        if (!AndroidReplayPatchCounters.ReplayActive)
+        if (
+            !AndroidReplayPatchCounters.ReplayActive
+            && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+        )
             return true;
         __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         AndroidReplayPatchCounters.FinalizeSkipped();

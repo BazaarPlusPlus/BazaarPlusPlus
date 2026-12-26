@@ -40,6 +40,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _delete = null!,
         _favorite = null!,
         _skills = null!,
+        _fullReplay = null!,
         _replay = null!;
     private readonly ISupporterRotation? _supporters;
     private IReadOnlyList<BPPSupporterSample> _headerSupporters = Array.Empty<BPPSupporterSample>();
@@ -442,6 +443,14 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             () => _actions.Skills()
         );
         SetSkillsAvailable(false);
+        _fullReplay = TouchHistoryUi.Button(
+            Surface,
+            _font,
+            "full_replay",
+            _l.FullReplay,
+            _l.ButtonFont,
+            () => _actions.FullReplay?.Invoke()
+        );
         _replay = TouchHistoryUi.Button(
             Surface,
             _font,
@@ -863,6 +872,15 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _favorite.Set(m.FavoriteButtonText, enabled: m.FavoriteButtonEnabled && !m.PageLoading);
         TouchHistoryUi.SetActive(_skills.GameObject, !_empty);
         TouchHistoryUi.SetActive(_replay.GameObject, !_empty);
+        TouchHistoryUi.SetActive(
+            _fullReplay.GameObject,
+            runs && m.HasFullRunReplay && _actions.FullReplay != null
+        );
+        _fullReplay.Set(
+            HistoryPanelText.FullReplay(),
+            true,
+            enabled: m.FullReplayEnabled && !m.PageLoading && !m.ReplayButtonBusy
+        );
         _replay.Set(
             m.ReplayButtonText,
             true,
@@ -1259,6 +1277,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
     public sealed record ViewActions(
         Action Close,
         Action Replay,
+        Action? FullReplay,
         Action<int> SelectRun,
         Action<int> SelectBattle,
         Action<HistorySectionMode> Section,

@@ -25,7 +25,11 @@ internal static class NetMessageReceivePatch
     private static void Prefix(INetMessage __0, bool __1)
     {
         // Tournament playback allows game simulation after a state sync.
-        if (__1 || AndroidGameStateProbe.IsSpectating())
+        if (
+            __1
+            || BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+            || AndroidGameStateProbe.IsSpectating()
+        )
             return;
         Observe(__0);
     }

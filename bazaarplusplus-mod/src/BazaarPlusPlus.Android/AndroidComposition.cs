@@ -324,7 +324,8 @@ internal sealed class AndroidComposition
 
     public HistoryPanelDependencies CreateHistoryDependencies(
         Func<ISavedReplayRuntime?> runtime,
-        Func<Guid, bool> hasCardTemplate
+        Func<Guid, bool> hasCardTemplate,
+        Func<string, Task<bool>> launchFullRunReplay
     ) =>
         CreateHistoryDependencies(
             RunContext,
@@ -342,7 +343,8 @@ internal sealed class AndroidComposition
                     Settings.BazaarDbUploadEnabled.Value,
                     _core.Services.GameBuild.Channel
                 ),
-            AndroidHistoryPorts.ReadGameAuthSnapshot
+            AndroidHistoryPorts.ReadGameAuthSnapshot,
+            launchFullRunReplay
         );
 
     internal static HistoryPanelDependencies CreateHistoryDependencies(
@@ -357,7 +359,8 @@ internal sealed class AndroidComposition
         BazaarDbAccountLinkStore accountLinkStore,
         BazaarDbLinkClient? accountLinkClient,
         Func<AccountLinkGate>? accountLinkGate,
-        BppGameAuthReader? gameAuthReader = null
+        BppGameAuthReader? gameAuthReader = null,
+        Func<string, Task<bool>>? launchFullRunReplay = null
     )
     {
         ArgumentNullException.ThrowIfNull(runContext);
@@ -407,6 +410,7 @@ internal sealed class AndroidComposition
                 replay
             ),
             GameAuthReader = gameAuthReader,
+            LaunchFullRunReplay = launchFullRunReplay,
         };
     }
 

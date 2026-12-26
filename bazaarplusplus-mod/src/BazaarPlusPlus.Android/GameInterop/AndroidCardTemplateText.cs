@@ -16,7 +16,7 @@ internal static class AndroidCardTemplateText
 {
     public static string? Title(Guid templateId) => Title(Template(templateId));
 
-    private static string? Title(TCardBase? template)
+    internal static string? Title(TCardBase? template)
     {
         if (template == null)
             return null;

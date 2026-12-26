@@ -153,10 +153,10 @@ internal sealed class AndroidReplayOpponent
 
     internal bool RestoreWarmPortrait { get; set; }
 
-    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
+    public EHero? ApplySelectedHeroOverride(string? hero)
     {
         RestoreSelectedHeroOverride();
-        if (!TryParseHero(manifest?.Participants?.PlayerHero, out var replayHero))
+        if (!TryParseHero(hero, out var replayHero))
             return null;
 
         _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;

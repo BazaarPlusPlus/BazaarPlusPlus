@@ -113,6 +113,8 @@ public sealed class HistoryPanelViewModel
 
     public int SelectedRunIndex { get; set; }
 
+    public bool FullReplayEnabled { get; set; }
+
     public bool HasFullRunReplay =>
         SectionMode == HistorySectionMode.Runs
         && (uint)SelectedRunIndex < (uint)Runs.Count

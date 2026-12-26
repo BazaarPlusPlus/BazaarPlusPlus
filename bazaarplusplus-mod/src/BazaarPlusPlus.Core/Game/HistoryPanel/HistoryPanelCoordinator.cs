@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarPlusPlus.Core.GameAuth;
 using BazaarPlusPlus.Core.RunContext;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.AccountLink;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Favorites;
@@ -27,6 +28,8 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     private readonly HistoryPanelReplayReturnPort _replayReturn;
     private readonly HistoryPanelSessionScope _session = new();
     private bool _replayReturnPending;
+    private bool _launchingRun;
+    private readonly Func<string, Task<bool>>? _launchFullRunReplay;
 
     // Poll only once a second while open. Showing the panel or using the account-link row checks immediately.
     private const float AccountObserveInterval = 1f;
@@ -46,6 +49,7 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _runContext = dependencies.RunContext;
         _dataService = dependencies.DataService;
         _replayService = dependencies.ReplayService;
+        _launchFullRunReplay = dependencies.LaunchFullRunReplay;
         _favorites = dependencies.Favorites;
         _modApiSession = dependencies.ModApiSession;
         _linkClient = dependencies.AccountLinkClient;
@@ -78,6 +82,8 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     {
         if (
             !_replayReturnPending
+            || _launchingRun
+            || FullRunReplayGuard.IsActive
             || _replayReturn.SavedReplays() is not { HasSavedReplaySession: false }
             || !_replayReturn.LobbyActive()
         )
@@ -298,6 +304,61 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
             _dataService.IsAvailable,
             out reason
         );
+    }
+
+    public bool CanReplayRun(HistoryRunRecord? run) =>
+        _launchFullRunReplay != null
+        && run is { HasFullRunReplay: true }
+        && run.RunId != _state.DeletingRunId
+        && _replayReturn.LobbyActive();
+
+    public async Task<bool> TryReplaySelectedRunAsync()
+    {
+        if (
+            _launchFullRunReplay == null
+            || _replayReturnPending
+            || _state.ReplayActionInProgress
+            || _state.SectionMode != HistorySectionMode.Runs
+            || _state.GetSelectedRun(GetFilteredRuns()) is not { } run
+            || !CanReplayRun(run)
+        )
+            return false;
+
+        _launchingRun = _replayReturnPending = true;
+        string? failure = null;
+        try
+        {
+            _replayReturn.Hide();
+            if (await _launchFullRunReplay(run.RunId))
+                return true;
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+        }
+        finally
+        {
+            _launchingRun = false;
+        }
+        if (_replayReturnPending)
+        {
+            try
+            {
+                _replayReturn.Show();
+            }
+            finally
+            {
+                _replayReturnPending = false;
+                SetStatusMessage(
+                    failure == null
+                        ? HistoryPanelText.FullReplayFailed()
+                        : HistoryPanelText.ReplayFailed(failure),
+                    StatusSeverity.Failure
+                );
+                _requestUiRefresh();
+            }
+        }
+        return false;
     }
 
     public async Task TryReplaySelectedBattleAsync(

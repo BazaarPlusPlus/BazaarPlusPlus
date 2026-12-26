@@ -9,6 +9,21 @@ namespace AndroidHost.Tests;
 public sealed class AndroidOverlayPanelsTests
 {
     [Fact]
+    public void Full_run_back_exits_once_after_the_tooltip_closes()
+    {
+        var rig = new Rig();
+        var exits = 0;
+        rig.Panels.ExitFullRunReplay = () => ++exits == 1;
+        rig.Panels.SetTooltipPreview(_ => true);
+        Assert.True(rig.Back("native"));
+        Assert.Equal(0, exits);
+        rig.Panels.SetTooltipPreview(null);
+        Assert.True(rig.Back("native"));
+        Assert.True(rig.Panels.TryConsumeBack("keyboard"));
+        Assert.Equal(1, exits);
+    }
+
+    [Fact]
     public void Expanded_tooltip_consumes_one_back_before_native_handling()
     {
         var rig = new Rig();

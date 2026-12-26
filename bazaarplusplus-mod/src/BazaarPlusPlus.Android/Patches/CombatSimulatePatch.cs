@@ -31,7 +31,7 @@ internal static class CombatSimulatePatch
             AndroidPatchHost.Features?.CombatStatus?.State.SetCombatFrameTotal(
                 __0?.Data?.Frames?.Count ?? 0
             );
-            if (__0 != null)
+            if (__0 != null && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive)
                 AndroidPatchHost.Composition?.EventBus.Publish(
                     new CombatSimObserved(
                         new CombatSimSnapshot(__0.MessageId, __0.Data?.Frames?.Count ?? 0)

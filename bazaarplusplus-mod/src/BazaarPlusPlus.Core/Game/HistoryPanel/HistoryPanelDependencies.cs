@@ -53,6 +53,8 @@ public sealed class HistoryPanelDependencies
 
     public Func<string?> ProfileAccountId { get; }
 
+    public Func<string, Task<bool>>? LaunchFullRunReplay { get; init; }
+
     public HistoryFavoriteService? Favorites { get; init; }
 
     public BppGameAuthReader? GameAuthReader { get; init; }

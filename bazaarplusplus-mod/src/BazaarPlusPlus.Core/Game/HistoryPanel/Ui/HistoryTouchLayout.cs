@@ -227,24 +227,23 @@ public sealed class HistoryTouchLayout
         ChipHeight = metrics.Dp(72f);
         ChipWidth = metrics.Target(64f);
         Footer = new TouchRect(Detail.Left, Detail.Bottom - target, Detail.Width, target);
-        Delete = new TouchRect(Footer.Left, Footer.Top, metrics.Target(64f), target);
+        var actionSpace = Footer.Width - 4 * Gap;
+        var scale = Math.Min(1f, actionSpace / metrics.Dp(448f));
+        float ActionWidth(float dp) => Math.Max(target, metrics.Dp(dp) * scale);
+        Delete = new TouchRect(Footer.Left, Footer.Top, ActionWidth(64), target);
+        TouchRect Before(TouchRect next, float width) =>
+            new(next.Left - Gap - width, Footer.Top, width, target);
         Replay = new TouchRect(
-            Footer.Right - metrics.Target(120f),
+            Footer.Right - ActionWidth(120),
             Footer.Top,
-            metrics.Target(120f),
+            ActionWidth(120),
             target
         );
-        Skills = new TouchRect(
-            Replay.Left - Gap - metrics.Target(64f),
-            Footer.Top,
-            metrics.Target(64f),
-            target
-        );
-        Favorite = new TouchRect(
-            Skills.Left - Gap - metrics.Target(104f),
-            Footer.Top,
-            metrics.Target(104f),
-            target
+        Skills = Before(Replay, ActionWidth(64));
+        Favorite = Before(Skills, ActionWidth(104));
+        FullReplay = Before(
+            Favorite,
+            Math.Min(ActionWidth(96), Favorite.Left - Delete.Right - 2 * Gap)
         );
         if (!Compact)
             Status = new TouchRect(
@@ -507,6 +506,7 @@ public sealed class HistoryTouchLayout
     public TouchRect Skills { get; }
 
     public TouchRect Replay { get; }
+    public TouchRect FullReplay { get; }
 
     public float BoardTitleHeight { get; }
 

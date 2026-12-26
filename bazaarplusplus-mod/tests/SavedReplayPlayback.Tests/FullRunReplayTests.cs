@@ -338,8 +338,10 @@ public sealed class FullRunReplayTests
         }
     }
 
-    [Fact]
-    public async Task CancellationPreservesPositionAndRestartRepairsHostFailure()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellationPreservesPositionAndResetRepairsHostFailure(bool previous)
     {
         var host = new Host();
         var session = new FullRunReplaySession(host);
@@ -356,7 +358,11 @@ public sealed class FullRunReplayTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => session.StepNextAsync());
             Assert.Equal(FullRunReplayPhase.Faulted, session.Snapshot.Phase);
             Assert.Equal(1, session.Snapshot.CurrentIndex);
-            await session.RestartAsync();
+            Assert.True(session.Snapshot.CanStepPrev);
+            if (previous)
+                await session.StepPreviousAsync();
+            else
+                await session.RestartAsync();
             Assert.Equal(0, Assert.Single(host.Resets));
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
             Assert.Equal(0, session.Snapshot.CurrentIndex);
@@ -504,7 +510,8 @@ public sealed class FullRunReplayTests
             await session.JumpToDayAsync(2);
             Assert.Equal(8, session.Snapshot.CurrentIndex);
             Assert.Equal(8, host.Applied.Count);
-            Assert.All(host.Applied, a => Assert.True(a.Item2));
+            Assert.All(host.Applied.Take(7), a => Assert.True(a.Item2));
+            Assert.Equal((8, false), host.Applied.Last());
             await session.JumpToDayAsync(2);
             await session.JumpToDayAsync(99);
             Assert.Empty(host.Resets);

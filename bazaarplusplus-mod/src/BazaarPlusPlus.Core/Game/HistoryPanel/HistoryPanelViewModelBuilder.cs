@@ -269,6 +269,7 @@ public static class HistoryPanelViewModelBuilder
             FavoriteButtonVisible = favoriteButton.Visible,
             FavoriteButtonText = favoriteButton.Text,
             FavoriteButtonEnabled = favoriteButton.Enabled,
+            FullReplayEnabled = coordinator?.CanReplayRun(selectedRun) == true,
             ReplayButtonText = buttons.ReplayButtonText,
             ReplayButtonEnabled = buttons.ReplayButtonEnabled,
             ReplayButtonBusy =

@@ -32,7 +32,7 @@ public sealed record FullRunReplayHudSnapshot(
     public bool CanStepNext =>
         (Phase == Ready && IsCurrentStepPlayablePvp)
         || (Phase is Ready or PlayingPvp && UpcomingStep != null);
-    public bool CanStepPrev => Phase == Ready && CurrentIndex > 0;
+    public bool CanStepPrev => Phase is Ready or Faulted && CurrentIndex > 0;
     public bool CanPlayPvp => Phase == Ready && CurrentStep?.PvpBattle?.HasLocalPayload == true;
     public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
 }
@@ -132,7 +132,7 @@ public sealed class FullRunReplaySession(
             return SkipPvpAsync(active, pvpIndex, ct);
         }
         return RunReadyAsync(() =>
-            IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, false, ct)
+            IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, ct)
         );
     }
 
@@ -145,7 +145,7 @@ public sealed class FullRunReplaySession(
         using (active)
         {
             var advance = RunReadyAsync(
-                () => index == pvpIndex ? MoveToAsync(pvpIndex + 1, false, ct) : Task.CompletedTask,
+                () => index == pvpIndex ? MoveToAsync(pvpIndex + 1, ct) : Task.CompletedTask,
                 wait: true
             );
             try
@@ -160,10 +160,10 @@ public sealed class FullRunReplaySession(
     }
 
     public Task StepPreviousAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => index - 1, false, ct);
+        NavigateAsync(() => index - 1, true, ct);
 
     public Task RestartAsync(CancellationToken ct = default) =>
-        RunReadyAsync(() => MoveToAsync(0, true, ct, forceReset: true), recover: true);
+        RunReadyAsync(() => MoveToAsync(0, ct, forceReset: true), recover: true);
 
     public Task JumpToStepAsync(int stepIndex, CancellationToken ct = default) =>
         NavigateAsync(() => stepIndex, true, ct);
@@ -196,15 +196,10 @@ public sealed class FullRunReplaySession(
         return -1;
     }
 
-    private Task NavigateAsync(Func<int> destination, bool jump, CancellationToken ct) =>
-        RunReadyAsync(() => MoveToAsync(destination(), jump, ct), recover: jump);
+    private Task NavigateAsync(Func<int> destination, bool recover, CancellationToken ct) =>
+        RunReadyAsync(() => MoveToAsync(destination(), ct), recover: recover);
 
-    private async Task MoveToAsync(
-        int target,
-        bool jump,
-        CancellationToken ct,
-        bool forceReset = false
-    )
+    private async Task MoveToAsync(int target, CancellationToken ct, bool forceReset = false)
     {
         var run = timeline!;
         var reset = forceReset || target < index || snapshot.Phase == Faulted;
@@ -231,7 +226,7 @@ public sealed class FullRunReplaySession(
                 Publish(Ready, "Navigation cancelled.");
                 return;
             }
-            await host.ApplyStepAsync(run.Steps[index + 1], jump || index + 1 < target, ct);
+            await host.ApplyStepAsync(run.Steps[index + 1], index + 1 < target, ct);
             index++;
             hasPlayedCurrentPvp = false;
         }

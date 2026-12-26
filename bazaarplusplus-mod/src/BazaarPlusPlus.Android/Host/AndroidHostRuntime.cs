@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using BazaarPlusPlus.Android.Collection;
 using BazaarPlusPlus.Android.CombatReplay;
+using BazaarPlusPlus.Android.FullRunReplay;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.GameInterop.CardRental;
 using BazaarPlusPlus.Android.Lobby;
@@ -50,6 +51,7 @@ internal sealed class AndroidHostRuntime
     private Game.AndroidCombatStatus? _combatStatus;
     private AndroidVersionCheck? _versionCheck;
     private AndroidUpdatePrompt? _updatePrompt;
+    private AndroidFullRunReplayRuntime? _fullRunReplay;
     private AndroidCombatReplayRuntime? _replayRuntime;
     private Game.AndroidPowerGovernor? _power;
     internal bool ShouldDeferBackgroundWork => _power?.ShouldDeferBackgroundWork == true;
@@ -82,15 +84,20 @@ internal sealed class AndroidHostRuntime
                 Pump = () => AndroidMainThread.Host.Tick(),
                 DevLogin = () => _devLogin?.Tick(),
                 Record = () => _composition?.Tick(Time.unscaledTime, ShouldDeferBackgroundWork),
-                Replay = () => _replayRuntime?.Tick(),
+                Replay = () =>
+                {
+                    _replayRuntime?.Tick();
+                    _fullRunReplay?.Tick();
+                },
                 Panels = () => _overlayPanels?.Frame(Time.unscaledDeltaTime),
                 Power = () =>
                     _power?.Tick(
                         Time.unscaledTime,
                         _overlayPanels?.OpenPanelId != null,
-                        _replayRuntime?.SavedReplays
-                            is { IsReplayStartInProgress: true }
-                                or { IsSavedReplayPlaybackActive: true },
+                        _fullRunReplay?.Active == true
+                            || _replayRuntime?.SavedReplays
+                                is { IsReplayStartInProgress: true }
+                                    or { IsSavedReplayPlaybackActive: true },
                         _combatStatus?.State
                             is { IsCombatPlaybackActive: true }
                                 or { IsCombatPaused: true }
@@ -320,6 +327,10 @@ internal sealed class AndroidHostRuntime
 
     private void StopReplay()
     {
+        if (_overlayPanels != null)
+            _overlayPanels.ExitFullRunReplay = null;
+        _fullRunReplay?.Dispose();
+        _fullRunReplay = null;
         _replayRuntime?.Dispose();
         _replayRuntime = null;
     }
@@ -517,8 +528,7 @@ internal sealed class AndroidHostRuntime
                 _touchUi = null;
                 _historyPanel?.Dispose();
                 _historyPanel = null;
-                _replayRuntime?.Dispose();
-                _replayRuntime = null;
+                StopReplay();
                 questPreview?.Dispose();
                 rankDisplay?.Dispose();
                 _endOfRunCapture?.Dispose();
@@ -556,11 +566,14 @@ internal sealed class AndroidHostRuntime
                 );
                 _replayRuntime = runtime;
                 runtime.Start();
+                _fullRunReplay = new AndroidFullRunReplayRuntime(composition);
+                _overlayPanels!.ExitFullRunReplay = _fullRunReplay.TryExit;
                 _historyPanel = new TouchHistoryEntry(
                     new TouchHistoryData(
                         composition.CreateHistoryDependencies(
                             () => _replayRuntime?.SavedReplays,
-                            _templates.Contains
+                            _templates.Contains,
+                            _fullRunReplay.StartAsync
                         ),
                         () => _replayRuntime?.SavedReplays,
                         AndroidLobbyScene.IsActive,
@@ -576,8 +589,7 @@ internal sealed class AndroidHostRuntime
             {
                 _historyPanel?.Dispose();
                 _historyPanel = null;
-                _replayRuntime?.Dispose();
-                _replayRuntime = null;
+                StopReplay();
             },
             exception =>
                 BppLog.ErrorEvent(
@@ -672,6 +684,7 @@ internal sealed class AndroidHostRuntime
         _summaryForced = true;
         _nextSummaryAt = Math.Min(_nextSummaryAt, Environment.TickCount64 + SceneSummaryDelayMs);
         _interaction.SceneLoaded(sceneName == MainMenuSceneName);
+        _fullRunReplay?.OnSceneChanged();
     }
 
     private static void RefreshNativePreview()

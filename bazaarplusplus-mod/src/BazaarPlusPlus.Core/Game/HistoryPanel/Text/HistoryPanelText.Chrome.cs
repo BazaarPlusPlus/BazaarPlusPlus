@@ -52,6 +52,9 @@ public static partial class HistoryPanelText
 
     public static string Close() => Resolve(CloseText);
 
+    public static string FullReplay() =>
+        Resolve(new LocalizedTextSet("Full Replay", "整局回放", "整局重播"));
+
     public static string Replay() => Resolve(ReplayText);
 
     public static string RecordAndReplay() => Resolve(RecordAndReplayText);
