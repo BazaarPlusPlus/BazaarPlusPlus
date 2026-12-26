@@ -16,6 +16,32 @@ namespace RuntimeIntegration.Tests;
 public sealed partial class CombatReplayStagingCompatibilityTests
 {
     [Fact]
+    public void FullRunCoversAllGameCommandsAndLeavesLiveCheatsUnrecorded()
+    {
+        var client = Assembly.Load("TheBazaarRuntime").GetType("Networking.HttpGameClient", true)!;
+        var commands = client
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(m =>
+                m.Name.StartsWith("Send", StringComparison.Ordinal)
+                || m.Name == "ReestablishSession"
+            )
+            .OrderBy(m => m.Name)
+            .ToArray();
+        var targets =
+            (IEnumerable<MethodBase>)
+                AccessTools
+                    .DeclaredMethod(typeof(RunMessageStreamCommandPatch), "TargetMethods")
+                    .Invoke(null, null)!;
+        Assert.Equal<MethodBase>(commands, targets.OrderBy(m => m.Name));
+        var cheat = Assert.Single(commands, m => m.Name == "SendCheat");
+        Task<Result<INetMessage>> response = null!;
+        Assert.False(FullRunReplayGuard.IsActive);
+        Assert.True(RunMessageStreamCommandPatch.Prefix(cheat, [], out var number, ref response));
+        Assert.Null(number);
+        Assert.Null(response);
+    }
+
+    [Fact]
     public void FullRunSanitizesCombatAndTerminalEventsWithoutLosingChoices()
     {
         var choice = new GameSimEventStateTransitioned(ERunState.Choice, "shop");

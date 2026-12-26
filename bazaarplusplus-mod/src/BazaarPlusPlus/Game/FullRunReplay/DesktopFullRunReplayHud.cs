@@ -1,4 +1,6 @@
 #nullable enable
+using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.Infrastructure.DesktopKit;
 using BazaarPlusPlus.Infrastructure.UiTokens;
@@ -63,7 +65,14 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
         )
             return;
         if (keys.escapeKey.wasPressedThisFrame)
-            _ = exit();
+        {
+            if (
+                CombatReplayRuntime
+                    .Instance?.GetComponent<DesktopOverlayPanels>()
+                    ?.OwnsEscapeThisFrame != true
+            )
+                _ = exit();
+        }
         else if (_prev.interactable && keys.leftArrowKey.wasPressedThisFrame)
             _ = ObserveAsync(session.StepPreviousAsync());
         else if (
@@ -119,18 +128,18 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
             "Previous",
             670,
             98,
-            _chinese ? "◀ 上一步" : "◀ Prev",
+            _chinese ? L.ResolveChinese("◀ 上一步") : "◀ Prev",
             () => session.StepPreviousAsync()
         );
         _next = Control(
             "Next",
             772,
             98,
-            _chinese ? "▶ 下一步" : "▶ Next",
+            _chinese ? L.ResolveChinese("▶ 下一步") : "▶ Next",
             () => session.StepNextAsync(),
             true
         );
-        Control("Exit", 874, 42, "✕", exit);
+        Control("Exit", 874, 42, "X", exit);
         if (snapshot.DaySegments.Count > 0)
         {
             var width = Width / snapshot.DaySegments.Count;
@@ -168,7 +177,11 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
         badge.raycastTarget = false;
         _badge = badge.rectTransform;
         _badge.anchorMin = _badge.anchorMax = _badge.pivot = new(.5f, .5f);
-        Label(badge, _chinese ? "▼ 玩家选择" : "▼ Chosen", InGameTheme.AccentBright);
+        Label(
+            badge,
+            _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen",
+            InGameTheme.AccentBright
+        );
 
         TextMeshProUGUI Label(Image plate, string text, Color color)
         {
@@ -252,8 +265,8 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
     private void Bind(FullRunReplayHudSnapshot s)
     {
         var step = s.CurrentStep!;
-        _context.text = $"D{step.Day} · {step.Hour}h · {step.FormatStateLabel(_chinese)}";
-        _preview.text = Preview(s, step);
+        _context.text = $"D{step.Day} · {step.Hour}h · {Localize(step.FormatStateLabel(_chinese))}";
+        _preview.text = Localize(Preview(s, step));
         NativeGameTypography.EnsureNativeTextCoverage(_context, _context.text);
         NativeGameTypography.EnsureNativeTextCoverage(_preview, _preview.text);
         _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
@@ -269,6 +282,8 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
                 : InGameTheme.WithAlpha(InGameTheme.Panel, .9f);
         }
     }
+
+    private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
 
     private string Preview(FullRunReplayHudSnapshot s, FullRunReplayStep step)
     {
@@ -302,6 +317,7 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
             id != null
             && DesktopFullRunReplayHost.TryGetCardWorldPosition(id) is { } world
             && Camera.main is { } camera
+            && camera != null
         )
         {
             var point = camera.WorldToScreenPoint(world);

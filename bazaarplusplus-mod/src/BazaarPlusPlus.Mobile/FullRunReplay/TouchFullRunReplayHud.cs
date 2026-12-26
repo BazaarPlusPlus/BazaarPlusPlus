@@ -103,18 +103,18 @@ internal sealed class TouchFullRunReplayHud(
             "Previous",
             row,
             new(buttonsLeft, 0, buttonWidth, h),
-            _chinese ? "◀ 上一步" : "◀ Prev",
+            _chinese ? L.ResolveChinese("◀ 上一步") : "◀ Prev",
             () => session.StepPreviousAsync()
         ).Button;
         _next = Control(
             "Next",
             row,
             new(buttonsLeft + buttonWidth, 0, buttonWidth, h),
-            _chinese ? "▶ 下一步" : "▶ Next",
+            _chinese ? L.ResolveChinese("▶ 下一步") : "▶ Next",
             () => session.StepNextAsync(),
             true
         ).Button;
-        Control("Exit", row, new(width - h, 0, h, h), "✕", exit);
+        Control("Exit", row, new(width - h, 0, h, h), UiKit.CloseGlyph, exit);
 
         // Keep a thin painted strip and extend the transparent hit area down to 48 dp.
         var (scroll, content) = TouchHistoryUi.Scroll(
@@ -174,7 +174,7 @@ internal sealed class TouchFullRunReplayHud(
         );
         UiKit.Fill(face, InGameTheme.Panel, false);
         var badge = Label(face, InGameTheme.AccentBright);
-        badge.text = _chinese ? "▼ 玩家选择" : "▼ Chosen";
+        badge.text = _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen";
         MobilePlatform.Port.CoverText(badge);
 
         TextMeshProUGUI Label(Transform parent, Color color)
@@ -235,8 +235,8 @@ internal sealed class TouchFullRunReplayHud(
     private void Bind(FullRunReplayHudSnapshot s)
     {
         var step = s.CurrentStep!;
-        _context.text = $"D{step.Day} · {step.Hour}h · {step.FormatStateLabel(_chinese)}";
-        _preview.text = Preview(s, step);
+        _context.text = $"D{step.Day} · {step.Hour}h · {Localize(step.FormatStateLabel(_chinese))}";
+        _preview.text = Localize(Preview(s, step));
         MobilePlatform.Port.CoverText(_context);
         MobilePlatform.Port.CoverText(_preview);
         _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
@@ -254,6 +254,8 @@ internal sealed class TouchFullRunReplayHud(
                 _strip.horizontalNormalizedPosition = (float)i / (_days.Count - 1);
         }
     }
+
+    private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
 
     private string Preview(FullRunReplayHudSnapshot s, FullRunReplayStep step)
     {

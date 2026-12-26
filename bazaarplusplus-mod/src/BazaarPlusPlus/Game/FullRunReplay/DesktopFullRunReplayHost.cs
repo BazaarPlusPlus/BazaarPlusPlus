@@ -9,6 +9,7 @@ using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
+using BazaarPlusPlus.Game.CombatReplay.Warmup;
 using MessagePack;
 using TheBazaar;
 using TheBazaar.AppFramework;
@@ -291,10 +292,14 @@ internal sealed class DesktopFullRunReplayHost(
                 ?.Invoke(Singleton<BoardManager>.Instance, [enabled]);
     }
 
-    private static Task ResetVisualsAsync() =>
-        BoardMethod("HardResetObservedBoardVisualsAsync")
-            ?.Invoke(Singleton<BoardManager>.Instance, null) as Task
-        ?? Task.CompletedTask;
+    private static Task ResetVisualsAsync()
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null)
+            return Task.CompletedTask;
+        return BoardMethod("HardResetObservedBoardVisualsAsync")?.Invoke(board, null) as Task
+            ?? Task.CompletedTask;
+    }
 
     internal static MethodInfo ResolveSyncItems(Type handler) =>
         handler.GetMethod("SyncItems", InstanceMethods, null, [typeof(Cards), typeof(bool)], null)
@@ -309,10 +314,15 @@ internal sealed class DesktopFullRunReplayHost(
             sync.Invoke(handler, sync.GetParameters().Length == 2 ? [previous, true] : [previous])!;
     }
 
-    private static Task ReconcilePresentationAfterStateSyncAsync(bool forceRefresh) =>
-        BoardMethod("ReconcilePresentationAfterStateSyncAsync", typeof(bool))
-            ?.Invoke(Singleton<BoardManager>.Instance, [forceRefresh]) as Task
-        ?? Task.CompletedTask;
+    private static Task ReconcilePresentationAfterStateSyncAsync(bool forceRefresh)
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null)
+            return Task.CompletedTask;
+        return BoardMethod("ReconcilePresentationAfterStateSyncAsync", typeof(bool))
+                ?.Invoke(board, [forceRefresh]) as Task
+            ?? Task.CompletedTask;
+    }
 
     private async Task ReconcileAsync(bool reset)
     {
@@ -419,6 +429,8 @@ internal sealed class DesktopFullRunReplayHost(
             }
             finally
             {
+                if (AppState.CurrentState is not ReplayState)
+                    AudioBankWarmer.ReleaseOwnedBanks(battle.BattleId);
                 PlaybackUiState.InitializedBoardUiControllers.Clear();
                 ReplayOpeningStateRestorer.Cleanup();
                 _opponent.Cleanup(battle.BattleId);
@@ -436,6 +448,7 @@ internal sealed class DesktopFullRunReplayHost(
             {
                 try
                 {
+                    AudioBankWarmer.ReleaseOwnedBanks(null);
                     SetReadOnlyInspectionMode(false);
                     _opponent.Cleanup(null);
                 }
