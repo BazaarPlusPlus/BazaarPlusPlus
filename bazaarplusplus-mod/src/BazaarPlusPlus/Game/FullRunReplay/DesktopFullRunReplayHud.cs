@@ -1,10 +1,14 @@
 #nullable enable
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.OverlayPanels;
+using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.GameInterop.Fonts;
+using BazaarPlusPlus.GameInterop.NativeSkin;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure.DesktopKit;
 using BazaarPlusPlus.Infrastructure.UiTokens;
 using BazaarPlusPlus.Localization;
+using TheBazaar;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -13,26 +17,70 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayPhase;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
-internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func<Task> exit)
-    : IDisposable
+internal sealed class DesktopFullRunReplayHud(
+    FullRunReplaySession session,
+    Func<Task> exit,
+    Func<string?, bool> updateNativeHighlight
+) : IDisposable
 {
-    private const float Width = 920;
-    private readonly List<(int Day, Button Button, Image Plate)> _days = new();
+    internal const float PlaqueWidth = 620f;
+    internal const float PlaqueHeight = 46f;
+    internal const float TopMargin = 10f;
+    internal const float DrawerGap = 6f;
+    internal const float DrawerHeight = 40f;
+    internal const int FallbackSortingOrder = 145;
+    private const float FallbackExitSize = 44f;
+    private const float FallbackExitOffset = 16f;
+    private const float AnchorRetryInterval = 0.25f;
+
+    private readonly List<DayCell> _days = new();
+    private readonly List<BronzePlaque> _plaques = new();
+    private readonly FullRunReplayDrawerState _drawerState = new();
+    private readonly Vector3[] _cornerScratch = new Vector3[4];
+
     private GameObject? _root;
+    private Canvas? _canvas;
+    private DesktopKit? _kit;
     private FullRunReplayHudSnapshot? _shown;
     private bool _chinese;
-    private Button _prev = null!,
-        _next = null!;
-    private TextMeshProUGUI _context = null!,
-        _preview = null!,
-        _count = null!;
+    private int _skinGeneration = -1;
+
+    private SearchOpponentTransition? _nativeCanvasOwner;
+    private Canvas? _nativeCanvas;
+
+    private KitButton _dayToggle = null!;
+    private TextMeshProUGUI _preview = null!;
+    private TextMeshProUGUI _count = null!;
+    private KitButton _prev = null!;
+    private KitButton _next = null!;
+    private RectTransform _drawer = null!;
+    private ScrollRect _drawerScroll = null!;
     private RectTransform _badge = null!;
+
+    private RectTransform? _exitRect;
+    private Button? _exitButton;
+    private KitPlate? _exitFallbackPlate;
+    private RectTransform? _exitRingContainer;
+    private RectTransform? _exitIconRect;
+    private Button? _exitAnchor;
+    private RectTransform? _exitAnchorRect;
+    private Canvas? _exitAnchorCanvas;
+    private float _nextAnchorCheck;
+    private bool _exitUsingNativeRing;
+    private int _lastExitScreenW;
+    private int _lastExitScreenH;
+    private Vector4 _lastExitAnchorKey;
 
     internal void Tick()
     {
         var snapshot = session.Snapshot;
         if (snapshot.CurrentStep == null || snapshot.Phase is Idle or Exiting)
+        {
+            updateNativeHighlight(null);
             return;
+        }
+        DesktopNativeSkin.Request();
+        DesktopNativeSkin.Poll();
         if (_root == null)
         {
             if (
@@ -40,8 +88,13 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
                 != NativeGameTypography.Outcome.Ready
             )
                 return;
-            Build(snapshot, new DesktopKit(font!));
+            _kit = new DesktopKit(font!);
+            Build(snapshot, _kit);
         }
+        _kit!.Tick();
+        RefreshNativePlaquesIfReady();
+        SyncCanvasLayering();
+        SyncExitButtonAnchor();
         if (!ReferenceEquals(_shown, snapshot))
         {
             Bind(snapshot);
@@ -85,6 +138,7 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
     private void Build(FullRunReplayHudSnapshot snapshot, DesktopKit kit)
     {
         _chinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
+        _drawerState.Collapse();
         _root = new GameObject(
             "BPP.FullRunReplay",
             typeof(Canvas),
@@ -92,162 +146,798 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
             typeof(GraphicRaycaster)
         );
         UnityEngine.Object.DontDestroyOnLoad(_root);
-        var canvas = _root.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 29500;
+        _canvas = _root.GetComponent<Canvas>();
+        _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        _canvas.sortingOrder = FallbackSortingOrder;
         var scaler = _root.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-        var row = Box(
-            _root.transform,
-            "Controls",
-            -Width / 2,
-            0,
-            Width,
-            48,
-            InGameTheme.WithAlpha(InGameTheme.Backdrop, .91f)
-        );
-        row.rectTransform.anchorMin = row.rectTransform.anchorMax = new(.5f, 1);
-        _context = Label(
-            Box(row.transform, "Context", 6, 6, 177, 36, InGameTheme.Chip),
-            "",
-            InGameTheme.AccentBright
-        );
-        _preview = Label(
-            Box(row.transform, "Action", 190, 0, 399, 48, Color.clear),
-            "",
-            InGameTheme.Ink
-        );
-        _count = Label(
-            Box(row.transform, "Count", 589, 0, 77, 48, Color.clear),
-            "",
-            InGameTheme.InkMuted
-        );
-        _prev = Control(
-            "Previous",
-            670,
-            98,
-            _chinese ? L.ResolveChinese("◀ 上一步") : "◀ Prev",
-            () => session.StepPreviousAsync()
-        );
-        _next = Control(
-            "Next",
-            772,
-            98,
-            _chinese ? L.ResolveChinese("▶ 下一步") : "▶ Next",
-            () => session.StepNextAsync(),
-            true
-        );
-        Control("Exit", 874, 42, "X", exit);
-        if (snapshot.DaySegments.Count > 0)
-        {
-            var width = Width / snapshot.DaySegments.Count;
-            foreach (var segment in snapshot.DaySegments)
-            {
-                var day = segment.Day;
-                var plate = Box(
-                    row.transform,
-                    "Day" + day,
-                    _days.Count * width,
-                    48,
-                    width - 1,
-                    26,
-                    InGameTheme.Panel
-                );
-                var button = Click(plate, () => session.JumpToDayAsync(day));
-                _days.Add((day, button, plate));
-                Label(plate, "D" + day, InGameTheme.Ink);
-                if (segment.PvpResult?.ToLowerInvariant() is "win" or "loss")
-                {
-                    var dot = Label(
-                        plate,
-                        "●",
-                        string.Equals(segment.PvpResult, "win", StringComparison.OrdinalIgnoreCase)
-                            ? InGameTheme.Success
-                            : InGameTheme.Failure
-                    );
-                    dot.alignment = TextAlignmentOptions.MidlineRight;
-                    dot.margin = new(0, 0, 4, 0);
-                    dot.fontSize = 12;
-                }
-            }
-        }
-        var badge = Box(_root.transform, "Target", 0, 0, 114, 30, InGameTheme.Panel);
-        badge.raycastTarget = false;
-        _badge = badge.rectTransform;
-        _badge.anchorMin = _badge.anchorMax = _badge.pivot = new(.5f, .5f);
-        Label(
-            badge,
-            _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen",
-            InGameTheme.AccentBright
-        );
 
-        TextMeshProUGUI Label(Image plate, string text, Color color)
-        {
-            var label = kit.Text(
-                plate.transform,
-                text,
-                KitTextRole.Meta,
-                color,
-                TextAlignmentOptions.Center
-            );
-            DesktopKit.Fill(label.rectTransform);
-            label.richText = false;
-            label.fontSize = 17;
-            NativeGameTypography.EnsureNativeTextCoverage(label, text);
-            return label;
-        }
+        BuildTopPlaque(kit);
+        BuildDayDrawer(snapshot, kit);
+        BuildTopRightExitButton(kit);
+        BuildFallbackTargetBadge(kit);
 
-        Button Control(
-            string name,
-            float x,
-            float width,
-            string text,
-            Func<Task> action,
-            bool primary = false
-        )
-        {
-            var plate = Box(
-                row.transform,
-                name,
-                x,
-                4,
-                width,
-                40,
-                primary ? InGameTheme.AccentBright : InGameTheme.Chip
-            );
-            Label(plate, text, primary ? InGameTheme.Backdrop : InGameTheme.Ink);
-            return Click(plate, action);
-        }
+        _skinGeneration = -1;
+        RefreshNativePlaquesIfReady();
+        SyncCanvasLayering();
+        SyncExitButtonAnchor();
     }
 
-    private static Image Box(
-        Transform parent,
-        string name,
-        float x,
-        float y,
-        float width,
-        float height,
-        Color color
-    )
+    private void BuildTopPlaque(DesktopKit kit)
     {
-        var rect = DesktopKit.Rect(parent, name);
-        rect.anchorMin = rect.anchorMax = rect.pivot = new(0, 1);
-        rect.anchoredPosition = new(x, -y);
-        rect.sizeDelta = new(width, height);
+        var plaque = DesktopKit.Rect(_root!.transform, "Plaque");
+        plaque.anchorMin = plaque.anchorMax = new Vector2(0.5f, 1f);
+        plaque.pivot = new Vector2(0.5f, 1f);
+        plaque.anchoredPosition = new Vector2(0f, -TopMargin);
+        plaque.sizeDelta = new Vector2(PlaqueWidth, PlaqueHeight);
+        AddBronzePlaque(plaque, kit);
+
+        var row = DesktopKit.Fill(DesktopKit.Rect(plaque, "Row"));
+        var group = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+        group.padding = new RectOffset(8, 8, 4, 4);
+        group.spacing = 6f;
+        group.childAlignment = TextAnchor.MiddleCenter;
+        group.childControlWidth = true;
+        group.childControlHeight = true;
+        group.childForceExpandWidth = false;
+        group.childForceExpandHeight = false;
+
+        _dayToggle = kit.Button(row, "D1 · 0h ▾", KitButtonKind.Chip, KitSize.Sm, ToggleDayDrawer);
+        _dayToggle.name = "DayToggle";
+        _dayToggle.InkOverride = InGameTheme.AccentBright;
+        ConfigureCompactButton(_dayToggle, width: 118f, height: 34f, fontSize: 15f, padX: 8);
+
+        AddVerticalDivider(row);
+
+        _preview = kit.Text(
+            row,
+            "",
+            KitTextRole.Meta,
+            InGameTheme.Ink,
+            TextAlignmentOptions.MidlineLeft
+        );
+        _preview.name = "Action";
+        _preview.richText = false;
+        _preview.fontSize = 15f;
+        _preview.textWrappingMode = TextWrappingModes.Normal;
+        _preview.overflowMode = TextOverflowModes.Ellipsis;
+        _preview.maxVisibleLines = 2;
+        StyleHudText(_preview, 0.14f);
+        var previewLayout = _preview.gameObject.AddComponent<LayoutElement>();
+        previewLayout.minWidth = 140f;
+        previewLayout.flexibleWidth = 1f;
+        previewLayout.preferredHeight = 38f;
+
+        _count = kit.Text(
+            row,
+            "",
+            KitTextRole.Caption,
+            InGameTheme.InkMuted,
+            TextAlignmentOptions.MidlineRight
+        );
+        _count.name = "Count";
+        _count.richText = false;
+        _count.fontSize = 14f;
+        StyleHudText(_count, 0.12f);
+        DesktopKit.Size(_count, 54f, 34f);
+
+        AddVerticalDivider(row);
+
+        _prev = kit.Button(
+            row,
+            "◀",
+            KitButtonKind.Secondary,
+            KitSize.Sm,
+            () => _ = ObserveAsync(session.StepPreviousAsync())
+        );
+        _prev.name = "Previous";
+        ConfigureCompactButton(_prev, width: 48f, height: 34f, fontSize: 15f, padX: 4);
+
+        _next = kit.Button(
+            row,
+            _chinese ? L.ResolveChinese("▶ 下一步") : "▶ Next",
+            KitButtonKind.Primary,
+            KitSize.Sm,
+            () => _ = ObserveAsync(session.StepNextAsync())
+        );
+        _next.name = "Next";
+        ConfigureCompactButton(_next, width: 108f, height: 34f, fontSize: 15f, padX: 8);
+    }
+
+    private void BuildDayDrawer(FullRunReplayHudSnapshot snapshot, DesktopKit kit)
+    {
+        _drawer = DesktopKit.Rect(_root!.transform, "DayDrawer");
+        _drawer.anchorMin = _drawer.anchorMax = new Vector2(0.5f, 1f);
+        _drawer.pivot = new Vector2(0.5f, 1f);
+        _drawer.anchoredPosition = new Vector2(0f, -(TopMargin + PlaqueHeight + DrawerGap));
+        _drawer.sizeDelta = new Vector2(PlaqueWidth, DrawerHeight);
+        AddBronzePlaque(_drawer, kit);
+
+        var viewport = DesktopKit.Fill(DesktopKit.Rect(_drawer, "Viewport"));
+        viewport.offsetMin = new Vector2(6f, 4f);
+        viewport.offsetMax = new Vector2(-6f, -4f);
+        viewport.gameObject.AddComponent<RectMask2D>();
+
+        var content = DesktopKit.Rect(viewport, "Days");
+        content.anchorMin = new Vector2(0f, 0f);
+        content.anchorMax = new Vector2(0f, 1f);
+        content.pivot = new Vector2(0f, 0.5f);
+        content.anchoredPosition = Vector2.zero;
+        var layout = content.gameObject.AddComponent<HorizontalLayoutGroup>();
+        layout.spacing = 4f;
+        layout.childAlignment = TextAnchor.MiddleLeft;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+        var fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+        _drawerScroll = _drawer.gameObject.AddComponent<ScrollRect>();
+        _drawerScroll.viewport = viewport;
+        _drawerScroll.content = content;
+        _drawerScroll.horizontal = true;
+        _drawerScroll.vertical = false;
+        _drawerScroll.movementType = ScrollRect.MovementType.Clamped;
+        _drawerScroll.scrollSensitivity = 36f;
+
+        var count = snapshot.DaySegments.Count;
+        var innerWidth = PlaqueWidth - 12f;
+        var cellWidth = count > 0 ? Mathf.Max(52f, (innerWidth - (count - 1) * 4f) / count) : 52f;
+        foreach (var segment in snapshot.DaySegments)
+        {
+            var day = segment.Day;
+            var button = kit.Button(
+                content,
+                "D" + day,
+                KitButtonKind.Secondary,
+                KitSize.Sm,
+                () =>
+                {
+                    _drawerState.OnDaySelected();
+                    ApplyDrawerVisibility();
+                    _ = ObserveAsync(session.JumpToDayAsync(day));
+                }
+            );
+            button.name = "Day" + day;
+            ConfigureCompactButton(button, width: cellWidth, height: 30f, fontSize: 13f, padX: 4);
+
+            Image? markImage = null;
+            TextMeshProUGUI? dotFallback = null;
+            DesktopKitArt? markArt = null;
+            if (segment.PvpResult?.ToLowerInvariant() is "win" or "loss")
+            {
+                var won = string.Equals(
+                    segment.PvpResult,
+                    "win",
+                    StringComparison.OrdinalIgnoreCase
+                );
+                markArt = won ? DesktopKitArt.MarkWon : DesktopKitArt.MarkLost;
+                var markBox = DesktopKit.Rect(button.transform, "Result");
+                DesktopKit.Size(markBox, 14f, 14f);
+                markImage = markBox.gameObject.AddComponent<Image>();
+                markImage.preserveAspect = true;
+                markImage.raycastTarget = false;
+                dotFallback = kit.Text(
+                    markBox,
+                    "●",
+                    KitTextRole.Caption,
+                    won ? InGameTheme.Success : InGameTheme.Failure,
+                    TextAlignmentOptions.Center
+                );
+                DesktopKit.Fill(dotFallback.rectTransform);
+                dotFallback.fontSize = 11f;
+                dotFallback.richText = false;
+                ApplyDayMark(markImage, dotFallback, markArt.Value);
+            }
+            _days.Add(new DayCell(day, button, markImage, dotFallback, markArt));
+        }
+
+        // Collapsed by default for maximum board breathing room.
+        _drawer.gameObject.SetActive(false);
+    }
+
+    private void BuildTopRightExitButton(DesktopKit kit)
+    {
+        _exitRect = DesktopKit.Rect(_root!.transform, "ExitButton");
+        PlaceExitFallback();
+
+        var hit = _exitRect.gameObject.AddComponent<Image>();
+        hit.color = Color.clear;
+        hit.raycastTarget = true;
+
+        _exitFallbackPlate = kit.Plate(
+            _exitRect,
+            new KitLook(
+                DesktopKitArt.Plate,
+                Color.white,
+                InGameTheme.Button,
+                DesktopKitArt.Edge,
+                Color.white
+            ),
+            "FallbackPlate"
+        );
+        _exitFallbackPlate.Image.raycastTarget = false;
+
+        _exitRingContainer = DesktopKit.Fill(DesktopKit.Rect(_exitRect, "NativeRing"));
+        _exitRingContainer.gameObject.SetActive(false);
+
+        _exitIconRect = kit.Icon(_exitRect, KitIcon.Close, 18f, InGameTheme.InkBright);
+        _exitIconRect.anchorMin =
+            _exitIconRect.anchorMax =
+            _exitIconRect.pivot =
+                new Vector2(0.5f, 0.5f);
+        _exitIconRect.anchoredPosition = Vector2.zero;
+        _exitIconRect.sizeDelta = new Vector2(18f, 18f);
+        AddDropShadow(_exitIconRect.gameObject);
+
+        _exitButton = _exitRect.gameObject.AddComponent<Button>();
+        _exitButton.targetGraphic = _exitFallbackPlate.Image;
+        _exitButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        ApplyExitButtonTint(_exitButton);
+        _exitButton.onClick.AddListener(() => _ = ObserveAsync(exit()));
+    }
+
+    private void BuildFallbackTargetBadge(DesktopKit kit)
+    {
+        _badge = DesktopKit.Rect(_root!.transform, "Target");
+        _badge.anchorMin = _badge.anchorMax = _badge.pivot = new Vector2(0.5f, 0.5f);
+        _badge.sizeDelta = new Vector2(124f, 30f);
+        AddBronzePlaque(_badge, kit);
+
+        var text = _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen";
+        var label = kit.Text(
+            _badge,
+            text,
+            KitTextRole.Meta,
+            InGameTheme.AccentBright,
+            TextAlignmentOptions.Center
+        );
+        DesktopKit.Fill(label.rectTransform, inset: 4f);
+        label.richText = false;
+        label.fontSize = 15f;
+        StyleHudText(label, 0.16f);
+        NativeGameTypography.EnsureNativeTextCoverage(label, text);
+        _badge.gameObject.SetActive(false);
+    }
+
+    private void AddBronzePlaque(RectTransform target, DesktopKit kit)
+    {
+        var fallback = kit.Surface(target, KitSurface.Floating);
+        var backing = CreatePlaqueImage(target, "NativeBacking", new Vector2(2f, 2f));
+        var frame = CreatePlaqueImage(target, "NativeFrame", Vector2.zero);
+        _plaques.Add(new BronzePlaque(fallback.Image, backing, frame));
+    }
+
+    private static Image CreatePlaqueImage(RectTransform parent, string name, Vector2 inset)
+    {
+        var rect = DesktopKit.Fill(DesktopKit.Rect(parent, name));
+        rect.offsetMin = inset;
+        rect.offsetMax = -inset;
+        rect.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         var image = rect.gameObject.AddComponent<Image>();
-        image.color = color;
+        image.type = Image.Type.Sliced;
+        image.raycastTarget = false;
+        image.enabled = false;
         return image;
     }
 
-    private static Button Click(Image plate, Func<Task> action)
+    private void RefreshNativePlaquesIfReady()
     {
-        var button = plate.gameObject.AddComponent<Button>();
-        button.targetGraphic = plate;
-        button.navigation = new Navigation { mode = Navigation.Mode.None };
-        button.onClick.AddListener(() => _ = ObserveAsync(action()));
-        return button;
+        var hasNative =
+            DesktopNativeSkin.Has(DesktopSkinPart.BrownCenter)
+            && DesktopNativeSkin.Has(DesktopSkinPart.Frame);
+        if (_skinGeneration == DesktopNativeSkin.Generation)
+            return;
+        _skinGeneration = DesktopNativeSkin.Generation;
+
+        if (hasNative)
+        {
+            var brown = DesktopNativeSkin.Get(DesktopSkinPart.BrownCenter)!;
+            var frame = DesktopNativeSkin.Get(DesktopSkinPart.Frame)!;
+            var brownBevel = brown.rect.height / 38f * 100f / brown.pixelsPerUnit;
+            var frameBevel = frame.rect.height / 38f * 100f / frame.pixelsPerUnit;
+            foreach (var plaque in _plaques)
+            {
+                if (plaque.Backing == null || plaque.Frame == null)
+                    continue;
+                plaque.Backing.sprite = brown;
+                plaque.Backing.color = Color.white;
+                plaque.Backing.pixelsPerUnitMultiplier = brownBevel;
+                plaque.Backing.enabled = true;
+                plaque.Frame.sprite = frame;
+                plaque.Frame.color = Color.white;
+                plaque.Frame.pixelsPerUnitMultiplier = frameBevel;
+                plaque.Frame.enabled = true;
+                if (plaque.Fallback != null)
+                    plaque.Fallback.enabled = false;
+            }
+        }
+        else
+        {
+            foreach (var plaque in _plaques)
+            {
+                if (plaque.Backing != null)
+                    plaque.Backing.enabled = false;
+                if (plaque.Frame != null)
+                    plaque.Frame.enabled = false;
+                if (plaque.Fallback != null)
+                    plaque.Fallback.enabled = true;
+            }
+        }
+
+        foreach (var day in _days)
+        {
+            if (day.MarkImage != null && day.MarkArt is { } art)
+                ApplyDayMark(day.MarkImage, day.DotFallback, art);
+        }
+    }
+
+    private static void ApplyDayMark(
+        Image markImage,
+        TextMeshProUGUI? dotFallback,
+        DesktopKitArt art
+    )
+    {
+        var sprite = DesktopNativeSkin.KitArt(art);
+        markImage.sprite = sprite;
+        markImage.enabled = sprite != null;
+        if (dotFallback != null)
+            dotFallback.gameObject.SetActive(sprite == null);
+    }
+
+    private void SyncCanvasLayering()
+    {
+        if (_root == null || _canvas == null)
+            return;
+
+        var transition = Singleton<SearchOpponentTransition>.Instance;
+        if (transition != _nativeCanvasOwner || _nativeCanvas == null)
+        {
+            _nativeCanvasOwner = transition;
+            _nativeCanvas = transition != null ? transition.GetComponent<Canvas>() : null;
+        }
+        var nativeCanvas = _nativeCanvas;
+        if (
+            nativeCanvas != null
+            && nativeCanvas.renderMode == RenderMode.ScreenSpaceCamera
+            && nativeCanvas.worldCamera is { } camera
+            && camera != null
+            && camera.isActiveAndEnabled
+            && float.IsFinite(nativeCanvas.planeDistance)
+            && nativeCanvas.planeDistance > camera.nearClipPlane
+            && nativeCanvas.planeDistance < camera.farClipPlane
+        )
+        {
+            if (_canvas.renderMode != RenderMode.ScreenSpaceCamera)
+                _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            if (_canvas.worldCamera != camera)
+                _canvas.worldCamera = camera;
+            if (!Mathf.Approximately(_canvas.planeDistance, nativeCanvas.planeDistance))
+                _canvas.planeDistance = nativeCanvas.planeDistance;
+            if (_canvas.sortingLayerID != nativeCanvas.sortingLayerID)
+                _canvas.sortingLayerID = nativeCanvas.sortingLayerID;
+            // AboveBoard transition covers start at order 0 (new day) and 14 (PvP).
+            if (_canvas.sortingOrder != -1)
+                _canvas.sortingOrder = -1;
+            var layer = ObjectLayers.aboveBoardLayer;
+            if (_root.layer != layer)
+            {
+                _root.layer = layer;
+                Helpers.UpdateLayerRecursive(_root, layer);
+            }
+            return;
+        }
+
+        if (_canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        if (_canvas.worldCamera != null)
+            _canvas.worldCamera = null;
+        if (_canvas.sortingOrder != FallbackSortingOrder)
+            _canvas.sortingOrder = FallbackSortingOrder;
+    }
+
+    private void SyncExitButtonAnchor()
+    {
+        if (_exitRect == null || _canvas == null || _root == null)
+            return;
+
+        if (
+            (_exitAnchor == null || !_exitAnchor.gameObject.activeInHierarchy)
+            && Time.unscaledTime >= _nextAnchorCheck
+        )
+        {
+            _nextAnchorCheck = Time.unscaledTime + AnchorRetryInterval;
+            _exitAnchor = TouchNativeHud.FindSettingsButton(out _);
+            _exitAnchorRect = _exitAnchor?.GetComponent<RectTransform>();
+            _exitAnchorCanvas = _exitAnchorRect?.GetComponentInParent<Canvas>()?.rootCanvas;
+            _lastExitAnchorKey = default;
+        }
+
+        if (
+            _exitAnchor == null
+            || _exitAnchorRect == null
+            || _exitAnchorCanvas == null
+            || !_exitAnchor.gameObject.activeInHierarchy
+        )
+        {
+            if (_exitUsingNativeRing)
+                SwitchExitToFallback();
+            return;
+        }
+
+        var gearScreen = ReadScreenRect(_exitAnchorRect, _exitAnchorCanvas);
+        if (gearScreen.width <= 1f || gearScreen.height <= 1f)
+        {
+            if (_exitUsingNativeRing)
+                SwitchExitToFallback();
+            return;
+        }
+
+        var leftEdge = FindLeftmostTopBarEdge(_exitAnchor, _exitAnchorCanvas, gearScreen);
+        var key = new Vector4(leftEdge, gearScreen.center.y, gearScreen.width, gearScreen.height);
+        if (
+            _exitUsingNativeRing
+            && _lastExitScreenW == Screen.width
+            && _lastExitScreenH == Screen.height
+            && Vector4.SqrMagnitude(key - _lastExitAnchorKey) < 0.25f
+        )
+            return;
+
+        var uiCamera =
+            _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+        var rootRect = (RectTransform)_root.transform;
+        var gapPixels = Mathf.Max(6f, gearScreen.width * 0.14f);
+        var targetCenter = new Vector2(
+            leftEdge - gapPixels - gearScreen.width * 0.5f,
+            gearScreen.center.y
+        );
+        if (
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rootRect,
+                targetCenter,
+                uiCamera,
+                out var localCenter
+            )
+        )
+        {
+            if (_exitUsingNativeRing)
+                SwitchExitToFallback();
+            return;
+        }
+
+        var scale = _canvas.scaleFactor > 0.001f ? _canvas.scaleFactor : 1f;
+        var canvasSize = new Vector2(gearScreen.width / scale, gearScreen.height / scale);
+        if (!_exitUsingNativeRing)
+            ApplyNativeRingArt(_exitAnchor, _exitAnchorRect, _exitAnchorCanvas, canvasSize);
+
+        _exitRect.anchorMin = _exitRect.anchorMax = _exitRect.pivot = new Vector2(0.5f, 0.5f);
+        _exitRect.sizeDelta = canvasSize;
+        _exitRect.anchoredPosition = new Vector2(
+            Mathf.Clamp(
+                localCenter.x,
+                rootRect.rect.xMin + canvasSize.x * 0.5f,
+                rootRect.rect.xMax - canvasSize.x * 0.5f
+            ),
+            Mathf.Clamp(
+                localCenter.y,
+                rootRect.rect.yMin + canvasSize.y * 0.5f,
+                rootRect.rect.yMax - canvasSize.y * 0.5f
+            )
+        );
+        if (_exitIconRect != null)
+        {
+            var iconSide = Mathf.Clamp(Mathf.Min(canvasSize.x, canvasSize.y) * 0.44f, 14f, 24f);
+            _exitIconRect.sizeDelta = new Vector2(iconSide, iconSide);
+        }
+        _lastExitScreenW = Screen.width;
+        _lastExitScreenH = Screen.height;
+        _lastExitAnchorKey = key;
+    }
+
+    private void ApplyNativeRingArt(
+        Button gear,
+        RectTransform gearRect,
+        Canvas gearCanvas,
+        Vector2 canvasSize
+    )
+    {
+        if (_exitRingContainer == null || _exitButton == null)
+            return;
+
+        for (var i = _exitRingContainer.childCount - 1; i >= 0; i--)
+            UnityEngine.Object.Destroy(_exitRingContainer.GetChild(i).gameObject);
+
+        var art = TouchNativeArt.RoundArtFor(gear, gearRect, gearCanvas);
+        if (art.Layers.Count == 0)
+        {
+            SwitchExitToFallback();
+            return;
+        }
+
+        Image? primaryGraphic = null;
+        foreach (var layer in art.Layers)
+        {
+            var part = DesktopKit.Rect(_exitRingContainer, "RingLayer");
+            part.anchorMin = new Vector2(0f, 1f);
+            part.anchorMax = new Vector2(0f, 1f);
+            part.pivot = new Vector2(0f, 1f);
+            part.anchoredPosition = new Vector2(
+                layer.Bounds.Left * canvasSize.x,
+                -layer.Bounds.Top * canvasSize.y
+            );
+            part.sizeDelta = new Vector2(
+                layer.Bounds.Width * canvasSize.x,
+                layer.Bounds.Height * canvasSize.y
+            );
+            var image = part.gameObject.AddComponent<Image>();
+            image.sprite = layer.Sprite;
+            image.color = layer.Color;
+            image.raycastTarget = false;
+            primaryGraphic ??= image;
+        }
+
+        if (_root != null && _canvas?.renderMode == RenderMode.ScreenSpaceCamera)
+            Helpers.UpdateLayerRecursive(_exitRingContainer.gameObject, _root.layer);
+
+        _exitRingContainer.gameObject.SetActive(true);
+        if (_exitFallbackPlate != null)
+            _exitFallbackPlate.Image.gameObject.SetActive(false);
+        _exitIconRect?.SetAsLastSibling();
+        _exitButton.targetGraphic = primaryGraphic ?? _exitButton.targetGraphic;
+        _exitUsingNativeRing = true;
+    }
+
+    private void SwitchExitToFallback()
+    {
+        _exitUsingNativeRing = false;
+        _lastExitAnchorKey = default;
+        if (_exitRingContainer != null)
+            _exitRingContainer.gameObject.SetActive(false);
+        if (_exitFallbackPlate != null)
+        {
+            _exitFallbackPlate.Image.gameObject.SetActive(true);
+            if (_exitButton != null)
+                _exitButton.targetGraphic = _exitFallbackPlate.Image;
+        }
+        PlaceExitFallback();
+        if (_exitIconRect != null)
+            _exitIconRect.sizeDelta = new Vector2(18f, 18f);
+    }
+
+    private void PlaceExitFallback()
+    {
+        if (_exitRect == null)
+            return;
+        _exitRect.anchorMin = _exitRect.anchorMax = _exitRect.pivot = new Vector2(1f, 1f);
+        _exitRect.sizeDelta = new Vector2(FallbackExitSize, FallbackExitSize);
+        _exitRect.anchoredPosition = new Vector2(-FallbackExitOffset, -FallbackExitOffset);
+    }
+
+    // Check active sibling buttons in the settings bar (such as BppPanelDockButtonsController's
+    // Ten-Win Builds or Collection buttons) so Exit sits cleanly to their left without overlap.
+    private float FindLeftmostTopBarEdge(Button gear, Canvas gearCanvas, Rect gearScreen)
+    {
+        var minX = gearScreen.xMin;
+        var parent = gear.transform.parent;
+        if (parent == null)
+            return minX;
+        var maxReach = gearScreen.width * 4f;
+        for (var i = 0; i < parent.childCount; i++)
+        {
+            var child = parent.GetChild(i);
+            if (child == gear.transform || !child.gameObject.activeInHierarchy)
+                continue;
+            if (child.GetComponent<Button>() == null || child is not RectTransform rect)
+                continue;
+            var sibling = ReadScreenRect(rect, gearCanvas);
+            if (sibling.width <= 1f || sibling.height <= 1f)
+                continue;
+            var sameRow = sibling.yMin < gearScreen.yMax && gearScreen.yMin < sibling.yMax;
+            if (sameRow && sibling.xMin < minX && gearScreen.xMin - sibling.xMin <= maxReach)
+                minX = sibling.xMin;
+        }
+        return minX;
+    }
+
+    private Rect ReadScreenRect(RectTransform rect, Canvas rootCanvas)
+    {
+        var camera =
+            rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : rootCanvas.worldCamera;
+        rect.GetWorldCorners(_cornerScratch);
+        var minX = float.PositiveInfinity;
+        var maxX = float.NegativeInfinity;
+        var minY = float.PositiveInfinity;
+        var maxY = float.NegativeInfinity;
+        for (var i = 0; i < _cornerScratch.Length; i++)
+        {
+            var screen = RectTransformUtility.WorldToScreenPoint(camera, _cornerScratch[i]);
+            if (screen.x < minX)
+                minX = screen.x;
+            if (screen.x > maxX)
+                maxX = screen.x;
+            if (screen.y < minY)
+                minY = screen.y;
+            if (screen.y > maxY)
+                maxY = screen.y;
+        }
+        return float.IsFinite(minX) && float.IsFinite(maxX)
+            ? Rect.MinMaxRect(minX, minY, maxX, maxY)
+            : Rect.zero;
+    }
+
+    private void ToggleDayDrawer()
+    {
+        _drawerState.Toggle(_days.Count);
+        ApplyDrawerVisibility();
+        if (_shown?.CurrentStep is { } step)
+            UpdateDayToggleLabel(step);
+    }
+
+    private void ApplyDrawerVisibility()
+    {
+        if (_drawer != null)
+            _drawer.gameObject.SetActive(_drawerState.IsExpanded && _days.Count > 0);
+    }
+
+    private void UpdateDayToggleLabel(FullRunReplayStep step)
+    {
+        var text = FullRunReplayHudText.FormatDayToggle(
+            step,
+            _days.Count > 0,
+            _drawerState.IsExpanded
+        );
+        _dayToggle.Label = text;
+        if (_dayToggle.GetComponentInChildren<TextMeshProUGUI>(true) is { } label)
+            NativeGameTypography.EnsureNativeTextCoverage(label, text);
+    }
+
+    private void Bind(FullRunReplayHudSnapshot s)
+    {
+        _drawerState.OnPhaseChanged(s.Phase);
+        ApplyDrawerVisibility();
+
+        var step = s.CurrentStep!;
+        UpdateDayToggleLabel(step);
+
+        _preview.text = Localize(
+            FullRunReplayHudText.FormatPreview(
+                s,
+                _chinese,
+                DesktopFullRunReplayHost.TryResolveCardName
+            )
+        );
+        NativeGameTypography.EnsureNativeTextCoverage(_preview, _preview.text);
+        _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
+
+        var nextLabel = Localize(FullRunReplayHudText.FormatNextButton(s, _chinese));
+        _next.Label = nextLabel;
+        if (_next.GetComponentInChildren<TextMeshProUGUI>(true) is { } nextText)
+            NativeGameTypography.EnsureNativeTextCoverage(nextText, nextLabel);
+
+        _prev.interactable = s.CanStepPrev;
+        _next.interactable = s.CanStepNext || s.Phase == PlayingPvp;
+        _dayToggle.interactable = _days.Count > 0 && s.Phase is Ready or Faulted;
+
+        for (var i = 0; i < _days.Count; i++)
+        {
+            var cell = _days[i];
+            var current = cell.Day == step.Day;
+            cell.Button.interactable = s.Phase is Ready or Faulted;
+            cell.Button.On = current;
+            if (current && _shown?.CurrentStep?.Day != cell.Day && _days.Count > 1)
+                _drawerScroll.horizontalNormalizedPosition = (float)i / (_days.Count - 1);
+        }
+    }
+
+    private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
+
+    private void Highlight(string? id)
+    {
+        var nativeHighlightActive = updateNativeHighlight(id);
+        if (nativeHighlightActive)
+        {
+            _badge.gameObject.SetActive(false);
+            return;
+        }
+        if (
+            id != null
+            && DesktopFullRunReplayHost.TryGetCardWorldPosition(id) is { } world
+            && Camera.main is { } camera
+            && camera != null
+            && _root != null
+            && _canvas != null
+        )
+        {
+            var point = camera.WorldToScreenPoint(world);
+            var root = (RectTransform)_root.transform;
+            var uiCamera =
+                _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+            if (
+                point.z > 0
+                && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    root,
+                    point,
+                    uiCamera,
+                    out var local
+                )
+                && root.rect.Contains(local)
+            )
+            {
+                _badge.anchoredPosition = new(
+                    Mathf.Clamp(local.x, root.rect.xMin + 64f, root.rect.xMax - 64f),
+                    Mathf.Min(root.rect.yMax - 18f, local.y + 62f)
+                );
+                _badge.gameObject.SetActive(true);
+                return;
+            }
+        }
+        _badge.gameObject.SetActive(false);
+    }
+
+    private static void ConfigureCompactButton(
+        KitButton button,
+        float width,
+        float height,
+        float fontSize,
+        int padX
+    )
+    {
+        DesktopKit.Size(button, width, height);
+        if (button.GetComponent<HorizontalLayoutGroup>() is { } group)
+        {
+            group.padding = new RectOffset(padX, padX, 0, 0);
+            group.spacing = 4f;
+        }
+        if (button.GetComponentInChildren<TextMeshProUGUI>(true) is { } label)
+        {
+            label.fontSize = fontSize;
+            label.richText = false;
+            StyleHudText(label, 0.14f);
+            NativeGameTypography.EnsureNativeTextCoverage(label, label.text);
+        }
+    }
+
+    private static void AddVerticalDivider(Transform parent)
+    {
+        var rect = DesktopKit.Rect(parent, "Divider");
+        DesktopKit.Size(rect, 1f, 24f);
+        var image = rect.gameObject.AddComponent<Image>();
+        image.color = InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.36f);
+        image.raycastTarget = false;
+    }
+
+    private static void StyleHudText(TextMeshProUGUI label, float outlineWidth)
+    {
+        label.outlineColor = InGameTheme.Outline;
+        label.outlineWidth = outlineWidth;
+        AddDropShadow(label.gameObject);
+    }
+
+    private static void AddDropShadow(GameObject target)
+    {
+        var shadow = target.AddComponent<Shadow>();
+        shadow.effectColor = InGameTheme.WithAlpha(InGameTheme.Outline, 0.72f);
+        shadow.effectDistance = new Vector2(1f, -1f);
+    }
+
+    private static void ApplyExitButtonTint(Button button)
+    {
+        var spec = BppDockButtonVisuals.ResolveColors();
+        button.transition = Selectable.Transition.ColorTint;
+        button.colors = new ColorBlock
+        {
+            normalColor = spec.Normal,
+            highlightedColor = spec.Highlighted,
+            pressedColor = spec.Pressed,
+            selectedColor = spec.Selected,
+            disabledColor = spec.Disabled,
+            colorMultiplier = 1f,
+            fadeDuration = spec.FadeDuration,
+        };
     }
 
     private static async Task ObserveAsync(Task action)
@@ -262,94 +952,40 @@ internal sealed class DesktopFullRunReplayHud(FullRunReplaySession session, Func
         }
     }
 
-    private void Bind(FullRunReplayHudSnapshot s)
-    {
-        var step = s.CurrentStep!;
-        _context.text = $"D{step.Day} · {step.Hour}h · {Localize(step.FormatStateLabel(_chinese))}";
-        _preview.text = Localize(Preview(s, step));
-        NativeGameTypography.EnsureNativeTextCoverage(_context, _context.text);
-        NativeGameTypography.EnsureNativeTextCoverage(_preview, _preview.text);
-        _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
-        _prev.interactable = s.CanStepPrev;
-        _next.interactable = s.CanStepNext || s.Phase == PlayingPvp;
-        for (var i = 0; i < _days.Count; i++)
-        {
-            var (day, button, plate) = _days[i];
-            var current = day == step.Day;
-            button.interactable = s.Phase is Ready or Faulted;
-            plate.color = current
-                ? InGameTheme.ChipActive
-                : InGameTheme.WithAlpha(InGameTheme.Panel, .9f);
-        }
-    }
-
-    private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
-
-    private string Preview(FullRunReplayHudSnapshot s, FullRunReplayStep step)
-    {
-        if (s.StatusMessage is { Length: > 0 } message)
-            return message;
-        if (s.UpcomingStep == null && !s.IsCurrentStepPlayablePvp && s.Phase != PlayingPvp)
-            return _chinese ? "对局结束" : "Run complete";
-        if (step.Kind == FullRunReplayStepKind.PveCombat)
-            return step.FormatUpcomingAction(_chinese);
-        if (step.Kind == FullRunReplayStepKind.PvpCombat)
-        {
-            var hint =
-                s.Phase == PlayingPvp ? (_chinese ? "点下一步跳过战斗" : "Next to skip")
-                : s.IsCurrentStepPlayablePvp ? (_chinese ? "点下一步播放战斗" : "Next to play")
-                : "";
-            return step.FormatUpcomingAction(_chinese) + (hint.Length == 0 ? "" : "\n" + hint);
-        }
-        return s.UpcomingStep is { } upcoming
-                ? (_chinese ? "即将：" : "Next: ")
-                    + upcoming.FormatUpcomingAction(
-                        _chinese,
-                        DesktopFullRunReplayHost.TryResolveCardName
-                    )
-            : _chinese ? "对局结束"
-            : "Run complete";
-    }
-
-    private void Highlight(string? id)
-    {
-        if (
-            id != null
-            && DesktopFullRunReplayHost.TryGetCardWorldPosition(id) is { } world
-            && Camera.main is { } camera
-            && camera != null
-        )
-        {
-            var point = camera.WorldToScreenPoint(world);
-            var root = (RectTransform)_root!.transform;
-            if (
-                point.z > 0
-                && RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    root,
-                    point,
-                    null,
-                    out var local
-                )
-                && root.rect.Contains(local)
-            )
-            {
-                _badge.anchoredPosition = new(
-                    Mathf.Clamp(local.x, root.rect.xMin + 57, root.rect.xMax - 57),
-                    Mathf.Min(root.rect.yMax - 15, local.y + 62)
-                );
-                _badge.gameObject.SetActive(true);
-                return;
-            }
-        }
-        _badge.gameObject.SetActive(false);
-    }
-
     public void Dispose()
     {
+        updateNativeHighlight(null);
+        _drawerState.Collapse();
         if (_root != null)
             UnityEngine.Object.Destroy(_root);
         _root = null;
+        _canvas = null;
+        _kit = null;
         _shown = null;
+        _nativeCanvasOwner = null;
+        _nativeCanvas = null;
+        _exitRect = null;
+        _exitButton = null;
+        _exitFallbackPlate = null;
+        _exitRingContainer = null;
+        _exitIconRect = null;
+        _exitAnchor = null;
+        _exitAnchorRect = null;
+        _exitAnchorCanvas = null;
+        _exitUsingNativeRing = false;
+        _lastExitAnchorKey = default;
+        _skinGeneration = -1;
         _days.Clear();
+        _plaques.Clear();
     }
+
+    private readonly record struct DayCell(
+        int Day,
+        KitButton Button,
+        Image? MarkImage,
+        TextMeshProUGUI? DotFallback,
+        DesktopKitArt? MarkArt
+    );
+
+    private readonly record struct BronzePlaque(Image? Fallback, Image? Backing, Image? Frame);
 }

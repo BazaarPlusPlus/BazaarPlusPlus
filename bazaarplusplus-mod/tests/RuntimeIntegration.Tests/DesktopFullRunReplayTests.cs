@@ -159,6 +159,12 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             m => m.DeclaringType == typeof(DesktopFullRunReplayRuntime) && m.Name == "StartAsync"
         );
         var hud = typeof(DesktopFullRunReplayHud);
+        Assert.Equal(
+            145,
+            (int)
+                hud.GetField("FallbackSortingOrder", BindingFlags.Static | BindingFlags.NonPublic)!
+                    .GetRawConstantValue()!
+        );
         Assert.Contains(
             Members(AccessTools.DeclaredMethod(hud, "Tick")),
             m => m.Name == "get_HighlightInstanceId"
@@ -167,6 +173,59 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             Members(AccessTools.DeclaredMethod(hud, "Highlight")),
             m => m.Name == "WorldToScreenPoint"
         );
+        var hudMembers = hud.GetMethods(
+                BindingFlags.Instance
+                    | BindingFlags.Static
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly
+            )
+            .Where(m => m.GetMethodBody() != null)
+            .SelectMany(Members)
+            .Select(m => $"{m.DeclaringType?.Name}.{m.Name}")
+            .ToArray();
+        foreach (
+            var expected in new[]
+            {
+                "DesktopNativeSkin.Request",
+                "DesktopNativeSkin.Poll",
+                "DesktopKit.Tick",
+                "ObjectLayers.get_aboveBoardLayer",
+                "TouchNativeHud.FindSettingsButton",
+                "TouchNativeArt.RoundArtFor",
+                "FullRunReplayDrawerState.Toggle",
+                "FullRunReplayDrawerState.OnPhaseChanged",
+            }
+        )
+            Assert.Contains(expected, hudMembers);
+
+        var host = typeof(DesktopFullRunReplayHost);
+        var hostHighlightMembers = host.GetNestedTypes(BindingFlags.NonPublic)
+            .SelectMany(t =>
+                t.GetMethods(
+                    BindingFlags.Instance
+                        | BindingFlags.Public
+                        | BindingFlags.NonPublic
+                        | BindingFlags.DeclaredOnly
+                )
+            )
+            .Where(m => m.GetMethodBody() != null)
+            .SelectMany(Members)
+            .Select(m => $"{m.DeclaringType?.Name}.{m.Name}")
+            .ToArray();
+        foreach (
+            var expected in new[]
+            {
+                "EncounterCardVFXController.OnHoverEnter",
+                "EncounterCardVFXController.OnHoverExit",
+                "CardVFXController.PlayHintEffectVFX",
+                "CardVFXController.StopHintEffectVFX",
+                "FocusIndicator.Show",
+                "FocusIndicator.Hide",
+            }
+        )
+            Assert.Contains(expected, hostHighlightMembers);
+
         var keys = Members(AccessTools.DeclaredMethod(hud, "HandleKeys"))
             .Select(m => m.Name)
             .ToList();

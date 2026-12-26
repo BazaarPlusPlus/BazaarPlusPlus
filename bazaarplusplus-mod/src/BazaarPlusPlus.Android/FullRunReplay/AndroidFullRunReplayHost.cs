@@ -14,6 +14,8 @@ using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
+using Il2CppTheBazaar.Game.Cards;
+using Il2CppTheBazaar.Inputs.Navigation;
 using UnityEngine;
 using Cards = Il2CppSystem.Collections.Generic.List<Il2CppBazaarGameClient.Domain.Models.Cards.Card>;
 
@@ -26,9 +28,18 @@ internal sealed class AndroidFullRunReplayHost(
 ) : IFullRunReplayHost
 {
     private readonly AndroidReplayOpponent _opponent = new();
+    private readonly FullRunReplayHighlightCoordinator<
+        CardController,
+        EncounterCardVFXController,
+        CardVFXController
+    > _highlight = new(AndroidHighlightAdapter.Instance);
     private AndroidReplayBootstrapContext? _context;
     private FullRunReplayTimeline? _timeline;
     private Cards? _previousEntities;
+
+    internal bool UpdateNativeHighlight(string? instanceId) => _highlight.Update(instanceId);
+
+    internal void ClearNativeHighlight() => _highlight.Clear();
 
     private static Cards SnapshotCards()
     {
@@ -138,6 +149,7 @@ internal sealed class AndroidFullRunReplayHost(
 
     public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
     {
+        _highlight.Clear();
         if (fastForward)
             _previousEntities ??= SnapshotCards();
         else if (_previousEntities != null)
@@ -354,6 +366,7 @@ internal sealed class AndroidFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
         Data.ResetRunData();
@@ -370,6 +383,7 @@ internal sealed class AndroidFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         var catalog = new SavedReplayCatalog(composition.Battles, composition.Replays);
         using var lease =
             composition.ReplayGate.TryAcquirePlayback()
@@ -440,6 +454,7 @@ internal sealed class AndroidFullRunReplayHost(
             {
                 AndroidReplayPlaybackUi.ClearBoardUi();
                 _opponent.Cleanup(battle.BattleId);
+                _highlight.Clear();
                 if (!exiting())
                     await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
             }
@@ -450,6 +465,7 @@ internal sealed class AndroidFullRunReplayHost(
     {
         try
         {
+            _highlight.Clear();
             if (_timeline != null)
             {
                 try
@@ -507,16 +523,154 @@ internal sealed class AndroidFullRunReplayHost(
         try
         {
             if (
-                Data.ContainsCard(instanceId)
-                && Data.GetCard(instanceId) is { WasCollected: false } card
-                && Data.CardAndSkillLookup?.GetCardController(card)
-                    is { WasCollected: false } controller
+                TryResolveCardController(instanceId) is { WasCollected: false } controller
                 && controller.transform is { WasCollected: false } transform
-                && controller.gameObject.activeInHierarchy
             )
                 return transform.position;
         }
         catch (Exception) { }
         return null;
+    }
+
+    internal static CardController? TryResolveCardController(string instanceId)
+    {
+        try
+        {
+            if (
+                BoardManager.Instance is { WasCollected: false }
+                && Data.ContainsCard(instanceId)
+                && Data.GetCard(instanceId) is { WasCollected: false } card
+                && Data.CardAndSkillLookup?.GetCardController(card)
+                    is { WasCollected: false } controller
+                && controller.gameObject is { WasCollected: false } go
+                && go.activeInHierarchy
+            )
+                return controller;
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    private sealed class AndroidHighlightAdapter
+        : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
+    {
+        internal static readonly AndroidHighlightAdapter Instance = new();
+
+        public CardController? ResolveLiveCard(string instanceId) =>
+            TryResolveCardController(instanceId);
+
+        public bool IsCardAlive(CardController? card)
+        {
+            try
+            {
+                return card is { WasCollected: false }
+                    && card.gameObject is { WasCollected: false } go
+                    && go.activeInHierarchy;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public bool IsSameCard(CardController? first, CardController? second) =>
+            first is { WasCollected: false }
+            && second is { WasCollected: false }
+            && first.Pointer == second.Pointer;
+
+        public EncounterCardVFXController? FindEncounterVfx(CardController card)
+        {
+            try
+            {
+                var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
+                return vfx is { WasCollected: false } ? vfx : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) =>
+            vfx is { WasCollected: false };
+
+        public void EnterEncounterHover(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                vfx.OnHoverEnter();
+            }
+            catch (Exception) { }
+        }
+
+        public void ExitEncounterHover(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                vfx.OnHoverExit();
+            }
+            catch (Exception) { }
+        }
+
+        public CardVFXController? FindHintVfx(CardController card)
+        {
+            try
+            {
+                var vfx = card.VFXController;
+                return
+                    vfx is { WasCollected: false } && vfx.hintEffectVFX is { WasCollected: false }
+                    ? vfx
+                    : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public bool IsCardVfxAlive(CardVFXController? vfx) => vfx is { WasCollected: false };
+
+        public void PlayHintVfx(CardVFXController vfx)
+        {
+            try
+            {
+                vfx.PlayHintEffectVFX();
+            }
+            catch (Exception) { }
+        }
+
+        public void StopHintVfx(CardVFXController vfx)
+        {
+            try
+            {
+                vfx.StopHintEffectVFX();
+            }
+            catch (Exception) { }
+        }
+
+        public bool TryShowFocusIndicator(CardController card)
+        {
+            try
+            {
+                if (FocusIndicator.Instance is not { WasCollected: false })
+                    return false;
+                FocusIndicator.Show(card, FocusSide.Up);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void HideFocusIndicator()
+        {
+            try
+            {
+                if (FocusIndicator.Instance is { WasCollected: false })
+                    FocusIndicator.Hide();
+            }
+            catch (Exception) { }
+        }
     }
 }

@@ -14,8 +14,9 @@ public static class HudVisibility
         NativeHudState native,
         bool panelOpen,
         bool playing,
-        bool anchorAvailable
-    ) => anchorAvailable && !playing && TouchControls(native, panelOpen);
+        bool anchorAvailable,
+        bool fullRunReplayActive = false
+    ) => anchorAvailable && !playing && !fullRunReplayActive && TouchControls(native, panelOpen);
 
     public static bool TouchCombatClock(NativeHudState native, bool panelOpen, bool eligible) =>
         eligible && TouchControls(native, panelOpen);

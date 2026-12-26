@@ -131,7 +131,57 @@ public static class TouchHudLayout
     public const float RowHeightDp = 52f;
 
     public const float RowTimeWidthDp = 96f;
+
+    public const float FullRunPlaqueMaxWidthDp = 620f;
+
+    public const float FullRunPlaqueHeightDp = 48f;
+
+    public static FullRunReplayHudLayout FullRunReplay(TouchMetrics metrics, TouchRect? gear)
+    {
+        var safe = metrics.SafeArea;
+        var height = Math.Max(metrics.Dp(FullRunPlaqueHeightDp), metrics.MinTarget);
+        var top = safe.Top + metrics.Dp(6);
+        var gap = metrics.Dp(8);
+
+        TouchRect exitButton;
+        bool anchored;
+        if (
+            gear is { } g
+            && float.IsFinite(g.Left)
+            && float.IsFinite(g.Top)
+            && float.IsFinite(g.Width)
+            && float.IsFinite(g.Height)
+            && g.Width > 0.01f
+            && g.Height > 0.01f
+        )
+        {
+            exitButton = ShortcutBeside(metrics, g);
+            anchored = true;
+        }
+        else
+        {
+            var size = metrics.MinTarget;
+            exitButton = new TouchRect(safe.Right - size - gap, top, size, size);
+            anchored = false;
+        }
+
+        var availableRight = exitButton.Left - gap;
+        var maxAllowedWidth = Math.Max(metrics.Dp(260), availableRight - safe.Left);
+        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), maxAllowedWidth);
+        var centeredLeft = safe.Left + (safe.Width - width) / 2f;
+        var left = Math.Clamp(centeredLeft, safe.Left, Math.Max(safe.Left, availableRight - width));
+        var plaque = new TouchRect(left, top, width, height);
+        var drawer = new TouchRect(left, plaque.Bottom + metrics.Dp(4), width, height);
+        return new FullRunReplayHudLayout(plaque, drawer, exitButton, anchored);
+    }
 }
+
+public readonly record struct FullRunReplayHudLayout(
+    TouchRect Plaque,
+    TouchRect Drawer,
+    TouchRect ExitButton,
+    bool ExitAnchoredToGear
+);
 
 public readonly record struct PlaybackLayout(
     TouchRect Panel,

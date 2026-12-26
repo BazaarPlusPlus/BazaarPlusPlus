@@ -13,6 +13,8 @@ using BazaarPlusPlus.Game.CombatReplay.Warmup;
 using MessagePack;
 using TheBazaar;
 using TheBazaar.AppFramework;
+using TheBazaar.Game.Cards;
+using TheBazaar.Inputs.Navigation;
 using UnityEngine;
 using Cards = System.Collections.Generic.List<BazaarGameClient.Domain.Models.Cards.Card>;
 
@@ -26,9 +28,18 @@ internal sealed class DesktopFullRunReplayHost(
 ) : IFullRunReplayHost
 {
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
+    private readonly FullRunReplayHighlightCoordinator<
+        CardController,
+        EncounterCardVFXController,
+        CardVFXController
+    > _highlight = new(DesktopHighlightAdapter.Instance);
     private ReplayBootstrapContext? _context;
     private FullRunReplayTimeline? _timeline;
     private Cards? _previousEntities;
+
+    internal bool UpdateNativeHighlight(string? instanceId) => _highlight.Update(instanceId);
+
+    internal void ClearNativeHighlight() => _highlight.Clear();
 
     private static Cards SnapshotCards() =>
         Data.Entities.Values.Where(card => card != null).ToList();
@@ -137,6 +148,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
     {
+        _highlight.Clear();
         if (fastForward)
             _previousEntities ??= SnapshotCards();
         else if (_previousEntities != null)
@@ -351,6 +363,7 @@ internal sealed class DesktopFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
         Data.ResetRunData();
@@ -367,6 +380,7 @@ internal sealed class DesktopFullRunReplayHost(
         CancellationToken ct
     )
     {
+        _highlight.Clear();
         using var lease =
             gate.TryAcquirePlayback()
             ?? throw new InvalidOperationException("Replay storage busy.");
@@ -434,6 +448,7 @@ internal sealed class DesktopFullRunReplayHost(
                 PlaybackUiState.InitializedBoardUiControllers.Clear();
                 ReplayOpeningStateRestorer.Cleanup();
                 _opponent.Cleanup(battle.BattleId);
+                _highlight.Clear();
                 if (!exiting())
                     await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
             }
@@ -444,6 +459,7 @@ internal sealed class DesktopFullRunReplayHost(
     {
         try
         {
+            _highlight.Clear();
             if (_timeline != null)
             {
                 try
@@ -485,11 +501,109 @@ internal sealed class DesktopFullRunReplayHost(
 
     public static Vector3? TryGetCardWorldPosition(string instanceId)
     {
+        var controller = TryResolveCardController(instanceId);
+        return controller != null ? controller.transform.position : null;
+    }
+
+    internal static CardController? TryResolveCardController(string instanceId)
+    {
+        if (Singleton<BoardManager>.Instance == null)
+            return null;
         if (FindCard(instanceId) is not { } card)
             return null;
         var controller = Data.CardAndSkillLookup?.GetCardController(card);
-        return controller != null && controller.gameObject.activeInHierarchy
-            ? controller.transform.position
-            : null;
+        return controller != null && controller.gameObject.activeInHierarchy ? controller : null;
+    }
+
+    private sealed class DesktopHighlightAdapter
+        : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
+    {
+        internal static readonly DesktopHighlightAdapter Instance = new();
+
+        public CardController? ResolveLiveCard(string instanceId) =>
+            TryResolveCardController(instanceId);
+
+        public bool IsCardAlive(CardController? card) =>
+            card != null && card.gameObject.activeInHierarchy;
+
+        public bool IsSameCard(CardController? first, CardController? second) =>
+            ReferenceEquals(first, second);
+
+        public EncounterCardVFXController? FindEncounterVfx(CardController card)
+        {
+            var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
+            return vfx != null ? vfx : null;
+        }
+
+        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) => vfx != null;
+
+        public void EnterEncounterHover(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                vfx.OnHoverEnter();
+            }
+            catch (Exception) { }
+        }
+
+        public void ExitEncounterHover(EncounterCardVFXController vfx)
+        {
+            try
+            {
+                vfx.OnHoverExit();
+            }
+            catch (Exception) { }
+        }
+
+        public CardVFXController? FindHintVfx(CardController card)
+        {
+            var vfx = card.VFXController;
+            return vfx != null && vfx.hintEffectVFX != null ? vfx : null;
+        }
+
+        public bool IsCardVfxAlive(CardVFXController? vfx) => vfx != null;
+
+        public void PlayHintVfx(CardVFXController vfx)
+        {
+            try
+            {
+                vfx.PlayHintEffectVFX();
+            }
+            catch (Exception) { }
+        }
+
+        public void StopHintVfx(CardVFXController vfx)
+        {
+            try
+            {
+                vfx.StopHintEffectVFX();
+            }
+            catch (Exception) { }
+        }
+
+        public bool TryShowFocusIndicator(CardController card)
+        {
+            try
+            {
+                if (FocusIndicator.Instance == null)
+                    return false;
+                FocusIndicator.Show(card, FocusSide.Up);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public void HideFocusIndicator()
+        {
+            try
+            {
+                if (FocusIndicator.Instance != null)
+                    FocusIndicator.Hide();
+            }
+            catch (Exception) { }
+        }
     }
 }

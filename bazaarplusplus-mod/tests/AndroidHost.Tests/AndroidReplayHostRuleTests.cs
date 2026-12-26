@@ -125,6 +125,87 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.Contains(sanitize, c => c.Name == "RemoveAt");
         Assert.Contains(Calls("ApplyStepAsync"), c => c.Name == "SanitizeSimEvents");
         Assert.Equal(2, Calls("PlayPvpCombatAsync").Count(c => c.Name == "SanitizeSimEvents"));
+        foreach (
+            var name in new[]
+            {
+                "ApplyStepAsync",
+                "ResetToStepAsync",
+                "PlayPvpCombatAsync",
+                "ExitRunSceneAsync",
+            }
+        )
+            Assert.Contains(Calls(name), c => c.Name == "Clear");
+    }
+
+    [Fact]
+    public void Full_run_native_ui_uses_3d_highlight_layer_149_and_hides_touch_shortcuts()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+
+        var highlightCalls = host.GetTypes()
+            .Where(type =>
+                type.FullName.Contains("AndroidFullRunReplayHost", StringComparison.Ordinal)
+            )
+            .SelectMany(type => type.Methods)
+            .Where(method => method.HasBody)
+            .SelectMany(method => method.Body.Instructions)
+            .Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        foreach (
+            var expected in new[]
+            {
+                "EncounterCardVFXController.OnHoverEnter",
+                "EncounterCardVFXController.OnHoverExit",
+                "CardVFXController.PlayHintEffectVFX",
+                "CardVFXController.StopHintEffectVFX",
+                "FocusIndicator.Show",
+                "FocusIndicator.Hide",
+            }
+        )
+            Assert.Contains(expected, highlightCalls);
+
+        var hudType = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
+        var sortingOrder = hudType.Fields.Single(f => f.Name == "SortingOrder");
+        Assert.Equal(149, sortingOrder.Constant);
+
+        var hudCalls = hudType
+            .Methods.Where(m => m.HasBody)
+            .SelectMany(m => m.Body.Instructions)
+            .Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        foreach (
+            var expected in new[]
+            {
+                "TouchPlates.TryLoad",
+                "TouchHistoryBadges.TryLoad",
+                "TouchRoundControl.Create",
+                "TouchHudLayout.FullRunReplay",
+                "NativeSkin.Frame",
+                "NativeSkin.Select",
+                "NativeSkin.Tag",
+                "FullRunReplayDrawerState.Toggle",
+                "FullRunReplayDrawerState.OnPhaseChanged",
+                "UiActions.OnTap",
+                "UiActions.Run",
+            }
+        )
+            Assert.Contains(expected, hudCalls);
+
+        var shortcutsTick = host
+            .Types.Single(t => t.Name == "TouchShortcuts")
+            .Methods.Single(m => m.Name == "Tick")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        Assert.Contains("FullRunReplayGuard.get_IsActive", shortcutsTick);
+        Assert.Contains("TouchShortcuts.Hide", shortcutsTick);
     }
 
     [Fact]

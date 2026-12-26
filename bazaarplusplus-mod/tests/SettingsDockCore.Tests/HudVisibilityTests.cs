@@ -61,6 +61,17 @@ public sealed class HudVisibilityTests
     ) => Assert.False(HudVisibility.DesktopDockButton(endOfRun, screenshot, enabled, layout));
 
     [Fact]
+    public void Full_run_replay_hides_touch_shortcuts_without_affecting_other_modes()
+    {
+        Assert.False(
+            HudVisibility.TouchShortcuts(default, false, false, true, fullRunReplayActive: true)
+        );
+        Assert.True(
+            HudVisibility.TouchShortcuts(default, false, false, true, fullRunReplayActive: false)
+        );
+    }
+
+    [Fact]
     public void Desktop_buttons_keep_their_own_setting_and_layout()
     {
         Assert.True(HudVisibility.DesktopDockButton(false, false, true, true));
