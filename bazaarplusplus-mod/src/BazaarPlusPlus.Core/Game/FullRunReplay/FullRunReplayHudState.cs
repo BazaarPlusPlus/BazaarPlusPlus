@@ -40,7 +40,7 @@ public static class FullRunReplayHudText
         var day = step.Day is { } d ? $"D{d}" : "D?";
         var hour = step.Hour is { } h ? $"{h}h" : "0h";
         var baseText = $"{day} · {hour}";
-        return hasDays ? baseText + (expanded ? " ▴" : " ▾") : baseText;
+        return hasDays ? baseText + (expanded ? " ▲" : " ▼") : baseText;
     }
 
     public static string FormatNextButton(FullRunReplayHudSnapshot snapshot, bool isChinese)

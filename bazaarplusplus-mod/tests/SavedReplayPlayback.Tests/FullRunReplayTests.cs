@@ -742,8 +742,8 @@ public sealed class FullRunReplayTests
         Assert.False(drawer.IsExpanded);
 
         var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[0];
-        Assert.Equal("D1 · 1h ▾", FullRunReplayHudText.FormatDayToggle(step, true, false));
-        Assert.Equal("D1 · 1h ▴", FullRunReplayHudText.FormatDayToggle(step, true, true));
+        Assert.Equal("D1 · 1h ▼", FullRunReplayHudText.FormatDayToggle(step, true, false));
+        Assert.Equal("D1 · 1h ▲", FullRunReplayHudText.FormatDayToggle(step, true, true));
         Assert.Equal("D1 · 1h", FullRunReplayHudText.FormatDayToggle(step, false, false));
     }
 
