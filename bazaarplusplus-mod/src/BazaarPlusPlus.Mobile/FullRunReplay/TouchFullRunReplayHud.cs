@@ -211,7 +211,7 @@ internal sealed class TouchFullRunReplayHud(
     private void BuildTopPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
     {
         var plaque = TouchScreen.Child("Plaque", _root!.transform, area);
-        _skin!.Frame(plaque, InGameTheme.Panel);
+        DrawBronzeSurface(plaque, m);
 
         var pad = m.Dp(6);
         var innerH = area.Height;
@@ -233,14 +233,14 @@ internal sealed class TouchFullRunReplayHud(
             new(0, m.Dp(5)),
             new(0, -m.Dp(5))
         );
-        var togglePlate = _skin.Tag(toggleVisual);
+        var togglePlate = _skin!.Tag(toggleVisual);
         UiKit.HitArea(toggleRect);
         _dayToggle = toggleRect.gameObject.AddComponent<Button>();
         _dayToggle.targetGraphic = togglePlate;
         _dayToggle.navigation = new Navigation { mode = Navigation.Mode.None };
         UiActions.OnTap(_dayToggle, "full_run.days_toggle", ToggleDayDrawer);
         _dayToggleLabel = Label(toggleVisual, font, m.Sp(13), InGameTheme.AccentBright);
-        _dayToggleLabel.text = "D1 · 0h ▾";
+        _dayToggleLabel.text = "D1 · 0h ▼";
         x += toggleW + gap;
 
         Divider(plaque, new(x, divInset, divW, innerH - 2 * divInset));
@@ -313,7 +313,7 @@ internal sealed class TouchFullRunReplayHud(
     {
         var drawer = TouchScreen.Child("DayDrawer", _root!.transform, area);
         _drawerRoot = drawer.gameObject;
-        _skin!.Frame(drawer, InGameTheme.Panel);
+        DrawBronzeSurface(drawer, m);
 
         var pad = m.Dp(4);
         var innerW = Math.Max(m.MinTarget, area.Width - 2 * pad);
@@ -358,7 +358,7 @@ internal sealed class TouchFullRunReplayHud(
                 new(0, m.Dp(6), Math.Max(m.Dp(24), dayWidth - gap), innerH - m.Dp(12))
             );
             var plate = UiKit.Fill(plateRect, UiKit.ButtonColor, false);
-            _skin.Select(plate, selected: false);
+            _skin!.Select(plate, selected: false);
             _days.Add((day, button, plate));
 
             var hasOutcome = segment.PvpResult?.ToLowerInvariant() is "win" or "loss";
@@ -646,6 +646,41 @@ internal sealed class TouchFullRunReplayHud(
             }
         }
         _badge.gameObject.SetActive(false);
+    }
+
+    private void DrawBronzeSurface(RectTransform rect, TouchMetrics m)
+    {
+        if (_builtArt?.Frame is { } frame && MobilePlatform.Port.IsAlive(frame))
+        {
+            UiKit.HitArea(rect);
+            var inset = m.Dp(4);
+            var backing = UiKit.Rect(
+                "Backing",
+                rect,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(inset, inset),
+                new Vector2(-inset, -inset)
+            );
+            var fill = InGameTheme.Panel;
+            fill.a = 0.96f;
+            UiKit.Fill(backing, fill, false);
+
+            var frameRect = UiKit.Rect(
+                "FrameArt",
+                rect,
+                Vector2.zero,
+                Vector2.one,
+                Vector2.zero,
+                Vector2.zero
+            );
+            var image = UiKit.Fill(frameRect, Color.white, false);
+            image.sprite = frame;
+            image.type = Image.Type.Sliced;
+            image.fillCenter = true;
+            return;
+        }
+        _skin!.Frame(rect, InGameTheme.Panel);
     }
 
     private void DestroyCanvas()

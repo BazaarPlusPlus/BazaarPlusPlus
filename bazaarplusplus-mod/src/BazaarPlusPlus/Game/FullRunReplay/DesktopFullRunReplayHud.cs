@@ -182,7 +182,7 @@ internal sealed class DesktopFullRunReplayHud(
         group.childForceExpandWidth = false;
         group.childForceExpandHeight = false;
 
-        _dayToggle = kit.Button(row, "D1 · 0h ▾", KitButtonKind.Chip, KitSize.Sm, ToggleDayDrawer);
+        _dayToggle = kit.Button(row, "D1 · 0h ▼", KitButtonKind.Chip, KitSize.Sm, ToggleDayDrawer);
         _dayToggle.name = "DayToggle";
         _dayToggle.InkOverride = InGameTheme.AccentBright;
         ConfigureCompactButton(_dayToggle, width: 118f, height: 34f, fontSize: 15f, padX: 8);

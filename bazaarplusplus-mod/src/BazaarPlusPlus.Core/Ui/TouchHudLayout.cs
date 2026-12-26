@@ -140,11 +140,12 @@ public static class TouchHudLayout
     {
         var safe = metrics.SafeArea;
         var height = Math.Max(metrics.Dp(FullRunPlaqueHeightDp), metrics.MinTarget);
-        var top = safe.Top + metrics.Dp(6);
+        var top = safe.Top + metrics.Dp(10);
         var gap = metrics.Dp(8);
 
         TouchRect exitButton;
         bool anchored;
+        float availableRight;
         if (
             gear is { } g
             && float.IsFinite(g.Left)
@@ -155,17 +156,20 @@ public static class TouchHudLayout
             && g.Height > 0.01f
         )
         {
-            exitButton = ShortcutBeside(metrics, g);
+            // Place the circular exit button below the settings gear so it never overlaps the
+            // native wall-clock text immediately to the left of the gear.
+            exitButton = ShortcutBelow(metrics, g);
             anchored = true;
+            availableRight = Math.Min(exitButton.Left, g.Left - metrics.Dp(44)) - gap;
         }
         else
         {
             var size = metrics.MinTarget;
             exitButton = new TouchRect(safe.Right - size - gap, top, size, size);
             anchored = false;
+            availableRight = exitButton.Left - gap;
         }
 
-        var availableRight = exitButton.Left - gap;
         var maxAllowedWidth = Math.Max(metrics.Dp(260), availableRight - safe.Left);
         var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), maxAllowedWidth);
         var centeredLeft = safe.Left + (safe.Width - width) / 2f;
