@@ -10,7 +10,8 @@ internal static class CombatReplayPatchGuard
         get
         {
             var runtime = CombatReplayRuntime.Instance;
-            return runtime?.IsReplayStartInProgress == true
+            return BppPatchHost.FullRunReplayActive
+                || runtime?.IsReplayStartInProgress == true
                 || runtime?.IsSavedReplayPlaybackActive == true;
         }
     }

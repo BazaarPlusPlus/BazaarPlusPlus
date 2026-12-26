@@ -8,6 +8,7 @@ using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Video;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Game.RunLifecycle;
@@ -59,6 +60,8 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
     /// <summary>Saved Replay Playback (docs/architecture/capture.md); null until <see cref="Initialize"/>.</summary>
     public SavedReplayPlayback? SavedReplays { get; private set; }
 
+    internal DesktopFullRunReplayRuntime? FullRunReplays { get; private set; }
+
     public bool IsSavedReplayPlaybackActive => SavedReplays?.IsSavedReplayPlaybackActive == true;
 
     public bool IsReplayStartInProgress => SavedReplays?.IsReplayStartInProgress == true;
@@ -103,6 +106,12 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
             CaptureOpenings
         );
         var catalog = new SavedReplayCatalog(_persistence.Catalog, _persistence.PayloadStore);
+        if (!TouchPlatform.IsMobile)
+            FullRunReplays = new DesktopFullRunReplayRuntime(
+                PathConstants.RunLogDatabase(_services.Paths.RequireDataRoot()),
+                catalog,
+                _persistence.OperationGate
+            );
         SavedReplays = new SavedReplayPlayback(
             _services,
             runLifecycle,
@@ -133,10 +142,12 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
     {
         _persistence?.DrainPendingResults();
         SavedReplays?.Tick();
+        FullRunReplays?.Tick();
     }
 
     private void OnDestroy()
     {
+        FullRunReplays?.Dispose();
         ReplayOpeningStateRestorer.Cleanup();
         _destroying = true;
         var currentReplayWasActive = _currentRecording.NativeReplayStarted;

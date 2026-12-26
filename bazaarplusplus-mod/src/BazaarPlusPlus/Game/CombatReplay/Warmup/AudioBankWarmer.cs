@@ -117,7 +117,7 @@ internal static class AudioBankWarmer
     // Release after leaving ReplayState and its RunInterrupted has stopped music. SoundManager only warns if a bank is already gone.
     internal static void ReleaseOwnedBanks(string? battleId)
     {
-        if (battleId == null || WarmupsInFlight > 0)
+        if (WarmupsInFlight > 0)
             return;
 
         try

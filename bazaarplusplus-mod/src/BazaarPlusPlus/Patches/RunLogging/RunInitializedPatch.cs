@@ -15,7 +15,7 @@ internal static class RunInitializedPatch
     [HarmonyPrefix]
     private static void Prefix(INetMessage message, object[] __args)
     {
-        if (NetMessageDispatchSeam.IsSpectatePlayback(__args))
+        if (BppPatchHost.FullRunReplayActive || NetMessageDispatchSeam.IsSpectatePlayback(__args))
             return;
 
         if (message is not NetMessageRunInitialized runInitialized)

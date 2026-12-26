@@ -30,7 +30,7 @@ internal static class RunMessageStreamTap
     // The aggregate already contains its child messages, so recording their dispatch duplicates them.
     internal static void OnReceived(INetMessage message)
     {
-        if (Recorded.TryGetValue(message, out _))
+        if (BppPatchHost.FullRunReplayActive || Recorded.TryGetValue(message, out _))
             return;
         int? respondsTo = ResponseCommands.TryGetValue(message, out var number)
             ? (int)number
@@ -38,8 +38,10 @@ internal static class RunMessageStreamTap
         Record(message, respondsTo);
     }
 
-    internal static int OnCommand(string method, string argsJson)
+    internal static int? OnCommand(string method, string argsJson)
     {
+        if (BppPatchHost.FullRunReplayActive)
+            return null;
         if (method == "SendInitializeRun")
         {
             _pendingPveOpening = null;
@@ -63,6 +65,8 @@ internal static class RunMessageStreamTap
     // Record here when the response bypasses the dispatch seam.
     internal static void OnResponse(int number, INetMessage response, bool reachesSeam)
     {
+        if (BppPatchHost.FullRunReplayActive)
+            return;
         if (reachesSeam)
         {
             ResponseCommands.Remove(response);

@@ -34,6 +34,8 @@ internal sealed partial class HistoryPanel
         _coordinator?.SelectBattle(index);
     }
 
+    private void TryReplaySelectedRun() => _ = _coordinator?.TryReplaySelectedRunAsync();
+
     private void TryReplaySelectedBattle(bool recordVideo = false)
     {
         if (_coordinator != null)

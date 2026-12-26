@@ -33,6 +33,7 @@ internal static class RunMessageStreamCommandPatch
         "SendSellCard",
         "SendCommitToPedestal",
         "SendAbandonRun",
+        "SendCheat",
         ReestablishSession,
     };
 
@@ -43,9 +44,25 @@ internal static class RunMessageStreamCommandPatch
             .Cast<MethodBase>();
 
     [HarmonyPrefix]
-    private static void Prefix(MethodBase __originalMethod, object[] __args, out int? __state)
+    internal static bool Prefix(
+        MethodBase __originalMethod,
+        object[] __args,
+        out int? __state,
+        ref Task<Result<INetMessage>> __result
+    )
     {
         __state = null;
+        if (BppPatchHost.FullRunReplayActive)
+        {
+            __result = Task.FromResult(
+                Result<INetMessage>.Fail(
+                    new InvalidOperationException("Full run replay is read-only.")
+                )
+            );
+            return false;
+        }
+        if (__originalMethod.Name == "SendCheat")
+            return true;
         try
         {
             var parameters = __originalMethod.GetParameters();
@@ -71,6 +88,7 @@ internal static class RunMessageStreamCommandPatch
                 ex
             );
         }
+        return true;
     }
 
     [HarmonyPostfix]

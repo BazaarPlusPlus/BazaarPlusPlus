@@ -17,7 +17,7 @@ using Xunit;
 
 namespace RuntimeIntegration.Tests;
 
-public sealed class CombatReplayStagingCompatibilityTests
+public sealed partial class CombatReplayStagingCompatibilityTests
 {
     static CombatReplayStagingCompatibilityTests()
     {
@@ -126,7 +126,10 @@ public sealed class CombatReplayStagingCompatibilityTests
     [Fact]
     public void Paused_account_hero_cannot_short_circuit_replay_selection()
     {
-        var apply = typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!;
+        var apply = AccessTools.DeclaredMethod(
+            typeof(OpponentPortraitController),
+            "ApplyRunHeroOverride"
+        );
         Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
 
         AssertOrder(
@@ -350,6 +353,15 @@ public sealed class CombatReplayStagingCompatibilityTests
         Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
         Assert.Contains(
             Members(typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!),
+            m => m.Name == "ApplyRunHeroOverride"
+        );
+        Assert.Contains(
+            Members(
+                AccessTools.DeclaredMethod(
+                    typeof(OpponentPortraitController),
+                    "ApplyRunHeroOverride"
+                )
+            ),
             m => m.Name == "set_ReplayPlayerHeroOverride"
         );
     }

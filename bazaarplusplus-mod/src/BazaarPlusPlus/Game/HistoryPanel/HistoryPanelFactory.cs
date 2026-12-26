@@ -22,7 +22,8 @@ internal static class HistoryPanelFactory
         string combatReplayDirectoryPath,
         string combatReplayVideoDirectoryPath,
         BazaarDbLinkClient? accountLinkClient = null,
-        Func<AccountLinkGate>? accountLinkGate = null
+        Func<AccountLinkGate>? accountLinkGate = null,
+        Func<string, Task<bool>>? launchFullRunReplay = null
     )
     {
         if (runContext == null)
@@ -72,6 +73,7 @@ internal static class HistoryPanelFactory
             BppClientCacheBridge.TryGetProfileAccountId
         )
         {
+            LaunchFullRunReplay = launchFullRunReplay,
             Favorites =
                 repository == null
                     ? null

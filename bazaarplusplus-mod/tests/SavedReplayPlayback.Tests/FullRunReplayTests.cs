@@ -692,6 +692,29 @@ public sealed class FullRunReplayTests
         }
     }
 
+    [Fact]
+    public async Task DayRewindRestoresTheUpcomingTargetAndExitClearsHudState()
+    {
+        var session = new FullRunReplaySession(new Host());
+        try
+        {
+            Assert.True(await session.StartAsync(Run()));
+            await session.JumpToDayAsync(2);
+            Assert.Null(session.Snapshot.HighlightInstanceId);
+            await session.JumpToDayAsync(1);
+            Assert.Equal("forge", session.Snapshot.HighlightInstanceId);
+            Assert.False(session.Snapshot.CanStepPrev);
+            Assert.True(session.Snapshot.CanStepNext);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+        Assert.Null(session.Snapshot.HighlightInstanceId);
+        Assert.Empty(session.Snapshot.DaySegments);
+        Assert.False(session.Snapshot.CanStepNext);
+    }
+
     private sealed class Host : IFullRunReplayHost
     {
         public bool StartSuccess = true;

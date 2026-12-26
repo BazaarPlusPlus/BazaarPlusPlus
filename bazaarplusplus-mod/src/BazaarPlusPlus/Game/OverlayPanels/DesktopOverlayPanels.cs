@@ -26,6 +26,10 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
     private bool _sceneTokenLoaded;
     private string _sceneToken = string.Empty;
 
+    // The replay HUD and this component can update in either order.
+    private int _escapeFrame = -1;
+    internal bool OwnsEscapeThisFrame => OpenPanelId != null || _escapeFrame == Time.frameCount;
+
     public string? OpenPanelId => _host.OpenPanelId;
 
     public WalkthroughControl? Walkthrough { get; set; }
@@ -51,6 +55,9 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
     private void Update()
     {
         var keyboard = Keyboard.current;
+        var escape = keyboard?.escapeKey.wasPressedThisFrame == true;
+        if (escape && OpenPanelId != null)
+            _escapeFrame = Time.frameCount;
         var deltaTime = Time.unscaledDeltaTime;
         var toggle =
             ResolvePressedHotkeyPanelId(keyboard)
@@ -59,7 +66,7 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
             new OverlayPanelFrame(
                 GetSceneToken(SceneManager.GetActiveScene()),
                 deltaTime,
-                keyboard?.escapeKey.wasPressedThisFrame == true,
+                escape,
                 toggle
             )
         );

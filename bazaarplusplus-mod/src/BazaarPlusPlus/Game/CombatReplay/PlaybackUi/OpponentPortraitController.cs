@@ -179,15 +179,13 @@ internal sealed class OpponentPortraitController
 
     internal bool RestoreWarmPortrait { get; set; }
 
-    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest)
+    public EHero? ApplySelectedHeroOverride(PvpBattleManifest manifest) =>
+        ApplyRunHeroOverride(manifest?.Participants?.PlayerHero);
+
+    internal EHero? ApplyRunHeroOverride(string? hero)
     {
         RestoreSelectedHeroOverride();
-        if (
-            !CombatReplayHeroIdentity.TryParse(
-                manifest?.Participants?.PlayerHero,
-                out var replayHero
-            )
-        )
+        if (!CombatReplayHeroIdentity.TryParse(hero, out var replayHero))
             return null;
 
         _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;

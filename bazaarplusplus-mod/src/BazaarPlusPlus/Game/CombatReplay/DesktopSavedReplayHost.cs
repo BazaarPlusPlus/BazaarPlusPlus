@@ -110,6 +110,7 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
                 is SavedReplayNoticeKind.MenuReturnSettled
                     or SavedReplayNoticeKind.Completed
             && !InReplayState
+            && notice.BattleId != null
         )
             AudioBankWarmer.ReleaseOwnedBanks(notice.BattleId);
     }
