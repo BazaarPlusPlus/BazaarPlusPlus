@@ -1,4 +1,8 @@
-import type { ValidatedBundleDescriptor } from '../bundle/manifest';
+import {
+  isZeroUuid,
+  ZERO_UUID,
+  type ValidatedBundleDescriptor
+} from '../bundle/manifest';
 import { BUNDLE_PREFIX_BYTES } from '../bundle/prefix';
 import { apiError, type HttpError } from '../errors';
 import type { BundleReceipt } from '../http/schemas';
@@ -42,10 +46,13 @@ interface EligibilityPlan {
 const SQLITE_IN_CHUNK_SIZE = 90;
 
 const ELIGIBILITY_PREDICATE = `
-  json_extract(value, '$.opponent.account_id') = ?2
-  OR EXISTS (
-    SELECT 1 FROM bundle_uploaders
-    WHERE player_account_id = json_extract(value, '$.opponent.account_id')
+  lower(json_extract(value, '$.opponent.account_id')) != '${ZERO_UUID}'
+  AND (
+    json_extract(value, '$.opponent.account_id') = ?2
+    OR EXISTS (
+      SELECT 1 FROM bundle_uploaders
+      WHERE player_account_id = json_extract(value, '$.opponent.account_id')
+    )
   )`;
 
 function planEligibility(
@@ -55,6 +62,7 @@ function planEligibility(
   const otherOpponentCounts = new Map<string, number>();
   for (const battle of descriptor.battles) {
     const opponentId = battle.opponent.account_id;
+    if (isZeroUuid(opponentId)) continue;
     if (opponentId === descriptor.uploaderAccountId) {
       selfEligibleCount += 1;
     } else {
@@ -244,6 +252,9 @@ function buildStatements(
         .bind(...chunk)
     });
   }
+
+  // Legacy clients can upload real runs without a known account.
+  if (isZeroUuid(descriptor.uploaderAccountId)) return statements;
 
   statements.push({
     name: 'insert_uploader',

@@ -3,7 +3,11 @@ import { RUN_CONTENT_TYPE } from '../bundle/prefix';
 import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
 import { jsonError, jsonResponse } from '../http/json';
-import { enforceAccountRateLimit, enforceRateLimit } from '../http/request';
+import {
+  clientRateLimitKey,
+  enforceAccountRateLimit,
+  enforceRateLimit
+} from '../http/request';
 import { ReviewShareId } from '../http/schemas';
 import type { AccountRecord, WebMeResponse } from '../http/web-schemas';
 import { R2_RETENTION_MS } from '../limits';
@@ -982,10 +986,15 @@ async function handleShareRunReview(
 }
 
 async function handleSharedReview(
+  request: Request,
   env: Env,
   requestId: string,
   shareId: string
 ): Promise<Response> {
+  await enforceRateLimit(
+    env.SHARED_REVIEW_RATE_LIMITER,
+    clientRateLimitKey(request)
+  );
   const review = await loadSharedReview(env.REVIEWS_DB, shareId);
   const now = Date.now();
   if (review === null || review.expiresAtMs <= now)
@@ -1280,7 +1289,7 @@ async function dispatch(
     case 'share_review':
       return handleShareRunReview(request, env, requestId, route.runId);
     case 'shared_review':
-      return handleSharedReview(env, requestId, route.shareId);
+      return handleSharedReview(request, env, requestId, route.shareId);
     case 'bind_code':
       return handleBindCode(request, env, requestId);
     case 'unlink':

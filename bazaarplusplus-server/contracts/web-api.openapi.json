@@ -1645,7 +1645,7 @@
             }
           },
           "429": {
-            "description": "The request was rate limited",
+            "description": "rate_limited: 60 requests per minute per client. Retry-After: 60 seconds.",
             "content": {
               "application/json": {
                 "schema": {

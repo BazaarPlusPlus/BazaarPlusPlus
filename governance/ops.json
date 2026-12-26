@@ -604,6 +604,18 @@
       "expiresAt": null
     },
     {
+      "name": "PUBLIC_DOCS_ENABLED",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
       "name": "R2_PRESIGN_ACCESS_KEY_ID",
       "kind": "worker-runtime-binding",
       "tier": "O1",
@@ -797,6 +809,18 @@
     },
     {
       "name": "LOGIN_EMAIL_RATE_LIMITER",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "SHARED_REVIEW_RATE_LIMITER",
       "kind": "worker-runtime-binding",
       "tier": "O1",
       "owner": "platform",

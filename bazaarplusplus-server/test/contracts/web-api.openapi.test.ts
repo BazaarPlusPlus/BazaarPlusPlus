@@ -92,6 +92,11 @@ describe('the website account OpenAPI document', () => {
     ).toBe('#/components/schemas/SharedReviewResponse');
   });
 
+  test('documents shared review throttling', () => {
+    const shared = contract.paths['/api/reviews/shared/{shareId}'].get;
+    expect(shared.responses['429'].description).toContain('rate_limited');
+  });
+
   test('validates the complete shared review wire payload', () => {
     expect(
       SharedReviewResponseSchema.safeParse({

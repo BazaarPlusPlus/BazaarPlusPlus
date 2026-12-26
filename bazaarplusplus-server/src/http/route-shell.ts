@@ -86,7 +86,11 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
   const requestId = request.headers.get('CF-Ray') ?? crypto.randomUUID();
   const path = new URL(request.url).pathname;
   const indexed = paths.get(path);
-  if (indexed === undefined) {
+  if (
+    indexed === undefined ||
+    (env.PUBLIC_DOCS_ENABLED !== 'true' &&
+      (path === '/openapi.json' || path === '/docs'))
+  ) {
     return errorResponse(apiError('not_found', 'Route not found'), requestId);
   }
   const route = indexed.byMethod.get(request.method);

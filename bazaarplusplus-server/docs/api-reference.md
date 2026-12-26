@@ -4,7 +4,7 @@ Base URL: `https://mod-api-v6.bazaarplusplus.com`
 
 Mod 6.0 and later use this Worker.
 
-The Worker also serves a generated OpenAPI 3.1 document at [`/openapi.json`](https://mod-api-v6.bazaarplusplus.com/openapi.json) and an interactive [Scalar](https://scalar.com) reference at [`/docs`](https://mod-api-v6.bazaarplusplus.com/docs). Response bodies are Zod schemas in `src/http/schemas.ts`, which the modules take their types from; each route's operation lives beside its handler in `src/http/routes.ts`. `test/goldens/openapi.json` is the rendered document, reviewed as a diff. This page owns the prose rules the document cannot state.
+The Worker serves the generated OpenAPI 3.1 document at `/openapi.json` and the interactive [Scalar](https://scalar.com) reference at `/docs` only when `PUBLIC_DOCS_ENABLED=true`. Production disables both by default and returns `404 not_found` for every method. Response bodies are Zod schemas in `src/http/schemas.ts`, which the modules take their types from; each route's operation lives beside its handler in `src/http/routes.ts`. `test/goldens/openapi.json` is the rendered document, reviewed as a diff. This page owns the prose rules the document cannot state.
 
 The Worker exposes exactly these routes:
 

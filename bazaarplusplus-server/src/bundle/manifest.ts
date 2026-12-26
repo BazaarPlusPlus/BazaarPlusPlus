@@ -69,6 +69,12 @@ export function validBundleId(value: string): boolean {
   return BUNDLE_ID.test(value);
 }
 
+export const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+
+export function isZeroUuid(id: string): boolean {
+  return id.toLowerCase() === ZERO_UUID;
+}
+
 export function validIdentifier(value: string): boolean {
   return IDENTIFIER.test(value);
 }

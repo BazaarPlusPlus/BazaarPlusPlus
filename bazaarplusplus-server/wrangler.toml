@@ -22,6 +22,7 @@ invocation_logs = true
 head_sampling_rate = 1.0
 
 [vars]
+PUBLIC_DOCS_ENABLED = "false"
 R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
 # Two-phase rollout switch for GET /ghost-battles authentication:
 # - "optional": accepts verified bppg1. session tokens and allows legacy
@@ -94,6 +95,14 @@ namespace_id = "1005"
 
 [ratelimits.simple]
 limit = 10
+period = 60
+
+[[ratelimits]]
+name = "SHARED_REVIEW_RATE_LIMITER"
+namespace_id = "1007"
+
+[ratelimits.simple]
+limit = 60
 period = 60
 
 [[send_email]]

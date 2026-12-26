@@ -51,6 +51,37 @@ function documentedSchema(
   return schema;
 }
 
+describe.each(['/docs', '/openapi.json'])(
+  'public documentation at %s',
+  (path) => {
+    test.each([undefined, 'false'])(
+      'hides all methods when PUBLIC_DOCS_ENABLED is %s',
+      async (flag) => {
+        const bindings = { ...env, PUBLIC_DOCS_ENABLED: flag };
+        for (const method of ['GET', 'POST']) {
+          const response = await worker.fetch(
+            new Request(ORIGIN + path, { method }),
+            bindings
+          );
+          expect(response.status).toBe(404);
+          expect(response.headers.has('Allow')).toBe(false);
+          expect(await response.json()).toMatchObject({
+            error: { code: 'not_found', message: 'Route not found' }
+          });
+        }
+      }
+    );
+
+    test('serves GET when explicitly enabled', async () => {
+      const response = await worker.fetch(new Request(ORIGIN + path), {
+        ...env,
+        PUBLIC_DOCS_ENABLED: 'true'
+      });
+      expect(response.status).toBe(200);
+    });
+  }
+);
+
 describe('the OpenAPI document', () => {
   test('matches its golden', async () => {
     const document = await fetchDocument();
@@ -96,10 +127,9 @@ test('GET /health matches the documented schema', async () => {
 });
 
 test('GET /docs serves the Scalar reference for the document', async () => {
-  const response = await worker.fetch(
-    new Request(`${ORIGIN}/docs`),
-    {} as Cloudflare.Env
-  );
+  const response = await worker.fetch(new Request(`${ORIGIN}/docs`), {
+    PUBLIC_DOCS_ENABLED: 'true'
+  } as Cloudflare.Env);
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
   expect(response.headers.get('x-request-id')).toBeTruthy();
