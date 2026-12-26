@@ -22,7 +22,11 @@ const serverKeys = [
   'BUNDLE_SYNC_TOKEN',
   'BAZAARDB_DELIVERY_TOKEN'
 ];
-const cloudflareKeys = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
+const requiredCloudflareKeys = [
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_ACCOUNT_ID'
+];
+const cloudflareKeys = [...requiredCloudflareKeys, 'CLOUDFLARE_ZONE_ID'];
 // Keep credentials in their owning sections. R2 derives its S3 credentials from the shared Cloudflare operator token.
 export interface ProjectedKey {
   from: string;
@@ -133,7 +137,7 @@ export const sections: SectionTable = {
     keys: cloudflareKeys,
     inject: cloudflareKeys,
     injectFiles: ['MAINLAND_MIRROR_SSH_KEY'],
-    required: { release: cloudflareKeys }
+    required: { release: requiredCloudflareKeys }
   },
   bot: {
     profile: 'bot',

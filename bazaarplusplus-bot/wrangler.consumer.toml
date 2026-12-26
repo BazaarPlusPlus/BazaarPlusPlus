@@ -1,5 +1,6 @@
 name = "bazaarplusplus-bot-consumer"
 main = "src/consumer.ts"
+workers_dev = false
 compatibility_date = "2026-08-02"
 compatibility_flags = ["nodejs_compat"]
 

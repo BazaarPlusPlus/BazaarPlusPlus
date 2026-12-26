@@ -10,6 +10,7 @@ import type { TestContext } from 'vite-plus/test';
 import {
   root,
   initializeConfig,
+  missingValues,
   refreshProjections,
   withProfileEnvironment,
   readConfig,
@@ -71,6 +72,10 @@ test('new setup needs no analyzer fields and quotes empty credentials', (t) => {
   initializeConfig(f.home, root);
   const config = readConfig(f.home);
   assert.equal(config.sections.has('analyzer'), false);
+  assert.equal(
+    config.sections.get('cloudflare')!.values.CLOUDFLARE_ZONE_ID,
+    ''
+  );
   assert.equal(
     config.sections.get('cloudflare')!.values.CLOUDFLARE_API_TOKEN,
     ''
@@ -194,6 +199,30 @@ test('a local file predating setup is never overwritten without matching central
     fs.existsSync(path.join(f.repository, '.bpp-local.json')),
     false
   );
+});
+
+test('release injects the Cloudflare zone ID only when configured', (t) => {
+  const f = fixture(t);
+  const credentials =
+    'CLOUDFLARE_API_TOKEN=token\nCLOUDFLARE_ACCOUNT_ID=account\n';
+  for (const zone of [undefined, 'zone']) {
+    const cloudflare =
+      credentials + (zone ? `CLOUDFLARE_ZONE_ID=${zone}\n` : '');
+    f.put(f.home, 'config.toml', tomlConfig({ cloudflare }));
+    const release = missingValues(readConfig(f.home), {}).find(
+      (row) => row.scope === 'release'
+    );
+    assert.deepEqual(release?.missing, []);
+    assert.equal(
+      withProfileEnvironment(
+        'release',
+        f.home,
+        (env) => env.CLOUDFLARE_ZONE_ID,
+        {}
+      ),
+      zone
+    );
+  }
 });
 
 test('scoped environment only injects its section allowlist; explicit environment wins and shell text stays literal', (t) => {
