@@ -49,4 +49,4 @@ Simulator 的引擎是 UnityRuntime.framework，设备引擎是 libiPhone-lib.a�
 
 运行时由 App 回归验证：Simulator 上启动内置游戏，要求静态 AOT 初始化、游戏服务器认证和全部启动任务成功。没有物理设备时，验证止于 Simulator 执行和设备链接。
 
-The Bazaar 实际加载先后耗尽默认拆箱池和泛型上下文池。`runtime/mono/patches/0007-unbox-trampoline-option.patch` 修复 `aot-compiler.c::mono_aot_parse_options` 对 `nunbox-arbitrary-trampolines` 的前缀长度计算，否则传入容量会被解析为零。`runtime/mono/build-aot.sh` 拥有各类固定池容量；`tests/test_aot_branch.py` 直接执行解析赋值验证参数生效。扩池不引入动态代码生成，也不代表容量无限或所有游戏可用。更大游戏仍需记录容量失败和长期运行结果。设备签名、内存、长期运行、插件迁移仍需单独验证。
+The Bazaar 实际加载先后耗尽默认拆箱池和泛型上下文池。`runtime/mono/patches/0007-unbox-trampoline-option.patch` 修复 `aot-compiler.c::mono_aot_parse_options` 对 `nunbox-arbitrary-trampolines` 的前缀长度计算，否则传入容量会被解析为零。`tools/mono_aot.py` 的 `POOLS` 定义各类固定跳板池的容量。`tests/test_aot_branch.py` 直接执行解析赋值验证参数生效。扩池不引入动态代码生成，也不代表容量无限或所有游戏可用。更大游戏仍需记录容量失败和长期运行结果。设备签名、内存、长期运行、插件迁移仍需单独验证。

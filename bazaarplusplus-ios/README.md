@@ -28,7 +28,19 @@ cp app/Signing.example.xcconfig app/Signing.local.xcconfig
 python3 tools/build.py device
 ```
 
-真机自动签名需要 Apple Development 身份和支持 Increased Memory Limit、Extended Virtual Addressing 的描述文件。仅验证编译和链接可加 `--unsigned`。产物位于 `build/ios/<target>/app-derived/Build/Products/Release-<sdk>/BazaarPlusPlus.app`。首次构建后可直接打开 `app/BazaarPlusPlus.xcodeproj` 调试。已签名的真机包可用 `just ios::ipa` 打包。
+真机自动签名需要 Apple Development 身份和支持 Increased Memory Limit、Extended Virtual Addressing 的描述文件。仅验证编译和链接可加 `--unsigned`。产物位于 `build/ios/<target>/app-derived/Build/Products/Release-<sdk>/BazaarPlusPlus.app`。首次构建后可直接打开 `app/BazaarPlusPlus.xcodeproj` 调试。Xcode 会把 `PrivacyInfo.xcprivacy` 复制进应用。真机包解压后的大小上限为 3.85 GB。
+
+## 侧载与 TestFlight
+
+`just ios::ipa` 把已签名的真机包压成侧载用的 IPA，保留现有签名。`just ios::testflight` 会构建并签名归档，校验通过后默认上传到 App Store Connect。只想检查归档时加 `--archive-only`。请只上传有权分发的内容。
+
+```sh
+just ios::testflight --archive-only --short-version 6.8.2 --build-number 13639.1
+```
+
+短版本依次取 `--short-version`、`BPP_IOS_SHORT_VERSION`、仓库根目录的 `VERSION`。构建号依次取 `--build-number`、`BPP_IOS_BUILD_NUMBER`、游戏版本最后一段数字（如 `1.0.13639-prod` 取 `13639`）。两者都接受一至三段用点分隔的数字。再次上传同一版本时请指定新的构建号。
+
+默认从 `app/Signing.local.xcconfig` 读取团队 ID，用 `--team-id` 覆盖。归档默认写到 `build/testflight/`，用 `--out-dir` 改路径。仅改版本或签名时可加 `--skip-build`，沿用上次真机构建的 UnityFramework、dSYM 和 GameData。要更换游戏、模组或 AOT 模式，请去掉该选项后完整构建。
 
 ## 游戏资源
 
@@ -46,6 +58,8 @@ python3 tools/build.py simulator --mod-dir "$MOD_DIR"
 python3 tools/build.py device --mod-dir "$MOD_DIR" --unsigned
 ```
 
-`--app-only` 适用于只替换模组、复用同一游戏和音频模式的 UnityFramework。两端通过 APFS 写时复制快速装包，无需访问宿主机上的游戏目录。只准备资源可运行 `python3 tools/stage-bundled-game.py simulator --mod-dir "$MOD_DIR"`。
+普通构建加 `--aot-mod` 或设置 `BPP_IOS_AOT_MOD=1` 可额外编译模组和 iOS helper。TestFlight 默认启用此项，可用 `--no-aot-mod` 关闭。两种构建都接受 `--mod-dir` 和 `--game-app`。
+
+`--app-only` 会重新暂存内容并复用 UnityFramework，要求 AOT 模式、已编译程序集及其依赖、排除清单和音频模式保持不变。两端通过 APFS 写时复制快速装包，无需访问宿主机上的游戏目录。只准备资源可运行 `python3 tools/stage-bundled-game.py simulator --mod-dir "$MOD_DIR"`。
 
 运行 `just ios::check` 和 `just ios::test` 验证补丁和打包逻辑。构建后用 `just ios::audit-simulator` 和 `just ios::audit-device` 检查应用内的 Unity 注册清单、模组版本和补丁类型、FMOD 适配器及原生导出。静态检查无法确认补丁是否在运行时生效。架构和设备限制见 [架构](docs/architecture.md) 与 [静态运行时](docs/static-runtime.md)。构建产物含本机游戏文件，仅供本地验证，请勿提交。

@@ -44,8 +44,10 @@ QQ 机器人的战绩图、网站的对局详情和图鉴、安装器的本地�
 - 导出在子进程里运行（`bppinstaller card-catalog`）。导出峰值超过 1 GB 内存，发布配置是 `panic = "abort"`。放在子进程里，出错不会带走安装器。
 - 子进程在 stdin 关闭时退出。它不会比安装器活得久，也不会挡住安装器更新。
 - 子进程以低优先级运行（Windows 为 BELOW_NORMAL，其他平台 nice 10），最多用一半 CPU 核心，上限 4 个。
-- 子进程读 `GameData.db` 和 `zh-CN.bytes` 的副本，因为游戏更新时会替换这两个文件。
-- 一直导出到同一个目录（`<缓存目录>/BazaarPlusPlusInstaller/card-catalog/`），并把上一次的 `index.json` 当作上一版。游戏删掉的卡仍有卡图和卡名，导出期间旧目录仍可用。`index.json` 原子替换，旧的语言文件删除。
+- 子进程先把输入放到临时目录。它单独复制 `zh-CN.bytes`，用 SQLite 在线备份取得 `GameData.db` 的一致快照，包含已提交到 WAL 的事务。备份库切回 `journal_mode=DELETE`，导出时只需读一个数据库文件。
+- 直接备份或校验失败时，子进程尝试从同目录的 `GameData.db.zip` 提取数据库，解压上限为 512 MiB，之后再校验必需的表。
+- 一直导出到同一个目录（`<缓存目录>/BazaarPlusPlusInstaller/card-catalog/`），并把上一次的 `index.json` 当作上一版。游戏删掉的卡仍有卡图和卡名，导出期间旧目录仍可用。`index.json` 原子替换，旧的语言文件删除。旧 `index.json` 损坏时跳过旧索引，从本机游戏全量重建。
+- 安装器保留子进程 stderr 末尾最多 40 行、8 KiB。导出失败时将诊断写入 `last-error.log`，并通过 `CardCatalogStatus.lastError` 向界面提供简短摘要。
 - `revision` 取自导出格式版本、`StreamingAssets/aa/catalog.hash`、GameData 和 zh-CN 翻译的 ETag。`revision` 变了才重新导出。导出失败的 `revision` 只在手动重新生成时重试。
 - 页面经自定义协议 `bppcard://` 读取文件。协议只提供 `index.json` 和内容摘要文件名。
 

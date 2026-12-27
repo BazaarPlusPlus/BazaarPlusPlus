@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Archive and verify the device app, then upload it to App Store Connect."""
+import argparse
+import json
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+
+import app_metadata
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    app_metadata.add_version_arguments(parser)
+    parser.add_argument('--mod-dir', type=Path)
+    parser.add_argument('--game-app', type=Path)
+    parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument('--skip-build', action='store_true', help='reuse staged device GameData and UnityFramework')
+    parser.add_argument('--archive-only', action='store_true', help='verify the archive without uploading')
+    parser.add_argument('--team-id', help='defaults to DEVELOPMENT_TEAM in app/Signing.local.xcconfig')
+    parser.add_argument('--out-dir', type=Path, default=ROOT / 'build/testflight')
+    args = parser.parse_args(argv)
+    if args.skip_build and (args.mod_dir or args.game_app):
+        parser.error('--skip-build reuses staged content and cannot take --mod-dir or --game-app')
+    return args
+
+
+def signing_team(config):
+    if config.is_file():
+        for line in config.read_text().splitlines():
+            match = re.fullmatch(r'\s*DEVELOPMENT_TEAM(?:\[sdk=iphoneos\*\])?\s*=\s*([A-Za-z0-9]+)\s*',
+                                 line.split('//')[0])
+            if match:
+                return match[1]
+    raise ValueError(f'Set DEVELOPMENT_TEAM in {config} or pass --team-id')
+
+
+def verify_entitlements(app, required_path):
+    required = plistlib.loads(required_path.read_bytes())
+    signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', str(app)]))
+    for key, value in required.items():
+        if signed.get(key) != value:
+            raise ValueError(f'Missing or incorrect signed entitlement: {key}')
+
+
+def verify_dsym(framework, dsym):
+    def uuids(path):
+        output = subprocess.check_output(['dwarfdump', '--uuid', str(path)], text=True)
+        found = set(re.findall(r'^UUID: (\S+) \(([^)]+)\)', output, re.MULTILINE))
+        if not found:
+            raise ValueError(f'No UUID in {path}')
+        return found
+
+    if uuids(framework) != uuids(dsym):
+        raise ValueError(f'UnityFramework UUID mismatch with {dsym}')
+
+
+def verify_versions(archive, app, short_version, build_number):
+    properties = plistlib.loads((archive / 'Info.plist').read_bytes())['ApplicationProperties']
+    info = plistlib.loads((app / 'Info.plist').read_bytes())
+    for path, values in [(archive, properties), (app, info)]:
+        for key, expected in [('CFBundleShortVersionString', short_version), ('CFBundleVersion', build_number)]:
+            if values.get(key) != expected:
+                raise ValueError(f'{path}/Info.plist: expected {key}={expected}, got {values.get(key)!r}')
+
+
+def verify_archive(archive, short_version, build_number):
+    app = archive / 'Products/Applications/BazaarPlusPlus.app'
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    verify_entitlements(app, ROOT / 'app/Resources/device.entitlements')
+    app_metadata.check_app_bundle_size(app)
+    app_metadata.check_privacy_manifest(app / 'PrivacyInfo.xcprivacy')
+    verify_dsym(app / 'Frameworks/UnityFramework.framework/UnityFramework', archive / 'dSYMs/UnityFramework.framework.dSYM')
+    verify_versions(archive, app, short_version, build_number)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    team = args.team_id or signing_team(ROOT / 'app/Signing.local.xcconfig')
+    short_version = app_metadata.resolve_short_version(ROOT.parent / 'VERSION', args.short_version)
+    device = ROOT / 'build/ios/device'
+    if not args.skip_build:
+        command = [sys.executable, str(ROOT / 'tools/build.py'), 'device', '--unsigned',
+                   '--aot-mod' if args.aot_mod else '--no-aot-mod', '--short-version', short_version]
+        if args.build_number:
+            command += ['--build-number', args.build_number]
+        if args.mod_dir:
+            command += ['--mod-dir', str(args.mod_dir)]
+        if args.game_app:
+            command += ['--game-app', str(args.game_app)]
+        subprocess.run(command, check=True)
+
+    products = device / 'derived/Build/Products/Release-iphoneos'
+    dsym = products / 'UnityFramework.framework.dSYM'
+    for path in [device / 'GameData', device / 'source.json', products / 'UnityFramework.framework', dsym]:
+        if not path.exists():
+            raise ValueError(f'Missing {path}. Run a full device build first.')
+    game_version = json.loads((device / 'source.json').read_text())['version']
+    build_number = app_metadata.resolve_build_number(game_version, args.build_number)
+    out = args.out_dir.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / 'BazaarPlusPlus.xcarchive'
+    subprocess.run(['xcodebuild', 'archive', '-project', str(ROOT / 'app/BazaarPlusPlus.xcodeproj'),
+                    '-scheme', 'BazaarPlusPlus', '-configuration', 'Release', '-sdk', 'iphoneos',
+                    '-destination', 'generic/platform=iOS', '-archivePath', str(archive),
+                    '-allowProvisioningUpdates', 'ARCHS=arm64', 'CODE_SIGN_STYLE=Automatic',
+                    f'DEVELOPMENT_TEAM={team}', *app_metadata.xcode_version_settings(short_version, build_number)],
+                   check=True)
+    shutil.copytree(dsym, archive / 'dSYMs' / dsym.name, dirs_exist_ok=True)
+    verify_archive(archive, short_version, build_number)
+    print(f'Verified {archive} ({short_version}, build {build_number})', flush=True)
+    if args.archive_only:
+        return
+
+    options = out / 'ExportOptions.plist'
+    options.write_bytes(plistlib.dumps({
+        'method': 'app-store-connect', 'destination': 'upload', 'teamID': team, 'signingStyle': 'automatic',
+        'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True,
+    }))
+    subprocess.run(['xcodebuild', '-exportArchive', '-archivePath', str(archive),
+                    '-exportPath', str(out / 'export'), '-exportOptionsPlist', str(options),
+                    '-allowProvisioningUpdates'], check=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc)) from exc

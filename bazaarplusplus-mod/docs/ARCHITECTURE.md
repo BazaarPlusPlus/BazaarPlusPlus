@@ -112,6 +112,6 @@ Each feature doc ends with its own Gotchas.
 | Desktop native build freshness, local promotion, and signing | [architecture/native-artifacts.md](architecture/native-artifacts.md) |
 | Hotkey bindings and settings dock rows | [architecture/input-and-settings.md](architecture/input-and-settings.md) |
 | Fonts, localization, voice subtitles, supporter attribution | [architecture/text.md](architecture/text.md) |
-| iOS Mono host (`Host/Ios/*`, `Patches/Ios/*`) | `bazaarplusplus-ios/docs/` |
+| iOS Mono Host, direct Tempo login and graphics policy | [iOS host](architecture/ios-host.md) · [Native app](../../bazaarplusplus-ios/docs/architecture.md) |
 | Android Host; the Mobile UI's tree and host adapters | [architecture/android-host.md](architecture/android-host.md); [Mobile UI](architecture/mobile-ui.md) |
 | The V6 bundle wire format | [contracts/run-payload-v6.md](contracts/run-payload-v6.md) |

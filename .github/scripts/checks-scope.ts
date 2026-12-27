@@ -639,6 +639,8 @@ export function classifyChanges(
         !['checks.yml', 'release.yml'].includes(path.posix.basename(file)))
     ) {
       select('release', `Repository configuration: ${file}`);
+    } else if (file.startsWith('bazaarplusplus-ios/')) {
+      select('release', `Local iOS project: ${file}`);
     } else return fullScope(`Shared or unknown input: ${file}`);
   }
   return plan;

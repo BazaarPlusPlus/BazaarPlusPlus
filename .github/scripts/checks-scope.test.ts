@@ -44,6 +44,16 @@ const expectScopes = (files: string[], scopes: string[]) =>
     expand(scopes)
   );
 
+test('local iOS inputs select only root tooling checks', () => {
+  for (const file of [
+    'README.md',
+    'ios.just',
+    'tools/build.py',
+    'tools/requirements-astc.txt'
+  ])
+    expectScopes([`bazaarplusplus-ios/${file}`], ['release']);
+});
+
 test('root documents, each project and global inputs select their daily gates', () => {
   expectScopes(
     ['packages/runs/decisions.ts'],

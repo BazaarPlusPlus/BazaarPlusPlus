@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the BazaarPlusPlus App: UnityFramework with static Mono and selective AOT, then the host that embeds it."""
 import argparse
-import importlib.util
+import app_metadata
 import mono_aot
 import os
 import sys
@@ -15,21 +15,13 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_tool(name, filename):
-    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / filename)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def enforce_device_bundle_size(app):
-    audit_device = load_tool('audit_device', 'audit-device.py')
-    size = audit_device.check_app_bundle_size(app)
+    size = app_metadata.check_app_bundle_size(app)
     print(f"Device .app bundle size: {size['appBundleGB']:.3f} GB ({size['appBundleBytes']:,} bytes)", flush=True)
     return size
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=['simulator', 'device'])
     parser.add_argument('--game-app', type=Path, help='Mac game bundle (defaults to BPP_IOS_GAME_APP or local Steam library)')
@@ -42,15 +34,12 @@ def main():
     parser.add_argument('--no-astc', action='store_true', help='keep desktop textures')
     parser.add_argument('--no-strip-trailers', action='store_true')
     parser.add_argument('--preview-plans-seed', type=Path)
-    parser.add_argument('--build-number', help='override CFBundleVersion (defaults to BPP_IOS_BUILD_NUMBER or game build segment)')
-    args = parser.parse_args()
-    build_number = args.build_number if args.build_number is not None else (os.environ.get('BPP_IOS_BUILD_NUMBER') or None)
-    if build_number is not None:
-        package_app = load_tool('package_app', 'package-app.py')
-        try:
-            package_app.validate_build_number(build_number)
-        except ValueError as exc:
-            parser.error(str(exc))
+    app_metadata.add_version_arguments(parser)
+    args = parser.parse_args(argv)
+    try:
+        short_version = app_metadata.resolve_short_version(ROOT.parent / 'VERSION', args.short_version)
+    except ValueError as exc:
+        parser.error(str(exc))
     sim = args.target == 'simulator'
     if sim and args.unsigned:
         parser.error('--unsigned applies only to device')
@@ -78,6 +67,11 @@ def main():
     if args.preview_plans_seed:
         stage += ['--preview-plans-seed', str(args.preview_plans_seed)]
     subprocess.run(stage, check=True)
+    game_version = json.loads((out / 'source.json').read_text())['version']
+    try:
+        build_number = app_metadata.resolve_build_number(game_version, args.build_number)
+    except ValueError as exc:
+        parser.error(str(exc))
     managed = out / 'GameData/Data/Managed'
     marker = out / 'fmod-stub'
     log = ROOT / f'build/logs/ios-{args.target}.log'
@@ -99,9 +93,7 @@ def main():
                 marker.unlink(missing_ok=True)
         subprocess.run([sys.executable, str(ROOT / 'tools/generate-xcodeproj.py')], check=True)
         signing = [] if sim else (['CODE_SIGNING_ALLOWED=NO'] if args.unsigned else ['-allowProvisioningUpdates'])
-        xcode_settings = ['ARCHS=arm64']
-        if build_number is not None:
-            xcode_settings.append(f'BPP_IOS_BUILD_NUMBER={build_number}')
+        xcode_settings = ['ARCHS=arm64', *app_metadata.xcode_version_settings(short_version, build_number)]
         subprocess.run(['xcodebuild', '-project', str(ROOT / 'app/BazaarPlusPlus.xcodeproj'),
                         '-scheme', 'BazaarPlusPlus', '-configuration', 'Release', '-sdk', sdk,
                         '-destination', 'generic/platform=' + ('iOS Simulator' if sim else 'iOS'),
@@ -196,7 +188,7 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
                     '-configuration', 'Release', '-sdk', sdk,
                     '-destination', 'generic/platform=' + ('iOS Simulator' if sim else 'iOS'),
                     '-derivedDataPath', str(out / 'derived'),
-                    'ARCHS=arm64', 'CODE_SIGNING_ALLOWED=NO', 'build'],
+                    'ARCHS=arm64', 'DEBUG_INFORMATION_FORMAT=dwarf-with-dsym', 'CODE_SIGNING_ALLOWED=NO', 'build'],
                    stdout=output, stderr=subprocess.STDOUT, check=True)
 
 if __name__ == '__main__':

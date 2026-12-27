@@ -29,3 +29,7 @@ test:
 # Zip the signed device build into an IPA under build/.
 ipa:
     python3 tools/package-ipa.py
+
+# Archive and verify a device build, then upload unless --archive-only is set.
+testflight *args:
+    python3 tools/testflight.py "$@"

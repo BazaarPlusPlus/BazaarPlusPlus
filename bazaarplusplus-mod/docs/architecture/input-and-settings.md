@@ -28,6 +28,10 @@ Core embeds `src/BazaarPlusPlus.Core/Game/HeroPortraits/PortraitPresets.json`. B
 
 The preset supplies the pose, loop duration and foreground slots. Only the portrait clone receives attachment overrides. The interior and exterior masks share an inset opening. The exterior mesh keeps native draw order and can extend below the sill or stop at either side. Only the numeric parameters and slot bindings ship with the Mod. Extracted art and capture tooling stay local.
 
+## Mobile graphics
+
+On the [iOS Mono Host](ios-host.md), `TouchGraphicsSettings` stores `[Graphics] FrameRatePriority` as a string. The choices are `30` (default), `Auto` (60 FPS on input, then 30), `60` (`Smooth60`) and `Game` (follow the game's target). Android stores a boolean under that same key to control native frame capping and keeps the mode separately in `FrameRateMode`. Both use `TouchRenderScaleSetting.cs` for `RenderScale`, defaulting to 67% on iOS and 100% on Android.
+
 ## Gotchas
 
 Traps and rules that bite only this feature; most failed silently at least once.

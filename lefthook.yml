@@ -10,6 +10,7 @@ pre-commit:
       glob:
         - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
         - '{release/**,scripts/**,.github/scripts/**,.github/workflows/**,.agents/skills/**,design/**,governance/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
+        - 'bazaarplusplus-ios/**'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
         - 'bazaarplusplus-{analyzer,server}/{contracts,docs}/**/*.md'
         - 'bazaarplusplus-{bot,server,site,ui-docs}/{wrangler*.toml,wrangler*.jsonc,src/env.ts,worker.ts}'
