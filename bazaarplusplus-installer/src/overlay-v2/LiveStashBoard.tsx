@@ -31,6 +31,7 @@ export function LiveStashBoard({
           cards={cards}
           frame={frame}
           unlockedSocketsMask={mask}
+          showStats={false}
           ariaLabel={zh ? '背包' : 'Stash'}
           emptyLabel={zh ? '背包为空' : 'Empty stash'}
           className="v2-board-embedded"

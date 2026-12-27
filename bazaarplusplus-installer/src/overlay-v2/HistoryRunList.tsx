@@ -114,6 +114,7 @@ const HistoryRunRow = memo(function HistoryRunRow({
               className="v2-board-embedded"
               cards={run.board_cards}
               frame={frame}
+              showStats={false}
               ariaLabel={zh ? `${title} 终局阵容` : `${title} final board`}
             />
           ) : run.strip_url ? (
@@ -129,6 +130,7 @@ const HistoryRunRow = memo(function HistoryRunRow({
               className="v2-board-embedded"
               cards={[]}
               frame={frame}
+              showStats={false}
               ariaLabel={zh ? `${title} 终局阵容` : `${title} final board`}
             />
           )}
