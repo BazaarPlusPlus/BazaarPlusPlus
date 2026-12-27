@@ -11,6 +11,7 @@ const MAX_FACE_EDGE = 1024;
 const MAX_FACE_PIXELS = 768 * 1024;
 const MAX_CACHED_TEXTURES = 32;
 const TEXTURE_GRACE_MS = 15_000;
+const FRAME_INTERVAL_MS = 32;
 
 function compile(gl: WebGL2RenderingContext, source: string, type: number) {
   const shader = gl.createShader(type);
@@ -168,25 +169,25 @@ type Face = {
   fixedTime?: number;
   visible: boolean;
   loading: boolean;
-  dirty: boolean;
   width: number;
   height: number;
   draw?: (time: number) => void;
   releaseTextures: Array<() => void>;
-  lastDraw: number;
 };
 
 class Renderer {
   buffer = document.createElement('canvas');
   gl: WebGL2RenderingContext | null | undefined;
   faces = new Map<Element, Face>();
-  faceList: Face[] = [];
+  dirty = new Set<Face>();
   motion = matchMedia('(prefers-reduced-motion: reduce)');
   programs = new Map<string, ReturnType<typeof link>>();
   textures = new Map<string, TextureEntry>();
   generation = 0;
   frame = 0;
-  nextFace = 0;
+  lastTick = -Infinity;
+  sweep = new Set<Face>();
+  teardownTimer?: ReturnType<typeof setTimeout>;
   intersections = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const face = this.faces.get(entry.target);
@@ -204,13 +205,16 @@ class Renderer {
         face.canvas.clientWidth || Math.round(entry.contentRect.width);
       face.height =
         face.canvas.clientHeight || Math.round(entry.contentRect.height);
-      face.dirty = true;
+      this.dirty.add(face);
     }
     this.schedule();
   });
   constructor() {
+    this.buffer.width = this.buffer.height = 0;
     this.buffer.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
+      this.resetClock();
+      this.cancelTeardown();
       this.generation++;
       this.programs.clear();
       this.clearTextures(false);
@@ -218,7 +222,7 @@ class Renderer {
         for (const release of face.releaseTextures.splice(0)) release();
         face.canvas.width = face.canvas.height = 0;
         face.draw = undefined;
-        face.dirty = true;
+        this.dirty.add(face);
         face.loading = false;
       }
       this.schedule();
@@ -227,6 +231,15 @@ class Renderer {
       for (const face of this.faces.values())
         if (face.visible) void this.prepare(face);
     });
+  }
+  resetClock() {
+    this.lastTick = -Infinity;
+    this.sweep.clear();
+  }
+  cancelTeardown() {
+    if (this.teardownTimer === undefined) return;
+    clearTimeout(this.teardownTimer);
+    this.teardownTimer = undefined;
   }
   clearTextures(deleteGpu: boolean) {
     const gl = deleteGpu ? this.gl : null;
@@ -348,17 +361,19 @@ class Renderer {
     return acquired.ready;
   }
   preference = () => {
-    for (const face of this.faces.values()) face.dirty = true;
+    for (const face of this.faces.values()) this.dirty.add(face);
     this.schedule();
   };
+  isStill(face: Face) {
+    return face.still || face.fixedTime !== undefined || this.motion.matches;
+  }
   hasPendingWork() {
     if (document.hidden) return false;
     for (const face of this.faces.values()) {
       if (
         face.visible &&
         face.draw &&
-        (face.dirty ||
-          !(face.still || face.fixedTime !== undefined || this.motion.matches))
+        (this.dirty.has(face) || !this.isStill(face))
       ) {
         return true;
       }
@@ -370,24 +385,34 @@ class Renderer {
     if (needed && !this.frame)
       this.frame = requestAnimationFrame((timestamp) => {
         this.frame = 0;
-        const faces = this.faceList;
-        const count = faces.length;
         const deadline = performance.now() + 6;
         let draws = 0;
-        for (let i = 0; i < count; i++) {
-          const index = this.nextFace % count;
-          this.nextFace = (index + 1) % count;
-          const face = faces[index];
-          if (!face || !face.visible || !face.draw) continue;
-          const still =
-            face.still || face.fixedTime !== undefined || this.motion.matches;
-          if (!face.dirty && (still || timestamp - face.lastDraw < 32))
-            continue;
-          face.lastDraw = timestamp;
-          face.draw(face.fixedTime ?? (still ? 1 : timestamp / 1000));
-          face.dirty = false;
-          if (++draws === 12 || performance.now() >= deadline) break;
+        // Snapshot the animated pass once, even when it spans several frames.
+        if (
+          !this.sweep.size &&
+          timestamp - this.lastTick >= FRAME_INTERVAL_MS
+        ) {
+          for (const face of this.faces.values()) {
+            if (face.visible && face.draw && !this.isStill(face))
+              this.sweep.add(face);
+          }
         }
+        const ticking = this.sweep.size > 0;
+        // Dirty faces go first and count toward the current animation pass.
+        const paint = (queue: Set<Face>) => {
+          for (const face of queue) {
+            this.sweep.delete(face);
+            if (!face.visible || !face.draw) continue;
+            const still = this.isStill(face);
+            if (still && !this.dirty.has(face)) continue;
+            this.dirty.delete(face);
+            face.draw(face.fixedTime ?? (still ? 1 : timestamp / 1000));
+            if (++draws === 12 || performance.now() >= deadline) return true;
+          }
+          return false;
+        };
+        if (!paint(this.dirty)) paint(this.sweep);
+        if (ticking && !this.sweep.size) this.lastTick = timestamp;
         this.schedule();
       });
     if (!needed && this.frame) {
@@ -519,6 +544,7 @@ class Renderer {
     }
   }
   add(face: Face) {
+    this.cancelTeardown();
     if (!this.faces.size) {
       this.motion.addEventListener('change', this.preference);
       document.addEventListener('visibilitychange', this.schedule);
@@ -526,15 +552,15 @@ class Renderer {
     face.width = face.canvas.clientWidth;
     face.height = face.canvas.clientHeight;
     this.faces.set(face.canvas, face);
-    this.faceList.push(face);
+    this.dirty.add(face);
     this.intersections.observe(face.canvas);
     this.sizes.observe(face.canvas);
     return () => {
       this.intersections.unobserve(face.canvas);
       this.sizes.unobserve(face.canvas);
       this.faces.delete(face.canvas);
-      const listIndex = this.faceList.indexOf(face);
-      if (listIndex >= 0) this.faceList.splice(listIndex, 1);
+      this.sweep.delete(face);
+      this.dirty.delete(face);
       for (const release of face.releaseTextures.splice(0)) release();
       face.canvas.width = face.canvas.height = 0;
       this.schedule();
@@ -543,12 +569,17 @@ class Renderer {
         this.sizes.disconnect();
         this.motion.removeEventListener('change', this.preference);
         document.removeEventListener('visibilitychange', this.schedule);
-        this.generation++;
-        for (const { program } of this.programs.values())
-          this.gl?.deleteProgram(program);
         this.buffer.width = this.buffer.height = 0;
-        this.clearTextures(true);
-        this.programs.clear();
+        this.resetClock();
+        this.teardownTimer = setTimeout(() => {
+          this.teardownTimer = undefined;
+          if (this.faces.size) return;
+          this.generation++;
+          for (const { program } of this.programs.values())
+            this.gl?.deleteProgram(program);
+          this.programs.clear();
+          this.clearTextures(true);
+        }, TEXTURE_GRACE_MS);
       }
     };
   }
@@ -574,11 +605,9 @@ export function observeFx(
     still,
     fixedTime,
     visible: false,
-    dirty: true,
     width: canvas.clientWidth,
     height: canvas.clientHeight,
     releaseTextures: [],
-    lastDraw: 0,
     loading: false
   });
 }

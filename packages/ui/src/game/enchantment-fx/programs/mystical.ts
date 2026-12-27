@@ -9,7 +9,7 @@ vec3 effect() {
   vec3 art = texture(_MainTex, uv).rgb;
   float back = background(mask.x);
   float outline = glow(mask.x);
-  float light = dot(art, vec3(0.299, 0.587, 0.114)) + cellularLight();
+  float light = dot(art, vec3(0.299, 0.587, 0.114)) + (mask.y > 0.0 ? cellularLight() : 0.0);
   // Restrict mystical tint to the authored mask.y surface only; keep card art un-dyed.
   art = mix(art, light * _MysticalHue.rgb, 0.37 * mask.y);
   vec2 linesUV = polar(flarePosition()) * vec2(0.6, 1);
