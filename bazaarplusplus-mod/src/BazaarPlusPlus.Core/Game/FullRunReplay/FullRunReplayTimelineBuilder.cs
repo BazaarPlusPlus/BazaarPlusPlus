@@ -17,8 +17,7 @@ public static class FullRunReplayTimelineBuilder
 
     public static FullRunReplayTimeline Build(
         FullRunReplayRecord run,
-        Func<byte[], FullRunMessageMetadata>? inspectMessage = null,
-        IReadOnlyList<FullRunReviewHint>? hints = null
+        Func<byte[], FullRunMessageMetadata>? inspectMessage = null
     )
     {
         var groups = GroupFrames(run.Events, inspectMessage);
@@ -60,20 +59,9 @@ public static class FullRunReplayTimelineBuilder
                 command?.CommandArgsJson,
                 Scalar(args, "id") ?? Scalar(args, "instanceId") ?? Scalar(args, "cardId"),
                 Scalar(args, "targetSection"),
-                (args?["desiredSockets"] as JArray)
-                    ?.OfType<JValue>()
-                    .Where(v => v.Value != null)
-                    .Select(v => v.ToString(CultureInfo.InvariantCulture))
-                    .ToArray()
-                    ?? [],
                 group.Frames.AsReadOnly(),
                 transition
             );
-            if (step.IsDecisionStep && kind != Setup && hints != null)
-                step = step with
-                {
-                    ReviewHint = hints.FirstOrDefault(h => h.Day == day && h.Hour == hour),
-                };
             if (
                 step.Kind == MoveItem
                 && !transition

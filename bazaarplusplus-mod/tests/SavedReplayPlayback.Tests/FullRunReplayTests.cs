@@ -76,8 +76,7 @@ public sealed class FullRunReplayTests
     [Fact]
     public void GroupsOpeningAndCommandsAndFormatsTargets()
     {
-        var hint = new FullRunReviewHint(1, 1, "top", "shop", "Forge", 0.05);
-        var steps = FullRunReplayTimelineBuilder.Build(Run(), Inspect, [hint]).Steps;
+        var steps = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps;
         Assert.Equal(
             new[]
             {
@@ -98,10 +97,13 @@ public sealed class FullRunReplayTests
         Assert.Equal("遭遇选择", steps[0].FormatStateLabel(true));
         Assert.Equal("Choose encounter", steps[0].FormatStateLabel(false));
         Assert.Equal("forge", steps[1].TargetInstanceId);
-        Assert.Equal(hint, steps[1].ReviewHint);
         Assert.Equal("选择遭遇：炽热锻炉", steps[1].FormatUpcomingAction(true, _ => "炽热锻炉"));
         Assert.Equal("tool", steps[2].TargetInstanceId);
-        Assert.Equal("Socket_3", Assert.Single(steps[2].DesiredSockets));
+        Assert.Equal("Hand", steps[2].TargetSection);
+        Assert.Equal(
+            """{"instanceId":"tool","targetSection":"Hand","desiredSockets":["Socket_3"]}""",
+            steps[2].CommandArgsJson
+        );
         Assert.Equal("移至棋盘", steps[2].FormatUpcomingAction(true));
         Assert.Equal("dust", steps[3].TargetInstanceId);
         Assert.Equal("Sell: Dust", steps[3].FormatUpcomingAction(false, _ => "Dust"));
@@ -109,9 +111,8 @@ public sealed class FullRunReplayTests
         Assert.Equal("Encounter", steps[3].StateName);
         Assert.Equal(1, steps[3].Day);
         Assert.Equal(1, steps[3].Hour);
-        Assert.False(steps[2].IsDecisionStep);
-        Assert.False(steps[3].IsDecisionStep);
-        Assert.All(steps.Where(s => s.Index is not (2 or 3)), s => Assert.True(s.IsDecisionStep));
+        Assert.False(steps[2].HasStateTransition);
+        Assert.False(steps[3].HasStateTransition);
         Assert.Equal(
             new FullRunPveSummary("wolf", 1, 2, "Player", "Opponent", 284, 2, 1),
             steps[5].PveSummary
@@ -143,17 +144,17 @@ public sealed class FullRunReplayTests
         Assert.Equal("刷新商店", steps[1].FormatUpcomingAction(true));
         Assert.Equal(6, Assert.Single(steps[2].Messages).Seq);
         Assert.Equal(ServerUpdate, steps[3].Kind);
-        Assert.False(steps[3].IsDecisionStep);
+        Assert.False(steps[3].HasStateTransition);
     }
 
     [Fact]
-    public void TransitionMakesMoveADecisionAndDriftedHourStillFindsBattle()
+    public void MovePreservesTransitionAndDriftedHourStillFindsBattle()
     {
         var run = Run() with { Battles = [Run().Battles[0]] };
         var steps = FullRunReplayTimelineBuilder
             .Build(run, b => b[0] == 8 ? new(HasStateTransition: true) : Inspect(b))
             .Steps;
-        Assert.True(steps[2].IsDecisionStep);
+        Assert.True(steps[2].HasStateTransition);
         Assert.Equal("wrong", steps[7].PvpBattle!.BattleId);
         Assert.False(steps[7].PvpBattle!.HasLocalPayload);
     }
@@ -171,21 +172,33 @@ public sealed class FullRunReplayTests
             Assert.Equal("run", FullRunReplayGuard.ActiveRunId);
             Assert.Equal(0, session.Snapshot.CurrentIndex);
             Assert.False(session.Snapshot.CanStepPrev);
-            Assert.True(session.Snapshot.CanStepNextDay);
+            Assert.Contains(session.Snapshot.DaySegments, segment => segment.Day == 2);
             Assert.Equal("forge", session.Snapshot.HighlightInstanceId);
             await session.StepNextAsync();
             Assert.Equal(MoveItem, session.Snapshot.UpcomingStep!.Kind);
             Assert.Equal("tool", session.Snapshot.HighlightInstanceId);
-            await session.StepNextDecisionAsync();
-            Assert.Equal(new[] { (1, false), (2, true), (3, true), (4, false) }, host.Applied);
-            await session.StepNextDayAsync();
+            await session.JumpToDayAsync(2);
+            Assert.Equal(
+                new[]
+                {
+                    (1, false),
+                    (2, true),
+                    (3, true),
+                    (4, true),
+                    (5, true),
+                    (6, true),
+                    (7, true),
+                    (8, false),
+                },
+                host.Applied
+            );
             Assert.Equal(8, session.Snapshot.CurrentIndex);
-            Assert.False(session.Snapshot.CanStepNextDay);
+            Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
             await session.StepPreviousAsync();
             Assert.True(session.Snapshot.CanPlayPvp);
-            await session.PlayCurrentPvpAsync();
+            await session.StepNextAsync();
             Assert.Equal("battle", host.Played);
-            await session.RestartAsync();
+            await session.JumpToDayAsync(1);
             Assert.Equal(new[] { 7, 0 }, host.Resets);
             Assert.Equal(0, session.Snapshot.CurrentIndex);
         }
@@ -207,7 +220,7 @@ public sealed class FullRunReplayTests
         await session.StartAsync(Run());
         var step = session.StepNextAsync();
         await session.StepNextAsync();
-        await session.RestartAsync();
+        await session.JumpToDayAsync(2);
         var exit = session.ExitAsync();
         Assert.False(exit.IsCompleted);
         Assert.Equal(FullRunReplayPhase.Stepping, session.Snapshot.Phase);
@@ -321,15 +334,15 @@ public sealed class FullRunReplayTests
     }
 
     [Fact]
-    public async Task UnknownDayAdvancesToFirstKnownDay()
+    public async Task UnknownDayCanJumpToFirstKnownDay()
     {
         var session = new FullRunReplaySession(new Host());
         try
         {
             await session.StartAsync(Run() with { Events = [Msg(4), Msg(20)] });
             Assert.Null(session.Snapshot.CurrentStep!.Day);
-            Assert.True(session.Snapshot.CanStepNextDay);
-            await session.StepNextDayAsync();
+            Assert.Contains(session.Snapshot.DaySegments, segment => segment.Day == 2);
+            await session.JumpToDayAsync(2);
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
         }
         finally
@@ -362,7 +375,7 @@ public sealed class FullRunReplayTests
             if (previous)
                 await session.StepPreviousAsync();
             else
-                await session.RestartAsync();
+                await session.JumpToDayAsync(1);
             Assert.Equal(0, Assert.Single(host.Resets));
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
             Assert.Equal(0, session.Snapshot.CurrentIndex);
@@ -388,9 +401,9 @@ public sealed class FullRunReplayTests
         try
         {
             await session.StartAsync(Run());
-            await session.StepNextDayAsync();
+            await session.JumpToDayAsync(2);
             await session.StepPreviousAsync();
-            await session.PlayCurrentPvpAsync();
+            await session.StepNextAsync();
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
             Assert.NotNull(session.Snapshot.StatusMessage);
             Assert.Equal(7, session.Snapshot.CurrentIndex);
@@ -516,7 +529,7 @@ public sealed class FullRunReplayTests
             await session.JumpToDayAsync(99);
             Assert.Empty(host.Resets);
             Assert.Equal(8, host.Applied.Count);
-            await session.JumpToStepAsync(9);
+            await session.StepNextAsync();
             await session.JumpToDayAsync(2);
             await session.JumpToDayAsync(1);
             Assert.Equal(new[] { 8, 0 }, host.Resets);
@@ -536,6 +549,13 @@ public sealed class FullRunReplayTests
         Assert.Empty(session.Snapshot.DaySegments);
     }
 
+    private static async Task StepToPvpAsync(FullRunReplaySession session)
+    {
+        for (var i = 0; i < 7; i++)
+            await session.StepNextAsync();
+        Assert.Equal(PvpCombat, session.Snapshot.CurrentStep!.Kind);
+    }
+
     [Fact]
     public async Task NextPlaysBattleOnlyOncePerVisit()
     {
@@ -544,7 +564,7 @@ public sealed class FullRunReplayTests
         try
         {
             await session.StartAsync(Run());
-            await session.JumpToStepAsync(7);
+            await StepToPvpAsync(session);
             Assert.True(session.IsCurrentStepPlayablePvp);
             await session.StepNextAsync();
             Assert.Equal("battle", host.Played);
@@ -572,7 +592,7 @@ public sealed class FullRunReplayTests
         try
         {
             await session.StartAsync(Run());
-            await session.JumpToStepAsync(7);
+            await StepToPvpAsync(session);
             var play = session.StepNextAsync();
             Assert.True(session.Snapshot.CanStepNext);
             Assert.Equal(FullRunReplayPhase.PlayingPvp, session.Snapshot.Phase);
@@ -605,7 +625,7 @@ public sealed class FullRunReplayTests
         var session = new FullRunReplaySession(host);
         using var fallback = new CancellationTokenSource();
         await session.StartAsync(Run());
-        await session.JumpToStepAsync(7);
+        await StepToPvpAsync(session);
         var play = session.StepNextAsync(fallback.Token);
         using var registration = host.CombatToken.Register(() =>
         {
@@ -643,7 +663,7 @@ public sealed class FullRunReplayTests
         try
         {
             await session.StartAsync(Run());
-            await session.JumpToStepAsync(7);
+            await StepToPvpAsync(session);
             var pvpIndex = session.Snapshot.CurrentIndex;
             await session.StepNextAsync();
             await session.StepNextAsync();
@@ -673,7 +693,7 @@ public sealed class FullRunReplayTests
         try
         {
             await session.StartAsync(Run());
-            await session.JumpToStepAsync(7);
+            await StepToPvpAsync(session);
             var play = session.StepNextAsync();
             using var registration = host.CombatToken.Register(() =>
                 throw new InvalidOperationException("callback failed")
@@ -759,8 +779,6 @@ public sealed class FullRunReplayTests
             10,
             step,
             null,
-            false,
-            false,
             null
         );
         Assert.Equal("▶ 下一步", FullRunReplayHudText.FormatNextButton(ready, true));

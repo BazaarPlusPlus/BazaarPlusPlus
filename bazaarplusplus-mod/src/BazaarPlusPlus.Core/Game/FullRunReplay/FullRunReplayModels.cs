@@ -70,15 +70,6 @@ public sealed record FullRunPvpBattleRef(
     bool HasLocalPayload
 );
 
-public sealed record FullRunReviewHint(
-    int Day,
-    int Hour,
-    string Band,
-    string Tag,
-    string RecommendedName,
-    double WinRateDelta
-);
-
 public sealed record FullRunDaySegment(
     int Day,
     int StartStepIndex,
@@ -116,29 +107,13 @@ public sealed record FullRunReplayStep(
     string? CommandArgsJson,
     string? TargetInstanceId,
     string? TargetSection,
-    string[] DesiredSockets,
     IReadOnlyList<FullRunReplayMessageFrame> Messages,
     bool HasStateTransition,
     FullRunPveSummary? PveSummary = null,
-    FullRunPvpBattleRef? PvpBattle = null,
-    FullRunReviewHint? ReviewHint = null
+    FullRunPvpBattleRef? PvpBattle = null
 )
 {
     public int ActionCount { get; init; } = 1;
-
-    public bool IsDecisionStep =>
-        HasStateTransition
-        || Kind
-            is Setup
-                or SelectEncounter
-                or SelectItem
-                or SelectSkill
-                or Reroll
-                or CommitToPedestal
-                or ExitState
-                or PveCombat
-                or PvpCombat
-                or EndRun;
 
     public string FormatStateLabel(bool isChinese) =>
         StateName switch

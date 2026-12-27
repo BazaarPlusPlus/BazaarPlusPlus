@@ -22,8 +22,6 @@ public sealed record FullRunReplayHudSnapshot(
     int TotalSteps,
     FullRunReplayStep? CurrentStep,
     FullRunReplayStep? UpcomingStep,
-    bool CanStepNextDecision,
-    bool CanStepNextDay,
     string? StatusMessage
 )
 {
@@ -37,10 +35,7 @@ public sealed record FullRunReplayHudSnapshot(
     public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
 }
 
-public sealed class FullRunReplaySession(
-    IFullRunReplayHost host,
-    IReadOnlyList<FullRunReviewHint>? hints = null
-)
+public sealed class FullRunReplaySession(IFullRunReplayHost host)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private IDisposable? guard;
@@ -57,8 +52,6 @@ public sealed class FullRunReplaySession(
         0,
         null,
         null,
-        false,
-        false,
         null
     );
     public FullRunReplayHudSnapshot Snapshot => snapshot;
@@ -80,7 +73,7 @@ public sealed class FullRunReplaySession(
                 ct.ThrowIfCancellationRequested();
                 if (!record.Events.Any(e => e.MessageBytes is { Length: > 0 }))
                     throw new InvalidOperationException("No replay messages available.");
-                timeline = FullRunReplayTimelineBuilder.Build(record, host.InspectMessage, hints);
+                timeline = FullRunReplayTimelineBuilder.Build(record, host.InspectMessage);
                 attempted = true;
                 if (!await host.StartRunSceneAsync(timeline, ct))
                 {
@@ -160,49 +153,21 @@ public sealed class FullRunReplaySession(
     }
 
     public Task StepPreviousAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => index - 1, true, ct);
-
-    public Task RestartAsync(CancellationToken ct = default) =>
-        RunReadyAsync(() => MoveToAsync(0, ct, forceReset: true), recover: true);
-
-    public Task JumpToStepAsync(int stepIndex, CancellationToken ct = default) =>
-        NavigateAsync(() => stepIndex, true, ct);
+        NavigateAsync(() => index - 1, ct);
 
     public Task JumpToDayAsync(int day, CancellationToken ct = default) =>
         NavigateAsync(
             () => timeline!.DaySegments.FirstOrDefault(s => s.Day == day)?.StartStepIndex ?? -1,
-            true,
             ct
         );
 
-    public Task StepNextDecisionAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => FindNext(false), false, ct);
+    private Task NavigateAsync(Func<int> destination, CancellationToken ct) =>
+        RunReadyAsync(() => MoveToAsync(destination(), ct), recover: true);
 
-    public Task StepNextDayAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => FindNext(true), false, ct);
-
-    private int FindNext(bool nextDay)
-    {
-        var steps = timeline!.Steps;
-        for (int i = index + 1; i < steps.Count; i++)
-        {
-            if (
-                !nextDay ? steps[i].IsDecisionStep
-                : steps[index].Day is { } currentDay ? steps[i].Day > currentDay
-                : steps[i].Day.HasValue
-            )
-                return i;
-        }
-        return -1;
-    }
-
-    private Task NavigateAsync(Func<int> destination, bool recover, CancellationToken ct) =>
-        RunReadyAsync(() => MoveToAsync(destination(), ct), recover: recover);
-
-    private async Task MoveToAsync(int target, CancellationToken ct, bool forceReset = false)
+    private async Task MoveToAsync(int target, CancellationToken ct)
     {
         var run = timeline!;
-        var reset = forceReset || target < index || snapshot.Phase == Faulted;
+        var reset = target < index || snapshot.Phase == Faulted;
         if (target < 0 || target >= run.Steps.Count || (!reset && target == index))
             return;
         if (ct.IsCancellationRequested)
@@ -232,9 +197,6 @@ public sealed class FullRunReplaySession(
         }
     }
 
-    public Task PlayCurrentPvpAsync(CancellationToken ct = default) =>
-        RunReadyAsync(() => PlayPvpAsync(ct));
-
     private async Task PlayPvpAsync(CancellationToken ct)
     {
         if (!snapshot.CanPlayPvp)
@@ -243,7 +205,7 @@ public sealed class FullRunReplaySession(
         var source = CancellationTokenSource.CreateLinkedTokenSource(ct, CancellationToken.None);
         var token = source.Token;
         playback = source;
-        // A failed handoff must still leave Next usable. Explicit play can retry.
+        // A failed handoff must still leave Next usable.
         hasPlayedCurrentPvp = true;
         try
         {
@@ -352,8 +314,6 @@ public sealed class FullRunReplaySession(
             steps?.Count ?? 0,
             current,
             index + 1 < steps?.Count ? steps[index + 1] : null,
-            phase == Ready && FindNext(false) >= 0,
-            phase == Ready && FindNext(true) >= 0,
             error
         )
         {
