@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Core.Performance;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppInterop.Runtime;
@@ -31,13 +32,19 @@ internal sealed class AndroidPowerPolicy
 
     public void Input(float now) => _lastInput = _lastActivity = _awakeSince = now;
 
-    public bool Boost(float now) => now - _lastInput < 0.3f;
+    public bool Boost(float now) => MobilePowerPolicy.IsTouchBoostActive(now - _lastInput);
 
     public bool StayAwake(float now, bool saver, bool playback, Func<bool> downloading, bool always)
     {
         if (playback)
             _awakeSince = now;
-        return always || now - _awakeSince < (saver ? 60 : 150) || downloading();
+        return MobilePowerPolicy.ShouldKeepAwake(
+            now - _awakeSince,
+            always,
+            playback,
+            downloading,
+            saver
+        );
     }
 
     public int Interval(
@@ -55,16 +62,9 @@ internal sealed class AndroidPowerPolicy
         if (panel && !_panelOpen)
             _lastActivity = now;
         _panelOpen = panel;
-        var idle = now - _lastActivity;
-        if (playback || (staticResult && now < _resultUntil) || idle < 2.5f)
+        if (playback || (staticResult && now < _resultUntil))
             return 1;
-        if (panel)
-            return fps > 30 && idle >= 5 ? 2 : 1;
-        if (saver)
-            return 3;
-        if (idle < 20)
-            return 2;
-        return fps <= 30 ? 3 : Math.Max(2, (int)Math.Round(fps / 15f));
+        return MobilePowerPolicy.ScaledIdleFrameInterval(now - _lastActivity, fps, saver, panel);
     }
 
     public bool ShouldWrite(int current, int desired)
@@ -79,7 +79,7 @@ internal sealed class AndroidPowerPolicy
     public void Written(int interval) => _ownedInterval = interval;
 
     public static bool DeferBackground(bool saver, bool highThermal, bool playback) =>
-        saver || highThermal || playback;
+        MobilePowerPolicy.ShouldDeferBackgroundWork(saver, highThermal, playback);
 
     public bool PrepareUnload(
         float now,
@@ -125,7 +125,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
 
     public bool BatterySaver { get; private set; }
     public int ThermalCap { get; private set; }
-    public bool HighThermal => _thermal >= 2;
+    public bool HighThermal => _thermal >= MobilePowerPolicy.HighThermalTierThreshold;
     public bool ShouldDeferBackgroundWork { get; private set; }
     public bool Boost { get; private set; }
 

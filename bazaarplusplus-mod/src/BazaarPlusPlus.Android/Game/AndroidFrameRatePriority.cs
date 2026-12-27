@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Android.Host;
+using BazaarPlusPlus.Core.Performance;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2CppTheBazaar.QualityFramework;
@@ -34,7 +35,10 @@ internal sealed class AndroidFrameRatePriority(
         if (
             now < _nextAt
             && key == _lastRequest
-            && (!saver || Application.targetFrameRate is > 0 and <= 30)
+            && (
+                !saver
+                || Application.targetFrameRate is > 0 and <= MobilePowerPolicy.LowPowerFrameRateCap
+            )
         )
             return;
         _lastRequest = key;
@@ -178,7 +182,7 @@ internal sealed class AndroidFrameRatePriority(
         var data = Il2Cpp.PlayerPreferences.Data;
         if (data == null)
             return 0;
-        return AndroidFramePolicy.Preference(
+        return MobilePowerPolicy.ClampPreferenceFrameRate(
             data.VideoSynchronization
                 ? (int)Math.Round(Screen.currentResolution.refreshRateRatio.value)
                 : data.TargetFramerate
@@ -195,8 +199,6 @@ internal enum AndroidFrameControl
 
 internal static class AndroidFramePolicy
 {
-    private const int MaxPreferenceFrameRate = 120;
-
     public static AndroidFrameControl Control(int request, bool priority, bool saver, bool canHold)
     {
         if (request == 0 && !saver && !(priority && canHold))
@@ -205,24 +207,17 @@ internal static class AndroidFramePolicy
     }
 
     public static int TightestCap(int first, int second) =>
-        first > 0 && second > 0 ? Math.Min(first, second) : Math.Max(first, second);
-
-    public static int Preference(int fps) => Math.Min(fps, MaxPreferenceFrameRate);
+        MobilePowerPolicy.TightestFrameRateCap(first, second);
 
     public static int Request(string mode, bool boost, bool hot) =>
         mode switch
         {
             "30" => 30,
-            "Auto" => boost && !hot ? 60 : 30,
+            "Auto" => MobilePowerPolicy.AdaptiveFrameRate(boost, hot),
             "60" => 60,
             _ => 0,
         };
 
-    public static int Target(int preferred, int thermal, bool saver)
-    {
-        var cap = Math.Min(thermal > 0 ? thermal : int.MaxValue, saver ? 30 : int.MaxValue);
-        if (preferred <= 0)
-            return cap == int.MaxValue ? preferred : Preference(cap);
-        return Math.Min(Preference(preferred), cap);
-    }
+    public static int Target(int preferred, int thermal, bool saver) =>
+        MobilePowerPolicy.ResolveTargetFrameRate(preferred, thermal, saver);
 }

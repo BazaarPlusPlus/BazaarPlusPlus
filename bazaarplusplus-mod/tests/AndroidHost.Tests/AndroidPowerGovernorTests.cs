@@ -54,6 +54,25 @@ public sealed class AndroidPowerGovernorTests
         Assert.True(p.Yielded);
     }
 
+    [Fact]
+    public void Playback_renews_sleep_grace_without_reading_the_download_semaphore()
+    {
+        var policy = new AndroidPowerPolicy();
+        var probes = 0;
+        bool Downloading()
+        {
+            probes++;
+            return false;
+        }
+
+        Assert.True(policy.StayAwake(150, false, true, Downloading, false));
+        Assert.True(policy.StayAwake(299, false, false, Downloading, false));
+        Assert.True(policy.StayAwake(300, false, false, Downloading, true));
+        Assert.Equal(0, probes);
+        Assert.False(policy.StayAwake(300, false, false, Downloading, false));
+        Assert.Equal(1, probes);
+    }
+
     [Theory]
     [InlineData(true, 60)]
     [InlineData(false, 150)]
