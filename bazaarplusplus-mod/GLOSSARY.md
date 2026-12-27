@@ -2,6 +2,12 @@
 
 Domain vocabulary and boundaries for the mod. Cross-project terms live in [the root glossary](../GLOSSARY.md); internal module seams and mechanics live in code and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+**Host** (mod scope):
+The Desktop Host and the [iOS Mono Host](docs/architecture/ios-host.md) both run `BazaarPlusPlus.dll`. The Android Host runs `BazaarPlusPlus.Android.dll`. Each connects the shared Core to the game.
+
+**Data Root** (mod scope):
+Defined in [the root glossary](../GLOSSARY.md). On iOS, `IosPathProvider` places it under the app's `Documents/` alongside the mod configuration.
+
 ## Run and encounters
 
 **Encounter**:
@@ -106,7 +112,7 @@ BPP's touch surfaces, one source tree (`src/BazaarPlusPlus.Mobile/`) compiled by
 _Avoid_: Android UI, touch port
 
 **Mobile Platform Port**:
-What the Android host gives the Mobile UI to reach its runtime (`IMobilePlatformPort`): main-thread work, control actions, borrowed game art and font, card rental, game reads, and overlay registration. Panel and HUD frames come from overlay registration ticks.
+`AndroidMobilePlatform` on Android and `TouchMobilePlatform` on iOS implement `IMobilePlatformPort` for the Mobile UI. It supplies main-thread work, object liveness, control listeners, borrowed game art and font, card rental, game reads and overlay registration. Panel and HUD frames come from overlay registration ticks.
 _Avoid_: shim, `#if` branch
 
 **Native Adjustment**:

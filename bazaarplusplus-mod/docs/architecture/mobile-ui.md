@@ -1,6 +1,6 @@
 # Mobile UI
 
-How every BPP surface fits a touch screen on mobile hosts (Android and iOS): the panel shortcuts and combat clock by the game's HUD, Collection, History (with its Ghost section and replay entry), Ten-Win Builds, the previews in the game's own tooltip, and Screen Fill. The Android host itself is [android-host.md](android-host.md); the one linked source tree both hosts may compile is [ADR-0012](../adr/0012-shared-core-and-per-host-adapters.md)'s exception.
+How every BPP surface fits a touch screen on mobile hosts (Android and iOS): the panel shortcuts and combat clock by the game's HUD, Collection, History (with its Ghost section and replay entry), Ten-Win Builds, the previews in the game's own tooltip, and Screen Fill. See the [Android Host](android-host.md) and [iOS Mono Host](ios-host.md) for runtime details. The linked source tree both hosts compile is [ADR-0012](../adr/0012-shared-core-and-per-host-adapters.md)'s exception.
 
 ## Contents
 
@@ -25,22 +25,23 @@ The Mobile UI is `src/BazaarPlusPlus.Mobile/`, namespaces `BazaarPlusPlus.Mobile
 
 | Directory | Holds |
 |---|---|
-| `MobilePlatform.cs` | the Mobile Platform Port, `IMobilePlatformPort`, its holder `MobilePlatform` and the records it hands over (native art, the skill overlay) |
-| `Il2CppUi.cs` | the Il2CppInterop form of object liveness, text wrapping and control listeners, which the tree calls directly |
+| `MobilePlatform.cs` | `IMobilePlatformPort` supplies object liveness, casts, text wrapping, control listeners, native art and the skill overlay. `MobilePlatform` holds the active port. |
 | `ISupporterRotation.cs` | the supporter rotation the Android composition binds for the supporter credit |
 | `MobilePanelHandle.cs` | a panel's handle on the Overlay Panel Host, with the source of its last open and the reason of its last close |
 | `Ui/` | the kit (`UiKit`, `ChipFlow`, `NativeSkin`, `PortraitView`, `KeywordSprites`, `TouchScreen`, `UiActions`), `ScrollTracker`, `ArtImage`, `InspectionText`, `TouchPlates` (the header plates under Collection's `NativeSkin` and Ten-Win Builds' buttons, `touch.plates.failed`), and `InGameTheme.g.cs`, which `just design::build` generates |
 | `LiveBuild/`, `Collection/`, `History/` | the three Main Overlay Panels: Ten-Win Builds, Collection, History |
-| `FullRunReplay/` | `TouchFullRunReplayHud` shows Previous, Next and Exit above a scrollable day strip. It projects the upcoming target from a host-supplied world position only while the session is ready. |
-| `Hud/` | the HUD: the panel shortcuts (`TouchShortcuts`) on round native-framed buttons (`TouchRoundControl`), the combat clock (`TouchCombatClock`), their icons and History's menu icon (`TouchHudIcons`, with the clock's play and pause glyphs); also the voice-line subtitle the host's `Game/AndroidVoiceSubtitles` drives (`TouchVoiceSubtitle`) |
+| `FullRunReplay/` | `TouchFullRunReplayHud` puts Previous, Next and the day toggle on a native bronze plaque. The `DayDrawer` starts collapsed. Exit anchors to the gear at the top right. When the session is ready, the host tries a native highlight first, with a projected 2D marker as fallback. |
+| `Hud/` | the HUD: the panel shortcuts (`TouchShortcuts`) on round native-framed buttons (`TouchRoundControl`), the combat clock (`TouchCombatClock`), their icons and History's menu icon (`TouchHudIcons`, with the clock's play and pause glyphs); also `TouchVoiceSubtitle`, driven by `AndroidVoiceSubtitles` or `TouchVoicePlayback` |
 | `Previews/` | the item tooltip's preview switches (`TouchPreviewSwitches`) and the enchant preview (`TouchEnchantPreview`), with the host reads they use (`ITooltipPreviewHost`, `IEnchantPreviewHost`); the Detailed Preview's text size (`TouchPreviewTextSize`, `[Touch] PreviewTextSize`); the tooltip dock's rule and setting (`TouchTooltipPosition`) and its check pace (`TooltipDockPace`) |
 | `NativeAdjustment/` | Screen Fill's flow (`TouchScreenFill`), its day clock, day-change overlay and canvases, with the host read it uses (`IScreenFillHost`) |
 
-The tree reaches its host only through the port, never through `#if` or a host type; `AndroidHostAssemblyBoundaryTests` holds that over the compiled host, and with the other IL rules over the tree it asserts a floor of inspected types, so a move cannot make it pass empty. Host services reach it through interfaces the Android composition binds. A service only that host binds lives in the tree beside its users: `ISupporterRotation` for the supporter credit, and for Collection its card catalog (`Collection/ICollectionCardCatalog`) and run reads (`Collection/ICollectionRunReads`). One the desktop also binds stays a Core port: for Collection the encounter state, day-tier source and hero preference ([collection.md](collection.md)), and for History its `HistoryPanelDependencies` and card templates (`IHistoryCardTemplates`).
+The tree reaches its host only through the port, never through `#if` or a host type; `AndroidHostAssemblyBoundaryTests` holds that over the compiled host, and with the other IL rules over the tree it asserts a floor of inspected types, so a move cannot make it pass empty. Each host binds the interfaces its surfaces need. Mobile-only interfaces live beside their users, including `ISupporterRotation` for the supporter credit, and for Collection its card catalog (`Collection/ICollectionCardCatalog`) and run reads (`Collection/ICollectionRunReads`). One the desktop also binds stays a Core port: for Collection the encounter state, day-tier source and hero preference ([collection.md](collection.md)), and for History its `HistoryPanelDependencies` and card templates (`IHistoryCardTemplates`).
 
 ## Host adapters
 
-What names a game type or is the port itself stays in the host, as a thin adapter the Mobile UI reaches through the port or a host-read interface. The Android host keeps the Mobile UI's side of the host in `Host/` and its game reads in `GameInterop/`.
+On iOS, `TouchMobilePlatform` implements the port over Mono and `TouchHudMount` mounts the shared HUD. `TouchVoicePlayback` feeds the subtitle view from the Mono host's FMOD queue after clock layout. `TouchGraphicsSettings` binds [frame rate and render scale](input-and-settings.md#mobile-graphics).
+
+Android keeps its adapters in `Host/` and its game reads in `GameInterop/`.
 
 | Part | Android host |
 |---|---|

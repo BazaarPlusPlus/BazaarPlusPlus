@@ -1,4 +1,4 @@
-import importlib.util
+from importlib import import_module
 import io
 import json
 import os
@@ -12,23 +12,28 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
+import app_metadata
+import build as build_tool
+import testflight
 
-def load_tool(name, filename):
-    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / filename)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+package_app = import_module('package-app')
+audit_device = import_module('audit-device')
 
 
-package_app = load_tool('package_app', 'package-app.py')
-audit_device = load_tool('audit_device', 'audit-device.py')
-build_tool = load_tool('build_tool', 'build.py')
+def staged_game(root, target):
+    out = root / 'build/ios' / target
+    out.mkdir(parents=True)
+    (out / 'source.json').write_text('{"version":"1.0.13639-prod"}')
+    return out
 
 
 class AppMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': '', 'BPP_IOS_SHORT_VERSION': '1.0'}))
+
     def test_privacy_manifest_valid_and_complete(self):
         manifest_path = ROOT / 'app/Resources/PrivacyInfo.xcprivacy'
-        declared = audit_device.check_privacy_manifest(manifest_path)
+        declared = app_metadata.check_privacy_manifest(manifest_path)
         self.assertEqual(
             declared,
             {
@@ -42,7 +47,7 @@ class AppMetadataTests(unittest.TestCase):
     def test_privacy_manifest_rejects_missing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
-                audit_device.check_privacy_manifest(Path(tmp) / 'PrivacyInfo.xcprivacy')
+                app_metadata.check_privacy_manifest(Path(tmp) / 'PrivacyInfo.xcprivacy')
 
     def test_xcodeproj_copies_privacy_manifest_as_resource(self):
         pbxproj = plistlib.loads((ROOT / 'app/BazaarPlusPlus.xcodeproj/project.pbxproj').read_bytes())
@@ -71,28 +76,60 @@ class AppMetadataTests(unittest.TestCase):
         self.assertIs(entitlements['com.apple.developer.kernel.extended-virtual-addressing'], True)
 
     def test_build_number_resolution_and_validation(self):
-        self.assertEqual(package_app.resolve_build_number('1.0.13639-prod'), '13639')
-        self.assertEqual(package_app.resolve_build_number('1.0.13639-prod', '13639.1'), '13639.1')
-        self.assertEqual(package_app.resolve_build_number('1.0.13639-prod', '1363901'), '1363901')
-        self.assertEqual(package_app.resolve_build_number('1.0.13639-prod', '13639.1.2'), '13639.1.2')
+        self.assertEqual(app_metadata.resolve_build_number('1.0.13639-prod'), '13639')
+        self.assertEqual(app_metadata.resolve_build_number('1.0.13639-prod', '13639.1'), '13639.1')
+        self.assertEqual(app_metadata.resolve_build_number('1.0.13639-prod', '1363901'), '1363901')
+        self.assertEqual(app_metadata.resolve_build_number('1.0.13639-prod', '13639.1.2'), '13639.1.2')
         for invalid in ['', '13639.1.2.3', '13639-beta', '13639.', '.13639', '13639..1', 'abc']:
             with self.subTest(invalid=invalid):
                 with self.assertRaises(ValueError):
-                    package_app.resolve_build_number('1.0.13639-prod', invalid)
+                    app_metadata.resolve_build_number('1.0.13639-prod', invalid)
 
-    def test_package_app_cli_args_and_env(self):
-        parsed = package_app.parse_args(['build/BazaarPlusPlus.app', 'device', '--xcode'])
-        self.assertTrue(parsed.xcode)
-        self.assertIsNone(parsed.build_number)
-        parsed = package_app.parse_args(['build/BazaarPlusPlus.app', 'device', '--xcode', '--build-number', '13639.2'])
-        self.assertEqual(parsed.build_number, '13639.2')
-        with patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': '13639.3'}):
-            args = package_app.parse_args(['build/BazaarPlusPlus.app', 'device'])
-            override = args.build_number if args.build_number is not None else (os.environ.get('BPP_IOS_BUILD_NUMBER') or None)
-            self.assertEqual(package_app.resolve_build_number('1.0.13639', override), '13639.3')
+    def test_version_precedence_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            version = Path(tmp) / 'VERSION'
+            version.write_text('6.8.2\n')
+            os.environ.pop('BPP_IOS_SHORT_VERSION')
+            self.assertEqual(app_metadata.resolve_short_version(version), '6.8.2')
+            os.environ.update(BPP_IOS_SHORT_VERSION='7', BPP_IOS_BUILD_NUMBER='13639.3')
+            self.assertEqual(app_metadata.resolve_short_version(version), '7')
+            self.assertEqual(app_metadata.resolve_short_version(version, '7.1'), '7.1')
+            self.assertEqual(app_metadata.resolve_build_number('1.0.13639'), '13639.3')
+            self.assertEqual(app_metadata.resolve_build_number('1.0.13639', '42'), '42')
+            for invalid in ['', 'v1', '1.2.3.4', '1..3', '１', '1.', '6.8-beta']:
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'CFBundleShortVersionString'):
+                    app_metadata.resolve_short_version(version, invalid)
+            os.environ.update(BPP_IOS_SHORT_VERSION='bad', BPP_IOS_BUILD_NUMBER='bad')
+            with self.assertRaisesRegex(ValueError, 'CFBundleShortVersionString'):
+                app_metadata.resolve_short_version(version)
+            with self.assertRaisesRegex(ValueError, 'CFBundleVersion'):
+                app_metadata.resolve_build_number('1.0.13639')
+
+    def test_package_app_cli_and_xcode_environment_write_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.enterContext(patch.object(package_app, 'ROOT', root))
+            self.enterContext(patch.object(package_app.subprocess, 'run'))
+            out = staged_game(root, 'device')
+            (out / 'fmod-stub').touch()
+            (root / 'build/mono-etc/mono').mkdir(parents=True)
+            (root / 'toolchain.lock.json').write_text('{"sqlite":{"folder":"sqlite"},"alembicNative":{}}')
+            sqlite = root / 'build/vendor/sqlite'
+            sqlite.mkdir(parents=True)
+            (sqlite / 'sqlite3.c').write_text('/* license */')
+            app = root / 'Test.app'
+            app.mkdir()
+            info = app / 'Info.plist'
+            info.write_bytes(plistlib.dumps({}))
+            os.environ.update(BPP_IOS_SHORT_VERSION='7.2', BPP_IOS_BUILD_NUMBER='41')
+            for flags, short, number in [([], '7.2', '41'), (['--short-version', '8', '--build-number', '42'], '8', '42')]:
+                package_app.main([str(app), 'device', '--xcode', *flags])
+                self.assertEqual(plistlib.loads(info.read_bytes()), {
+                    'CFBundleShortVersionString': short, 'CFBundleVersion': number, 'BPPGameVersion': '1.0.13639-prod',
+                })
 
     def test_app_bundle_size_gate_passes_and_ignores_symlinks(self):
-        self.assertEqual(audit_device.MAX_DEVICE_APP_BUNDLE_BYTES, 3_850_000_000)
+        self.assertEqual(app_metadata.MAX_DEVICE_APP_BUNDLE_BYTES, 3_850_000_000)
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / 'BazaarPlusPlus.app'
             nested = app / 'GameData/Data'
@@ -101,13 +138,13 @@ class AppMetadataTests(unittest.TestCase):
             (nested / 'bundle.bin').write_bytes(b'b' * 2_500)
             (nested / 'alias.bin').symlink_to(nested / 'bundle.bin')
 
-            self.assertEqual(audit_device.app_bundle_size(app), 4_000)
-            result = audit_device.check_app_bundle_size(app, max_bytes=4_000)
+            self.assertEqual(app_metadata.app_bundle_size(app), 4_000)
+            result = app_metadata.check_app_bundle_size(app, max_bytes=4_000)
             self.assertEqual(result, {'appBundleBytes': 4_000, 'appBundleGB': 0.0})
 
-        with patch.object(audit_device, 'app_bundle_size', return_value=3_412_345_678):
+        with patch.object(app_metadata, 'app_bundle_size', return_value=3_412_345_678):
             self.assertEqual(
-                audit_device.check_app_bundle_size(Path('/unused')),
+                app_metadata.check_app_bundle_size(Path('/unused')),
                 {'appBundleBytes': 3_412_345_678, 'appBundleGB': 3.412},
             )
 
@@ -117,12 +154,12 @@ class AppMetadataTests(unittest.TestCase):
             app.mkdir()
             (app / 'payload.bin').write_bytes(b'x' * 101)
             with self.assertRaises(ValueError) as ctx:
-                audit_device.check_app_bundle_size(app, max_bytes=100)
+                app_metadata.check_app_bundle_size(app, max_bytes=100)
             self.assertIn('exceeds hard limit', str(ctx.exception))
 
-        with patch.object(audit_device, 'app_bundle_size', return_value=3_850_000_001):
+        with patch.object(app_metadata, 'app_bundle_size', return_value=3_850_000_001):
             with self.assertRaises(ValueError) as ctx:
-                audit_device.check_app_bundle_size(Path('/unused'))
+                app_metadata.check_app_bundle_size(Path('/unused'))
             self.assertIn('3.850 GB', str(ctx.exception))
             self.assertIn('4.0 GB', str(ctx.exception))
 
@@ -131,13 +168,12 @@ class AppMetadataTests(unittest.TestCase):
             app = Path(tmp) / 'BazaarPlusPlus.app'
             app.mkdir()
             (app / 'payload.bin').write_bytes(b'x' * 512)
-            with patch.object(build_tool, 'load_tool', return_value=audit_device):
-                size = build_tool.enforce_device_bundle_size(app)
-                self.assertEqual(size, {'appBundleBytes': 512, 'appBundleGB': 0.0})
-                with patch.object(audit_device, 'app_bundle_size', return_value=3_850_000_001):
-                    with self.assertRaises(ValueError) as ctx:
-                        build_tool.enforce_device_bundle_size(app)
-                    self.assertIn('exceeds hard limit', str(ctx.exception))
+            size = build_tool.enforce_device_bundle_size(app)
+            self.assertEqual(size, {'appBundleBytes': 512, 'appBundleGB': 0.0})
+            with patch.object(app_metadata, 'app_bundle_size', return_value=3_850_000_001):
+                with self.assertRaises(ValueError) as ctx:
+                    build_tool.enforce_device_bundle_size(app)
+                self.assertIn('exceeds hard limit', str(ctx.exception))
 
     def test_no_aot_mod_overrides_environment_through_compiler(self):
         aot = build_tool.mono_aot
@@ -145,6 +181,7 @@ class AppMetadataTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(build_tool, 'ROOT', Path(tmp)), \
                 patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': '', 'BPP_IOS_AOT_MOD': '1'}), \
                 patch('sys.argv', argv), patch.object(aot, 'build') as compile_aot:
+            staged_game(Path(tmp), 'simulator')
             (Path(tmp) / 'toolchain.lock.json').write_text('{"fmodRequired":{"unityPackage":{"filename":"stub"}}}')
 
             def run(command, **kwargs):
@@ -167,7 +204,7 @@ class AppMetadataTests(unittest.TestCase):
             root = Path(tmp)
             self.enterContext(patch.object(build_tool, 'ROOT', root))
             (root / 'toolchain.lock.json').write_text('{"fmodRequired":{"unityPackage":{"filename":"stub"}}}')
-            out = root / 'build/ios/simulator'
+            out = staged_game(root, 'simulator')
             managed = out / 'GameData/Data/Managed'
             managed.mkdir(parents=True)
             (managed / 'mscorlib.dll').touch()
@@ -209,7 +246,7 @@ class AppMetadataTests(unittest.TestCase):
                 '{"fmodRequired": {"unityPackage": {"filename": "fmod.unitypackage"}}}'
             )
             for target in ('device', 'simulator'):
-                out = root / 'build/ios' / target
+                out = staged_game(root, target)
                 (out / 'GameData/Data/Managed').mkdir(parents=True)
                 (out / 'linked-aot.json').write_text('{"modules": []}')
                 (out / 'fmod-stub').touch()
@@ -219,17 +256,135 @@ class AppMetadataTests(unittest.TestCase):
             with patch.dict(os.environ, {'BPP_IOS_BUILD_NUMBER': ''}), \
                     patch.object(build_tool, 'ROOT', root), \
                     patch.object(build_tool.mono_aot, 'receipt', return_value={'modules': []}), \
-                    patch.object(build_tool.subprocess, 'run'), \
-                    patch.object(build_tool, 'load_tool', return_value=audit_device), \
-                    patch.object(audit_device, 'app_bundle_size', return_value=3_900_000_000):
+                    patch.object(build_tool.subprocess, 'run') as run, \
+                    patch.object(app_metadata, 'app_bundle_size', return_value=3_900_000_000):
                 with patch('sys.argv', ['build.py', 'device', '--fmod-stub', '--unsigned', '--app-only']):
                     with self.assertRaises(SystemExit) as ctx:
                         build_tool.main()
                     self.assertIn('3.900 GB', str(ctx.exception))
                     self.assertIn('3.850 GB', str(ctx.exception))
 
-                with patch('sys.argv', ['build.py', 'simulator', '--fmod-stub', '--app-only']):
-                    build_tool.main()
+                build_tool.main(['simulator', '--fmod-stub', '--app-only', '--short-version', '7.5'])
+                xcode = run.call_args_list[-2].args[0]
+                self.assertEqual(xcode[0], 'xcodebuild')
+                for setting in ['BPP_IOS_SHORT_VERSION=7.5', 'MARKETING_VERSION=7.5',
+                                'BPP_IOS_BUILD_NUMBER=13639', 'CURRENT_PROJECT_VERSION=13639']:
+                    self.assertIn(setting, xcode)
+
+
+class TestFlightTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(testflight, 'ROOT', self.root))
+        self.enterContext(patch.dict(os.environ, {'BPP_IOS_SHORT_VERSION': '7.2', 'BPP_IOS_BUILD_NUMBER': ''}))
+        self.run_command = self.enterContext(patch.object(testflight.subprocess, 'run'))
+        self.output = self.enterContext(patch.object(testflight.subprocess, 'check_output'))
+        self.archive = self.root / 'build/testflight/BazaarPlusPlus.xcarchive'
+        self.app = self.archive / 'Products/Applications/BazaarPlusPlus.app'
+        self.app.mkdir(parents=True)
+        self.info = {'CFBundleShortVersionString': '7.2', 'CFBundleVersion': '13639'}
+        (self.app / 'Info.plist').write_bytes(plistlib.dumps(self.info))
+        (self.archive / 'Info.plist').write_bytes(plistlib.dumps({'ApplicationProperties': self.info}))
+        resources = self.root / 'app/Resources'
+        resources.mkdir(parents=True)
+        self.required = resources / 'device.entitlements'
+        self.required.write_bytes((ROOT / 'app/Resources/device.entitlements').read_bytes())
+        (self.app / 'PrivacyInfo.xcprivacy').write_bytes((ROOT / 'app/Resources/PrivacyInfo.xcprivacy').read_bytes())
+        self.config = self.root / 'app/Signing.local.xcconfig'
+        self.config.write_text('DEVELOPMENT_TEAM[sdk=iphoneos*] = TEAM123 // local')
+        device = staged_game(self.root, 'device')
+        (device / 'GameData').mkdir()
+        products = device / 'derived/Build/Products/Release-iphoneos'
+        (products / 'UnityFramework.framework').mkdir(parents=True)
+        dsym = products / 'UnityFramework.framework.dSYM'
+        dsym.mkdir()
+        (dsym / 'symbols').touch()
+        self.uuid = 'UUID: 115B89C9-5802-4811-9DBE-40F9DC8497F0 (arm64) '
+        self.output.side_effect = [self.required.read_bytes(), self.uuid + 'framework', self.uuid + 'symbols']
+
+    def test_parse_options_and_signing(self):
+        self.assertTrue(testflight.parse_args([]).aot_mod)
+        args = testflight.parse_args(['--short-version', '8.1', '--build-number', '42', '--no-aot-mod',
+                                     '--game-app', 'Game.app', '--mod-dir', 'mod', '--out-dir', 'out'])
+        self.assertEqual((args.short_version, args.build_number, args.aot_mod), ('8.1', '42', False))
+        self.assertEqual((args.game_app, args.mod_dir, args.out_dir), (Path('Game.app'), Path('mod'), Path('out')))
+        self.config.write_text('DEVELOPMENT_TEAM = ABC123\n')
+        self.assertEqual(testflight.signing_team(self.config), 'ABC123')
+        self.config.unlink()
+        with self.assertRaisesRegex(ValueError, '--team-id'):
+            testflight.signing_team(self.config)
+        for args in [['--short-version', 'v1'], ['--build-number', '1..2'], ['--skip-build', '--mod-dir', 'new']]:
+            with self.subTest(args=args), patch('sys.stderr', new_callable=io.StringIO), self.assertRaises(SystemExit):
+                testflight.parse_args(args)
+
+    def test_skip_build_archives_and_verifies_without_upload(self):
+        testflight.main(['--skip-build', '--archive-only'])
+        archive, verify = [call.args[0] for call in self.run_command.call_args_list]
+        self.assertEqual(archive[:2], ['xcodebuild', 'archive'])
+        for setting in ['ARCHS=arm64', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=TEAM123',
+                        '-allowProvisioningUpdates', 'BPP_IOS_SHORT_VERSION=7.2', 'MARKETING_VERSION=7.2',
+                        'BPP_IOS_BUILD_NUMBER=13639', 'CURRENT_PROJECT_VERSION=13639']:
+            self.assertIn(setting, archive)
+        self.assertEqual(verify, ['codesign', '--verify', '--deep', '--strict', str(self.app)])
+        self.assertTrue((self.archive / 'dSYMs/UnityFramework.framework.dSYM/symbols').is_file())
+        self.assertFalse((self.archive.parent / 'ExportOptions.plist').exists())
+
+    def test_build_and_upload_with_explicit_versions(self):
+        with patch.object(testflight, 'verify_archive') as verify:
+            testflight.main(['--team-id', 'OTHER', '--short-version', '8.1', '--build-number', '42',
+                             '--mod-dir', 'mod', '--game-app', 'Game.app'])
+        build, archive, export = [call.args[0] for call in self.run_command.call_args_list]
+        self.assertIn('--aot-mod', build)
+        for flag, value in [('--mod-dir', 'mod'), ('--game-app', 'Game.app'),
+                            ('--short-version', '8.1'), ('--build-number', '42')]:
+            self.assertEqual(build[build.index(flag) + 1], value)
+        self.assertIn('DEVELOPMENT_TEAM=OTHER', archive)
+        self.assertIn('CURRENT_PROJECT_VERSION=42', archive)
+        verify.assert_called_once_with(self.archive, '8.1', '42')
+        self.assertEqual(export[:2], ['xcodebuild', '-exportArchive'])
+        self.assertIn('-allowProvisioningUpdates', export)
+        options = Path(export[export.index('-exportOptionsPlist') + 1])
+        self.assertEqual(plistlib.loads(options.read_bytes()), {
+            'destination': 'upload', 'method': 'app-store-connect', 'teamID': 'OTHER',
+            'signingStyle': 'automatic', 'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True,
+        })
+
+    def test_missing_or_disabled_entitlement_stops_upload(self):
+        for key in plistlib.loads(self.required.read_bytes()):
+            signed = plistlib.loads(self.required.read_bytes())
+            del signed[key]
+            for values in [signed, {**signed, key: False}]:
+                self.output.side_effect = [plistlib.dumps(values)]
+                with self.subTest(values=values), self.assertRaisesRegex(ValueError, key):
+                    testflight.main(['--skip-build'])
+        self.assertFalse(any('-exportArchive' in call.args[0] for call in self.run_command.call_args_list))
+
+    def test_missing_or_mismatched_symbol_uuids(self):
+        for symbols in ['', self.uuid.replace('115B', '115C'), self.uuid.replace('arm64', 'x86_64')]:
+            self.output.side_effect = [self.uuid, symbols]
+            with self.subTest(symbols=symbols), self.assertRaisesRegex(ValueError, 'UUID'):
+                testflight.verify_dsym('framework', 'symbols')
+
+    def test_both_plists_must_match_requested_versions(self):
+        for path in [self.archive, self.app]:
+            for key in self.info:
+                info = {**self.info, key: '9'}
+                plist = path / 'Info.plist'
+                original = plist.read_bytes()
+                plist.write_bytes(plistlib.dumps({'ApplicationProperties': info} if path == self.archive else info))
+                with self.subTest(path=path, key=key), self.assertRaisesRegex(ValueError, key):
+                    testflight.verify_versions(self.archive, self.app, '7.2', '13639')
+                plist.write_bytes(original)
+
+    def test_archive_checks_size_and_privacy_before_export(self):
+        with patch.object(app_metadata, 'app_bundle_size', return_value=3_850_000_001):
+            with self.assertRaisesRegex(ValueError, 'hard limit'):
+                testflight.main(['--skip-build'])
+        self.output.side_effect = [self.required.read_bytes()]
+        (self.app / 'PrivacyInfo.xcprivacy').unlink()
+        with self.assertRaisesRegex(ValueError, 'privacy manifest'):
+            testflight.main(['--skip-build'])
+        self.assertFalse(any('-exportArchive' in call.args[0] for call in self.run_command.call_args_list))
 
 
 if __name__ == '__main__':

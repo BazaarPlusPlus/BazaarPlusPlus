@@ -33,7 +33,7 @@ A verified copy of one platform's download on a server that mainland-China netwo
 ### Mod and payload
 
 **Host** (宿主):
-One loader and runtime that the mod runs under, with the assembly that adapts the shared Core to it: the Desktop Host (BepInEx, for Windows and macOS) and the Android Host (LemonLoader, inside the **Android App**). The Core knows no loader, engine, or game.
+A runtime and its adapter between the mod’s shared Core and the game. The Desktop Host uses BepInEx on Windows and macOS, the Android Host uses LemonLoader inside the **Android App**, and the iOS Mono Host starts through Unity in the signed app. The Core knows no loader, engine, or game.
 _Avoid_: platform (a release target such as `macos`), loader (one part of a host)
 
 **Payload**:
@@ -119,7 +119,7 @@ The persistent material effect on an enchanted item, published as a material des
 ### Local data
 
 **Data Root** (数据根目录):
-The folder where the mod keeps its local database, screenshots, and replays: in the game directory on Steam, beside the game build on Tempo Launcher, and in the game's external files on Android. The mod, the installer, and the **Android App** must agree on its name. Not the analyzer's state directory.
+The folder where the mod keeps its local database, screenshots, and replays: in the game directory on Steam, beside the game build on Tempo Launcher, in the game's external files on Android, and under the app's `Documents/` on iOS. The mod, the installer, and the **Android App** must agree on its name. Not the analyzer's state directory.
 
 **Legacy Root** (旧数据根目录):
 A **Data Root** that an earlier major version wrote. It belongs to the user: the mod never reads it, and the installer deletes one only when the user confirms.

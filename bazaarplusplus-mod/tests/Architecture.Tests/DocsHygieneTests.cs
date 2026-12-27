@@ -52,9 +52,21 @@ public class DocsHygieneTests
         var repoRoot = TestInputs.RepoRoot;
         var broken = new List<string>();
 
-        // Bare filenames in prose make no location promise, so only check path-shaped references.
+        var sourceNames = new[] { "src", "tests" }
+            .SelectMany(dir =>
+                Directory.EnumerateFiles(
+                    Path.Combine(repoRoot, dir),
+                    "*.cs",
+                    SearchOption.AllDirectories
+                )
+            )
+            .Where(path =>
+                !TestInputs.RepoRelative(path).Split('/').Any(part => part is "bin" or "obj")
+            )
+            .Select(Path.GetFileName)
+            .ToHashSet(StringComparer.Ordinal);
         var reference = new Regex(
-            @"`(?<path>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:cs|csproj|json|sh|props|targets|md))`",
+            @"`(?<path>[A-Za-z0-9_.-]+\.cs|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:cs|csproj|json|sh|props|targets|md))`",
             RegexOptions.Compiled
         );
 
@@ -68,10 +80,21 @@ public class DocsHygieneTests
                 foreach (Match match in reference.Matches(line))
                 {
                     var target = match.Groups["path"].Value;
-                    if (IsLocalDecompileReference(repoRoot, target))
+                    if (!target.Contains('/'))
+                    {
+                        // Decision records may name source files that have since been retired.
+                        if (
+                            relativeDoc.StartsWith("docs/adr/", StringComparison.Ordinal)
+                            || sourceNames.Contains(target)
+                        )
+                            continue;
+                    }
+                    else if (
+                        IsLocalDecompileReference(repoRoot, target)
+                        || ResolveReference(repoRoot, target) != null
+                    )
                         continue;
-                    if (ResolveReference(repoRoot, target) == null)
-                        broken.Add($"{relativeDoc}:{lineNumber} -> `{target}` does not exist.");
+                    broken.Add($"{relativeDoc}:{lineNumber} -> `{target}` does not exist.");
                 }
             }
         }
@@ -97,7 +120,16 @@ public class DocsHygieneTests
 
     private static string? ResolveReference(string repoRoot, string target)
     {
-        foreach (var prefix in new[] { "", "src/BazaarPlusPlus/" })
+        foreach (
+            var prefix in new[]
+            {
+                "",
+                "src/BazaarPlusPlus/",
+                "src/BazaarPlusPlus.Mobile/",
+                "src/BazaarPlusPlus.Android/",
+                "src/BazaarPlusPlus.Core/",
+            }
+        )
         {
             var candidate = Path.Combine(
                 repoRoot,
