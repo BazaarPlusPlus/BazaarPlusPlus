@@ -10,6 +10,7 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
+using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles;
 using MessagePack;
@@ -29,6 +30,8 @@ internal sealed class DesktopFullRunReplayHost(
     private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
     private ReplayBootstrapContext? _context;
+
+    protected override CombatStatusBarState CombatStatus => CombatBar.State;
 
     protected override Cards SnapshotCards() =>
         Data.Entities.Values.Where(card => card != null).ToList();
@@ -87,7 +90,6 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
-        CombatBar.State.ResetPlayback();
         _playerHero.Apply(run.Hero);
         await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
         SetReadOnlyInspectionMode(true);
@@ -321,14 +323,26 @@ internal sealed class DesktopFullRunReplayHost(
         typeof(bool)
     );
 
+    private static readonly FieldInfo? PendingChoices = typeof(BoardManager).GetField(
+        "EncounterChoicesToStash",
+        InstanceMethods
+    );
+
+    private static bool StorageReady(BoardManager board) =>
+        FullRunReplayBoard.IsStorageReady(
+            board.StorageMoving,
+            board.IsHidingStorageItems,
+            (PendingChoices?.GetValue(board) as System.Collections.ICollection)?.Count ?? 0
+        );
+
     protected override async Task SetStorageOpenAsync(bool open)
     {
         var board = Singleton<BoardManager>.Instance;
         if (board == null || SetStorageOpen == null)
             return;
-        if (board.StorageMoving)
+        if (!StorageReady(board))
             await BootstrapManagerInitializer.WaitUntilAsync(
-                () => !board.StorageMoving,
+                () => StorageReady(board),
                 TimeSpan.FromSeconds(5)
             );
         if (Data.IsStorageOpen == open)
@@ -336,14 +350,13 @@ internal sealed class DesktopFullRunReplayHost(
         if (SetStorageOpen.Invoke(board, [open]) is Task transition)
             await transition;
         await BootstrapManagerInitializer.WaitUntilAsync(
-            () => !board.StorageMoving,
+            () => StorageReady(board),
             TimeSpan.FromSeconds(5)
         );
     }
 
     protected override async Task ResetBoardAsync()
     {
-        CombatBar.State.ResetPlayback();
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
     }
@@ -394,6 +407,34 @@ internal sealed class DesktopFullRunReplayHost(
         await _opponent.EnsureTemporaryOpponentPortraitAsync(manifest, outcome);
     }
 
+    private static async Task RestoreMonsterPortraitAsync(string? encounterId)
+    {
+        var displayed = Data.CurrentEncounterController;
+        var templateId = displayed != null ? displayed.CardData?.TemplateId : null;
+        if (FullRunReplayBoard.MonsterPortraitToRestore(encounterId, templateId) is not { } monster)
+            return;
+
+        var board = Singleton<BoardManager>.Instance;
+        var id = monster.ToString();
+        SetEncounter(id);
+        if (
+            !Data.Entities.Values.Any(card =>
+                card?.TemplateId == monster && board.IsEncounterCard(card)
+            )
+        )
+        {
+            // The filtered Combat transition normally creates this card in GameSimHandler.
+            var card = Data.GetOrCreateCard(
+                Guid.NewGuid().ToString(),
+                id,
+                ECardType.CombatEncounter
+            );
+            card.LeftSocketId = EContainerSocketId.Socket_5;
+        }
+        if (BoardMethod("EnsureCurrentEncounterPortraitAsync")?.Invoke(board, null) is Task restore)
+            await restore;
+    }
+
     protected override async Task InjectAndWaitAsync(
         PvpBattleManifest manifest,
         CombatSequenceMessages sequence,
@@ -401,24 +442,10 @@ internal sealed class DesktopFullRunReplayHost(
         CancellationToken ct
     )
     {
-        CombatBar.State.ResetPlayback();
         if (manifest.CombatKind == "Combat")
         {
             Data.SimPvpOpponent = null;
-            // Sanitizing the Combat transition bypasses the native encounter id assignment.
-            if (
-                Data.CurrentEncounterController == null
-                && Guid.TryParse(manifest.EncounterId, out _)
-            )
-            {
-                SetEncounter(manifest.EncounterId);
-                if (
-                    BoardMethod("EnsureCurrentEncounterPortraitAsync")
-                        ?.Invoke(Singleton<BoardManager>.Instance, null)
-                    is Task restore
-                )
-                    await restore;
-            }
+            await RestoreMonsterPortraitAsync(manifest.EncounterId);
             HealthBarBinder.EnsureOpponentPortraitVisible();
         }
         await ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
@@ -461,7 +488,6 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override void CleanupCombat(string battleId)
     {
-        CombatBar.State.ResetPlayback();
         if (AppState.CurrentState is not ReplayState)
             AudioBankWarmer.ReleaseOwnedBanks(battleId);
         PlaybackUiState.InitializedBoardUiControllers.Clear();
@@ -471,7 +497,6 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override void ReleaseScene()
     {
-        CombatBar.State.ResetPlayback();
         try
         {
             AudioBankWarmer.ReleaseOwnedBanks(null);

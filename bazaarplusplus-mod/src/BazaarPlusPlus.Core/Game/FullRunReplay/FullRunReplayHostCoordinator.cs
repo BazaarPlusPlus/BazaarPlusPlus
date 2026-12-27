@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles;
 
@@ -22,6 +23,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     protected abstract Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward);
     protected abstract Task ReconcileAsync(TCards previous, bool reset);
     protected abstract Task ResetBoardAsync();
+    protected virtual CombatStatusBarState? CombatStatus => null;
 
     protected virtual bool IsInStash(string instanceId) => false;
 
@@ -52,6 +54,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         )
             return false;
         _timeline = timeline;
+        CombatStatus?.ResetPlayback();
         await BootstrapAsync(timeline.Run);
         await ApplyStepAsync(setup, false, ct);
         await FlushCardsAsync(reset: false);
@@ -68,6 +71,8 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         }
         else
         {
+            if (CombatStatus is { HasCompletedCombatPlayback: true } status)
+                status.ResetPlayback();
             await FlushCardsAsync(reset: true);
             // The user can toggle storage after the preview.
             await SyncStorageAsync(step);
@@ -101,13 +106,23 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         _previousEntities = null;
     }
 
-    public async Task ResetToStepAsync(
+    public Task ResetToStepAsync(
         FullRunReplayTimeline timeline,
         int targetIndex,
         CancellationToken ct
     )
     {
         runtime.Highlight.Clear();
+        CombatStatus?.ResetPlayback();
+        return RestoreBoardAsync(timeline, targetIndex, ct);
+    }
+
+    private async Task RestoreBoardAsync(
+        FullRunReplayTimeline timeline,
+        int targetIndex,
+        CancellationToken ct
+    )
+    {
         await SetStorageOpenAsync(false);
         _previousEntities = SnapshotCards();
         await ResetBoardAsync();
@@ -182,6 +197,8 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
             CombatReplayPlaybackSource.LocalSaved,
             false
         );
+        var status = CombatStatus;
+        status?.ResetPlayback();
         try
         {
             if (step.Kind == FullRunReplayStepKind.PvpCombat)
@@ -193,15 +210,28 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         {
             try
             {
+                // Native cancellation waits on animations that cannot run at timeScale zero.
+                if (status is { IsCombatPaused: true })
+                    status.SetCombatPaused(false);
                 await LeaveCombatAsync();
             }
             finally
             {
+                // Automatic restoration revisits this combat step. Keep its final time until navigation.
+                if (
+                    status
+                    is not {
+                        HasCompletedCombatPlayback: true,
+                        IsCombatPlaybackActive: false,
+                        IsCombatPaused: false
+                    }
+                )
+                    status?.ResetPlayback();
                 CleanupCombat(manifest.BattleId);
                 runtime.Highlight.Clear();
                 // Skip restores the board before advancing. Exit tears it down instead.
                 if (!runtime.Exiting)
-                    await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
+                    await RestoreBoardAsync(_timeline!, step.Index, CancellationToken.None);
             }
         }
     }
@@ -219,6 +249,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 }
                 finally
                 {
+                    CombatStatus?.ResetPlayback();
                     ReleaseScene();
                 }
             }

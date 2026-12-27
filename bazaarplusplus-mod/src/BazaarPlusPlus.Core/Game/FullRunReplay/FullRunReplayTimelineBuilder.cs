@@ -215,7 +215,7 @@ public static class FullRunReplayTimelineBuilder
                     $"{runId}-pve{pveIndex:D2}",
                     step.Day,
                     step.Hour,
-                    encounters.GetValueOrDefault(i) ?? spawn.Metadata.EncounterId,
+                    spawn.Metadata.EncounterId ?? encounters.GetValueOrDefault(i),
                     step.PveSummary?.Winner,
                     step.PveSummary?.FrameCount ?? 0,
                     spawn.Bytes,

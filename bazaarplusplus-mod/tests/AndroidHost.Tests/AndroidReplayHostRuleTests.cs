@@ -144,6 +144,22 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.Contains(Calls(coordinator, "PlayPveCombatAsync"), c => c.Name == "DecodePveCombat");
         Assert.Equal(2, Calls(replay, "DecodePveCombat").Count(c => c.Name == "SanitizeSimEvents"));
         Assert.Contains(Calls(replay, "InjectAndWaitAsync"), c => c.Name == "set_SimPvpOpponent");
+        Assert.Contains(
+            Calls(replay, "InjectAndWaitAsync"),
+            c => c.Name == "RestoreMonsterPortraitAsync"
+        );
+        var portrait = Calls(replay, "RestoreMonsterPortraitAsync");
+        string[] restore =
+        [
+            "MonsterPortraitToRestore",
+            "SetEncounter",
+            "HasEncounterCard",
+            "GetOrCreateCard",
+            "set_LeftSocketId",
+            "EnsureCurrentEncounterPortraitAsync",
+        ];
+        Assert.Equal(restore, portrait.Select(c => c.Name).Where(restore.Contains));
+        Assert.Contains(Calls(replay, "get_CombatStatus"), c => c.Name == "get_State");
         Assert.Equal(2, Calls(replay, "DecodeCombat").Count(c => c.Name == "SanitizeSimEvents"));
         foreach (
             var name in new[]

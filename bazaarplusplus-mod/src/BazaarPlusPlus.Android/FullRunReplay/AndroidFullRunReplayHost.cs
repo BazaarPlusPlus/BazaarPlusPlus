@@ -5,6 +5,7 @@ using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles;
@@ -34,6 +35,9 @@ internal sealed class AndroidFullRunReplayHost(
     private readonly AndroidReplayPlayerHeroOverride _playerHero = new();
     private readonly AndroidReplayOpponent _opponent = new();
     private AndroidReplayBootstrapContext? _context;
+
+    protected override CombatStatusBarState? CombatStatus =>
+        AndroidPatchHost.Features?.CombatStatus?.State;
 
     protected override Cards SnapshotCards()
     {
@@ -98,7 +102,6 @@ internal sealed class AndroidFullRunReplayHost(
 
     protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
-        AndroidPatchHost.Features?.CombatStatus?.State.ResetPlayback();
         _playerHero.Apply(run.Hero);
         await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(run.RunId, _playerHero);
         BoardManager.Instance.SetReadOnlyInspectionMode(true);
@@ -326,13 +329,28 @@ internal sealed class AndroidFullRunReplayHost(
         FindCard(instanceId) is { WasCollected: false } card
         && AndroidGameIds.Unboxed(() => card.Section) == EInventorySection.Stash;
 
+    // IL2CPP exposes the native field as a property.
+    private static readonly System.Reflection.PropertyInfo? PendingChoices =
+        typeof(BoardManager).GetProperty("EncounterChoicesToStash");
+
+    private static bool StorageReady(BoardManager board) =>
+        FullRunReplayBoard.IsStorageReady(
+            board.StorageMoving,
+            board.IsHidingStorageItems,
+            (
+                PendingChoices?.GetValue(board)
+                as Il2CppSystem.Collections.Generic.List<UnityEngine.GameObject>
+            )?.Count
+                ?? 0
+        );
+
     protected override async Task SetStorageOpenAsync(bool open)
     {
         if (BoardManager.Instance is not { WasCollected: false } board || board == null)
             return;
-        if (board.StorageMoving)
+        if (!StorageReady(board))
             await AndroidMainThread.Host.WhenAsync(
-                () => !board.StorageMoving,
+                () => StorageReady(board),
                 TimeSpan.FromSeconds(5)
             );
         if (Data.IsStorageOpen == open)
@@ -341,12 +359,11 @@ internal sealed class AndroidFullRunReplayHost(
             board.SetStorageOpenFromSystemAsync(open),
             "Toggle replay stash"
         );
-        await AndroidMainThread.Host.WhenAsync(() => !board.StorageMoving, TimeSpan.FromSeconds(5));
+        await AndroidMainThread.Host.WhenAsync(() => StorageReady(board), TimeSpan.FromSeconds(5));
     }
 
     protected override async Task ResetBoardAsync()
     {
-        AndroidPatchHost.Features?.CombatStatus?.State.ResetPlayback();
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
     }
@@ -391,6 +408,51 @@ internal sealed class AndroidFullRunReplayHost(
         await _opponent.EnsureTemporaryPortraitAsync(manifest, outcome);
     }
 
+    private static async Task RestoreMonsterPortraitAsync(string? encounterId)
+    {
+        var displayed = Data.CurrentEncounterController;
+        Guid.TryParse(
+            displayed is { WasCollected: false } && displayed != null
+                ? displayed.CardData?.TemplateId.ToString()
+                : null,
+            out var templateId
+        );
+        if (FullRunReplayBoard.MonsterPortraitToRestore(encounterId, templateId) is not { } monster)
+            return;
+
+        var board = BoardManager.Instance;
+        var id = monster.ToString();
+        SetEncounter(id);
+        if (!HasEncounterCard(board, id))
+        {
+            // The filtered Combat transition normally creates this card in GameSimHandler.
+            var card = Data.GetOrCreateCard(
+                Guid.NewGuid().ToString(),
+                id,
+                ECardType.CombatEncounter
+            );
+            card.LeftSocketId = AndroidGameIds.Optional<EContainerSocketId>(
+                EContainerSocketId.Socket_5
+            );
+        }
+        await Il2CppTasks.AwaitAsync(
+            board.EnsureCurrentEncounterPortraitAsync(),
+            "Restore monster portrait"
+        );
+    }
+
+    private static bool HasEncounterCard(BoardManager board, string id)
+    {
+        foreach (var card in Data.Entities.Values)
+            if (
+                card is { WasCollected: false }
+                && card.TemplateId.ToString() == id
+                && board.IsEncounterCard(card)
+            )
+                return true;
+        return false;
+    }
+
     protected override async Task InjectAndWaitAsync(
         PvpBattleManifest manifest,
         CombatSequenceMessages sequence,
@@ -398,22 +460,10 @@ internal sealed class AndroidFullRunReplayHost(
         CancellationToken ct
     )
     {
-        AndroidPatchHost.Features?.CombatStatus?.State.ResetPlayback();
         if (manifest.CombatKind == "Combat")
         {
             Data.SimPvpOpponent = null;
-            // Sanitizing the Combat transition bypasses the native encounter id assignment.
-            if (
-                Data.CurrentEncounterController == null
-                && Guid.TryParse(manifest.EncounterId, out _)
-            )
-            {
-                SetEncounter(manifest.EncounterId);
-                await Il2CppTasks.AwaitAsync(
-                    BoardManager.Instance.EnsureCurrentEncounterPortraitAsync(),
-                    "Restore monster portrait"
-                );
-            }
+            await RestoreMonsterPortraitAsync(manifest.EncounterId);
             AndroidReplayPlaybackUi.EnsureOpponentPortraitVisible();
         }
         await AndroidReplayBootstrap.InjectSavedReplayAsync(
@@ -461,14 +511,12 @@ internal sealed class AndroidFullRunReplayHost(
 
     protected override void CleanupCombat(string battleId)
     {
-        AndroidPatchHost.Features?.CombatStatus?.State.ResetPlayback();
         AndroidReplayPlaybackUi.ClearBoardUi();
         _opponent.Cleanup(battleId);
     }
 
     protected override void ReleaseScene()
     {
-        AndroidPatchHost.Features?.CombatStatus?.State.ResetPlayback();
         try
         {
             if (BoardManager.Instance is { WasCollected: false } board)

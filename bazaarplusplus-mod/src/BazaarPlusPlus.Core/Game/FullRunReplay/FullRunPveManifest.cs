@@ -39,9 +39,6 @@ public static class FullRunPveManifest
                 PlayerSkills = Capture(reads.PlayerBoard(PvpSnapshotSection.Skills)),
                 OpponentHand = Capture(reads.OpponentBoard(spawn, PvpSnapshotSection.Hand)),
                 OpponentSkills = Capture(reads.OpponentBoard(spawn, PvpSnapshotSection.Skills)),
-                PlayerAttributes = attributes,
-                PlayerUnlockedHandSockets = reads.PlayerUnlockedHandSockets(),
-                PlayerUnlockedStashSockets = reads.PlayerUnlockedStashSockets(),
             },
         };
     }

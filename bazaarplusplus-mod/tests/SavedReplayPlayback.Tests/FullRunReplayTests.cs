@@ -110,6 +110,27 @@ public sealed partial class FullRunReplayTests
         Assert.Null(steps[1].PvpBattle);
     }
 
+    [Fact]
+    public void AmbushOpeningIdentifiesTheMonsterEvenIfTheSummaryNamesItsParent()
+    {
+        var monster = Guid.NewGuid();
+        var run = MonsterRun();
+        var steps = FullRunReplayTimelineBuilder
+            .Build(
+                run,
+                bytes =>
+                    bytes[0] == 14
+                        ? Inspect(bytes) with
+                        {
+                            EncounterId = monster.ToString(),
+                        }
+                        : Inspect(bytes)
+            )
+            .Steps;
+        Assert.Equal(monster.ToString(), steps[1].PveBattle!.EncounterId);
+        Assert.Equal("Player", steps[1].PveSummary!.Winner);
+    }
+
     [Theory]
     [InlineData(14)]
     [InlineData(16)]

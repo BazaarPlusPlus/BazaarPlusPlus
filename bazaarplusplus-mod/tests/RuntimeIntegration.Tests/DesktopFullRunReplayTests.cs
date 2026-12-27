@@ -75,24 +75,49 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             state.ResetPlayback();
             field.SetValue(null, previous);
         }
-        var host = typeof(DesktopFullRunReplayHost);
-        AssertAsyncOrder(
-            host,
-            "InjectAndWaitAsync",
-            "CombatStatusBarState.ResetPlayback",
-            "ReplayBootstrap.InjectSavedReplayAsync"
+        var host = (DesktopFullRunReplayHost)
+            RuntimeHelpers.GetUninitializedObject(typeof(DesktopFullRunReplayHost));
+        Assert.Same(state, AccessTools.Property(host.GetType(), "CombatStatus").GetValue(host));
+    }
+
+    [Fact]
+    public void FullRunAmbushReplacesTheParentEventAndRecreatesAMissingMonsterPortrait()
+    {
+        var parent = Guid.NewGuid();
+        var monster = Guid.NewGuid();
+        var spawn = new NetMessageGameSim(
+            new GameSim
+            {
+                Events =
+                [
+                    new GameSimEventStateTransitioned(ERunState.Encounter, parent.ToString()),
+                    new GameSimEventStateTransitioned(ERunState.Combat, monster.ToString()),
+                ],
+            }
         );
-        AssertAsyncOrder(
-            host,
-            "ResetBoardAsync",
-            "CombatStatusBarState.ResetPlayback",
-            "DesktopFullRunReplayHost.ResetVisualsAsync"
+        var host = (DesktopFullRunReplayHost)
+            RuntimeHelpers.GetUninitializedObject(typeof(DesktopFullRunReplayHost));
+        var metadata = host.InspectMessage(
+            MessagePackSerializer.Serialize<INetMessage>(spawn, MessagePackConfig.Options)
         );
-        foreach (var method in new[] { "CleanupCombat", "ReleaseScene" })
-            Assert.Contains(
-                Members(AccessTools.DeclaredMethod(host, method)),
-                m => m.Name == "ResetPlayback"
-            );
+        Assert.Equal(
+            monster,
+            FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, parent)
+        );
+        Assert.Equal(
+            monster,
+            FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, null)
+        );
+        Assert.Null(FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, monster));
+        Assert.Null(FullRunReplayBoard.MonsterPortraitToRestore(null, parent));
+        AssertAsyncOrder(
+            typeof(DesktopFullRunReplayHost),
+            "RestoreMonsterPortraitAsync",
+            "FullRunReplayBoard.MonsterPortraitToRestore",
+            "DesktopFullRunReplayHost.SetEncounter",
+            "Data.GetOrCreateCard",
+            "Card.set_LeftSocketId"
+        );
     }
 
     [Fact]
