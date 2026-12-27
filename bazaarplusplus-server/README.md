@@ -8,7 +8,7 @@ A Bundle is the immutable unit of upload, storage, and delivery — exactly one 
 - **Streaming, not buffering.** Ingest buffers only the fixed prefix and the bounded manifest; Run and Screenshot bytes stream through incremental digest validation into a single conditional R2 PUT and are never decompressed.
 - **No download proxy.** Every consumer downloads the same complete Bundle directly from R2 through a presigned `GET` URL ([lifetimes](docs/api-reference.md#presigned-downloads)).
 
-The routes and their authentication are listed in [docs/api-reference.md](docs/api-reference.md), which is the wire contract; the Worker also serves the generated OpenAPI document at `/openapi.json` and its Scalar reference at `/docs`. The binary Bundle format and its golden vectors are [contracts/v6](contracts/v6); runtime boundaries live in [docs/architecture.md](docs/architecture.md); shared domain terms live in [the root glossary](../GLOSSARY.md).
+The routes and their authentication are listed in [docs/api-reference.md](docs/api-reference.md), which is the wire contract. The binary Bundle format and its golden vectors are [contracts/v6](contracts/v6); runtime boundaries live in [docs/architecture.md](docs/architecture.md); shared domain terms live in [the root glossary](../GLOSSARY.md).
 
 ## Architecture
 
@@ -40,7 +40,7 @@ rerun the full server checks and tests.
 
 ## Production
 
-`src/env.ts` is the sole binding declaration. `wrangler.toml` provisions the D1 databases, the R2 bucket, the rate limiters, and the `send_email` binding. The R2 presign key pair, the service tokens, and the other secrets are set out of band (`.dev.vars` locally, `wrangler secret put` in production; [runbook § 4](docs/deployment-runbook.md#4-apply-migrations-deploy-and-set-secrets)). Service tokens are distinct 32-byte random values encoded as 43-character unpadded base64url strings, and the R2 S3 credential grants Object Read only on the V6 bucket. `TURNSTILE_SECRET_KEY` is the secret of the Turnstile widget that guards the website account forms ([runbook § 8](docs/deployment-runbook.md#8-turnstile-for-the-website-account-forms)); tests inject Cloudflare's always-pass test secret.
+`wrangler.toml` provisions the D1 databases, the R2 bucket, the rate limiters, and the `send_email` binding. The R2 presign key pair, the service tokens, and the other secrets are set out of band (`.dev.vars` locally, `wrangler secret put` in production; [runbook § 4](docs/deployment-runbook.md#4-apply-migrations-deploy-and-set-secrets)). Service tokens are distinct 32-byte random values encoded as 43-character unpadded base64url strings, and the R2 S3 credential grants Object Read only on the V6 bucket. `TURNSTILE_SECRET_KEY` is the secret of the Turnstile widget that guards the website account forms ([runbook § 8](docs/deployment-runbook.md#8-turnstile-for-the-website-account-forms)); tests inject Cloudflare's always-pass test secret.
 
 Provisioning, migration, lifecycle, deploy, and smoke-test commands are in [docs/deployment-runbook.md](docs/deployment-runbook.md) and require explicit Cloudflare deployment authorization. The primary D1 is built from `migrations-v6/` and `REVIEWS_DB` from `migrations-reviews/`; once production has applied a file it is frozen, and schema changes ship as new files.
 

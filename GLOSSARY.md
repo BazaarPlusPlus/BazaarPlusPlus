@@ -144,7 +144,7 @@ _Avoid_: bot run
 
 **Run Message Stream**:
 The messages the game received and the commands it sent during one run, recorded in order as the game's own bytes and carried in the **Run**.
-_Avoid_: event stream, replay (a replay is one battle)
+_Avoid_: event stream, replay
 
 **Game Message Schema** (游戏消息结构):
 The cumulative layout of the game's network messages, merged across **Game Assembly Snapshots** and used to decode a **Run Message Stream**.

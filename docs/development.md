@@ -64,7 +64,7 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 
 - Bun 直接运行 `.ts` 文件，没有单独的构建步骤。继续限制为可擦除的语法：`erasableSyntaxOnly` 拒绝 enum、namespace 和参数属性。相对 import 写 `.ts` 扩展名。类型 import 写成 `import type`，避免隐式运行时依赖。
 - 新脚本按用途放：发布模块放 `release/`，开发者工具和共享 helper 放 `scripts/`（Android 设备工具在 `scripts/android/`，开发维护脚本在 `scripts/dev/`），只给 CI 用的放 `.github/scripts/`。测试和模块放在同一目录，命名为 `<模块>.test.ts`。
-- recipe、构建文件和 workflow 按路径启动脚本。`scripts/script-references.test.ts` 检查这些路径都存在，并禁止新增 `.mjs`、`bazaarplusplus-analyzer/` 之外的 `.py` 以及白名单之外的 `.sh` 脚本，所以改名或调整时要一起改。
+- recipe、构建文件和 workflow 按路径启动脚本。`scripts/script-references.test.ts` 检查这些路径是否存在。脚本改名或移动时，同步更新调用方。
 
 ## 验证
 

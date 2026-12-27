@@ -15,11 +15,11 @@ Webhook 只验签、处理 QQ 验证挑战、将消息放入 Queue 并 ACK。con
 
 默认统计北京时间今天和前两天，可选今天或含今天的七天。候选 Bundle 按上传时间选到处理开始，最终按 Run 结束时间过滤，因此支持前一天结束、当天上传的对局。异常客户端时钟不作修正。仅统计已上传、英雄与最终段位可识别的完成局；统计语义以 analyzer 的 `docs/specs/consumer-data-contract.md` 为准。战绩图每局一行：左边是胜负和英雄，右边是最终阵容，新局在上，最多画 `ROWS` 局。图片固定宽 720 px，按十格排布。超过 60 份上传时仅解码最新 60 份，并在战报注明。超过 10 页时提示缩短查询时间。缺失数据保留为空；无法解码的 Bundle 在图中标注为不完整统计。
 
-D1 只存 Binding。按游戏名查找依赖 server 的合格 Ghost 投影；找不到时可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。重名时要求显式选择账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
+D1 只存 Binding。服务端按游戏名查找账号时使用近 7 天上传的 Bundle 中的合格 Ghost 投影。机器人按名字查战绩时还会匹配已保存的绑定名。按名字找不到账号时，可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。仍无法区分同名账号时，请用 `account:游戏账号ID` 指定账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
 
 ## 本地验证
 
-从根目录 `just setup` 安装依赖。`just bot::check bot::test bot::build` 做类型、lint、Cloudflare 本地测试和两个 Worker 的 dry-run 构建。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成仓库根目录 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在本项目执行 `bun run playwright install chromium` 安装预览浏览器。
+从根目录 `just setup` 安装依赖。运行 `just bot::check bot::test bot::build` 验证本地改动。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成仓库根目录 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在本项目执行 `bun run playwright install chromium` 安装预览浏览器。
 
 阵容图用公开的卡图（Card Art，根目录 ADR 0020）。安装器的 Rust crate `card-catalog`（根目录 ADR 0020）从 Steam 文件和游戏的 GameData 提取卡图，`.github/workflows/card-art.yml` 在游戏更新后自动重新提取并发布到 `https://cdn.bazaarplusplus.com/card-art/`。本地提取：`just release::card-art download <目录>`（需要 Steam 登录），然后 `just installer::card-art <目录> <输出目录> --zh-etag <ETag>`。
 
