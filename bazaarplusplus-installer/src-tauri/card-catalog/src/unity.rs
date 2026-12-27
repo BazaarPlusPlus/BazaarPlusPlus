@@ -3,7 +3,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -93,14 +93,48 @@ pub struct NodeInfo {
     pub path: String,
 }
 
-/// Recently decompressed blocks, oldest first.
-type BlockCache = (Vec<usize>, HashMap<usize, Rc<Vec<u8>>>);
+type BlockKey = (usize, usize); // Bundle index in Env, then block index.
+
+/// One FIFO byte budget across all bundles in an export.
+struct BlockCache {
+    budget: usize,
+    bytes: usize,
+    order: VecDeque<BlockKey>,
+    blocks: HashMap<BlockKey, Rc<Vec<u8>>>,
+}
+
+impl Default for BlockCache {
+    fn default() -> Self {
+        Self {
+            budget: 128 * 1024 * 1024,
+            bytes: 0,
+            order: VecDeque::new(),
+            blocks: HashMap::new(),
+        }
+    }
+}
+
+impl BlockCache {
+    fn insert(&mut self, key: BlockKey, data: Rc<Vec<u8>>) {
+        if data.len() > self.budget {
+            return;
+        }
+        while self.bytes + data.len() > self.budget {
+            let oldest = self.order.pop_front().expect("cached block");
+            self.bytes -= self.blocks.remove(&oldest).expect("cached block").len();
+        }
+        self.bytes += data.len();
+        self.order.push_back(key);
+        self.blocks.insert(key, data);
+    }
+}
 
 pub struct Bundle {
     file: RefCell<File>,
     blocks: Vec<Block>,
     pub nodes: Vec<NodeInfo>,
-    cache: RefCell<BlockCache>,
+    id: usize,
+    cache: Rc<RefCell<BlockCache>>,
 }
 
 fn decompress(data: &[u8], size: usize, flags: u32) -> Result<Vec<u8>> {
@@ -184,12 +218,14 @@ impl Bundle {
             file: RefCell::new(f),
             blocks,
             nodes,
-            cache: RefCell::new((Vec::new(), HashMap::new())),
+            id: 0,
+            cache: Rc::default(),
         })
     }
 
     fn block(&self, i: usize) -> Result<Rc<Vec<u8>>> {
-        if let Some(b) = self.cache.borrow().1.get(&i) {
+        let key = (self.id, i);
+        if let Some(b) = self.cache.borrow().blocks.get(&key) {
             return Ok(b.clone());
         }
         let b = &self.blocks[i];
@@ -198,13 +234,7 @@ impl Bundle {
         let mut raw = vec![0u8; b.comp_size as usize];
         f.read_exact(&mut raw)?;
         let data = Rc::new(decompress(&raw, b.unc_size as usize, b.flags as u32)?);
-        let mut cache = self.cache.borrow_mut();
-        cache.0.push(i);
-        cache.1.insert(i, data.clone());
-        if cache.0.len() > 256 {
-            let old = cache.0.remove(0);
-            cache.1.remove(&old);
-        }
+        self.cache.borrow_mut().insert(key, Rc::clone(&data));
         Ok(data)
     }
 
@@ -558,6 +588,7 @@ impl Serialized {
 
 /// Every node across the loaded bundles by its file name, for PPtr and stream resolution.
 pub struct Env {
+    cache: Rc<RefCell<BlockCache>>,
     bundles: Vec<Rc<Bundle>>,
     nodes: HashMap<String, (usize, usize)>,
     files: RefCell<HashMap<String, Rc<Serialized>>>,
@@ -576,14 +607,19 @@ impl Default for Env {
 impl Env {
     pub fn new() -> Self {
         Self {
+            cache: Rc::default(),
             bundles: Vec::new(),
             nodes: HashMap::new(),
             files: RefCell::new(HashMap::new()),
         }
     }
     pub fn add(&mut self, path: &Path) -> Result<Vec<String>> {
-        let bundle = Rc::new(Bundle::open(path)?);
         let i = self.bundles.len();
+        let bundle = Rc::new(Bundle {
+            id: i,
+            cache: Rc::clone(&self.cache),
+            ..Bundle::open(path)?
+        });
         let mut serialized = Vec::new();
         for (n, node) in bundle.nodes.iter().enumerate() {
             self.nodes.insert(base(&node.path), (i, n));
@@ -629,5 +665,63 @@ impl Env {
             self.file(ext)?
         };
         Ok((file, path_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_bundle(path: &Path, blocks: &[&[u8]]) {
+        let mut info = vec![0; 16]; // Uncompressed block info, starting with the hash.
+        info.extend_from_slice(&(blocks.len() as u32).to_be_bytes());
+        let mut payload = Vec::new();
+        for block in blocks {
+            let compressed = lz4_flex::block::compress(block);
+            info.extend_from_slice(&(block.len() as u32).to_be_bytes());
+            info.extend_from_slice(&(compressed.len() as u32).to_be_bytes());
+            info.extend_from_slice(&2u16.to_be_bytes());
+            payload.extend(compressed);
+        }
+        info.extend_from_slice(&0u32.to_be_bytes()); // No nodes.
+        let mut bundle = b"UnityFS\0".to_vec();
+        bundle.extend_from_slice(&6u32.to_be_bytes());
+        bundle.extend_from_slice(&[0, 0]); // Unity version and revision.
+        bundle.extend_from_slice(&((34 + info.len() + payload.len()) as i64).to_be_bytes());
+        bundle.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        bundle.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        bundle.extend_from_slice(&0u32.to_be_bytes());
+        bundle.extend(info);
+        bundle.extend(payload);
+        std::fs::write(path, bundle).unwrap();
+    }
+
+    #[test]
+    fn bundles_share_a_fifo_budget_and_reread_evicted_blocks_identically() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        write_bundle(&a, &[b"one", b"two"]);
+        write_bundle(&b, &[b"four", b"oversized"]);
+        let mut env = Env::new();
+        env.cache.borrow_mut().budget = 7;
+        env.add(&a).unwrap();
+        env.add(&b).unwrap();
+        let first = &env.bundles[0];
+        let second = &env.bundles[1];
+
+        let original = first.block(0).unwrap();
+        assert_eq!(first.read(0, 6).unwrap(), b"onetwo");
+        assert!(Rc::ptr_eq(&first.block(0).unwrap(), &original));
+        assert_eq!(second.read(0, 4).unwrap(), b"four");
+        assert_eq!(env.cache.borrow().bytes, 7);
+        assert_eq!(env.cache.borrow().order, [(0, 1), (1, 0)]);
+
+        let reread = first.block(0).unwrap();
+        assert!(!Rc::ptr_eq(&reread, &original));
+        assert_eq!(reread, original);
+        assert_eq!(second.read(4, 9).unwrap(), b"oversized");
+        assert_eq!(env.cache.borrow().order, [(1, 0), (0, 0)]);
+        assert_eq!(Bundle::open(&a).unwrap().read(0, 6).unwrap(), b"onetwo");
     }
 }

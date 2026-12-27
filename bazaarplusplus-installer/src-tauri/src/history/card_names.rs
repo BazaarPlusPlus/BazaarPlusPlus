@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs::{File, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,16 +51,13 @@ fn prefix<const N: usize>(path: &Path) -> Option<[u8; N]> {
 #[cfg(unix)]
 fn locked_file_header(path: &Path, meta: Option<&Metadata>) -> Option<[u8; 96]> {
     use std::os::unix::fs::{FileExt, MetadataExt};
-    use std::sync::{LazyLock, Mutex};
 
     struct Reader {
         id: (u64, u64),
         file: File,
     }
     static READERS: LazyLock<Mutex<HashMap<PathBuf, Reader>>> = LazyLock::new(Default::default);
-    let mut readers = READERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(meta) = meta else {
         readers.remove(path);
         return None;
@@ -151,15 +149,16 @@ impl TitleCache {
         &mut self,
         names: &GameCardNames,
         stamp: &TitleStamp,
-        ids: Vec<String>,
+        ids: &[String],
     ) -> anyhow::Result<&HashMap<String, Option<CardTitles>>> {
         if &self.stamp != stamp {
             self.entries.clear();
             self.stamp.clone_from(stamp);
         }
         let missing: Vec<_> = ids
-            .into_iter()
-            .filter(|id| !self.entries.contains_key(id))
+            .iter()
+            .filter(|id| !self.entries.contains_key(*id))
+            .cloned()
             .collect();
         if let Some(cache) = &names.cache {
             if !missing.is_empty() {
@@ -214,8 +213,16 @@ impl GameCardNames {
         if template_ids.is_empty() {
             return HashMap::new();
         }
-        match read_titles(cache, template_ids) {
-            Ok(titles) => titles,
+        // History commands construct a fresh GameCardNames for each list or detail read.
+        static TITLES: LazyLock<Mutex<HashMap<PathBuf, TitleCache>>> =
+            LazyLock::new(Default::default);
+        let mut caches = TITLES.lock().unwrap_or_else(PoisonError::into_inner);
+        let titles = caches.entry(cache.clone()).or_default();
+        match titles.resolve(self, &self.stamp(), template_ids) {
+            Ok(entries) => template_ids
+                .iter()
+                .filter_map(|id| Some((id.clone(), entries.get(id)?.as_ref()?.clone())))
+                .collect(),
             Err(error) => {
                 eprintln!(
                     "cannot read card titles from the game cache {}: {error}",
@@ -308,4 +315,77 @@ fn read_titles(
             (id, CardTitles { en, zh })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seed(cache: &Path, title: &str) -> GameCardNames {
+        std::fs::create_dir_all(cache.join("translations")).unwrap();
+        let db = Connection::open(cache.join("GameData.db")).unwrap();
+        db.execute_batch("create table cards(Id text primary key, Data text)")
+            .unwrap();
+        db.execute(
+            "insert into cards values('fish', json_object('Localization', json_object('Title', json_object('Key', 'key', 'Text', ?))))",
+            [title],
+        ).unwrap();
+        Connection::open(cache.join("translations/zh-CN.bytes"))
+            .unwrap()
+            .execute_batch(
+                "create table translation(hash text, text text);
+                            insert into translation values('key', '鱼')",
+            )
+            .unwrap();
+        GameCardNames::at(cache.to_owned())
+    }
+
+    #[test]
+    fn history_reuses_titles_across_requests_and_retries_failed_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = seed(dir.path(), "Fish");
+        let ids = ["fish".to_owned()];
+        let stamp = names.stamp();
+        let db = Connection::open(dir.path().join("GameData.db")).unwrap();
+        // The exclusive lock blocks SQL reads without changing the stamp.
+        db.execute_batch("begin exclusive").unwrap();
+        assert!(names.titles(&ids).is_empty());
+        db.execute_batch("rollback").unwrap();
+        assert_eq!(names.stamp(), stamp);
+        let first = names.titles(&ids);
+        assert_eq!(first["fish"].en.as_deref(), Some("Fish"));
+
+        db.execute_batch("begin exclusive").unwrap();
+        let next = GameCardNames::at(dir.path().to_owned());
+        assert_eq!(next.titles(&ids), first);
+        db.execute_batch("rollback").unwrap();
+    }
+
+    #[test]
+    fn history_tracks_each_directory_and_both_title_databases() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let names = seed(dir.path(), "Fish");
+        let other_names = seed(other.path(), "Shark");
+        let ids = ["fish".to_owned()];
+        assert_eq!(names.titles(&ids)["fish"].en.as_deref(), Some("Fish"));
+        assert_eq!(
+            other_names.titles(&ids)["fish"].en.as_deref(),
+            Some("Shark")
+        );
+        assert_eq!(names.titles(&ids)["fish"].en.as_deref(), Some("Fish"));
+
+        Connection::open(dir.path().join("GameData.db"))
+            .unwrap()
+            .execute_batch("update cards set Data = replace(Data, 'Fish', 'Pufferfish')")
+            .unwrap();
+        let updated = names.titles(&ids);
+        assert_eq!(updated["fish"].en.as_deref(), Some("Pufferfish"));
+        assert_eq!(updated["fish"].zh.as_deref(), Some("鱼"));
+        Connection::open(dir.path().join("translations/zh-CN.bytes"))
+            .unwrap()
+            .execute_batch("update translation set text = '河豚'")
+            .unwrap();
+        assert_eq!(names.titles(&ids)["fish"].zh.as_deref(), Some("河豚"));
+    }
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
   afterEach,
   beforeEach,
@@ -24,6 +24,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { formatMessage, LOCALE_STORAGE_KEY } from '../i18n/messages';
 import type { LegacyDataPresence } from '../types/backend';
 import { UNFILTERED } from '../features/history/pagination';
+import { RouteOutlet } from '../layouts/GlobalShell';
 import History from './History';
 
 vi.mock('../api/commandClient', () => ({
@@ -86,13 +87,10 @@ const loadedPage = (offset = 0, total = 235) => ({
 let container: HTMLDivElement;
 let root: Root;
 
-function Route({ remountOnNavigation }: { remountOnNavigation: boolean }) {
+function CurrentRoute() {
   const location = useLocation();
   return (
-    <>
-      <History key={remountOnNavigation ? location.key : undefined} />
-      <output data-testid="route">{location.pathname + location.search}</output>
-    </>
+    <output data-testid="route">{location.pathname + location.search}</output>
   );
 }
 
@@ -120,17 +118,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-async function render(path: string, remountOnNavigation = false) {
+async function render(path: string) {
   await act(async () =>
     root.render(
       <StrictMode>
         <LocaleProvider>
           <ToastProvider>
             <MemoryRouter initialEntries={[path]}>
-              <Route remountOnNavigation={remountOnNavigation} />
+              <Routes>
+                <Route element={<RouteOutlet />}>
+                  <Route path="/history" element={<History />} />
+                  <Route path="/history/:runId" element={<div />} />
+                </Route>
+              </Routes>
+              <CurrentRoute />
             </MemoryRouter>
           </ToastProvider>
         </LocaleProvider>
@@ -784,6 +789,22 @@ describe('history filters', () => {
     });
   });
 
+  it('keeps a filter selected after mount when the last page disappears', async () => {
+    await render('/history');
+    await act(async () => segment('结果', 'win').click());
+    await click('下一页');
+    expect(route()).toBe('/history?result=win&page=2');
+    vi.mocked(listHistoryRuns).mockImplementation(async (_limit, offset) =>
+      loadedPage(offset, 4)
+    );
+    await click('刷新');
+    expect(route()).toBe('/history?result=win');
+    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
+      ...UNFILTERED,
+      result: 'win'
+    });
+  });
+
   it('ignores filter values the list does not offer', async () => {
     await render('/history?period=forever&result=draw&hero=');
     expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 0, {
@@ -814,14 +835,53 @@ describe('history pagination', () => {
     expect(container.textContent).toContain('第 221–230 局，共 235 局');
   });
 
-  it('shows a page failure without stale rows and retries that same page', async () => {
+  it('keeps the route and catalog mounted across page and filter changes', async () => {
     await render('/history');
-    vi.mocked(listHistoryRuns).mockRejectedValueOnce({
-      code: 'history_read_failed',
-      params: {},
-      diagnostic: null
-    });
+    const wrapper = container.querySelector('.bpp-route-page');
+    expect(wrapper).not.toBeNull();
+    expect(commandClient.getCardCatalog).toHaveBeenCalled();
+    vi.mocked(commandClient.getCardCatalog).mockClear();
+    vi.mocked(listHistoryRuns).mockClear();
+
     await click('下一页');
+    expect(route()).toBe('/history?page=2');
+    expect(container.querySelector('.bpp-route-page')).toBe(wrapper);
+    expect(listHistoryRuns).toHaveBeenCalledOnce();
+    expect(commandClient.getCardCatalog).not.toHaveBeenCalled();
+
+    vi.mocked(listHistoryRuns).mockClear();
+    await act(async () => heroButton('Vanessa').click());
+    expect(route()).toBe('/history?hero=Vanessa');
+    expect(container.querySelector('.bpp-route-page')).toBe(wrapper);
+    expect(listHistoryRuns).toHaveBeenCalledOnce();
+    expect(commandClient.getCardCatalog).not.toHaveBeenCalled();
+  });
+
+  it('keeps old rows until a page fails and retries that same page', async () => {
+    await render('/history');
+    const first = container.querySelector('.bpp-history-run-card');
+    let fail!: () => void;
+    vi.mocked(listHistoryRuns).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () =>
+          reject({
+            code: 'history_read_failed',
+            params: {},
+            diagnostic: null
+          });
+      })
+    );
+    await click('下一页');
+    expect(first?.getAttribute('href')).toBe('/history/run-1');
+    expect(container.querySelector('.bpp-history-run-card')).toBe(first);
+    expect(
+      container
+        .querySelector('.bpp-history-run-list')
+        ?.getAttribute('aria-busy')
+    ).toBe('true');
+    expect(container.textContent).toContain('第 1–10 局，共 235 局');
+    expect(container.textContent).not.toContain('读取战绩中');
+    await act(async () => fail());
     expect(container.querySelectorAll('.bpp-history-run-card')).toHaveLength(0);
     expect(container.textContent).toContain('读取本地战绩失败');
     await click('重试');
@@ -882,8 +942,8 @@ describe('history pagination', () => {
         finishRecovery = resolve;
       })
     );
-    // RouteOutlet remounts route content on location.key in the production shell.
-    await render('/history', true);
+    await render('/history');
+    const wrapper = container.querySelector('.bpp-route-page');
     vi.mocked(listHistoryRuns).mockRejectedValueOnce({
       code: 'history_read_blocked_by_game',
       params: { game_path: '/game' },
@@ -891,19 +951,18 @@ describe('history pagination', () => {
     });
     await click('刷新');
     await click('结束游戏进程');
-    await click('下一页');
-    const callsAfterNavigation = vi.mocked(listHistoryRuns).mock.calls.length;
-    expect(
-      container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-11');
+    const run = container.querySelector<HTMLAnchorElement>(
+      '.bpp-history-run-card'
+    )!;
+    await act(async () => run.click());
+    expect(route()).toBe('/history/run-1');
+    expect(container.querySelector('.bpp-route-page')).not.toBe(wrapper);
+    expect(container.querySelector('.bpp-history-run-card')).toBeNull();
+    vi.mocked(listHistoryRuns).mockClear();
 
     await act(async () => finishRecovery(true));
 
-    expect(listHistoryRuns).toHaveBeenCalledTimes(callsAfterNavigation);
-    expect(listHistoryRuns).toHaveBeenLastCalledWith(10, 10, UNFILTERED);
-    expect(
-      container.querySelector('.bpp-history-run-card')?.getAttribute('href')
-    ).toBe('/history/run-11');
+    expect(listHistoryRuns).not.toHaveBeenCalled();
   });
 });
 
@@ -1184,6 +1243,7 @@ describe('History thumbnails', () => {
   });
 
   it('refreshes the current list and images when the same window becomes visible or regains focus', async () => {
+    vi.useFakeTimers();
     vi.mocked(listHistoryRuns).mockResolvedValue(
       thumbnailPage(0, 'Installation A')
     );
@@ -1208,9 +1268,11 @@ describe('History thumbnails', () => {
         ?.getAttribute('src')
     ).toBe(thumbnailUrl(1));
     vi.mocked(prepareHistoryThumbnails).mockRejectedValue(new Error('stopped'));
+    vi.advanceTimersByTime(101);
     await act(async () => window.dispatchEvent(new Event('focus')));
     expect(container.querySelector('.bpp-history-run-preview img')).toBeNull();
     vi.mocked(prepareHistoryThumbnails).mockResolvedValue(null);
+    vi.advanceTimersByTime(101);
     await act(async () => window.dispatchEvent(new Event('focus')));
     expect(
       container.querySelector('.bpp-history-run-preview img')
