@@ -65,7 +65,7 @@ public sealed class FullRunReplayTests
             3 => new(FullRunMessageKind.GameStateSync, 1, 1),
             4 => new(FullRunMessageKind.GameSim, StateName: "Choice"),
             6 => new(FullRunMessageKind.GameSim, StateName: "Encounter"),
-            14 => new(FullRunMessageKind.GameSim, 1, 2, "Combat", "wolf"),
+            14 => new(FullRunMessageKind.GameSim, 1, 2, "Combat"),
             16 => new(FullRunMessageKind.GameSim, StateName: "Loot"),
             18 => new(FullRunMessageKind.GameSim, 1, 6, "PVPCombat"),
             20 => new(FullRunMessageKind.GameSim, 2, 1, "Choice"),
@@ -113,10 +113,7 @@ public sealed class FullRunReplayTests
         Assert.Equal(1, steps[3].Hour);
         Assert.False(steps[2].HasStateTransition);
         Assert.False(steps[3].HasStateTransition);
-        Assert.Equal(
-            new FullRunPveSummary("wolf", 1, 2, "Player", "Opponent", 284, 2, 1),
-            steps[5].PveSummary
-        );
+        Assert.Equal(new FullRunPveSummary(1, 2, "Player", 284), steps[5].PveSummary);
         Assert.Equal("野怪战斗：胜 · 14.2s", steps[5].FormatUpcomingAction(true));
         Assert.Equal("battle", steps[7].PvpBattle!.BattleId);
         Assert.Equal("PvP: vs yeshello (Jules) · Win", steps[7].FormatUpcomingAction(false));
@@ -165,7 +162,7 @@ public sealed class FullRunReplayTests
         var host = new Host();
         var session = new FullRunReplaySession(host);
         var phases = new List<FullRunReplayPhase>();
-        session.SnapshotChanged += s => phases.Add(s.Phase);
+        host.OnPlay = host.OnExit = () => phases.Add(session.Snapshot.Phase);
         try
         {
             Assert.True(await session.StartAsync(Run()));
@@ -206,8 +203,7 @@ public sealed class FullRunReplayTests
         {
             await session.ExitAsync();
         }
-        Assert.Contains(FullRunReplayPhase.PlayingPvp, phases);
-        Assert.Contains(FullRunReplayPhase.Exiting, phases);
+        Assert.Equal([FullRunReplayPhase.PlayingPvp, FullRunReplayPhase.Exiting], phases);
         Assert.Equal(FullRunReplayPhase.Idle, session.Snapshot.Phase);
         Assert.False(FullRunReplayGuard.IsActive);
     }
@@ -513,11 +509,7 @@ public sealed class FullRunReplayTests
         {
             await session.StartAsync(Run());
             Assert.Equal(
-                new[]
-                {
-                    new FullRunDaySegment(1, 0, 7, "win"),
-                    new FullRunDaySegment(2, 8, 9, null),
-                },
+                new[] { new FullRunDaySegment(1, 0, "win"), new FullRunDaySegment(2, 8, null) },
                 session.Snapshot.DaySegments
             );
             await session.JumpToDayAsync(2);
@@ -565,15 +557,15 @@ public sealed class FullRunReplayTests
         {
             await session.StartAsync(Run());
             await StepToPvpAsync(session);
-            Assert.True(session.IsCurrentStepPlayablePvp);
+            Assert.True(session.Snapshot.IsCurrentStepPlayablePvp);
             await session.StepNextAsync();
             Assert.Equal("battle", host.Played);
-            Assert.False(session.IsCurrentStepPlayablePvp);
+            Assert.False(session.Snapshot.IsCurrentStepPlayablePvp);
             Assert.Equal(7, session.Snapshot.CurrentIndex);
             await session.StepNextAsync();
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
             await session.StepPreviousAsync();
-            Assert.True(session.IsCurrentStepPlayablePvp);
+            Assert.True(session.Snapshot.IsCurrentStepPlayablePvp);
         }
         finally
         {
@@ -771,16 +763,7 @@ public sealed class FullRunReplayTests
     public void NextButtonLabelReflectsPlayAndSkipForPvp()
     {
         var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[7];
-        var ready = new FullRunReplayHudSnapshot(
-            FullRunReplayPhase.Ready,
-            "run",
-            "Vanessa",
-            7,
-            10,
-            step,
-            null,
-            null
-        );
+        var ready = new FullRunReplayHudSnapshot(FullRunReplayPhase.Ready, 7, 10, step, null, null);
         Assert.Equal("▶ 下一步", FullRunReplayHudText.FormatNextButton(ready, true));
         Assert.Equal("▶ Next", FullRunReplayHudText.FormatNextButton(ready, false));
 
@@ -1262,6 +1245,8 @@ public sealed class FullRunReplayTests
         public List<(int, bool)> Applied { get; } = new();
         public List<int> Resets { get; } = new();
         public string? Played;
+        public Action? OnPlay;
+        public Action? OnExit;
 
         public FullRunMessageMetadata InspectMessage(byte[] bytes) => Inspect(bytes);
 
@@ -1296,6 +1281,7 @@ public sealed class FullRunReplayTests
         {
             if (PvpError != null)
                 throw PvpError;
+            OnPlay?.Invoke();
             Played = battle.BattleId;
             CombatToken = ct;
             if (CombatCleanup != null)
@@ -1314,6 +1300,7 @@ public sealed class FullRunReplayTests
         public Task ExitRunSceneAsync(CancellationToken ct)
         {
             Assert.True(FullRunReplayGuard.IsActive);
+            OnExit?.Invoke();
             Exits++;
             if (FailExit)
                 throw new InvalidOperationException();

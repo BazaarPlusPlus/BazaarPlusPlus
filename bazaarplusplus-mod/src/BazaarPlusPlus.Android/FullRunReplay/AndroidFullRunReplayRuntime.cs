@@ -79,7 +79,7 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
     {
         if (
             FullRunReplayGuard.IsActive
-            && _session.Snapshot.Phase is FullRunReplayPhase.Ready or FullRunReplayPhase.Faulted
+            && ShouldExitOnSceneLoss(_session.Snapshot.Phase)
             && (AndroidLobbyScene.IsActive() || !SceneLoader.IsSceneLoaded(SceneID.GameScene))
         )
         {
@@ -88,6 +88,12 @@ internal sealed class AndroidFullRunReplayRuntime : IDisposable
         }
         return false;
     }
+
+    internal static bool ShouldExitOnSceneLoss(FullRunReplayPhase phase) =>
+        phase
+            is FullRunReplayPhase.Ready
+                or FullRunReplayPhase.Faulted
+                or FullRunReplayPhase.PlayingPvp;
 
     private void OnExited()
     {

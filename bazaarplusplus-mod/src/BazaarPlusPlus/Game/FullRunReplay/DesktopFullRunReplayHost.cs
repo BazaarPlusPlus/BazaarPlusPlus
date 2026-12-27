@@ -27,6 +27,7 @@ internal sealed class DesktopFullRunReplayHost(
     Func<bool> exiting
 ) : IFullRunReplayHost
 {
+    private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
     private readonly FullRunReplayHighlightCoordinator<
         CardController,
@@ -62,8 +63,7 @@ internal sealed class DesktopFullRunReplayHost(
                     FullRunMessageKind.GameStateSync,
                     checked((int)data.Run.Day),
                     checked((int)data.Run.Hour),
-                    state?.StateName.ToString(),
-                    state?.CurrentEncounterId
+                    state?.StateName.ToString()
                 );
             }
             if (message is NetMessageGameSim sim)
@@ -79,7 +79,6 @@ internal sealed class DesktopFullRunReplayHost(
                     checked((int)data.Run.Day),
                     checked((int)data.Run.Hour),
                     transition?.ToState.ToString() ?? state?.StateName.ToString(),
-                    transition?.CurrentEncounterId ?? state?.CurrentEncounterId,
                     transition != null
                 );
             }
@@ -106,8 +105,8 @@ internal sealed class DesktopFullRunReplayHost(
         )
             return false;
         _timeline = timeline;
-        var hero = _opponent.ApplyRunHeroOverride(timeline.Run.Hero);
-        await ReplayBootstrap.EnsureBootstrapReadyAsync(hero);
+        _playerHero.Apply(timeline.Run.Hero);
+        await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
         SetReadOnlyInspectionMode(true);
         _context = ReplayBootstrap.ResolveDependencies(
             new ReplayPlaybackLogOperation(
@@ -366,9 +365,7 @@ internal sealed class DesktopFullRunReplayHost(
         _highlight.Clear();
         _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
-        Data.ResetRunData();
-        if (CombatReplayHeroIdentity.TryParse(timeline.Run.Hero, out var hero))
-            Data.Run.Player.Hero = hero;
+        _playerHero.ResetRunData();
         for (var i = 0; i <= targetIndex; i++)
             await ApplyStepAsync(timeline.Steps[i], true, ct);
         await ReconcileAsync(false);
@@ -472,7 +469,7 @@ internal sealed class DesktopFullRunReplayHost(
                 {
                     try
                     {
-                        _opponent.RestoreSelectedHeroOverride();
+                        _playerHero.Restore();
                         Data.ResetRunData();
                     }
                     finally

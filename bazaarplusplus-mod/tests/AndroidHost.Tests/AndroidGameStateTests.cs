@@ -1,5 +1,7 @@
 using Architecture.Tests;
+using BazaarPlusPlus.Android.FullRunReplay;
 using BazaarPlusPlus.Android.Host;
+using BazaarPlusPlus.Game.FullRunReplay;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Xunit;
@@ -48,6 +50,19 @@ public sealed class AndroidGameStateTests
                 )
         );
     }
+
+    [Theory]
+    [InlineData(FullRunReplayPhase.Idle, false)]
+    [InlineData(FullRunReplayPhase.Starting, false)]
+    [InlineData(FullRunReplayPhase.Ready, true)]
+    [InlineData(FullRunReplayPhase.Stepping, false)]
+    [InlineData(FullRunReplayPhase.PlayingPvp, true)]
+    [InlineData(FullRunReplayPhase.Exiting, false)]
+    [InlineData(FullRunReplayPhase.Faulted, true)]
+    public void Scene_loss_exits_active_full_run_playback(
+        FullRunReplayPhase phase,
+        bool expected
+    ) => Assert.Equal(expected, AndroidFullRunReplayRuntime.ShouldExitOnSceneLoss(phase));
 
     [Fact]
     public void Replay_applies_spawn_identity_and_unregisters_before_synthetic_identity()
@@ -132,15 +147,37 @@ public sealed class AndroidGameStateTests
         using var host = OpenHost();
         var prefix = Calls(host, "AndroidReplaySelectedHeroPatch", "Prefix");
         Assert.Contains("get_Mode", prefix);
-        Assert.Contains("get_ReplayPlayerHeroOverride", prefix);
         Assert.Contains(
-            "set_ReplayPlayerHeroOverride",
-            Calls(host, "AndroidReplayOpponent", "ApplySelectedHeroOverride")
+            Body(host, "AndroidReplaySelectedHeroPatch", "Prefix"),
+            i =>
+                i.Operand
+                    is MethodReference
+                    {
+                        Name: "get_Current",
+                        DeclaringType.Name: "AndroidReplayPlayerHeroOverride"
+                    }
         );
-        var restore = Calls(host, "AndroidReplayOpponent", "RestoreSelectedHeroOverride");
-        Assert.Equal(
-            "set_ReplayPlayerHeroOverride",
-            restore.First(n => n is "set_ReplayPlayerHeroOverride" or "SetHero")
+        var apply = Body(host, "AndroidReplayPlayerHeroOverride", "Apply");
+        Assert.Contains(
+            apply,
+            i => i.OpCode == OpCodes.Stsfld && i.Operand is FieldReference { Name: "_active" }
+        );
+        var restore = Body(host, "AndroidReplayPlayerHeroOverride", "Restore");
+        var clear = restore.Single(i =>
+            i.OpCode == OpCodes.Stsfld && i.Operand is FieldReference { Name: "_active" }
+        );
+        var owner = restore.Single(i => i.OpCode == OpCodes.Ldsfld && i.Operand == clear.Operand);
+        Assert.Contains(
+            restore,
+            i =>
+                i.Offset > owner.Offset
+                && i.Offset < clear.Offset
+                && i.OpCode.FlowControl == FlowControl.Cond_Branch
+        );
+        Assert.Equal(OpCodes.Ldnull, clear.Previous.OpCode);
+        Assert.True(
+            clear.Offset
+                < restore.Single(i => i.Operand is MethodReference { Name: "SetHero" }).Offset
         );
     }
 
@@ -148,17 +185,11 @@ public sealed class AndroidGameStateTests
     public void Menu_restore_compares_current_hero_with_captured_override_before_writing()
     {
         using var host = OpenHost();
-        var body = Body(host, "AndroidReplayOpponent", "RestoreSelectedHeroOverride").ToArray();
+        var body = Body(host, "AndroidReplayPlayerHeroOverride", "Restore").ToArray();
         var calls = body.Select(i => i.Operand).OfType<MethodReference>().Select(m => m.Name);
         Assert.Equal(
-            ["get_ReplayPlayerHeroOverride", "set_ReplayPlayerHeroOverride", "get_Hero", "SetHero"],
-            calls.Where(n =>
-                n
-                    is "get_ReplayPlayerHeroOverride"
-                        or "set_ReplayPlayerHeroOverride"
-                        or "get_Hero"
-                        or "SetHero"
-            )
+            ["get_ReplayHero", "set_ReplayHero", "get_Hero", "SetHero"],
+            calls.Where(n => n is "get_ReplayHero" or "set_ReplayHero" or "get_Hero" or "SetHero")
         );
         var read = body.Single(i => i.Operand is MethodReference { Name: "get_Hero" });
         var write = body.Single(i => i.Operand is MethodReference { Name: "SetHero" });

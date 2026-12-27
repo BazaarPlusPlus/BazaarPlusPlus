@@ -28,6 +28,7 @@ internal sealed class AndroidFullRunReplayHost(
     Func<bool> exiting
 ) : IFullRunReplayHost
 {
+    private readonly AndroidReplayPlayerHeroOverride _playerHero = new();
     private readonly AndroidReplayOpponent _opponent = new();
     private readonly FullRunReplayHighlightCoordinator<
         CardController,
@@ -69,8 +70,7 @@ internal sealed class AndroidFullRunReplayHost(
                     FullRunMessageKind.GameStateSync,
                     checked((int)data.Run.Day),
                     checked((int)data.Run.Hour),
-                    state?.StateName.ToString(),
-                    state?.CurrentEncounterId
+                    state?.StateName.ToString()
                 );
             }
             if (message.TryCast<NetMessageGameSim>() is { } sim)
@@ -86,7 +86,6 @@ internal sealed class AndroidFullRunReplayHost(
                     checked((int)data.Run.Day),
                     checked((int)data.Run.Hour),
                     transition?.ToState.ToString() ?? state?.StateName.ToString(),
-                    transition?.CurrentEncounterId ?? state?.CurrentEncounterId,
                     transition != null
                 );
             }
@@ -113,8 +112,8 @@ internal sealed class AndroidFullRunReplayHost(
         )
             return false;
         _timeline = timeline;
-        var hero = _opponent.ApplySelectedHeroOverride(timeline.Run.Hero);
-        await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(timeline.Run.RunId, hero);
+        _playerHero.Apply(timeline.Run.Hero);
+        await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(timeline.Run.RunId, _playerHero);
         BoardManager.Instance.SetReadOnlyInspectionMode(true);
         _context = AndroidReplayBootstrap.ResolveDependencies();
         var setup = timeline.Steps[0];
@@ -370,9 +369,7 @@ internal sealed class AndroidFullRunReplayHost(
         _highlight.Clear();
         _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
-        Data.ResetRunData();
-        if (AndroidReplayOpponent.TryParseHero(timeline.Run.Hero, out var hero))
-            Data.Run.Player.Hero = hero;
+        _playerHero.ResetRunData();
         for (var i = 0; i <= targetIndex; i++)
             await ApplyStepAsync(timeline.Steps[i], true, ct);
         await ReconcileAsync(false);
@@ -479,7 +476,7 @@ internal sealed class AndroidFullRunReplayHost(
                 {
                     try
                     {
-                        _opponent.RestoreSelectedHeroOverride();
+                        _playerHero.Restore();
                         Data.ResetRunData();
                     }
                     finally

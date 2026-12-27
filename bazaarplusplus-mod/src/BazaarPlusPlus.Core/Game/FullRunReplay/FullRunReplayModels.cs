@@ -35,7 +35,6 @@ public readonly record struct FullRunMessageMetadata(
     int? Day = null,
     int? Hour = null,
     string? StateName = null,
-    string? EncounterId = null,
     bool HasStateTransition = false
 );
 
@@ -45,16 +44,7 @@ public sealed record FullRunReplayMessageFrame(
     FullRunMessageMetadata Metadata
 );
 
-public sealed record FullRunPveSummary(
-    string? EncounterId,
-    int? Day,
-    int? Hour,
-    string? Winner,
-    string? Loser,
-    int FrameCount,
-    int GoldHits,
-    int XpHits
-)
+public sealed record FullRunPveSummary(int? Day, int? Hour, string? Winner, int FrameCount)
 {
     // CombatSim advances 50 ms per frame (RunMessageStreamWriter).
     public double DurationSeconds => FrameCount / 20.0;
@@ -70,12 +60,7 @@ public sealed record FullRunPvpBattleRef(
     bool HasLocalPayload
 );
 
-public sealed record FullRunDaySegment(
-    int Day,
-    int StartStepIndex,
-    int EndStepIndex,
-    string? PvpResult
-);
+public sealed record FullRunDaySegment(int Day, int StartStepIndex, string? PvpResult);
 
 public sealed record FullRunReplayTimeline(
     FullRunReplayRecord Run,
@@ -90,7 +75,6 @@ public sealed record FullRunReplayTimeline(
             .Select(g => new FullRunDaySegment(
                 g.Key,
                 g.First().Index,
-                g.Last().Index,
                 g.Select(s => s.PvpBattle?.Result).FirstOrDefault(result => result != null)
             ))
             .ToList()

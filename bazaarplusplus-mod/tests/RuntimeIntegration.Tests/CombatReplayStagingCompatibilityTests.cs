@@ -75,8 +75,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             typeof(ReplayBootstrap),
             "EnsureBootstrapReadyAsync",
             "ReplayBootstrap.IsBootstrapReady",
-            "Player.set_Hero",
-            "OpponentPortraitController.RefreshPlayerPortraitAsync",
+            "ReplayPlayerHeroOverride.RefreshWarmBoardAsync",
             "Data.ResetRunData",
             "AppStateHandlerInstaller.EnsureAppStateHandlersInitialized",
             "BootstrapManagerInitializer.BootstrapManagersAsync",
@@ -126,29 +125,27 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     [Fact]
     public void Paused_account_hero_cannot_short_circuit_replay_selection()
     {
-        var apply = AccessTools.DeclaredMethod(
-            typeof(OpponentPortraitController),
-            "ApplyRunHeroOverride"
-        );
+        var scope = typeof(ReplayPlayerHeroOverride);
+        var apply = scope.GetMethod("Apply")!;
         Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
 
+        AssertOrder(apply, "Restore", "get_Hero", "_originalRunHero", "OverrideSelection");
+        var prepare = typeof(DesktopSavedReplayStart).GetMethod("Prepare")!;
+        AssertOrder(prepare, "Apply", "ResetRunData");
+        Assert.DoesNotContain(Members(prepare), m => m.Name == "set_Hero");
+        AssertOrder(scope.GetMethod("ResetRunData")!, "ResetRunData", "ApplyRunHero");
         AssertOrder(
-            apply,
-            "RestoreSelectedHeroOverride",
-            "get_Hero",
-            "_originalRunHero",
-            "OverrideSelection"
-        );
-        AssertOrder(
-            typeof(DesktopSavedReplayStart).GetMethod("Prepare")!,
-            "ApplySelectedHeroOverride",
-            "ResetRunData",
-            "set_Hero"
-        );
-        AssertOrder(
-            typeof(OpponentPortraitController).GetMethod("RestoreSelectedHeroOverride")!,
-            "set_Hero",
+            scope.GetMethod("RefreshWarmBoardAsync")!,
+            "ApplyRunHero",
             "RefreshPlayerPortraitAsync"
+        );
+        AssertOrder(AccessTools.DeclaredMethod(scope, "ApplyRunHero"), "set_Hero");
+        AssertOrder(scope.GetMethod("Restore")!, "set_Hero", "RefreshPlayerPortraitAsync");
+        AssertAsyncOrder(
+            typeof(DesktopSavedReplayStart),
+            "BootstrapAsync",
+            "ReplayBootstrap.EnsureBootstrapReadyAsync",
+            "ReplayPlayerHeroOverride.MarkWarmBoard"
         );
 
         static void AssertOrder(MethodInfo method, params string[] expected)
@@ -163,16 +160,19 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     [InlineData("UnknownHero")]
     [InlineData("999")]
     public void Invalid_replay_hero_is_ignored(string? id) =>
-        Assert.False(CombatReplayHeroIdentity.TryParse(id, out _));
+        Assert.False(ReplayIdentity.TryParseHero(id, EHero.Common, out _));
 
     [Fact]
     public void Legacy_replay_uses_run_config_only_without_a_menu_field()
     {
         Selections.RunConfig = new(EHero.Vanessa);
-        var controller = new OpponentPortraitController(_ => { });
-        controller.OverrideSelection(typeof(object), typeof(Selections), EHero.Pygmalien);
+        var restore = ReplayPlayerHeroOverride.OverrideSelection(
+            typeof(object),
+            typeof(Selections),
+            EHero.Pygmalien
+        );
         Assert.Equal(EHero.Pygmalien, Selections.RunConfig.Hero);
-        controller.RestoreSelectedHeroOverride();
+        restore?.Invoke();
         Assert.Equal(EHero.Vanessa, Selections.RunConfig.Hero);
     }
 
@@ -182,14 +182,17 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     [InlineData("TheDragons", EHero.Pygmalien, EHero.Vanessa)]
     public void Modern_replay_only_overrides_menu(string id, EHero menu, EHero config)
     {
-        Assert.True(CombatReplayHeroIdentity.TryParse(id, out var hero));
+        Assert.True(ReplayIdentity.TryParseHero(id, EHero.Common, out var hero));
         Selections.MenuSelection = new(menu);
         Selections.RunConfig = new(config);
-        var controller = new OpponentPortraitController(_ => { });
-        controller.OverrideSelection(typeof(Selections), typeof(Selections), hero);
+        var restore = ReplayPlayerHeroOverride.OverrideSelection(
+            typeof(Selections),
+            typeof(Selections),
+            hero
+        );
         Assert.Equal(hero, Selections.MenuSelection.Hero);
         Assert.Equal(config, Selections.RunConfig.Hero);
-        controller.RestoreSelectedHeroOverride();
+        restore?.Invoke();
         Assert.Equal(menu, Selections.MenuSelection.Hero);
         Assert.Equal(config, Selections.RunConfig.Hero);
         Assert.False(Selections.MenuSelection.Notified);
@@ -203,15 +206,14 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     {
         var selection = new Selection(EHero.Vanessa);
         Selections.MenuSelection = Selections.RunConfig = selection;
-        var controller = new OpponentPortraitController(_ => { });
-        controller.OverrideSelection(
+        var restore = ReplayPlayerHeroOverride.OverrideSelection(
             modern ? typeof(Selections) : typeof(object),
             typeof(Selections),
             EHero.Pygmalien
         );
         Assert.Equal(EHero.Pygmalien, selection.Hero);
         selection.SetHero(EHero.Karnok, false);
-        controller.RestoreSelectedHeroOverride();
+        restore?.Invoke();
         Assert.Equal(EHero.Karnok, selection.Hero);
     }
 
@@ -330,40 +332,26 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void Selected_hero_prefix_only_overrides_during_saved_replay()
+    public void Only_the_active_replay_can_restore_the_selected_hero()
     {
-        var property = typeof(OpponentPortraitController).GetProperty(
-            "ReplayPlayerHeroOverride",
-            BindingFlags.NonPublic | BindingFlags.Static
-        )!;
-        var controller = new OpponentPortraitController(_ => { });
+        var owner = new ReplayPlayerHeroOverride();
+        var other = new ReplayPlayerHeroOverride();
         var result = EHero.Vanessa;
         try
         {
-            property.SetValue(null, EHero.Common);
+            owner.Apply("Common");
             Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
-            property.SetValue(null, EHero.Karnok);
+            owner.Apply("Karnok");
+            Assert.Throws<InvalidOperationException>(() => other.Apply("Pygmalien"));
+            other.Restore();
             Assert.False(CombatReplaySelectedHeroPatch.Prefix(ref result));
             Assert.Equal(EHero.Karnok, result);
         }
         finally
         {
-            controller.RestoreSelectedHeroOverride();
+            owner.Restore();
         }
         Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
-        Assert.Contains(
-            Members(typeof(OpponentPortraitController).GetMethod("ApplySelectedHeroOverride")!),
-            m => m.Name == "ApplyRunHeroOverride"
-        );
-        Assert.Contains(
-            Members(
-                AccessTools.DeclaredMethod(
-                    typeof(OpponentPortraitController),
-                    "ApplyRunHeroOverride"
-                )
-            ),
-            m => m.Name == "set_ReplayPlayerHeroOverride"
-        );
     }
 
     [Theory]

@@ -6,7 +6,6 @@ using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2Cpp;
-using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 
 namespace BazaarPlusPlus.Android.CombatReplay.Bootstrap;
@@ -21,29 +20,23 @@ internal static class AndroidReplayBootstrap
         var boardManager = BoardManager.Instance;
         var gameServiceManager = GameServiceManager.Instance;
         return SceneLoader.IsSceneLoaded(SceneID.GameScene)
+            && boardManager is { WasCollected: false }
             && boardManager != null
             && boardManager.IsInitialized
+            && gameServiceManager is { WasCollected: false }
             && gameServiceManager != null
             && gameServiceManager.IsInitialized
-            && AppState._gameSimHandler != null;
+            && AppState._gameSimHandler is { WasCollected: false };
     }
 
     public static async Task<bool> EnsureBootstrapReadyAsync(
         string battleId,
-        EHero? replayPlayerHero
+        AndroidReplayPlayerHeroOverride playerHero
     )
     {
         if (IsBootstrapReady())
         {
-            if (
-                replayPlayerHero is { } hero
-                && hero != EHero.Common
-                && Data.Run?.Player is { } player
-            )
-            {
-                player.Hero = hero;
-                await AndroidReplayOpponent.RefreshPlayerPortraitAsync();
-            }
+            await playerHero.RefreshWarmBoardAsync();
             return false;
         }
 
@@ -79,13 +72,13 @@ internal static class AndroidReplayBootstrap
         }
         Stage(battleId, "wait_game_service_manager");
         await AndroidReplayGameServices.WaitUntilAsync(
-            () => GameServiceManager.Instance != null,
+            () => GameServiceManager.Instance is { WasCollected: false } manager && manager != null,
             BootstrapTimeout
         );
         Stage(battleId, "bootstrap_managers");
         // GameServiceManager.Init needs AppState.SharedVariablesSo to load the board UI.
         AndroidReplayGameServices.EnsureAppStateHandlersInitialized();
-        await AndroidReplayGameServices.BootstrapManagersAsync(replayPlayerHero);
+        await AndroidReplayGameServices.BootstrapManagersAsync(playerHero.ReplayHero);
         Stage(battleId, "wait_bootstrap_ready");
         await AndroidReplayGameServices.WaitUntilAsync(IsBootstrapReady, BootstrapTimeout);
         await Il2CppTasks.AwaitAsync(

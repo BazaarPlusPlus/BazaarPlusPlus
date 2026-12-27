@@ -15,19 +15,6 @@ public static class TouchHudLayout
             gear.Left - Math.Max(metrics.Dp(WallClockClearanceDp), gear.Width * WallClockWidthRatio)
         );
 
-    // Using the gear's width as a minimum keeps the two corner hit areas separate, while clearing
-    // the native wall-clock text immediately to the left of the gear.
-    public static TouchRect ShortcutBeside(TouchMetrics metrics, TouchRect gear)
-    {
-        var target = ShortcutSize(metrics, gear);
-        var safe = metrics.SafeArea;
-        var top = Math.Clamp(gear.CenterY - target / 2, safe.Top, safe.Bottom - target);
-        var right =
-            Math.Min(WallClockLeft(metrics, gear), ShortcutBelow(metrics, gear).Left)
-            - metrics.Dp(4);
-        return new TouchRect(Math.Max(safe.Left, right - target), top, target, target);
-    }
-
     public static TouchRect ShortcutInRow(TouchMetrics metrics, TouchRect gear, int index)
     {
         var target = ShortcutSize(metrics, gear);
@@ -46,10 +33,7 @@ public static class TouchHudLayout
             ? ShortcutInRow(metrics, gear, index)
             : ShortcutBelow(metrics, gear, index);
 
-    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear) =>
-        ShortcutBelow(metrics, gear, 0);
-
-    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear, int index)
+    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear, int index = 0)
     {
         var target = ShortcutSize(metrics, gear);
         var safe = metrics.SafeArea;

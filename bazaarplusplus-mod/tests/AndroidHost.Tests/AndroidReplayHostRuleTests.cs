@@ -10,6 +10,7 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Storage.Paths;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Microsoft.Data.Sqlite;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -278,10 +279,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         using var host = ModuleDefinition.ReadModule(
             CompiledArtifacts.Metadata("BppAndroidHostAssembly")
         );
-        var opponent = host.Types.Single(t => t.Name == nameof(AndroidReplayOpponent));
-        foreach (var method in new[] { "ApplySelectedHeroOverride", "RestoreSelectedHeroOverride" })
+        var scope = host.Types.Single(t => t.Name == nameof(AndroidReplayPlayerHeroOverride));
+        foreach (var method in new[] { "Apply", "Restore" })
         {
-            var body = opponent.Methods.Single(m => m.Name == method).Body.Instructions;
+            var body = scope.Methods.Single(m => m.Name == method).Body.Instructions;
             var calls = body.Select(i => i.Operand).OfType<MethodReference>().ToArray();
             Assert.DoesNotContain(
                 calls,
@@ -304,7 +305,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                     calls,
                     m => m.DeclaringType.Name == "Player" && m.Name == "get_Hero"
                 );
-                Assert.Equal("RestoreSelectedHeroOverride", calls.First().Name);
+                Assert.Equal("Restore", calls.First().Name);
             }
             else
                 Assert.Equal(
@@ -317,13 +318,27 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         var prepare = host
             .Types.Single(t => t.Name == "AndroidSavedReplayStart")
             .Methods.Single(m => m.Name == "Prepare");
+        var prepareCalls = prepare
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>();
         Assert.Equal(
-            ["ApplySelectedHeroOverride", "ResetRunData", "set_Hero"],
-            prepare
+            ["Apply", "ResetRunData"],
+            prepareCalls.Where(m => m.DeclaringType.Name == scope.Name).Select(m => m.Name)
+        );
+        Assert.DoesNotContain(prepareCalls, m => m.Name == "set_Hero");
+        string[] Calls(string method) =>
+            scope
+                .Methods.Single(m => m.Name == method)
                 .Body.Instructions.Select(i => i.Operand)
                 .OfType<MethodReference>()
                 .Select(m => m.Name)
-                .Where(n => n is "ApplySelectedHeroOverride" or "ResetRunData" or "set_Hero")
+                .ToArray();
+        Assert.Equal(["ResetRunData", "ApplyRunHero"], Calls("ResetRunData"));
+        Assert.Contains("set_Hero", Calls("ApplyRunHero"));
+        Assert.Equal(
+            ["ApplyRunHero", "RefreshPlayerPortraitAsync"],
+            Calls("RefreshWarmBoardAsync")
+                .Where(n => n is "ApplyRunHero" or "RefreshPlayerPortraitAsync")
         );
     }
 
@@ -333,12 +348,12 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
     [InlineData("UnknownHero")]
     [InlineData("999")]
     public void Invalid_replay_hero_is_ignored(string? id) =>
-        Assert.False(AndroidReplayOpponent.TryParseHero(id, out _));
+        Assert.False(ReplayIdentity.TryParseHero(id, EHero.Common, out _));
 
     [Fact]
     public void Replay_resolves_the_dragons_alias()
     {
-        Assert.True(AndroidReplayOpponent.TryParseHero("TheDragons", out var hero));
+        Assert.True(ReplayIdentity.TryParseHero("TheDragons", EHero.Common, out var hero));
         Assert.True(
             AndroidCardFacets.Hero.TryToSource(
                 BazaarPlusPlus.Core.Cards.CardHero.TheDragons,
@@ -370,15 +385,22 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             nameof(AndroidReplayBootstrap),
             "EnsureBootstrapReadyAsync",
             "AndroidReplayBootstrap.IsBootstrapReady",
-            "Player.set_Hero",
-            "AndroidReplayOpponent.RefreshPlayerPortraitAsync",
+            "AndroidReplayPlayerHeroOverride.RefreshWarmBoardAsync",
             "Data.ResetRunData",
             "AndroidReplayGameServices.EnsureAppStateHandlersInitialized",
             "AndroidReplayGameServices.BootstrapManagersAsync"
         );
         AssertOrder(
-            nameof(AndroidReplayOpponent),
+            nameof(AndroidSavedReplayStart),
+            "BootstrapAsync",
+            "AndroidReplayBootstrap.EnsureBootstrapReadyAsync",
+            "AndroidReplayPlayerHeroOverride.MarkWarmBoard"
+        );
+        AssertOrder(
+            nameof(AndroidReplayPlayerHeroOverride),
             "RefreshPlayerPortraitAsync",
+            "Il2CppObjectBase.get_WasCollected",
+            "Object.op_Inequality",
             "BoardManager.RefreshPlayerPortraitAsync",
             "Il2CppTasks.AwaitAsync"
         );

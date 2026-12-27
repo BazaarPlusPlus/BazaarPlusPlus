@@ -11,19 +11,11 @@ namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 
 internal static class ReplayBootstrap
 {
-    internal static async Task<bool> EnsureBootstrapReadyAsync(EHero? replayPlayerHero)
+    internal static async Task<bool> EnsureBootstrapReadyAsync(ReplayPlayerHeroOverride playerHero)
     {
         if (IsBootstrapReady())
         {
-            if (
-                replayPlayerHero is { } hero
-                && hero != EHero.Common
-                && Data.Run?.Player is { } player
-            )
-            {
-                player.Hero = hero;
-                await OpponentPortraitController.RefreshPlayerPortraitAsync();
-            }
+            await playerHero.RefreshWarmBoardAsync();
             return false;
         }
 
@@ -47,7 +39,7 @@ internal static class ReplayBootstrap
         await InitializeManagersAndHandlersAsync(
             AppStateHandlerInstaller.EnsureAppStateHandlersInitialized,
             BootstrapManagerInitializer.BootstrapManagersAsync,
-            replayPlayerHero
+            playerHero.ReplayHero
         );
         await BootstrapManagerInitializer.WaitUntilAsync(
             IsBootstrapReady,

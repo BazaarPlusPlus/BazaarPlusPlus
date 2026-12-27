@@ -11,7 +11,7 @@ internal static class CombatReplaySelectedHeroPatch
     internal static bool Prefix(ref EHero __result)
     {
         // CurrentRun takes precedence over menu selection while a live run is paused.
-        if (BppPatchHost.ReplayPlayerHeroOverride is not { } hero || hero == EHero.Common)
+        if (BppPatchHost.ReplayPlayerHero is not { } hero || hero == EHero.Common)
             return true;
 
         __result = hero;
