@@ -7,6 +7,7 @@ using BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Storage.Paths;
@@ -44,6 +45,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         var calls = host.GetTypes()
             .Where(type =>
                 type.FullName.Contains("AndroidFullRunReplayHost", StringComparison.Ordinal)
+                || type.FullName.Contains(
+                    "AndroidFullRunReplayHighlightAdapter",
+                    StringComparison.Ordinal
+                )
             )
             .SelectMany(type => type.Methods)
             .Where(method => method.HasBody)
@@ -78,17 +83,24 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             CompiledArtifacts.Metadata("BppAndroidHostAssembly")
         );
         var replay = host.Types.Single(t => t.Name == "AndroidFullRunReplayHost");
-        MethodReference[] Calls(string name)
+        using var core = ModuleDefinition.ReadModule(
+            typeof(FullRunReplaySession).Assembly.Location
+        );
+        var coordinator = core.Types.Single(t =>
+            t.Name == typeof(FullRunReplayHostCoordinator<,>).Name
+        );
+        Assert.Equal(coordinator.FullName, replay.BaseType.GetElementType().FullName);
+
+        static MethodReference[] Calls(TypeDefinition type, string name)
         {
             var method =
-                replay.Methods.FirstOrDefault(m =>
+                type.Methods.FirstOrDefault(m =>
                     m.Name == name
                     && !m.CustomAttributes.Any(a =>
                         a.AttributeType.Name == "AsyncStateMachineAttribute"
                     )
                 )
-                ?? replay
-                    .NestedTypes.Single(t =>
+                ?? type.NestedTypes.Single(t =>
                         t.Name.StartsWith("<" + name + ">", StringComparison.Ordinal)
                     )
                     .Methods.Single(m => m.Name == "MoveNext");
@@ -104,7 +116,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "RebuildSkillPresentationAsync",
                 "SetReadOnlyInspectionMode",
             ],
-            Calls("ReconcileAsync")
+            Calls(replay, "ReconcileAsync")
                 .Select(c => c.Name)
                 .Where(n =>
                     n
@@ -114,9 +126,11 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                             or "SetReadOnlyInspectionMode"
                 )
         );
-        foreach (var name in new[] { "StartRunSceneAsync", "ExitRunSceneAsync" })
-            Assert.Contains(Calls(name), c => c.Name == "SetReadOnlyInspectionMode");
-        var sanitize = Calls("SanitizeSimEvents");
+        foreach (var name in new[] { "BootstrapAsync", "ReleaseScene" })
+            Assert.Contains(Calls(replay, name), c => c.Name == "SetReadOnlyInspectionMode");
+        Assert.Contains(Calls(coordinator, "StartRunSceneAsync"), c => c.Name == "BootstrapAsync");
+        Assert.Contains(Calls(coordinator, "ExitRunSceneAsync"), c => c.Name == "ReleaseScene");
+        var sanitize = Calls(replay, "SanitizeSimEvents");
         Assert.Contains(
             sanitize,
             c =>
@@ -124,8 +138,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 && cast.GenericArguments.Any(t => t.Name == "GameSimEventRunCompleted")
         );
         Assert.Contains(sanitize, c => c.Name == "RemoveAt");
-        Assert.Contains(Calls("ApplyStepAsync"), c => c.Name == "SanitizeSimEvents");
-        Assert.Equal(2, Calls("PlayPvpCombatAsync").Count(c => c.Name == "SanitizeSimEvents"));
+        Assert.Contains(Calls(coordinator, "ApplyStepAsync"), c => c.Name == "ApplyFrameAsync");
+        Assert.Contains(Calls(replay, "ApplyFrameAsync"), c => c.Name == "SanitizeSimEvents");
+        Assert.Contains(Calls(coordinator, "PlayPvpCombatAsync"), c => c.Name == "DecodeCombat");
+        Assert.Equal(2, Calls(replay, "DecodeCombat").Count(c => c.Name == "SanitizeSimEvents"));
         foreach (
             var name in new[]
             {
@@ -135,7 +151,23 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "ExitRunSceneAsync",
             }
         )
-            Assert.Contains(Calls(name), c => c.Name == "Clear");
+            Assert.Contains(
+                Calls(coordinator, name),
+                c => c.Name == "Clear" && c.DeclaringType.Name == nameof(IFullRunReplayHighlight)
+            );
+        foreach (
+            var name in new[]
+            {
+                "ApplyFrameAsync",
+                "ResetVisualsAsync",
+                "ReconcileAsync",
+                "LeaveCombatAsync",
+            }
+        )
+            Assert.Contains(
+                Calls(replay, name),
+                c => c.DeclaringType.Name == "Il2CppTasks" && c.Name == "AwaitAsync"
+            );
     }
 
     [Fact]
@@ -147,7 +179,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
 
         var highlightCalls = host.GetTypes()
             .Where(type =>
-                type.FullName.Contains("AndroidFullRunReplayHost", StringComparison.Ordinal)
+                type.FullName.Contains(
+                    "AndroidFullRunReplayHighlightAdapter",
+                    StringComparison.Ordinal
+                )
             )
             .SelectMany(type => type.Methods)
             .Where(method => method.HasBody)
@@ -174,6 +209,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         )
             Assert.Contains(expected, highlightCalls);
 
+        Assert.Contains(
+            host.Types,
+            t => t.FullName == "BazaarPlusPlus.Mobile.Ui.NativeSkinArtChange"
+        );
         var hudType = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
         var sortingOrder = hudType.Fields.Single(f => f.Name == "SortingOrder");
         Assert.Equal(149, sortingOrder.Constant);
@@ -251,7 +290,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
 
         AssertWasCollectedBeforeUnityNull("AndroidMobilePlatform", "IsAlive");
         AssertWasCollectedBeforeUnityNull("AndroidNativeArt", "Alive");
-        AssertWasCollectedBeforeUnityNull("AndroidFullRunReplayHost", "IsUnityAlive");
+        AssertWasCollectedBeforeUnityNull("AndroidFullRunReplayHighlightAdapter", "IsUnityAlive");
 
         var tryReadSkin = host
             .Types.Single(t => t.Name == "TouchFullRunReplayHud")

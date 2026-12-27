@@ -141,13 +141,7 @@ internal sealed class TouchFullRunReplayHud(
             changedArt = port.ReadNativeSkinArt();
             return true;
         }
-        var lostBuilt = NativeSkinArtChange.HasLostBuiltSprite(
-            _builtArt.Button,
-            _builtArt.Selected,
-            _builtArt.Frame,
-            _builtArt.TagFrame,
-            port.IsAlive
-        );
+        var lostBuilt = NativeSkinArtChange.HasLostBuiltSprite(_builtArt, port);
         var allPresent =
             port.IsAlive(_builtArt.Button)
             && port.IsAlive(_builtArt.Selected)
@@ -158,20 +152,7 @@ internal sealed class TouchFullRunReplayHud(
 
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
         var latest = port.ReadNativeSkinArt();
-        if (
-            !NativeSkinArtChange.NeedsRebuild(
-                _builtArt.Button,
-                _builtArt.Selected,
-                _builtArt.Frame,
-                _builtArt.TagFrame,
-                latest.Button,
-                latest.Selected,
-                latest.Frame,
-                latest.TagFrame,
-                port.IsAlive,
-                static (a, b) => ReferenceEquals(a, b) || a == b
-            )
-        )
+        if (!NativeSkinArtChange.NeedsRebuild(_builtArt, latest, port))
             return false;
 
         changedArt = latest;
