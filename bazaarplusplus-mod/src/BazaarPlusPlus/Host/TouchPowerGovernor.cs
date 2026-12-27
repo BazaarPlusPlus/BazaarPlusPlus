@@ -1,11 +1,10 @@
+using BazaarPlusPlus.Core.Performance;
 using TheBazaar.QualityFramework;
 
 namespace BazaarPlusPlus.Host;
 
 internal sealed class TouchAdaptiveFrameRate
 {
-    internal const float BoostHoldSeconds = 0.3f;
-    private const float ExpiryEpsilonSeconds = 0.0001f;
     private float _boostRemaining;
 
     internal int Tick(
@@ -21,23 +20,17 @@ internal sealed class TouchAdaptiveFrameRate
             return mode switch
             {
                 TouchFrameRateMode.Smooth60 => 60,
-                TouchFrameRateMode.Game => Math.Clamp(gameTargetFps, 30, 120),
+                TouchFrameRateMode.Game => Math.Max(
+                    30,
+                    MobilePowerPolicy.ClampPreferenceFrameRate(gameTargetFps)
+                ),
                 _ => 30,
             };
         }
 
-        if (hasInput)
-        {
-            _boostRemaining = BoostHoldSeconds;
-        }
-        else if (_boostRemaining > 0f)
-        {
-            _boostRemaining -= Math.Max(0f, deltaTime);
-            if (_boostRemaining <= ExpiryEpsilonSeconds)
-                _boostRemaining = 0f;
-        }
-
-        return _boostRemaining > 0f ? 60 : 30;
+        _boostRemaining = MobilePowerPolicy.TickTouchBoost(_boostRemaining, deltaTime, hasInput);
+        // The native thermal resolver caps the request after mode selection.
+        return MobilePowerPolicy.AdaptiveFrameRate(_boostRemaining > 0f, highThermal: false);
     }
 }
 
@@ -90,7 +83,12 @@ internal sealed class TouchPowerGovernor
         return changed;
     }
 
-    internal bool DeferUploads(bool playing) => LowPowerMode || ThermalTier >= 2 || playing;
+    internal bool DeferUploads(bool playing) =>
+        MobilePowerPolicy.ShouldDeferBackgroundWork(
+            LowPowerMode,
+            ThermalTier >= MobilePowerPolicy.HighThermalTierThreshold,
+            playing
+        );
 
     internal int ResolveTargetFrameRate(int userTargetFps) =>
         ResolveTargetFrameRate(userTargetFps, _thermalGovernor.Tier, LowPowerMode);
@@ -113,9 +111,7 @@ internal sealed class TouchPowerGovernor
             userTargetFps,
             thermalCap
         );
-        if (lowPowerMode && effective > MobilePerformancePolicy.IdleRenderRate)
-            effective = MobilePerformancePolicy.IdleRenderRate;
-        return effective;
+        return MobilePowerPolicy.ApplyLowPowerFrameRateCap(effective, lowPowerMode);
     }
 
     internal float? ResolveRenderScale(float? userRenderScale) =>
@@ -125,15 +121,12 @@ internal sealed class TouchPowerGovernor
         float? userRenderScale,
         int thermalTier,
         bool lowPowerMode = false
-    )
-    {
-        var thermalCap = MobilePerformancePolicy.ThermalRenderScaleCap(thermalTier);
-        if (lowPowerMode)
-            thermalCap = Math.Min(thermalCap, 0.5f);
-        if (userRenderScale is null)
-            return thermalCap < 0.999f ? thermalCap : null;
-        return Math.Min(userRenderScale.Value, thermalCap);
-    }
+    ) =>
+        MobilePowerPolicy.ResolveRenderScale(
+            userRenderScale,
+            MobilePerformancePolicy.ThermalRenderScaleCap(thermalTier),
+            lowPowerMode
+        );
 
     internal int TickIdleFrameInterval(
         float unscaledDeltaTime,
@@ -145,28 +138,13 @@ internal sealed class TouchPowerGovernor
     )
     {
         _idleSeconds = isIdleState && !pointerActive ? _idleSeconds + unscaledDeltaTime : 0f;
-        if (effectiveTargetFps < 30)
-            return 1;
-        if (LowPowerMode)
-            return _idleSeconds < 2.5f ? 1 : 3;
-
-        // When the player explicitly opts into Smooth 60 or Follow game (60-120 FPS), avoid
-        // dropping active gameplay screens at 2.5s or ever pacing down to 15 FPS: wait 15s
-        // during a run (5s on static menu/end-of-run screens) and hold a 30 FPS floor.
-        if (mode is TouchFrameRateMode.Smooth60 or TouchFrameRateMode.Game)
-        {
-            var delay = staticScreen ? 5f : 15f;
-            if (_idleSeconds < delay)
-                return 1;
-            return Math.Max(1, effectiveTargetFps / MobilePerformancePolicy.IdleRenderRate);
-        }
-
-        if (_idleSeconds < 2.5f)
-            return 1;
-        if (_idleSeconds < 20f)
-            return 2;
-        // Battery30 and Auto run at 30 FPS here. Auto's touch boost has long since expired.
-        return 3;
+        return MobilePowerPolicy.TouchIdleFrameInterval(
+            _idleSeconds,
+            effectiveTargetFps,
+            LowPowerMode,
+            mode is TouchFrameRateMode.Smooth60 or TouchFrameRateMode.Game,
+            staticScreen
+        );
     }
 
     internal static bool ShouldKeepAwake(
@@ -175,7 +153,7 @@ internal sealed class TouchPowerGovernor
         bool playing,
         bool downloading,
         bool lowPower
-    ) => keepAwake || playing || downloading || sinceInput < (lowPower ? 60f : 150f);
+    ) => MobilePowerPolicy.ShouldKeepAwake(sinceInput, keepAwake, playing, downloading, lowPower);
 }
 
 internal sealed class TouchRenderSchedule

@@ -185,6 +185,33 @@ public sealed class TouchGraphicsTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(-1, 0, true, -1)]
+    [InlineData(0, 1, true, 0)]
+    [InlineData(-1, 2, true, 30)]
+    [InlineData(0, 3, true, 15)]
+    [InlineData(144, 0, false, 144)]
+    public void Low_power_caps_the_native_result_after_uncapped_resolution(
+        int preferred,
+        int tier,
+        bool lowPower,
+        int expected
+    ) =>
+        Assert.Equal(
+            expected,
+            TouchPowerGovernor.ResolveTargetFrameRate(preferred, tier, lowPower)
+        );
+
+    [Fact]
+    public void Leaving_auto_clears_the_hold_and_game_mode_clamps_both_ends()
+    {
+        var rate = new TouchAdaptiveFrameRate();
+        Assert.Equal(60, rate.Tick(TouchFrameRateMode.Auto, 0, true));
+        Assert.Equal(30, rate.Tick(TouchFrameRateMode.Game, 0, true, -1));
+        Assert.Equal(30, rate.Tick(TouchFrameRateMode.Auto, 0, false));
+        Assert.Equal(120, rate.Tick(TouchFrameRateMode.Game, 0, false, 144));
+    }
+
     [Fact]
     public void Touch_power_governor_cooperates_with_user_fps_render_scale_thermal_and_idle_pacing()
     {
