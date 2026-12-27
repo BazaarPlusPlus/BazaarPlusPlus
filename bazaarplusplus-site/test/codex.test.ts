@@ -26,8 +26,6 @@ import {
   CODEX_HEROES,
   DEFAULT_CODEX_QUERY,
   buildCodexSearch,
-  filterCards,
-  filterEncounters,
   filterIndexedCards,
   filterIndexedEncounters,
   indexCodexCards,
@@ -165,23 +163,34 @@ describe('codex filtering', () => {
     }
   };
 
+  const englishName = (id: string) => enNames[id] ?? null;
+  const chineseName = (id: string) => zhNames[id] ?? null;
+  const indexedEncounters = indexCodexEncounters(
+    encounters,
+    chineseName,
+    englishName
+  );
+
   test('searches items by Chinese, English, and tag labels', () => {
-    const byEn = filterCards(
+    const indexed = indexCodexCards(
       cards,
-      (id) => enNames[id] ?? null,
+      englishName,
       { Tool: '工具' },
-      'Item',
-      { ...DEFAULT_CODEX_QUERY, tab: 'items', q: 'lighter' }
+      'Item'
     );
+    const byEn = filterIndexedCards(indexed, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'items',
+      q: 'lighter'
+    });
     expect(byEn.map((r) => r.id)).toEqual(['item-lighter']);
 
-    const byTag = filterCards(
-      cards,
-      (id) => enNames[id] ?? null,
-      { Tool: '工具' },
-      'Item',
-      { ...DEFAULT_CODEX_QUERY, tab: 'items', q: '工具', size: 'Small' }
-    );
+    const byTag = filterIndexedCards(indexed, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'items',
+      q: '工具',
+      size: 'Small'
+    });
     expect(byTag.map((r) => r.id)).toEqual(['item-lighter']);
 
     const withDebug = {
@@ -191,14 +200,15 @@ describe('codex filtering', () => {
         title: '[DEBUG] Test Item'
       }
     };
+    const indexedDebug = indexCodexCards(withDebug, englishName, {}, 'Item');
     expect(
-      filterCards(withDebug, (id) => enNames[id] ?? null, {}, 'Item', {
+      filterIndexedCards(indexedDebug, {
         ...DEFAULT_CODEX_QUERY,
         tab: 'items'
       }).map((r) => r.id)
     ).toEqual(['item-lighter']);
     expect(
-      filterCards(withDebug, (id) => enNames[id] ?? null, {}, 'Item', {
+      filterIndexedCards(indexedDebug, {
         ...DEFAULT_CODEX_QUERY,
         tab: 'items',
         showAll: true
@@ -215,8 +225,9 @@ describe('codex filtering', () => {
         codexVisible: false
       }
     };
+    const indexed = indexCodexCards(definitions, () => null, {}, 'Item');
     const ids = (showAll: boolean) =>
-      filterCards(definitions, () => null, {}, 'Item', {
+      filterIndexedCards(indexed, {
         ...DEFAULT_CODEX_QUERY,
         q: 'Barrel',
         showAll
@@ -226,28 +237,24 @@ describe('codex filtering', () => {
   });
 
   test('hides non-canonical variants by default and searches monsters by drop names', () => {
-    const monsters = filterEncounters(
-      encounters,
-      (id) => zhNames[id] ?? null,
-      (id) => enNames[id] ?? null,
-      { ...DEFAULT_CODEX_QUERY, tab: 'monsters' }
-    );
+    const monsters = filterIndexedEncounters(indexedEncounters, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'monsters'
+    });
     expect(monsters.map((r) => r.id)).toEqual(['mon-pyro']);
 
-    const byDrop = filterEncounters(
-      encounters,
-      (id) => zhNames[id] ?? null,
-      (id) => enNames[id] ?? null,
-      { ...DEFAULT_CODEX_QUERY, tab: 'monsters', q: '打火机' }
-    );
+    const byDrop = filterIndexedEncounters(indexedEncounters, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'monsters',
+      q: '打火机'
+    });
     expect(byDrop.map((r) => r.id)).toEqual(['mon-pyro']);
 
-    const withVariants = filterEncounters(
-      encounters,
-      (id) => zhNames[id] ?? null,
-      (id) => enNames[id] ?? null,
-      { ...DEFAULT_CODEX_QUERY, tab: 'monsters', showAll: true }
-    );
+    const withVariants = filterIndexedEncounters(indexedEncounters, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'monsters',
+      showAll: true
+    });
     expect(withVariants.map((r) => r.id)).toEqual([
       'mon-pyro',
       'mon-pyro-hidden'
@@ -255,12 +262,11 @@ describe('codex filtering', () => {
   });
 
   test('filters events and pedestals by subKind', () => {
-    const pedestals = filterEncounters(
-      encounters,
-      (id) => zhNames[id] ?? null,
-      (id) => enNames[id] ?? null,
-      { ...DEFAULT_CODEX_QUERY, tab: 'events', subKind: 'pedestal' }
-    );
+    const pedestals = filterIndexedEncounters(indexedEncounters, {
+      ...DEFAULT_CODEX_QUERY,
+      tab: 'events',
+      subKind: 'pedestal'
+    });
     expect(pedestals.map((r) => r.id)).toEqual(['pedestal-tomb']);
   });
 
@@ -290,8 +296,14 @@ describe('codex filtering', () => {
       }
     };
 
+    const items = indexCodexCards(dragonCards, englishName, {}, 'Item');
+    const merchants = indexCodexEncounters(
+      dragonEncounters,
+      chineseName,
+      englishName
+    );
     expect(
-      filterCards(dragonCards, (id) => enNames[id] ?? null, {}, 'Item', {
+      filterIndexedCards(items, {
         ...DEFAULT_CODEX_QUERY,
         tab: 'items',
         hero: 'TheDragons'
@@ -299,16 +311,11 @@ describe('codex filtering', () => {
     ).toEqual(['item-dragon']);
 
     expect(
-      filterEncounters(
-        dragonEncounters,
-        (id) => zhNames[id] ?? null,
-        (id) => enNames[id] ?? null,
-        {
-          ...DEFAULT_CODEX_QUERY,
-          tab: 'merchants',
-          hero: 'TheDragons'
-        }
-      ).map((r) => r.id)
+      filterIndexedEncounters(merchants, {
+        ...DEFAULT_CODEX_QUERY,
+        tab: 'merchants',
+        hero: 'TheDragons'
+      }).map((r) => r.id)
     ).toEqual(['merchant-dragon']);
   });
 
