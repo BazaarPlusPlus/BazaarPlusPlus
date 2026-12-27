@@ -27,6 +27,7 @@ const previewCardCatalog = {
   gameFound: true,
   progress: null,
   failed: false,
+  lastError: null,
   exportedAtMs: null,
   files: 0,
   bytes: 0

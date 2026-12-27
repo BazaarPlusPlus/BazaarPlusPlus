@@ -3,11 +3,13 @@ use crate::services::selected_game_installation::SelectedGameInstallationState;
 use anyhow::Context as _;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::http::{header, Response, StatusCode};
 use tauri::Manager;
 
@@ -15,6 +17,12 @@ pub(crate) const SCHEME: &str = "bppcard";
 /// Changing what an export writes changes this, so every installed catalog exports again.
 const EXPORT_FORMAT: &str = "7";
 const REVISION_FILE: &str = "revision";
+const LAST_ERROR_FILE: &str = "last-error.log";
+const STAGING_PREFIX: &str = ".staging-";
+const STDERR_MAX_LINES: usize = 40;
+const STDERR_MAX_BYTES: usize = 8 * 1024;
+const LAST_ERROR_SUMMARY_MAX_CHARS: usize = 240;
+const COPY_RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(150), Duration::from_millis(300)];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +37,8 @@ pub struct CardCatalogStatus {
     pub progress: Option<CardCatalogProgress>,
     /// The last export for the installed game failed.
     pub failed: bool,
+    /// Concise diagnostic message for the last failed export of the installed game.
+    pub last_error: Option<String>,
     /// When the catalog on disk was exported, in Unix milliseconds.
     pub exported_at_ms: Option<i64>,
     pub files: u32,
@@ -59,12 +69,113 @@ struct Running {
     child: Option<Export>,
     /// A revision whose export failed is not tried again until asked to.
     failed: Option<String>,
+    /// Concise single-line diagnostic summary for `failed`.
+    last_error: Option<String>,
+    /// Keeps a failed manual rebuild error visible even though the previous catalog is current.
+    failed_while_current: bool,
 }
 
 struct Export {
     revision: String,
+    args: ExportArgs,
     child: Child,
     progress: Arc<Mutex<CardCatalogProgress>>,
+    stderr: Arc<Mutex<StderrTail>>,
+    stderr_thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct StderrTail {
+    lines: VecDeque<String>,
+    bytes: usize,
+}
+
+impl StderrTail {
+    fn push(&mut self, line: &str) {
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        let capped = truncate_utf8_bytes(trimmed, STDERR_MAX_BYTES).to_owned();
+        self.bytes += capped.len();
+        self.lines.push_back(capped);
+        while self.lines.len() > STDERR_MAX_LINES
+            || (self.bytes > STDERR_MAX_BYTES && self.lines.len() > 1)
+        {
+            if let Some(removed) = self.lines.pop_front() {
+                self.bytes = self.bytes.saturating_sub(removed.len());
+            }
+        }
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.lines.iter().cloned().collect()
+    }
+}
+
+fn truncate_utf8_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn summarize_single_line(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let prefix: String = chars.by_ref().take(LAST_ERROR_SUMMARY_MAX_CHARS).collect();
+    if chars.next().is_some() {
+        let trimmed: String = prefix
+            .chars()
+            .take(LAST_ERROR_SUMMARY_MAX_CHARS.saturating_sub(1))
+            .collect();
+        format!("{trimmed}…")
+    } else {
+        prefix
+    }
+}
+
+fn summarize_stderr(lines: &[String], fallback: &str) -> String {
+    let candidate = lines
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())
+        .unwrap_or(fallback);
+    summarize_single_line(candidate)
+}
+
+fn write_last_error_log(
+    dir: &Path,
+    args: &ExportArgs,
+    exit_summary: &str,
+    stderr_lines: &[String],
+) {
+    let _ = std::fs::create_dir_all(dir);
+    let timestamp = chrono::Utc::now().to_rfc3339();
+    let mut report = format!(
+        "timestamp: {timestamp}\nrevision: {}\nstatus: {exit_summary}\n--data: {}\n--game-data: {}\n--translations: {}\n--out: {}\n",
+        args.revision,
+        args.data_dir.display(),
+        args.game_data.display(),
+        args.translations.display(),
+        args.out_dir.display(),
+    );
+    if stderr_lines.is_empty() {
+        report.push_str("stderr: <empty>\n");
+    } else {
+        report.push_str("stderr:\n");
+        for line in stderr_lines {
+            report.push_str(line);
+            report.push('\n');
+        }
+    }
+    let _ = std::fs::write(dir.join(LAST_ERROR_FILE), report);
+}
+
+fn clear_last_error_log(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(LAST_ERROR_FILE));
 }
 
 fn etag(manifest: &Path, entry: &str) -> Option<String> {
@@ -115,9 +226,16 @@ fn game_inputs(game: &Path, cache: &Path) -> Option<GameInputs> {
 fn usage(dir: &Path) -> (u32, u64, Option<i64>) {
     let (mut files, mut bytes) = (0u32, 0u64);
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == LAST_ERROR_FILE || name.starts_with(STAGING_PREFIX) || name.starts_with(".tmp") {
+            continue;
+        }
         if let Ok(metadata) = entry.metadata() {
-            files += 1;
-            bytes += metadata.len();
+            if metadata.is_file() {
+                files += 1;
+                bytes += metadata.len();
+            }
         }
     }
     let exported = std::fs::metadata(dir.join(REVISION_FILE))
@@ -159,36 +277,99 @@ impl CardCatalogState {
         let Ok(mut running) = self.0.lock() else {
             return CardCatalogStatus::default();
         };
+        let mut child_succeeded = false;
         if let Some(export) = &mut running.child {
             match export.child.try_wait() {
                 Ok(None) => {}
-                Ok(Some(status)) if status.success() => running.child = None,
-                _ => {
-                    running.failed = Some(export.revision.clone());
+                Ok(Some(status)) if status.success() => {
                     running.child = None;
+                    running.failed = None;
+                    running.last_error = None;
+                    running.failed_while_current = false;
+                    child_succeeded = true;
+                }
+                Ok(Some(status)) => {
+                    if let Some(mut export) = running.child.take() {
+                        if let Some(thread) = export.stderr_thread.take() {
+                            let _ = thread.join();
+                        }
+                        let stderr_lines = export
+                            .stderr
+                            .lock()
+                            .map(|tail| tail.lines())
+                            .unwrap_or_default();
+                        let exit_summary = format!("export exited with {status}");
+                        let summary = summarize_stderr(&stderr_lines, &exit_summary);
+                        write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
+                        let disk_current =
+                            current_revision(dir).as_deref() == Some(export.revision.as_str());
+                        running.failed = Some(export.revision);
+                        running.last_error = Some(summary);
+                        running.failed_while_current = disk_current;
+                    }
+                }
+                Err(error) => {
+                    if let Some(export) = running.child.take() {
+                        let stderr_lines = export
+                            .stderr
+                            .lock()
+                            .map(|tail| tail.lines())
+                            .unwrap_or_default();
+                        let exit_summary = format!("failed to poll export process: {error}");
+                        let summary = summarize_stderr(&stderr_lines, &exit_summary);
+                        write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
+                        let disk_current =
+                            current_revision(dir).as_deref() == Some(export.revision.as_str());
+                        running.failed = Some(export.revision);
+                        running.last_error = Some(summary);
+                        running.failed_while_current = disk_current;
+                    }
                 }
             }
+        }
+        if child_succeeded {
+            clear_last_error_log(dir);
         }
         let revision = current_revision(dir);
         let wanted = inputs.as_ref().map(|inputs| inputs.revision.clone());
         let current = revision.is_some() && revision == wanted;
+        if current && running.child.is_none() && !running.failed_while_current {
+            running.failed = None;
+            running.last_error = None;
+            clear_last_error_log(dir);
+        }
         if let Some(inputs) = inputs.filter(|_| running.child.is_none()) {
             if rebuild {
                 running.failed = None;
+                running.last_error = None;
+                running.failed_while_current = false;
             }
             let failed = running.failed.as_deref() == Some(inputs.revision.as_str());
             if (rebuild || !current) && !failed {
+                let export_args = ExportArgs::from_inputs(dir, &inputs);
                 match exe.as_deref().map(|exe| spawn(exe, dir, &inputs)) {
                     Some(Ok(export)) => running.child = Some(export),
                     Some(Err(error)) => {
                         eprintln!("cannot start the card catalog export: {error:#}");
+                        let exit_summary = format!("spawn failed: {error:#}");
+                        let summary = summarize_single_line(&exit_summary);
+                        write_last_error_log(dir, &export_args, &exit_summary, &[]);
                         running.failed = Some(inputs.revision);
+                        running.last_error = Some(summary);
+                        running.failed_while_current = current;
                     }
-                    None => running.failed = Some(inputs.revision),
+                    None => {
+                        let exit_summary = "installer executable path unavailable";
+                        write_last_error_log(dir, &export_args, exit_summary, &[]);
+                        running.failed = Some(inputs.revision);
+                        running.last_error = Some(exit_summary.to_owned());
+                        running.failed_while_current = current;
+                    }
                 }
             }
         }
         let (files, bytes, exported_at_ms) = usage(dir);
+        let failed = wanted.is_some() && running.failed == wanted;
         CardCatalogStatus {
             revision,
             current,
@@ -197,7 +378,8 @@ impl CardCatalogState {
                 .child
                 .as_ref()
                 .map(|export| export.progress.lock().map(|p| *p).unwrap_or_default()),
-            failed: wanted.is_some() && running.failed == wanted,
+            failed,
+            last_error: failed.then(|| running.last_error.clone()).flatten(),
             exported_at_ms,
             files,
             bytes,
@@ -288,13 +470,15 @@ impl ExportArgs {
 
 fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs) -> anyhow::Result<Export> {
     std::fs::create_dir_all(dir)?;
-    let cli_args = ExportArgs::from_inputs(dir, inputs).to_cli_args();
+    let export_args = ExportArgs::from_inputs(dir, inputs);
+    let cli_args = export_args.to_cli_args();
     let mut command = Command::new(exe);
     // The export ends when its stdin closes, so it never outlives the installer.
     command
         .args(cli_args)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -317,10 +501,33 @@ fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs) -> anyhow::Result<Export> 
             }
         });
     }
+    let stderr = Arc::new(Mutex::new(StderrTail::default()));
+    let stderr_thread = child.stderr.take().map(|pipe| {
+        let stderr = Arc::clone(&stderr);
+        std::thread::spawn(move || {
+            let mut reader = std::io::BufReader::new(pipe);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf);
+                        if let Ok(mut tail) = stderr.lock() {
+                            tail.push(&line);
+                        }
+                    }
+                }
+            }
+        })
+    });
     Ok(Export {
         revision: inputs.revision.clone(),
+        args: export_args,
         child,
         progress,
+        stderr,
+        stderr_thread,
     })
 }
 
@@ -329,6 +536,198 @@ fn parse_progress(line: &str) -> Option<CardCatalogProgress> {
     Some(CardCatalogProgress {
         done: done.parse().ok()?,
         total: total.parse().ok()?,
+    })
+}
+
+struct StagedInputs {
+    _dir: tempfile::TempDir,
+    game_data: PathBuf,
+    translations: PathBuf,
+}
+
+fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn copy_file_streaming(src: &Path, dst: &Path) -> anyhow::Result<u64> {
+    let mut reader =
+        std::fs::File::open(src).with_context(|| format!("cannot open {}", src.display()))?;
+    let mut writer =
+        std::fs::File::create(dst).with_context(|| format!("cannot create {}", dst.display()))?;
+    let bytes = std::io::copy(&mut reader, &mut writer)
+        .with_context(|| format!("cannot copy {} to {}", src.display(), dst.display()))?;
+    writer
+        .flush()
+        .with_context(|| format!("cannot flush {}", dst.display()))?;
+    Ok(bytes)
+}
+
+fn copy_file_with_retries(src: &Path, dst: &Path) -> anyhow::Result<u64> {
+    let mut last_error = None;
+    for attempt in 0..=COPY_RETRY_DELAYS.len() {
+        match copy_file_streaming(src, dst) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => {
+                last_error = Some(error);
+                if let Some(&delay) = COPY_RETRY_DELAYS.get(attempt) {
+                    std::thread::sleep(delay);
+                }
+            }
+        }
+    }
+    Err(last_error.expect("at least one copy attempt runs"))
+}
+
+fn verify_staged_game_data(staged_db: &Path) -> anyhow::Result<()> {
+    let wal_sidecar = sibling_with_suffix(staged_db, "-wal");
+    if wal_sidecar.is_file() {
+        // Recover and fold any copied live WAL frames into this private staging copy so
+        // read-only SQLite access during extraction never hits SQLITE_READONLY_RECOVERY.
+        if let Ok(rw) = rusqlite::Connection::open_with_flags(
+            staged_db,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        ) {
+            let _ =
+                rw.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
+        }
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        staged_db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .with_context(|| format!("cannot open staged GameData.db at {}", staged_db.display()))?;
+    db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .with_context(|| {
+            format!(
+                "staged GameData.db is unreadable at {}",
+                staged_db.display()
+            )
+        })?;
+    Ok(())
+}
+
+fn cleanup_staged_db(staged_db: &Path) {
+    let _ = std::fs::remove_file(staged_db);
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(sibling_with_suffix(staged_db, suffix));
+    }
+}
+
+fn extract_game_data_from_zip_once(zip_path: &Path, staged_db: &Path) -> anyhow::Result<u64> {
+    let file = std::fs::File::open(zip_path)
+        .with_context(|| format!("cannot open {}", zip_path.display()))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .with_context(|| format!("cannot read zip archive {}", zip_path.display()))?;
+    let name = archive
+        .file_names()
+        .filter_map(Result::ok)
+        .find(|name| name.ends_with("GameData.db"))
+        .map(std::borrow::Cow::into_owned)
+        .with_context(|| format!("no GameData.db entry in {}", zip_path.display()))?;
+    let mut entry = archive
+        .by_name(&name)
+        .with_context(|| format!("cannot open {name} in {}", zip_path.display()))?;
+    let mut out = std::fs::File::create(staged_db)
+        .with_context(|| format!("cannot create {}", staged_db.display()))?;
+    let bytes = std::io::copy(&mut entry, &mut out)
+        .with_context(|| format!("cannot extract {name} to {}", staged_db.display()))?;
+    out.flush()
+        .with_context(|| format!("cannot flush {}", staged_db.display()))?;
+    Ok(bytes)
+}
+
+fn extract_game_data_from_zip(zip_path: &Path, staged_db: &Path) -> anyhow::Result<()> {
+    let mut last_error = None;
+    for attempt in 0..=COPY_RETRY_DELAYS.len() {
+        match extract_game_data_from_zip_once(zip_path, staged_db) {
+            Ok(bytes) if bytes > 0 => return Ok(()),
+            Ok(_) => {
+                last_error = Some(anyhow::anyhow!(
+                    "extracted GameData.db from {} is empty",
+                    zip_path.display()
+                ));
+            }
+            Err(error) => {
+                last_error = Some(error);
+            }
+        }
+        if let Some(&delay) = COPY_RETRY_DELAYS.get(attempt) {
+            std::thread::sleep(delay);
+        }
+    }
+    Err(last_error.expect("at least one zip extraction attempt runs"))
+}
+
+fn stage_game_data_direct(game_data: &Path, staged_db: &Path) -> anyhow::Result<()> {
+    let bytes = copy_file_with_retries(game_data, staged_db)
+        .with_context(|| format!("cannot copy GameData.db from {}", game_data.display()))?;
+    if bytes == 0 {
+        anyhow::bail!("GameData.db is empty ({})", game_data.display());
+    }
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = sibling_with_suffix(game_data, suffix);
+        if sidecar.is_file() {
+            let dst = sibling_with_suffix(staged_db, suffix);
+            if let Err(error) = copy_file_with_retries(&sidecar, &dst) {
+                eprintln!("ignoring unreadable {}: {error:#}", sidecar.display());
+            }
+        }
+    }
+    verify_staged_game_data(staged_db)
+}
+
+fn stage_game_data(game_data: &Path, staging_dir: &Path) -> anyhow::Result<PathBuf> {
+    let staged_db = staging_dir.join("GameData.db");
+    match stage_game_data_direct(game_data, &staged_db) {
+        Ok(()) => Ok(staged_db),
+        Err(direct_error) => {
+            let fallback_zip = game_data.with_file_name("GameData.db.zip");
+            if !fallback_zip.is_file() {
+                return Err(direct_error);
+            }
+            eprintln!(
+                "GameData.db staging failed ({direct_error:#}); falling back to {}",
+                fallback_zip.display()
+            );
+            cleanup_staged_db(&staged_db);
+            extract_game_data_from_zip(&fallback_zip, &staged_db).with_context(|| {
+                format!(
+                    "cannot extract GameData.db from fallback archive {} (after direct staging failed: {direct_error:#})",
+                    fallback_zip.display()
+                )
+            })?;
+            verify_staged_game_data(&staged_db)?;
+            Ok(staged_db)
+        }
+    }
+}
+
+fn stage_export_inputs(args: &ExportArgs) -> anyhow::Result<StagedInputs> {
+    std::fs::create_dir_all(&args.out_dir).with_context(|| {
+        format!(
+            "cannot create catalog output directory {}",
+            args.out_dir.display()
+        )
+    })?;
+    let staging = tempfile::Builder::new()
+        .prefix(STAGING_PREFIX)
+        .tempdir_in(&args.out_dir)
+        .or_else(|_| tempfile::tempdir())
+        .context("cannot create staging directory for card catalog export")?;
+    let game_data = stage_game_data(&args.game_data, staging.path())?;
+    let translations = staging.path().join("zh-CN.bytes");
+    copy_file_with_retries(&args.translations, &translations).with_context(|| {
+        format!(
+            "cannot copy zh-CN.bytes from {}",
+            args.translations.display()
+        )
+    })?;
+    Ok(StagedInputs {
+        _dir: staging,
+        game_data,
+        translations,
     })
 }
 
@@ -345,11 +744,7 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
         libc::setpriority(libc::PRIO_PROCESS, 0, 10);
     }
     // The game replaces these files when it updates; the export reads copies.
-    let staging = tempfile::tempdir()?;
-    let game_data_copy = staging.path().join("GameData.db");
-    let translations_copy = staging.path().join("zh-CN.bytes");
-    std::fs::copy(&args.game_data, &game_data_copy).context("cannot copy GameData.db")?;
-    std::fs::copy(&args.translations, &translations_copy).context("cannot copy zh-CN.bytes")?;
+    let staged = stage_export_inputs(args)?;
     let previous = args.out_dir.join("index.json");
     let reported = std::cell::Cell::new(usize::MAX);
     let report = |done: usize, total: usize| {
@@ -362,8 +757,8 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
     };
     let summary = card_catalog::extract(&card_catalog::Inputs {
         data_dir: &args.data_dir,
-        game_data: &game_data_copy,
-        translations: &translations_copy,
+        game_data: &staged.game_data,
+        translations: &staged.translations,
         previous: previous.is_file().then_some(previous.as_path()),
         out_dir: &args.out_dir,
         buildid: None,
@@ -604,5 +999,205 @@ mod tests {
             card_catalog::catalog_mime(kept_enc),
             Some("application/json")
         );
+    }
+
+    #[test]
+    fn usage_ignores_last_error_log_and_staging_or_tmp_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.json"), "{}").unwrap();
+        std::fs::write(dir.path().join(REVISION_FILE), "0123456789abcdef").unwrap();
+        std::fs::write(dir.path().join(LAST_ERROR_FILE), "stderr: boom\n").unwrap();
+        let staging = dir.path().join(".staging-abc123");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("GameData.db"), "temporary").unwrap();
+        let tmp_dir = dir.path().join(".tmpXYZ");
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        std::fs::write(tmp_dir.join("part"), "temp").unwrap();
+        std::fs::write(dir.path().join(".tmpfile"), "temp").unwrap();
+
+        let (files, bytes, exported_at_ms) = usage(dir.path());
+        assert_eq!((files, bytes), (2, 2 + 16));
+        assert!(exported_at_ms.is_some());
+    }
+
+    fn create_valid_sqlite_db(path: &Path, marker: &str) {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch("CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);")
+            .unwrap();
+        conn.execute("INSERT INTO cards VALUES ('1', ?1)", [marker])
+            .unwrap();
+    }
+
+    fn write_zip_with_game_data(zip_path: &Path, db_bytes: &[u8]) {
+        let file = std::fs::File::create(zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("GameData.db", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(db_bytes).unwrap();
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn stage_game_data_falls_back_to_zip_when_db_is_empty_or_unreadable() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+
+        let zip_source_db = root.path().join("source.db");
+        create_valid_sqlite_db(&zip_source_db, "from-zip");
+        let zip_db_bytes = std::fs::read(&zip_source_db).unwrap();
+        write_zip_with_game_data(&cache.join("GameData.db.zip"), &zip_db_bytes);
+
+        // Case 1: GameData.db is 0 bytes.
+        let empty_db = cache.join("GameData.db");
+        std::fs::write(&empty_db, b"").unwrap();
+        let staging1 = tempfile::tempdir().unwrap();
+        let staged1 = stage_game_data(&empty_db, staging1.path()).unwrap();
+        let conn1 = rusqlite::Connection::open_with_flags(
+            &staged1,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker1: String = conn1
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker1, "from-zip");
+
+        // Case 2: GameData.db is corrupt / unreadable SQLite bytes.
+        std::fs::write(&empty_db, b"not a sqlite database").unwrap();
+        let staging2 = tempfile::tempdir().unwrap();
+        let staged2 = stage_game_data(&empty_db, staging2.path()).unwrap();
+        let conn2 = rusqlite::Connection::open_with_flags(
+            &staged2,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker2: String = conn2
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker2, "from-zip");
+
+        // Case 3: GameData.db is missing entirely.
+        std::fs::remove_file(&empty_db).unwrap();
+        let staging3 = tempfile::tempdir().unwrap();
+        let staged3 = stage_game_data(&empty_db, staging3.path()).unwrap();
+        let conn3 = rusqlite::Connection::open_with_flags(
+            &staged3,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker3: String = conn3
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker3, "from-zip");
+    }
+
+    #[test]
+    fn stage_game_data_preserves_live_wal_transactions() {
+        let root = tempfile::tempdir().unwrap();
+        let db_path = root.path().join("GameData.db");
+        let live_conn = rusqlite::Connection::open(&db_path).unwrap();
+        live_conn
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA wal_autocheckpoint = 0;
+                 CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);
+                 INSERT INTO cards VALUES ('wal-row', 'live-wal-value');",
+            )
+            .unwrap();
+        assert!(sibling_with_suffix(&db_path, "-wal").is_file());
+
+        let staging = tempfile::tempdir().unwrap();
+        let staged = stage_game_data(&db_path, staging.path()).unwrap();
+        let ro = rusqlite::Connection::open_with_flags(
+            &staged,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let value: String = ro
+            .query_row("SELECT data FROM cards WHERE id = 'wal-row'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(value, "live-wal-value");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn captures_stderr_into_last_error_and_log_then_clears_on_success() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let (game_dir, cache_dir) = game(root.path(), "build-err", "data-err");
+        let inputs = game_inputs(&game_dir, &cache_dir).unwrap();
+        let dir = root.path().join("catalog");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let failing_script = root.path().join("fail-export.sh");
+        std::fs::write(
+            &failing_script,
+            "#!/bin/sh\necho 'skip minor warning' >&2\necho 'cannot read StreamingAssets/aa/catalog.bin: permission denied' >&2\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&failing_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let state = CardCatalogState::default();
+        let first = state.ensure_with(&dir, Some(inputs.clone()), &Some(failing_script), false);
+        assert!(first.progress.is_some());
+        assert!(!first.failed);
+
+        let mut failed_status = first;
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(20));
+            failed_status = state.ensure_with(&dir, Some(inputs.clone()), &None, false);
+            if failed_status.failed {
+                break;
+            }
+        }
+        assert!(failed_status.failed);
+        assert_eq!(
+            failed_status.last_error.as_deref(),
+            Some("cannot read StreamingAssets/aa/catalog.bin: permission denied")
+        );
+        let log_path = dir.join(LAST_ERROR_FILE);
+        assert!(log_path.is_file());
+        let log_body = std::fs::read_to_string(&log_path).unwrap();
+        assert!(log_body.contains(&inputs.revision));
+        assert!(log_body.contains("skip minor warning"));
+        assert!(log_body.contains("cannot read StreamingAssets/aa/catalog.bin: permission denied"));
+        assert!(log_body.contains("--game-data:"));
+
+        // Rebuild with a succeeding helper clears last_error and removes last-error.log.
+        let ok_script = root.path().join("ok-export.sh");
+        std::fs::write(
+            &ok_script,
+            format!(
+                "#!/bin/sh\nprintf '{{}}' > '{}'\nprintf '{}' > '{}'\nexit 0\n",
+                dir.join("index.json").display(),
+                inputs.revision,
+                dir.join(REVISION_FILE).display(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ok_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let started = state.ensure_with(&dir, Some(inputs.clone()), &Some(ok_script), true);
+        assert!(started.progress.is_some());
+        assert!(!started.failed);
+        assert_eq!(started.last_error, None);
+
+        let mut ok_status = started;
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(20));
+            ok_status = state.ensure_with(&dir, Some(inputs.clone()), &None, false);
+            if ok_status.progress.is_none() {
+                break;
+            }
+        }
+        assert!(ok_status.current);
+        assert!(!ok_status.failed);
+        assert_eq!(ok_status.last_error, None);
+        assert!(!log_path.exists());
     }
 }

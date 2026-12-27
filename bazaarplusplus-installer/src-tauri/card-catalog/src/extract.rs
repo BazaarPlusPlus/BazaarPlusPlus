@@ -1209,21 +1209,40 @@ fn decode_pptr_raw(
     Ok(Some(raw))
 }
 
-pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
-    let paths = addressables::paths(&std::fs::read(
-        inputs.data_dir.join("StreamingAssets/aa/catalog.bin"),
-    )?)?;
-    std::fs::create_dir_all(inputs.out_dir)?;
+fn load_previous_index(path: &Path) -> Result<Json> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("cannot parse {}", path.display()))
+}
 
-    let previous_text = inputs
-        .previous
-        .filter(|p| p.exists())
-        .map(std::fs::read_to_string)
-        .transpose()?;
-    let previous: Option<Json> = previous_text
-        .as_deref()
-        .map(serde_json::from_str)
-        .transpose()?;
+pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
+    let catalog_bin = inputs.data_dir.join("StreamingAssets/aa/catalog.bin");
+    let catalog_bytes = std::fs::read(&catalog_bin)
+        .with_context(|| format!("cannot read Addressables catalog {}", catalog_bin.display()))?;
+    let paths = addressables::paths(&catalog_bytes).with_context(|| {
+        format!(
+            "cannot parse Addressables catalog {}",
+            catalog_bin.display()
+        )
+    })?;
+    std::fs::create_dir_all(inputs.out_dir).with_context(|| {
+        format!(
+            "cannot create catalog output directory {}",
+            inputs.out_dir.display()
+        )
+    })?;
+
+    let previous: Option<Json> =
+        inputs
+            .previous
+            .filter(|p| p.exists())
+            .and_then(|path| match load_previous_index(path) {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    eprintln!("ignoring unreadable previous index.json: {error:#}");
+                    None
+                }
+            });
     let db =
         Connection::open_with_flags(inputs.game_data, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| inputs.game_data.display().to_string())?;
@@ -2864,5 +2883,113 @@ mod tests {
             parsed["encounterArt"]["retired-cutout"],
             json!({ "background": bg, "portrait": fg })
         );
+    }
+
+    fn minimal_addressables_catalog() -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(12);
+        bytes.extend_from_slice(&0x0DE3_8942_u32.to_le_bytes());
+        bytes.extend_from_slice(&2_u32.to_le_bytes());
+        bytes.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes());
+        bytes
+    }
+
+    fn minimal_empty_unityfs_bundle() -> Vec<u8> {
+        let mut info = vec![0u8; 24]; // 16-byte hash + 0 blocks + 0 nodes
+        let header_len = 8 + 4 + 1 + 1 + 8 + 4 + 4 + 4;
+        let total_size = (header_len + info.len()) as i64;
+        let mut bundle = Vec::with_capacity(total_size as usize);
+        bundle.extend_from_slice(b"UnityFS\0");
+        bundle.extend_from_slice(&6_u32.to_be_bytes());
+        bundle.push(0);
+        bundle.push(0);
+        bundle.extend_from_slice(&total_size.to_be_bytes());
+        bundle.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        bundle.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        bundle.extend_from_slice(&0_u32.to_be_bytes());
+        bundle.append(&mut info);
+        bundle
+    }
+
+    #[test]
+    fn corrupt_previous_index_falls_back_to_full_rebuild() {
+        let root = tempfile::tempdir().unwrap();
+        let data_dir = root.path().join("TheBazaar_Data");
+        let aa_dir = data_dir.join("StreamingAssets/aa");
+        let bundle_dir = aa_dir.join("StandaloneWindows64");
+        std::fs::create_dir_all(&bundle_dir).unwrap();
+        std::fs::write(aa_dir.join("catalog.bin"), minimal_addressables_catalog()).unwrap();
+        std::fs::write(
+            bundle_dir.join("skills_assets_all.bundle"),
+            minimal_empty_unityfs_bundle(),
+        )
+        .unwrap();
+
+        let game_data_path = root.path().join("GameData.db");
+        {
+            let db = Connection::open(&game_data_path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE cards (Id TEXT, Data TEXT);
+                 CREATE TABLE tooltips (data TEXT);",
+            )
+            .unwrap();
+            let item = json!({
+                "$type": "TCardItem",
+                "ArtKey": "",
+                "Size": "Small",
+                "StartingTier": "Bronze",
+                "Localization": { "Title": { "Text": "Mantis Shrimp" } },
+                "Tiers": {
+                    "Bronze": {
+                        "Attributes": {},
+                        "AbilityIds": [],
+                        "AuraIds": [],
+                        "TooltipIds": []
+                    }
+                },
+                "Abilities": {},
+                "Auras": {},
+                "Tooltips": []
+            });
+            db.execute(
+                "INSERT INTO cards VALUES (?1, ?2)",
+                ("aaaa", item.to_string()),
+            )
+            .unwrap();
+            db.execute("INSERT INTO tooltips VALUES (?1)", ("{}",))
+                .unwrap();
+        }
+
+        let translations_path = root.path().join("zh-CN.bytes");
+        {
+            let zh = Connection::open(&translations_path).unwrap();
+            zh.execute_batch("CREATE TABLE translation (hash TEXT, text TEXT);")
+                .unwrap();
+        }
+
+        let out_dir = root.path().join("out");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let corrupt_index = out_dir.join("index.json");
+        std::fs::write(&corrupt_index, "{truncated corrupt json").unwrap();
+
+        let summary = extract(&Inputs {
+            data_dir: &data_dir,
+            game_data: &game_data_path,
+            translations: &translations_path,
+            previous: Some(&corrupt_index),
+            out_dir: &out_dir,
+            buildid: None,
+            gamedata_etag: None,
+            zh_etag: None,
+            publication: false,
+            require_fx: false,
+            progress: None,
+            threads: 1,
+        })
+        .unwrap();
+
+        assert_eq!(summary.names, 1);
+        let rebuilt: Json =
+            serde_json::from_str(&std::fs::read_to_string(&corrupt_index).unwrap()).unwrap();
+        assert_eq!(rebuilt["names"]["aaaa"], "Mantis Shrimp");
     }
 }

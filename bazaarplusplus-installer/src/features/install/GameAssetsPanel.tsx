@@ -36,6 +36,14 @@ export function GameAssetsPanel() {
             </Badge>
           </span>
           <span className="bpp-row-description">{t('gameAssetsHint')}</span>
+          {!progress && status.failed && status.lastError && (
+            <span
+              role="alert"
+              className="bpp-row-description bpp-mono mt-1 select-text break-words text-bpp-danger-text"
+            >
+              {status.lastError}
+            </span>
+          )}
           {progress && (
             <span
               role="progressbar"
