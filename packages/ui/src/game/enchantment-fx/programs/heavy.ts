@@ -18,5 +18,5 @@ vec3 effect() {
   vec2 highlightUV = polar(flarePosition() + 0.5 * flow * vec2(aspect, 1));
   highlightUV.x = 1.2 * highlightUV.x + seconds * 0.15;
   art += (1.0 - back) * texture(_CardHighlight, highlightUV).rgb * vec3(0.88, 0.63, 0.39);
-  return art + back * zoomStars(-0.22) * vec3(1.0, 0.45, 0.07) * 1.28;
+  return art + back * (back > 0.0 ? zoomStars(-0.22) : 0.0) * vec3(1.0, 0.45, 0.07) * 1.28;
 }`;

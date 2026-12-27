@@ -168,10 +168,10 @@ function createMockWebGL2() {
     deleteShader: () => undefined,
     createProgram: () => ({}),
     attachShader: () => undefined,
-    linkProgram: () => undefined,
+    linkProgram: vi.fn(),
     getProgramParameter: (_program: unknown, pname: number) =>
       pname === 5 ? 2 : true,
-    deleteProgram: () => undefined,
+    deleteProgram: vi.fn(),
     getActiveUniform: (_program: unknown, index: number) =>
       index === 0
         ? { type: 6, name: '_MainTex' }
@@ -182,7 +182,7 @@ function createMockWebGL2() {
       if (texture) deletedTextures.push(texture);
     },
     bindTexture: () => undefined,
-    texImage2D: () => undefined,
+    texImage2D: vi.fn(),
     texParameteri: () => undefined,
     generateMipmap: () => undefined,
     isContextLost: () => false,
@@ -197,10 +197,6 @@ function createMockWebGL2() {
     drawArrays: () => undefined
   };
   return { gl, deletedTextures };
-}
-
-async function flushMicrotasks() {
-  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function makeFace(file: string, w: number, h: number) {
@@ -239,7 +235,9 @@ async function setupRendererMocks() {
   const { gl, deletedTextures } = createMockWebGL2();
   const intersectionCallbacks: IntersectionObserverCallback[] = [];
   const resizeCallbacks: ResizeObserverCallback[] = [];
-  const rafQueue: FrameRequestCallback[] = [];
+  const rafQueue = new Map<number, FrameRequestCallback>();
+  let nextFrame = 0;
+  const painted: HTMLCanvasElement[] = [];
 
   class MockIntersectionObserver {
     constructor(cb: IntersectionObserverCallback) {
@@ -261,44 +259,64 @@ async function setupRendererMocks() {
 
   vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
   vi.stubGlobal('ResizeObserver', MockResizeObserver);
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined
-  }));
+  const motion = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal('matchMedia', () => motion);
   vi.stubGlobal('createImageBitmap', async () => ({
     close: () => undefined
   }));
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-    rafQueue.push(cb);
-    return rafQueue.length;
+    rafQueue.set(++nextFrame, cb);
+    return nextFrame;
   });
-  vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => rafQueue.delete(id));
   vi.stubGlobal('devicePixelRatio', 2);
 
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    (contextId: string) => {
+  const getContext = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockImplementation(function (this: HTMLCanvasElement, contextId: string) {
       if (contextId === 'webgl2')
         return gl as unknown as WebGL2RenderingContext;
       if (contextId === '2d')
         return {
-          drawImage: () => undefined
+          drawImage: () => painted.push(this)
         } as unknown as CanvasRenderingContext2D;
       return null;
-    }
-  );
+    });
 
   const flushRaf = (ts = 100) => {
-    while (rafQueue.length > 0) {
-      const next = rafQueue.splice(0);
-      for (const cb of next) cb(ts);
-    }
+    const next = [...rafQueue.values()];
+    rafQueue.clear();
+    for (const cb of next) cb(ts);
+    return painted.splice(0);
   };
 
   const { observeFx } = await import('../src/game/enchantment-fx/renderer');
 
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  function mount(file: string, still = false, fixedTime?: number) {
+    const { canvas, source } = makeFace(file, 100, 200);
+    const stop = observeFx(canvas, source, 'Fiery', still, fixedTime)!;
+    intersectionCallbacks[0](
+      [
+        {
+          target: canvas,
+          isIntersecting: true
+        } as unknown as IntersectionObserverEntry
+      ],
+      {} as IntersectionObserver
+    );
+    return { canvas, stop };
+  }
+
   return {
     observeFx,
+    mount,
+    motion,
+    rafQueue,
+    gl,
+    get buffer() {
+      return getContext.mock.contexts[0] as HTMLCanvasElement;
+    },
     deletedTextures,
     intersectionCallbacks,
     resizeCallbacks,
@@ -308,9 +326,149 @@ async function setupRendererMocks() {
 
 describe('Renderer regressions', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.resetModules();
+  });
+
+  it('releases the buffer immediately and reuses GPU resources on a quick remount', async () => {
+    const renderer = await setupRendererMocks();
+    const { mount, gl, flushRaf, deletedTextures } = renderer;
+    const first = mount('shared.webp', true);
+    const { buffer } = renderer;
+    expect([buffer.width, buffer.height]).toEqual([0, 0]);
+    await vi.dynamicImportSettled();
+    expect(flushRaf()).toEqual([first.canvas]);
+    expect([buffer.width, buffer.height]).toEqual([200, 400]);
+    first.stop();
+    expect([buffer.width, buffer.height]).toEqual([0, 0]);
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    const second = mount('shared.webp', true);
+    await vi.dynamicImportSettled();
+    expect(flushRaf()).toEqual([second.canvas]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(gl.linkProgram).toHaveBeenCalledTimes(1);
+    expect(gl.texImage2D).toHaveBeenCalledTimes(1);
+    expect(gl.deleteProgram).not.toHaveBeenCalled();
+    expect(deletedTextures).toHaveLength(0);
+    second.stop();
+  });
+
+  it('evicts programs and textures after 15 seconds without cards', async () => {
+    const { mount, gl, flushRaf, deletedTextures } = await setupRendererMocks();
+    const first = mount('expired.webp');
+    await vi.dynamicImportSettled();
+    flushRaf();
+    first.stop();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(gl.deleteProgram).not.toHaveBeenCalled();
+    expect(deletedTextures).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(gl.deleteProgram).toHaveBeenCalledTimes(1);
+    expect(deletedTextures).toHaveLength(1);
+
+    const second = mount('expired.webp');
+    await vi.dynamicImportSettled();
+    expect(flushRaf()).toEqual([second.canvas]);
+    expect(gl.linkProgram).toHaveBeenCalledTimes(2);
+    expect(gl.texImage2D).toHaveBeenCalledTimes(2);
+    second.stop();
+  });
+
+  it('cancels idle teardown on context loss before restoring resources', async () => {
+    const renderer = await setupRendererMocks();
+    const first = renderer.mount('restored.webp');
+    await vi.dynamicImportSettled();
+    renderer.flushRaf();
+    first.stop();
+    renderer.buffer.dispatchEvent(new Event('webglcontextlost'));
+    expect(vi.getTimerCount()).toBe(0);
+    renderer.buffer.dispatchEvent(new Event('webglcontextrestored'));
+    const second = renderer.mount('restored.webp');
+    await vi.dynamicImportSettled();
+    expect(renderer.flushRaf()).toEqual([second.canvas]);
+    expect(renderer.gl.linkProgram).toHaveBeenCalledTimes(2);
+    expect(renderer.gl.texImage2D).toHaveBeenCalledTimes(2);
+    second.stop();
+  });
+
+  it('paints staggered mounts and resizes immediately without shifting animation ticks', async () => {
+    const { mount, flushRaf, resizeCallbacks } = await setupRendererMocks();
+    const first = mount('a.webp');
+    await vi.dynamicImportSettled();
+    expect(flushRaf(0)).toEqual([first.canvas]);
+    const second = mount('b.webp');
+    await vi.dynamicImportSettled();
+    expect(flushRaf(16)).toEqual([second.canvas]);
+    const both = [first.canvas, second.canvas];
+    expect(flushRaf(32)).toEqual(both);
+    expect(flushRaf(48)).toEqual([]);
+    expect(flushRaf(64)).toEqual(both);
+    resizeCallbacks[0](
+      [{ target: first.canvas } as unknown as ResizeObserverEntry],
+      {} as ResizeObserver
+    );
+    expect(flushRaf(80)).toEqual([first.canvas]);
+    expect(flushRaf(96)).toEqual(both);
+    first.stop();
+    second.stop();
+  });
+
+  it('honors fixed time and stops scheduling after the reduced-motion repaint', async () => {
+    const { mount, motion, flushRaf, rafQueue, gl } =
+      await setupRendererMocks();
+    const seconds = vi.spyOn(gl, 'uniform1f');
+    const animated = mount('motion.webp');
+    await vi.dynamicImportSettled();
+    flushRaf(0);
+    const fixed = mount('fixed.webp', false, 0);
+    await vi.dynamicImportSettled();
+    expect(flushRaf(8)).toEqual([fixed.canvas]);
+    expect(seconds).toHaveBeenLastCalledWith(expect.anything(), 0);
+    motion.matches = true;
+    motion.dispatchEvent(new Event('change'));
+    expect(flushRaf(16)).toHaveLength(2);
+    expect(rafQueue.size).toBe(0);
+    motion.matches = false;
+    motion.dispatchEvent(new Event('change'));
+    expect(flushRaf(24)).toHaveLength(2);
+    expect(flushRaf(32)).toEqual([animated.canvas]);
+    animated.stop();
+    expect(rafQueue.size).toBe(0);
+    fixed.stop();
+  });
+
+  it('resumes a sweep after hitting the 6 ms time budget', async () => {
+    const { mount, flushRaf, gl } = await setupRendererMocks();
+    vi.spyOn(gl, 'drawArrays').mockImplementation(() => {
+      vi.advanceTimersByTime(6);
+    });
+    const first = mount('budget.webp');
+    const second = mount('budget.webp');
+    await vi.dynamicImportSettled();
+    expect(flushRaf(0)).toEqual([first.canvas]);
+    expect(flushRaf(16)).toEqual([second.canvas]);
+    expect(flushRaf(32)).toEqual([]);
+    expect(flushRaf(48)).toEqual([first.canvas]);
+    expect(flushRaf(64)).toEqual([second.canvas]);
+    first.stop();
+    second.stop();
+  });
+
+  it('finishes each budgeted sweep before starting the next 32 ms interval', async () => {
+    const { mount, flushRaf } = await setupRendererMocks();
+    const cards = Array.from({ length: 25 }, () => mount('many.webp'));
+    await vi.dynamicImportSettled();
+    for (const start of [0, 64]) {
+      const frames = [start, start + 16, start + 32].map(flushRaf);
+      expect(frames.map((frame) => frame.length)).toEqual([12, 12, 1]);
+      const drawn = new Set(frames.flat());
+      for (const card of cards) expect(drawn.has(card.canvas)).toBe(true);
+      expect(flushRaf(start + 48)).toEqual([]);
+    }
+    for (const card of cards) card.stop();
   });
 
   it('keeps canvas backing dimensions aligned to integer client size when ResizeObserver reports fractional contentRect', async () => {
@@ -342,7 +500,7 @@ describe('Renderer regressions', () => {
           {} as IntersectionObserver
         );
       }
-      await flushMicrotasks();
+      await vi.dynamicImportSettled();
       flushRaf(100);
 
       expect(canvas.width / canvas.clientWidth).toBe(2);
@@ -376,7 +534,7 @@ describe('Renderer regressions', () => {
           {} as IntersectionObserver
         );
       }
-      await flushMicrotasks();
+      await vi.dynamicImportSettled();
       for (let tick = 1; tick <= 5; tick++) flushRaf(tick * 100);
 
       expect(deletedTextures).toHaveLength(0);

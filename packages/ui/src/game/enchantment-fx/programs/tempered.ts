@@ -16,7 +16,7 @@ vec3 effect() {
   vec3 gold = vec3(1.0, 0.76, 0.18);
   art += (1.0 - back) * gold * (0.19 * pow(pulse * crystal, 1.6));
   float outline = glow(mask) * min(0.32 * _OutlineTempered, 1.0);
-  art += gold * (outline * (0.25 + 0.52 * cellularLight()) + 0.25 * absorption(mask));
+  art += gold * (outline * (0.25 + 0.52 * (outline > 0.0 ? cellularLight() : 0.0)) + 0.25 * absorption(mask));
   vec3 offset = texture(_OffsetMask, uv * _OffsetMask_ST.xy + _OffsetMask_ST.zw).rgb;
   vec2 p = rotateUV(12.5 * (uv - offset.rg) * vec2(aspect, 1.0),
                     3.0 * (offset.b - 0.5) * seconds);

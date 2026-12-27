@@ -7,7 +7,6 @@ vec3 effect() {
   float mask = texture(_EnchantmentMask, uv).g;
   float backdrop = background(mask);
   float absorptionWeight = absorption(mask);
-  float light = cellularLight();
   vec3 art = texture(_MainTex, uv).rgb;
   // Unity rotates the overlay in card space at 0.004 radians per second. Its alpha
   // is multiplied by the absorption rim, so the card art stays sharp away from frost.
@@ -26,6 +25,7 @@ vec3 effect() {
   vec2 shardUV = (cardUV(uv) + seed - 0.5) * (_IceCrystalsScale + 0.35)
                + vec2(_CrystalUOffset, _CrystalVOffset) + 0.5;
   vec4 shards = texture(_IcyShards, shardUV);
+  float light = shards.a > 0.0 ? cellularLight() : 0.0;
   vec3 shardColor = shards.rgb + 0.90 * light * vec3(1.0);
   return mix(art, shardColor, shards.a);
 }`;
