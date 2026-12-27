@@ -200,12 +200,6 @@ body {
   grid-row: 1;
 }
 
-.bpp-v2-board {
-  width: 100%;
-  padding: 13px 8px 6px;
-  column-gap: 4px;
-}
-
 .v2-board-embedded {
   width: 100%;
   padding: 6px;
@@ -521,8 +515,7 @@ body {
   height: auto;
 }
 
-/* --- Enchantment Pills: unobstructed WebGL FX by default, text pill only when static or shader absent --- */
-.bpp-board[data-fx='0'] .bpp-card > .bpp-enchant,
+/* --- Enchantment Pills: unobstructed WebGL FX by default, text pill only when shader absent --- */
 .bpp-board .bpp-card:not(:has(.bpp-card-fx)) > .bpp-enchant {
   clip-path: none;
   z-index: 3;
@@ -539,7 +532,6 @@ body {
   background: rgb(17 16 15 / 94%);
 }
 
-.bpp-board[data-fx='0'] .bpp-card[data-size='1']:lang(en) > .bpp-enchant,
 .bpp-board
   .bpp-card[data-size='1']:not(:has(.bpp-card-fx)):lang(en)
   > .bpp-enchant {
@@ -550,10 +542,6 @@ body {
   text-align: center;
 }
 
-.bpp-board[data-fx='0']
-  .bpp-card[data-size='1']:lang(en)
-  > .bpp-enchant::before,
-.bpp-board[data-fx='0'] .bpp-card[data-size='1']:lang(en) .bpp-enchant-icon,
 .bpp-board
   .bpp-card[data-size='1']:not(:has(.bpp-card-fx)):lang(en)
   > .bpp-enchant::before,

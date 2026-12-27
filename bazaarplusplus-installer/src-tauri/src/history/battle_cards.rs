@@ -25,7 +25,7 @@ struct SnapshotCard {
     attributes: Option<BTreeMap<String, serde_json::Value>>,
 }
 
-pub(super) fn read_set(json: Option<String>, kind: &str) -> Option<Vec<HistoryBattleCard>> {
+pub(crate) fn read_set(json: Option<String>, kind: &str) -> Option<Vec<HistoryBattleCard>> {
     let set: CardSet = serde_json::from_str(&json?).ok()?;
     match set.status.as_str() {
         "CapturedEmpty" => Some(Vec::new()),

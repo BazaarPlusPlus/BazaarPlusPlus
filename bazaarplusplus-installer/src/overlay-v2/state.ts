@@ -14,7 +14,6 @@ export type OverlayCard = {
   slot: number;
   tier: string | null;
   enchant: string | null;
-  attributes: Record<string, number>;
 };
 
 export type Battle = {
@@ -25,19 +24,13 @@ export type Battle = {
 };
 
 export type Run = {
-  hero: string | null;
   day: number | null;
-  victories: number | null;
-  losses: number | null;
-  prestige: number | null;
-  player_rating: number | null;
 };
 
 export type HistoryRun = {
   run_id: string;
   hero: string;
   victories: number | null;
-  losses: number | null;
   prestige: number | null;
   battle_count: number | null;
   board_cards: OverlayCard[];
@@ -87,7 +80,7 @@ export function reconcileHistory(
     return next;
   const runs = previous.history_runs;
   const byId = new Map(runs.map((run) => [run.run_id, run]));
-  // The backend serializes fields and card attributes in a stable order.
+  // The backend serializes fields in a stable order.
   const history_runs = next.history_runs.map((run) => {
     const old = byId.get(run.run_id);
     return old && JSON.stringify(old) === JSON.stringify(run) ? old : run;

@@ -5,7 +5,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { publishedCardSource } from '@bazaarplusplus/ui/game';
 import { OverlayV2App } from './OverlayV2App';
-import { liveCardStats as liveStats } from '@bazaarplusplus/ui/game';
 import { readOptions } from './options';
 import * as badges from './badges';
 import { reconcileHistory, type OverlayState } from './state';
@@ -29,14 +28,7 @@ const sampleCard = {
   size: 2 as const,
   slot: 0,
   tier: 'Gold',
-  enchant: 'Fiery',
-  attributes: {
-    DamageAmount: 120,
-    BurnApplyAmount: 18,
-    Multicast: 2,
-    AmmoMax: 4,
-    Ammo: 0
-  }
+  enchant: 'Fiery'
 };
 
 const live: OverlayState = {
@@ -47,14 +39,7 @@ const live: OverlayState = {
     show_days: true,
     show_history: true
   },
-  run: {
-    hero: 'Vanessa',
-    day: 3,
-    victories: 1,
-    losses: 1,
-    prestige: 14,
-    player_rating: 1064
-  },
+  run: { day: 3 },
   battles: [
     { battle_id: 'b1', day: 1, result: 'win', opponent_hero: 'TheDragons' },
     { battle_id: 'b2', day: 2, result: 'loss', opponent_hero: 'Dooley' }
@@ -67,7 +52,6 @@ const live: OverlayState = {
       run_id: 'hist-1',
       hero: 'TheDragons',
       victories: 10,
-      losses: 0,
       prestige: 20,
       battle_count: 10,
       board_cards: [
@@ -117,23 +101,6 @@ async function render(search = '', state?: OverlayState) {
     root.render(<OverlayV2App options={readOptions(search)} />)
   );
 }
-
-it('keeps empty and partially spent ammo together with live gems and multicast', () => {
-  expect(liveStats(live.stash_cards[0].attributes)).toEqual({
-    gems: [
-      { kind: 'damage', value: 120 },
-      { kind: 'burn', value: 18 }
-    ],
-    multicast: 2,
-    ammo: { current: 0, max: 4 }
-  });
-  expect(liveStats({ AmmoMax: 3, Ammo: 1 })?.ammo).toEqual({
-    current: 1,
-    max: 3
-  });
-  expect(liveStats({ AmmoMax: 3 })?.ammo).toEqual({ current: 3, max: 3 });
-  expect(liveStats({ AmmoMax: 0 })).toBeUndefined();
-});
 
 it('renders the v1 shell, full-width live stash, clean daily strip, and ui-kit session history', async () => {
   await render('', { ...live, catalog_revision: 'native' });
@@ -437,7 +404,7 @@ it('reuses history rows by ID across insertions but detects nested changes', () 
   const copy = structuredClone(old);
   const next = { ...live, history_runs: [{ ...copy, run_id: 'new' }, copy] };
   expect(reconcileHistory(live, next).history_runs![1]).toBe(old);
-  copy.board_cards[0].attributes.DamageAmount++;
+  copy.board_cards[0].tier = 'Gold';
   expect(reconcileHistory(live, next).history_runs![1]).toBe(copy);
 });
 

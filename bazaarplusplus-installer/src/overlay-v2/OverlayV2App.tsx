@@ -103,7 +103,7 @@ export function OverlayV2App({
           {showStash && <LiveStashBoard state={state} frame={frame} />}
 
           {showDays && state.run && (
-            <RunDayStrip run={state.run} battles={state.battles} live />
+            <RunDayStrip run={state.run} battles={state.battles} />
           )}
 
           {hasCurrentRun && showHistory && (

@@ -15,8 +15,10 @@ mod queries;
 mod repo;
 pub(crate) mod screenshots;
 
+pub(crate) use battle_cards::read_set as read_battle_card_set;
 pub(crate) use dto::{HistoryRunDetail, HistoryRunList};
 pub(crate) use filter::{HistoryRunFilter, RunQuery};
+pub(crate) use final_board::FINAL_HAND_JSON_SQL;
 pub(crate) use queries::{open_connection, HistoryReadError};
 pub(crate) use repo::{
     delete_battle_video, get_history_run_detail, list_history_runs, load_battle_video_path,

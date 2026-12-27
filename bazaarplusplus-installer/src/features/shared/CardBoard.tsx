@@ -16,7 +16,10 @@ export function CardBoard({
   emptyLabel,
   className
 }: {
-  cards: (Omit<HistoryBattleCard, 'name'> & { name: string | null })[];
+  cards: (Omit<HistoryBattleCard, 'name' | 'attributes'> & {
+    name: string | null;
+    attributes?: Record<string, number>;
+  })[];
   frame: CardFrameMode;
   unlockedSocketsMask?: number | null;
   showStats?: boolean;
