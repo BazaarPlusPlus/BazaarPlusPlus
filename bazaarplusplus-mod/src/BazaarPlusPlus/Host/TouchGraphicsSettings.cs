@@ -20,6 +20,7 @@ internal enum TouchFrameRateMode
     Battery30,
     Auto,
     Smooth60,
+    Game,
 }
 
 internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
@@ -45,18 +46,20 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
         "60 帧 · 流畅",
         "60 幀 · 流暢"
     );
+    private static readonly LocalizedTextSet Game = new("Follow game", "跟随游戏", "跟隨遊戲");
     private static readonly TouchFrameRateMode[] FrameRateLadder =
     [
         TouchFrameRateMode.Battery30,
         TouchFrameRateMode.Auto,
         TouchFrameRateMode.Smooth60,
+        TouchFrameRateMode.Game,
     ];
 
     private readonly ISetting<string> _frameRate = store.Bind(
         "Graphics",
         "FrameRatePriority",
         SerializeFrameRateMode(TouchFrameRateMode.Battery30),
-        "Frame rate mode: 30 (battery saver), Auto (60 FPS on touch, 30 FPS steady), or 60 (smooth)."
+        "Frame rate mode: 30 (battery saver), Auto (60 FPS on touch, 30 FPS steady), 60 (smooth), or Game (follow native game FPS)."
     );
     private readonly ISetting<int> _renderScale = TouchRenderScaleSetting.Bind(
         store,
@@ -79,11 +82,45 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
             ? null
             : _renderScale.Value / 100f;
 
+    internal void SetFrameRateMode(TouchFrameRateMode mode) =>
+        _frameRate.Value = SerializeFrameRateMode(mode);
+
+    internal static TouchFrameRateMode ModeForGamePreference(
+        int targetFramerate,
+        bool videoSynchronization
+    )
+    {
+        if (videoSynchronization || targetFramerate > 60)
+            return TouchFrameRateMode.Game;
+        return targetFramerate >= 60 ? TouchFrameRateMode.Smooth60 : TouchFrameRateMode.Battery30;
+    }
+
+    internal static int ResolveGamePreferredFrameRate(
+        int targetFramerate,
+        bool videoSynchronization,
+        int screenRefreshRate
+    )
+    {
+        var preferred = MobilePerformancePolicy.PreferredTargetFrameRate(
+            videoSynchronization,
+            targetFramerate,
+            screenRefreshRate
+        );
+        return preferred <= 0 ? 60 : Math.Clamp(preferred, 30, 120);
+    }
+
     internal static TouchFrameRateMode ParseFrameRateMode(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return TouchFrameRateMode.Battery30;
         var trimmed = value.Trim();
+        if (
+            trimmed.Equals("game", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("follow", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("120", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("90", StringComparison.OrdinalIgnoreCase)
+        )
+            return TouchFrameRateMode.Game;
         if (
             trimmed.Equals("true", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("60", StringComparison.OrdinalIgnoreCase)
@@ -104,6 +141,7 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
         {
             TouchFrameRateMode.Auto => "Auto",
             TouchFrameRateMode.Smooth60 => "60",
+            TouchFrameRateMode.Game => "Game",
             _ => "30",
         };
 
@@ -124,6 +162,7 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
                         {
                             TouchFrameRateMode.Auto => Auto,
                             TouchFrameRateMode.Smooth60 => Smooth,
+                            TouchFrameRateMode.Game => Game,
                             _ => Battery,
                         }
                     ).Resolve(language, L.CurrentMode)
@@ -148,12 +187,22 @@ internal sealed class TouchAdaptiveFrameRate
     private const float ExpiryEpsilonSeconds = 0.0001f;
     private float _boostRemaining;
 
-    internal int Tick(TouchFrameRateMode mode, float deltaTime, bool hasInput)
+    internal int Tick(
+        TouchFrameRateMode mode,
+        float deltaTime,
+        bool hasInput,
+        int gameTargetFps = 60
+    )
     {
         if (mode != TouchFrameRateMode.Auto)
         {
             _boostRemaining = 0f;
-            return mode == TouchFrameRateMode.Smooth60 ? 60 : 30;
+            return mode switch
+            {
+                TouchFrameRateMode.Smooth60 => 60,
+                TouchFrameRateMode.Game => Math.Clamp(gameTargetFps, 30, 120),
+                _ => 30,
+            };
         }
 
         if (hasInput)
@@ -294,8 +343,12 @@ internal sealed class TouchPowerGovernor
     internal int ResolveTargetFrameRate(int userTargetFps) =>
         ResolveTargetFrameRate(userTargetFps, _thermalGovernor.Tier, LowPowerMode);
 
-    internal int ResolveTargetFrameRate(TouchFrameRateMode mode, float deltaTime, bool hasInput) =>
-        ResolveTargetFrameRate(_adaptiveFps.Tick(mode, deltaTime, hasInput));
+    internal int ResolveTargetFrameRate(
+        TouchFrameRateMode mode,
+        float deltaTime,
+        bool hasInput,
+        int gameTargetFps = 60
+    ) => ResolveTargetFrameRate(_adaptiveFps.Tick(mode, deltaTime, hasInput, gameTargetFps));
 
     internal static int ResolveTargetFrameRate(
         int userTargetFps,
@@ -335,16 +388,49 @@ internal sealed class TouchPowerGovernor
         bool isIdleState,
         bool pointerActive,
         int effectiveTargetFps
+    ) =>
+        TickIdleFrameInterval(
+            unscaledDeltaTime,
+            isIdleState,
+            pointerActive,
+            effectiveTargetFps,
+            TouchFrameRateMode.Battery30,
+            staticScreen: false
+        );
+
+    internal int TickIdleFrameInterval(
+        float unscaledDeltaTime,
+        bool isIdleState,
+        bool pointerActive,
+        int effectiveTargetFps,
+        TouchFrameRateMode mode,
+        bool staticScreen
     )
     {
         _idleSeconds = isIdleState && !pointerActive ? _idleSeconds + unscaledDeltaTime : 0f;
-        if (_idleSeconds < 2.5f || effectiveTargetFps < 30)
+        if (effectiveTargetFps < 30)
             return 1;
         if (LowPowerMode)
-            return 3;
+            return _idleSeconds < 2.5f ? 1 : 3;
+
+        // When the player explicitly opts into Smooth 60 or Follow game (60-120 FPS), avoid
+        // dropping active gameplay screens at 2.5s or ever pacing down to 15 FPS: wait 15s
+        // during a run (5s on static menu/end-of-run screens) and hold a 30 FPS floor.
+        if (mode is TouchFrameRateMode.Smooth60 or TouchFrameRateMode.Game)
+        {
+            var delay = staticScreen ? 5f : 15f;
+            if (_idleSeconds < delay)
+                return 1;
+            return Math.Max(1, effectiveTargetFps / MobilePerformancePolicy.IdleRenderRate);
+        }
+
+        if (_idleSeconds < 2.5f)
+            return 1;
         if (_idleSeconds < 20f)
             return 2;
-        return effectiveTargetFps == 60 ? 4 : 3;
+        return effectiveTargetFps <= 30
+            ? 3
+            : Math.Max(2, (int)Math.Round(effectiveTargetFps / 15f));
     }
 
     internal static int SleepPolicy(
@@ -420,10 +506,48 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
     private bool _thermalScaleCapApplied;
     private PerformanceController? _controller;
     private float? _originalFrameTime;
-    private readonly List<QualitySettingsSO.QualitySettings> _held = new();
+    private readonly List<HeldQualitySetting> _held = new();
+    private (int TargetFramerate, bool VideoSynchronization)? _lastObservedGameRate;
+
+    private readonly record struct HeldQualitySetting(
+        QualitySettingsSO.QualitySettings Settings,
+        bool DynamicFrameCapping,
+        bool DynamicScaleResolution
+    );
 
     internal static bool IsPlayingCombatOrReplay(AppState? state) =>
         Data.IsInCombat || state is ReplayState or PVPCombatState;
+
+    private int ReadGamePreferredFrameRateAndSync()
+    {
+        try
+        {
+            var prefs = PlayerPreferences.Data;
+            if (prefs == null)
+                return 60;
+            var current = (prefs.TargetFramerate, prefs.VideoSynchronization);
+            if (_lastObservedGameRate is { } previous && previous != current)
+                settings.SetFrameRateMode(
+                    TouchGraphicsSettings.ModeForGamePreference(
+                        current.TargetFramerate,
+                        current.VideoSynchronization
+                    )
+                );
+            _lastObservedGameRate = current;
+            var refreshRate = Mathf.RoundToInt(
+                (float)Screen.currentResolution.refreshRateRatio.value
+            );
+            return TouchGraphicsSettings.ResolveGamePreferredFrameRate(
+                current.TargetFramerate,
+                current.VideoSynchronization,
+                refreshRate
+            );
+        }
+        catch (Exception)
+        {
+            return 60;
+        }
+    }
 
     public void Tick(float now)
     {
@@ -431,6 +555,8 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         _lastTickTime = now;
         _hasLastTickTime = true;
 
+        var gameTargetFps = ReadGamePreferredFrameRateAndSync();
+        var mode = settings.FrameRateMode;
         var input = HasInput();
         _sinceInput = input ? 0f : _sinceInput + deltaTime;
         var state = AppState.CurrentState;
@@ -455,9 +581,10 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
                 _thermalScaleCapApplied = true;
             }
             targetFps = _powerGovernor.ResolveTargetFrameRate(
-                settings.FrameRateMode,
+                mode,
                 deltaTime,
-                input
+                input,
+                gameTargetFps
             );
             var scene = SceneManager.GetActiveScene();
             var changed = _scene != scene || !ReferenceEquals(_state, state);
@@ -467,12 +594,14 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
                 deltaTime,
                 !playing && !changed,
                 input,
-                targetFps
+                targetFps,
+                mode,
+                MobilePerformancePolicy.IsIdleRenderState(state)
             );
         }
         else
         {
-            targetFps = _adaptiveFps.Tick(settings.FrameRateMode, deltaTime, input);
+            targetFps = _adaptiveFps.Tick(mode, deltaTime, input, gameTargetFps);
         }
 
         var sleep = TouchPowerGovernor.SleepPolicy(
@@ -601,8 +730,9 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             _controller = UnityEngine.Object.FindFirstObjectByType<PerformanceController>();
             _originalFrameTime = null;
         }
-        // The game's frame scaler writes targetFrameRate under load. Leave its resolution
-        // scaler running, with the frame budget of the effective FPS target.
+        // Hold both DynamicFrameCapping (which overrides targetFrameRate) and
+        // DynamicScaleResolution on iOS (which calls ScalableBufferManager.ResizeBuffers on Metal
+        // every 4s and conflicts with BPP's URP renderScale + thermal caps, causing frame hitches).
         if (
             _controller != null
             && _controller._isInitialized
@@ -610,12 +740,27 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         )
         {
             _originalFrameTime ??= _controller._targetFrameTimeing;
-            if (_controller._currentQualitySetting is { DynamicFrameCapping: true } quality)
+            if (_controller._currentQualitySetting is { } quality)
             {
-                quality.DynamicFrameCapping = false;
-                if (!_held.Contains(quality))
-                    _held.Add(quality);
-                _controller.ApplySettings();
+                var holdFrameCap = quality.DynamicFrameCapping;
+                var holdDynamicRes = _powerGovernor != null && quality.DynamicScaleResolution;
+                if (holdFrameCap || holdDynamicRes)
+                {
+                    if (!_held.Any(entry => ReferenceEquals(entry.Settings, quality)))
+                    {
+                        _held.Add(
+                            new HeldQualitySetting(
+                                quality,
+                                quality.DynamicFrameCapping,
+                                quality.DynamicScaleResolution
+                            )
+                        );
+                    }
+                    quality.DynamicFrameCapping = false;
+                    if (_powerGovernor != null)
+                        quality.DynamicScaleResolution = false;
+                    _controller.ApplySettings();
+                }
             }
             _controller._targetFrameTimeing = 1000f / fps;
         }
@@ -645,8 +790,11 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         }
         RestoreScale();
         _qualityOverrides?.Dispose();
-        foreach (var quality in _held)
-            quality.DynamicFrameCapping = true;
+        foreach (var entry in _held)
+        {
+            entry.Settings.DynamicFrameCapping = entry.DynamicFrameCapping;
+            entry.Settings.DynamicScaleResolution = entry.DynamicScaleResolution;
+        }
         if (_controller != null && _held.Count != 0)
             _controller.ApplySettings();
         if (_controller != null && _originalFrameTime is { } original)

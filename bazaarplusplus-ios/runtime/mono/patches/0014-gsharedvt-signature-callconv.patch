@@ -1,0 +1,124 @@
+diff --git a/mono/mini/aot-compiler.c b/mono/mini/aot-compiler.c
+--- a/mono/mini/aot-compiler.c
++++ b/mono/mini/aot-compiler.c
+@@ -13201,8 +13201,8 @@
+ 	acfg->method_blob_hash = g_hash_table_new (NULL, NULL);
+ 	acfg->ginst_blob_hash = g_hash_table_new (mono_metadata_generic_inst_hash, mono_metadata_generic_inst_equal);
+ 	acfg->plt_entry_debug_sym_cache = g_hash_table_new (g_str_hash, g_str_equal);
+-	acfg->gsharedvt_in_signatures = g_hash_table_new ((GHashFunc)mono_signature_hash, (GEqualFunc)mono_metadata_signature_equal);
+-	acfg->gsharedvt_out_signatures = g_hash_table_new ((GHashFunc)mono_signature_hash, (GEqualFunc)mono_metadata_signature_equal);
++	acfg->gsharedvt_in_signatures = g_hash_table_new ((GHashFunc)mono_signature_hash, (GEqualFunc)mini_signature_abi_equal);
++	acfg->gsharedvt_out_signatures = g_hash_table_new ((GHashFunc)mono_signature_hash, (GEqualFunc)mini_signature_abi_equal);
+ 	acfg->profile_methods = g_hash_table_new (NULL, NULL);
+ 	mono_os_mutex_init_recursive (&acfg->mutex);
+ 
+diff --git a/mono/mini/aot-runtime.c b/mono/mini/aot-runtime.c
+--- a/mono/mini/aot-runtime.c
++++ b/mono/mini/aot-runtime.c
+@@ -907,7 +907,7 @@
+ 	guint8 *p = buf;
+ 	
+ 	sig = decode_signature_with_target (module, mono_method_signature_internal (target), p, &p);
+-	res = sig && mono_metadata_signature_equal (mono_method_signature_internal (target), sig);
++	res = sig && mini_signature_abi_equal (mono_method_signature_internal (target), sig);
+ 	g_free (sig);
+ 	*endbuf = p;
+ 	return res;
+@@ -1236,7 +1236,7 @@
+ 					return FALSE;
+ 				}
+ 				g_assert (info->d.runtime_invoke.sig);
+-				const gboolean same_sig = mono_metadata_signature_equal (sig, info->d.runtime_invoke.sig);
++				const gboolean same_sig = mini_signature_abi_equal (sig, info->d.runtime_invoke.sig);
+ 				g_free (sig);
+ 				if (same_sig)
+ 					ref->method = target;
+diff --git a/mono/mini/mini-generic-sharing.c b/mono/mini/mini-generic-sharing.c
+--- a/mono/mini/mini-generic-sharing.c
++++ b/mono/mini/mini-generic-sharing.c
+@@ -1435,6 +1435,19 @@
+ 	return res;
+ }
+ 
++gboolean
++mini_signature_abi_equal (MonoMethodSignature *sig1, MonoMethodSignature *sig2)
++{
++	/* mono_metadata_signature_equal () ignores calling convention, vararg sentinel, and pinvoke. */
++	if (sig1->call_convention != sig2->call_convention)
++		return FALSE;
++	if (sig1->call_convention == MONO_CALL_VARARG && sig1->sentinelpos != sig2->sentinelpos)
++		return FALSE;
++	if (sig1->pinvoke != sig2->pinvoke)
++		return FALSE;
++	return mono_metadata_signature_equal (sig1, sig2);
++}
++
+ /*
+  * mini_get_gsharedvt_in_sig_wrapper:
+  *
+@@ -1459,7 +1472,7 @@
+ 	// FIXME: Normal cache
+ 	gshared_lock ();
+ 	if (!cache)
+-		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)mono_metadata_signature_equal, NULL, NULL);
++		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)mini_signature_abi_equal, NULL, NULL);
+ 	res = (MonoMethod*)g_hash_table_lookup (cache, sig);
+ 	gshared_unlock ();
+ 	if (res) {
+@@ -1578,7 +1591,7 @@
+ 	// FIXME: Normal cache
+ 	gshared_lock ();
+ 	if (!cache)
+-		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)mono_metadata_signature_equal, NULL, NULL);
++		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)mini_signature_abi_equal, NULL, NULL);
+ 	res = (MonoMethod*)g_hash_table_lookup (cache, sig);
+ 	gshared_unlock ();
+ 	if (res) {
+@@ -1693,15 +1706,6 @@
+ 	return res;
+ }
+ 
+-static gboolean
+-signature_equal_pinvoke (MonoMethodSignature *sig1, MonoMethodSignature *sig2)
+-{
+-	/* mono_metadata_signature_equal () doesn't do this check */
+-	if (sig1->pinvoke != sig2->pinvoke)
+-		return FALSE;
+-	return mono_metadata_signature_equal (sig1, sig2);
+-}
+-
+ /*
+  * mini_get_interp_in_wrapper:
+  *
+@@ -1728,7 +1732,7 @@
+ 
+ 	gshared_lock ();
+ 	if (!cache)
+-		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)signature_equal_pinvoke, NULL, NULL);
++		cache = g_hash_table_new_full ((GHashFunc)mono_signature_hash, (GEqualFunc)mini_signature_abi_equal, NULL, NULL);
+ 	res = (MonoMethod*)g_hash_table_lookup (cache, sig);
+ 	gshared_unlock ();
+ 	if (res) {
+diff --git a/mono/mini/mini-runtime.c b/mono/mini/mini-runtime.c
+--- a/mono/mini/mini-runtime.c
++++ b/mono/mini/mini-runtime.c
+@@ -1374,7 +1374,7 @@
+ 	case MONO_PATCH_INFO_VIRT_METHOD:
+ 		return ji1->data.virt_method->klass == ji2->data.virt_method->klass && ji1->data.virt_method->method == ji2->data.virt_method->method;
+ 	case MONO_PATCH_INFO_GSHAREDVT_IN_WRAPPER:
+-		return mono_metadata_signature_equal (ji1->data.sig, ji2->data.sig);
++		return mini_signature_abi_equal (ji1->data.sig, ji2->data.sig);
+ 	case MONO_PATCH_INFO_GC_SAFE_POINT_FLAG:
+ 	case MONO_PATCH_INFO_NONE:
+ 		return 1;
+diff --git a/mono/mini/mini.h b/mono/mini/mini.h
+--- a/mono/mini/mini.h
++++ b/mono/mini/mini.h
+@@ -2791,6 +2791,7 @@
+ MonoMethod* mini_get_gsharedvt_in_sig_wrapper (MonoMethodSignature *sig);
+ MonoMethod* mini_get_gsharedvt_out_sig_wrapper (MonoMethodSignature *sig);
+ MonoMethodSignature* mini_get_gsharedvt_out_sig_wrapper_signature (gboolean has_this, gboolean has_ret, int param_count);
++gboolean mini_signature_abi_equal (MonoMethodSignature *sig1, MonoMethodSignature *sig2);
+ gboolean mini_gsharedvt_runtime_invoke_supported (MonoMethodSignature *sig);
+ G_EXTERN_C void mono_interp_entry_from_trampoline (gpointer ccontext, gpointer imethod);
+ G_EXTERN_C void mono_interp_to_native_trampoline (gpointer addr, gpointer ccontext);

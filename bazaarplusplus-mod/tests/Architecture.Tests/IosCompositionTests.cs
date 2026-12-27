@@ -267,6 +267,10 @@ public sealed class IosCompositionTests
                 graphics,
                 op => op.Targets("BazaarPlusPlus.Host.Ios.IosQualityOverrides", "Apply")
             );
+            Assert.Contains(
+                graphics,
+                op => op.TargetMember == "DynamicScaleResolution" && op.OpCode == "stfld"
+            );
             Assert.DoesNotContain(
                 graphics,
                 op => op.Targets("UnityEngine.Screen", "SetResolution")

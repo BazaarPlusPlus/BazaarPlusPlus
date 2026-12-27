@@ -62,6 +62,7 @@ class AppMetadataTests(unittest.TestCase):
         self.assertIs(info['UIRequiresFullScreen'], True)
         self.assertEqual(info['UIRequiredDeviceCapabilities'], ['arm64', 'metal'])
         self.assertEqual(info['UILaunchScreen'], {})
+        self.assertIs(info['CADisableMinimumFrameDurationOnPhone'], True)
 
     def test_device_entitlements_do_not_hardcode_get_task_allow(self):
         entitlements = plistlib.loads((ROOT / 'app/Resources/device.entitlements').read_bytes())

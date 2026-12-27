@@ -9,18 +9,32 @@ using UnityEngine.InputSystem;
 namespace BazaarPlusPlus.GameInterop.Touch;
 
 /// <summary>
-/// The game's mobile card press on a mobile platform (ADR-0024). The Mac build keeps the mobile
-/// press fields and <c>MainPointerUp</c>, but compiles out the bodies that drive them:
-/// <c>CardController.OnPointerDown</c>, <c>OnPointerUp</c> and <c>HoldToLockRoutine</c> are empty.
-/// This puts them back from what the build still holds: a press records its position and time;
-/// a press held for <c>holdToLockSeconds</c> without moving opens the native lock-mode inspect
-/// (tier and enchantment pickers); a release goes through <c>MainPointerUp</c>, which adds the
-/// swipe-up buy. The desktop's <c>OnPointerClick</c> would run the same click a second time, so
-/// the patch skips it on a mobile platform.
+/// Legacy fallback for builds where Mac compiled out <c>CardController.OnPointerDown</c>,
+/// <c>OnPointerUp</c> and <c>HoldToLockRoutine</c> (ADR-0024, pre-1.0.13628). Starting in
+/// 1.0.13628/1.0.13639, the Mac build includes the full native mobile card-press pipeline gated by
+/// <c>ApplicationUtils.IsMobilePlatform()</c>, so <see cref="HasNativeMobilePress()"/> disables
+/// this shim to avoid double-invoking <c>MainPointerUp</c>.
 /// </summary>
 internal static class TouchCardPress
 {
+    private const System.Reflection.BindingFlags InstanceMethods =
+        System.Reflection.BindingFlags.Instance
+        | System.Reflection.BindingFlags.NonPublic
+        | System.Reflection.BindingFlags.Public;
+
     private static long _holdLocks;
+
+    public static bool HasNativeMobilePress() => HasNativeMobilePress(typeof(CardController));
+
+    internal static bool HasNativeMobilePress(Type cardControllerType)
+    {
+        if (cardControllerType.GetMethod("AlternativePointerUp", InstanceMethods) != null)
+            return true;
+
+        var onPointerUp = cardControllerType.GetMethod("OnPointerUp", InstanceMethods);
+        var il = onPointerUp?.GetMethodBody()?.GetILAsByteArray();
+        return il is { Length: > 2 };
+    }
 
     public static void Down(CardController card, PointerEventData eventData)
     {

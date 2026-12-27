@@ -17,6 +17,7 @@
 | 0011 | 在 `GC_init` 之前用正确声明的 `pthread_get_stackaddr_np` 设置 `GC_stackbottom`。构建定义了 `_XOPEN_SOURCE`，`<pthread.h>` 因此不声明这个函数，bdwgc 的 `GC_get_main_stack_base` 把它当作返回 `int` 的隐式声明，栈地址被截断到 32 位。栈顶低于栈指针时，Boehm 完全不扫描初始线程的栈，主线程上只由原生帧或 AOT 帧引用的对象会被提前回收。不能全局定义 `_DARWIN_C_SOURCE`：它会让 0002 用的 `pthread_jit_write_protect_np` 在 Simulator 上编译失败。bdwgc 自身不打补丁（`bootstrap.py` 要求子模块干净），它的 `GC_get_stack_base` 仍被截断，但 Mono 和引擎都不调用 |
 | 0012 | AOT 方法级排除（`0012-aot-exclude-methods.patch`）：按清单排除 Harmony 目标与已知导致 AOT 主机编译器崩溃的 MethodDef，保留方法表索引但跳过代码生成、内联与直接调用，使这些方法经解释器入口执行；已重定向方法在首次解析 PLT 时不提前转换原方法，值类型解箱跳板未命中时走通用解释器跳板 |
 | 0013 | 解释器原生调用包装（`0013-interp-native-wrappers.patch`）：没有 AOT 模块的 internal call 与 P/Invoke 经原方法进入解释器并生成解释器可执行的原生调用包装器，按托管 ABI/结构体大小收发并保留异常展开所需的 LMF，避免直接解释 AOT 包装器在 InputSystem 初始化时触发未支持指令 |
+| 0014 | 区分 `gsharedvt` / `interp_in` / `runtime_invoke` 包装器签名的调用约定（`0014-gsharedvt-signature-callconv.patch`）：`mono_metadata_signature_equal` 忽略 `call_convention`、`sentinelpos` 与 `pinvoke`，导致 `mscorlib` 中 `Console.Write(..., __arglist)` 的 `MONO_CALL_VARARG` 五参静态签名污染 `gsharedvt_out_sig` 缓存与 AOT 去重表，非变参五参静态方法（如 `SelectableExtensions.SetNavigation`）经解释器调用时命中 iOS ARM64 vararg ABI 包装器并从栈读出野指针触发 `CODESIGNING` 崩溃。改用 `mini_signature_abi_equal` 校验调用约定、变参哨兵位与 `pinvoke` |
 
 补丁编号不复用。`BPP_TRACE_LOAD=1` 打开 0001 加入的程序集加载诊断。
 
