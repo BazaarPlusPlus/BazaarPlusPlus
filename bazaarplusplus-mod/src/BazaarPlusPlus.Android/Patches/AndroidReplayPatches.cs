@@ -188,7 +188,7 @@ internal static class AndroidReplaySelectedHeroPatch
         // CurrentRun takes precedence over menu selection while a live run is paused.
         if (
             AndroidPatchHost.Mode != AndroidPatchMode.Enabled
-            || AndroidReplayOpponent.ReplayPlayerHeroOverride is not { } hero
+            || AndroidReplayPlayerHeroOverride.Current is not { } hero
             || hero == EHero.Common
         )
             return true;

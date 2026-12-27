@@ -1,6 +1,4 @@
 using BazaarPlusPlus.Android.GameInterop;
-using BazaarPlusPlus.Core.Cards;
-using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
@@ -22,15 +20,13 @@ internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
     private bool _ownsOpponentIdentity;
-    private EHero? _originalMenuHero;
-    private EHero? _originalRunHero;
 
     public async Task EnsureTemporaryPortraitAsync(
         PvpBattleManifest manifest,
         IReplayPlaybackOutcomeSink outcome
     )
     {
-        if (_portrait != null)
+        if (_portrait is { WasCollected: false } && _portrait != null)
         {
             _portrait.gameObject.SetActive(true);
             _portrait.ShowCard(true);
@@ -38,7 +34,7 @@ internal sealed class AndroidReplayOpponent
             return;
         }
         var boardManager = BoardManager.Instance;
-        if (boardManager == null)
+        if (boardManager is not { WasCollected: false } || boardManager == null)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
             return;
@@ -47,7 +43,13 @@ internal sealed class AndroidReplayOpponent
         EHero? hero = opponent?.Hero;
         if (hero is null or EHero.Common)
         {
-            if (!TryParseHero(manifest.Participants.OpponentHero, out var parsed))
+            if (
+                !ReplayIdentity.TryParseHero(
+                    manifest.Participants.OpponentHero,
+                    EHero.Common,
+                    out var parsed
+                )
+            )
             {
                 outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
                 return;
@@ -70,22 +72,31 @@ internal sealed class AndroidReplayOpponent
                 : collection.GetEquippedHeroSkin(hero.Value, loadout),
             "CollectionManager.GetEquippedHeroSkin"
         );
-        if (skin == null)
+        if (skin is not { WasCollected: false } || skin == null)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
             return;
         }
         var anchor = boardManager.GetAnchor(AnchorSide.Opponent, AnchorType.Portrait);
         var portrait = await Il2CppTasks.AwaitAsync(
-            BoardBuilder.LoadHeroPortraitAsync(skin, PortraitTier(manifest), anchor, false),
+            BoardBuilder.LoadHeroPortraitAsync(
+                skin,
+                ReplayIdentity.ParseRank<ETier>(manifest.Participants.OpponentRank) ?? ETier.Bronze,
+                anchor,
+                false
+            ),
             "BoardBuilder.LoadHeroPortraitAsync"
         );
-        if (portrait == null)
+        if (portrait is not { WasCollected: false } || portrait == null)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentPortraitUnavailable);
             return;
         }
-        Data.CurrentEncounterController?.ShowCard(false);
+        if (
+            Data.CurrentEncounterController is { WasCollected: false } encounter
+            && encounter != null
+        )
+            encounter.ShowCard(false);
         portrait.gameObject.name = "ReplayOpponentPortrait";
         portrait.gameObject.SetActive(true);
         portrait.ShowCard(true);
@@ -116,7 +127,7 @@ internal sealed class AndroidReplayOpponent
             }
         }
 
-        if (_portrait != null)
+        if (_portrait is { WasCollected: false } && _portrait != null)
         {
             try
             {
@@ -142,80 +153,10 @@ internal sealed class AndroidReplayOpponent
             AndroidReplayPlaybackUi.ActiveOpponentPortrait = null;
         }
         var encounter = Data.CurrentEncounterController;
-        if (encounter != null)
+        if (encounter is { WasCollected: false } && encounter != null)
         {
             encounter.gameObject.SetActive(true);
             encounter.ShowCard(true);
-        }
-    }
-
-    internal static EHero? ReplayPlayerHeroOverride { get; private set; }
-
-    internal bool RestoreWarmPortrait { get; set; }
-
-    public EHero? ApplySelectedHeroOverride(string? hero)
-    {
-        RestoreSelectedHeroOverride();
-        if (!TryParseHero(hero, out var replayHero))
-            return null;
-
-        _originalRunHero = Data.Run?.Player?.Hero ?? EHero.Common;
-        if (Data.MenuSelection is { } menu && menu.Hero != replayHero)
-        {
-            _originalMenuHero = menu.Hero;
-            menu.SetHero(replayHero, false);
-        }
-        ReplayPlayerHeroOverride = replayHero;
-        return replayHero;
-    }
-
-    public void RestoreSelectedHeroOverride()
-    {
-        var replayHero = ReplayPlayerHeroOverride;
-        ReplayPlayerHeroOverride = null;
-        var original = _originalRunHero;
-        var refresh = RestoreWarmPortrait;
-        _originalRunHero = null;
-        RestoreWarmPortrait = false;
-        var menuHero = _originalMenuHero;
-        _originalMenuHero = null;
-        try
-        {
-            if (menuHero is { } saved && Data.MenuSelection is { } menu && menu.Hero == replayHero)
-                menu.SetHero(saved, false);
-        }
-        finally
-        {
-            if (original is { } hero && Data.Run?.Player is { } player)
-            {
-                player.Hero = hero;
-                if (refresh)
-                    _ = RefreshPlayerPortraitAsync();
-            }
-        }
-    }
-
-    internal static async Task RefreshPlayerPortraitAsync()
-    {
-        try
-        {
-            var board = BoardManager.Instance;
-            if (board != null)
-                await Il2CppTasks.AwaitAsync(
-                    board.RefreshPlayerPortraitAsync(false),
-                    "BoardManager.RefreshPlayerPortraitAsync"
-                );
-        }
-        catch (Exception ex)
-        {
-            BppLog.DebugEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.CombatReplay,
-                    "combat_replay.playback.cleanup_observed"
-                ),
-                ex,
-                () => [("stage", "player_portrait")]
-            );
         }
     }
 
@@ -237,7 +178,13 @@ internal sealed class AndroidReplayOpponent
         }
 
         CollectionManager.UnregisterOpponentCollectibles();
-        if (!TryParseHero(manifest!.Participants.OpponentHero, out var opponentHero))
+        if (
+            !ReplayIdentity.TryParseHero(
+                manifest!.Participants.OpponentHero,
+                EHero.Common,
+                out var opponentHero
+            )
+        )
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.OpponentIdentityUnavailable);
             return;
@@ -247,7 +194,7 @@ internal sealed class AndroidReplayOpponent
             participants.OpponentName,
             null,
             null,
-            AndroidGameIds.Optional(TryParseRank(participants.OpponentRank)),
+            AndroidGameIds.Optional(ReplayIdentity.ParseRank<ERank>(participants.OpponentRank)),
             participants.OpponentRating ?? 0,
             AndroidGameIds.Optional<int>(null),
             AndroidGameIds.Optional<uint>(null),
@@ -258,30 +205,6 @@ internal sealed class AndroidReplayOpponent
             null
         );
     }
-
-    internal static bool TryParseHero(string? heroId, out EHero hero)
-    {
-        hero = default;
-        if (string.IsNullOrWhiteSpace(heroId))
-            return false;
-        var trimmed = heroId.Trim();
-        if (TheDragonsHeroId.IsAlias(trimmed))
-            return AndroidCardFacets.Hero.TryToSource(CardHero.TheDragons, out hero);
-        return Enum.TryParse(trimmed, true, out hero)
-            && Enum.IsDefined(typeof(EHero), hero)
-            && hero != EHero.Common;
-    }
-
-    private static ETier PortraitTier(PvpBattleManifest manifest) =>
-        !string.IsNullOrWhiteSpace(manifest?.Participants?.OpponentRank)
-        && Enum.TryParse(manifest.Participants.OpponentRank.Trim(), true, out ETier tier)
-            ? tier
-            : ETier.Bronze;
-
-    private static ERank? TryParseRank(string? rank) =>
-        !string.IsNullOrWhiteSpace(rank) && Enum.TryParse(rank.Trim(), true, out ERank parsed)
-            ? parsed
-            : null;
 
     private static BazaarCollectionLoadout EmptyLoadout(PvpBattleManifest manifest) =>
         new()

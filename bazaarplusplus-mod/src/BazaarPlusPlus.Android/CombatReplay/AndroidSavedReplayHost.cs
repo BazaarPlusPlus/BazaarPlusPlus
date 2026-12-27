@@ -6,7 +6,6 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
-using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.AppFramework;
 
@@ -15,6 +14,7 @@ namespace BazaarPlusPlus.Android.CombatReplay;
 internal sealed class AndroidSavedReplayHost : ISavedReplayHost
 {
     private readonly SavedReplayOfferCache _offers;
+    private readonly AndroidReplayPlayerHeroOverride _playerHero = new();
     private readonly AndroidReplayOpponent _opponent = new();
     private long _starts;
     private long _startFailures;
@@ -80,7 +80,7 @@ internal sealed class AndroidSavedReplayHost : ISavedReplayHost
     {
         var sequence = AndroidCombatReplayLoader.Load(payload);
         AndroidReplayPlaybackUi.ClearBoardUi();
-        return new AndroidSavedReplayStart(manifest, sequence, outcome, _opponent);
+        return new AndroidSavedReplayStart(manifest, sequence, outcome, _opponent, _playerHero);
     }
 
     public ReplayPlaybackCleanupStep[] CleanupSteps(
@@ -91,11 +91,11 @@ internal sealed class AndroidSavedReplayHost : ISavedReplayHost
             ?
             [
                 new("opponent_portrait", () => _opponent.Cleanup(battleId)),
-                new("hero_restore", _opponent.RestoreSelectedHeroOverride),
+                new("hero_restore", _playerHero.Restore),
             ]
             :
             [
-                new("hero_restore", _opponent.RestoreSelectedHeroOverride),
+                new("hero_restore", _playerHero.Restore),
                 new("opponent_portrait", () => _opponent.Cleanup(battleId)),
                 new("playback_ui", AndroidReplayPlaybackUi.ClearBoardUi),
             ];
@@ -174,20 +174,17 @@ internal sealed class AndroidSavedReplayStart(
     PvpBattleManifest manifest,
     CombatSequenceMessages sequence,
     IReplayPlaybackOutcomeSink outcome,
-    AndroidReplayOpponent opponent
+    AndroidReplayOpponent opponent,
+    AndroidReplayPlayerHeroOverride playerHero
 ) : ISavedReplayStart
 {
     private AndroidReplayBootstrapContext? _context;
 
-    private EHero? _replayPlayerHero;
-
     public void Prepare()
     {
         opponent.Cleanup(outcome.BattleId);
-        _replayPlayerHero = opponent.ApplySelectedHeroOverride(manifest.Participants?.PlayerHero);
-        Data.ResetRunData();
-        if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
-            player.Hero = hero;
+        playerHero.Apply(manifest.Participants?.PlayerHero);
+        playerHero.ResetRunData();
     }
 
     public bool NeedsBootstrap => !AndroidReplayBootstrap.IsBootstrapReady();
@@ -196,9 +193,10 @@ internal sealed class AndroidSavedReplayStart(
     {
         var bootstrappedFromLobby = await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(
             outcome.BattleId,
-            _replayPlayerHero
+            playerHero
         );
-        opponent.RestoreWarmPortrait = !bootstrappedFromLobby && _replayPlayerHero.HasValue;
+        if (!bootstrappedFromLobby)
+            playerHero.MarkWarmBoard();
         _context = AndroidReplayBootstrap.ResolveDependencies();
         return bootstrappedFromLobby;
     }

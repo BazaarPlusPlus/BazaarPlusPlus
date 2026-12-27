@@ -157,14 +157,10 @@ public static class FullRunReplayTimelineBuilder
             if (row.Kind != "pve_combat_recorded" || ParseObject(row.PayloadJson) is not { } body)
                 continue;
             var summary = new FullRunPveSummary(
-                Scalar(body, "encounter_id"),
                 Number(body, "day"),
                 Number(body, "hour"),
                 Scalar(body, "winner"),
-                Scalar(body, "loser"),
-                Number(body, "frame_count") ?? 0,
-                Number(body, "gold_thresholds_hit") ?? 0,
-                Number(body, "xp_thresholds_hit") ?? 0
+                Number(body, "frame_count") ?? 0
             );
             var candidates = steps.Where(s =>
                 s.Kind == PveCombat && s.PveSummary == null && s.Messages.Any(m => m.Seq < row.Seq)

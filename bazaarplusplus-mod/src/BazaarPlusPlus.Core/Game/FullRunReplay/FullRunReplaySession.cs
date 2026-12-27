@@ -16,8 +16,6 @@ public enum FullRunReplayPhase
 
 public sealed record FullRunReplayHudSnapshot(
     FullRunReplayPhase Phase,
-    string? RunId,
-    string? Hero,
     int CurrentIndex,
     int TotalSteps,
     FullRunReplayStep? CurrentStep,
@@ -43,19 +41,8 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
     private int index = -1;
     private bool hasPlayedCurrentPvp;
     private CancellationTokenSource? playback;
-    public bool IsCurrentStepPlayablePvp => snapshot.IsCurrentStepPlayablePvp;
-    private volatile FullRunReplayHudSnapshot snapshot = new(
-        Idle,
-        null,
-        null,
-        -1,
-        0,
-        null,
-        null,
-        null
-    );
+    private volatile FullRunReplayHudSnapshot snapshot = new(Idle, -1, 0, null, null, null);
     public FullRunReplayHudSnapshot Snapshot => snapshot;
-    public event Action<FullRunReplayHudSnapshot>? SnapshotChanged;
 
     public async Task<bool> StartAsync(FullRunReplayRecord record, CancellationToken ct = default)
     {
@@ -69,7 +56,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             try
             {
                 guard = FullRunReplayGuard.Begin(record.RunId);
-                Publish(Starting, run: record);
+                Publish(Starting);
                 ct.ThrowIfCancellationRequested();
                 if (!record.Events.Any(e => e.MessageBytes is { Length: > 0 }))
                     throw new InvalidOperationException("No replay messages available.");
@@ -125,7 +112,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             return SkipPvpAsync(active, pvpIndex, ct);
         }
         return RunReadyAsync(() =>
-            IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, ct)
+            snapshot.IsCurrentStepPlayablePvp ? PlayPvpAsync(ct) : MoveToAsync(index + 1, ct)
         );
     }
 
@@ -297,19 +284,12 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         guard = null;
     }
 
-    private void Publish(
-        FullRunReplayPhase phase,
-        string? error = null,
-        FullRunReplayRecord? run = null
-    )
+    private void Publish(FullRunReplayPhase phase, string? error = null)
     {
-        run ??= timeline?.Run;
         var steps = timeline?.Steps;
         var current = index >= 0 ? steps![index] : null;
         snapshot = new(
             phase,
-            run?.RunId,
-            run?.Hero,
             index,
             steps?.Count ?? 0,
             current,
@@ -323,6 +303,5 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 && current
                     is { Kind: FullRunReplayStepKind.PvpCombat, PvpBattle.HasLocalPayload: true },
         };
-        SnapshotChanged?.Invoke(snapshot);
     }
 }

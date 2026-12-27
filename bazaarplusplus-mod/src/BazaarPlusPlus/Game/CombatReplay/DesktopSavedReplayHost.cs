@@ -1,5 +1,4 @@
 #nullable enable
-using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
@@ -14,6 +13,7 @@ namespace BazaarPlusPlus.Game.CombatReplay;
 internal sealed class DesktopSavedReplayHost : ISavedReplayHost
 {
     private readonly SavedReplayOfferCache _offers;
+    private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _portrait;
     private readonly CombatReplayLoader _loader = new();
     private readonly Action _resetManagedRecordingUi;
@@ -70,7 +70,7 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
             TaskScheduler.Default
         );
         PlaybackUiState.InitializedBoardUiControllers.Clear();
-        return new DesktopSavedReplayStart(manifest, sequence, outcome, _portrait);
+        return new DesktopSavedReplayStart(manifest, sequence, outcome, _portrait, _playerHero);
     }
 
     public ReplayPlaybackCleanupStep[] CleanupSteps(
@@ -81,12 +81,12 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
             ?
             [
                 new("opponent_portrait", () => _portrait.Cleanup(battleId)),
-                new("hero_restore", _portrait.RestoreSelectedHeroOverride),
+                new("hero_restore", _playerHero.Restore),
                 new("opening_state", ReplayOpeningStateRestorer.Cleanup),
             ]
             :
             [
-                new("hero_restore", _portrait.RestoreSelectedHeroOverride),
+                new("hero_restore", _playerHero.Restore),
                 new("opponent_portrait", () => _portrait.Cleanup(battleId)),
                 new("playback_ui", PlaybackUiState.InitializedBoardUiControllers.Clear),
                 new("opening_state", ReplayOpeningStateRestorer.Cleanup),
@@ -127,7 +127,8 @@ internal sealed class DesktopSavedReplayStart(
     PvpBattleManifest manifest,
     Task<CombatSequenceMessages> decode,
     IReplayPlaybackOutcomeSink outcome,
-    OpponentPortraitController portrait
+    OpponentPortraitController portrait,
+    ReplayPlayerHeroOverride playerHero
 ) : ISavedReplayStart
 {
     private ReplayBootstrapContext? _context;
@@ -136,26 +137,21 @@ internal sealed class DesktopSavedReplayStart(
     private CombatSequenceMessages Sequence =>
         _sequence ?? throw new InvalidOperationException("The replay payload was not decoded.");
 
-    private EHero? _replayPlayerHero;
-
     public void Prepare()
     {
         ReplayOpeningStateRestorer.Cleanup();
         portrait.Cleanup(outcome.BattleId);
-        _replayPlayerHero = portrait.ApplySelectedHeroOverride(manifest);
-        Data.ResetRunData();
-        if (_replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
-            player.Hero = hero;
+        playerHero.Apply(manifest.Participants?.PlayerHero);
+        playerHero.ResetRunData();
     }
 
     public bool NeedsBootstrap => !ReplayBootstrap.IsBootstrapReady();
 
     public async Task<bool> BootstrapAsync()
     {
-        var bootstrappedFromLobby = await ReplayBootstrap.EnsureBootstrapReadyAsync(
-            _replayPlayerHero
-        );
-        portrait.RestoreWarmPortrait = !bootstrappedFromLobby && _replayPlayerHero.HasValue;
+        var bootstrappedFromLobby = await ReplayBootstrap.EnsureBootstrapReadyAsync(playerHero);
+        if (!bootstrappedFromLobby)
+            playerHero.MarkWarmBoard();
         _context = ReplayBootstrap.ResolveDependencies(outcome);
         _sequence = await decode;
         return bootstrappedFromLobby;

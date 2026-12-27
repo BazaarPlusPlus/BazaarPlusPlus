@@ -29,8 +29,8 @@
       Link="HeroVisual.cs"
     />
     <Compile
-      Include="../../src/BazaarPlusPlus/Game/CombatReplay/PlaybackUi/CombatReplayHeroIdentity.cs"
-      Link="CombatReplayHeroIdentity.cs"
+      Include="../../src/BazaarPlusPlus.Core/Game/CombatReplay/ReplayIdentity.cs"
+      Link="ReplayIdentity.cs"
     />
     <Compile
       Include="../../src/BazaarPlusPlus/Infrastructure/UiTokens/InGameTheme.g.cs"

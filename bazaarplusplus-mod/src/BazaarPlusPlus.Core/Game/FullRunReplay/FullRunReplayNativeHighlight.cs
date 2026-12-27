@@ -82,8 +82,6 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
     private bool _ownsFocusIndicator;
     private bool _focusIndicatorDisplaced;
 
-    public string? HighlightedInstanceId => _highlightedInstanceId;
-
     public bool OwnsFocusIndicator => _ownsFocusIndicator;
 
     public bool NativeHighlightActive =>

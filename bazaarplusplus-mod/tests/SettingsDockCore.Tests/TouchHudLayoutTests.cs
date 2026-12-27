@@ -62,23 +62,17 @@ public sealed class TouchHudLayoutTests
         {
             var below = TouchHudLayout.ShortcutBelow(metrics, gear);
             var secondBelow = TouchHudLayout.ShortcutBelow(metrics, gear, 1);
-            var beside = TouchHudLayout.ShortcutBeside(metrics, gear);
-            var wallClockLeft = TouchHudLayout.WallClockLeft(metrics, gear);
-            foreach (var target in new[] { below, secondBelow, beside })
+            Assert.Equal(below, TouchHudLayout.ShortcutBelow(metrics, gear, 0));
+            foreach (var target in new[] { below, secondBelow })
             {
                 Assert.True(safe.Contains(target));
                 AssertFitsShortcut(metrics, gear, target);
                 Assert.False(target.Overlaps(gear));
             }
             Assert.False(below.Overlaps(secondBelow));
-            Assert.False(below.Overlaps(beside));
-            Assert.False(secondBelow.Overlaps(beside));
             Assert.True(below.Top >= gear.Bottom);
             Assert.True(secondBelow.Top >= below.Bottom);
             Assert.Equal(below.Left, secondBelow.Left, 0.01f);
-            Assert.True(beside.Right <= wallClockLeft);
-            Assert.True(beside.Right <= gear.Left);
-            Assert.True(beside.Top <= gear.CenterY && beside.Bottom >= gear.CenterY);
         }
         var vault = Bank(metrics);
         Assert.True(TouchHudLayout.FitsBesideVault(metrics, vault));

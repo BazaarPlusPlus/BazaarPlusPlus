@@ -96,7 +96,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         AssertAsyncOrder(
             host,
             "StartRunSceneAsync",
-            "OpponentPortraitController.ApplyRunHeroOverride",
+            "ReplayPlayerHeroOverride.Apply",
             "ReplayBootstrap.EnsureBootstrapReadyAsync",
             "DesktopFullRunReplayHost.SetReadOnlyInspectionMode",
             "ReplayBootstrap.ResolveDependencies",
@@ -116,7 +116,16 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         );
         Assert.True(disable > 0);
         Assert.Equal(System.Reflection.Emit.OpCodes.Ldc_I4_0, exit[disable - 1].opcode);
-        Assert.Contains(exit, i => i.operand is MethodInfo { Name: "RestoreSelectedHeroOverride" });
+        Assert.Contains(
+            exit,
+            i =>
+                i.operand
+                    is MethodInfo
+                    {
+                        Name: "Restore",
+                        DeclaringType.Name: "ReplayPlayerHeroOverride"
+                    }
+        );
         Assert.Contains(exit, i => i.operand is MethodInfo { Name: "ReturnToMainMenu" });
     }
 
