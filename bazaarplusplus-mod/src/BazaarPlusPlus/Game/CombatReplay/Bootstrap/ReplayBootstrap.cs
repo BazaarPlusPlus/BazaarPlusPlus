@@ -48,6 +48,8 @@ internal static class ReplayBootstrap
 
         await SceneLoader.SetActiveScene(SceneID.GameScene);
         SceneLoader.LoadingComplete();
+        // Release the loading snapshot even though replay skips the native fade.
+        Events.LoadingScreenFadeOut?.Trigger();
         if (SceneLoader.IsSceneLoaded(SceneID.GameplayLoading))
             await SceneLoader.UnloadScene(SceneID.GameplayLoading);
 

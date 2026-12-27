@@ -84,7 +84,7 @@ internal static class AndroidReplayPlaybackUi
     public static void EnsureOpponentPortraitVisible()
     {
         var portrait = ActiveOpponentPortrait;
-        if (portrait != null)
+        if (portrait is { WasCollected: false } && portrait != null)
         {
             Data.CurrentEncounterController?.ShowCard(false);
             ShowHeroPortrait(portrait);

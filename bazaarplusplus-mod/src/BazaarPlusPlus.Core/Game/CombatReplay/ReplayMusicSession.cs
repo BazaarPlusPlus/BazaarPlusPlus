@@ -25,6 +25,7 @@ public sealed class ReplayMusicSession(IReplayMusicPlayer player)
 {
     private readonly List<Action> _releaseBanks = [];
     private bool _run;
+    private bool? _savedCombatPvp;
     private bool _active;
     public bool InCombat { get; private set; }
 
@@ -42,6 +43,8 @@ public sealed class ReplayMusicSession(IReplayMusicPlayer player)
     {
         if (InCombat)
             return;
+        if (!_run)
+            _savedCombatPvp = pvp;
         _active = InCombat = true;
         TryPlay(() =>
         {
@@ -53,6 +56,14 @@ public sealed class ReplayMusicSession(IReplayMusicPlayer player)
         });
     }
 
+    // Native Replay and Record Video reuse the saved battle and its warmed banks
+    // until Exit. A failed warmup has no track to restart.
+    public void OnReplayCombatStart()
+    {
+        if (!_run && _savedCombatPvp is { } pvp)
+            BeginCombat(pvp);
+    }
+
     public void EndCombat(bool resume)
     {
         if (!InCombat)
@@ -60,9 +71,16 @@ public sealed class ReplayMusicSession(IReplayMusicPlayer player)
         InCombat = false;
         TryPlay(() =>
         {
-            if (player.Playing == ReplayMusicTrack.Combat)
+            var track = player.Playing;
+            if (!resume || !_run)
+            {
+                if (track != ReplayMusicTrack.Silent)
+                    player.Stop();
+                return;
+            }
+            if (track == ReplayMusicTrack.Combat)
                 player.Stop();
-            if (resume && _run && player.Playing == ReplayMusicTrack.Silent)
+            if (player.Playing == ReplayMusicTrack.Silent)
                 player.ResumeSoundtrack();
         });
     }
@@ -71,6 +89,7 @@ public sealed class ReplayMusicSession(IReplayMusicPlayer player)
 
     public void Exit()
     {
+        _savedCombatPvp = null;
         if (_active)
         {
             _active = _run = InCombat = false;

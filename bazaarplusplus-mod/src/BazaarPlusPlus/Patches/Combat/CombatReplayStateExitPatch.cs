@@ -21,5 +21,11 @@ internal static class CombatReplayStateExitPatch
 internal static class ReplayCombatMusicPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix() => !BppPatchHost.ReplayCombatMusicActive;
+    internal static bool Prefix()
+    {
+        if (!CombatReplayPatchGuard.IsReplayStartOrPlaybackActive)
+            return true;
+        BppPatchHost.OnReplayCombatStart();
+        return false;
+    }
 }

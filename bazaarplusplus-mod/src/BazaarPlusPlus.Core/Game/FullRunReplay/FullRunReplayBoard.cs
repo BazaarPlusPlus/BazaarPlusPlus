@@ -29,7 +29,19 @@ public static class FullRunReplayBoard
         bool reachedTarget
     ) => hadPortrait && !hasPortrait && reachedTarget;
 
-    public static async Task<bool> WaitForStorageAsync(
+    public static Task<bool> WaitForStorageAsync(
+        Func<bool> ready,
+        Func<Func<bool>, TimeSpan, Task> wait
+    ) => WaitForPresentationAsync(ready, wait);
+
+    // Give the native reveal first use of the socket targets, but never fault a run
+    // because a presentation callback did not arrive.
+    public static Task<bool> WaitForOpeningAsync(
+        Func<bool> ready,
+        Func<Func<bool>, TimeSpan, Task> wait
+    ) => WaitForPresentationAsync(ready, wait);
+
+    private static async Task<bool> WaitForPresentationAsync(
         Func<bool> ready,
         Func<Func<bool>, TimeSpan, Task> wait
     )
@@ -42,20 +54,8 @@ public static class FullRunReplayBoard
         }
         catch (TimeoutException)
         {
-            // A preview is optional. Retry when the user advances the step.
             return false;
         }
-    }
-
-    public static async Task WaitForOpeningAsync(
-        Func<bool> ready,
-        Func<Func<bool>, TimeSpan, Task> wait
-    )
-    {
-        // RevealCarpet needs an actual change of socket targets to receive its animation event.
-        // Reconciliation applies the same targets instantly, so let the initial reveal run first.
-        if (!ready())
-            await wait(ready, TimeSpan.FromSeconds(5));
     }
 
     // The native 0.3 s MoveAsync owns the root transform. Lift the rig independently.

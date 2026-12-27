@@ -134,12 +134,15 @@ internal sealed class AndroidReplayOpponent
             }
         }
 
-        if (_portrait is { WasCollected: false } && _portrait != null)
+        var portrait = _portrait;
+        _portrait = null;
+        AndroidReplayPlaybackUi.ActiveOpponentPortrait = null;
+        if (portrait is { WasCollected: false } && portrait != null)
         {
             try
             {
-                _portrait.ClearSocketController();
-                UnityEngine.Object.Destroy(_portrait.gameObject);
+                portrait.ClearSocketController();
+                UnityEngine.Object.Destroy(portrait.gameObject);
             }
             catch (Exception exception)
             {
@@ -157,8 +160,6 @@ internal sealed class AndroidReplayOpponent
                         ]
                 );
             }
-            _portrait = null;
-            AndroidReplayPlaybackUi.ActiveOpponentPortrait = null;
         }
         var encounter = Data.CurrentEncounterController;
         if (encounter is { WasCollected: false } && encounter != null)

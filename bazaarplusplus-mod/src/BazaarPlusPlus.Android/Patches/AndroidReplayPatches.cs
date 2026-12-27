@@ -40,6 +40,13 @@ internal static class AndroidReplayPatchCounters
             ("replay_visual_skips", Interlocked.Read(ref _visualSkips)),
         ];
 
+    public static bool ManagedReplayActive =>
+        AndroidPatchHost.Mode == AndroidPatchMode.Enabled
+        && (
+            AndroidReplayGuard.IsActive
+            || BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+        );
+
     public static bool ReplayActive =>
         AndroidPatchHost.Mode == AndroidPatchMode.Enabled && AndroidReplayGuard.IsActive;
 }
@@ -75,13 +82,27 @@ internal static class AndroidReplayFinalizeRunInitializationPatch
     [HarmonyPrefix]
     private static bool Prefix(ref Il2CppSystem.Threading.Tasks.Task __result)
     {
-        if (
-            !AndroidReplayPatchCounters.ReplayActive
-            && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
-        )
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
             return true;
         __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         AndroidReplayPatchCounters.FinalizeSkipped();
+        return false;
+    }
+}
+
+// GameplayLoading is unloaded by replay bootstrap. Keep the rest of Awake native.
+[HarmonyPatch(
+    typeof(Il2CppTheBazaar.SequenceFramework.VisualSequences.TransitionInComponent),
+    "WaitForLoadingScreenFade"
+)]
+internal static class AndroidReplayLoadingScreenFadePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(ref Il2CppSystem.Threading.Tasks.Task __result)
+    {
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
+            return true;
+        __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         return false;
     }
 }
@@ -204,7 +225,11 @@ internal static class AndroidReplaySelectedHeroPatch
 internal static class AndroidReplayCombatMusicPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix() =>
-        AndroidPatchHost.Mode != AndroidPatchMode.Enabled
-        || !BazaarPlusPlus.Android.CombatReplay.AndroidReplayMusic.Session.InCombat;
+    private static bool Prefix()
+    {
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
+            return true;
+        AndroidReplayMusic.Session.OnReplayCombatStart();
+        return false;
+    }
 }

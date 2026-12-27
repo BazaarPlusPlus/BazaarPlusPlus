@@ -20,7 +20,8 @@ internal sealed class DesktopReplayActions
     private ItemController? _sale;
     private bool _clicked;
     private bool _fusion;
-    private readonly List<string> _upgrades = new();
+    private Action<GameSimEventCardUpgraded>? _upgradeListener;
+    private readonly List<string> _skippedUpgrades = new();
 
     public static async Task<DesktopReplayActions?> BeforeAsync(NetMessageGameSim sim, byte[] bytes)
     {
@@ -32,14 +33,15 @@ internal sealed class DesktopReplayActions
         );
         if (ReferenceEquals(first?.Bytes, bytes))
             ReplayMusicSession.TryPlay(() => PlayButton(step.Kind));
+        var hasUpgrades = false;
         foreach (var entry in sim.Data.Events)
         {
             if (entry == null)
                 continue;
             if (entry is GameSimEventCardFused)
                 action._fusion = true;
-            else if (entry is GameSimEventCardUpgraded upgrade)
-                action._upgrades.Add(upgrade.InstanceId);
+            else if (entry is GameSimEventCardUpgraded)
+                hasUpgrades = true;
             else if (step.Kind == SelectItem && entry is GameSimEventCardPurchased purchase)
                 action._purchase = Item(purchase.InstanceId);
             else if (step.Kind == MoveItem && entry is GameSimEventCardMoved move)
@@ -74,7 +76,27 @@ internal sealed class DesktopReplayActions
             if (action._sale.CardData is ItemCard sold)
                 ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
         }
+        if (hasUpgrades)
+        {
+            action._upgradeListener = action.ObserveUpgrade;
+            Events.CardUpgradedSimEvent.AddListener(action._upgradeListener, null);
+        }
         return action;
+    }
+
+    // GameSim sets NewTier immediately before this event and disposes shop cards
+    // later in the same message. Only here does CanFuse see both the right tier and duplicate.
+    private void ObserveUpgrade(GameSimEventCardUpgraded upgrade)
+    {
+        var card = DesktopFullRunReplayHost.FindCard(upgrade.InstanceId);
+        if (
+            card != null
+            && (
+                TheBazaar.CardExtensions.CanFuse(card)
+                || AppState.CurrentState is PedestalState { CanHandleCurrentUpgradeMessage: true }
+            )
+        )
+            _skippedUpgrades.Add(upgrade.InstanceId);
     }
 
     private static ItemController? Item(string id) =>
@@ -84,7 +106,7 @@ internal sealed class DesktopReplayActions
     {
         if (_move != null)
             await AnimateAsync(_move, false);
-        if (_purchase != null || _fusion || _upgrades.Count != 0)
+        if (_purchase != null || _fusion || _upgradeListener != null)
         {
             var board = Singleton<BoardManager>.Instance;
             try
@@ -110,19 +132,11 @@ internal sealed class DesktopReplayActions
             ReplayMusicSession.TryPlay(() =>
                 landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
             );
-        foreach (var id in _upgrades)
+        foreach (var id in _skippedUpgrades)
         {
             var card = DesktopFullRunReplayHost.FindCard(id);
-            if (
-                card == null
-                || !(
-                    TheBazaar.CardExtensions.CanFuse(card)
-                    || AppState.CurrentState
-                        is PedestalState { CanHandleCurrentUpgradeMessage: true }
-                )
-            )
+            if (card == null)
                 continue;
-            // OnCardUpgradedHandler already presents every other upgrade.
             var controller = Data.CardAndSkillLookup?.GetCardController(card);
             if (controller == null)
                 continue;
@@ -136,9 +150,11 @@ internal sealed class DesktopReplayActions
 
     public void Restore()
     {
+        if (_upgradeListener != null)
+            Events.CardUpgradedSimEvent.RemoveListener(_upgradeListener);
         if (_purchase != null)
             _purchase.IsPurchasedFromClick = _clicked;
-        if (_sale != null)
+        if (_sale != null && _sale.Rig != null)
             _sale.ResetRig();
     }
 

@@ -41,6 +41,62 @@ public sealed class AndroidPatchTargetTests
     }
 
     [Fact]
+    public void ReplayHooksGuardNativeObjectsAndSnapshotUpgradesDuringDispatch()
+    {
+        using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
+        string[] Calls(string type, string method) =>
+            host.GetTypes()
+                .Single(t => t.Name == type)
+                .Methods.Single(m => m.Name == method)
+                .Body.Instructions.Select(i => i.Operand)
+                .OfType<MethodReference>()
+                .Select(m => m.Name)
+                .ToArray();
+
+        foreach (
+            var patch in new[]
+            {
+                "AndroidReplayLoadingScreenFadePatch",
+                "AndroidReplayCombatMusicPatch",
+            }
+        )
+            Assert.Contains("get_ManagedReplayActive", Calls(patch, "Prefix"));
+        Assert.Contains("OnReplayCombatStart", Calls("AndroidReplayCombatMusicPatch", "Prefix"));
+        Assert.Equal(
+            ["get_PlayerLoadout", "StartCombatMusic"],
+            Calls("AndroidReplayMusic", "StartCombat")
+                .Where(m => m is "get_PlayerLoadout" or "StartCombatMusic")
+        );
+        Assert.Contains("CanFuse", Calls("AndroidReplayActions", "ObserveUpgrade"));
+        string[] guards =
+        [
+            "get_WasCollected",
+            "set_IsPurchasedFromClick",
+            "get_WasCollected",
+            "get_Rig",
+            "ResetRig",
+        ];
+        Assert.Equal(guards, Calls("AndroidReplayActions", "Restore").Where(guards.Contains));
+        var cleanup = Calls("AndroidReplayOpponent", "Cleanup");
+        Assert.Equal(
+            ["set_ActiveOpponentPortrait", "get_WasCollected", "ClearSocketController"],
+            cleanup
+                .Where(m =>
+                    m
+                        is "set_ActiveOpponentPortrait"
+                            or "get_WasCollected"
+                            or "ClearSocketController"
+                )
+                .Take(3)
+        );
+        var visible = Calls("AndroidReplayPlaybackUi", "EnsureOpponentPortraitVisible");
+        Assert.Equal(
+            ["get_WasCollected", "ShowHeroPortrait"],
+            visible.Where(m => m is "get_WasCollected" or "ShowHeroPortrait")
+        );
+    }
+
+    [Fact]
     public void Every_Harmony_patch_has_one_target_and_matching_parameter_bindings()
     {
         using var resolver = new DefaultAssemblyResolver();

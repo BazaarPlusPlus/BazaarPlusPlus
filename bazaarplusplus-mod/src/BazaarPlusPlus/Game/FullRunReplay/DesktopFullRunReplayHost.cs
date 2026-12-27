@@ -243,8 +243,8 @@ internal sealed class DesktopFullRunReplayHost(
             if (FindCard(fusion.FusedInstanceId) is { } fused)
             {
                 fused.Tier = fusion.NewTier;
-                if (fused is ItemCard result)
-                    result.Enchantment = fusion.EnchantmentType;
+                if (fused is ItemCard result && fusion.EnchantmentType is { } enchantment)
+                    result.Enchantment = enchantment;
             }
             return;
         }

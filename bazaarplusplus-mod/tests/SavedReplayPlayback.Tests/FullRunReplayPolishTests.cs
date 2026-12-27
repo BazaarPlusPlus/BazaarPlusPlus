@@ -53,10 +53,28 @@ public sealed partial class FullRunReplayTests
         );
         Assert.False(opening.IsCompleted);
         ready.SetResult(true);
-        await opening;
-        await FullRunReplayBoard.WaitForOpeningAsync(
-            () => true,
-            (_, _) => throw new InvalidOperationException()
+        Assert.True(await opening);
+        Assert.True(
+            await FullRunReplayBoard.WaitForOpeningAsync(
+                () => true,
+                (_, _) => throw new InvalidOperationException()
+            )
+        );
+        Assert.False(
+            await FullRunReplayBoard.WaitForOpeningAsync(
+                () => false,
+                (_, timeout) =>
+                {
+                    Assert.Equal(TimeSpan.FromSeconds(5), timeout);
+                    return Task.FromException(new TimeoutException());
+                }
+            )
+        );
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            FullRunReplayBoard.WaitForOpeningAsync(
+                () => false,
+                (_, _) => throw new OperationCanceledException()
+            )
         );
     }
 
@@ -196,6 +214,41 @@ public sealed partial class FullRunReplayTests
         music.BeginCombat(false);
         music.Exit();
         Assert.False(music.InCombat);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedReplayRestartsOnlyTheWarmedTrackAndStopsTheFinishPlaylist(bool pvp)
+    {
+        var player = new Music();
+        var music = new ReplayMusicSession(player);
+        music.OnReplayCombatStart();
+        Assert.Empty(player.Events);
+        music.BeginCombat(pvp);
+        music.OnReplayCombatStart();
+        player.Playing = ReplayMusicTrack.Soundtrack;
+        music.EndCombat(false);
+        Assert.Equal(ReplayMusicTrack.Silent, player.Playing);
+        music.OnReplayCombatStart();
+        music.EndCombat(true);
+        music.Exit();
+        music.OnReplayCombatStart();
+        var track = pvp ? "pvp" : "pve";
+        Assert.Equal([track, "stop", track, "stop"], player.Events);
+    }
+
+    [Fact]
+    public void ExitingRunStopsAnAlreadyResumedPlaylistAndCannotRestartPreviousCombat()
+    {
+        var player = new Music();
+        var music = new ReplayMusicSession(player);
+        music.StartRun();
+        music.BeginCombat(true);
+        player.Playing = ReplayMusicTrack.Soundtrack;
+        music.EndCombat(false);
+        music.OnReplayCombatStart();
+        Assert.Equal(["start", "pause", "pvp", "stop"], player.Events);
     }
 
     private sealed class Music : IReplayMusicPlayer

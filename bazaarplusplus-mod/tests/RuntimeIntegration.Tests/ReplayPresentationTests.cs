@@ -2,6 +2,7 @@ using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages.GameSimEvents;
+using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Patches.Combat;
@@ -31,6 +32,10 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             AccessTools.DeclaredMethod(host, "FoldEvent").Invoke(null, [fusion]);
             Assert.Equal(fusion.NewTier, item.Tier);
             Assert.Equal(fusion.EnchantmentType, item.Enchantment);
+            var next = fusion with { NewTier = ETier.Diamond, EnchantmentType = null };
+            AccessTools.DeclaredMethod(host, "FoldEvent").Invoke(null, [next]);
+            Assert.Equal(ETier.Diamond, item.Tier);
+            Assert.Equal(EEnchantmentType.Fiery, item.Enchantment);
             var calls = Members(AccessTools.DeclaredMethod(host, "Fold")).Select(m => m.Name);
             Assert.Equal(
                 ["get_SelectedInstanceId", "ProcessCardDisposedEvents"],
@@ -41,6 +46,112 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         {
             Data.Entities.Remove(id);
         }
+    }
+
+    [Fact]
+    public void OnlyManagedReplaysSkipTheLoadingFadeAndNativeMusicEvenWithNoBank()
+    {
+        var wait = AccessTools.DeclaredMethod(
+            typeof(TheBazaar.SequenceFramework.VisualSequences.TransitionInComponent),
+            "WaitForLoadingScreenFade"
+        );
+        Assert.Equal(typeof(Task), wait.ReturnType);
+        Assert.Empty(wait.GetParameters());
+        var pending = new TaskCompletionSource<bool>().Task;
+        Task fade = pending;
+        Assert.True(ReplayLoadingScreenFadePatch.Prefix(ref fade));
+        Assert.Same(pending, fade);
+        Assert.True(ReplayCombatMusicPatch.Prefix());
+        using (FullRunReplayGuard.Begin("cold"))
+        {
+            Assert.False(ReplayLoadingScreenFadePatch.Prefix(ref fade));
+            Assert.True(fade.IsCompletedSuccessfully);
+            Assert.False(ReplayCombatMusicPatch.Prefix());
+        }
+        Assert.True(ReplayCombatMusicPatch.Prefix());
+        Assert.True(ReplayLoadingScreenFadePatch.Prefix(ref fade));
+    }
+
+    [Fact]
+    public void MissingOpponentLoadoutNeverReachesNativePvpMusic()
+    {
+        Assert.Null(Data.SimPvpOpponent);
+        new ReplayMusic().StartCombat(true);
+        var calls = Members(AccessTools.DeclaredMethod(typeof(ReplayMusic), "StartCombat"))
+            .Select(m => m.Name);
+        Assert.Equal(
+            ["get_SimPvpOpponent", "StartCombatMusic"],
+            calls.Where(m => m is "get_SimPvpOpponent" or "StartCombatMusic")
+        );
+    }
+
+    [Fact]
+    public void UpgradeRemembersDuplicateAtNewTierBeforeShopDisposal()
+    {
+        var run = AccessTools.Property(typeof(Data), "Run");
+        var previous = run.GetValue(null);
+        var player = new BazaarGameClient.Domain.Models.Player();
+        var id = new InstanceId("owned");
+        var duplicate = new InstanceId("shop");
+        var card = new ItemCard
+        {
+            InstanceId = id,
+            Tier = ETier.Silver,
+            Owner = player,
+            TemplateId = Guid.NewGuid(),
+        };
+        var action = new DesktopReplayActions();
+        var observe = AccessTools.DeclaredMethod(typeof(DesktopReplayActions), "ObserveUpgrade");
+        try
+        {
+            run.SetValue(null, new BazaarGameClient.Domain.Models.Run { Player = player });
+            Data.Entities.Add(id, card);
+            Data.Entities.Add(
+                duplicate,
+                new ItemCard
+                {
+                    InstanceId = duplicate,
+                    Tier = ETier.Gold,
+                    TemplateId = card.TemplateId,
+                }
+            );
+            Assert.False(TheBazaar.CardExtensions.CanFuse(card));
+            card.Tier = ETier.Gold;
+            var upgrade = new GameSimEventCardUpgraded("owned", ETier.Gold);
+            observe.Invoke(action, [upgrade]);
+            Data.Entities.Remove(duplicate);
+            Assert.False(TheBazaar.CardExtensions.CanFuse(card));
+            observe.Invoke(action, [upgrade]);
+            Assert.Equal(
+                ["owned"],
+                Assert.IsType<List<string>>(
+                    AccessTools
+                        .Field(typeof(DesktopReplayActions), "_skippedUpgrades")
+                        .GetValue(action)
+                )
+            );
+            AssertAsyncOrder(
+                typeof(DesktopReplayActions),
+                "FinishAsync",
+                "CardController.get_VFXController",
+                "ItemController.UpdateCard",
+                "SkillController.UpdateCard"
+            );
+        }
+        finally
+        {
+            Data.Entities.Remove(id);
+            Data.Entities.Remove(duplicate);
+            run.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public void RestoreChecksForMissingRigBeforeResettingSoldCard()
+    {
+        var calls = Members(AccessTools.DeclaredMethod(typeof(DesktopReplayActions), "Restore"))
+            .Select(m => m.Name);
+        Assert.Equal(["get_Rig", "ResetRig"], calls.Where(m => m is "get_Rig" or "ResetRig"));
     }
 
     [Fact]

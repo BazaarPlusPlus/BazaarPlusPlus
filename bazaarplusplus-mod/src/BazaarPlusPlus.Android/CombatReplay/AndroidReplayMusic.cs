@@ -56,7 +56,13 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             manager.UnpauseSoundtrackMusic();
     }
 
-    public void StartCombat(bool pvp) => Manager?.StartCombatMusic(pvp);
+    public void StartCombat(bool pvp)
+    {
+        // The opponent can be gone by the time bank loading or a replay restart finishes.
+        if (pvp && Data.SimPvpOpponent?.PlayerLoadout == null)
+            return;
+        Manager?.StartCombatMusic(pvp);
+    }
 
     public void Stop() => Manager?.MusicPlayer?.Stop(true);
 

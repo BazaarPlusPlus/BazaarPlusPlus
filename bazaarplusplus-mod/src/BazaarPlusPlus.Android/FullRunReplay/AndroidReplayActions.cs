@@ -9,6 +9,7 @@ using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Infra.Messages;
 using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppDG.Tweening;
+using Il2CppInterop.Runtime;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.UI.Components;
 using UnityEngine;
@@ -24,7 +25,8 @@ internal sealed class AndroidReplayActions
     private ItemController? _sale;
     private bool _clicked;
     private bool _fusion;
-    private readonly List<string> _upgrades = new();
+    private Il2CppSystem.Action<GameSimEventCardUpgraded>? _upgradeListener;
+    private readonly List<string> _skippedUpgrades = new();
 
     public static async Task<AndroidReplayActions?> BeforeAsync(NetMessageGameSim sim, byte[] bytes)
     {
@@ -36,14 +38,15 @@ internal sealed class AndroidReplayActions
         );
         if (ReferenceEquals(first?.Bytes, bytes))
             ReplayMusicSession.TryPlay(() => PlayButton(step.Kind));
+        var hasUpgrades = false;
         foreach (var entry in sim.Data.Events)
         {
             if (entry == null)
                 continue;
             if (entry.TryCast<GameSimEventCardFused>() is { })
                 action._fusion = true;
-            else if (entry.TryCast<GameSimEventCardUpgraded>() is { } upgrade)
-                action._upgrades.Add(upgrade.InstanceId);
+            else if (entry.TryCast<GameSimEventCardUpgraded>() is { })
+                hasUpgrades = true;
             else if (
                 step.Kind == SelectItem
                 && entry.TryCast<GameSimEventCardPurchased>() is { } purchase
@@ -81,7 +84,31 @@ internal sealed class AndroidReplayActions
             if (action._sale.CardData?.TryCast<ItemCard>() is { } sold)
                 ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
         }
+        if (hasUpgrades)
+        {
+            action._upgradeListener =
+                DelegateSupport.ConvertDelegate<Il2CppSystem.Action<GameSimEventCardUpgraded>>(
+                    new Action<GameSimEventCardUpgraded>(action.ObserveUpgrade)
+                );
+            Events.CardUpgradedSimEvent.AddListener(action._upgradeListener, null);
+        }
         return action;
+    }
+
+    // GameSim sets NewTier immediately before this event and disposes shop cards
+    // later in the same message. Only here does CanFuse see both the right tier and duplicate.
+    private void ObserveUpgrade(GameSimEventCardUpgraded upgrade)
+    {
+        var card = AndroidFullRunReplayHost.FindCard(upgrade.InstanceId);
+        if (
+            card != null
+            && (
+                Il2CppTheBazaar.CardExtensions.CanFuse(card)
+                || AppState.CurrentState?.TryCast<PedestalState>()?.CanHandleCurrentUpgradeMessage
+                    == true
+            )
+        )
+            _skippedUpgrades.Add(upgrade.InstanceId);
     }
 
     private static ItemController? Item(string id) =>
@@ -93,7 +120,7 @@ internal sealed class AndroidReplayActions
     {
         if (_move != null)
             await AnimateAsync(_move, false);
-        if (_purchase != null || _fusion || _upgrades.Count != 0)
+        if (_purchase != null || _fusion || _upgradeListener != null)
         {
             var board = BoardManager.Instance;
             try
@@ -119,20 +146,11 @@ internal sealed class AndroidReplayActions
             ReplayMusicSession.TryPlay(() =>
                 landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
             );
-        foreach (var id in _upgrades)
+        foreach (var id in _skippedUpgrades)
         {
             var card = AndroidFullRunReplayHost.FindCard(id);
-            if (
-                card == null
-                || !(
-                    Il2CppTheBazaar.CardExtensions.CanFuse(card)
-                    || AppState
-                        .CurrentState?.TryCast<PedestalState>()
-                        ?.CanHandleCurrentUpgradeMessage == true
-                )
-            )
+            if (card == null)
                 continue;
-            // OnCardUpgradedHandler already presents every other upgrade.
             var controller = Data.CardAndSkillLookup?.GetCardController(card);
             if (controller == null)
                 continue;
@@ -146,9 +164,11 @@ internal sealed class AndroidReplayActions
 
     public void Restore()
     {
-        if (_purchase != null)
+        if (_upgradeListener != null)
+            Events.CardUpgradedSimEvent.RemoveListener(_upgradeListener);
+        if (_purchase is { WasCollected: false } && _purchase != null)
             _purchase.IsPurchasedFromClick = _clicked;
-        if (_sale != null)
+        if (_sale is { WasCollected: false } && _sale != null && _sale.Rig != null)
             _sale.ResetRig();
     }
 

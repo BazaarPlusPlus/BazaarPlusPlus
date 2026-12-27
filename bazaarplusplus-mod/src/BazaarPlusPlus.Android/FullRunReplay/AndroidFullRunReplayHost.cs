@@ -273,10 +273,11 @@ internal sealed class AndroidFullRunReplayHost(
             if (FindCard(fusion.FusedInstanceId) is { } fused)
             {
                 fused.Tier = fusion.NewTier;
-                if (fused.TryCast<ItemCard>() is { } result)
-                    result.Enchantment = AndroidGameIds.Optional(
-                        AndroidGameIds.Unboxed(() => fusion.EnchantmentType)
-                    );
+                if (
+                    fused.TryCast<ItemCard>() is { } result
+                    && AndroidGameIds.Unboxed(() => fusion.EnchantmentType) is { } enchantment
+                )
+                    result.Enchantment = AndroidGameIds.Optional<EEnchantmentType>(enchantment);
             }
             return;
         }
