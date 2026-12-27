@@ -68,6 +68,7 @@ pub(crate) struct CardCatalogState(Mutex<Running>);
 
 #[derive(Default)]
 struct Running {
+    generation: u64,
     child: Option<Export>,
     /// A revision whose export failed is not tried again until asked to.
     failed: Option<String>,
@@ -77,7 +78,15 @@ struct Running {
     failed_while_current: bool,
 }
 
+impl Running {
+    fn bump_generation(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+}
+
 struct Export {
+    generation: u64,
     revision: String,
     args: ExportArgs,
     child: Child,
@@ -197,6 +206,26 @@ fn clear_last_error_log(dir: &Path) {
     let _ = std::fs::remove_file(dir.join(LAST_ERROR_FILE));
 }
 
+fn record_finished_failure(
+    running: &mut Running,
+    dir: &Path,
+    export_generation: u64,
+    args: &ExportArgs,
+    exit_summary: &str,
+    stderr_lines: &[String],
+) -> bool {
+    if running.generation != export_generation
+        || running.child.is_some()
+        || running.failed.as_deref() != Some(args.revision.as_str())
+    {
+        return false;
+    }
+    let summary = summarize_stderr(stderr_lines, exit_summary);
+    write_last_error_log(dir, args, exit_summary, stderr_lines);
+    running.last_error = Some(summary);
+    true
+}
+
 fn etag(manifest: &Path, entry: &str) -> Option<String> {
     let text = std::fs::read_to_string(manifest).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -295,7 +324,6 @@ impl CardCatalogState {
         rebuild: bool,
     ) -> CardCatalogStatus {
         let mut finished_failure: Option<(Export, String, bool)> = None;
-        let mut child_succeeded = false;
         {
             let Ok(mut running) = self.0.lock() else {
                 return CardCatalogStatus::default();
@@ -304,11 +332,12 @@ impl CardCatalogState {
                 match export.child.try_wait() {
                     Ok(None) => {}
                     Ok(Some(status)) if status.success() => {
+                        running.bump_generation();
                         running.child = None;
                         running.failed = None;
                         running.last_error = None;
                         running.failed_while_current = false;
-                        child_succeeded = true;
+                        clear_last_error_log(dir);
                     }
                     Ok(Some(status)) => {
                         if let Some(export) = running.child.take() {
@@ -337,7 +366,7 @@ impl CardCatalogState {
                 }
             }
         }
-        if let Some((mut export, exit_summary, join_stderr)) = finished_failure {
+        let finalized_failure = finished_failure.map(|(mut export, exit_summary, join_stderr)| {
             if join_stderr {
                 if let Some(thread) = export.stderr_thread.take() {
                     let _ = thread.join();
@@ -348,40 +377,47 @@ impl CardCatalogState {
                 .lock()
                 .map(|tail| tail.lines())
                 .unwrap_or_default();
-            let summary = summarize_stderr(&stderr_lines, &exit_summary);
-            write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
-            if let Ok(mut running) = self.0.lock() {
-                if running.child.is_none()
-                    && running.failed.as_deref() == Some(export.revision.as_str())
-                {
-                    running.last_error = Some(summary);
-                }
-            }
-        }
-        if child_succeeded {
-            clear_last_error_log(dir);
-        }
+            (export.generation, export.args, exit_summary, stderr_lines)
+        });
         let Ok(mut running) = self.0.lock() else {
             return CardCatalogStatus::default();
         };
+        if let Some((generation, args, exit_summary, stderr_lines)) = finalized_failure {
+            record_finished_failure(
+                &mut running,
+                dir,
+                generation,
+                &args,
+                &exit_summary,
+                &stderr_lines,
+            );
+        }
         let revision = current_revision(dir);
         let wanted = inputs.as_ref().map(|inputs| inputs.revision.clone());
         let current = revision.is_some() && revision == wanted;
         if current && running.child.is_none() && !running.failed_while_current {
+            if running.failed.is_some() || running.last_error.is_some() {
+                running.bump_generation();
+            }
             running.failed = None;
             running.last_error = None;
             clear_last_error_log(dir);
         }
         if let Some(inputs) = inputs.filter(|_| running.child.is_none()) {
             if rebuild {
+                running.bump_generation();
                 running.failed = None;
                 running.last_error = None;
                 running.failed_while_current = false;
             }
             let failed = running.failed.as_deref() == Some(inputs.revision.as_str());
             if (rebuild || !current) && !failed {
+                let generation = running.bump_generation();
                 let export_args = ExportArgs::from_inputs(dir, &inputs);
-                match exe.as_deref().map(|exe| spawn(exe, dir, &inputs)) {
+                match exe
+                    .as_deref()
+                    .map(|exe| spawn(exe, dir, &inputs, generation))
+                {
                     Some(Ok(export)) => running.child = Some(export),
                     Some(Err(error)) => {
                         eprintln!("cannot start the card catalog export: {error:#}");
@@ -502,7 +538,7 @@ impl ExportArgs {
     }
 }
 
-fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs) -> anyhow::Result<Export> {
+fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs, generation: u64) -> anyhow::Result<Export> {
     std::fs::create_dir_all(dir)?;
     let export_args = ExportArgs::from_inputs(dir, inputs);
     let cli_args = export_args.to_cli_args();
@@ -556,6 +592,7 @@ fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs) -> anyhow::Result<Export> 
         })
     });
     Ok(Export {
+        generation,
         revision: inputs.revision.clone(),
         args: export_args,
         child,
@@ -1365,6 +1402,54 @@ mod tests {
             summarize_stderr(&with_fatal, "export exited with exit status: 1"),
             "cannot read Addressables catalog"
         );
+    }
+
+    #[test]
+    fn stale_export_generation_cannot_overwrite_newer_failure_or_success() {
+        let root = tempfile::tempdir().unwrap();
+        let (game_dir, cache_dir) = game(root.path(), "build-gen", "data-gen");
+        let inputs = game_inputs(&game_dir, &cache_dir).unwrap();
+        let dir = root.path().join("catalog");
+        std::fs::create_dir_all(&dir).unwrap();
+        let args = ExportArgs::from_inputs(&dir, &inputs);
+
+        // Newer failure on the same revision advanced `generation` from 1 to 2.
+        let mut running = Running {
+            generation: 2,
+            child: None,
+            failed: Some(inputs.revision.clone()),
+            last_error: Some("newer error".to_owned()),
+            failed_while_current: false,
+        };
+        let log_path = dir.join(LAST_ERROR_FILE);
+        std::fs::write(&log_path, "newer log").unwrap();
+
+        let applied = record_finished_failure(
+            &mut running,
+            &dir,
+            1,
+            &args,
+            "export exited with exit status: 1",
+            &["older error".to_owned()],
+        );
+        assert!(!applied);
+        assert_eq!(running.last_error.as_deref(), Some("newer error"));
+        assert_eq!(std::fs::read_to_string(&log_path).unwrap(), "newer log");
+
+        // Matching generation updates `last_error` and writes `last-error.log`.
+        let applied = record_finished_failure(
+            &mut running,
+            &dir,
+            2,
+            &args,
+            "export exited with exit status: 1",
+            &["confirmed error".to_owned()],
+        );
+        assert!(applied);
+        assert_eq!(running.last_error.as_deref(), Some("confirmed error"));
+        assert!(std::fs::read_to_string(&log_path)
+            .unwrap()
+            .contains("confirmed error"));
     }
 
     #[cfg(unix)]
