@@ -32,6 +32,7 @@ internal sealed class AndroidFullRunReplayHost(
         runtime
     )
 {
+    private bool _opening;
     private readonly AndroidReplayPlayerHeroOverride _playerHero = new();
     private readonly AndroidReplayOpponent _opponent = new();
     private AndroidReplayBootstrapContext? _context;
@@ -76,9 +77,22 @@ internal sealed class AndroidFullRunReplayHost(
                 var data = sim.Data;
                 var state = data.CurrentState;
                 GameSimEventStateTransitioned? transition = null;
+                string? upgradeTarget = null;
                 foreach (var item in data.Events)
                     if (item?.TryCast<GameSimEventStateTransitioned>() is { } change)
                         transition = change;
+                    else if (item != null && item.TryCast<GameSimEventCardFused>() is { } fusion)
+                        upgradeTarget = fusion.FusedInstanceId;
+                    else if (
+                        item != null
+                        && item.TryCast<GameSimEventCardUpgraded>() is { } upgrade
+                    )
+                        upgradeTarget = upgrade.InstanceId;
+                    else if (
+                        item != null
+                        && item.TryCast<GameSimEventCardEnchanted>() is { } enchant
+                    )
+                        upgradeTarget = enchant.InstanceId;
                 return new(
                     FullRunMessageKind.GameSim,
                     checked((int)data.Run.Day),
@@ -88,6 +102,7 @@ internal sealed class AndroidFullRunReplayHost(
                 )
                 {
                     EncounterId = transition?.CurrentEncounterId ?? state?.CurrentEncounterId,
+                    UpgradeTargetId = upgradeTarget,
                 };
             }
             if (message.TryCast<NetMessageError>() != null)
@@ -103,9 +118,11 @@ internal sealed class AndroidFullRunReplayHost(
     protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
         _playerHero.Apply(run.Hero);
-        await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(run.RunId, _playerHero);
+        _opening = await AndroidReplayBootstrap.EnsureBootstrapReadyAsync(run.RunId, _playerHero);
         BoardManager.Instance.SetReadOnlyInspectionMode(true);
+        BoardManager.Instance.SetObservedCardMoveListening(true);
         _context = AndroidReplayBootstrap.ResolveDependencies();
+        await AndroidReplayMusic.StartRunAsync();
     }
 
     private static bool Blocked(ERunState state) =>
@@ -145,6 +162,7 @@ internal sealed class AndroidFullRunReplayHost(
             Data.UpdateFromStateSync(sync);
             SetEncounter(sync.Data.CurrentState?.CurrentEncounterId);
             Data.AssignHoursInADay();
+            _playerHero.ApplyRunHero();
         }
         else if (message.TryCast<NetMessageGameSim>() is { } sim)
         {
@@ -158,10 +176,20 @@ internal sealed class AndroidFullRunReplayHost(
                 AppState._cachedGameSim = sim;
                 // A rewind can revisit the same recorded message.
                 handler._handledMessages?.Remove(sim.MessageId);
-                await Il2CppTasks.AwaitAsync(
-                    setup ? handler.HandleRunSync(sim) : handler.Handle(sim),
-                    "Full run GameSim"
-                );
+                var action = await AndroidReplayActions.BeforeAsync(sim, bytes);
+                try
+                {
+                    await Il2CppTasks.AwaitAsync(
+                        setup ? handler.HandleRunSync(sim) : handler.Handle(sim),
+                        "Full run GameSim"
+                    );
+                    if (action != null)
+                        await action.FinishAsync();
+                }
+                finally
+                {
+                    action?.Restore();
+                }
             }
         }
     }
@@ -191,6 +219,13 @@ internal sealed class AndroidFullRunReplayHost(
                 spawned.Add(spawn);
             else if (item.TryCast<GameSimEventCardDisposed>() is { } removal)
                 disposed.Add(removal);
+            else if (item.TryCast<GameSimEventCardFused>() is { } fusion)
+                disposed.Add(
+                    new GameSimEventCardDisposed(
+                        fusion.SelectedInstanceId,
+                        ECardDisposalReason.Consumed
+                    )
+                );
         }
         var handler = AppState._gameSimHandler;
         handler._transformedCards.Clear();
@@ -233,6 +268,18 @@ internal sealed class AndroidFullRunReplayHost(
     private static void FoldEvent(IGameSimEvent item)
     {
         var run = Data.Run;
+        if (item.TryCast<GameSimEventCardFused>() is { } fusion)
+        {
+            if (FindCard(fusion.FusedInstanceId) is { } fused)
+            {
+                fused.Tier = fusion.NewTier;
+                if (fused.TryCast<ItemCard>() is { } result)
+                    result.Enchantment = AndroidGameIds.Optional(
+                        AndroidGameIds.Unboxed(() => fusion.EnchantmentType)
+                    );
+            }
+            return;
+        }
         if (item.TryCast<GameSimEventStateTransitioned>() is { } transition)
             SetEncounter(transition.CurrentEncounterId);
         else if (item.TryCast<GameSimEventSocketsUnlocked>() is { } sockets)
@@ -292,6 +339,7 @@ internal sealed class AndroidFullRunReplayHost(
 
     private static async Task ResetVisualsAsync()
     {
+        AndroidReplayActions.KillCardTweens();
         if (BoardManager.Instance is { WasCollected: false } board)
             await Il2CppTasks.AwaitAsync(
                 board.HardResetObservedBoardVisualsAsync(),
@@ -313,6 +361,17 @@ internal sealed class AndroidFullRunReplayHost(
                 or ERunState.Loot
         )
             await Il2CppTasks.AwaitAsync(AppState.SetState(state), "Restore run state");
+        if (_opening)
+        {
+            _opening = false;
+            await FullRunReplayBoard.WaitForOpeningAsync(
+                () =>
+                    Data.TransitionIn?.TryCast<Il2CppTheBazaar.SequenceFramework.VisualSequences.TransitionInComponent>()?.ReadyToDisplay
+                    != false,
+                AndroidReplayGameServices.WaitUntilAsync
+            );
+        }
+        await _playerHero.RefreshWarmBoardAsync();
         await Il2CppTasks.AwaitAsync(
             AppState._gameStateHandler.SyncItems(previous, true),
             "Sync replay items"
@@ -341,31 +400,57 @@ internal sealed class AndroidFullRunReplayHost(
                 PendingChoices?.GetValue(board)
                 as Il2CppSystem.Collections.Generic.List<UnityEngine.GameObject>
             )?.Count
-                ?? 0
+                ?? 0,
+            Data.TransitionOut?.IsProcessing == true || Data.TransitionIn?.IsProcessing == true,
+            Data.CardRemoval?.HasCardsPendingRemoval() == true
         );
 
     protected override async Task SetStorageOpenAsync(bool open)
     {
         if (BoardManager.Instance is not { WasCollected: false } board || board == null)
             return;
-        if (!StorageReady(board))
-            await AndroidMainThread.Host.WhenAsync(
+        if (
+            Data.IsStorageOpen == open
+            || !await FullRunReplayBoard.WaitForStorageAsync(
                 () => StorageReady(board),
-                TimeSpan.FromSeconds(5)
-            );
-        if (Data.IsStorageOpen == open)
+                AndroidReplayGameServices.WaitUntilAsync
+            )
+            || Data.IsStorageOpen == open
+        )
             return;
-        await Il2CppTasks.AwaitAsync(
-            board.SetStorageOpenFromSystemAsync(open),
-            "Toggle replay stash"
+        var hadPortrait = FullRunReplayBoard.PrepareStoragePortrait(
+            AndroidGameIds.Unboxed(() => Data.CurrentEncounterId).HasValue,
+            () => Data.CurrentEncounterController != null,
+            board.ClearPortrait
         );
-        await AndroidMainThread.Host.WhenAsync(() => StorageReady(board), TimeSpan.FromSeconds(5));
+        try
+        {
+            await Il2CppTasks.AwaitAsync(
+                board.SetStorageOpenFromSystemAsync(open),
+                "Toggle replay stash"
+            );
+        }
+        catch (Il2CppTaskFaultedException)
+            when (FullRunReplayBoard.PortraitRemovedDuringToggle(
+                    hadPortrait,
+                    Data.CurrentEncounterController != null,
+                    Data.IsStorageOpen == open
+                )
+            )
+        {
+            // The board already toggled. Only its stale portrait was lost.
+        }
+        await FullRunReplayBoard.WaitForStorageAsync(
+            () => StorageReady(board),
+            AndroidReplayGameServices.WaitUntilAsync
+        );
     }
 
     protected override async Task ResetBoardAsync()
     {
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
+        await _playerHero.RefreshWarmBoardAsync();
     }
 
     protected override CombatSequenceMessages DecodeCombat(PvpReplayPayload payload)
@@ -511,6 +596,7 @@ internal sealed class AndroidFullRunReplayHost(
 
     protected override void CleanupCombat(string battleId)
     {
+        AndroidReplayMusic.Session.EndCombat(!Exiting);
         AndroidReplayPlaybackUi.ClearBoardUi();
         _opponent.Cleanup(battleId);
     }
@@ -519,14 +605,19 @@ internal sealed class AndroidFullRunReplayHost(
     {
         try
         {
+            AndroidReplayMusic.Session.Exit();
             if (BoardManager.Instance is { WasCollected: false } board)
+            {
+                board.SetObservedCardMoveListening(false);
                 board.SetReadOnlyInspectionMode(false);
+            }
             _opponent.Cleanup(null);
         }
         finally
         {
             try
             {
+                AndroidReplayActions.KillCardTweens();
                 _playerHero.Restore();
                 Data.ResetRunData();
             }

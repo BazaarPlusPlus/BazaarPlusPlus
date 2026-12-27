@@ -15,8 +15,8 @@ internal sealed class TouchFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
     Func<string, string?> resolveCardName,
-    Func<string, Vector3?> tryGetTargetWorldPosition,
-    Func<string?, bool> updateNativeHighlight
+    Func<FullRunReplayTargetHint, Vector3?> tryGetTargetWorldPosition,
+    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
 ) : IDisposable
 {
     // Strictly below native card inspection drawer (Tooltip_Mobile_P, order 150) so inspecting
@@ -56,6 +56,9 @@ internal sealed class TouchFullRunReplayHud(
     private GameObject _drawerRoot = null!;
     private ScrollRect _strip = null!;
     private RectTransform _badge = null!;
+    private TextMeshProUGUI _actionLabel = null!;
+    private Image _actionBackground = null!;
+    private FullRunReplayStepKind? _actionKind;
 
     public void Tick()
     {
@@ -100,7 +103,7 @@ internal sealed class TouchFullRunReplayHud(
             Bind(snapshot);
             _shown = snapshot;
         }
-        Highlight(snapshot.Phase == Ready ? snapshot.HighlightInstanceId : null);
+        Highlight(snapshot.TargetHint(_chinese));
     }
 
     private TouchRect? ReadGearBounds(IMobilePlatformPort port)
@@ -186,7 +189,7 @@ internal sealed class TouchFullRunReplayHud(
         BuildTopPlaque(font, m, layout.Plaque);
         BuildDayDrawer(snapshot, font, m, layout.Drawer);
         BuildTopRightExitButton(m, layout, gear);
-        BuildFallbackTargetBadge(font, m);
+        BuildTargetBadge(font, m);
     }
 
     private void BuildTopPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
@@ -467,14 +470,14 @@ internal sealed class TouchFullRunReplayHud(
         UiActions.OnTap(button, "full_run.exit", () => _ = ObserveAsync(exit()));
     }
 
-    private void BuildFallbackTargetBadge(TMP_FontAsset font, TouchMetrics m)
+    private void BuildTargetBadge(TMP_FontAsset font, TouchMetrics m)
     {
-        _badge = TouchScreen.Child("Target", _root!.transform, new(0, 0, m.Dp(108), m.Dp(28)));
-        _skin!.Tag(_badge);
-        var text = _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen";
-        var label = Label(_badge, font, m.Sp(12), InGameTheme.AccentBright);
-        label.text = text;
-        MobilePlatform.Port.CoverText(label);
+        _badge = TouchScreen.Child("Target", _root!.transform, new(0, 0, m.Dp(72), m.Dp(25)));
+        _actionBackground = _skin!.Tag(_badge);
+        _actionLabel = Label(_badge, font, m.Sp(13), InGameTheme.Outline);
+        _actionLabel.richText = false;
+        _actionLabel.raycastTarget = false;
+        _actionKind = null;
         _badge.gameObject.SetActive(false);
     }
 
@@ -589,17 +592,33 @@ internal sealed class TouchFullRunReplayHud(
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
 
-    private void Highlight(string? id)
+    private void Highlight(FullRunReplayTargetHint? hint)
     {
-        var nativeHighlightActive = updateNativeHighlight(id);
-        if (nativeHighlightActive)
+        updateNativeHighlight(hint);
+        if (hint is not { } action)
         {
             _badge.gameObject.SetActive(false);
             return;
         }
+        if (_actionKind != action.Kind)
+        {
+            _actionKind = action.Kind;
+            _actionLabel.text = Localize(action.Label);
+            var tint = action.Kind switch
+            {
+                FullRunReplayStepKind.SelectItem => InGameTheme.Success,
+                FullRunReplayStepKind.SellCard => InGameTheme.Failure,
+                FullRunReplayStepKind.MoveItem => InGameTheme.Pending,
+                FullRunReplayStepKind.CommitToPedestal => InGameTheme.HeroJules,
+                FullRunReplayStepKind.Reroll => InGameTheme.AccentBright,
+                _ => InGameTheme.TierGold,
+            };
+            _actionBackground.color = tint;
+            MobilePlatform.Port.CoverText(_actionLabel);
+            _badge.sizeDelta = new Vector2(_metrics.Dp(_chinese ? 45 : 78), _badge.sizeDelta.y);
+        }
         if (
-            id != null
-            && tryGetTargetWorldPosition(id) is { } world
+            tryGetTargetWorldPosition(action) is { } world
             && Camera.main is { } camera
             && MobilePlatform.Port.IsAlive(camera)
         )
@@ -620,7 +639,10 @@ internal sealed class TouchFullRunReplayHud(
                 var width = _badge.sizeDelta.x;
                 _badge.anchoredPosition = new(
                     Math.Clamp(x - width / 2, safe.Left, safe.Right - width),
-                    -Math.Max(safe.Top, y - _metrics.Dp(62))
+                    -Math.Max(
+                        safe.Top,
+                        y - _metrics.Dp(action.Kind == FullRunReplayStepKind.Reroll ? 38 : 62)
+                    )
                 );
                 _badge.gameObject.SetActive(true);
                 return;

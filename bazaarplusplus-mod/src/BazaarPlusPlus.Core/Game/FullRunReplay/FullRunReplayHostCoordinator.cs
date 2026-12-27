@@ -23,21 +23,34 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     protected abstract Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward);
     protected abstract Task ReconcileAsync(TCards previous, bool reset);
     protected abstract Task ResetBoardAsync();
+    protected bool Exiting => runtime.Exiting;
     protected virtual CombatStatusBarState? CombatStatus => null;
 
     protected virtual bool IsInStash(string instanceId) => false;
 
     protected virtual Task SetStorageOpenAsync(bool open) => Task.CompletedTask;
 
-    public Task SyncStorageAsync(FullRunReplayStep? upcoming) =>
-        SetStorageOpenAsync(
-            !runtime.Exiting
-                && upcoming?.TargetInstanceId is { } id
-                && upcoming
-                    is { Kind: FullRunReplayStepKind.SellCard }
-                        or { Kind: FullRunReplayStepKind.MoveItem, ActionCount: 1 }
-                && IsInStash(id)
-        );
+    public async Task SyncStorageAsync(FullRunReplayStep? upcoming)
+    {
+        await FlushCardsAsync(reset: true);
+        var open =
+            upcoming != null
+            && !runtime.Exiting
+            && (
+                (
+                    upcoming.Kind
+                        is FullRunReplayStepKind.SellCard
+                            or FullRunReplayStepKind.CommitToPedestal
+                    || upcoming is { Kind: FullRunReplayStepKind.MoveItem, ActionCount: 1 }
+                )
+                    && upcoming.TargetInstanceId is { } id
+                    && IsInStash(id)
+                || upcoming.Messages.Any(frame =>
+                    frame.Metadata.UpgradeTargetId is { } target && IsInStash(target)
+                )
+            );
+        await SetStorageOpenAsync(open);
+    }
 
     protected abstract void ReleaseScene();
     protected abstract void ClearContext();
@@ -73,7 +86,6 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         {
             if (CombatStatus is { HasCompletedCombatPlayback: true } status)
                 status.ResetPlayback();
-            await FlushCardsAsync(reset: true);
             // The user can toggle storage after the preview.
             await SyncStorageAsync(step);
         }
@@ -91,7 +103,15 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 continue;
             if (kind == FullRunMessageKind.GameStateSync)
                 _previousEntities ??= SnapshotCards();
-            await ApplyFrameAsync(frame.Bytes, step.Index == 0, fastForward);
+            FullRunReplayGuard.LiveStep = !fastForward && step.Index != 0 ? step : null;
+            try
+            {
+                await ApplyFrameAsync(frame.Bytes, step.Index == 0, fastForward);
+            }
+            finally
+            {
+                FullRunReplayGuard.LiveStep = null;
+            }
             if (kind == FullRunMessageKind.GameStateSync && !fastForward && step.Index != 0)
                 await FlushCardsAsync(reset: false);
         }

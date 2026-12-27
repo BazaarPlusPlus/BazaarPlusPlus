@@ -375,7 +375,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         );
         Assert.Contains(
             Members(AccessTools.DeclaredMethod(hud, "Tick")),
-            m => m.Name == "get_HighlightInstanceId"
+            m => m.Name == "TargetHint"
         );
         Assert.Contains(
             Members(AccessTools.DeclaredMethod(hud, "Highlight")),

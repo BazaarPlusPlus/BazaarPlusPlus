@@ -14,3 +14,12 @@ internal static class CombatReplayStateExitPatch
         return !CombatReplayRuntime.TryExitBootstrappedSavedReplayToMenu();
     }
 }
+
+// CombatSimHandler also emits CombatStarted during ReplayState. The injected
+// replay has already selected and started its warmed track.
+[HarmonyPatch(typeof(SoundEventListener), "OnCombatStart")]
+internal static class ReplayCombatMusicPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix() => !BppPatchHost.ReplayCombatMusicActive;
+}

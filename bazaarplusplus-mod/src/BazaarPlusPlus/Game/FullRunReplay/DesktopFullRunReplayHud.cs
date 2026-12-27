@@ -20,7 +20,7 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 internal sealed class DesktopFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
-    Func<string?, bool> updateNativeHighlight
+    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
 ) : IDisposable
 {
     internal const float PlaqueWidth = 620f;
@@ -56,6 +56,9 @@ internal sealed class DesktopFullRunReplayHud(
     private RectTransform _drawer = null!;
     private ScrollRect _drawerScroll = null!;
     private RectTransform _badge = null!;
+    private TextMeshProUGUI _actionLabel = null!;
+    private KitPlate _actionBackground = null!;
+    private FullRunReplayStepKind? _actionKind;
 
     private RectTransform? _exitRect;
     private Button? _exitButton;
@@ -98,7 +101,7 @@ internal sealed class DesktopFullRunReplayHud(
             Bind(snapshot);
             _shown = snapshot;
         }
-        Highlight(snapshot.Phase == Ready ? snapshot.HighlightInstanceId : null);
+        Highlight(snapshot.TargetHint(_chinese));
         HandleKeys();
     }
 
@@ -155,7 +158,7 @@ internal sealed class DesktopFullRunReplayHud(
         BuildTopPlaque(kit);
         BuildDayDrawer(snapshot, kit);
         BuildTopRightExitButton(kit);
-        BuildFallbackTargetBadge(kit);
+        BuildTargetBadge(kit);
 
         _skinGeneration = -1;
         RefreshNativePlaquesIfReady();
@@ -379,26 +382,24 @@ internal sealed class DesktopFullRunReplayHud(
         _exitButton.onClick.AddListener(() => _ = ObserveAsync(exit()));
     }
 
-    private void BuildFallbackTargetBadge(DesktopKit kit)
+    private void BuildTargetBadge(DesktopKit kit)
     {
         _badge = DesktopKit.Rect(_root!.transform, "Target");
         _badge.anchorMin = _badge.anchorMax = _badge.pivot = new Vector2(0.5f, 0.5f);
-        _badge.sizeDelta = new Vector2(124f, 30f);
-        AddBronzePlaque(_badge, kit);
-
-        var text = _chinese ? L.ResolveChinese("▼ 玩家选择") : "▼ Chosen";
-        var label = kit.Text(
+        _badge.sizeDelta = new Vector2(90f, 28f);
+        _actionBackground = kit.Plate(_badge, KitLook.None);
+        _actionLabel = kit.Text(
             _badge,
-            text,
+            "",
             KitTextRole.Meta,
-            InGameTheme.AccentBright,
+            InGameTheme.Outline,
             TextAlignmentOptions.Center
         );
-        DesktopKit.Fill(label.rectTransform, inset: 4f);
-        label.richText = false;
-        label.fontSize = 15f;
-        StyleHudText(label, 0.16f);
-        NativeGameTypography.EnsureNativeTextCoverage(label, text);
+        DesktopKit.Fill(_actionLabel.rectTransform);
+        _actionLabel.fontSize = 15f;
+        _actionLabel.richText = false;
+        _actionLabel.raycastTarget = false;
+        _actionKind = null;
         _badge.gameObject.SetActive(false);
     }
 
@@ -866,17 +867,33 @@ internal sealed class DesktopFullRunReplayHud(
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
 
-    private void Highlight(string? id)
+    private void Highlight(FullRunReplayTargetHint? hint)
     {
-        var nativeHighlightActive = updateNativeHighlight(id);
-        if (nativeHighlightActive)
+        updateNativeHighlight(hint);
+        if (hint is not { } action)
         {
             _badge.gameObject.SetActive(false);
             return;
         }
+        if (_actionKind != action.Kind)
+        {
+            _actionKind = action.Kind;
+            _actionLabel.text = Localize(action.Label);
+            var tint = action.Kind switch
+            {
+                FullRunReplayStepKind.SelectItem => InGameTheme.Success,
+                FullRunReplayStepKind.SellCard => InGameTheme.Failure,
+                FullRunReplayStepKind.MoveItem => InGameTheme.Pending,
+                FullRunReplayStepKind.CommitToPedestal => InGameTheme.HeroJules,
+                FullRunReplayStepKind.Reroll => InGameTheme.AccentBright,
+                _ => InGameTheme.TierGold,
+            };
+            _actionBackground.Show(KitLook.Wash(tint));
+            NativeGameTypography.EnsureNativeTextCoverage(_actionLabel, _actionLabel.text);
+            _badge.sizeDelta = new Vector2(_chinese ? 54f : 94f, _badge.sizeDelta.y);
+        }
         if (
-            id != null
-            && DesktopFullRunReplayHighlightAdapter.TryGetCardWorldPosition(id) is { } world
+            DesktopFullRunReplayHighlightAdapter.TryGetTargetWorldPosition(action) is { } world
             && Camera.main is { } camera
             && camera != null
             && _root != null
@@ -900,7 +917,10 @@ internal sealed class DesktopFullRunReplayHud(
             {
                 _badge.anchoredPosition = new(
                     Mathf.Clamp(local.x, root.rect.xMin + 64f, root.rect.xMax - 64f),
-                    Mathf.Min(root.rect.yMax - 18f, local.y + 62f)
+                    Mathf.Min(
+                        root.rect.yMax - 18f,
+                        local.y + (action.Kind == FullRunReplayStepKind.Reroll ? 36f : 72f)
+                    )
                 );
                 _badge.gameObject.SetActive(true);
                 return;

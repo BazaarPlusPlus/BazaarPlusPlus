@@ -27,6 +27,7 @@ internal sealed class DesktopFullRunReplayHost(
     FullRunReplayRuntimeController runtime
 ) : FullRunReplayHostCoordinator<Cards, CombatSequenceMessages>(catalog, gate, runtime)
 {
+    private bool _opening;
     private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
     private ReplayBootstrapContext? _context;
@@ -64,9 +65,16 @@ internal sealed class DesktopFullRunReplayHost(
                 var data = sim.Data;
                 var state = data.CurrentState;
                 GameSimEventStateTransitioned? transition = null;
+                string? upgradeTarget = null;
                 foreach (var item in data.Events)
                     if (item is GameSimEventStateTransitioned change)
                         transition = change;
+                    else if (item != null && item is GameSimEventCardFused fusion)
+                        upgradeTarget = fusion.FusedInstanceId;
+                    else if (item != null && item is GameSimEventCardUpgraded upgrade)
+                        upgradeTarget = upgrade.InstanceId;
+                    else if (item != null && item is GameSimEventCardEnchanted enchant)
+                        upgradeTarget = enchant.InstanceId;
                 return new(
                     FullRunMessageKind.GameSim,
                     checked((int)data.Run.Day),
@@ -76,6 +84,7 @@ internal sealed class DesktopFullRunReplayHost(
                 )
                 {
                     EncounterId = transition?.CurrentEncounterId ?? state?.CurrentEncounterId,
+                    UpgradeTargetId = upgradeTarget,
                 };
             }
             if (message is NetMessageError)
@@ -91,11 +100,17 @@ internal sealed class DesktopFullRunReplayHost(
     protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
         _playerHero.Apply(run.Hero);
-        await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
+        _opening = await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
         SetReadOnlyInspectionMode(true);
-        _context = ReplayBootstrap.ResolveDependencies(
-            new ReplayPlaybackLogOperation(run.RunId, CombatReplayPlaybackSource.LocalSaved, false)
+        var outcome = new ReplayPlaybackLogOperation(
+            run.RunId,
+            CombatReplayPlaybackSource.LocalSaved,
+            false
         );
+        _context = ReplayBootstrap.ResolveDependencies(outcome);
+        await AudioBankWarmer.WarmAudioBanksAsync(outcome);
+        AudioBankWarmer.EnsureAudioReadyForPlayback(outcome);
+        ReplayMusic.Session.StartRun();
     }
 
     private static bool Blocked(ERunState state) =>
@@ -137,6 +152,7 @@ internal sealed class DesktopFullRunReplayHost(
             Data.UpdateFromStateSync(sync);
             SetEncounter(sync.Data.CurrentState?.CurrentEncounterId);
             Data.AssignHoursInADay();
+            _playerHero.ApplyRunHero();
         }
         else if (message is NetMessageGameSim sim)
         {
@@ -150,7 +166,17 @@ internal sealed class DesktopFullRunReplayHost(
                 AppState._cachedGameSim = sim;
                 // A rewind can revisit the same recorded message.
                 handler._handledMessages?.Remove(sim.MessageId);
-                await (setup ? handler.HandleRunSync(sim) : handler.Handle(sim));
+                var action = await DesktopReplayActions.BeforeAsync(sim, bytes);
+                try
+                {
+                    await (setup ? handler.HandleRunSync(sim) : handler.Handle(sim));
+                    if (action != null)
+                        await action.FinishAsync();
+                }
+                finally
+                {
+                    action?.Restore();
+                }
             }
         }
     }
@@ -179,6 +205,13 @@ internal sealed class DesktopFullRunReplayHost(
                 spawned.Add(spawn);
             else if (item is GameSimEventCardDisposed removal)
                 disposed.Add(removal);
+            else if (item is GameSimEventCardFused fusion)
+                disposed.Add(
+                    new GameSimEventCardDisposed(
+                        fusion.SelectedInstanceId,
+                        ECardDisposalReason.Consumed
+                    )
+                );
         }
         var handler = AppState._gameSimHandler;
         handler._transformedCards.Clear();
@@ -205,6 +238,16 @@ internal sealed class DesktopFullRunReplayHost(
     private static void FoldEvent(IGameSimEvent item)
     {
         var run = Data.Run;
+        if (item is GameSimEventCardFused fusion)
+        {
+            if (FindCard(fusion.FusedInstanceId) is { } fused)
+            {
+                fused.Tier = fusion.NewTier;
+                if (fused is ItemCard result)
+                    result.Enchantment = fusion.EnchantmentType;
+            }
+            return;
+        }
         if (item is GameSimEventStateTransitioned transition)
             SetEncounter(transition.CurrentEncounterId);
         else if (item is GameSimEventSocketsUnlocked sockets)
@@ -258,13 +301,16 @@ internal sealed class DesktopFullRunReplayHost(
 
     private static void SetReadOnlyInspectionMode(bool enabled)
     {
-        if (Singleton<BoardManager>.Instance != null)
-            BoardMethod("SetReadOnlyInspectionMode", typeof(bool))
-                ?.Invoke(Singleton<BoardManager>.Instance, [enabled]);
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null)
+            return;
+        BoardMethod("SetReadOnlyInspectionMode", typeof(bool))?.Invoke(board, [enabled]);
+        BoardMethod("SetObservedCardMoveListening", typeof(bool))?.Invoke(board, [enabled]);
     }
 
     private static Task ResetVisualsAsync()
     {
+        DesktopReplayActions.KillCardTweens();
         var board = Singleton<BoardManager>.Instance;
         if (board == null)
             return Task.CompletedTask;
@@ -309,6 +355,20 @@ internal sealed class DesktopFullRunReplayHost(
                 or ERunState.Loot
         )
             await AppState.SetState(state);
+        if (_opening)
+        {
+            _opening = false;
+            await FullRunReplayBoard.WaitForOpeningAsync(
+                () =>
+                    Data.TransitionIn
+                        is not TheBazaar.SequenceFramework.VisualSequences.TransitionInComponent
+                        {
+                            ReadyToDisplay: false
+                        },
+                BootstrapManagerInitializer.WaitUntilAsync
+            );
+        }
+        await _playerHero.RefreshWarmBoardAsync();
         await SyncItems(previous);
         await ReconcilePresentationAfterStateSyncAsync(true);
         await AppStateHandlerInstaller.RebuildSkillPresentationAsync();
@@ -332,7 +392,9 @@ internal sealed class DesktopFullRunReplayHost(
         FullRunReplayBoard.IsStorageReady(
             board.StorageMoving,
             board.IsHidingStorageItems,
-            (PendingChoices?.GetValue(board) as System.Collections.ICollection)?.Count ?? 0
+            (PendingChoices?.GetValue(board) as System.Collections.ICollection)?.Count ?? 0,
+            Data.TransitionOut?.IsProcessing == true || Data.TransitionIn?.IsProcessing == true,
+            Data.CardRemoval?.HasCardsPendingRemoval() == true
         );
 
     protected override async Task SetStorageOpenAsync(bool open)
@@ -340,18 +402,38 @@ internal sealed class DesktopFullRunReplayHost(
         var board = Singleton<BoardManager>.Instance;
         if (board == null || SetStorageOpen == null)
             return;
-        if (!StorageReady(board))
-            await BootstrapManagerInitializer.WaitUntilAsync(
+        if (
+            Data.IsStorageOpen == open
+            || !await FullRunReplayBoard.WaitForStorageAsync(
                 () => StorageReady(board),
-                TimeSpan.FromSeconds(5)
-            );
-        if (Data.IsStorageOpen == open)
+                BootstrapManagerInitializer.WaitUntilAsync
+            )
+            || Data.IsStorageOpen == open
+        )
             return;
-        if (SetStorageOpen.Invoke(board, [open]) is Task transition)
-            await transition;
-        await BootstrapManagerInitializer.WaitUntilAsync(
+        var hadPortrait = FullRunReplayBoard.PrepareStoragePortrait(
+            Data.CurrentEncounterId.HasValue,
+            () => Data.CurrentEncounterController != null,
+            board.ClearPortrait
+        );
+        try
+        {
+            if (SetStorageOpen.Invoke(board, [open]) is Task transition)
+                await transition;
+        }
+        catch (NullReferenceException)
+            when (FullRunReplayBoard.PortraitRemovedDuringToggle(
+                    hadPortrait,
+                    Data.CurrentEncounterController != null,
+                    Data.IsStorageOpen == open
+                )
+            )
+        {
+            // The board already toggled. Only its stale portrait was lost.
+        }
+        await FullRunReplayBoard.WaitForStorageAsync(
             () => StorageReady(board),
-            TimeSpan.FromSeconds(5)
+            BootstrapManagerInitializer.WaitUntilAsync
         );
     }
 
@@ -359,6 +441,7 @@ internal sealed class DesktopFullRunReplayHost(
     {
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
+        await _playerHero.RefreshWarmBoardAsync();
     }
 
     protected override CombatSequenceMessages DecodeCombat(PvpReplayPayload payload)
@@ -488,8 +571,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override void CleanupCombat(string battleId)
     {
-        if (AppState.CurrentState is not ReplayState)
-            AudioBankWarmer.ReleaseOwnedBanks(battleId);
+        ReplayMusic.Session.EndCombat(!Exiting);
         PlaybackUiState.InitializedBoardUiControllers.Clear();
         ReplayOpeningStateRestorer.Cleanup();
         _opponent.Cleanup(battleId);
@@ -499,6 +581,7 @@ internal sealed class DesktopFullRunReplayHost(
     {
         try
         {
+            ReplayMusic.Session.Exit();
             AudioBankWarmer.ReleaseOwnedBanks(null);
             SetReadOnlyInspectionMode(false);
             _opponent.Cleanup(null);
@@ -507,6 +590,7 @@ internal sealed class DesktopFullRunReplayHost(
         {
             try
             {
+                DesktopReplayActions.KillCardTweens();
                 _playerHero.Restore();
                 Data.ResetRunData();
             }

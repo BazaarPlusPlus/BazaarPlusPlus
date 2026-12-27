@@ -199,6 +199,7 @@ internal static class ReplayBootstrap
                 );
         }
         AudioBankWarmer.EnsureAudioReadyForPlayback(outcome);
+        await ReplayMusic.BeginCombatAsync(manifest.CombatKind, outcome);
         replayState.Replay();
         HealthBarBinder.EnsureOpponentPortraitVisible();
         Singleton<BoardManager>.Instance.ShowReplayAndRecapButtons(show: false, deactivate: true);

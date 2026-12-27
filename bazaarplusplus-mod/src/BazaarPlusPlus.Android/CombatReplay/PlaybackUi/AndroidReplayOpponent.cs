@@ -28,8 +28,7 @@ internal sealed class AndroidReplayOpponent
     {
         if (_portrait is { WasCollected: false } && _portrait != null)
         {
-            _portrait.gameObject.SetActive(true);
-            _portrait.ShowCard(true);
+            AndroidReplayPlaybackUi.ShowHeroPortrait(_portrait);
             AndroidReplayPlaybackUi.ActiveOpponentPortrait = _portrait;
             return;
         }
@@ -98,8 +97,16 @@ internal sealed class AndroidReplayOpponent
         )
             encounter.ShowCard(false);
         portrait.gameObject.name = "ReplayOpponentPortrait";
-        portrait.gameObject.SetActive(true);
-        portrait.ShowCard(true);
+        portrait.LockToSocket();
+        if (boardManager.OpponentPortraitSocketController is { } socket && socket != null)
+            portrait.AssignSocketController(socket);
+        portrait.SetupHero();
+        portrait.transform.SetLocalPositionAndRotation(
+            UnityEngine.Vector3.zero,
+            UnityEngine.Quaternion.identity
+        );
+        portrait.transform.localScale = UnityEngine.Vector3.one;
+        AndroidReplayPlaybackUi.ShowHeroPortrait(portrait);
         _portrait = portrait;
         AndroidReplayPlaybackUi.ActiveOpponentPortrait = portrait;
     }
@@ -131,6 +138,7 @@ internal sealed class AndroidReplayOpponent
         {
             try
             {
+                _portrait.ClearSocketController();
                 UnityEngine.Object.Destroy(_portrait.gameObject);
             }
             catch (Exception exception)

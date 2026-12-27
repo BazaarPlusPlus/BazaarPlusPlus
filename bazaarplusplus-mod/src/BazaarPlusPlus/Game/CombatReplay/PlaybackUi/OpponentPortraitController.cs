@@ -34,8 +34,7 @@ internal sealed class OpponentPortraitController
     {
         if (_portrait != null)
         {
-            _portrait.gameObject.SetActive(true);
-            _portrait.ShowCard(show: true);
+            HealthBarBinder.ShowHeroPortrait(_portrait);
             PlaybackUiState.ActiveOpponentPortrait = _portrait;
             return;
         }
@@ -111,8 +110,16 @@ internal sealed class OpponentPortraitController
             Data.CurrentEncounterController.ShowCard(show: false);
 
         portraitController.gameObject.name = "ReplayOpponentPortrait";
-        portraitController.gameObject.SetActive(true);
-        portraitController.ShowCard(show: true);
+        portraitController.LockToSocket();
+        if (boardManager.OpponentPortraitSocketController is { } socket && socket != null)
+            portraitController.AssignSocketController(socket);
+        portraitController.SetupHero();
+        portraitController.transform.SetLocalPositionAndRotation(
+            UnityEngine.Vector3.zero,
+            UnityEngine.Quaternion.identity
+        );
+        portraitController.transform.localScale = UnityEngine.Vector3.one;
+        HealthBarBinder.ShowHeroPortrait(portraitController);
         _portrait = portraitController;
         PlaybackUiState.ActiveOpponentPortrait = _portrait;
     }
@@ -144,6 +151,7 @@ internal sealed class OpponentPortraitController
         {
             try
             {
+                _portrait.ClearSocketController();
                 _destroyHandle(_portrait.gameObject);
             }
             catch (Exception ex)

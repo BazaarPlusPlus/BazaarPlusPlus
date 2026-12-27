@@ -80,6 +80,12 @@ internal sealed class AndroidCombatReplayRuntime : IDisposable
         using var scope = AndroidMainThread.Host.Enter();
         try
         {
+            if (
+                AndroidReplayMusic.Session.InCombat
+                && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+                && AppState.CurrentState?.TryCast<ReplayState>()?.IsReplaying != true
+            )
+                AndroidReplayMusic.Session.EndCombat(false);
             if (SavedReplays.Tick())
                 LogReplayState(false, "exit_latch_cleared");
         }

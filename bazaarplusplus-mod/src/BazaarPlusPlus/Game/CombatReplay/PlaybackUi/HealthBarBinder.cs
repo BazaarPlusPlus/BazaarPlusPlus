@@ -20,6 +20,31 @@ internal static class HealthBarBinder
         HideSceneObjectsOfType<InjectedEncounterPickerMapController>();
     }
 
+    internal static void ShowHeroPortrait(EncounterController portrait)
+    {
+        // SetPortraitFrame swaps merchant and battle anchors after the skin has loaded.
+        var board = Singleton<BoardManager>.Instance;
+        var anchor =
+            board != null ? board.GetAnchor(AnchorSide.Opponent, AnchorType.Portrait) : null;
+        if (anchor != null && portrait.transform.parent != anchor)
+        {
+            portrait.transform.SetParent(anchor, false);
+            portrait.transform.SetLocalPositionAndRotation(
+                UnityEngine.Vector3.zero,
+                UnityEngine.Quaternion.identity
+            );
+            portrait.transform.localScale = UnityEngine.Vector3.one;
+        }
+        portrait.gameObject.SetActive(true);
+        portrait.ShowCard(true);
+        if (portrait.Animator != null)
+            TheBazaar.Extensions.AnimatorExtensions.SetParamSafe(
+                portrait.Animator,
+                AnimationParameterDefinitions.CardFaceUpParam,
+                true
+            );
+    }
+
     internal static void EnsureOpponentPortraitVisible()
     {
         var replayPortrait = PlaybackUiState.ActiveOpponentPortrait;
@@ -28,8 +53,7 @@ internal static class HealthBarBinder
             if (Data.CurrentEncounterController != null)
                 Data.CurrentEncounterController.ShowCard(show: false);
 
-            replayPortrait.gameObject.SetActive(true);
-            replayPortrait.ShowCard(show: true);
+            ShowHeroPortrait(replayPortrait);
             return;
         }
 

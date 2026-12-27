@@ -240,6 +240,7 @@ internal static class AndroidReplayBootstrap
                 published.Exception
             );
         Stage(battleId, "replay");
+        await AndroidReplayMusic.BeginCombatAsync(manifest.CombatKind, outcome);
         replayState.Replay();
         AndroidReplayPlaybackUi.EnsureOpponentPortraitVisible();
         RequireBoardManager().ShowReplayAndRecapButtons(false, true);

@@ -7,6 +7,9 @@ public static class FullRunReplayGuard
     public static string? ActiveRunId => Volatile.Read(ref active)?.RunId;
     public static bool IsActive => ActiveRunId != null;
 
+    // Only a forward step dispatches native events. Seeking folds even the destination frame.
+    public static FullRunReplayStep? LiveStep { get; internal set; }
+
     public static IDisposable Begin(string runId)
     {
         if (string.IsNullOrWhiteSpace(runId))

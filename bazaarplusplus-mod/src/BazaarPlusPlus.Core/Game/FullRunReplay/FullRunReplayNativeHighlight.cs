@@ -8,6 +8,7 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
     where TCardVfx : class
 {
     TCard? ResolveLiveCard(string instanceId);
+    TCard? ResolveReroll();
 
     bool IsCardAlive(TCard? card);
 
@@ -63,14 +64,14 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
 
 public interface IFullRunReplayHighlight
 {
-    bool Update(string? targetInstanceId);
+    bool UpdateHint(FullRunReplayTargetHint? hint);
     void Clear();
 }
 
 /// <summary>
 /// Tracks native 3D highlight ownership for the upcoming full-run replay target so
 /// card/encounter VFX and <c>FocusIndicator</c> attach once a card spawns, verify real
-/// visual activation before suppressing the 2D fallback badge, relinquish ownership cleanly
+/// visual activation alongside the action tag, relinquish ownership cleanly
 /// if native interaction displaces them, and always clean up on step change, PvP start,
 /// fault, or exit.
 /// </summary>
@@ -96,17 +97,24 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
     /// <summary>
     /// Synchronizes the native 3D highlight with <paramref name="targetInstanceId"/>.
     /// Returns <see langword="true"/> only when native VFX or the 3D focus indicator is
-    /// verified visibly active on the live card (so a 2D fallback badge should stay hidden).
+    /// verified visibly active on the live card.
     /// </summary>
-    public bool Update(string? targetInstanceId)
+    public bool Update(string? targetInstanceId) => Update(targetInstanceId, false);
+
+    public bool UpdateHint(FullRunReplayTargetHint? hint) =>
+        Update(hint?.InstanceId, hint?.Kind == FullRunReplayStepKind.Reroll);
+
+    private bool Update(string? targetInstanceId, bool reroll)
     {
-        if (string.IsNullOrEmpty(targetInstanceId))
+        if (!reroll && string.IsNullOrEmpty(targetInstanceId))
         {
             Clear();
             return false;
         }
 
-        var liveCard = adapter.ResolveLiveCard(targetInstanceId);
+        var liveCard = reroll
+            ? adapter.ResolveReroll()
+            : adapter.ResolveLiveCard(targetInstanceId!);
         if (liveCard == null)
         {
             Clear();
@@ -128,12 +136,14 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         _highlightedCard = liveCard;
 
         if (
-            adapter.FindEncounterVfx(liveCard) is { } encounterVfx
+            !reroll
+            && adapter.FindEncounterVfx(liveCard) is { } encounterVfx
             && adapter.TryStartEncounterHighlight(encounterVfx)
         )
             _highlightedEncounterVfx = encounterVfx;
         else if (
-            adapter.FindHintVfx(liveCard) is { } cardVfx
+            !reroll
+            && adapter.FindHintVfx(liveCard) is { } cardVfx
             && adapter.TryStartHintHighlight(cardVfx)
         )
             _highlightedCardVfx = cardVfx;

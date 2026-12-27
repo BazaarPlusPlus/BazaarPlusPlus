@@ -1,4 +1,6 @@
 using BazaarPlusPlus.Game.HistoryPanel.Data;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayPhase;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
@@ -40,6 +42,10 @@ public sealed record FullRunReplayHudSnapshot(
         || ((Phase == Ready || Phase.IsPlayingCombat()) && UpcomingStep != null);
     public bool CanStepPrev => Phase is Ready or Faulted && CurrentIndex > 0;
     public bool CanPlayPvp => Phase == Ready && CurrentStep?.PvpBattle?.HasLocalPayload == true;
+
+    public FullRunReplayTargetHint? TargetHint(bool chinese) =>
+        Phase == Ready ? FullRunReplayTargetHint.From(UpcomingStep, chinese) : null;
+
     public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
 }
 
@@ -74,7 +80,10 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 attempted = true;
                 if (!await host.StartRunSceneAsync(timeline, ct))
                 {
-                    await RollbackAsync(true, "Could not start replay.");
+                    await RollbackAsync(
+                        true,
+                        new InvalidOperationException("Could not start replay.")
+                    );
                     return false;
                 }
                 index = 0;
@@ -84,7 +93,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             catch (Exception ex)
             {
                 if (guard != null)
-                    await RollbackAsync(attempted, ex.Message);
+                    await RollbackAsync(attempted, ex);
                 throw;
             }
         }
@@ -94,7 +103,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         }
     }
 
-    private async Task RollbackAsync(bool attempted, string error)
+    private async Task RollbackAsync(bool attempted, Exception error)
     {
         try
         {
@@ -104,7 +113,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         finally
         {
             Clear();
-            Publish(Faulted, error);
+            Fault(error);
         }
     }
 
@@ -159,9 +168,9 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         );
 
     private Task NavigateAsync(Func<int> destination, CancellationToken ct) =>
-        RunReadyAsync(() => MoveToAsync(destination(), ct), recover: true);
+        RunReadyAsync(() => MoveToAsync(destination(), ct, navigating: true), recover: true);
 
-    private async Task MoveToAsync(int target, CancellationToken ct)
+    private async Task MoveToAsync(int target, CancellationToken ct, bool navigating = false)
     {
         var run = timeline!;
         var reset = target < index || snapshot.Phase == Faulted;
@@ -188,7 +197,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 await SetReadyAsync("Navigation cancelled.");
                 return;
             }
-            await host.ApplyStepAsync(run.Steps[index + 1], index + 1 < target, ct);
+            await host.ApplyStepAsync(run.Steps[index + 1], navigating || index + 1 < target, ct);
             index++;
             hasPlayedCurrentCombat = false;
         }
@@ -246,7 +255,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         }
         catch (Exception ex)
         {
-            Publish(Faulted, ex.Message);
+            Fault(ex);
             throw;
         }
         finally
@@ -288,6 +297,15 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 gate.Release();
             }
         }
+    }
+
+    private void Fault(Exception error)
+    {
+        Publish(Faulted, error.Message);
+        BppLog.ErrorEvent(
+            new BppLogEvent(BppLogFeatureScope.CombatReplay, "combat_replay.full_run.faulted"),
+            error
+        );
     }
 
     private void Clear()

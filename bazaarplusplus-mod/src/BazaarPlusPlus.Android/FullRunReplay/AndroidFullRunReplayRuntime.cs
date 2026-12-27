@@ -20,7 +20,7 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
         : base(
             new HistoryPanelRepository(composition.DatabasePath),
             new FullRunReplayHighlightCoordinator<
-                CardController,
+                UnityEngine.Component,
                 EncounterCardVFXController,
                 CardVFXController
             >(AndroidFullRunReplayHighlightAdapter.Instance)
@@ -31,8 +31,8 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
             Session,
             ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
-            AndroidFullRunReplayHighlightAdapter.TryGetCardWorldPosition,
-            Highlight.Update
+            AndroidFullRunReplayHighlightAdapter.TryGetTargetWorldPosition,
+            Highlight.UpdateHint
         );
     }
 

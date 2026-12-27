@@ -7,15 +7,39 @@ using UnityEngine;
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
 internal sealed class DesktopFullRunReplayHighlightAdapter
-    : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
+    : IFullRunHighlightAdapter<Component, EncounterCardVFXController, CardVFXController>
 {
     internal static readonly DesktopFullRunReplayHighlightAdapter Instance = new();
 
-    public static Vector3? TryGetCardWorldPosition(string instanceId)
+    public static Vector3? TryGetTargetWorldPosition(FullRunReplayTargetHint hint)
     {
-        var controller = TryResolveCardController(instanceId);
+        var controller = ResolveTarget(hint);
         return controller != null ? controller.transform.position : null;
     }
+
+    private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
+        hint.Kind == FullRunReplayStepKind.Reroll
+            ? Instance.ResolveReroll()
+            : TryResolveCardController(hint.InstanceId!);
+
+    public Component? ResolveReroll()
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null)
+            return null;
+        var button = ActiveButtons?.GetValue(board) is BoardButtonsManager buttons
+            ? buttons.Reroll
+            : null;
+        return button != null && button.isActiveAndEnabled ? button : null;
+    }
+
+    private static readonly System.Reflection.PropertyInfo? ActiveButtons =
+        typeof(BoardManager).GetProperty(
+            "ActiveBoardButtons",
+            System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Public
+        );
 
     internal static CardController? TryResolveCardController(string instanceId)
     {
@@ -27,16 +51,13 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         return controller != null && controller.gameObject.activeInHierarchy ? controller : null;
     }
 
-    public CardController? ResolveLiveCard(string instanceId) =>
-        TryResolveCardController(instanceId);
+    public Component? ResolveLiveCard(string instanceId) => TryResolveCardController(instanceId);
 
-    public bool IsCardAlive(CardController? card) =>
-        card != null && card.gameObject.activeInHierarchy;
+    public bool IsCardAlive(Component? card) => card != null && card.gameObject.activeInHierarchy;
 
-    public bool IsSameCard(CardController? first, CardController? second) =>
-        ReferenceEquals(first, second);
+    public bool IsSameCard(Component? first, Component? second) => ReferenceEquals(first, second);
 
-    public EncounterCardVFXController? FindEncounterVfx(CardController card)
+    public EncounterCardVFXController? FindEncounterVfx(Component card)
     {
         var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
         return vfx != null ? vfx : null;
@@ -83,9 +104,9 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
-    public CardVFXController? FindHintVfx(CardController card)
+    public CardVFXController? FindHintVfx(Component card)
     {
-        var vfx = card.VFXController;
+        var vfx = (card as CardController)?.VFXController;
         return vfx != null && vfx.hintEffectVFX != null && vfx.hintEffectVFX.gameObject != null
             ? vfx
             : null;
@@ -154,7 +175,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
-    public bool TryShowFocusIndicator(CardController card)
+    public bool TryShowFocusIndicator(Component card)
     {
         try
         {
@@ -170,7 +191,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         }
     }
 
-    public bool IsFocusIndicatorShowing(CardController card)
+    public bool IsFocusIndicatorShowing(Component card)
     {
         try
         {
@@ -186,7 +207,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         }
     }
 
-    public void HideFocusIndicatorIfShowing(CardController card)
+    public void HideFocusIndicatorIfShowing(Component card)
     {
         try
         {

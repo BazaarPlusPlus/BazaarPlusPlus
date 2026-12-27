@@ -21,14 +21,14 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
         : base(
             new HistoryPanelRepository(path),
             new FullRunReplayHighlightCoordinator<
-                CardController,
+                UnityEngine.Component,
                 EncounterCardVFXController,
                 CardVFXController
             >(DesktopFullRunReplayHighlightAdapter.Instance)
         )
     {
         Session = new(new DesktopFullRunReplayHost(catalog, gate, this));
-        _hud = new(Session, ExitAsync, Highlight.Update);
+        _hud = new(Session, ExitAsync, Highlight.UpdateHint);
     }
 
     protected override bool InLobby =>

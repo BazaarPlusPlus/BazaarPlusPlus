@@ -387,7 +387,7 @@ public sealed partial class FullRunReplayTests
     {
         public List<string> Events { get; } = [];
 
-        public bool Update(string? targetInstanceId) => false;
+        public bool UpdateHint(FullRunReplayTargetHint? hint) => false;
 
         public void Clear() => Events.Add("clear");
     }

@@ -63,15 +63,36 @@ public sealed class AndroidPatchTargetTests
             .Where(p => p.type.Namespace == "BazaarPlusPlus.Android.FullRunReplay")
             .ToArray();
         Assert.Equal(
-            ["IsObservedBoardSyncActive", "IsObservedBoardViewActive", "IsStorageOpeningBlocked"],
+            [
+                "IsObservedBoardSyncActive",
+                "IsObservedBoardViewActive",
+                "IsStorageOpeningBlocked",
+                "OnCardFusedHandler",
+                "UnlockPlayerSockets",
+            ],
             fullRun.Select(p => (string)p.attribute.ConstructorArguments[1].Value).Order()
         );
         foreach (var patch in fullRun)
         {
             var args = patch.attribute.ConstructorArguments;
             var owner = ((TypeReference)args[0].Value).Resolve();
-            Assert.Equal("Il2Cpp.BoardManager", owner.FullName);
             var method = Assert.Single(owner.Methods, m => m.Name == (string)args[1].Value);
+            if (method.Name == "UnlockPlayerSockets")
+            {
+                Assert.Equal("Il2CppTheBazaar.CarpetController", owner.FullName);
+                Assert.Equal("Il2CppSystem.Threading.Tasks.Task", method.ReturnType.FullName);
+                continue;
+            }
+            Assert.Equal("Il2Cpp.BoardManager", owner.FullName);
+            if (method.Name == "OnCardFusedHandler")
+            {
+                Assert.Equal(
+                    "GameSimEventCardFused",
+                    Assert.Single(method.Parameters).ParameterType.Name
+                );
+                Assert.False(method.IsStatic);
+                continue;
+            }
             Assert.Equal(method.Name != "IsStorageOpeningBlocked", method.IsStatic);
             Assert.Empty(method.Parameters);
             Assert.Equal("System.Boolean", method.ReturnType.FullName);

@@ -326,7 +326,7 @@ public sealed partial class FullRunReplayTests
                     (5, true),
                     (6, true),
                     (7, true),
-                    (8, false),
+                    (8, true),
                 },
                 host.Applied
             );
@@ -657,7 +657,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(8, session.Snapshot.CurrentIndex);
             Assert.Equal(8, host.Applied.Count);
             Assert.All(host.Applied.Take(7), a => Assert.True(a.Item2));
-            Assert.Equal((8, false), host.Applied.Last());
+            Assert.Equal((8, true), host.Applied.Last());
             await session.JumpToDayAsync(2);
             await session.JumpToDayAsync(99);
             Assert.Empty(host.Resets);
@@ -1133,6 +1133,8 @@ public sealed partial class FullRunReplayTests
         public FakeCard? FocusTarget { get; set; }
         public int FocusShowCalls { get; private set; }
         public int FocusHideCalls { get; private set; }
+
+        public FakeCard? ResolveReroll() => ResolveLiveCard("reroll");
 
         public FakeCard? ResolveLiveCard(string instanceId) =>
             Cards.TryGetValue(instanceId, out var card) && card.Alive ? card : null;

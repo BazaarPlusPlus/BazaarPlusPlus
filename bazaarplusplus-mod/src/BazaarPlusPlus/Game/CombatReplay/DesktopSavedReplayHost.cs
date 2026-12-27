@@ -81,11 +81,13 @@ internal sealed class DesktopSavedReplayHost : ISavedReplayHost
             ?
             [
                 new("opponent_portrait", () => _portrait.Cleanup(battleId)),
+                new("music", ReplayMusic.Session.Exit),
                 new("hero_restore", _playerHero.Restore),
                 new("opening_state", ReplayOpeningStateRestorer.Cleanup),
             ]
             :
             [
+                new("music", ReplayMusic.Session.Exit),
                 new("hero_restore", _playerHero.Restore),
                 new("opponent_portrait", () => _portrait.Cleanup(battleId)),
                 new("playback_ui", PlaybackUiState.InitializedBoardUiControllers.Clear),

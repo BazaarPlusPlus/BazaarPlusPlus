@@ -40,6 +40,7 @@ public readonly record struct FullRunMessageMetadata(
 )
 {
     public string? EncounterId { get; init; }
+    public string? UpgradeTargetId { get; init; }
 }
 
 public sealed record FullRunReplayMessageFrame(

@@ -56,14 +56,38 @@ internal static class AndroidReplayPlaybackUi
         }
     }
 
+    internal static void ShowHeroPortrait(EncounterController portrait)
+    {
+        // SetPortraitFrame swaps merchant and battle anchors after the skin has loaded.
+        var board = BoardManager.Instance;
+        var anchor =
+            board != null ? board.GetAnchor(AnchorSide.Opponent, AnchorType.Portrait) : null;
+        if (anchor != null && portrait.transform.parent != anchor)
+        {
+            portrait.transform.SetParent(anchor, false);
+            portrait.transform.SetLocalPositionAndRotation(
+                UnityEngine.Vector3.zero,
+                UnityEngine.Quaternion.identity
+            );
+            portrait.transform.localScale = UnityEngine.Vector3.one;
+        }
+        portrait.gameObject.SetActive(true);
+        portrait.ShowCard(true);
+        if (portrait.Animator != null)
+            Il2CppTheBazaar.Extensions.AnimatorExtensions.SetParamSafe(
+                portrait.Animator,
+                AnimationParameterDefinitions.CardFaceUpParam,
+                true
+            );
+    }
+
     public static void EnsureOpponentPortraitVisible()
     {
         var portrait = ActiveOpponentPortrait;
         if (portrait != null)
         {
             Data.CurrentEncounterController?.ShowCard(false);
-            portrait.gameObject.SetActive(true);
-            portrait.ShowCard(true);
+            ShowHeroPortrait(portrait);
             return;
         }
         var encounter = Data.CurrentEncounterController;

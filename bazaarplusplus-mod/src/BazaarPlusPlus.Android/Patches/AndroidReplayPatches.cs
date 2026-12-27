@@ -197,3 +197,14 @@ internal static class AndroidReplaySelectedHeroPatch
         return false;
     }
 }
+
+// CombatSimHandler also emits CombatStarted during ReplayState. The injected
+// replay has already selected and started its warmed track.
+[HarmonyPatch(typeof(SoundEventListener), "OnCombatStart")]
+internal static class AndroidReplayCombatMusicPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix() =>
+        AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+        || !BazaarPlusPlus.Android.CombatReplay.AndroidReplayMusic.Session.InCombat;
+}
