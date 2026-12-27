@@ -38,6 +38,10 @@ export interface ChecksEvent {
   inputs?: ManualInputs;
 }
 
+export interface ClassifyOptions {
+  rootPackageRuntimeChanged?: boolean;
+}
+
 export interface PlanRunOptions {
   eventName?: string;
   event: ChecksEvent;
@@ -82,6 +86,7 @@ function installerFrontendOnly(file: string): boolean {
     /^[^/]+\.md$/.test(relative) ||
     [
       'index.html',
+      'package.json',
       'vite.config.ts',
       'vitest.config.ts',
       'tsconfig.json',
@@ -104,6 +109,7 @@ const WEB_SCOPES = WEB_PRODUCTS.map(({ name }) =>
   name === 'installer' ? 'installer-frontend' : name
 );
 const UI_CONSUMERS = ['ui', ...WEB_SCOPES];
+const ROOT_WORKSPACE_SCOPES = [...UI_CONSUMERS, 'release'];
 const CATALOG_CONSUMERS = [...UI_CONSUMERS, 'bot', 'release'];
 
 // The CLI and test data never enter bppinstaller. For embedded Rust, use the
@@ -447,7 +453,10 @@ function matchInput(
   return null;
 }
 
-export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
+export function classifyChanges(
+  changes: DiffChange[] | null,
+  options: ClassifyOptions = {}
+): ChecksPlan {
   if (!Array.isArray(changes) || !changes.length)
     return fullScope('Diff unavailable or empty');
   const plan: ChecksPlan = Object.fromEntries(
@@ -594,6 +603,16 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
         for (const consumer of consumers)
           select(consumer, `Workspace script: ${file}`);
       }
+    } else if (file === 'bun.lock') {
+      for (const consumer of ROOT_WORKSPACE_SCOPES)
+        select(consumer, `Root workspace lockfile: ${file}`);
+    } else if (
+      file === 'package.json' &&
+      status === 'M' &&
+      options.rootPackageRuntimeChanged === false
+    ) {
+      for (const consumer of ROOT_WORKSPACE_SCOPES)
+        select(consumer, `Root workspace manifest dependencies: ${file}`);
     } else if (file === 'tsconfig.web.json') {
       for (const consumer of [...UI_CONSUMERS, 'release'])
         select(consumer, `Web TypeScript base: ${file}`);
@@ -625,12 +644,11 @@ export function classifyChanges(changes: DiffChange[] | null): ChecksPlan {
   return plan;
 }
 
-export function readChanges(
+function readChangeRange(
   eventName: string | undefined,
   event: ChecksEvent,
-  cwd: string = process.cwd(),
-  runGit: (args: readonly string[]) => string = (args) => git(args, cwd)
-): DiffChange[] {
+  runGit: (args: readonly string[]) => string
+): { base: string; head: string } {
   let base: string | undefined;
   let head: string | undefined;
   const sha = (value: string | undefined): value is string =>
@@ -648,6 +666,38 @@ export function readChanges(
   } else throw new Error(`Full run: ${eventName}`);
   if (!sha(base) || !sha(head))
     throw new Error('Diff SHAs unavailable (including a zero before SHA)');
+  return { base, head };
+}
+
+function rootPackageRuntimeChanged(
+  base: string,
+  head: string,
+  runGit: (args: readonly string[]) => string
+): boolean {
+  try {
+    const pick = (ref: string) => {
+      const parsed = JSON.parse(
+        runGit(['show', `${ref}:package.json`])
+      ) as Record<string, unknown>;
+      return JSON.stringify({
+        packageManager: parsed.packageManager ?? null,
+        engines: parsed.engines ?? null,
+        workspaces: parsed.workspaces ?? null
+      });
+    };
+    return pick(base) !== pick(head);
+  } catch {
+    return true;
+  }
+}
+
+export function readChanges(
+  eventName: string | undefined,
+  event: ChecksEvent,
+  cwd: string = process.cwd(),
+  runGit: (args: readonly string[]) => string = (args) => git(args, cwd)
+): DiffChange[] {
+  const { base, head } = readChangeRange(eventName, event, runGit);
   // --no-renames deliberately represents moves as delete+add: both paths are
   // classified, including moves across projects. NUL preserves unusual names.
   const raw = runGit([
@@ -700,7 +750,9 @@ export function planRun({
   if (eventName === 'workflow_dispatch')
     return result(manualScope(event.inputs), true);
   try {
-    const changes = readChanges(eventName, event, cwd, runGit);
+    const resolvedGit =
+      runGit ?? ((args: readonly string[]) => git(args, cwd ?? process.cwd()));
+    const changes = readChanges(eventName, event, cwd, resolvedGit);
     if (
       eventName === 'pull_request' &&
       LOCAL_VERIFIERS.has(event.pull_request?.author_association ?? '') &&
@@ -728,8 +780,17 @@ export function planRun({
         true
       );
     }
+    const rootPackageModified = changes.some(
+      ({ status, file }) => file === 'package.json' && status === 'M'
+    );
+    const runtimeChanged = rootPackageModified
+      ? (() => {
+          const { base, head } = readChangeRange(eventName, event, resolvedGit);
+          return rootPackageRuntimeChanged(base, head, resolvedGit);
+        })()
+      : true;
     return result(
-      classifyChanges(changes),
+      classifyChanges(changes, { rootPackageRuntimeChanged: runtimeChanged }),
       changes.some(
         ({ file }) => file === 'bazaarplusplus-mod/build/game-libs.lock.json'
       )

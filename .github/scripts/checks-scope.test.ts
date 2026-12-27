@@ -74,7 +74,7 @@ test('root documents, each project and global inputs select their daily gates', 
   );
   expectScopes(
     ['bazaarplusplus-installer/package.json'],
-    ['installer', 'installer-windows', 'release']
+    ['installer-frontend', 'release']
   );
   expectScopes(['bazaarplusplus-mod/docs/MEMORY.md'], ['mod-macos', 'release']);
   expectScopes(
@@ -105,9 +105,13 @@ test('root documents, each project and global inputs select their daily gates', 
     ['ui', 'site', 'ui-docs', 'installer', 'release']
   );
   expectScopes(['scripts/card-art-dev.ts'], ['site', 'ui-docs', 'release']);
+  expectScopes(
+    ['bun.lock'],
+    ['ui', 'site', 'ui-docs', 'installer-frontend', 'release']
+  );
   for (const file of [
     'VERSION',
-    'bun.lock',
+    'package.json',
     'JUSTFILE',
     'bunfig.toml',
     '.github/workflows/checks.yml',
@@ -118,6 +122,102 @@ test('root documents, each project and global inputs select their daily gates', 
     'new-input'
   ])
     expectScopes([file], [...SCOPES]);
+});
+
+test('root package.json narrows to root workspace checks when Bun runtime and workspaces are unchanged', () => {
+  const baseSha = 'a'.repeat(40);
+  const headSha = 'b'.repeat(40);
+  const basePkg = JSON.stringify({
+    workspaces: [
+      'packages/*',
+      'bazaarplusplus-site',
+      'bazaarplusplus-installer',
+      'bazaarplusplus-ui-docs'
+    ],
+    packageManager: 'bun@1.5.0',
+    engines: { bun: '1.5.0' },
+    devDependencies: { 'vite-plus': '1.10.0' }
+  });
+  const depBumpPkg = JSON.stringify({
+    workspaces: [
+      'packages/*',
+      'bazaarplusplus-site',
+      'bazaarplusplus-installer',
+      'bazaarplusplus-ui-docs'
+    ],
+    packageManager: 'bun@1.5.0',
+    engines: { bun: '1.5.0' },
+    devDependencies: { 'vite-plus': '1.11.1' }
+  });
+  const bunBumpPkg = JSON.stringify({
+    workspaces: [
+      'packages/*',
+      'bazaarplusplus-site',
+      'bazaarplusplus-installer',
+      'bazaarplusplus-ui-docs'
+    ],
+    packageManager: 'bun@1.6.0',
+    engines: { bun: '1.6.0' },
+    devDependencies: { 'vite-plus': '1.11.1' }
+  });
+  const prEvent = {
+    pull_request: {
+      author_association: 'NONE',
+      base: { sha: baseSha },
+      head: { sha: headSha }
+    }
+  };
+  const diffFiles = [
+    'package.json',
+    'bun.lock',
+    'packages/ui/package.json',
+    'bazaarplusplus-installer/package.json',
+    'bazaarplusplus-site/package.json',
+    'bazaarplusplus-ui-docs/package.json'
+  ];
+  const rawDiff = diffFiles.map((file) => `M\0${file}\0`).join('');
+  const makeGit = (headJson: string | Error) => (args: readonly string[]) => {
+    if (args[0] === 'merge-base') return baseSha;
+    if (args[0] === 'diff') return rawDiff;
+    if (args[0] === 'show' && args[1] === `${baseSha}:package.json`)
+      return basePkg;
+    if (args[0] === 'show' && args[1] === `${headSha}:package.json`) {
+      if (headJson instanceof Error) throw headJson;
+      return headJson;
+    }
+    throw new Error(`Unexpected git args: ${args.join(' ')}`);
+  };
+
+  assert.deepEqual(
+    selected(
+      planRun({
+        eventName: 'pull_request',
+        event: prEvent,
+        runGit: makeGit(depBumpPkg)
+      })
+    ),
+    ['installer-frontend', 'release', 'site', 'ui', 'ui-docs']
+  );
+  assert.deepEqual(
+    selected(
+      planRun({
+        eventName: 'pull_request',
+        event: prEvent,
+        runGit: makeGit(bunBumpPkg)
+      })
+    ),
+    [...SCOPES].sort()
+  );
+  assert.deepEqual(
+    selected(
+      planRun({
+        eventName: 'pull_request',
+        event: prEvent,
+        runGit: makeGit(new Error('missing object'))
+      })
+    ),
+    [...SCOPES].sort()
+  );
 });
 
 test('shared inputs select owners and every contract consumer', () => {
@@ -737,12 +837,14 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
       ['installer', 'installer-windows']
     );
   }
-  for (const file of ['package.json', 'bunfig.toml']) {
-    expectScopes(
-      [`bazaarplusplus-installer/${file}`],
-      ['installer', 'installer-windows', 'release']
-    );
-  }
+  expectScopes(
+    ['bazaarplusplus-installer/package.json'],
+    ['installer-frontend', 'release']
+  );
+  expectScopes(
+    ['bazaarplusplus-installer/bunfig.toml'],
+    ['installer', 'installer-windows', 'release']
+  );
   expectScopes(
     ['bazaarplusplus-installer/installer.just'],
     ['installer', 'installer-windows', 'release', 'card-catalog']
