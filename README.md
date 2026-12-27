@@ -4,13 +4,13 @@
 
 # BazaarPlusPlus
 
-**因热爱而生** · 为 [《The Bazaar》](https://www.playthebazaar.com) 打造的游戏内模组：Windows、macOS 与 Android
+**因热爱而生** · 为 [《The Bazaar》](https://www.playthebazaar.com) 打造的游戏内模组：Windows、macOS、Android 与 iOS
 
 [English](README_en.md) · [官网](https://bazaarplusplus.com) · [下载](https://bazaarplusplus.com/download) · [使用教程](https://bazaarplusplus.com/tutorial) · [Release Notes](https://github.com/BazaarPlusPlus/BazaarPlusPlus/releases) · [Ko-fi](https://ko-fi.com/cauyxy)
 
 [![Version](https://img.shields.io/badge/version-6.8.2-6dd9a0?style=flat-square)](https://bazaarplusplus.com)
 [![License](https://img.shields.io/badge/license-MIT-e8c87a?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android-c1875a?style=flat-square)](https://bazaarplusplus.com/download)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-c1875a?style=flat-square)](https://bazaarplusplus.com/download)
 
 </div>
 
@@ -24,23 +24,24 @@ BazaarPlusPlus 不改变游戏平衡，只做信息增强与记录：卡牌图�
 
 - **Windows / macOS**：关闭游戏后运行安装器，再启动一次游戏；主菜单出现「卡牌图鉴」按钮即安装成功。安装器同时负责修复、卸载和更新。
 - **Android（实验版）**：先安装官方版 The Bazaar，再安装 BazaarPlusPlus 的 APK（arm64，Android 11+），从 BazaarPlusPlus 启动游戏。问题反馈：QQ 群 1083470305 或 [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues)。
+- **iOS（测试版）**：支持 iPhone 与 iPad（iOS 15+），通过 TestFlight 参与测试或本地构建（详见 [`bazaarplusplus-ios/`](bazaarplusplus-ios/)）。问题反馈：QQ 群 1083470305 或 [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues)。
 - **Linux / Steam Proton（非官方社区版）**：社区维护，见 [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases)。问题请到该 fork 的 [Issues](https://github.com/yceachan/BazaarPlusPlus/issues) 反馈。
 
 ## 功能
 
-桌面版包括 Windows 和 macOS。✅ 支持　◐ 部分支持　— 不支持
+桌面版包括 Windows 和 macOS。✅ 支持　— 不支持
 
-| 功能                   | 桌面版 |          Android           |
-| ---------------------- | :----: | :------------------------: |
-| 卡牌图鉴与十胜阵容推荐 |   ✅   |             ✅             |
-| 对局历史、收藏与笔记   |   ✅   |             ✅             |
-| 战斗回放与幽灵对战     |   ✅   |             ✅             |
-| 战斗状态栏与速度控制   |   ✅   |             ✅             |
-| 附魔、升级与详细预览   |   ✅   |     ◐ 操作与内容有差异     |
-| 游戏内语音字幕         |   ✅   |             ✅             |
-| 回放录像               |   ✅   |             —              |
-| 终局自动截图           |   ✅   | ◐ 仅在开启 BazaarDB 上传时 |
-| OBS 直播叠层           |   ✅   |             —              |
+| 功能                   | 桌面版 | Android | iOS |
+| ---------------------- | :----: | :-----: | :-: |
+| 卡牌图鉴与十胜阵容推荐 |   ✅   |   ✅    | ✅  |
+| 对局历史、收藏与笔记   |   ✅   |   ✅    | ✅  |
+| 战斗回放与幽灵对战     |   ✅   |   ✅    | ✅  |
+| 战斗状态栏与速度控制   |   ✅   |   ✅    | ✅  |
+| 附魔、升级与详细预览   |   ✅   |   ✅    | ✅  |
+| 游戏内语音字幕         |   ✅   |   ✅    | ✅  |
+| 回放录像               |   ✅   |    —    |  —  |
+| 终局自动截图           |   ✅   |   ✅    | ✅  |
+| OBS 直播叠层           |   ✅   |    —    |  —  |
 
 - **后台上传与官网**：非对局时后台上传对局与回放，支撑幽灵对战和官网[英雄统计](https://bazaarplusplus.com/heroes)；官网另提供[游戏图鉴](https://bazaarplusplus.com/codex)。移除账号与昵称后的对战数据可能保存更久，用于统计与分析。
 - **BPP 账号与复盘**：绑定后可在官网查看最近 8 天的排位局与遭遇选择复盘，并按需生成 30 天有效的公开分享链接；对局数据随上传记录到期一并删除，称号与成就永久保留。
@@ -50,9 +51,10 @@ BazaarPlusPlus 不改变游戏平衡，只做信息增强与记录：卡牌图�
 
 | 目录                                                     | 内容                                                                                                                                                                     |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | 游戏内模组：共享 Core、桌面 BepInEx Host、Android LemonLoader Host                                                                                                       |
+| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | 游戏内模组：共享 Core、桌面 BepInEx Host、Android LemonLoader Host、iOS Mono Host                                                                                        |
 | [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | 桌面安装器（Tauri 2 + React）                                                                                                                                            |
 | [`bazaarplusplus-android/`](bazaarplusplus-android/)     | Android App：启动官方游戏并加载模组                                                                                                                                      |
+| [`bazaarplusplus-ios/`](bazaarplusplus-ios/)             | iOS App：在 iPhone 与 iPad 上运行游戏并加载模组                                                                                                                          |
 | [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker：Bundle 上传、Ghost 发现、BazaarDB 投递、BPP 账号与云端战绩                                                                                            |
 | [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ 群命令、账号绑定与战绩图片                                                                                                                                            |
 | [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | 把 Bundle 汇总成英雄与阵容快照                                                                                                                                           |
