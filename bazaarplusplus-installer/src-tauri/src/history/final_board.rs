@@ -2,11 +2,15 @@
 
 use super::{
     card_names::DatabaseStamp,
-    dto::{HistoryHeroRating, HistorySummary},
+    dto::{HistoryBattleCard, HistoryHeroRating, HistorySummary},
     filter::{BoardItem, FinalBoards, RunCondition, RunQuery},
     queries::{self, HistoryReadError},
 };
-use std::sync::{Arc, Mutex};
+use rusqlite::{Connection, OptionalExtension};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 pub(super) struct PageContext {
     pub condition: RunCondition,
@@ -30,12 +34,12 @@ thread_local! {
 // Keep one database and one filter's page-independent results. Changing
 // filters reuses the board index; changing offsets only loads the new rows.
 pub(super) fn page_context(
-    conn: &rusqlite::Connection,
+    conn: &Connection,
     stamp: Option<DatabaseStamp>,
     query: &RunQuery,
 ) -> Result<Arc<PageContext>, HistoryReadError> {
     let Some(stamp) = stamp else {
-        return load_context(conn, &queries::load_final_boards(conn)?, query);
+        return load_context(conn, &load_final_boards(conn)?, query);
     };
     static INDEX: Mutex<Option<Index>> = Mutex::new(None);
     let mut guard = INDEX
@@ -45,7 +49,7 @@ pub(super) fn page_context(
         Some(index) if index.stamp == stamp => index,
         _ => guard.insert(Index {
             stamp,
-            boards: queries::load_final_boards(conn)?,
+            boards: load_final_boards(conn)?,
             page: None,
         }),
     };
@@ -60,7 +64,7 @@ pub(super) fn page_context(
 }
 
 fn load_context(
-    conn: &rusqlite::Connection,
+    conn: &Connection,
     boards: &FinalBoards,
     query: &RunQuery,
 ) -> Result<Arc<PageContext>, HistoryReadError> {
@@ -77,8 +81,26 @@ fn load_context(
     }))
 }
 
-/// The per-Run index lookup bounds work when a Run has many battles. A `Missing` snapshot falls back to an earlier capture.
-pub(crate) const FINAL_BOARD_ITEMS: &str = "
+// Keep the per-run index lookup for both projections. A Missing snapshot
+// falls back to an earlier capture, while CapturedEmpty clears the board.
+macro_rules! latest_board {
+    ($column:literal, $run_id:literal) => {
+        concat!(
+            "select ", $column, "
+             from battles b
+             join battle_snapshots s on s.battle_id = b.battle_id
+             where b.run_id = ", $run_id, "
+               and b.source = 'LOCAL' and b.deleted_at_ms is null
+               and case when json_valid(s.player_hand_json)
+                 then json_extract(s.player_hand_json, '$.status') end in ('Captured', 'CapturedEmpty')
+             order by b.recorded_at_ms desc, b.battle_id desc
+             limit 1"
+        )
+    };
+}
+
+const FINAL_BOARD_ITEMS: &str = concat!(
+    "
     select
       final.run_id as run_id,
       json_extract(item.value, '$.template_id') as template_id,
@@ -87,15 +109,9 @@ pub(crate) const FINAL_BOARD_ITEMS: &str = "
       select
         r.run_id as run_id,
         (
-          select b.battle_id
-          from battles b
-          join battle_snapshots s on s.battle_id = b.battle_id
-          where b.run_id = r.run_id
-            and b.source = 'LOCAL' and b.deleted_at_ms is null
-            and case when json_valid(s.player_hand_json)
-              then json_extract(s.player_hand_json, '$.status') end in ('Captured', 'CapturedEmpty')
-          order by b.recorded_at_ms desc, b.battle_id desc
-          limit 1
+",
+    latest_board!("b.battle_id", "r.run_id"),
+    "
         ) as battle_id
       from runs r
     ) as final
@@ -106,7 +122,41 @@ pub(crate) const FINAL_BOARD_ITEMS: &str = "
     ) as item
     where json_extract(item.value, '$.type') = 'Item'
       and json_extract(item.value, '$.template_id') is not null
-";
+"
+);
+
+pub(super) fn load_page_boards(
+    conn: &Connection,
+    run_ids: &[String],
+) -> anyhow::Result<BTreeMap<String, Vec<HistoryBattleCard>>> {
+    let mut stmt = conn.prepare(latest_board!("s.player_hand_json", "?1"))?;
+    let mut boards = BTreeMap::new();
+    for id in run_ids {
+        let json = stmt.query_row([id], |row| row.get(0)).optional()?;
+        if let Some(cards) = super::battle_cards::read_set(json, "Item") {
+            boards.insert(id.clone(), cards);
+        }
+    }
+    Ok(boards)
+}
+
+fn load_final_boards(conn: &Connection) -> anyhow::Result<FinalBoards> {
+    let mut stmt = conn.prepare(&format!(
+        "select run_id, template_id, name from ({FINAL_BOARD_ITEMS})"
+    ))?;
+    let items = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                BoardItem {
+                    template_id: row.get(1)?,
+                    name: row.get(2)?,
+                },
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(FinalBoards::from_items(items))
+}
 
 #[cfg(test)]
 mod tests {
@@ -258,7 +308,7 @@ mod tests {
         )
         .unwrap();
 
-        let page = |ids: &[String]| super::super::queries::load_page_boards(&conn, ids).unwrap();
+        let page = |ids: &[String]| super::load_page_boards(&conn, ids).unwrap();
         assert!(page(&["other".into()]).is_empty());
         let cards = page(&["run-1".into()]);
         let board = &cards["run-1"];
@@ -268,9 +318,11 @@ mod tests {
 
         conn.execute_batch(
             "insert into battles (battle_id, source, run_id, recorded_at_ms, combat_kind, local_payload_state, deleted_at_ms)
-             values ('empty', 'LOCAL', 'run-1', 2, 'PVP', 'missing', 3);
+             values ('empty', 'LOCAL', 'run-1', 2, 'PVP', 'missing', 3),
+                    ('missing', 'LOCAL', 'run-1', 3, 'PVP', 'missing', null);
              insert into battle_snapshots (battle_id, player_hand_json, player_skills_json, opponent_hand_json, opponent_skills_json)
-             values ('empty', '{\"items\":[],\"status\":\"CapturedEmpty\"}', '{}', '{}', '{}');"
+             values ('empty', '{\"items\":[],\"status\":\"CapturedEmpty\"}', '{}', '{}', '{}'),
+                    ('missing', '{\"items\":[],\"status\":\"Missing\"}', '{}', '{}', '{}');"
         ).unwrap();
         assert_eq!(page(&["run-1".into()]), cards);
 
