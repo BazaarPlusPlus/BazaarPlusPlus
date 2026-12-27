@@ -54,6 +54,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -69,6 +71,31 @@ async function renderPanel(next: CardCatalogStatus) {
 }
 
 describe('game assets panel', () => {
+  it('pauses export polling while hidden and polls once on resume', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    visibility.mockReturnValue('visible');
+    const getCatalog = vi.mocked(commandClient.getCardCatalog);
+    await renderPanel(status({ progress: { done: 1, total: 10 } }));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(getCatalog).toHaveBeenCalledTimes(2);
+
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(getCatalog).toHaveBeenCalledTimes(2);
+
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(getCatalog).toHaveBeenCalledTimes(3);
+    getCatalog.mockResolvedValue(status({ current: true }));
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(getCatalog).toHaveBeenCalledTimes(4);
+  });
+
   it('renders selectable diagnostic lastError when generation fails', async () => {
     const diagnostic =
       'cannot copy GameData.db from C:\\Users\\test\\GameData.db: sharing violation';

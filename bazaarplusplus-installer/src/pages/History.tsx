@@ -120,7 +120,10 @@ export default function History() {
             />
           )}
 
-          <div className="bpp-history-run-list">
+          <div
+            className="bpp-history-run-list"
+            aria-busy={page.busy || undefined}
+          >
             {page.state.phase === 'ready-empty' && isFiltered(page.filter) ? (
               <StatusPanel
                 headingLevel={3}

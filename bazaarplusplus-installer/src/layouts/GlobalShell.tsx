@@ -160,10 +160,10 @@ function GlobalShellContent() {
   );
 }
 
-function RouteOutlet() {
+export function RouteOutlet() {
   const location = useLocation();
   return (
-    <div key={location.key} className="bpp-route-page">
+    <div key={location.pathname} className="bpp-route-page">
       <Outlet />
     </div>
   );

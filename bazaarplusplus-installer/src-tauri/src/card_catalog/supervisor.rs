@@ -1,6 +1,6 @@
 use super::{
-    current_revision, game_inputs, usage, CardCatalogProgress, CardCatalogStatus, ExportArgs,
-    GameInputs, LAST_ERROR_FILE, PROGRESS,
+    current_revision, game_inputs, revision_stamp, usage, CardCatalogProgress, CardCatalogStatus,
+    ExportArgs, GameInputs, RevisionStamp, LAST_ERROR_FILE, PROGRESS,
 };
 use crate::services::game_path::GamePathAcceptance;
 use crate::services::selected_game_installation::SelectedGameInstallationState;
@@ -18,8 +18,15 @@ const LAST_ERROR_SUMMARY_MAX_CHARS: usize = 240;
 #[derive(Default)]
 pub(crate) struct CardCatalogState(Mutex<Running>);
 
+struct CachedUsage {
+    dir: PathBuf,
+    stamp: Option<RevisionStamp>,
+    totals: (u32, u64, Option<i64>),
+}
+
 #[derive(Default)]
 struct Running {
+    usage: Option<CachedUsage>,
     generation: u64,
     child: Option<Export>,
     /// A revision whose export failed is not tried again until asked to.
@@ -31,6 +38,22 @@ struct Running {
 }
 
 impl Running {
+    fn usage(&mut self, dir: &Path) -> (u32, u64, Option<i64>) {
+        let stamp = revision_stamp(dir);
+        if let Some(cached) = &self.usage {
+            if cached.dir == dir && (self.child.is_some() || cached.stamp == stamp) {
+                return cached.totals;
+            }
+        }
+        let totals = usage(dir, stamp);
+        self.usage = Some(CachedUsage {
+            dir: dir.to_owned(),
+            stamp,
+            totals,
+        });
+        totals
+    }
+
     fn bump_generation(&mut self) -> u64 {
         self.generation = self.generation.wrapping_add(1);
         self.generation
@@ -240,6 +263,10 @@ impl CardCatalogState {
                         }
                     }
                 }
+                // Even an unsuccessful export can leave new files without a revision change.
+                if running.child.is_none() {
+                    running.usage = None;
+                }
             }
         }
         let finalized_failure = finished_failure.map(|(mut export, exit_summary, join_stderr)| {
@@ -281,6 +308,7 @@ impl CardCatalogState {
         }
         if let Some(inputs) = inputs.filter(|_| running.child.is_none()) {
             if rebuild {
+                running.usage = None;
                 running.bump_generation();
                 running.failed = None;
                 running.last_error = None;
@@ -314,7 +342,7 @@ impl CardCatalogState {
                 }
             }
         }
-        let (files, bytes, exported_at_ms) = usage(dir);
+        let (files, bytes, exported_at_ms) = running.usage(dir);
         let failed = wanted.is_some() && running.failed == wanted;
         CardCatalogStatus {
             revision,
@@ -442,6 +470,88 @@ mod tests {
     }
 
     #[test]
+    fn usage_reuses_totals_until_the_revision_or_directory_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let state = CardCatalogState::default();
+        let status = || state.ensure_with(dir.path(), None, &None, false);
+        let revision = dir.path().join(REVISION_FILE);
+        assert_eq!(status().files, 0);
+        std::fs::write(dir.path().join("art.webp"), "art").unwrap();
+        assert_eq!(status().files, 0);
+        std::fs::write(&revision, "a").unwrap();
+        let published = status();
+        assert_eq!((published.files, published.bytes), (2, 4));
+        assert!(published.exported_at_ms.is_some());
+
+        std::fs::write(dir.path().join("more.webp"), "xy").unwrap();
+        assert_eq!(status(), published);
+        std::fs::write(&revision, "bb").unwrap();
+        assert_eq!(status().bytes, 7);
+        std::fs::File::options()
+            .write(true)
+            .open(&revision)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1234))
+            .unwrap();
+        assert_eq!(status().exported_at_ms, Some(1_234_000));
+        std::fs::remove_file(&revision).unwrap();
+        let removed = status();
+        assert_eq!(
+            (removed.files, removed.bytes, removed.exported_at_ms),
+            (2, 5, None)
+        );
+        assert_eq!(state.ensure_with(other.path(), None, &None, false).files, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rebuild_refreshes_usage_then_freezes_it_until_success_or_failure() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let (game, cache) = game(root.path(), "build", "data");
+        let inputs = game_inputs(&game, &cache).unwrap();
+        let dir = root.path().join("catalog");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("index.json"), "{}").unwrap();
+        std::fs::write(dir.join(REVISION_FILE), &inputs.revision).unwrap();
+        let script = root.path().join("export.sh");
+        for exit in [0, 1] {
+            // The helper waits for stdin to close so the test controls when it finishes.
+            std::fs::write(&script, format!("#!/bin/sh\nread line\nexit {exit}\n")).unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let state = CardCatalogState::default();
+            let status = |rebuild| {
+                state.ensure_with(&dir, Some(inputs.clone()), &Some(script.clone()), rebuild)
+            };
+            let before = status(false);
+            std::fs::write(dir.join(format!("before-{exit}")), "a").unwrap();
+            let started = status(true);
+            assert!(started.progress.is_some());
+            assert_eq!(started.bytes, before.bytes + 1);
+            std::fs::write(dir.join(format!("during-{exit}")), "more").unwrap();
+            assert_eq!(status(false), started);
+
+            state
+                .0
+                .lock()
+                .unwrap()
+                .child
+                .as_mut()
+                .unwrap()
+                .child
+                .wait()
+                .unwrap();
+            let finished = status(false);
+            assert!(finished.progress.is_none());
+            assert_eq!(finished.failed, exit != 0);
+            assert_eq!(finished.files, started.files + 1);
+            assert_eq!(finished.bytes, started.bytes + 4);
+        }
+    }
+
+    #[test]
     fn progress_lines_parse() {
         assert_eq!(
             parse_progress("progress 12 1500"),
@@ -486,6 +596,7 @@ mod tests {
         // Newer failure on the same revision advanced `generation` from 1 to 2.
         let mut running = Running {
             generation: 2,
+            usage: None,
             child: None,
             failed: Some(inputs.revision.clone()),
             last_error: Some("newer error".to_owned()),

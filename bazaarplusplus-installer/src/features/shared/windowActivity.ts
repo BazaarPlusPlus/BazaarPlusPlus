@@ -5,6 +5,8 @@ import { hasTauriRuntime } from '../../api/runtime';
 /** A WebView hidden to the tray may omit `visibilitychange`, so Rust emits `HIDDEN_EVENT`. */
 export const MAIN_WINDOW_HIDDEN_EVENT = 'main-window-hidden';
 
+const RESUME_COALESCE_MS = 100;
+
 const noop: () => void = () => undefined;
 
 /** Release registrations that finish after disposal so they cannot leak listeners. */
@@ -31,8 +33,12 @@ function nativeListener(
 /** An uncovered macOS window can become visible without gaining focus. */
 export function observeWindowResume(onResume: () => void): () => void {
   let active = true;
+  let lastResume = -Infinity;
   const resume = () => {
-    if (active) onResume();
+    const now = performance.now();
+    if (!active || now - lastResume < RESUME_COALESCE_MS) return;
+    lastResume = now;
+    onResume();
   };
   const visibilityChanged = () => {
     if (document.visibilityState === 'visible') resume();

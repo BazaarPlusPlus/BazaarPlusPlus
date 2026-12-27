@@ -102,7 +102,21 @@ fn game_inputs(game: &Path, cache: &Path) -> Option<GameInputs> {
     })
 }
 
-fn usage(dir: &Path) -> (u32, u64, Option<i64>) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RevisionStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn revision_stamp(dir: &Path) -> Option<RevisionStamp> {
+    let metadata = dir.join(REVISION_FILE).metadata().ok()?;
+    Some(RevisionStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
+fn usage(dir: &Path, stamp: Option<RevisionStamp>) -> (u32, u64, Option<i64>) {
     let (mut files, mut bytes) = (0u32, 0u64);
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
@@ -117,9 +131,8 @@ fn usage(dir: &Path) -> (u32, u64, Option<i64>) {
             }
         }
     }
-    let exported = std::fs::metadata(dir.join(REVISION_FILE))
-        .and_then(|metadata| metadata.modified())
-        .ok()
+    let exported = stamp
+        .and_then(|stamp| stamp.modified)
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
     (files, bytes, exported)
@@ -279,7 +292,7 @@ mod tests {
         std::fs::write(tmp_dir.join("part"), "temp").unwrap();
         std::fs::write(dir.path().join(".tmpfile"), "temp").unwrap();
 
-        let (files, bytes, exported_at_ms) = usage(dir.path());
+        let (files, bytes, exported_at_ms) = usage(dir.path(), revision_stamp(dir.path()));
         assert_eq!((files, bytes), (2, 2 + 16));
         assert!(exported_at_ms.is_some());
     }

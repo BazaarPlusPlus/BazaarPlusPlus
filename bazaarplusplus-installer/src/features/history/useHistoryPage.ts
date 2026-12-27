@@ -13,12 +13,10 @@ export function useHistoryPage() {
     createHistoryListWorkflow(commandClient, {
       initialPage: route.page,
       initialFilter: route.filter,
-      replacePage: (page) =>
-        setSearchParams(
-          (current) =>
-            historySearchParams({ ...parseHistoryQuery(current), page }),
-          { replace: true }
-        )
+      replacePage: (page, filter) =>
+        setSearchParams(historySearchParams({ page, filter }), {
+          replace: true
+        })
     })
   );
   const snapshot = useSyncExternalStore(

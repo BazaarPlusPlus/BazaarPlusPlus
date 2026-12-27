@@ -386,7 +386,7 @@ fn enrich_card_names(
     if ids.is_empty() {
         return true;
     }
-    let titles = match cache.resolve(names, stamp, ids) {
+    let titles = match cache.resolve(names, stamp, &ids) {
         Ok(titles) => titles,
         Err(error) => {
             eprintln!("cannot read overlay card titles: {error}");

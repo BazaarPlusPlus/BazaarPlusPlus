@@ -150,8 +150,10 @@ describe('History List workflow', () => {
       const nextRequest = deferred<HistoryRunList>();
       commands.listHistoryRuns.mockReturnValueOnce(nextRequest.promise);
       const changingPage = workflow.selectPage(2);
-      expect(workflow.getSnapshot().state).toEqual({
-        phase: 'initial-loading'
+      expect(workflow.getSnapshot().state).toMatchObject({
+        phase: 'ready-content',
+        data: pageData(1),
+        refresh: { phase: 'refreshing' }
       });
       nextRequest.resolve(pageData(2));
       await changingPage;
@@ -230,7 +232,7 @@ describe('History List workflow', () => {
     const { commands, replacePage, workflow } = fixture(3);
     commands.listHistoryRuns.mockResolvedValue(emptyHistoryRunList);
     await workflow.start();
-    expect(replacePage).toHaveBeenCalledExactlyOnceWith(1);
+    expect(replacePage).toHaveBeenCalledExactlyOnceWith(1, all);
     expect(commands.listHistoryRuns.mock.calls).toEqual([
       [10, 20, all],
       [10, 0, all]

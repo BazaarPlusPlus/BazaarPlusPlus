@@ -30,6 +30,7 @@ type HistoryListState =
   | { phase: 'blocking-failure'; problem: HistoryPageProblem }
   | {
       phase: 'ready-empty' | 'ready-content';
+      page: number;
       data: HistoryRunList;
       refresh: PageRefreshState<HistoryPageProblem>;
     };
@@ -39,14 +40,14 @@ export function createHistoryListWorkflow(
   options: {
     initialPage: number;
     initialFilter?: HistoryRunFilter;
-    replacePage: (page: number) => void;
+    replacePage: (page: number, filter: HistoryRunFilter) => void;
   }
 ) {
   const listeners = new Set<() => void>();
   let active = false;
   let pageNumber = parseHistoryPage(String(options.initialPage));
   let filter = options.initialFilter ?? UNFILTERED;
-  // Keep the list mounted during filter changes so its filter controls remain available.
+  // Keep rows mounted during navigation, but drop them if the new query fails.
   let staleRows = false;
   let state: HistoryListState = { phase: 'initial-loading' };
   let thumbnails: HistoryThumbnails = 'pending';
@@ -59,6 +60,7 @@ export function createHistoryListWorkflow(
 
   function deriveSnapshot() {
     const data = 'data' in state ? state.data : null;
+    const displayedPage = 'page' in state ? state.page : pageNumber;
     const busy =
       state.phase === 'initial-loading' ||
       ('refresh' in state && state.refresh.phase === 'refreshing');
@@ -80,15 +82,17 @@ export function createHistoryListWorkflow(
       thumbnailUrl: (run: HistoryRunRow) =>
         thumbnailsReady ? run.thumbnail_url : null,
       pagination: {
-        page: pageNumber,
+        page: displayedPage,
         pageCount,
-        start: data?.runs.length ? (pageNumber - 1) * HISTORY_PAGE_SIZE + 1 : 0,
+        start: data?.runs.length
+          ? (displayedPage - 1) * HISTORY_PAGE_SIZE + 1
+          : 0,
         end: data?.runs.length
-          ? (pageNumber - 1) * HISTORY_PAGE_SIZE + data.runs.length
+          ? (displayedPage - 1) * HISTORY_PAGE_SIZE + data.runs.length
           : 0,
         total: data?.summary.runs ?? null,
-        previousDisabled: busy || pageNumber <= 1,
-        nextDisabled: busy || pageNumber >= pageCount
+        previousDisabled: busy || displayedPage <= 1,
+        nextDisabled: busy || displayedPage >= pageCount
       }
     };
   }
@@ -96,6 +100,12 @@ export function createHistoryListWorkflow(
   function publish() {
     snapshot = deriveSnapshot();
     for (const listener of listeners) listener();
+  }
+
+  function setRequestedPage(page: number) {
+    pageNumber = page;
+    if ('data' in state) staleRows = true;
+    else state = { phase: 'initial-loading' };
   }
 
   async function loadHistory(): Promise<void> {
@@ -119,15 +129,15 @@ export function createHistoryListWorkflow(
         Math.ceil(data.summary.runs / HISTORY_PAGE_SIZE)
       );
       if (pageNumber > lastPage) {
-        pageNumber = lastPage;
-        state = { phase: 'initial-loading' };
-        options.replacePage(lastPage);
+        setRequestedPage(lastPage);
+        options.replacePage(lastPage, filter);
         await loadHistory();
         return;
       }
       staleRows = false;
       state = {
         phase: data.runs.length ? 'ready-content' : 'ready-empty',
+        page: pageNumber,
         data,
         refresh: { phase: 'idle' }
       };
@@ -174,11 +184,9 @@ export function createHistoryListWorkflow(
     const nextPage = parseHistoryPage(String(page));
     const filterChanged = !sameFilter(filter, nextFilter);
     if (pageNumber === nextPage && !filterChanged) return;
-    pageNumber = nextPage;
+    setRequestedPage(nextPage);
     filter = nextFilter;
     historyRequest = null;
-    if (filterChanged && 'data' in state) staleRows = true;
-    else state = { phase: 'initial-loading' };
     publish();
     await refresh();
   }

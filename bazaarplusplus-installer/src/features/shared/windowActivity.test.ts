@@ -19,9 +19,15 @@ const eventApi = vi.hoisted(() => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => eventApi);
 vi.mock('../../api/runtime', () => ({ hasTauriRuntime: vi.fn(() => false) }));
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.mocked(hasTauriRuntime).mockReturnValue(false);
 });
+
+function dispatch(event: string) {
+  const target = event === 'focus' ? window : document;
+  target.dispatchEvent(new Event(event));
+}
 
 describe('window resume', () => {
   it('falls back to browser focus if native registration fails', async () => {
@@ -40,24 +46,41 @@ describe('window resume', () => {
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  it('refreshes on visible/focus events and stops after disposal', () => {
+  it.each([
+    { events: ['focus'] },
+    { events: ['visibilitychange'] },
+    { events: ['focus', 'visibilitychange'] },
+    { events: ['visibilitychange', 'focus'] }
+  ])('reports one resume for $events within 100 ms', ({ events }) => {
+    const [first, second] = events;
+    vi.useFakeTimers();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const resumed = vi.fn();
     const dispose = observeWindowResume(resumed);
-    const visibility = vi.spyOn(document, 'visibilityState', 'get');
-    visibility.mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(resumed).not.toHaveBeenCalled();
-    visibility.mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
+    dispatch(first);
+    expect(resumed).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(99);
+    if (second) dispatch(second);
+    vi.advanceTimersByTime(101);
+    expect(resumed).toHaveBeenCalledOnce();
+    dispose();
+    dispatch(first);
+    expect(resumed).toHaveBeenCalledOnce();
+  });
+
+  it('reports distinct resumes more than 100 ms apart', () => {
+    vi.useFakeTimers();
+    const resumed = vi.fn();
+    const dispose = observeWindowResume(resumed);
+    window.dispatchEvent(new Event('focus'));
+    vi.advanceTimersByTime(101);
     window.dispatchEvent(new Event('focus'));
     expect(resumed).toHaveBeenCalledTimes(2);
     dispose();
-    document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event('focus'));
-    expect(resumed).toHaveBeenCalledTimes(2);
   });
 
   it('uses native focus and releases a listener whose registration finishes after disposal', async () => {
+    vi.useFakeTimers();
     vi.mocked(hasTauriRuntime).mockReturnValue(true);
     let focused!: (event: TauriEvent<boolean>) => void;
     let registered!: (stop: () => void) => void;
@@ -73,11 +96,11 @@ describe('window resume', () => {
     expect(resumed).not.toHaveBeenCalled();
     focused({ event: 'tauri://focus', id: 1, payload: true });
     expect(resumed).toHaveBeenCalledOnce();
-    // An uncovered window becomes visible without gaining focus.
+    // A single restore may report both native focus and visibility.
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(resumed).toHaveBeenCalledTimes(2);
+    expect(resumed).toHaveBeenCalledOnce();
     dispose();
     focused({ event: 'tauri://focus', id: 1, payload: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -85,7 +108,7 @@ describe('window resume', () => {
     registered(stopped);
     await Promise.resolve();
     expect(stopped).toHaveBeenCalledOnce();
-    expect(resumed).toHaveBeenCalledTimes(2);
+    expect(resumed).toHaveBeenCalledOnce();
   });
 
   it('names the event the native side emits after hiding to the tray', () => {
