@@ -4,13 +4,13 @@
 
 # BazaarPlusPlus
 
-**Born of Passion** · An in-game mod for [_The Bazaar_](https://www.playthebazaar.com) on Windows, macOS, and Android
+**Born of Passion** · An in-game mod for [_The Bazaar_](https://www.playthebazaar.com) on Windows, macOS, Android, and iOS
 
 [中文](README.md) · [Website](https://bazaarplusplus.com) · [Download](https://bazaarplusplus.com/download?lang=en) · [Tutorial](https://bazaarplusplus.com/tutorial?lang=en) · [Release Notes](https://github.com/BazaarPlusPlus/BazaarPlusPlus/releases) · [Ko-fi](https://ko-fi.com/cauyxy)
 
 [![Version](https://img.shields.io/badge/version-6.8.2-6dd9a0?style=flat-square)](https://bazaarplusplus.com)
 [![License](https://img.shields.io/badge/license-MIT-e8c87a?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android-c1875a?style=flat-square)](https://bazaarplusplus.com/download?lang=en)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-c1875a?style=flat-square)](https://bazaarplusplus.com/download?lang=en)
 
 </div>
 
@@ -24,23 +24,24 @@ Get the package for your platform from the [download page](https://bazaarplusplu
 
 - **Windows / macOS**: close the game, run the installer, then launch the game once. The **Card Collection** button on the main menu means it worked. The installer also repairs, uninstalls, and updates.
 - **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 11+), and start the game from BazaarPlusPlus. Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
+- **iOS (beta)**: supports iPhone and iPad (iOS 15+) via TestFlight or local builds (see [`bazaarplusplus-ios/`](bazaarplusplus-ios/)). Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
 - **Linux / Steam Proton (unofficial community build)**: community-maintained at [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases). Report problems on that fork's [Issues](https://github.com/yceachan/BazaarPlusPlus/issues).
 
 ## Features
 
-Desktop includes Windows and macOS. ✅ supported　◐ partial　— not available
+Desktop includes Windows and macOS. ✅ supported　— not available
 
-| Feature                                           | Desktop |            Android             |
-| ------------------------------------------------- | :-----: | :----------------------------: |
-| Card collection and ten-win build recommendations |   ✅    |               ✅               |
-| Run history, favorites, and notes                 |   ✅    |               ✅               |
-| Combat replays and Ghost Battles                  |   ✅    |               ✅               |
-| Combat status bar and speed controls              |   ✅    |               ✅               |
-| Enchant, upgrade, and detailed previews           |   ✅    | ◐ controls and content differ  |
-| In-run voice subtitles                            |   ✅    |               ✅               |
-| Replay recording                                  |   ✅    |               —                |
-| Automatic end-of-run screenshots                  |   ✅    | ◐ only with BazaarDB upload on |
-| OBS stream overlay                                |   ✅    |               —                |
+| Feature                                           | Desktop | Android | iOS |
+| ------------------------------------------------- | :-----: | :-----: | :-: |
+| Card collection and ten-win build recommendations |   ✅    |   ✅    | ✅  |
+| Run history, favorites, and notes                 |   ✅    |   ✅    | ✅  |
+| Combat replays and Ghost Battles                  |   ✅    |   ✅    | ✅  |
+| Combat status bar and speed controls              |   ✅    |   ✅    | ✅  |
+| Enchant, upgrade, and detailed previews           |   ✅    |   ✅    | ✅  |
+| In-run voice subtitles                            |   ✅    |   ✅    | ✅  |
+| Replay recording                                  |   ✅    |    —    |  —  |
+| Automatic end-of-run screenshots                  |   ✅    |   ✅    | ✅  |
+| OBS stream overlay                                |   ✅    |    —    |  —  |
 
 - **Background upload & website**: runs and replays upload outside active runs to power Ghost Battles and the website's [hero statistics](https://bazaarplusplus.com/heroes?lang=en); the website also hosts the [game codex](https://bazaarplusplus.com/codex?lang=en). Battle data with account IDs and display names removed may be kept longer for analysis and research.
 - **BPP Account & reviews**: once bound, view your ranked runs uploaded in the last 8 days, inspect encounter-choice reviews, and optionally create 30-day public share links; runs expire with the uploaded data, while earned titles and achievements are kept permanently.
@@ -50,9 +51,10 @@ Desktop includes Windows and macOS. ✅ supported　◐ partial　— not availa
 
 | Directory                                                | Contents                                                                                                                                                                                                         |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | The in-game mod: shared Core, desktop BepInEx Host, Android LemonLoader Host                                                                                                                                     |
+| [`bazaarplusplus-mod/`](bazaarplusplus-mod/)             | The in-game mod: shared Core, desktop BepInEx Host, Android LemonLoader Host, and iOS Mono Host                                                                                                                  |
 | [`bazaarplusplus-installer/`](bazaarplusplus-installer/) | Desktop installer (Tauri 2 + React)                                                                                                                                                                              |
 | [`bazaarplusplus-android/`](bazaarplusplus-android/)     | Android app: launches the official game and loads the mod                                                                                                                                                        |
+| [`bazaarplusplus-ios/`](bazaarplusplus-ios/)             | iOS app: runs the game and loads the mod on iPhone and iPad                                                                                                                                                      |
 | [`bazaarplusplus-server/`](bazaarplusplus-server/)       | Cloudflare Worker: Bundle upload, Ghost discovery, BazaarDB delivery, BPP Accounts, and Records                                                                                                                  |
 | [`bazaarplusplus-bot/`](bazaarplusplus-bot/)             | QQ commands, account bindings, and player report images                                                                                                                                                          |
 | [`bazaarplusplus-analyzer/`](bazaarplusplus-analyzer/)   | Turns Bundles into hero and build snapshots                                                                                                                                                                      |
