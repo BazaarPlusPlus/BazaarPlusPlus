@@ -8,12 +8,8 @@ using Managers.Login;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using TheBazaar.Auth;
-using TheBazaar.Inputs;
 using TheBazaar.Steam;
-using TheBazaar.UI.Components;
-using TheBazaar.UI.Menu;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Patches.Ios;
 
@@ -24,8 +20,6 @@ namespace BazaarPlusPlus.Patches.Ios;
 /// </summary>
 internal static class IosDirectLoginConfig
 {
-    internal static bool IsEnabled => HostPlatformKey.IsIos;
-
     /// <summary>
     /// Client platform sent to <c>api.playthebazaar.com</c> with <see cref="Storefront.Direct"/>.
     /// Live API verification against 1.0.13639 confirmed <c>("ios", "direct")</c> returns
@@ -34,8 +28,6 @@ internal static class IosDirectLoginConfig
     /// so the game keeps its mobile HUD and touch layouts.
     /// </summary>
     internal static ClientPlatform SdkClientPlatform { get; set; } = ClientPlatform.Macos;
-
-    internal const string WebStoreUrl = "https://playthebazaar.com";
 }
 
 /// <summary>
@@ -48,7 +40,7 @@ internal static class IosDirectLoginConfig
 internal static class IosSkipSteamInitializePlatformPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref Task __result)
@@ -63,7 +55,7 @@ internal static class IosSkipSteamInitializePlatformPatch
 internal static class IosSkipSteamInitializePatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref Task __result)
@@ -78,7 +70,7 @@ internal static class IosSkipSteamInitializePatch
 internal static class IosDirectStorefrontPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref Storefront __result)
@@ -97,7 +89,7 @@ internal static class IosDirectStorefrontPatch
 internal static class IosClientPlatformOverridePatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref ClientPlatform __result)
@@ -112,7 +104,7 @@ internal static class IosClientPlatformOverridePatch
 internal static class IosNotSteamBuildPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result)
@@ -130,7 +122,7 @@ internal static class IosNotSteamBuildPatch
 internal static class IosDirectAutoLoginPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(
@@ -163,7 +155,7 @@ internal static class IosDirectAutoLoginPatch
 internal static class IosDirectLoginStatesPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPostfix]
     private static void Postfix(
@@ -197,7 +189,7 @@ internal static class IosDirectLoginStatesPatch
 internal static class IosAccountOptionsFallbackPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(AccountOptionsState.OnEnter))]
@@ -237,136 +229,12 @@ internal static class IosAccountOptionsFallbackPatch
 internal static class IosSideloadAccountSessionPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result)
     {
         __result = true;
-        return false;
-    }
-}
-
-/// <summary>
-/// Stops <see cref="InputSchemeTracker"/> from spawning <c>DetectSteamDeckAsync</c>, which would
-/// otherwise yield every frame forever while <see cref="SteamModule.Initialized"/> stays false.
-/// </summary>
-[HarmonyPatch(typeof(InputSchemeTracker), "DetectSteamDeck")]
-internal static class IosSkipSteamDeckDetectionPatch
-{
-    [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
-
-    [HarmonyPrefix]
-    private static bool Prefix(InputSchemeTracker __instance)
-    {
-        __instance._steamDeckResolved = true;
-        return false;
-    }
-}
-
-/// <summary>
-/// Restores iOS Settings controls that the macOS Steam build hides in
-/// <c>OptionsDialogController.OnEnable</c>: the Account / Log Out button (for Tempo Direct Login)
-/// and <c>AlternativeInputToggle</c> (Advanced Mode under Mobile -&gt; Input Mode).
-/// </summary>
-[HarmonyPatch(typeof(OptionsDialogController))]
-internal static class IosSettingsAccountButtonPatch
-{
-    [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
-
-    [HarmonyPostfix]
-    [HarmonyPatch("OnEnable")]
-    private static void OnEnablePostfix(OptionsDialogController __instance)
-    {
-        RestoreAccountButton(__instance);
-        RestoreAlternativeInputToggle(__instance);
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch("OnDisable")]
-    private static void OnDisablePrefix(OptionsDialogController __instance)
-    {
-        var button = __instance.LogOutButton;
-        if (button != null)
-            button.onClick.RemoveListener(__instance.OnLogOutButtonClick);
-        DetachAlternativeInputToggle(__instance);
-    }
-
-    private static void RestoreAccountButton(OptionsDialogController instance)
-    {
-        var button = instance.LogOutButton;
-        if (button == null)
-            return;
-        var signedIn =
-            Services.TryGet<AccountSessionCoordinator>(out _) is { } session
-            && session.Player.SignedIn;
-        button.gameObject.SetActive(signedIn);
-        button.onClick.RemoveListener(instance.OnLogOutButtonClick);
-        if (signedIn)
-            button.onClick.AddListener(instance.OnLogOutButtonClick);
-    }
-
-    internal static void RestoreAlternativeInputToggle(OptionsDialogController instance)
-    {
-        var altToggle = instance.AlternativeInputToggle;
-        if (altToggle == null)
-            return;
-        var alternative = PlayerPreferences.Data.AlternativeInput;
-        SyncSiblingGroupToggles(altToggle, alternative);
-        altToggle.SetIsOnWithoutNotify(alternative);
-        altToggle.gameObject.SetActive(true);
-        SyncSiblingGroupToggles(altToggle, alternative);
-        altToggle.SetIsOnWithoutNotify(alternative);
-        if (altToggle is BazaarToggleController altController)
-            altController.SetSelected(alternative);
-        altToggle.onValueChanged.RemoveListener(OnAlternativeInputChanged);
-        altToggle.onValueChanged.AddListener(OnAlternativeInputChanged);
-    }
-
-    internal static void DetachAlternativeInputToggle(OptionsDialogController instance)
-    {
-        var altToggle = instance.AlternativeInputToggle;
-        if (altToggle != null)
-            altToggle.onValueChanged.RemoveListener(OnAlternativeInputChanged);
-    }
-
-    private static void SyncSiblingGroupToggles(Toggle altToggle, bool alternative)
-    {
-        var group = altToggle.group;
-        if (group == null)
-            return;
-        var scope = altToggle.transform.parent?.parent ?? altToggle.transform.parent;
-        if (scope == null)
-            return;
-        foreach (var sibling in scope.GetComponentsInChildren<Toggle>(true))
-        {
-            if (sibling == null || sibling == altToggle || sibling.group != group)
-                continue;
-            sibling.SetIsOnWithoutNotify(!alternative);
-            if (sibling is BazaarToggleController controller)
-                controller.SetSelected(!alternative);
-        }
-    }
-
-    internal static void OnAlternativeInputChanged(bool isOn)
-    {
-        PlayerPreferences.Data.AlternativeInput = isOn;
-    }
-}
-
-/// <summary>Replaces the <c>steam://openurl/...</c> demo link with an HTTPS URL on iOS.</summary>
-[HarmonyPatch(typeof(MainMenuDemoPopup), "OnPageOpen")]
-internal static class IosDemoPopupWebUrlPatch
-{
-    [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
-
-    [HarmonyPrefix]
-    private static bool Prefix()
-    {
-        Application.OpenURL(IosDirectLoginConfig.WebStoreUrl);
         return false;
     }
 }

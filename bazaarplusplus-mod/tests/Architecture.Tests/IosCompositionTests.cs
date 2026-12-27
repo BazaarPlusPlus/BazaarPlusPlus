@@ -263,6 +263,9 @@ public sealed class IosCompositionTests
                 op => op.Targets("UnityEngine.Application", "set_targetFrameRate")
             );
             Assert.Contains(graphics, op => op.TargetMember == "set_RenderScale");
+            const string signals = "BazaarPlusPlus.Host.MobilePowerSignals";
+            Assert.Contains(graphics, op => op.Targets(signals, "Update"));
+            Assert.Contains(graphics, op => op.Targets(signals, "Reset"));
             Assert.Contains(
                 graphics,
                 op => op.Targets("BazaarPlusPlus.Host.Ios.IosQualityOverrides", "Apply")

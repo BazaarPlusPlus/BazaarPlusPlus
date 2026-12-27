@@ -1,6 +1,7 @@
 #pragma warning disable CS0436
 #nullable enable
 using BazaarGameShared.Domain.Core.Types;
+using BazaarPlusPlus.Host;
 using HarmonyLib;
 using TheBazaar;
 
@@ -10,13 +11,13 @@ namespace BazaarPlusPlus.Patches.Ios;
 /// Disables desktop intro and hero trailers on the iOS Mono host so stripping the 466 MB
 /// <c>trailers_assets_all.bundle</c> never stalls boot, triggers <c>Events.PlayingTrailer</c>
 /// (which hides <c>MainMenuController</c> children), or loads missing <c>VideoClip</c> assets.
-/// Every patch gates on <see cref="IosDirectLoginConfig.IsEnabled"/> in <c>[HarmonyPrepare]</c>.
+/// Every patch gates on <see cref="HostPlatformKey.IsIos"/> in <c>[HarmonyPrepare]</c>.
 /// </summary>
 [HarmonyPatch(typeof(Config), nameof(Config.DisableCinematics), MethodType.Getter)]
 internal static class IosDisableCinematicsPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result)
@@ -35,7 +36,7 @@ internal static class IosDisableCinematicsPatch
 internal static class IosSkipTrailersPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     [HarmonyPatch("CheckForTrailers")]

@@ -41,7 +41,7 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
             UnsubscribeApplicationLowMemory,
             () => heroBundlePreloader?.ReleaseForMemoryPressure() == true,
             CollectionPanelMount.ReleaseClosedCacheForMemoryPressure,
-            static () => TouchGraphics.IsPlayingCombatOrReplay(AppState.CurrentState),
+            static () => MobilePowerSignals.IsPlayingCombatOrReplay(AppState.CurrentState),
             static () => Time.realtimeSinceStartup,
             static () => Resources.UnloadUnusedAssets()
         ) { }

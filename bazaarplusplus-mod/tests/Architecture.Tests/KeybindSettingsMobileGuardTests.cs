@@ -8,6 +8,7 @@ public sealed class KeybindSettingsMobileGuardTests
     private const string RefreshSupport =
         "BazaarPlusPlus.Patches.Settings.BppKeybindSettingsPatchSupport";
     private const string TouchPlatform = "BazaarPlusPlus.GameInterop.Touch.TouchPlatform";
+    private const string HostPlatformKey = "BazaarPlusPlus.Host.HostPlatformKey";
     private const string IosDirectLoginConfig = "BazaarPlusPlus.Patches.Ios.IosDirectLoginConfig";
 
     // A mobile platform adds no key rows. Every patch that starts the key-row refresh must skip
@@ -46,10 +47,10 @@ public sealed class KeybindSettingsMobileGuardTests
     }
 
     [Fact]
-    public void Every_ios_direct_login_patch_gates_on_ios_host_in_prepare()
+    public void Every_ios_patch_gates_on_ios_host_in_prepare()
     {
         ArchitectureRules.Holds(
-            "Every iOS Direct Login patch class must guard Prepare() on IosDirectLoginConfig.IsEnabled "
+            "Every iOS patch class must guard Prepare() on HostPlatformKey.IsIos "
                 + "so desktop Steam and Android builds never run it.",
             build =>
             {
@@ -69,7 +70,7 @@ public sealed class KeybindSettingsMobileGuardTests
                         !type.Methods.Any(method =>
                             method.Name == "Prepare"
                             && method.Instructions.Any(op =>
-                                op.Targets(IosDirectLoginConfig, "get_IsEnabled")
+                                op.Targets(HostPlatformKey, "get_IsIos")
                             )
                         )
                     )
