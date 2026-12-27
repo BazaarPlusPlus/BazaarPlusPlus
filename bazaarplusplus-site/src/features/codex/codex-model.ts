@@ -226,19 +226,6 @@ export function filterIndexedCards(
   return out;
 }
 
-export function filterCards(
-  cards: Record<string, CardDefinition> | undefined,
-  englishName: (id: string) => string | null,
-  tagLabels: Record<string, string>,
-  type: 'Item' | 'Skill',
-  query: CodexQuery
-): CodexCardRow[] {
-  return filterIndexedCards(
-    indexCodexCards(cards, englishName, tagLabels, type),
-    query
-  );
-}
-
 export function indexCodexEncounters(
   encounters: Record<string, EncounterDefinition> | undefined,
   nameOf: (id: string) => string | null,
@@ -345,16 +332,4 @@ export function filterIndexedEncounters(
   }
 
   return out;
-}
-
-export function filterEncounters(
-  encounters: Record<string, EncounterDefinition> | undefined,
-  nameOf: (id: string) => string | null,
-  englishName: (id: string) => string | null,
-  query: CodexQuery
-): CodexEncounterRow[] {
-  return filterIndexedEncounters(
-    indexCodexEncounters(encounters, nameOf, englishName),
-    query
-  );
 }

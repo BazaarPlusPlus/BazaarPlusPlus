@@ -58,7 +58,7 @@ All errors use the same envelope as V5:
 
 Match on the HTTP status, `code`, and `retryable`; do not match on `message`. `details` is optional. Every response carries an `X-Request-Id` header; include it when you report a problem.
 
-An OpenAPI 3.1 document is served at [`/openapi.json`](https://mod-api-v6.bazaarplusplus.com/openapi.json), with an interactive reference at [`/docs`](https://mod-api-v6.bazaarplusplus.com/docs).
+See the [API reference](api-reference.md) for the wire contract. Production disables the interactive reference at `/docs` and the OpenAPI document at `/openapi.json` by default.
 
 ### `GET /bazaardb/bundles`
 

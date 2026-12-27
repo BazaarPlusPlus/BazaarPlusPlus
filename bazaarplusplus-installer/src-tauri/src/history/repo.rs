@@ -9,6 +9,7 @@ use crate::history::dto::HistoryKeyCard;
 use crate::history::dto::HistoryRunDetail as HistoryRunDetailDto;
 use crate::history::files::{remove_video_file, resolve_screenshot_path, resolve_stored_path};
 use crate::history::filter::RunQuery;
+use crate::history::final_board;
 use crate::history::mapper::{map_run_to_detail_row, map_run_to_list_row};
 use crate::history::queries::{
     self, list_run_rows, load_battle_rows, load_battle_video_ref, load_run_row, local_player_name,
@@ -45,7 +46,7 @@ pub fn list_history_runs(
     let mut db = open_connection(database_path)?;
     let conn = db.transaction()?;
     let stamp = stamp.pin_matches(&conn)?.then_some(stamp);
-    let page = super::final_board::page_context(&conn, stamp, query)?;
+    let page = final_board::page_context(&conn, stamp, query)?;
     let effective_limit =
         i64::try_from(limit.max(1)).map_err(|err| HistoryReadError::Failed(err.to_string()))?;
     let effective_offset =
@@ -57,7 +58,7 @@ pub fn list_history_runs(
         .collect::<Vec<_>>();
     let screenshot_ids = primary_screenshot_ids(&conn, &run_ids)?;
 
-    let mut page_boards = queries::load_page_boards(&conn, &run_ids)?;
+    let mut page_boards = final_board::load_page_boards(&conn, &run_ids)?;
     drop(conn);
     super::battle_cards::resolve_card_titles(page_boards.values_mut().flatten(), card_names);
     let runs = rows

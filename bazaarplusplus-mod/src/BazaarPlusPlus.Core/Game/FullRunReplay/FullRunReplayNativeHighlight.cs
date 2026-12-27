@@ -81,13 +81,13 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
     private TCardVfx? _highlightedCardVfx;
     private bool _ownsFocusIndicator;
     private bool _focusIndicatorDisplaced;
-    private bool _nativeHighlightActive;
 
     public string? HighlightedInstanceId => _highlightedInstanceId;
 
     public bool OwnsFocusIndicator => _ownsFocusIndicator;
 
-    public bool NativeHighlightActive => _nativeHighlightActive;
+    public bool NativeHighlightActive =>
+        _highlightedEncounterVfx != null || _highlightedCardVfx != null || _ownsFocusIndicator;
 
     /// <summary>
     /// Synchronizes the native 3D highlight with <paramref name="targetInstanceId"/>.
@@ -116,7 +116,7 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         )
         {
             RefreshActiveState(liveCard);
-            return _nativeHighlightActive;
+            return NativeHighlightActive;
         }
 
         Clear();
@@ -137,9 +137,7 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         if (adapter.TryShowFocusIndicator(liveCard))
             _ownsFocusIndicator = true;
 
-        _nativeHighlightActive =
-            _highlightedEncounterVfx != null || _highlightedCardVfx != null || _ownsFocusIndicator;
-        return _nativeHighlightActive;
+        return NativeHighlightActive;
     }
 
     private void RefreshActiveState(TCard liveCard)
@@ -173,9 +171,6 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         {
             _ownsFocusIndicator = true;
         }
-
-        _nativeHighlightActive =
-            _highlightedEncounterVfx != null || _highlightedCardVfx != null || _ownsFocusIndicator;
     }
 
     public void Clear()
@@ -207,6 +202,5 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         _focusIndicatorDisplaced = false;
         _highlightedCard = null;
         _highlightedInstanceId = null;
-        _nativeHighlightActive = false;
     }
 }
