@@ -71,16 +71,16 @@ public sealed class TouchGraphicsTests : IDisposable
             scale.ResolveChoiceState!("en").Options
         );
         Assert.Equal(
-            new[] { "30 FPS · Battery saver", "Auto · Adaptive", "60 FPS · Smooth" },
+            new[] { "30 FPS · Battery saver", "Auto · Adaptive", "60 FPS · Smooth", "Follow game" },
             rate.ResolveChoiceState!("en").Options
         );
         Assert.Equal(
-            new[] { "30 帧 · 省电", "自动 · 自适应", "60 帧 · 流畅" },
+            new[] { "30 帧 · 省电", "自动 · 自适应", "60 帧 · 流畅", "跟随游戏" },
             rate.ResolveChoiceState!("zh-CN").Options
         );
         L.Install(() => "zh-CN", () => BppChineseLocaleMode.Taiwan);
         Assert.Equal(
-            new[] { "30 幀 · 省電", "自動 · 自適應", "60 幀 · 流暢" },
+            new[] { "30 幀 · 省電", "自動 · 自適應", "60 幀 · 流暢", "跟隨遊戲" },
             rate.ResolveChoiceState!("zh-CN").Options
         );
 
@@ -105,6 +105,12 @@ public sealed class TouchGraphicsTests : IDisposable
         scale.SelectStandardChoice(3);
         Assert.Equal(0.5f, graphics.RenderScale);
         scale.SelectStandardChoice(0);
+        rate.SelectStandardChoice(3);
+        Assert.Equal(TouchFrameRateMode.Game, graphics.FrameRateMode);
+        Assert.Equal(
+            TouchFrameRateMode.Game,
+            new TouchGraphicsSettings(IniSettingsStore.Open(_path)).FrameRateMode
+        );
         rate.SelectStandardChoice(0);
         Assert.Null(graphics.RenderScale);
         Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
@@ -117,6 +123,8 @@ public sealed class TouchGraphicsTests : IDisposable
     [InlineData("Auto", "Auto")]
     [InlineData("60", "Smooth60")]
     [InlineData("30", "Battery30")]
+    [InlineData("Game", "Game")]
+    [InlineData("120", "Game")]
     public void Legacy_and_current_frame_rate_config_values_load_cleanly(
         string raw,
         string expectedMode
@@ -236,6 +244,110 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(idle, governor.TickIdleFrameInterval(3, true, false, target));
         Assert.Equal(1, governor.TickIdleFrameInterval(0, false, false, target));
         Assert.Equal(1, governor.TickIdleFrameInterval(2, true, false, target));
+    }
+
+    [Fact]
+    public void Smooth_and_game_fps_modes_keep_gameplay_fluid_and_floor_idle_pacing_at_30_fps()
+    {
+        var governor = new TouchPowerGovernor();
+        governor.PollThermal(0, () => 0, () => 0);
+
+        // Smooth 60 during active gameplay: stays full 60 FPS past 2.5s and 14s, then floors at 30 FPS (interval 2)
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(
+                14f,
+                true,
+                false,
+                60,
+                TouchFrameRateMode.Smooth60,
+                staticScreen: false
+            )
+        );
+        Assert.Equal(
+            2,
+            governor.TickIdleFrameInterval(
+                1.5f,
+                true,
+                false,
+                60,
+                TouchFrameRateMode.Smooth60,
+                staticScreen: false
+            )
+        );
+        // Never drops to 15 FPS (interval 4) even after 60s
+        Assert.Equal(
+            2,
+            governor.TickIdleFrameInterval(
+                60f,
+                true,
+                false,
+                60,
+                TouchFrameRateMode.Smooth60,
+                staticScreen: false
+            )
+        );
+
+        // Static menu/end-of-run screen eases to 30 FPS after 5s; at 120 FPS interval is 4 (30 FPS)
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(
+                0f,
+                true,
+                true,
+                120,
+                TouchFrameRateMode.Game,
+                staticScreen: true
+            )
+        );
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(
+                4.5f,
+                true,
+                false,
+                120,
+                TouchFrameRateMode.Game,
+                staticScreen: true
+            )
+        );
+        Assert.Equal(
+            4,
+            governor.TickIdleFrameInterval(
+                0.6f,
+                true,
+                false,
+                120,
+                TouchFrameRateMode.Game,
+                staticScreen: true
+            )
+        );
+
+        // Follow game resolves 120 FPS when nominal and respects thermal / Low Power Mode caps
+        Assert.Equal(
+            120,
+            governor.ResolveTargetFrameRate(TouchFrameRateMode.Game, 0.016f, false, 120)
+        );
+        Assert.Equal(
+            TouchFrameRateMode.Game,
+            TouchGraphicsSettings.ModeForGamePreference(120, videoSynchronization: false)
+        );
+        Assert.Equal(
+            TouchFrameRateMode.Smooth60,
+            TouchGraphicsSettings.ModeForGamePreference(60, videoSynchronization: false)
+        );
+        Assert.Equal(
+            TouchFrameRateMode.Battery30,
+            TouchGraphicsSettings.ModeForGamePreference(30, videoSynchronization: false)
+        );
+        Assert.Equal(120, TouchGraphicsSettings.ResolveGamePreferredFrameRate(120, false, 120));
+        Assert.Equal(120, TouchGraphicsSettings.ResolveGamePreferredFrameRate(60, true, 120));
+
+        governor.PollThermal(2.5f, () => 2, () => 0);
+        Assert.Equal(
+            30,
+            governor.ResolveTargetFrameRate(TouchFrameRateMode.Game, 0.016f, false, 120)
+        );
     }
 
     [Fact]

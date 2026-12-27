@@ -189,7 +189,8 @@ class MonoPatchTests(unittest.TestCase):
             subprocess.run([MCS, '-unsafe', '-target:library', '-out:Caller.dll', '-r:Native.dll',
                             fixture / 'Caller.cs'], cwd=work, check=True)
             exclude = work / 'exclude'
-            exclude.write_text('Caller:06000003\n')  # ExcludedStateMachine.Step
+            # 06000003: ExcludedStateMachine.Step, 06000008: Caller.CallFiveObjectsFromInterp
+            exclude.write_text('Caller:06000003\nCaller:06000008\n')
             env = dict(os.environ, MONO_PATH=str(work), MONO_AOT_EXCLUDE_FILE=str(exclude))
             for name in ('mscorlib', 'Caller'):
                 subprocess.run([compiler, f'--aot={mono_aot.FLAGS},outfile={name}.s', name + '.dll'],
@@ -198,6 +199,8 @@ class MonoPatchTests(unittest.TestCase):
             asm = (work / 'Caller.s').read_text()
             self.assertIn('OtherStruct_Step:', asm)
             self.assertNotIn('\nExcludedStateMachine_Step:', asm)
+            self.assertIn('Caller_AotFiveObjects', asm)
+            self.assertNotIn('\nCaller_CallFiveObjectsFromInterp', asm)
             self.link(work / 'runtime', fixture / 'host.c', work / 'Caller.o', work / 'mscorlib.o')
             subprocess.run([work / 'runtime'], cwd=work, env=env, check=True, timeout=30)
 

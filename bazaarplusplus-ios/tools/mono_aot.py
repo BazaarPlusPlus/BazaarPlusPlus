@@ -57,7 +57,7 @@ COMPILER_EXCLUDES = {
     'UnityEngine.CoreModule:06002be4': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned3',
 }
 FLAGS = 'full,interp,deterministic,asmonly,static,mtriple=arm64-ios,nopagetrampolines'
-POOLS = (',ntrampolines=32768,nrgctx-trampolines=131072,nimt-trampolines=32768'
+POOLS = (',ntrampolines=131072,nrgctx-trampolines=131072,nimt-trampolines=32768'
          ',nunbox-arbitrary-trampolines=16384,ngsharedvt-trampolines=8192')
 
 

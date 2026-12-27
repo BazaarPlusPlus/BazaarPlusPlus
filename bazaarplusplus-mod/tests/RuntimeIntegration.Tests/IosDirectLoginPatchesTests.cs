@@ -288,6 +288,7 @@ public sealed class IosDirectLoginPatchesTests
         Type[] touchPatchTypes =
         [
             typeof(TouchCardPressPatches),
+            typeof(TouchCardPressFallbackPatches),
             typeof(TouchCollectionsShelfPatch),
             typeof(TouchScreenFillCameraPatch),
             typeof(TouchEnchantPreviewPatches),
@@ -301,6 +302,74 @@ public sealed class IosDirectLoginPatchesTests
                 $"{patchType.FullName} resolved zero target methods against the managed snapshot."
             );
         }
+    }
+
+    [Fact]
+    public void Touch_card_press_fallback_disables_itself_when_native_mobile_press_is_present()
+    {
+        Assert.True(TouchCardPress.HasNativeMobilePress());
+        Assert.False(TouchCardPress.HasNativeMobilePress(typeof(LegacyEmptyCardControllerStub)));
+
+        var cache = typeof(TouchPlatform).GetField(
+            "_isMobile",
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+        var previous = cache.GetValue(null);
+        try
+        {
+            cache.SetValue(null, true);
+            var tooltipPrepare = typeof(TouchCardPressPatches).GetMethod(
+                "Prepare",
+                BindingFlags.NonPublic | BindingFlags.Static
+            )!;
+            var fallbackPrepare = typeof(TouchCardPressFallbackPatches).GetMethod(
+                "Prepare",
+                BindingFlags.NonPublic | BindingFlags.Static
+            )!;
+            Assert.True((bool)tooltipPrepare.Invoke(null, null)!);
+            Assert.False((bool)fallbackPrepare.Invoke(null, null)!);
+        }
+        finally
+        {
+            cache.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public void Ios_settings_patch_restores_alternative_input_toggle_and_binds_preference()
+    {
+        var runtime = Assembly.Load("TheBazaarRuntime");
+        var optionsType = runtime.GetType("OptionsDialogController", throwOnError: true)!;
+        var altField = optionsType.GetField(
+            "AlternativeInputToggle",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
+        );
+        Assert.NotNull(altField);
+
+        var prefsType = runtime.GetType("PreferencesData", throwOnError: true)!;
+        var altProp = prefsType.GetProperty(
+            "AlternativeInput",
+            BindingFlags.Instance | BindingFlags.Public
+        );
+        Assert.NotNull(altProp);
+        Assert.NotNull(altProp!.GetSetMethod());
+
+        var stubOptions = RuntimeHelpers.GetUninitializedObject(optionsType);
+        InvokeStatic(
+            typeof(IosSettingsAccountButtonPatch),
+            "RestoreAlternativeInputToggle",
+            [stubOptions]
+        );
+        InvokeStatic(
+            typeof(IosSettingsAccountButtonPatch),
+            "DetachAlternativeInputToggle",
+            [stubOptions]
+        );
+    }
+
+    private sealed class LegacyEmptyCardControllerStub
+    {
+        public void OnPointerUp(object? eventData) { }
     }
 
     [Fact]

@@ -48,13 +48,15 @@ public sealed class TouchVoiceSubtitleLayoutTests
             Assert.True(box.Right <= gear.Left - gap + .01f);
             var collection = TouchHudLayout.Shortcut(metrics, gear, 0, inRun: true);
             var builds = TouchHudLayout.Shortcut(metrics, gear, 1, inRun: true);
-            Assert.True(box.Right <= Math.Min(collection.Left, builds.Left) - gap + .01f);
+            var wallClockLeft = TouchHudLayout.WallClockLeft(metrics, gear);
+            var rightObstacle = Math.Min(wallClockLeft, Math.Min(collection.Left, builds.Left));
+            Assert.True(box.Right <= rightObstacle - gap + .01f);
             if (position == SubtitlePosition.TopCenter)
                 Assert.Equal(safe.CenterX, box.CenterX, .01f);
             if (position == SubtitlePosition.TopLeft)
                 Assert.Equal(safe.Left + gap, box.Left, .01f);
             if (position == SubtitlePosition.TopRight && measured != null)
-                Assert.Equal(builds.Left - gap, box.Right, .01f);
+                Assert.Equal(rightObstacle - gap, box.Right, .01f);
         }
     }
 

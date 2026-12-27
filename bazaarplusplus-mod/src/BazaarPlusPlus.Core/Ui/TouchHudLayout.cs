@@ -3,13 +3,28 @@ namespace BazaarPlusPlus.Core.Ui;
 
 public static class TouchHudLayout
 {
-    // Using the gear's width as a minimum keeps the two corner hit areas separate.
+    public const float WallClockClearanceDp = 52f;
+
+    public const float WallClockWidthRatio = 1.4f;
+
+    // The game's RealWorldClockView sits immediately left of the gameplay settings gear
+    // (170x170 gear, 16px gap, 240px right-aligned clock text in Resources_Tabs_P).
+    public static float WallClockLeft(TouchMetrics metrics, TouchRect gear) =>
+        Math.Max(
+            metrics.SafeArea.Left,
+            gear.Left - Math.Max(metrics.Dp(WallClockClearanceDp), gear.Width * WallClockWidthRatio)
+        );
+
+    // Using the gear's width as a minimum keeps the two corner hit areas separate, while clearing
+    // the native wall-clock text immediately to the left of the gear.
     public static TouchRect ShortcutBeside(TouchMetrics metrics, TouchRect gear)
     {
         var target = ShortcutSize(metrics, gear);
         var safe = metrics.SafeArea;
         var top = Math.Clamp(gear.CenterY - target / 2, safe.Top, safe.Bottom - target);
-        var right = Math.Min(gear.Left, ShortcutBelow(metrics, gear).Left) - metrics.Dp(4);
+        var right =
+            Math.Min(WallClockLeft(metrics, gear), ShortcutBelow(metrics, gear).Left)
+            - metrics.Dp(4);
         return new TouchRect(Math.Max(safe.Left, right - target), top, target, target);
     }
 
@@ -19,24 +34,29 @@ public static class TouchHudLayout
         var safe = metrics.SafeArea;
         var gap = metrics.Dp(4);
         var top = Math.Clamp(gear.CenterY - target / 2, safe.Top, safe.Bottom - target);
-        var right = gear.Left - gap - index * (target + gap);
+        var right = WallClockLeft(metrics, gear) - gap - index * (target + gap);
         return new TouchRect(Math.Max(safe.Left, right - target), top, target, target);
     }
 
-    // When Screen Fill gathers the HUD, the board reaches nearly to the gear and leaves no room below it.
+    // Stack shortcuts vertically below the settings gear so nothing sits over the native
+    // wall-clock text immediately left of the gear. When Screen Fill gathers the HUD above a
+    // raised board on 4:3/squarer screens, place them in a row left of the wall clock instead.
     public static TouchRect Shortcut(TouchMetrics metrics, TouchRect gear, int index, bool inRun) =>
         inRun && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
             ? ShortcutInRow(metrics, gear, index)
-        : index == 0 ? ShortcutBelow(metrics, gear)
-        : ShortcutBeside(metrics, gear);
+            : ShortcutBelow(metrics, gear, index);
 
-    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear)
+    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear) =>
+        ShortcutBelow(metrics, gear, 0);
+
+    public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear, int index)
     {
         var target = ShortcutSize(metrics, gear);
         var safe = metrics.SafeArea;
+        var gap = metrics.Dp(4);
         var left = Math.Clamp(gear.CenterX - target / 2, safe.Left, safe.Right - target);
-        var top = Math.Max(safe.Top, gear.Bottom + metrics.Dp(4));
-        return new TouchRect(left, top, target, target);
+        var top = Math.Max(safe.Top, gear.Bottom + gap + index * (target + gap));
+        return new TouchRect(left, Math.Min(safe.Bottom - target, top), target, target);
     }
 
     private static float ShortcutSize(TouchMetrics metrics, TouchRect gear) =>
@@ -160,7 +180,7 @@ public static class TouchHudLayout
             // native wall-clock text immediately to the left of the gear.
             exitButton = ShortcutBelow(metrics, g);
             anchored = true;
-            availableRight = Math.Min(exitButton.Left, g.Left - metrics.Dp(44)) - gap;
+            availableRight = Math.Min(exitButton.Left, WallClockLeft(metrics, g)) - gap;
         }
         else
         {

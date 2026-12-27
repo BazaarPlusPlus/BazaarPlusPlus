@@ -168,6 +168,7 @@ class BuildTests(unittest.TestCase):
         self.build()
         self.assertIn(aot.POOLS, self.calls['mscorlib'])
         self.assertNotIn('nftnptr-arg-trampolines', self.calls['mscorlib'])
+        self.assertIn('ntrampolines=131072', self.calls['mscorlib'])
         self.assertIn('nrgctx-trampolines=131072', self.calls['mscorlib'])
         self.assertIn('nimt-trampolines=32768', self.calls['mscorlib'])
         self.assertNotIn('ntrampolines=', self.calls['System'])

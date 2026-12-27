@@ -15,6 +15,7 @@ public sealed class TouchHudLayoutTests
     > Devices = new()
     {
         ["2400x1080@420 cutouts"] = (2400f, 1080f, 420f, 136f, 0f, 2128f, 1080f),
+        ["2622x1206@460 cutouts"] = (2622f, 1206f, 460f, 186f, 0f, 2250f, 1206f),
         ["2400x1080@420"] = (2400f, 1080f, 420f, 0f, 0f, 2400f, 1080f),
         ["2560x1600@420 top inset"] = (2560f, 1600f, 420f, 0f, 0f, 2560f, 1509f),
         ["2560x1600@420"] = (2560f, 1600f, 420f, 0f, 0f, 2560f, 1600f),
@@ -60,15 +61,22 @@ public sealed class TouchHudLayoutTests
         foreach (var gear in Gears(metrics))
         {
             var below = TouchHudLayout.ShortcutBelow(metrics, gear);
+            var secondBelow = TouchHudLayout.ShortcutBelow(metrics, gear, 1);
             var beside = TouchHudLayout.ShortcutBeside(metrics, gear);
-            foreach (var target in new[] { below, beside })
+            var wallClockLeft = TouchHudLayout.WallClockLeft(metrics, gear);
+            foreach (var target in new[] { below, secondBelow, beside })
             {
                 Assert.True(safe.Contains(target));
                 AssertFitsShortcut(metrics, gear, target);
                 Assert.False(target.Overlaps(gear));
             }
+            Assert.False(below.Overlaps(secondBelow));
             Assert.False(below.Overlaps(beside));
+            Assert.False(secondBelow.Overlaps(beside));
             Assert.True(below.Top >= gear.Bottom);
+            Assert.True(secondBelow.Top >= below.Bottom);
+            Assert.Equal(below.Left, secondBelow.Left, 0.01f);
+            Assert.True(beside.Right <= wallClockLeft);
             Assert.True(beside.Right <= gear.Left);
             Assert.True(beside.Top <= gear.CenterY && beside.Bottom >= gear.CenterY);
         }
@@ -103,6 +111,7 @@ public sealed class TouchHudLayoutTests
         {
             var first = TouchHudLayout.ShortcutInRow(metrics, gear, 0);
             var second = TouchHudLayout.ShortcutInRow(metrics, gear, 1);
+            var wallClockLeft = TouchHudLayout.WallClockLeft(metrics, gear);
             foreach (var target in new[] { first, second })
             {
                 Assert.True(safe.Contains(target));
@@ -115,6 +124,7 @@ public sealed class TouchHudLayoutTests
                 );
             }
             Assert.True(second.Right < first.Left);
+            Assert.True(first.Right < wallClockLeft);
             Assert.True(first.Right < gear.Left);
         }
     }
@@ -134,18 +144,18 @@ public sealed class TouchHudLayoutTests
         foreach (var gear in Gears(metrics))
         {
             Assert.Equal(
-                TouchHudLayout.ShortcutBelow(metrics, gear),
+                TouchHudLayout.ShortcutBelow(metrics, gear, 0),
                 TouchHudLayout.Shortcut(metrics, gear, 0, inRun: false)
             );
             Assert.Equal(
-                TouchHudLayout.ShortcutBeside(metrics, gear),
+                TouchHudLayout.ShortcutBelow(metrics, gear, 1),
                 TouchHudLayout.Shortcut(metrics, gear, 1, inRun: false)
             );
             for (var index = 0; index < 2; index++)
                 Assert.Equal(
-                    row ? TouchHudLayout.ShortcutInRow(metrics, gear, index)
-                        : index == 0 ? TouchHudLayout.ShortcutBelow(metrics, gear)
-                        : TouchHudLayout.ShortcutBeside(metrics, gear),
+                    row
+                        ? TouchHudLayout.ShortcutInRow(metrics, gear, index)
+                        : TouchHudLayout.ShortcutBelow(metrics, gear, index),
                     TouchHudLayout.Shortcut(metrics, gear, index, inRun: true)
                 );
         }
@@ -255,6 +265,7 @@ public sealed class TouchHudLayoutTests
             Assert.False(anchored.ExitButton.Overlaps(gear));
             Assert.False(anchored.Plaque.Overlaps(anchored.ExitButton));
             Assert.False(anchored.Plaque.Overlaps(gear));
+            Assert.True(anchored.Plaque.Right <= TouchHudLayout.WallClockLeft(metrics, gear));
             Assert.True(anchored.Drawer.Top > anchored.Plaque.Bottom);
             Assert.Equal(anchored.Plaque.Left, anchored.Drawer.Left, 0.01f);
             Assert.Equal(anchored.Plaque.Width, anchored.Drawer.Width, 0.01f);

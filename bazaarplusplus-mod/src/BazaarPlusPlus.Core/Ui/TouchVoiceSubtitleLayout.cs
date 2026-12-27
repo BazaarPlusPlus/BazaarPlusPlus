@@ -30,9 +30,15 @@ public readonly record struct TouchVoiceSubtitleLayout(
             gear ?? new TouchRect(safe.Right - metrics.Dp(20) - size, safe.Top, size, size);
         var collection = TouchHudLayout.Shortcut(metrics, anchor, 0, inRun: true);
         var builds = TouchHudLayout.Shortcut(metrics, anchor, 1, inRun: true);
+        var wallClockLeft = TouchHudLayout.WallClockLeft(metrics, anchor);
         var right =
-            Math.Min(safe.Right, Math.Min(anchor.Left, Math.Min(collection.Left, builds.Left)))
-            - gap;
+            Math.Min(
+                safe.Right,
+                Math.Min(
+                    Math.Min(anchor.Left, wallClockLeft),
+                    Math.Min(collection.Left, builds.Left)
+                )
+            ) - gap;
         var left = safe.Left + gap;
         var top = safe.Top + gap;
         var bottom = safe.Bottom - gap;
