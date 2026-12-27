@@ -967,6 +967,7 @@ describe('History thumbnails', () => {
       gameFound: true,
       progress: null,
       failed: false,
+      lastError: null,
       exportedAtMs: null,
       files: 1,
       bytes: 1

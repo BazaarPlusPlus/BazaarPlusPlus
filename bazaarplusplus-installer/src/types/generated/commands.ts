@@ -115,6 +115,8 @@ export type CardCatalogStatus = {
 	progress: CardCatalogProgress | null,
 	/**  The last export for the installed game failed. */
 	failed: boolean,
+	/**  Concise diagnostic message for the last failed export of the installed game. */
+	lastError: string | null,
 	/**  When the catalog on disk was exported, in Unix milliseconds. */
 	exportedAtMs: number | null,
 	files: number,
