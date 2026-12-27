@@ -12,15 +12,7 @@ export function LiveStashBoard({
   const catalog = useCardCatalog();
   const zh = catalog.locale === 'zh';
   const { stash_cards: cards, unlocked_stash_sockets_mask: mask } = state;
-  if (!state.stash_available || mask == null) {
-    return (
-      <div className="v2-empty-state">
-        <p className="v2-empty-detail">
-          {zh ? '等待背包数据…' : 'Waiting for stash…'}
-        </p>
-      </div>
-    );
-  }
+  if (!state.stash_available || mask == null) return null;
   return (
     <div className="v2-panel v2-current-row v2-stash-row">
       <div className="v2-rail" aria-hidden="true">

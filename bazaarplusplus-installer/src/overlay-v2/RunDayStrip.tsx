@@ -9,21 +9,11 @@ import type { Battle, Run } from './state';
 
 const BASE_DAY_COLUMNS = 13;
 
-export function RunDayStrip({
-  run,
-  battles,
-  live
-}: {
-  run: Run;
-  battles: Battle[];
-  live: boolean;
-}) {
+export function RunDayStrip({ run, battles }: { run: Run; battles: Battle[] }) {
   const { locale } = useCardCatalog();
   const zh = locale === 'zh';
   const current =
-    live &&
-    run.day != null &&
-    !battles.some((battle) => battle.day === run.day);
+    run.day != null && !battles.some((battle) => battle.day === run.day);
   const itemCount = battles.length + (current ? 1 : 0);
   if (itemCount === 0) {
     return null;

@@ -99,6 +99,9 @@ macro_rules! latest_board {
     };
 }
 
+/// Correlated subquery for run lists whose outer runs table is aliased as r.
+pub(crate) const FINAL_HAND_JSON_SQL: &str = latest_board!("s.player_hand_json", "r.run_id");
+
 const FINAL_BOARD_ITEMS: &str = concat!(
     "
     select

@@ -6,7 +6,7 @@ use crate::{
         card_names::{DatabaseStamp, GameCardNames, TitleCache, TitleStamp},
         hero::canonical_hero_id,
         mapper::map_battle_result,
-        open_connection,
+        open_connection, read_battle_card_set, FINAL_HAND_JSON_SQL,
     },
     services::paths,
 };
@@ -15,11 +15,7 @@ use chrono::DateTime;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-};
+use std::{collections::BTreeSet, fs, path::Path};
 
 const HISTORY_RUN_LIMIT: i64 = 20;
 const LEGACY_COMBAT_DELAY_MS: i64 = 25_000;
@@ -61,19 +57,9 @@ enum LiveFile {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all(deserialize = "camelCase"))]
 struct Run {
+    #[serde(skip_serializing)]
     run_id: Option<String>,
-    hero: Option<String>,
-    game_mode: Option<String>,
     day: Option<i64>,
-    hour: Option<i64>,
-    victories: Option<i64>,
-    losses: Option<i64>,
-    prestige: Option<i64>,
-    level: Option<i64>,
-    gold: Option<i64>,
-    income: Option<i64>,
-    player_rank: Option<String>,
-    player_rating: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -86,7 +72,6 @@ struct RawStashCard {
     slot: Option<u8>,
     tier: Option<String>,
     enchant: Option<String>,
-    attributes: BTreeMap<String, serde_json::Number>,
 }
 
 #[derive(Clone, Serialize)]
@@ -99,7 +84,6 @@ struct OverlayCard {
     slot: u8,
     tier: Option<String>,
     enchant: Option<String>,
-    attributes: BTreeMap<String, serde_json::Number>,
 }
 
 #[derive(Serialize)]
@@ -108,12 +92,8 @@ struct Battle {
     #[serde(skip)]
     recorded_at_ms: Option<i64>,
     day: Option<i64>,
-    hour: Option<i64>,
     result: String,
     opponent_hero: Option<String>,
-    opponent_name: Option<String>,
-    opponent_rank: Option<String>,
-    opponent_rating: Option<i64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -121,7 +101,6 @@ struct HistoryRun {
     run_id: String,
     hero: String,
     victories: Option<i64>,
-    losses: Option<i64>,
     prestige: Option<i64>,
     battle_count: Option<i64>,
     board_cards: Vec<OverlayCard>,
@@ -142,7 +121,6 @@ pub(super) struct StreamOverlayV2State {
     #[serde(skip)]
     next_reveal_at: Option<i64>,
     mode: &'static str,
-    in_run: bool,
     settings: EffectiveSettings,
     run: Option<Run>,
     battles: Vec<Battle>,
@@ -153,26 +131,8 @@ pub(super) struct StreamOverlayV2State {
     catalog_revision: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct SnapshotCardSet {
-    status: String,
-    #[serde(default)]
-    items: Vec<SnapshotCard>,
-}
-
-#[derive(Deserialize)]
-struct SnapshotCard {
-    instance_id: String,
-    template_id: String,
-    #[serde(rename = "type")]
-    kind: String,
-    size: Option<String>,
-    socket: Option<String>,
-    tier: Option<String>,
-    enchant: Option<String>,
-    name: Option<String>,
-    #[serde(default)]
-    attributes: BTreeMap<String, serde_json::Number>,
+fn board_slot(slot: Option<u8>, size: u8) -> Option<u8> {
+    slot.filter(|slot| (1..=3).contains(&size) && *slot <= 10 - size)
 }
 
 fn parse_live(bytes: Option<&[u8]>) -> LiveFile {
@@ -195,10 +155,7 @@ fn parse_live(bytes: Option<&[u8]>) -> LiveFile {
         .stash_cards
         .into_iter()
         .filter_map(|card| {
-            let slot = card.slot?;
-            if !(1..=3).contains(&card.size) || slot > 10 - card.size {
-                return None;
-            }
+            let slot = board_slot(card.slot, card.size)?;
             Some(OverlayCard {
                 instance_id: card.instance_id,
                 template_id: card.template_id,
@@ -210,7 +167,6 @@ fn parse_live(bytes: Option<&[u8]>) -> LiveFile {
                 enchant: card
                     .enchant
                     .filter(|value| !value.trim().is_empty() && value.trim() != "None"),
-                attributes: card.attributes,
             })
         })
         .collect();
@@ -220,56 +176,6 @@ fn parse_live(bytes: Option<&[u8]>) -> LiveFile {
         unlocked_stash_sockets_mask: raw.unlocked_stash_sockets_mask,
         stash_cards,
     }))
-}
-
-fn parse_board_cards(json: Option<String>) -> Vec<OverlayCard> {
-    let Some(json) = json else {
-        return Vec::new();
-    };
-    let Ok(set) = serde_json::from_str::<SnapshotCardSet>(&json) else {
-        return Vec::new();
-    };
-    if set.status != "Captured" {
-        return Vec::new();
-    }
-    let mut cards: Vec<OverlayCard> = set
-        .items
-        .into_iter()
-        .filter(|card| card.kind == "Item")
-        .filter_map(|card| {
-            let size = match card.size.as_deref() {
-                Some("Medium") => 2,
-                Some("Large") => 3,
-                _ => 1,
-            };
-            let slot = card
-                .socket
-                .as_deref()
-                .and_then(|socket| socket.strip_prefix("Socket_")?.parse::<u8>().ok())?;
-            if slot > 10 - size {
-                return None;
-            }
-            Some(OverlayCard {
-                instance_id: card.instance_id,
-                template_id: card.template_id,
-                name: card.name.filter(|name| !name.trim().is_empty()),
-                name_zh: None,
-                size,
-                slot,
-                tier: card.tier,
-                enchant: card
-                    .enchant
-                    .filter(|value| !value.trim().is_empty() && value.trim() != "None"),
-                attributes: card.attributes,
-            })
-        })
-        .collect();
-    cards.sort_by(|left, right| {
-        left.slot
-            .cmp(&right.slot)
-            .then_with(|| left.instance_id.cmp(&right.instance_id))
-    });
-    cards
 }
 
 fn stored_run(
@@ -285,9 +191,7 @@ fn stored_run(
         (None, Some(_)) => "where status = 'active'",
         (None, None) => "",
     };
-    let sql = format!("select status = 'active', run_id, hero, game_mode,
-        coalesce(final_day, day), coalesce(final_hour, hour), victories, losses, prestige, level, gold, income,
-        coalesce(final_player_rank, player_rank), coalesce(final_player_rating, player_rating)
+    let sql = format!("select status = 'active', run_id, coalesce(final_day, day)
         from runs {filter}
         order by status = 'active' desc, coalesce(ended_at_ms, last_seen_at_ms) desc, run_id desc limit 1");
     conn.query_row(&sql, rusqlite::params_from_iter(id), |row| {
@@ -295,18 +199,7 @@ fn stored_run(
             row.get(0)?,
             Run {
                 run_id: row.get(1)?,
-                hero: row.get(2)?,
-                game_mode: row.get(3)?,
-                day: row.get(4)?,
-                hour: row.get(5)?,
-                victories: row.get(6)?,
-                losses: row.get(7)?,
-                prestige: row.get(8)?,
-                level: row.get(9)?,
-                gold: row.get(10)?,
-                income: row.get(11)?,
-                player_rank: row.get(12)?,
-                player_rating: row.get(13)?,
+                day: row.get(2)?,
             },
         ))
     })
@@ -317,34 +210,23 @@ impl Run {
     fn with_fallback(self, stored: Self) -> Self {
         Self {
             run_id: self.run_id.filter(|id| !id.is_empty()).or(stored.run_id),
-            hero: self.hero.or(stored.hero),
-            game_mode: self.game_mode.or(stored.game_mode),
             day: self.day.or(stored.day),
-            hour: self.hour.or(stored.hour),
-            victories: self.victories.or(stored.victories),
-            losses: self.losses.or(stored.losses),
-            prestige: self.prestige.or(stored.prestige),
-            level: self.level.or(stored.level),
-            gold: self.gold.or(stored.gold),
-            income: self.income.or(stored.income),
-            player_rank: self.player_rank.or(stored.player_rank),
-            player_rating: self.player_rating.or(stored.player_rating),
         }
     }
 }
 
 fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
     let mut statement = conn.prepare(
-        "select battle_id, day, hour, result, lower(winner_combatant_id), opponent_hero,
-                opponent_name, opponent_rank, opponent_rating, recorded_at_ms
-         from battles where run_id = ?1 and source = 'LOCAL' and upper(combat_kind) like 'PVP%'
+        "select battle_id, day, result, lower(winner_combatant_id), opponent_hero, recorded_at_ms
+         from battles where run_id = ?1 and source = 'LOCAL' and deleted_at_ms is null
+           and upper(combat_kind) like 'PVP%'
          order by coalesce(day, 0), coalesce(hour, 0), recorded_at_ms, battle_id",
     )?;
     let rows = statement.query_map([id], |row| {
-        let result = match row.get::<_, Option<String>>(4)?.as_deref() {
+        let result = match row.get::<_, Option<String>>(3)?.as_deref() {
             Some("player") => "win".to_owned(),
             Some("opponent") => "loss".to_owned(),
-            _ => map_battle_result(row.get::<_, Option<String>>(3)?.as_deref()),
+            _ => map_battle_result(row.get::<_, Option<String>>(2)?.as_deref()),
         };
         // An unresolved fight is still in progress. Don't count it as a loss.
         if result == "unknown" {
@@ -353,16 +235,12 @@ fn battles(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Battle>> {
         Ok(Some(Battle {
             battle_id: row.get(0)?,
             day: row.get(1)?,
-            hour: row.get(2)?,
             result,
             opponent_hero: row
-                .get::<_, Option<String>>(5)?
+                .get::<_, Option<String>>(4)?
                 .as_deref()
                 .map(canonical_hero_id),
-            opponent_name: row.get(6)?,
-            opponent_rank: row.get(7)?,
-            opponent_rating: row.get(8)?,
-            recorded_at_ms: row.get(9)?,
+            recorded_at_ms: row.get(5)?,
         }))
     })?;
     rows.filter_map(Result::transpose).collect()
@@ -434,20 +312,9 @@ fn history_runs(conn: &Connection, from: Option<&str>) -> rusqlite::Result<Vec<H
             r.run_id,
             r.hero,
             r.victories,
-            r.losses,
             r.prestige,
             coalesce(r.final_day, r.day) as battle_count,
-            (
-                select s.player_hand_json
-                from battles b
-                join battle_snapshots s on s.battle_id = b.battle_id
-                where b.run_id = r.run_id
-                  and b.source = 'LOCAL'
-                  and case when json_valid(s.player_hand_json)
-                    then json_extract(s.player_hand_json, '$.status') end = 'Captured'
-                order by b.recorded_at_ms desc, b.battle_id desc
-                limit 1
-            ) as final_hand_json,
+            ({FINAL_HAND_JSON_SQL}) as final_hand_json,
             (
                 select rs.screenshot_id
                 from run_screenshots rs
@@ -464,15 +331,32 @@ fn history_runs(conn: &Connection, from: Option<&str>) -> rusqlite::Result<Vec<H
     let mut stmt = conn.prepare(&sql)?;
     let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<HistoryRun> {
         let hero_raw: String = row.get(1)?;
-        let board_cards = parse_board_cards(row.get(6)?);
-        let screenshot_id: Option<String> = row.get(7)?;
+        let mut board_cards: Vec<_> = read_battle_card_set(row.get(5)?, "Item")
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|card| {
+                let slot = board_slot(card.slot, card.size)?;
+                Some(OverlayCard {
+                    instance_id: card.instance_id,
+                    // History falls back to the template ID. Let the overlay catalog supply missing names.
+                    name: (card.name != card.template_id).then_some(card.name),
+                    name_zh: card.name_zh,
+                    template_id: card.template_id,
+                    size: card.size,
+                    slot,
+                    tier: card.tier,
+                    enchant: card.enchant,
+                })
+            })
+            .collect();
+        board_cards.sort_by(|a, b| (a.slot, &a.instance_id).cmp(&(b.slot, &b.instance_id)));
+        let screenshot_id: Option<String> = row.get(6)?;
         Ok(HistoryRun {
             run_id: row.get(0)?,
             hero: canonical_hero_id(&hero_raw),
             victories: row.get(2)?,
-            losses: row.get(3)?,
-            prestige: row.get(4)?,
-            battle_count: row.get(5)?,
+            prestige: row.get(3)?,
+            battle_count: row.get(4)?,
             board_cards,
             strip_url: screenshot_id.map(|id| format!("/images/{id}/strip")),
         })
@@ -626,7 +510,6 @@ fn build_snapshot(
     let mut state = StreamOverlayV2State {
         next_reveal_at: None,
         mode: "idle",
-        in_run: false,
         settings: EffectiveSettings {
             overlay_version: overlay_settings.overlay_version,
             display_mode: overlay_settings.display_mode,
@@ -707,8 +590,7 @@ fn build_snapshot(
             (None, Some((true, run))) => Some((run, true)),
             (None, None) => None,
         };
-        if let Some((mut run, in_run)) = active {
-            run.hero = run.hero.as_deref().map(canonical_hero_id);
+        if let Some((run, in_run)) = active {
             if let (Some(conn), Some(id)) = (connection.as_ref(), run.run_id.as_deref()) {
                 state.battles = battles(conn, id)?;
                 if in_run {
@@ -717,7 +599,6 @@ fn build_snapshot(
                 }
             }
             state.mode = if in_run { "live" } else { "recent" };
-            state.in_run = in_run;
             state.run = Some(run);
         }
     }
@@ -807,6 +688,75 @@ mod tests {
             true,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn final_board_ignores_soft_deleted_battles() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        db.execute_batch(
+            "insert into battles (battle_id,source,run_id,recorded_at_ms,combat_kind,local_payload_state,deleted_at_ms)
+             values ('deleted','LOCAL','b',6,'PVP','ready',7);
+             insert into battle_snapshots (battle_id,player_hand_json,player_skills_json,opponent_hand_json,opponent_skills_json)
+             select 'deleted',replace(player_hand_json,'fish','tuna'),'{}','{}','{}'
+             from battle_snapshots where battle_id='other';",
+        ).unwrap();
+        let runs = history_runs(&db, None).unwrap();
+        assert_eq!(runs[0].board_cards[0].template_id, "fish");
+    }
+
+    #[test]
+    fn final_board_captured_empty_clears_an_earlier_capture() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        assert_eq!(history_runs(&db, None).unwrap()[0].board_cards.len(), 1);
+        db.execute_batch(
+            r#"insert into battles (battle_id,source,run_id,recorded_at_ms,combat_kind,local_payload_state)
+               values ('empty','LOCAL','b',6,'PVP','ready');
+               insert into battle_snapshots (battle_id,player_hand_json,player_skills_json,opponent_hand_json,opponent_skills_json)
+               values ('empty','{"status":"CapturedEmpty","items":[]}','{}','{}','{}');"#,
+        ).unwrap();
+        assert!(history_runs(&db, None).unwrap()[0].board_cards.is_empty());
+    }
+
+    #[test]
+    fn final_board_keeps_only_fitting_items_in_slot_then_instance_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        let hand = r#"{"status":"Captured","items":[
+            {"instance_id":"c","template_id":"fish","type":"Item","size":"Large","socket":"Socket_7"},
+            {"instance_id":"b","template_id":"fish","type":"Item","size":"Small","socket":"Socket_1"},
+            {"instance_id":"a","template_id":"fish","type":"Item","size":"Medium","socket":"Socket_1"},
+            {"instance_id":"overflow","template_id":"fish","type":"Item","size":"Large","socket":"Socket_8"},
+            {"instance_id":"missing","template_id":"fish","type":"Item"},
+            {"instance_id":"skill","template_id":"fish","type":"Skill","socket":"Socket_0"}
+        ]}"#;
+        db.execute(
+            "update battle_snapshots set player_hand_json=?1 where battle_id='other'",
+            [hand],
+        )
+        .unwrap();
+        let runs = history_runs(&db, None).unwrap();
+        let cards = &runs[0].board_cards;
+        assert_eq!(
+            cards
+                .iter()
+                .map(|c| (c.slot, c.instance_id.as_str(), c.size))
+                .collect::<Vec<_>>(),
+            [(1, "a", 2), (1, "b", 1), (7, "c", 3)]
+        );
+        assert!(cards[0].name.is_none());
+    }
+
+    #[test]
+    fn daily_strip_excludes_soft_deleted_battles() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = seed(temp.path());
+        db.execute_batch("update battles set deleted_at_ms=4 where battle_id='pvp2'")
+            .unwrap();
+        let days = battles(&db, "a").unwrap();
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].battle_id, "pvp1");
     }
 
     #[test]
@@ -940,7 +890,7 @@ mod tests {
         .unwrap();
         assert_eq!(state.catalog_revision.as_deref(), Some("abc"));
         assert_eq!(state.mode, "live");
-        assert!(state.in_run && state.stash_available);
+        assert!(state.stash_available);
         assert!(
             state.settings.show_stash && state.settings.show_days && state.settings.show_history
         );
@@ -948,13 +898,7 @@ mod tests {
         let card = &state.stash_cards[0];
         assert_eq!(card.name.as_deref(), Some("Pufferfish"));
         assert_eq!(card.name_zh.as_deref(), Some("河豚"));
-        assert_eq!(card.attributes["Ammo"].as_i64(), Some(0));
-        let run = state.run.unwrap();
-        assert_eq!(
-            (run.day, run.gold, run.player_rating),
-            (Some(6), Some(0), Some(1064))
-        );
-        assert_eq!(run.hero.as_deref(), Some("Vanessa"));
+        assert_eq!(state.run.as_ref().unwrap().day, Some(6));
         assert_eq!(state.battles.len(), 2);
         assert_eq!(
             state.battles[0].opponent_hero.as_deref(),
@@ -972,10 +916,19 @@ mod tests {
         assert_eq!(hist.battle_count, Some(10));
         assert_eq!(hist.board_cards.len(), 1);
         assert_eq!(hist.board_cards[0].name_zh.as_deref(), Some("河豚"));
+        let json = serde_json::to_value(&state).unwrap();
+        assert!(json.get("in_run").is_none());
+        assert_eq!(json["run"], serde_json::json!({"day": 6}));
         assert_eq!(
-            hist.board_cards[0].attributes["DamageAmount"].as_i64(),
-            Some(420)
+            json["battles"][0],
+            serde_json::json!({
+                "battle_id": "pvp1", "day": 1, "result": "win", "opponent_hero": "TheDragons"
+            })
         );
+        assert!(json["stash_cards"][0].get("attributes").is_none());
+        let history = &json["history_runs"][0];
+        assert!(history.get("losses").is_none());
+        assert!(history["board_cards"][0].get("attributes").is_none());
     }
 
     #[test]
@@ -1025,10 +978,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.mode, "recent");
-        assert!(!state.in_run && !state.stash_available);
+        assert!(!state.stash_available);
         assert!(state.stash_cards.is_empty());
         let run = state.run.unwrap();
-        assert_eq!((run.day, run.player_rating), (Some(7), Some(1100)));
+        assert_eq!(run.day, Some(7));
         assert_eq!(state.battles.len(), 2);
     }
 
@@ -1052,7 +1005,7 @@ mod tests {
         fs::write(paths::live_overlay_path(game), LIVE).unwrap();
         let stopped = read(false);
         assert_eq!(stopped.mode, "idle");
-        assert!(!stopped.in_run && !stopped.stash_available);
+        assert!(!stopped.stash_available);
         assert!(stopped.run.is_none());
         assert!(stopped.battles.is_empty());
         assert!(stopped.stash_cards.is_empty());
@@ -1065,14 +1018,15 @@ mod tests {
         .unwrap();
         let inactive = read(true);
         assert_eq!(inactive.mode, "idle");
-        assert!(!inactive.in_run && !inactive.stash_available);
+        assert!(!inactive.stash_available);
         assert!(inactive.run.is_none());
         assert_eq!(inactive.history_runs.len(), 1);
 
         for contents in ["{".to_owned(), LIVE.replace(":1,", ":2,")] {
             fs::write(paths::live_overlay_path(game), contents).unwrap();
             let state = read(true);
-            assert!(state.in_run && !state.stash_available);
+            assert_eq!(state.mode, "live");
+            assert!(!state.stash_available);
             assert_eq!(state.run.unwrap().run_id.as_deref(), Some("a"));
             assert!(state.stash_cards.is_empty());
         }
@@ -1081,7 +1035,7 @@ mod tests {
             .unwrap();
         let state = read(true);
         assert_eq!(state.mode, "recent");
-        assert_eq!(state.run.unwrap().hero.as_deref(), Some("TheDragons"));
+        assert_eq!(state.run.unwrap().run_id.as_deref(), Some("b"));
         assert_eq!(state.battles[0].battle_id, "other");
         db.execute_batch("delete from runs").unwrap();
         assert_eq!(read(true).mode, "idle");
