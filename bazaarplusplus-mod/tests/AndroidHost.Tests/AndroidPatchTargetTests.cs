@@ -63,7 +63,7 @@ public sealed class AndroidPatchTargetTests
             .Where(p => p.type.Namespace == "BazaarPlusPlus.Android.FullRunReplay")
             .ToArray();
         Assert.Equal(
-            ["IsObservedBoardSyncActive", "IsObservedBoardViewActive"],
+            ["IsObservedBoardSyncActive", "IsObservedBoardViewActive", "IsStorageOpeningBlocked"],
             fullRun.Select(p => (string)p.attribute.ConstructorArguments[1].Value).Order()
         );
         foreach (var patch in fullRun)
@@ -72,7 +72,7 @@ public sealed class AndroidPatchTargetTests
             var owner = ((TypeReference)args[0].Value).Resolve();
             Assert.Equal("Il2Cpp.BoardManager", owner.FullName);
             var method = Assert.Single(owner.Methods, m => m.Name == (string)args[1].Value);
-            Assert.True(method.IsStatic);
+            Assert.Equal(method.Name != "IsStorageOpeningBlocked", method.IsStatic);
             Assert.Empty(method.Parameters);
             Assert.Equal("System.Boolean", method.ReturnType.FullName);
         }

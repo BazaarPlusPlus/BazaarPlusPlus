@@ -28,6 +28,7 @@ public enum FullRunMessageKind
     GameStateSync,
     GameSim,
     Error,
+    CombatSim,
 }
 
 public readonly record struct FullRunMessageMetadata(
@@ -36,7 +37,10 @@ public readonly record struct FullRunMessageMetadata(
     int? Hour = null,
     string? StateName = null,
     bool HasStateTransition = false
-);
+)
+{
+    public string? EncounterId { get; init; }
+}
 
 public sealed record FullRunReplayMessageFrame(
     long Seq,
@@ -49,6 +53,18 @@ public sealed record FullRunPveSummary(int? Day, int? Hour, string? Winner, int 
     // CombatSim advances 50 ms per frame (RunMessageStreamWriter).
     public double DurationSeconds => FrameCount / 20.0;
 }
+
+public sealed record FullRunPveBattleRef(
+    string BattleId,
+    int? Day,
+    int? Hour,
+    string? EncounterId,
+    string? Winner,
+    int FrameCount,
+    byte[] SpawnMessageBytes,
+    byte[] CombatMessageBytes,
+    byte[] DespawnMessageBytes
+);
 
 public sealed record FullRunPvpBattleRef(
     string BattleId,
@@ -94,7 +110,8 @@ public sealed record FullRunReplayStep(
     IReadOnlyList<FullRunReplayMessageFrame> Messages,
     bool HasStateTransition,
     FullRunPveSummary? PveSummary = null,
-    FullRunPvpBattleRef? PvpBattle = null
+    FullRunPvpBattleRef? PvpBattle = null,
+    FullRunPveBattleRef? PveBattle = null
 )
 {
     public int ActionCount { get; init; } = 1;

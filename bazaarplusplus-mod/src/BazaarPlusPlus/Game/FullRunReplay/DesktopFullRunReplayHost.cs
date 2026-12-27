@@ -16,6 +16,7 @@ using MessagePack;
 using TheBazaar;
 using TheBazaar.AppFramework;
 using Cards = System.Collections.Generic.List<BazaarGameClient.Domain.Models.Cards.Card>;
+using CombatBar = BazaarPlusPlus.Game.CombatStatusBar.CombatStatusBar;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
@@ -40,6 +41,8 @@ internal sealed class DesktopFullRunReplayHost(
         try
         {
             var message = Decode(bytes);
+            if (message is NetMessageCombatSim)
+                return new(FullRunMessageKind.CombatSim);
             if (message is NetMessageRunInitialized)
                 return new(FullRunMessageKind.RunInitialized);
             if (message is NetMessageGameStateSync sync)
@@ -67,7 +70,10 @@ internal sealed class DesktopFullRunReplayHost(
                     checked((int)data.Run.Hour),
                     transition?.ToState.ToString() ?? state?.StateName.ToString(),
                     transition != null
-                );
+                )
+                {
+                    EncounterId = transition?.CurrentEncounterId ?? state?.CurrentEncounterId,
+                };
             }
             if (message is NetMessageError)
                 return new(FullRunMessageKind.Error);
@@ -81,6 +87,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
+        CombatBar.State.ResetPlayback();
         _playerHero.Apply(run.Hero);
         await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
         SetReadOnlyInspectionMode(true);
@@ -306,8 +313,37 @@ internal sealed class DesktopFullRunReplayHost(
         SetReadOnlyInspectionMode(true);
     }
 
+    protected override bool IsInStash(string instanceId) =>
+        FindCard(instanceId)?.Section == EInventorySection.Stash;
+
+    private static readonly MethodInfo? SetStorageOpen = BoardMethod(
+        "SetStorageOpenFromSystemAsync",
+        typeof(bool)
+    );
+
+    protected override async Task SetStorageOpenAsync(bool open)
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null || SetStorageOpen == null)
+            return;
+        if (board.StorageMoving)
+            await BootstrapManagerInitializer.WaitUntilAsync(
+                () => !board.StorageMoving,
+                TimeSpan.FromSeconds(5)
+            );
+        if (Data.IsStorageOpen == open)
+            return;
+        if (SetStorageOpen.Invoke(board, [open]) is Task transition)
+            await transition;
+        await BootstrapManagerInitializer.WaitUntilAsync(
+            () => !board.StorageMoving,
+            TimeSpan.FromSeconds(5)
+        );
+    }
+
     protected override async Task ResetBoardAsync()
     {
+        CombatBar.State.ResetPlayback();
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
     }
@@ -316,6 +352,33 @@ internal sealed class DesktopFullRunReplayHost(
     {
         var sequence = new CombatReplayLoader().Load(payload);
         // The saved payload is decoded independently of the timeline frames.
+        SanitizeSimEvents(sequence.SpawnMessage);
+        SanitizeSimEvents(sequence.DespawnMessage);
+        return sequence;
+    }
+
+    protected override (
+        PvpBattleManifest Manifest,
+        CombatSequenceMessages Sequence
+    ) DecodePveCombat(FullRunPveBattleRef battle)
+    {
+        var sequence = DecodePveSequence(battle);
+        var manifest = FullRunPveManifest.Create<INetMessage>(
+            battle,
+            sequence.SpawnMessage,
+            new DesktopPvpBattleReads()
+        );
+        return (manifest, sequence);
+    }
+
+    internal static CombatSequenceMessages DecodePveSequence(FullRunPveBattleRef battle)
+    {
+        // Stream messages include the INetMessage union header. Saved PvP payloads do not.
+        var sequence = new CombatSequenceMessages(
+            (NetMessageGameSim)Decode(battle.SpawnMessageBytes),
+            (NetMessageGameSim)Decode(battle.DespawnMessageBytes),
+            (NetMessageCombatSim)Decode(battle.CombatMessageBytes)
+        );
         SanitizeSimEvents(sequence.SpawnMessage);
         SanitizeSimEvents(sequence.DespawnMessage);
         return sequence;
@@ -338,6 +401,26 @@ internal sealed class DesktopFullRunReplayHost(
         CancellationToken ct
     )
     {
+        CombatBar.State.ResetPlayback();
+        if (manifest.CombatKind == "Combat")
+        {
+            Data.SimPvpOpponent = null;
+            // Sanitizing the Combat transition bypasses the native encounter id assignment.
+            if (
+                Data.CurrentEncounterController == null
+                && Guid.TryParse(manifest.EncounterId, out _)
+            )
+            {
+                SetEncounter(manifest.EncounterId);
+                if (
+                    BoardMethod("EnsureCurrentEncounterPortraitAsync")
+                        ?.Invoke(Singleton<BoardManager>.Instance, null)
+                    is Task restore
+                )
+                    await restore;
+            }
+            HealthBarBinder.EnsureOpponentPortraitVisible();
+        }
         await ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
         await BootstrapManagerInitializer.WaitUntilAsync(
             () =>
@@ -378,6 +461,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override void CleanupCombat(string battleId)
     {
+        CombatBar.State.ResetPlayback();
         if (AppState.CurrentState is not ReplayState)
             AudioBankWarmer.ReleaseOwnedBanks(battleId);
         PlaybackUiState.InitializedBoardUiControllers.Clear();
@@ -387,6 +471,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override void ReleaseScene()
     {
+        CombatBar.State.ResetPlayback();
         try
         {
             AudioBankWarmer.ReleaseOwnedBanks(null);

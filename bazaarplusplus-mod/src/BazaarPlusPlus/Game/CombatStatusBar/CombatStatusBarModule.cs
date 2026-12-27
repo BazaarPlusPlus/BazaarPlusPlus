@@ -35,7 +35,8 @@ internal sealed class CombatStatusBarModule : IBppFeature
     private void OnCombatSimObserved(CombatSimObserved observed)
     {
         var snapshot = observed.Snapshot;
-        if (_lastMessageId == snapshot.MessageId)
+        // Rewinding a full run reuses the message id after ResetPlayback clears the total.
+        if (_lastMessageId == snapshot.MessageId && CombatStatusBar.State.TotalCombatFrames > 0)
             return;
 
         _lastMessageId = snapshot.MessageId;

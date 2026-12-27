@@ -850,7 +850,7 @@ internal sealed class DesktopFullRunReplayHud(
             NativeGameTypography.EnsureNativeTextCoverage(nextText, nextLabel);
 
         _prev.interactable = s.CanStepPrev;
-        _next.interactable = s.CanStepNext || s.Phase == PlayingPvp;
+        _next.interactable = s.CanStepNext || s.Phase.IsPlayingCombat();
         _dayToggle.interactable = _days.Count > 0 && s.Phase is Ready or Faulted;
 
         for (var i = 0; i < _days.Count; i++)

@@ -20,7 +20,8 @@ public static class FullRunReplayTimelineBuilder
         Func<byte[], FullRunMessageMetadata>? inspectMessage = null
     )
     {
-        var groups = GroupFrames(run.Events, inspectMessage);
+        var pveCombatFrames = new List<(long Seq, byte[] Bytes)>();
+        var groups = GroupFrames(run.Events, inspectMessage, pveCombatFrames);
         var steps = new List<FullRunReplayStep>();
         int? day = null,
             hour = null;
@@ -82,14 +83,15 @@ public static class FullRunReplayTimelineBuilder
             else
                 steps.Add(step);
         }
-        AttachPve(steps, run.Events);
+        AttachPve(steps, run.Events, pveCombatFrames, run.RunId);
         AttachPvp(steps, run.Battles);
         return new(run, steps.AsReadOnly());
     }
 
     private static List<Group> GroupFrames(
         IReadOnlyList<FullRunStreamEventRecord> events,
-        Func<byte[], FullRunMessageMetadata>? inspect
+        Func<byte[], FullRunMessageMetadata>? inspect,
+        List<(long Seq, byte[] Bytes)> pveCombatFrames
     )
     {
         var setup = new Group(null);
@@ -116,6 +118,13 @@ public static class FullRunReplayTimelineBuilder
                 && row.MessageBytes is { Length: > 0 } bytes
             )
             {
+                var metadata = inspect?.Invoke(bytes) ?? default;
+                if (metadata.MessageKind == FullRunMessageKind.CombatSim)
+                {
+                    pveCombatFrames.Add((row.Seq, bytes));
+                    current = null;
+                    continue;
+                }
                 var owner = current;
                 if (row.RespondsToCommand is long number)
                     commands.TryGetValue(number, out owner);
@@ -124,7 +133,6 @@ public static class FullRunReplayTimelineBuilder
                     owner = new Group(null);
                     groups.Add(owner);
                 }
-                var metadata = inspect?.Invoke(bytes) ?? default;
                 owner.Frames.Add(new(row.Seq, bytes, metadata));
                 // An aggregate can tag both opening and closing sims with the same reply.
                 // Stop at the opening so the host can hand off combat before applying the close.
@@ -149,9 +157,12 @@ public static class FullRunReplayTimelineBuilder
 
     private static void AttachPve(
         List<FullRunReplayStep> steps,
-        IReadOnlyList<FullRunStreamEventRecord> events
+        IReadOnlyList<FullRunStreamEventRecord> events,
+        List<(long Seq, byte[] Bytes)> pveCombatFrames,
+        string runId
     )
     {
+        var encounters = new Dictionary<int, string?>();
         foreach (var row in events)
         {
             if (row.Kind != "pve_combat_recorded" || ParseObject(row.PayloadJson) is not { } body)
@@ -169,7 +180,49 @@ public static class FullRunReplayTimelineBuilder
                 candidates.LastOrDefault(s => s.Day == summary.Day && s.Hour == summary.Hour)
                 ?? candidates.LastOrDefault();
             if (target != null)
+            {
                 steps[target.Index] = target with { PveSummary = summary };
+                encounters[target.Index] = Scalar(body, "encounter_id");
+            }
+        }
+
+        if (pveCombatFrames.Count == 0)
+            return;
+        var pveIndex = 0;
+        for (var i = 0; i + 1 < steps.Count; i++)
+        {
+            var step = steps[i];
+            if (step.Kind != PveCombat)
+                continue;
+            pveIndex++;
+            var opening = step.Messages;
+            var closing = steps[i + 1].Messages;
+            if (
+                opening.LastOrDefault(m => m.Metadata.MessageKind == FullRunMessageKind.GameSim)
+                    is not { } spawn
+                || closing.FirstOrDefault(m => m.Metadata.MessageKind == FullRunMessageKind.GameSim)
+                    is not { } despawn
+            )
+                continue;
+            var combat = pveCombatFrames.Find(f =>
+                opening[^1].Seq < f.Seq && f.Seq < closing[0].Seq
+            );
+            if (combat.Bytes == null)
+                continue;
+            steps[i] = step with
+            {
+                PveBattle = new(
+                    $"{runId}-pve{pveIndex:D2}",
+                    step.Day,
+                    step.Hour,
+                    encounters.GetValueOrDefault(i) ?? spawn.Metadata.EncounterId,
+                    step.PveSummary?.Winner,
+                    step.PveSummary?.FrameCount ?? 0,
+                    spawn.Bytes,
+                    combat.Bytes,
+                    despawn.Bytes
+                ),
+            };
         }
     }
 

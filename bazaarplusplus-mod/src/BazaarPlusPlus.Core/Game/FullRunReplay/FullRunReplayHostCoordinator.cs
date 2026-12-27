@@ -22,6 +22,21 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     protected abstract Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward);
     protected abstract Task ReconcileAsync(TCards previous, bool reset);
     protected abstract Task ResetBoardAsync();
+
+    protected virtual bool IsInStash(string instanceId) => false;
+
+    protected virtual Task SetStorageOpenAsync(bool open) => Task.CompletedTask;
+
+    public Task SyncStorageAsync(FullRunReplayStep? upcoming) =>
+        SetStorageOpenAsync(
+            !runtime.Exiting
+                && upcoming?.TargetInstanceId is { } id
+                && upcoming
+                    is { Kind: FullRunReplayStepKind.SellCard }
+                        or { Kind: FullRunReplayStepKind.MoveItem, ActionCount: 1 }
+                && IsInStash(id)
+        );
+
     protected abstract void ReleaseScene();
     protected abstract void ClearContext();
 
@@ -47,15 +62,27 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     {
         runtime.Highlight.Clear();
         if (fastForward)
+        {
+            await SetStorageOpenAsync(false);
             _previousEntities ??= SnapshotCards();
+        }
         else
+        {
             await FlushCardsAsync(reset: true);
+            // The user can toggle storage after the preview.
+            await SyncStorageAsync(step);
+        }
 
         foreach (var frame in step.Messages)
         {
             ct.ThrowIfCancellationRequested();
             var kind = frame.Metadata.MessageKind;
-            if (kind is FullRunMessageKind.Unknown or FullRunMessageKind.Error)
+            if (
+                kind
+                is FullRunMessageKind.Unknown
+                    or FullRunMessageKind.Error
+                    or FullRunMessageKind.CombatSim
+            )
                 continue;
             if (kind == FullRunMessageKind.GameStateSync)
                 _previousEntities ??= SnapshotCards();
@@ -81,6 +108,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     )
     {
         runtime.Highlight.Clear();
+        await SetStorageOpenAsync(false);
         _previousEntities = SnapshotCards();
         await ResetBoardAsync();
         for (var i = 0; i <= targetIndex; i++)
@@ -89,6 +117,11 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     }
 
     protected abstract TSequence DecodeCombat(PvpReplayPayload payload);
+
+    protected virtual (PvpBattleManifest Manifest, TSequence Sequence) DecodePveCombat(
+        FullRunPveBattleRef battle
+    ) => throw new NotSupportedException("PvE playback is unavailable.");
+
     protected abstract Task PrepareOpponentAsync(
         PvpBattleManifest manifest,
         TSequence sequence,
@@ -110,23 +143,49 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     )
     {
         runtime.Highlight.Clear();
-        using var lease =
-            gate.TryAcquirePlayback()
-            ?? throw new InvalidOperationException("Replay storage busy.");
+        await SetStorageOpenAsync(false);
+        using var lease = AcquirePlayback();
         var manifest =
             catalog.LoadBattle(battle.BattleId)
             ?? throw new InvalidDataException("Missing battle.");
         var payload =
             catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
         var sequence = DecodeCombat(payload);
+        await PlayCombatAsync(step, manifest, sequence, ct);
+    }
+
+    public async Task PlayPveCombatAsync(
+        FullRunReplayStep step,
+        FullRunPveBattleRef battle,
+        CancellationToken ct
+    )
+    {
+        runtime.Highlight.Clear();
+        await SetStorageOpenAsync(false);
+        using var lease = AcquirePlayback();
+        var (manifest, sequence) = DecodePveCombat(battle);
+        await PlayCombatAsync(step, manifest, sequence, ct);
+    }
+
+    private IDisposable AcquirePlayback() =>
+        gate.TryAcquirePlayback() ?? throw new InvalidOperationException("Replay storage busy.");
+
+    private async Task PlayCombatAsync(
+        FullRunReplayStep step,
+        PvpBattleManifest manifest,
+        TSequence sequence,
+        CancellationToken ct
+    )
+    {
         var outcome = new ReplayPlaybackLogOperation(
-            battle.BattleId,
+            manifest.BattleId,
             CombatReplayPlaybackSource.LocalSaved,
             false
         );
         try
         {
-            await PrepareOpponentAsync(manifest, sequence, outcome);
+            if (step.Kind == FullRunReplayStepKind.PvpCombat)
+                await PrepareOpponentAsync(manifest, sequence, outcome);
             ct.ThrowIfCancellationRequested();
             await InjectAndWaitAsync(manifest, sequence, outcome, ct);
         }
@@ -138,7 +197,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
             }
             finally
             {
-                CleanupCombat(battle.BattleId);
+                CleanupCombat(manifest.BattleId);
                 runtime.Highlight.Clear();
                 // Skip restores the board before advancing. Exit tears it down instead.
                 if (!runtime.Exiting)
@@ -147,13 +206,22 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         }
     }
 
-    public Task ExitRunSceneAsync(CancellationToken ct)
+    public async Task ExitRunSceneAsync(CancellationToken ct)
     {
         try
         {
             runtime.Highlight.Clear();
             if (_timeline != null)
-                ReleaseScene();
+            {
+                try
+                {
+                    await SetStorageOpenAsync(false);
+                }
+                finally
+                {
+                    ReleaseScene();
+                }
+            }
         }
         finally
         {
@@ -162,6 +230,5 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
             _previousEntities = null;
             runtime.OnExited();
         }
-        return Task.CompletedTask;
     }
 }

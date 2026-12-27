@@ -66,12 +66,131 @@ public sealed partial class FullRunReplayTests
             4 => new(FullRunMessageKind.GameSim, StateName: "Choice"),
             6 => new(FullRunMessageKind.GameSim, StateName: "Encounter"),
             14 => new(FullRunMessageKind.GameSim, 1, 2, "Combat"),
+            15 => new(FullRunMessageKind.CombatSim),
             16 => new(FullRunMessageKind.GameSim, StateName: "Loot"),
             18 => new(FullRunMessageKind.GameSim, 1, 6, "PVPCombat"),
             20 => new(FullRunMessageKind.GameSim, 2, 1, "Choice"),
             21 => new(FullRunMessageKind.GameSim, StateName: "EndRunVictory"),
             _ => default,
         };
+
+    private static FullRunReplayRecord MonsterRun() =>
+        Run() with
+        {
+            Events =
+            [
+                Msg(4),
+                Cmd(13, "SendSelectEncounter"),
+                Msg(14, 13),
+                Msg(15, 13),
+                Msg(16, 13),
+                new(
+                    17,
+                    17,
+                    "pve_combat_recorded",
+                    PayloadJson: """{"day":1,"hour":2,"encounter_id":"wolf","winner":"Player","frame_count":284}"""
+                ),
+            ],
+            Battles = [],
+        };
+
+    [Fact]
+    public void MonsterFramesBelongToTheOpeningWithoutAnExtraServerUpdate()
+    {
+        var steps = FullRunReplayTimelineBuilder.Build(MonsterRun(), Inspect).Steps;
+        Assert.Equal([Setup, PveCombat, ServerUpdate], steps.Select(s => s.Kind));
+        var battle = Assert.IsType<FullRunPveBattleRef>(steps[1].PveBattle);
+        Assert.Equal("run-pve01", battle.BattleId);
+        Assert.Equal("wolf", battle.EncounterId);
+        Assert.Equal("Player", battle.Winner);
+        Assert.Equal(284, battle.FrameCount);
+        Assert.Same(Assert.Single(steps[1].Messages).Bytes, battle.SpawnMessageBytes);
+        Assert.Equal((byte)15, Assert.Single(battle.CombatMessageBytes));
+        Assert.Same(Assert.Single(steps[2].Messages).Bytes, battle.DespawnMessageBytes);
+        Assert.Null(steps[1].PvpBattle);
+    }
+
+    [Theory]
+    [InlineData(14)]
+    [InlineData(16)]
+    [InlineData(17)]
+    public void MonsterFramesMustBeStrictlyBetweenAdjacentGameSims(int seq)
+    {
+        var run = MonsterRun() with
+        {
+            Events = [Msg(4), Msg(14), Msg(15) with { Seq = seq }, Msg(16)],
+        };
+        Assert.Null(FullRunReplayTimelineBuilder.Build(run, Inspect).Steps[1].PveBattle);
+    }
+
+    [Fact]
+    public void IncompleteMonsterDoesNotBorrowTheNextFightsClosingMessage()
+    {
+        var run = MonsterRun() with
+        {
+            Events =
+            [
+                Msg(4),
+                Msg(14),
+                Msg(15),
+                Cmd(16, "SendReRollSelection"),
+                Cmd(17, "SendExitCurrentState"),
+                Msg(16) with
+                {
+                    Seq = 18,
+                },
+                Cmd(19, "SendSelectEncounter"),
+                Msg(14) with
+                {
+                    Seq = 20,
+                },
+                Msg(15) with
+                {
+                    Seq = 21,
+                },
+                Msg(16) with
+                {
+                    Seq = 22,
+                },
+            ],
+        };
+        var steps = FullRunReplayTimelineBuilder.Build(run, Inspect).Steps;
+        Assert.Null(steps[1].PveBattle);
+        Assert.Equal("run-pve02", steps.Last(s => s.Kind == PveCombat).PveBattle?.BattleId);
+    }
+
+    [Fact]
+    public async Task MonsterPlaybackWithoutSummaryPlaysOnceAndRearmsOnRewind()
+    {
+        var host = new Host();
+        var session = new FullRunReplaySession(host);
+        try
+        {
+            var run = MonsterRun();
+            Assert.True(
+                await session.StartAsync(run with { Events = run.Events.Take(5).ToArray() })
+            );
+            await session.StepNextAsync();
+            Assert.True(session.Snapshot.CanPlayPve);
+            Assert.False(session.Snapshot.CanPlayPvp);
+            Assert.True(session.Snapshot.IsCurrentStepPlayableCombat);
+            Assert.Equal("Play ▶", FullRunReplayHudText.FormatNextButton(session.Snapshot, false));
+            await session.StepNextAsync();
+            Assert.Equal("run-pve01", host.Played);
+            Assert.False(session.Snapshot.IsCurrentStepPlayableCombat);
+            await session.StepNextAsync();
+            Assert.Equal("Loot", session.Snapshot.CurrentStep!.StateName);
+            await session.StepPreviousAsync();
+            Assert.True(session.Snapshot.IsCurrentStepPlayablePve);
+            host.Played = null;
+            await session.StepNextAsync();
+            Assert.Equal("run-pve01", host.Played);
+        }
+        finally
+        {
+            await session.ExitAsync();
+        }
+    }
 
     [Fact]
     public void GroupsOpeningAndCommandsAndFormatsTargets()
@@ -113,6 +232,7 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(1, steps[3].Hour);
         Assert.False(steps[2].HasStateTransition);
         Assert.False(steps[3].HasStateTransition);
+        Assert.Null(steps[5].PveBattle);
         Assert.Equal(new FullRunPveSummary(1, 2, "Player", 284), steps[5].PveSummary);
         Assert.Equal("野怪战斗：胜 · 14.2s", steps[5].FormatUpcomingAction(true));
         Assert.Equal("battle", steps[7].PvpBattle!.BattleId);
@@ -660,7 +780,7 @@ public sealed partial class FullRunReplayTests
             await session.StepNextAsync();
             await session.StepNextAsync();
             // Simulate a skip that acquired the source but queued behind another Next.
-            await session.SkipPvpAsync(
+            await session.SkipCombatAsync(
                 new CancellationTokenSource(),
                 pvpIndex,
                 CancellationToken.None
@@ -1103,6 +1223,16 @@ public sealed partial class FullRunReplayTests
         )
         {
             Resets.Add(targetIndex);
+            return Task.CompletedTask;
+        }
+
+        public Task PlayPveCombatAsync(
+            FullRunReplayStep step,
+            FullRunPveBattleRef battle,
+            CancellationToken ct
+        )
+        {
+            Played = battle.BattleId;
             return Task.CompletedTask;
         }
 

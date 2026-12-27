@@ -7,10 +7,14 @@ namespace BazaarPlusPlus.Patches.Combat;
 [HarmonyPatch]
 internal static class FullRunReplayBoardViewPatch
 {
-    internal static MethodInfo? Resolve(Type board, string name) =>
+    internal static MethodInfo? Resolve(
+        Type board,
+        string name,
+        BindingFlags scope = BindingFlags.Static
+    ) =>
         board.GetMethod(
             name,
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+            scope | BindingFlags.Public | BindingFlags.NonPublic,
             null,
             Type.EmptyTypes,
             null
@@ -46,4 +50,26 @@ internal static class FullRunReplayBoardSyncPatch
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result) =>
         FullRunReplayBoardViewPatch.Prefix(ref __result);
+}
+
+[HarmonyPatch]
+internal static class FullRunReplayStoragePatch
+{
+    private static MethodBase? TargetMethod() =>
+        FullRunReplayBoardViewPatch.Resolve(
+            typeof(BoardManager),
+            "IsStorageOpeningBlocked",
+            BindingFlags.Instance
+        );
+
+    private static bool Prepare() => TargetMethod() != null;
+
+    [HarmonyPrefix]
+    internal static bool Prefix(ref bool __result)
+    {
+        if (!BppPatchHost.FullRunReplayActive)
+            return true;
+        __result = false;
+        return false;
+    }
 }

@@ -141,6 +141,9 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.Contains(Calls(coordinator, "ApplyStepAsync"), c => c.Name == "ApplyFrameAsync");
         Assert.Contains(Calls(replay, "ApplyFrameAsync"), c => c.Name == "SanitizeSimEvents");
         Assert.Contains(Calls(coordinator, "PlayPvpCombatAsync"), c => c.Name == "DecodeCombat");
+        Assert.Contains(Calls(coordinator, "PlayPveCombatAsync"), c => c.Name == "DecodePveCombat");
+        Assert.Equal(2, Calls(replay, "DecodePveCombat").Count(c => c.Name == "SanitizeSimEvents"));
+        Assert.Contains(Calls(replay, "InjectAndWaitAsync"), c => c.Name == "set_SimPvpOpponent");
         Assert.Equal(2, Calls(replay, "DecodeCombat").Count(c => c.Name == "SanitizeSimEvents"));
         foreach (
             var name in new[]
@@ -148,6 +151,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "ApplyStepAsync",
                 "ResetToStepAsync",
                 "PlayPvpCombatAsync",
+                "PlayPveCombatAsync",
                 "ExitRunSceneAsync",
             }
         )
@@ -160,6 +164,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             {
                 "ApplyFrameAsync",
                 "ResetVisualsAsync",
+                "SetStorageOpenAsync",
                 "ReconcileAsync",
                 "LeaveCombatAsync",
             }

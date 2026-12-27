@@ -25,3 +25,16 @@ internal static class AndroidFullRunReplaySyncPatch
     private static bool Prefix(ref bool __result) =>
         AndroidFullRunReplayViewPatch.Prefix(ref __result);
 }
+
+[HarmonyPatch(typeof(BoardManager), nameof(BoardManager.IsStorageOpeningBlocked))]
+internal static class AndroidFullRunReplayStoragePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(ref bool __result)
+    {
+        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled || !FullRunReplayGuard.IsActive)
+            return true;
+        __result = false;
+        return false;
+    }
+}

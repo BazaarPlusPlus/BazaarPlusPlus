@@ -51,10 +51,7 @@ public abstract class FullRunReplayRuntimeController(
     }
 
     public static bool ShouldExitOnSceneLoss(FullRunReplayPhase phase) =>
-        phase
-            is FullRunReplayPhase.Ready
-                or FullRunReplayPhase.Faulted
-                or FullRunReplayPhase.PlayingPvp;
+        phase is FullRunReplayPhase.Ready or FullRunReplayPhase.Faulted || phase.IsPlayingCombat();
 
     protected virtual bool ClearHighlightOnSceneLoss => false;
 

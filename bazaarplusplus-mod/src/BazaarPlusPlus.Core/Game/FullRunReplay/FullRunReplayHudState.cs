@@ -5,7 +5,7 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 
 /// <summary>
 /// Manages the collapsible Day Strip drawer for both Desktop and Mobile full-run replay HUDs.
-/// Always starts collapsed by default and auto-collapses on day jump or PvP playback start.
+/// Always starts collapsed by default and auto-collapses on day jump or combat playback start.
 /// </summary>
 public sealed class FullRunReplayDrawerState
 {
@@ -28,7 +28,7 @@ public sealed class FullRunReplayDrawerState
 
     public void OnPhaseChanged(FullRunReplayPhase phase)
     {
-        if (phase is PlayingPvp or Idle or Exiting)
+        if (phase.IsPlayingCombat() || phase is Idle or Exiting)
             IsExpanded = false;
     }
 }
@@ -45,9 +45,9 @@ public static class FullRunReplayHudText
 
     public static string FormatNextButton(FullRunReplayHudSnapshot snapshot, bool isChinese)
     {
-        if (snapshot.Phase == PlayingPvp)
+        if (snapshot.Phase.IsPlayingCombat())
             return isChinese ? "跳过 ▶" : "Skip ▶";
-        if (snapshot.IsCurrentStepPlayablePvp)
+        if (snapshot.IsCurrentStepPlayableCombat)
             return isChinese ? "播放 ▶" : "Play ▶";
         return isChinese ? "▶ 下一步" : "▶ Next";
     }
@@ -64,8 +64,8 @@ public static class FullRunReplayHudText
             return string.Empty;
         if (
             snapshot.UpcomingStep == null
-            && !snapshot.IsCurrentStepPlayablePvp
-            && snapshot.Phase != PlayingPvp
+            && !snapshot.IsCurrentStepPlayableCombat
+            && !snapshot.Phase.IsPlayingCombat()
         )
             return isChinese ? "对局结束" : "Run complete";
         if (step.Kind is FullRunReplayStepKind.PveCombat or FullRunReplayStepKind.PvpCombat)
