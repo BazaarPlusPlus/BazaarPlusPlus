@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BazaarGameShared.Core;
 using BazaarGameShared.Domain.Runs;
 using BazaarGameShared.Infra.Messages;
@@ -93,14 +94,32 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     public void FullRunRestoresReadOnlyBoardAndSyncsItemsBeforePresentation()
     {
         var host = typeof(DesktopFullRunReplayHost);
+        var coordinator = host.BaseType!;
+        Assert.Equal(
+            typeof(FullRunReplayHostCoordinator<,>),
+            coordinator.GetGenericTypeDefinition()
+        );
+        // Harmony needs the closed async state machine to resolve generic field tokens.
+        var start = coordinator
+            .GetMethod("StartRunSceneAsync")!
+            .GetCustomAttribute<AsyncStateMachineAttribute>()!
+            .StateMachineType.MakeGenericType(coordinator.GetGenericArguments());
+        Assert.Equal(
+            ["BootstrapAsync", "ApplyStepAsync"],
+            Members(AccessTools.DeclaredMethod(start, "MoveNext"))
+                .OfType<MethodInfo>()
+                .Where(m =>
+                    m.DeclaringType == coordinator && m.Name is "BootstrapAsync" or "ApplyStepAsync"
+                )
+                .Select(m => m.Name)
+        );
         AssertAsyncOrder(
             host,
-            "StartRunSceneAsync",
+            "BootstrapAsync",
             "ReplayPlayerHeroOverride.Apply",
             "ReplayBootstrap.EnsureBootstrapReadyAsync",
             "DesktopFullRunReplayHost.SetReadOnlyInspectionMode",
-            "ReplayBootstrap.ResolveDependencies",
-            "DesktopFullRunReplayHost.ApplyStepAsync"
+            "ReplayBootstrap.ResolveDependencies"
         );
         AssertAsyncOrder(
             host,
@@ -110,7 +129,11 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             "AppStateHandlerInstaller.RebuildSkillPresentationAsync",
             "DesktopFullRunReplayHost.SetReadOnlyInspectionMode"
         );
-        var exit = Instructions(host.GetMethod("ExitRunSceneAsync")!);
+        Assert.Contains(
+            Members(coordinator.GetMethod("ExitRunSceneAsync")!),
+            m => m.Name == "ReleaseScene"
+        );
+        var exit = Instructions(AccessTools.DeclaredMethod(host, "ReleaseScene"));
         var disable = exit.FindIndex(i =>
             i.operand is MethodInfo { Name: "SetReadOnlyInspectionMode" }
         );
@@ -212,16 +235,13 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         )
             Assert.Contains(expected, hudMembers);
 
-        var host = typeof(DesktopFullRunReplayHost);
-        var hostHighlightMembers = host.GetNestedTypes(BindingFlags.NonPublic)
-            .SelectMany(t =>
-                t.GetMethods(
-                    BindingFlags.Instance
-                        | BindingFlags.Static
-                        | BindingFlags.Public
-                        | BindingFlags.NonPublic
-                        | BindingFlags.DeclaredOnly
-                )
+        var hostHighlightMembers = typeof(DesktopFullRunReplayHighlightAdapter)
+            .GetMethods(
+                BindingFlags.Instance
+                    | BindingFlags.Static
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly
             )
             .Where(m => m.GetMethodBody() != null)
             .SelectMany(Members)
@@ -259,5 +279,87 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             }
         )
             Assert.Contains(key, keys);
+    }
+
+    [Fact]
+    public void DesktopExitPlacementKeyInvalidatesOnScaleModeCameraOrRectChange()
+    {
+        var baseline = DesktopExitPlacementKey.Create(
+            2560,
+            1440,
+            renderMode: 0,
+            worldCameraId: 0,
+            scaleFactor: 1.0f,
+            rootWidth: 1920f,
+            rootHeight: 1080f,
+            leftEdge: 2400f,
+            centerY: 1380f,
+            gearWidth: 64f,
+            gearHeight: 64f
+        );
+        Assert.Equal(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.0f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.333f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                1,
+                42,
+                1.0f,
+                1920f,
+                1080f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
+        Assert.NotEqual(
+            baseline,
+            DesktopExitPlacementKey.Create(
+                2560,
+                1440,
+                0,
+                0,
+                1.0f,
+                2560f,
+                1440f,
+                2400f,
+                1380f,
+                64f,
+                64f
+            )
+        );
     }
 }

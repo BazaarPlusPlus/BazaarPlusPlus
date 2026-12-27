@@ -876,7 +876,7 @@ internal sealed class DesktopFullRunReplayHud(
         }
         if (
             id != null
-            && DesktopFullRunReplayHost.TryGetCardWorldPosition(id) is { } world
+            && DesktopFullRunReplayHighlightAdapter.TryGetCardWorldPosition(id) is { } world
             && Camera.main is { } camera
             && camera != null
             && _root != null

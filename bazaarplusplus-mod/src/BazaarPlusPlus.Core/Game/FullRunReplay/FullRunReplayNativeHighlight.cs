@@ -61,6 +61,12 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
     void HideFocusIndicatorIfShowing(TCard card);
 }
 
+public interface IFullRunReplayHighlight
+{
+    bool Update(string? targetInstanceId);
+    void Clear();
+}
+
 /// <summary>
 /// Tracks native 3D highlight ownership for the upcoming full-run replay target so
 /// card/encounter VFX and <c>FocusIndicator</c> attach once a card spawns, verify real
@@ -70,7 +76,7 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
 /// </summary>
 public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCardVfx>(
     IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx> adapter
-)
+) : IFullRunReplayHighlight
     where TCard : class
     where TEncounterVfx : class
     where TCardVfx : class

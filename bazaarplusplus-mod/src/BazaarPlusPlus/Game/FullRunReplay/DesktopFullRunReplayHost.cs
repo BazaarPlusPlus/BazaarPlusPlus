@@ -10,12 +10,11 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Warmup;
+using BazaarPlusPlus.Game.HistoryPanel.Data;
+using BazaarPlusPlus.Game.PvpBattles;
 using MessagePack;
 using TheBazaar;
 using TheBazaar.AppFramework;
-using TheBazaar.Game.Cards;
-using TheBazaar.Inputs.Navigation;
-using UnityEngine;
 using Cards = System.Collections.Generic.List<BazaarGameClient.Domain.Models.Cards.Card>;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
@@ -23,32 +22,20 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 internal sealed class DesktopFullRunReplayHost(
     SavedReplayCatalog catalog,
     ReplayPayloadOperationGate gate,
-    Action onExited,
-    Func<bool> exiting
-) : IFullRunReplayHost
+    FullRunReplayRuntimeController runtime
+) : FullRunReplayHostCoordinator<Cards, CombatSequenceMessages>(catalog, gate, runtime)
 {
     private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
-    private readonly FullRunReplayHighlightCoordinator<
-        CardController,
-        EncounterCardVFXController,
-        CardVFXController
-    > _highlight = new(DesktopHighlightAdapter.Instance);
     private ReplayBootstrapContext? _context;
-    private FullRunReplayTimeline? _timeline;
-    private Cards? _previousEntities;
 
-    internal bool UpdateNativeHighlight(string? instanceId) => _highlight.Update(instanceId);
-
-    internal void ClearNativeHighlight() => _highlight.Clear();
-
-    private static Cards SnapshotCards() =>
+    protected override Cards SnapshotCards() =>
         Data.Entities.Values.Where(card => card != null).ToList();
 
     private static INetMessage Decode(byte[] bytes) =>
         MessagePackSerializer.Deserialize<INetMessage>(bytes, MessagePackConfig.Options);
 
-    public FullRunMessageMetadata InspectMessage(byte[] bytes)
+    public override FullRunMessageMetadata InspectMessage(byte[] bytes)
     {
         try
         {
@@ -92,34 +79,14 @@ internal sealed class DesktopFullRunReplayHost(
         return default;
     }
 
-    public async Task<bool> StartRunSceneAsync(FullRunReplayTimeline timeline, CancellationToken ct)
+    protected override async Task BootstrapAsync(FullRunReplayRecord run)
     {
-        if (
-            !timeline
-                .Steps[0]
-                .Messages.Any(f =>
-                    f.Metadata.MessageKind
-                        is FullRunMessageKind.GameSim
-                            or FullRunMessageKind.GameStateSync
-                )
-        )
-            return false;
-        _timeline = timeline;
-        _playerHero.Apply(timeline.Run.Hero);
+        _playerHero.Apply(run.Hero);
         await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
         SetReadOnlyInspectionMode(true);
         _context = ReplayBootstrap.ResolveDependencies(
-            new ReplayPlaybackLogOperation(
-                timeline.Run.RunId,
-                CombatReplayPlaybackSource.LocalSaved,
-                false
-            )
+            new ReplayPlaybackLogOperation(run.RunId, CombatReplayPlaybackSource.LocalSaved, false)
         );
-        var setup = timeline.Steps[0];
-        await ApplyStepAsync(setup, false, ct);
-        if (_previousEntities != null)
-            await ReconcileAsync(false);
-        return true;
     }
 
     private static bool Blocked(ERunState state) =>
@@ -145,52 +112,36 @@ internal sealed class DesktopFullRunReplayHost(
         }
     }
 
-    public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
+    protected override async Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward)
     {
-        _highlight.Clear();
-        if (fastForward)
-            _previousEntities ??= SnapshotCards();
-        else if (_previousEntities != null)
-            await ReconcileAsync(true);
-        foreach (var frame in step.Messages)
+        var message = Decode(bytes);
+        if (message is NetMessageRunInitialized init)
         {
-            ct.ThrowIfCancellationRequested();
             if (
-                frame.Metadata.MessageKind is FullRunMessageKind.Unknown or FullRunMessageKind.Error
+                Enum.TryParse<EPlayMode>(init.PlayMode, true, out var mode)
+                && Enum.IsDefined(typeof(EPlayMode), mode)
             )
-                continue;
-            var message = Decode(frame.Bytes);
-            if (message is NetMessageRunInitialized init)
+                Data.Run.PlayMode = mode;
+        }
+        else if (message is NetMessageGameStateSync sync)
+        {
+            Data.UpdateFromStateSync(sync);
+            SetEncounter(sync.Data.CurrentState?.CurrentEncounterId);
+            Data.AssignHoursInADay();
+        }
+        else if (message is NetMessageGameSim sim)
+        {
+            // Fold the encounter ID even for transitions that must never reach AppState.
+            if (fastForward)
+                Fold(sim);
+            SanitizeSimEvents(sim);
+            if (!fastForward)
             {
-                if (
-                    Enum.TryParse<EPlayMode>(init.PlayMode, true, out var mode)
-                    && Enum.IsDefined(typeof(EPlayMode), mode)
-                )
-                    Data.Run.PlayMode = mode;
-            }
-            else if (message is NetMessageGameStateSync sync)
-            {
-                _previousEntities ??= SnapshotCards();
-                Data.UpdateFromStateSync(sync);
-                SetEncounter(sync.Data.CurrentState?.CurrentEncounterId);
-                Data.AssignHoursInADay();
-                if (!fastForward && step.Index != 0)
-                    await ReconcileAsync(false);
-            }
-            else if (message is NetMessageGameSim sim)
-            {
-                // Fold the encounter ID even for transitions that must never reach AppState.
-                if (fastForward)
-                    Fold(sim);
-                SanitizeSimEvents(sim);
-                if (!fastForward)
-                {
-                    var handler = _context!.GameSimHandler;
-                    AppState._cachedGameSim = sim;
-                    // A rewind can revisit the same recorded message.
-                    handler._handledMessages?.Remove(sim.MessageId);
-                    await (step.Index == 0 ? handler.HandleRunSync(sim) : handler.Handle(sim));
-                }
+                var handler = _context!.GameSimHandler;
+                AppState._cachedGameSim = sim;
+                // A rewind can revisit the same recorded message.
+                handler._handledMessages?.Remove(sim.MessageId);
+                await (setup ? handler.HandleRunSync(sim) : handler.Handle(sim));
             }
         }
     }
@@ -240,7 +191,7 @@ internal sealed class DesktopFullRunReplayHost(
     private static void SetEncounter(string? id) =>
         Data.CurrentEncounterId = Guid.TryParse(id, out var guid) ? guid : null;
 
-    private static Card? FindCard(string id) => Data.ContainsCard(id) ? Data.GetCard(id) : null;
+    internal static Card? FindCard(string id) => Data.ContainsCard(id) ? Data.GetCard(id) : null;
 
     private static void FoldEvent(IGameSimEvent item)
     {
@@ -335,7 +286,7 @@ internal sealed class DesktopFullRunReplayHost(
             ?? Task.CompletedTask;
     }
 
-    private async Task ReconcileAsync(bool reset)
+    protected override async Task ReconcileAsync(Cards previous, bool reset)
     {
         if (reset)
             await ResetVisualsAsync();
@@ -349,350 +300,119 @@ internal sealed class DesktopFullRunReplayHost(
                 or ERunState.Loot
         )
             await AppState.SetState(state);
-        await SyncItems(_previousEntities!);
+        await SyncItems(previous);
         await ReconcilePresentationAfterStateSyncAsync(true);
         await AppStateHandlerInstaller.RebuildSkillPresentationAsync();
         SetReadOnlyInspectionMode(true);
-        _previousEntities = null;
     }
 
-    public async Task ResetToStepAsync(
-        FullRunReplayTimeline timeline,
-        int targetIndex,
-        CancellationToken ct
-    )
+    protected override async Task ResetBoardAsync()
     {
-        _highlight.Clear();
-        _previousEntities = SnapshotCards();
         await ResetVisualsAsync();
         _playerHero.ResetRunData();
-        for (var i = 0; i <= targetIndex; i++)
-            await ApplyStepAsync(timeline.Steps[i], true, ct);
-        await ReconcileAsync(false);
     }
 
-    public async Task PlayPvpCombatAsync(
-        FullRunReplayStep step,
-        FullRunPvpBattleRef battle,
-        CancellationToken ct
-    )
+    protected override CombatSequenceMessages DecodeCombat(PvpReplayPayload payload)
     {
-        _highlight.Clear();
-        using var lease =
-            gate.TryAcquirePlayback()
-            ?? throw new InvalidOperationException("Replay storage busy.");
-        var manifest =
-            catalog.LoadBattle(battle.BattleId)
-            ?? throw new InvalidDataException("Missing battle.");
-        var payload =
-            catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
         var sequence = new CombatReplayLoader().Load(payload);
         // The saved payload is decoded independently of the timeline frames.
         SanitizeSimEvents(sequence.SpawnMessage);
         SanitizeSimEvents(sequence.DespawnMessage);
-        var outcome = new ReplayPlaybackLogOperation(
-            battle.BattleId,
-            CombatReplayPlaybackSource.LocalSaved,
-            false
+        return sequence;
+    }
+
+    protected override async Task PrepareOpponentAsync(
+        PvpBattleManifest manifest,
+        CombatSequenceMessages sequence,
+        ReplayPlaybackLogOperation outcome
+    )
+    {
+        _opponent.EnsureOpponentIdentity(manifest, sequence.SpawnMessage, outcome);
+        await _opponent.EnsureTemporaryOpponentPortraitAsync(manifest, outcome);
+    }
+
+    protected override async Task InjectAndWaitAsync(
+        PvpBattleManifest manifest,
+        CombatSequenceMessages sequence,
+        ReplayPlaybackLogOperation outcome,
+        CancellationToken ct
+    )
+    {
+        await ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
+        await BootstrapManagerInitializer.WaitUntilAsync(
+            () =>
+                ct.IsCancellationRequested
+                || AppState.CurrentState is not ReplayState { IsReplaying: true },
+            TimeSpan.FromMinutes(10)
         );
+        ct.ThrowIfCancellationRequested();
+    }
+
+    protected override async Task LeaveCombatAsync()
+    {
+        if (AppState.CurrentState is ReplayState replay)
+        {
+            if (replay.IsReplaying)
+                AppState._combatSimHandler.CancelCombat();
+            try
+            {
+                await BootstrapManagerInitializer.WaitUntilAsync(
+                    () =>
+                        AppState.CurrentState is not ReplayState { IsReplaying: true }
+                        && Singleton<BoardManager>.Instance?.StorageMoving != true,
+                    TimeSpan.FromSeconds(5)
+                );
+            }
+            catch (TimeoutException)
+            {
+                // Native cancellation may leave the playback flag set.
+            }
+            if (AppState.CurrentState is ReplayState)
+                await (
+                    AppState.CanPopState()
+                        ? AppState.PopState()
+                        : AppState.SetState<EmptyState>(true)
+                );
+        }
+    }
+
+    protected override void CleanupCombat(string battleId)
+    {
+        if (AppState.CurrentState is not ReplayState)
+            AudioBankWarmer.ReleaseOwnedBanks(battleId);
+        PlaybackUiState.InitializedBoardUiControllers.Clear();
+        ReplayOpeningStateRestorer.Cleanup();
+        _opponent.Cleanup(battleId);
+    }
+
+    protected override void ReleaseScene()
+    {
         try
         {
-            _opponent.EnsureOpponentIdentity(manifest, sequence.SpawnMessage, outcome);
-            await _opponent.EnsureTemporaryOpponentPortraitAsync(manifest, outcome);
-            ct.ThrowIfCancellationRequested();
-            await ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
-            await BootstrapManagerInitializer.WaitUntilAsync(
-                () =>
-                    ct.IsCancellationRequested
-                    || AppState.CurrentState is not ReplayState { IsReplaying: true },
-                TimeSpan.FromMinutes(10)
-            );
-            ct.ThrowIfCancellationRequested();
+            AudioBankWarmer.ReleaseOwnedBanks(null);
+            SetReadOnlyInspectionMode(false);
+            _opponent.Cleanup(null);
         }
         finally
         {
             try
             {
-                if (AppState.CurrentState is ReplayState replay)
-                {
-                    if (replay.IsReplaying)
-                        AppState._combatSimHandler.CancelCombat();
-                    try
-                    {
-                        await BootstrapManagerInitializer.WaitUntilAsync(
-                            () =>
-                                AppState.CurrentState is not ReplayState { IsReplaying: true }
-                                && Singleton<BoardManager>.Instance?.StorageMoving != true,
-                            TimeSpan.FromSeconds(5)
-                        );
-                    }
-                    catch (TimeoutException)
-                    {
-                        // Native cancellation may leave the playback flag set.
-                    }
-                    if (AppState.CurrentState is ReplayState)
-                        await (
-                            AppState.CanPopState()
-                                ? AppState.PopState()
-                                : AppState.SetState<EmptyState>(true)
-                        );
-                }
+                _playerHero.Restore();
+                Data.ResetRunData();
             }
             finally
             {
-                if (AppState.CurrentState is not ReplayState)
-                    AudioBankWarmer.ReleaseOwnedBanks(battle.BattleId);
-                PlaybackUiState.InitializedBoardUiControllers.Clear();
-                ReplayOpeningStateRestorer.Cleanup();
-                _opponent.Cleanup(battle.BattleId);
-                _highlight.Clear();
-                if (!exiting())
-                    await ResetToStepAsync(_timeline!, step.Index, CancellationToken.None);
+                if (
+                    SceneLoader.ActiveScene != SceneID.HeroSelectScene
+                    && SceneLoader.IsSceneLoaded(SceneID.GameScene)
+                )
+                    Services.Get<RunManager>()?.ReturnToMainMenu();
             }
         }
     }
 
-    public Task ExitRunSceneAsync(CancellationToken ct)
-    {
-        try
-        {
-            _highlight.Clear();
-            if (_timeline != null)
-            {
-                try
-                {
-                    AudioBankWarmer.ReleaseOwnedBanks(null);
-                    SetReadOnlyInspectionMode(false);
-                    _opponent.Cleanup(null);
-                }
-                finally
-                {
-                    try
-                    {
-                        _playerHero.Restore();
-                        Data.ResetRunData();
-                    }
-                    finally
-                    {
-                        if (
-                            SceneLoader.ActiveScene != SceneID.HeroSelectScene
-                            && SceneLoader.IsSceneLoaded(SceneID.GameScene)
-                        )
-                            Services.Get<RunManager>()?.ReturnToMainMenu();
-                    }
-                }
-            }
-        }
-        finally
-        {
-            _timeline = null;
-            _context = null;
-            _previousEntities = null;
-            onExited();
-        }
-        return Task.CompletedTask;
-    }
+    protected override void ClearContext() => _context = null;
 
     public static string? TryResolveCardName(string instanceId) =>
         FindCard(instanceId)?.Template?.Localization?.Title?.Text;
-
-    public static Vector3? TryGetCardWorldPosition(string instanceId)
-    {
-        var controller = TryResolveCardController(instanceId);
-        return controller != null ? controller.transform.position : null;
-    }
-
-    internal static CardController? TryResolveCardController(string instanceId)
-    {
-        if (Singleton<BoardManager>.Instance == null)
-            return null;
-        if (FindCard(instanceId) is not { } card)
-            return null;
-        var controller = Data.CardAndSkillLookup?.GetCardController(card);
-        return controller != null && controller.gameObject.activeInHierarchy ? controller : null;
-    }
-
-    private sealed class DesktopHighlightAdapter
-        : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
-    {
-        internal static readonly DesktopHighlightAdapter Instance = new();
-
-        public CardController? ResolveLiveCard(string instanceId) =>
-            TryResolveCardController(instanceId);
-
-        public bool IsCardAlive(CardController? card) =>
-            card != null && card.gameObject.activeInHierarchy;
-
-        public bool IsSameCard(CardController? first, CardController? second) =>
-            ReferenceEquals(first, second);
-
-        public EncounterCardVFXController? FindEncounterVfx(CardController card)
-        {
-            var vfx = card.GetComponentInChildren<EncounterCardVFXController>(true);
-            return vfx != null ? vfx : null;
-        }
-
-        public bool IsEncounterVfxAlive(EncounterCardVFXController? vfx) => vfx != null;
-
-        public bool TryStartEncounterHighlight(EncounterCardVFXController vfx)
-        {
-            try
-            {
-                if (vfx.highlightEffect == null || vfx.highlightEffect.gameObject == null)
-                    return false;
-                vfx.OnHoverEnter();
-                if (IsEncounterHighlightActive(vfx))
-                    return true;
-                vfx.OnHoverExit();
-                return false;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public bool IsEncounterHighlightActive(EncounterCardVFXController vfx)
-        {
-            try
-            {
-                return IsParticleVisiblyPlaying(vfx.highlightEffect);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public void StopEncounterHighlight(EncounterCardVFXController vfx)
-        {
-            try
-            {
-                vfx.OnHoverExit();
-            }
-            catch (Exception) { }
-        }
-
-        public CardVFXController? FindHintVfx(CardController card)
-        {
-            var vfx = card.VFXController;
-            return vfx != null && vfx.hintEffectVFX != null && vfx.hintEffectVFX.gameObject != null
-                ? vfx
-                : null;
-        }
-
-        public bool IsCardVfxAlive(CardVFXController? vfx) => vfx != null;
-
-        public bool TryStartHintHighlight(CardVFXController vfx)
-        {
-            try
-            {
-                var particle = vfx.hintEffectVFX;
-                if (particle == null || particle.gameObject == null)
-                    return false;
-                try
-                {
-                    vfx.PlayHintEffectVFX();
-                }
-                catch (Exception)
-                {
-                    // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
-                    // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
-                }
-                if (!IsParticleVisiblyPlaying(particle))
-                {
-                    if (!particle.gameObject.activeSelf)
-                        particle.gameObject.SetActive(true);
-                    particle.Play();
-                }
-                return IsParticleVisiblyPlaying(particle);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public bool IsHintHighlightActive(CardVFXController vfx)
-        {
-            try
-            {
-                return IsParticleVisiblyPlaying(vfx.hintEffectVFX);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public void StopHintHighlight(CardVFXController vfx)
-        {
-            try
-            {
-                vfx.StopHintEffectVFX();
-            }
-            catch (Exception) { }
-            try
-            {
-                var particle = vfx.hintEffectVFX;
-                if (particle != null && particle.gameObject != null)
-                {
-                    particle.Stop(
-                        withChildren: true,
-                        ParticleSystemStopBehavior.StopEmittingAndClear
-                    );
-                    particle.gameObject.SetActive(false);
-                }
-            }
-            catch (Exception) { }
-        }
-
-        public bool TryShowFocusIndicator(CardController card)
-        {
-            try
-            {
-                var indicator = FocusIndicator.Instance;
-                if (indicator == null || indicator.icon == null)
-                    return false;
-                FocusIndicator.Show(card, FocusSide.Up);
-                return IsFocusIndicatorShowing(card);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public bool IsFocusIndicatorShowing(CardController card)
-        {
-            try
-            {
-                var indicator = FocusIndicator.Instance;
-                return indicator != null
-                    && indicator.icon != null
-                    && indicator.icon.gameObject.activeInHierarchy
-                    && indicator._worldTarget == card;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public void HideFocusIndicatorIfShowing(CardController card)
-        {
-            try
-            {
-                if (IsFocusIndicatorShowing(card))
-                    FocusIndicator.Hide();
-            }
-            catch (Exception) { }
-        }
-
-        private static bool IsParticleVisiblyPlaying(ParticleSystem? particle) =>
-            particle != null
-            && particle.gameObject != null
-            && particle.gameObject.activeInHierarchy
-            && particle.isPlaying;
-    }
 }
