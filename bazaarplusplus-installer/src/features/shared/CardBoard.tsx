@@ -11,6 +11,7 @@ export function CardBoard({
   cards,
   frame,
   unlockedSocketsMask,
+  showStats = true,
   ariaLabel,
   emptyLabel,
   className
@@ -18,6 +19,7 @@ export function CardBoard({
   cards: (Omit<HistoryBattleCard, 'name'> & { name: string | null })[];
   frame: CardFrameMode;
   unlockedSocketsMask?: number | null;
+  showStats?: boolean;
   ariaLabel: string;
   emptyLabel?: string;
   className: string;
@@ -74,7 +76,7 @@ export function CardBoard({
               card={{
                 ...card,
                 name: zh && item.name_zh ? item.name_zh : card.name,
-                stats: liveCardStats(item.attributes),
+                stats: showStats ? liveCardStats(item.attributes) : undefined,
                 fx: card.fx,
                 onOpen: undefined,
                 preview: undefined

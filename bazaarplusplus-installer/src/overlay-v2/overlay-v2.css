@@ -208,7 +208,7 @@ body {
 
 .v2-board-embedded {
   width: 100%;
-  padding: 12px 6px 6px;
+  padding: 6px;
   column-gap: 3px;
   border: 0;
   border-radius: 6px;
@@ -234,7 +234,7 @@ body {
    card height follows slot width, so every reclaimed horizontal pixel makes
    all 10 equal slots taller. */
 .v2-stash-row .v2-board-embedded {
-  padding: 12px 0 2px;
+  padding: 3px 0;
   border-radius: 0;
   background: transparent;
 }
@@ -348,28 +348,6 @@ body {
   border-color: rgba(244, 84, 98, 0.72);
 }
 
-.v2-day-num {
-  position: absolute;
-  bottom: 4px;
-  left: 0;
-  z-index: 3;
-  min-width: 1.35em;
-  padding: 0.14em 0.2em 0.1em 0.16em;
-  border-top-right-radius: 4px;
-  background: rgba(8, 6, 3, 0.8);
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  text-align: center;
-  color: #f5d896;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.9);
-}
-
-.v2-day[data-result='loss'] .v2-day-num {
-  color: #ffb0b6;
-}
-
 .v2-day-portrait {
   position: relative;
   z-index: 1;
@@ -398,8 +376,7 @@ body {
   block-size: 100%;
 }
 
-/* Crop the medallion art to the hero's head and shoulders; the day badge
-   sits in the bottom corner so it never covers a face. */
+/* Crop the medallion art to the hero's head and shoulders. */
 .v2-day-portrait .bpp-hero-badge-icon {
   display: block;
   inline-size: 100%;
@@ -479,10 +456,6 @@ body {
   box-shadow:
     inset 0 1px 0 rgba(255, 232, 182, 0.08),
     0 2px 6px rgba(0, 0, 0, 0.26);
-}
-
-.v2-run-card:has(.bpp-card-stats-flat-top) {
-  padding-top: 10px;
 }
 
 .v2-run-card .v2-board-embedded {
@@ -566,18 +539,6 @@ body {
   background: rgb(17 16 15 / 94%);
 }
 
-.bpp-board[data-fx='0']
-  .bpp-card:has(.bpp-card-ammo, .bpp-card-stats-flat-bottom)
-  > .bpp-enchant,
-.bpp-board
-  .bpp-card:not(:has(.bpp-card-fx)):has(
-    .bpp-card-ammo,
-    .bpp-card-stats-flat-bottom
-  )
-  > .bpp-enchant {
-  bottom: 22px;
-}
-
 .bpp-board[data-fx='0'] .bpp-card[data-size='1']:lang(en) > .bpp-enchant,
 .bpp-board
   .bpp-card[data-size='1']:not(:has(.bpp-card-fx)):lang(en)
@@ -620,7 +581,7 @@ body {
   }
 
   .v2-stash-row .v2-board-embedded {
-    padding: 8px 0 1px;
+    padding: 2px 0;
     column-gap: 2px;
   }
 
@@ -631,12 +592,6 @@ body {
   .v2-day {
     grid-template-rows: minmax(0, 1fr) 3.5px;
     border-radius: 4px;
-  }
-
-  .v2-day-num {
-    bottom: 3.5px;
-    font-size: 8px;
-    border-top-right-radius: 3px;
   }
 
   .v2-run-list {
@@ -655,9 +610,5 @@ body {
 
   .v2-meta-stack {
     gap: 2px;
-  }
-
-  .v2-run-list .bpp-card-stats {
-    display: none;
   }
 }

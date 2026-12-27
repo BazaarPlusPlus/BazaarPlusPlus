@@ -59,9 +59,6 @@ export function RunDayStrip({
                 } as CSSProperties
               }
             >
-              <span className="v2-day-num" aria-hidden="true">
-                {dayNum}
-              </span>
               <span className="v2-day-portrait">
                 <HeroBadge
                   heroKey={battle.opponent_hero ?? ''}

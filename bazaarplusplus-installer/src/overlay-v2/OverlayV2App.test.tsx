@@ -170,7 +170,7 @@ it('renders the v1 shell, full-width live stash, clean daily strip, and ui-kit s
   ).toBe('/card-catalog/' + art);
   expect(stashBoard.querySelector('canvas.bpp-card-fx')).not.toBeNull();
 
-  // Daily PvP strip has VS rail, 13-col fluid grid, pure day numbers (no D/check/X)
+  // Daily PvP strip has VS rail, 13-col fluid grid, portrait + result bar on settled days and pending day number
   expect(
     container.querySelector('.v2-day-strip .v2-rail-label')?.textContent
   ).toBe('VS');
@@ -179,10 +179,12 @@ it('renders the v1 shell, full-width live stash, clean daily strip, and ui-kit s
   );
   const dayTiles = container.querySelectorAll('.v2-day');
   expect(dayTiles).toHaveLength(3);
-  expect(dayTiles[0].querySelector('.v2-day-num')?.textContent).toBe('1');
+  expect(dayTiles[0].querySelector('.v2-day-num')).toBeNull();
+  expect(dayTiles[0].getAttribute('aria-label')).toContain('第 1 天');
   expect(dayTiles[2].getAttribute('aria-current')).toBe('step');
   expect(dayTiles[2].textContent).toBe('3');
   expect(container.querySelector('.mark')).toBeNull();
+  expect(container.querySelector('.bpp-card-stats')).toBeNull();
   expect(container.querySelector('.v2-section-divider')).not.toBeNull();
 
   // Session history uses authentic v1 SVG badges + ui-kit board
@@ -227,12 +229,9 @@ it('honors persisted server-side module switches, display_mode, and css frame fa
     'Pufferfish'
   );
   expect(container.textContent).toContain('Fiery');
-  expect(container.querySelector('[data-stat="ammo"]')?.textContent).toBe(
-    '0/4'
-  );
-  expect(container.querySelector('[data-stat="damage"]')?.textContent).toBe(
-    '120'
-  );
+  expect(container.querySelector('.bpp-card-stats')).toBeNull();
+  expect(container.querySelector('[data-stat="ammo"]')).toBeNull();
+  expect(container.querySelector('[data-stat="damage"]')).toBeNull();
   // History row obeys display_mode='herohalf' and falls back to strip_url when board_cards is empty
   expect(
     container.querySelector('.v2-meta-stack.mode-herohalf')
