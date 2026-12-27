@@ -34,7 +34,7 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
             && CanWarm(
                 MobilePlatform.Port.PlayState().IsPlaying,
                 Time.unscaledDeltaTime,
-                TouchGraphics.LowPowerMode,
+                MobilePowerSignals.LowPowerMode,
                 _memoryPressurePaused
             )
         )

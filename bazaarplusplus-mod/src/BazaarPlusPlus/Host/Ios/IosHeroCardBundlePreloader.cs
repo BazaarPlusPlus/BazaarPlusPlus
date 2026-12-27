@@ -54,7 +54,7 @@ internal sealed class IosHeroCardBundlePreloader : IBppFeature
             MobileThermalBridge.GetThermalState,
             StartAddressablesBundlePreload,
             static () => UnityEngine.Time.realtimeSinceStartup,
-            static () => TouchGraphics.LowPowerMode,
+            static () => MobilePowerSignals.LowPowerMode,
             static () => Addressables.ResourceLocators
         ) { }
 

@@ -1,5 +1,6 @@
 #pragma warning disable CS0436
 #nullable enable
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using HarmonyLib;
 using TheBazaar.QualityFramework;
@@ -12,7 +13,7 @@ namespace BazaarPlusPlus.Patches.Ios;
 /// <c>TheBazaarRuntime.dll</c> is compiled for macOS,
 /// <see cref="MobilePerformancePolicy.IsActiveOnCurrentPlatform"/> returns <c>false</c> and both
 /// <see cref="MobileThermalBridge"/> and <see cref="IosThermalBridge"/> return <c>-1</c>.
-/// Every patch gates on <see cref="IosDirectLoginConfig.IsEnabled"/> in <c>[HarmonyPrepare]</c>.
+/// Every patch gates on <see cref="HostPlatformKey.IsIos"/> in <c>[HarmonyPrepare]</c>.
 /// </summary>
 [HarmonyPatch(
     typeof(MobilePerformancePolicy),
@@ -22,7 +23,7 @@ namespace BazaarPlusPlus.Patches.Ios;
 internal static class IosMobilePerformancePolicyPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result)
@@ -37,7 +38,7 @@ internal static class IosMobilePerformancePolicyPatch
 internal static class IosMobileThermalBridgePatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(ref int __result)
@@ -52,7 +53,7 @@ internal static class IosMobileThermalBridgePatch
 internal static class IosThermalBridgePatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(IosThermalBridge.GetThermalState))]

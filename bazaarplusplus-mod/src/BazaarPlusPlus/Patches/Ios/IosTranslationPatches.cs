@@ -1,5 +1,6 @@
 #pragma warning disable CS0436
 #nullable enable
+using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using HarmonyLib;
 using Networking;
@@ -17,7 +18,7 @@ namespace BazaarPlusPlus.Patches.Ios;
 internal static class IosBundledTranslationFallbackPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPostfix]
     private static void Postfix(string locale, ref string __result)
@@ -38,7 +39,7 @@ internal static class IosBundledTranslationFallbackPatch
 internal static class IosActiveLocaleDownloadPatch
 {
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(CancellationToken cancellationToken, ref Task<bool> __result)
@@ -63,7 +64,7 @@ internal static class IosOnDemandLocaleSwitchPatch
     private static readonly AsyncLocal<bool> Bypass = new();
 
     [HarmonyPrepare]
-    private static bool Prepare() => IosDirectLoginConfig.IsEnabled;
+    private static bool Prepare() => HostPlatformKey.IsIos;
 
     [HarmonyPrefix]
     private static bool Prefix(

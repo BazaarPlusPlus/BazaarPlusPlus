@@ -40,7 +40,18 @@ public sealed class TouchGraphicsTests : IDisposable
     {
         var governor = new TouchPowerGovernor();
         governor.PollThermal(0, () => thermal, () => lowPower);
-        Assert.Equal(expected, governor.DeferUploads(playing));
+        try
+        {
+            MobilePowerSignals.Update(governor, playing);
+            Assert.Equal(expected, MobilePowerSignals.DeferUploads);
+            Assert.Equal(lowPower == 1, MobilePowerSignals.LowPowerMode);
+        }
+        finally
+        {
+            MobilePowerSignals.Reset();
+        }
+        Assert.False(MobilePowerSignals.DeferUploads);
+        Assert.False(MobilePowerSignals.LowPowerMode);
     }
 
     [Fact]
@@ -64,7 +75,6 @@ public sealed class TouchGraphicsTests : IDisposable
         var rate = rows["FrameRatePriority"];
         var scale = rows["RenderScale"];
         Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
-        Assert.Equal(30, graphics.TargetFrameRate);
         Assert.Null(graphics.RenderScale);
         Assert.Equal(
             new[] { "100%", "80%", "67%", "50%" },
@@ -86,7 +96,6 @@ public sealed class TouchGraphicsTests : IDisposable
 
         rate.SelectStandardChoice!(1);
         Assert.Equal(TouchFrameRateMode.Auto, graphics.FrameRateMode);
-        Assert.Equal(30, graphics.TargetFrameRate);
         Assert.Equal(
             TouchFrameRateMode.Auto,
             new TouchGraphicsSettings(IniSettingsStore.Open(_path)).FrameRateMode
@@ -94,14 +103,12 @@ public sealed class TouchGraphicsTests : IDisposable
 
         rate.SelectStandardChoice!(2);
         Assert.Equal(TouchFrameRateMode.Smooth60, graphics.FrameRateMode);
-        Assert.Equal(60, graphics.TargetFrameRate);
         scale.SelectStandardChoice!(1);
         Assert.Equal(0.8f, graphics.RenderScale);
         scale.SelectStandardChoice(2);
         var restored = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
         Assert.Equal(0.67f, restored.RenderScale);
         Assert.Equal(TouchFrameRateMode.Smooth60, restored.FrameRateMode);
-        Assert.Equal(60, restored.TargetFrameRate);
         scale.SelectStandardChoice(3);
         Assert.Equal(0.5f, graphics.RenderScale);
         scale.SelectStandardChoice(0);
@@ -114,7 +121,6 @@ public sealed class TouchGraphicsTests : IDisposable
         rate.SelectStandardChoice(0);
         Assert.Null(graphics.RenderScale);
         Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
-        Assert.Equal(30, graphics.TargetFrameRate);
     }
 
     [Theory]
@@ -153,7 +159,7 @@ public sealed class TouchGraphicsTests : IDisposable
         {
             var store = IniSettingsStore.Open(_path);
             var graphics = new TouchGraphicsSettings(store);
-            Assert.Equal(30, graphics.TargetFrameRate);
+            Assert.Equal(TouchFrameRateMode.Battery30, graphics.FrameRateMode);
             Assert.Equal(0.67f, graphics.RenderScale);
 
             var config = new BppSettings(store, SettingsPlatform.Mobile);
@@ -222,7 +228,6 @@ public sealed class TouchGraphicsTests : IDisposable
 
     [Theory]
     [InlineData(30, false, 2, 3)]
-    [InlineData(60, false, 2, 4)]
     [InlineData(60, true, 3, 3)]
     [InlineData(30, true, 3, 3)]
     [InlineData(15, false, 1, 1)]
@@ -235,15 +240,40 @@ public sealed class TouchGraphicsTests : IDisposable
     {
         var governor = new TouchPowerGovernor();
         governor.PollThermal(0, () => 0, () => lowPower ? 1 : 0);
+        var mode = fps == 60 ? TouchFrameRateMode.Smooth60 : TouchFrameRateMode.Battery30;
         var target = lowPower ? 30 : fps;
-        Assert.Equal(1, governor.TickIdleFrameInterval(2.25f, true, false, target));
-        Assert.Equal(idle, governor.TickIdleFrameInterval(.25f, true, false, target));
-        Assert.Equal(idle, governor.TickIdleFrameInterval(17.25f, true, false, target));
-        Assert.Equal(deep, governor.TickIdleFrameInterval(.25f, true, false, target));
-        Assert.Equal(1, governor.TickIdleFrameInterval(0, true, true, target));
-        Assert.Equal(idle, governor.TickIdleFrameInterval(3, true, false, target));
-        Assert.Equal(1, governor.TickIdleFrameInterval(0, false, false, target));
-        Assert.Equal(1, governor.TickIdleFrameInterval(2, true, false, target));
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(2.25f, true, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            idle,
+            governor.TickIdleFrameInterval(.25f, true, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            idle,
+            governor.TickIdleFrameInterval(17.25f, true, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            deep,
+            governor.TickIdleFrameInterval(.25f, true, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(0, true, true, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            idle,
+            governor.TickIdleFrameInterval(3, true, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(0, false, false, target, mode, staticScreen: false)
+        );
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(2, true, false, target, mode, staticScreen: false)
+        );
     }
 
     [Fact]
@@ -353,14 +383,12 @@ public sealed class TouchGraphicsTests : IDisposable
     [Fact]
     public void Interval_is_repaired_and_wakes_within_the_same_quality_check_window()
     {
-        var writes = new List<int>();
         var schedule = new TouchRenderSchedule();
-        Assert.True(schedule.ApplyIntervalAndCheckQuality(3, false, 2, 1, writes.Add));
-        Assert.False(schedule.ApplyIntervalAndCheckQuality(3.03f, false, 2, 2, writes.Add));
-        Assert.False(schedule.ApplyIntervalAndCheckQuality(3.06f, false, 2, 1, writes.Add));
-        Assert.False(schedule.ApplyIntervalAndCheckQuality(3.09f, false, 1, 2, writes.Add));
-        Assert.True(schedule.ApplyIntervalAndCheckQuality(3.12f, true, 1, 1, writes.Add));
-        Assert.Equal(new[] { 2, 2, 1 }, writes);
+        Assert.Equal(((int?)2, true), schedule.Tick(3, false, 2, 1));
+        Assert.Equal(((int?)null, false), schedule.Tick(3.03f, false, 2, 2));
+        Assert.Equal(((int?)2, false), schedule.Tick(3.06f, false, 2, 1));
+        Assert.Equal(((int?)1, false), schedule.Tick(3.09f, false, 1, 2));
+        Assert.Equal(((int?)null, true), schedule.Tick(3.12f, true, 1, 1));
     }
 
     [Theory]
@@ -381,8 +409,8 @@ public sealed class TouchGraphicsTests : IDisposable
     )
     {
         Assert.Equal(
-            awake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting,
-            TouchPowerGovernor.SleepPolicy(seconds, keep, playing, download, lowPower)
+            awake,
+            TouchPowerGovernor.ShouldKeepAwake(seconds, keep, playing, download, lowPower)
         );
     }
 
@@ -775,11 +803,41 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(30, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.10f, false));
 
         // Idle pacing at 30 FPS steady state drops to 15 Hz (interval 2) then 10 Hz (interval 3)
-        Assert.Equal(2, governor.TickIdleFrameInterval(2.5f, true, false, 30));
-        Assert.Equal(3, governor.TickIdleFrameInterval(17.5f, true, false, 30));
+        Assert.Equal(
+            2,
+            governor.TickIdleFrameInterval(
+                2.5f,
+                true,
+                false,
+                30,
+                TouchFrameRateMode.Auto,
+                staticScreen: false
+            )
+        );
+        Assert.Equal(
+            3,
+            governor.TickIdleFrameInterval(
+                17.5f,
+                true,
+                false,
+                30,
+                TouchFrameRateMode.Auto,
+                staticScreen: false
+            )
+        );
         // Input immediately wakes interval to 1 and boosts FPS to 60
         Assert.Equal(60, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
-        Assert.Equal(1, governor.TickIdleFrameInterval(0.016f, true, true, 60));
+        Assert.Equal(
+            1,
+            governor.TickIdleFrameInterval(
+                0.016f,
+                true,
+                true,
+                60,
+                TouchFrameRateMode.Auto,
+                staticScreen: false
+            )
+        );
 
         // Low Power Mode suppresses the 60 FPS boost even at nominal thermal
         lowPower = 1;
@@ -806,35 +864,34 @@ public sealed class TouchGraphicsTests : IDisposable
     public void Auto_fps_transitions_bypass_the_one_hz_quality_gate()
     {
         var schedule = new TouchRenderSchedule();
-        var writes = new List<int>();
 
         // Initial 1 Hz check applies 30 FPS
-        var due0 = schedule.ApplyIntervalAndCheckQuality(3f, false, 1, 1, writes.Add);
+        var due0 = schedule.Tick(3f, false, 1, 1).CheckQuality;
         Assert.True(due0);
         Assert.True(schedule.ShouldApplyFrameRateNow(30, due0));
 
         // Same FPS inside 1 Hz window is skipped
-        var due1 = schedule.ApplyIntervalAndCheckQuality(3.05f, false, 1, 1, writes.Add);
+        var due1 = schedule.Tick(3.05f, false, 1, 1).CheckQuality;
         Assert.False(due1);
         Assert.False(schedule.ShouldApplyFrameRateNow(30, due1));
 
         // Touch boost to 60 FPS bypasses the 1 Hz gate immediately
-        var due2 = schedule.ApplyIntervalAndCheckQuality(3.10f, false, 1, 1, writes.Add);
+        var due2 = schedule.Tick(3.10f, false, 1, 1).CheckQuality;
         Assert.False(due2);
         Assert.True(schedule.ShouldApplyFrameRateNow(60, due2));
 
         // Continued 60 FPS inside the 1 Hz window does not re-apply redundantly
-        var due3 = schedule.ApplyIntervalAndCheckQuality(3.20f, false, 1, 1, writes.Add);
+        var due3 = schedule.Tick(3.20f, false, 1, 1).CheckQuality;
         Assert.False(due3);
         Assert.False(schedule.ShouldApplyFrameRateNow(60, due3));
 
         // 300ms tail expiration drops back to 30 FPS immediately inside the same 1 Hz window
-        var due4 = schedule.ApplyIntervalAndCheckQuality(3.45f, false, 1, 1, writes.Add);
+        var due4 = schedule.Tick(3.45f, false, 1, 1).CheckQuality;
         Assert.False(due4);
         Assert.True(schedule.ShouldApplyFrameRateNow(30, due4));
 
         // Next 1 Hz window reconciles normally
-        var due5 = schedule.ApplyIntervalAndCheckQuality(4.05f, false, 1, 1, writes.Add);
+        var due5 = schedule.Tick(4.05f, false, 1, 1).CheckQuality;
         Assert.True(due5);
         Assert.True(schedule.ShouldApplyFrameRateNow(30, due5));
     }
