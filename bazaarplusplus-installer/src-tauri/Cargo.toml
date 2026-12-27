@@ -46,7 +46,7 @@ tokio = { version = "1.53.1", features = [
   "sync",
   "net"
 ] }
-rusqlite = { workspace = true, features = ["bundled"] }
+rusqlite = { workspace = true, features = ["bundled", "backup"] }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 image = { version = "0.25", default-features = false, features = [
   "jpeg",

@@ -1,6 +1,7 @@
 use crate::services::game_path::GamePathAcceptance;
 use crate::services::selected_game_installation::SelectedGameInstallationState;
 use anyhow::Context as _;
+use rusqlite::OptionalExtension as _;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -23,6 +24,7 @@ const STDERR_MAX_LINES: usize = 40;
 const STDERR_MAX_BYTES: usize = 8 * 1024;
 const LAST_ERROR_SUMMARY_MAX_CHARS: usize = 240;
 const COPY_RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(150), Duration::from_millis(300)];
+const MAX_EXTRACTED_GAME_DATA_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -136,14 +138,31 @@ fn summarize_single_line(text: &str) -> String {
     }
 }
 
+fn is_non_fatal_stderr_line(line: &str) -> bool {
+    line.starts_with("skip ")
+        || line.starts_with("Enchantment FX unavailable:")
+        || line.starts_with("ignoring unreadable previous index.json:")
+        || line.starts_with("GameData.db staging failed (")
+}
+
 fn summarize_stderr(lines: &[String], fallback: &str) -> String {
-    let candidate = lines
+    if let Some(fatal) = lines
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty() && !is_non_fatal_stderr_line(line))
+    {
+        return summarize_single_line(fatal);
+    }
+    if let Some(last_warning) = lines
         .iter()
         .rev()
         .map(|line| line.trim())
         .find(|line| !line.is_empty())
-        .unwrap_or(fallback);
-    summarize_single_line(candidate)
+    {
+        return summarize_single_line(&format!("{fallback} (last warning: {last_warning})"));
+    }
+    summarize_single_line(fallback)
 }
 
 fn write_last_error_log(
@@ -191,8 +210,9 @@ fn game_inputs(game: &Path, cache: &Path) -> Option<GameInputs> {
     let data_dir = crate::services::paths::game_data_dir(game);
     let catalog_hash = std::fs::read(data_dir.join("StreamingAssets/aa/catalog.hash")).ok()?;
     let game_data = cache.join("GameData.db");
+    let game_data_zip = cache.join("GameData.db.zip");
     let translations = cache.join("translations/zh-CN.bytes");
-    if !game_data.is_file() || !translations.is_file() {
+    if (!game_data.is_file() && !game_data_zip.is_file()) || !translations.is_file() {
         return None;
     }
     let gamedata_etag = etag(&cache.join("manifest.json"), "GameData");
@@ -274,62 +294,76 @@ impl CardCatalogState {
         exe: &Option<PathBuf>,
         rebuild: bool,
     ) -> CardCatalogStatus {
-        let Ok(mut running) = self.0.lock() else {
-            return CardCatalogStatus::default();
-        };
+        let mut finished_failure: Option<(Export, String, bool)> = None;
         let mut child_succeeded = false;
-        if let Some(export) = &mut running.child {
-            match export.child.try_wait() {
-                Ok(None) => {}
-                Ok(Some(status)) if status.success() => {
-                    running.child = None;
-                    running.failed = None;
-                    running.last_error = None;
-                    running.failed_while_current = false;
-                    child_succeeded = true;
-                }
-                Ok(Some(status)) => {
-                    if let Some(mut export) = running.child.take() {
-                        if let Some(thread) = export.stderr_thread.take() {
-                            let _ = thread.join();
+        {
+            let Ok(mut running) = self.0.lock() else {
+                return CardCatalogStatus::default();
+            };
+            if let Some(export) = &mut running.child {
+                match export.child.try_wait() {
+                    Ok(None) => {}
+                    Ok(Some(status)) if status.success() => {
+                        running.child = None;
+                        running.failed = None;
+                        running.last_error = None;
+                        running.failed_while_current = false;
+                        child_succeeded = true;
+                    }
+                    Ok(Some(status)) => {
+                        if let Some(export) = running.child.take() {
+                            let disk_current =
+                                current_revision(dir).as_deref() == Some(export.revision.as_str());
+                            let exit_summary = format!("export exited with {status}");
+                            // Mark failed before releasing the mutex so concurrent calls do not
+                            // spawn a duplicate export while stderr finishes draining.
+                            running.failed = Some(export.revision.clone());
+                            running.last_error = Some(exit_summary.clone());
+                            running.failed_while_current = disk_current;
+                            finished_failure = Some((export, exit_summary, true));
                         }
-                        let stderr_lines = export
-                            .stderr
-                            .lock()
-                            .map(|tail| tail.lines())
-                            .unwrap_or_default();
-                        let exit_summary = format!("export exited with {status}");
-                        let summary = summarize_stderr(&stderr_lines, &exit_summary);
-                        write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
-                        let disk_current =
-                            current_revision(dir).as_deref() == Some(export.revision.as_str());
-                        running.failed = Some(export.revision);
-                        running.last_error = Some(summary);
-                        running.failed_while_current = disk_current;
+                    }
+                    Err(error) => {
+                        if let Some(export) = running.child.take() {
+                            let disk_current =
+                                current_revision(dir).as_deref() == Some(export.revision.as_str());
+                            let exit_summary = format!("failed to poll export process: {error}");
+                            running.failed = Some(export.revision.clone());
+                            running.last_error = Some(exit_summary.clone());
+                            running.failed_while_current = disk_current;
+                            finished_failure = Some((export, exit_summary, false));
+                        }
                     }
                 }
-                Err(error) => {
-                    if let Some(export) = running.child.take() {
-                        let stderr_lines = export
-                            .stderr
-                            .lock()
-                            .map(|tail| tail.lines())
-                            .unwrap_or_default();
-                        let exit_summary = format!("failed to poll export process: {error}");
-                        let summary = summarize_stderr(&stderr_lines, &exit_summary);
-                        write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
-                        let disk_current =
-                            current_revision(dir).as_deref() == Some(export.revision.as_str());
-                        running.failed = Some(export.revision);
-                        running.last_error = Some(summary);
-                        running.failed_while_current = disk_current;
-                    }
+            }
+        }
+        if let Some((mut export, exit_summary, join_stderr)) = finished_failure {
+            if join_stderr {
+                if let Some(thread) = export.stderr_thread.take() {
+                    let _ = thread.join();
+                }
+            }
+            let stderr_lines = export
+                .stderr
+                .lock()
+                .map(|tail| tail.lines())
+                .unwrap_or_default();
+            let summary = summarize_stderr(&stderr_lines, &exit_summary);
+            write_last_error_log(dir, &export.args, &exit_summary, &stderr_lines);
+            if let Ok(mut running) = self.0.lock() {
+                if running.child.is_none()
+                    && running.failed.as_deref() == Some(export.revision.as_str())
+                {
+                    running.last_error = Some(summary);
                 }
             }
         }
         if child_succeeded {
             clear_last_error_log(dir);
         }
+        let Ok(mut running) = self.0.lock() else {
+            return CardCatalogStatus::default();
+        };
         let revision = current_revision(dir);
         let wanted = inputs.as_ref().map(|inputs| inputs.revision.clone());
         let current = revision.is_some() && revision == wanted;
@@ -545,12 +579,6 @@ struct StagedInputs {
     translations: PathBuf,
 }
 
-fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut os = path.as_os_str().to_os_string();
-    os.push(suffix);
-    PathBuf::from(os)
-}
-
 fn copy_file_streaming(src: &Path, dst: &Path) -> anyhow::Result<u64> {
     let mut reader =
         std::fs::File::open(src).with_context(|| format!("cannot open {}", src.display()))?;
@@ -581,37 +609,36 @@ fn copy_file_with_retries(src: &Path, dst: &Path) -> anyhow::Result<u64> {
 }
 
 fn verify_staged_game_data(staged_db: &Path) -> anyhow::Result<()> {
-    let wal_sidecar = sibling_with_suffix(staged_db, "-wal");
-    if wal_sidecar.is_file() {
-        // Recover and fold any copied live WAL frames into this private staging copy so
-        // read-only SQLite access during extraction never hits SQLITE_READONLY_RECOVERY.
-        if let Ok(rw) = rusqlite::Connection::open_with_flags(
-            staged_db,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-        ) {
-            let _ =
-                rw.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
-        }
-    }
     let db = rusqlite::Connection::open_with_flags(
         staged_db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .with_context(|| format!("cannot open staged GameData.db at {}", staged_db.display()))?;
-    db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
-        .with_context(|| {
-            format!(
-                "staged GameData.db is unreadable at {}",
-                staged_db.display()
-            )
-        })?;
+    for table in ["cards", "tooltips"] {
+        let query = format!("SELECT 1 FROM {table} LIMIT 1");
+        db.query_row(&query, [], |_| Ok(()))
+            .optional()
+            .with_context(|| {
+                format!(
+                    "staged GameData.db cannot query `{table}` table at {}",
+                    staged_db.display()
+                )
+            })?;
+    }
     Ok(())
 }
 
-fn cleanup_staged_db(staged_db: &Path) {
-    let _ = std::fs::remove_file(staged_db);
-    for suffix in ["-wal", "-shm"] {
-        let _ = std::fs::remove_file(sibling_with_suffix(staged_db, suffix));
+fn cleanup_stale_staging_dirs(out_dir: &Path) {
+    for entry in std::fs::read_dir(out_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(STAGING_PREFIX) {
+            let path = entry.path();
+            if path.is_dir() {
+                let _ = std::fs::remove_dir_all(&path);
+            } else {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
     }
 }
 
@@ -626,13 +653,21 @@ fn extract_game_data_from_zip_once(zip_path: &Path, staged_db: &Path) -> anyhow:
         .find(|name| name.ends_with("GameData.db"))
         .map(std::borrow::Cow::into_owned)
         .with_context(|| format!("no GameData.db entry in {}", zip_path.display()))?;
-    let mut entry = archive
+    let entry = archive
         .by_name(&name)
         .with_context(|| format!("cannot open {name} in {}", zip_path.display()))?;
     let mut out = std::fs::File::create(staged_db)
         .with_context(|| format!("cannot create {}", staged_db.display()))?;
-    let bytes = std::io::copy(&mut entry, &mut out)
+    let mut limited = entry.take(MAX_EXTRACTED_GAME_DATA_BYTES + 1);
+    let bytes = std::io::copy(&mut limited, &mut out)
         .with_context(|| format!("cannot extract {name} to {}", staged_db.display()))?;
+    if bytes > MAX_EXTRACTED_GAME_DATA_BYTES {
+        anyhow::bail!(
+            "extracted GameData.db from {} exceeds {} bytes limit",
+            zip_path.display(),
+            MAX_EXTRACTED_GAME_DATA_BYTES
+        );
+    }
     out.flush()
         .with_context(|| format!("cannot flush {}", staged_db.display()))?;
     Ok(bytes)
@@ -641,6 +676,7 @@ fn extract_game_data_from_zip_once(zip_path: &Path, staged_db: &Path) -> anyhow:
 fn extract_game_data_from_zip(zip_path: &Path, staged_db: &Path) -> anyhow::Result<()> {
     let mut last_error = None;
     for attempt in 0..=COPY_RETRY_DELAYS.len() {
+        let _ = std::fs::remove_file(staged_db);
         match extract_game_data_from_zip_once(zip_path, staged_db) {
             Ok(bytes) if bytes > 0 => return Ok(()),
             Ok(_) => {
@@ -657,25 +693,89 @@ fn extract_game_data_from_zip(zip_path: &Path, staged_db: &Path) -> anyhow::Resu
             std::thread::sleep(delay);
         }
     }
+    let _ = std::fs::remove_file(staged_db);
     Err(last_error.expect("at least one zip extraction attempt runs"))
 }
 
-fn stage_game_data_direct(game_data: &Path, staged_db: &Path) -> anyhow::Result<()> {
-    let bytes = copy_file_with_retries(game_data, staged_db)
-        .with_context(|| format!("cannot copy GameData.db from {}", game_data.display()))?;
-    if bytes == 0 {
+fn backup_game_data_once(game_data: &Path, staged_db: &Path) -> anyhow::Result<()> {
+    let metadata = std::fs::metadata(game_data)
+        .with_context(|| format!("cannot stat GameData.db at {}", game_data.display()))?;
+    if metadata.len() == 0 {
         anyhow::bail!("GameData.db is empty ({})", game_data.display());
     }
-    for suffix in ["-wal", "-shm"] {
-        let sidecar = sibling_with_suffix(game_data, suffix);
-        if sidecar.is_file() {
-            let dst = sibling_with_suffix(staged_db, suffix);
-            if let Err(error) = copy_file_with_retries(&sidecar, &dst) {
-                eprintln!("ignoring unreadable {}: {error:#}", sidecar.display());
+    let _ = std::fs::remove_file(staged_db);
+    let src = rusqlite::Connection::open_with_flags(
+        game_data,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .with_context(|| format!("cannot open GameData.db at {}", game_data.display()))?;
+    src.busy_timeout(Duration::from_millis(500))
+        .context("cannot configure SQLite busy_timeout for GameData.db")?;
+    let mut dst = rusqlite::Connection::open(staged_db).with_context(|| {
+        format!(
+            "cannot create staged GameData.db at {}",
+            staged_db.display()
+        )
+    })?;
+    let backup = rusqlite::backup::Backup::new(&src, &mut dst)
+        .with_context(|| format!("cannot start SQLite backup from {}", game_data.display()))?;
+    const PAGES_PER_STEP: i32 = 256;
+    const MAX_BUSY_STEPS: usize = 20;
+    let mut busy_steps = 0;
+    loop {
+        match backup
+            .step(PAGES_PER_STEP)
+            .with_context(|| format!("SQLite backup failed for {}", game_data.display()))?
+        {
+            rusqlite::backup::StepResult::Done => break,
+            rusqlite::backup::StepResult::More => busy_steps = 0,
+            rusqlite::backup::StepResult::Busy | rusqlite::backup::StepResult::Locked => {
+                busy_steps += 1;
+                if busy_steps > MAX_BUSY_STEPS {
+                    anyhow::bail!(
+                        "GameData.db remained busy/locked during SQLite backup ({})",
+                        game_data.display()
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            other => {
+                anyhow::bail!(
+                    "unexpected SQLite backup state {other:?} for {}",
+                    game_data.display()
+                );
             }
         }
     }
+    drop(backup);
+    // Page 1 copied from a WAL-mode source still advertises WAL format; switch the
+    // private staging copy back to DELETE so read-only readers need no -wal/-shm files.
+    dst.execute_batch("PRAGMA journal_mode = DELETE;")
+        .with_context(|| {
+            format!(
+                "cannot finalize journal mode on staged GameData.db at {}",
+                staged_db.display()
+            )
+        })?;
+    drop(dst);
     verify_staged_game_data(staged_db)
+}
+
+fn stage_game_data_direct(game_data: &Path, staged_db: &Path) -> anyhow::Result<()> {
+    let mut last_error = None;
+    for attempt in 0..=COPY_RETRY_DELAYS.len() {
+        match backup_game_data_once(game_data, staged_db) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                let _ = std::fs::remove_file(staged_db);
+                last_error = Some(error);
+                if let Some(&delay) = COPY_RETRY_DELAYS.get(attempt) {
+                    std::thread::sleep(delay);
+                }
+            }
+        }
+    }
+    Err(last_error.expect("at least one SQLite backup attempt runs"))
 }
 
 fn stage_game_data(game_data: &Path, staging_dir: &Path) -> anyhow::Result<PathBuf> {
@@ -691,7 +791,7 @@ fn stage_game_data(game_data: &Path, staging_dir: &Path) -> anyhow::Result<PathB
                 "GameData.db staging failed ({direct_error:#}); falling back to {}",
                 fallback_zip.display()
             );
-            cleanup_staged_db(&staged_db);
+            let _ = std::fs::remove_file(&staged_db);
             extract_game_data_from_zip(&fallback_zip, &staged_db).with_context(|| {
                 format!(
                     "cannot extract GameData.db from fallback archive {} (after direct staging failed: {direct_error:#})",
@@ -711,6 +811,7 @@ fn stage_export_inputs(args: &ExportArgs) -> anyhow::Result<StagedInputs> {
             args.out_dir.display()
         )
     })?;
+    cleanup_stale_staging_dirs(&args.out_dir);
     let staging = tempfile::Builder::new()
         .prefix(STAGING_PREFIX)
         .tempdir_in(&args.out_dir)
@@ -1022,9 +1123,14 @@ mod tests {
 
     fn create_valid_sqlite_db(path: &Path, marker: &str) {
         let conn = rusqlite::Connection::open(path).unwrap();
-        conn.execute_batch("CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);")
-            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);
+             CREATE TABLE tooltips (data TEXT);",
+        )
+        .unwrap();
         conn.execute("INSERT INTO cards VALUES ('1', ?1)", [marker])
+            .unwrap();
+        conn.execute("INSERT INTO tooltips VALUES ('{}')", [])
             .unwrap();
     }
 
@@ -1094,7 +1200,114 @@ mod tests {
     }
 
     #[test]
-    fn stage_game_data_preserves_live_wal_transactions() {
+    fn stage_game_data_falls_back_to_zip_when_required_tables_are_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+
+        let zip_source_db = root.path().join("source.db");
+        create_valid_sqlite_db(&zip_source_db, "complete-from-zip");
+        write_zip_with_game_data(
+            &cache.join("GameData.db.zip"),
+            &std::fs::read(&zip_source_db).unwrap(),
+        );
+
+        let incomplete_db = cache.join("GameData.db");
+        // Missing `tooltips` table.
+        {
+            let conn = rusqlite::Connection::open(&incomplete_db).unwrap();
+            conn.execute_batch("CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);")
+                .unwrap();
+            conn.execute("INSERT INTO cards VALUES ('1', 'incomplete')", [])
+                .unwrap();
+        }
+        let staging1 = tempfile::tempdir().unwrap();
+        let staged1 = stage_game_data(&incomplete_db, staging1.path()).unwrap();
+        let ro1 = rusqlite::Connection::open_with_flags(
+            &staged1,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker1: String = ro1
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker1, "complete-from-zip");
+
+        // Missing `cards` table.
+        std::fs::remove_file(&incomplete_db).unwrap();
+        {
+            let conn = rusqlite::Connection::open(&incomplete_db).unwrap();
+            conn.execute_batch("CREATE TABLE tooltips (data TEXT);")
+                .unwrap();
+        }
+        let staging2 = tempfile::tempdir().unwrap();
+        let staged2 = stage_game_data(&incomplete_db, staging2.path()).unwrap();
+        let ro2 = rusqlite::Connection::open_with_flags(
+            &staged2,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker2: String = ro2
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker2, "complete-from-zip");
+    }
+
+    #[test]
+    fn game_inputs_accepts_zip_only_cache_and_stages_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (game_dir, cache_dir) = game(root.path(), "build-zip", "data-zip");
+        std::fs::remove_file(cache_dir.join("GameData.db")).unwrap();
+
+        let source_db = root.path().join("source.db");
+        create_valid_sqlite_db(&source_db, "zip-only-card");
+        write_zip_with_game_data(
+            &cache_dir.join("GameData.db.zip"),
+            &std::fs::read(&source_db).unwrap(),
+        );
+
+        let inputs = game_inputs(&game_dir, &cache_dir).unwrap();
+        assert_eq!(inputs.game_data, cache_dir.join("GameData.db"));
+
+        let out_dir = root.path().join("catalog");
+        let staged = stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs)).unwrap();
+        let conn = rusqlite::Connection::open_with_flags(
+            &staged.game_data,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let marker: String = conn
+            .query_row("SELECT data FROM cards WHERE id = '1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(marker, "zip-only-card");
+    }
+
+    #[test]
+    fn stage_export_inputs_cleans_up_stale_staging_dirs() {
+        let root = tempfile::tempdir().unwrap();
+        let (game_dir, cache_dir) = game(root.path(), "build-clean", "data-clean");
+        create_valid_sqlite_db(&cache_dir.join("GameData.db"), "fresh");
+        let inputs = game_inputs(&game_dir, &cache_dir).unwrap();
+
+        let out_dir = root.path().join("catalog");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        std::fs::write(out_dir.join("index.json"), "{}").unwrap();
+        let stale_one = out_dir.join(".staging-stale-1");
+        let stale_two = out_dir.join(".staging-stale-2");
+        std::fs::create_dir_all(&stale_one).unwrap();
+        std::fs::create_dir_all(&stale_two).unwrap();
+        std::fs::write(stale_one.join("GameData.db"), "leftover").unwrap();
+        std::fs::write(stale_two.join("zh-CN.bytes"), "leftover").unwrap();
+
+        let staged = stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs)).unwrap();
+        assert!(!stale_one.exists());
+        assert!(!stale_two.exists());
+        assert!(out_dir.join("index.json").is_file());
+        assert!(staged.game_data.is_file());
+    }
+
+    #[test]
+    fn stage_game_data_preserves_live_wal_transactions_via_sqlite_backup() {
         let root = tempfile::tempdir().unwrap();
         let db_path = root.path().join("GameData.db");
         let live_conn = rusqlite::Connection::open(&db_path).unwrap();
@@ -1103,13 +1316,23 @@ mod tests {
                 "PRAGMA journal_mode = WAL;
                  PRAGMA wal_autocheckpoint = 0;
                  CREATE TABLE cards (id TEXT PRIMARY KEY, data TEXT);
-                 INSERT INTO cards VALUES ('wal-row', 'live-wal-value');",
+                 CREATE TABLE tooltips (data TEXT);
+                 INSERT INTO cards VALUES ('wal-row', 'live-wal-value');
+                 INSERT INTO tooltips VALUES ('{}');",
             )
             .unwrap();
-        assert!(sibling_with_suffix(&db_path, "-wal").is_file());
+        let wal_path = {
+            let mut os = db_path.as_os_str().to_os_string();
+            os.push("-wal");
+            PathBuf::from(os)
+        };
+        assert!(wal_path.is_file());
 
         let staging = tempfile::tempdir().unwrap();
         let staged = stage_game_data(&db_path, staging.path()).unwrap();
+        // Online backup produces a standalone DB with no copied -wal/-shm sidecars.
+        assert!(!staging.path().join("GameData.db-shm").exists());
+        assert!(!staging.path().join("GameData.db-wal").exists());
         let ro = rusqlite::Connection::open_with_flags(
             &staged,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -1121,6 +1344,27 @@ mod tests {
             })
             .unwrap();
         assert_eq!(value, "live-wal-value");
+    }
+
+    #[test]
+    fn summarize_stderr_does_not_mistake_skip_warnings_for_fatal_error() {
+        let lines = vec![
+            "skip TCardItem foo bar".to_owned(),
+            "Enchantment FX unavailable: missing shader".to_owned(),
+        ];
+        assert_eq!(
+            summarize_stderr(&lines, "export exited with exit status: 2"),
+            "export exited with exit status: 2 (last warning: Enchantment FX unavailable: missing shader)"
+        );
+        let with_fatal = vec![
+            "skip TCardItem foo bar".to_owned(),
+            "cannot read Addressables catalog".to_owned(),
+            "skip TCardSkill baz".to_owned(),
+        ];
+        assert_eq!(
+            summarize_stderr(&with_fatal, "export exited with exit status: 1"),
+            "cannot read Addressables catalog"
+        );
     }
 
     #[cfg(unix)]
