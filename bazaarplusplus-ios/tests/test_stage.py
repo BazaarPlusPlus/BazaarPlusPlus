@@ -43,6 +43,8 @@ class StageTests(unittest.TestCase):
                 self.assertEqual((data / 'Managed/UnityEngine.dll').read_text(), 'ios')
                 self.assertEqual((data / 'Managed/FMODUnity.dll').read_text(), 'patched')
                 self.assertEqual((game / 'Managed/FMODUnity.dll').read_text(), 'mac')
+                self.assertEqual((data / 'boot.config').read_text().splitlines(), ['ios', 'max-chunks-per-shader=2'])
+                self.assertEqual((player / 'boot.config').read_text(), 'ios')
                 self.assertEqual((data / 'Managed/Dependency.dll').exists(), present)
                 for name in stager.CORE_LIBRARIES:
                     dll = data / 'Managed' / name
@@ -67,3 +69,20 @@ class StageTests(unittest.TestCase):
                                  [expected] if present else [])
                 if present:
                     self.assertEqual(manifest['types'][manifest['names'].index('BazaarPlusPlus.dll')], 16)
+
+    def test_configure_boot_config_replaces_existing_chunk_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src.config'
+            dst = root / 'dst.config'
+            src.write_bytes(
+                b'\xef\xbb\xbfgfx-threading-mode=4\r\n'
+                b'max-chunks-per-shader = 4\r\n'
+                b'  max-chunks-per-shader=0\r\n'
+                b'gc-max-time-slice=3\r\n'
+            )
+            stager.configure_boot_config(src, dst)
+            expected = 'gfx-threading-mode=4\ngc-max-time-slice=3\nmax-chunks-per-shader=2\n'
+            self.assertEqual(dst.read_bytes(), expected.encode('utf-8'))
+            stager.configure_boot_config(dst, dst)
+            self.assertEqual(dst.read_bytes(), expected.encode('utf-8'))
