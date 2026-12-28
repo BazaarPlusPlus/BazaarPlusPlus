@@ -12,7 +12,6 @@ using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Patches.Input;
 using BazaarPlusPlus.Patches.Ios;
-using BazaarPlusPlus.Patches.ScreenFill;
 using BazaarPlusPlus.Patches.Tooltips;
 using BazaarPlusPlus.Storage.Paths;
 using HarmonyLib;
@@ -239,7 +238,6 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
         [
             typeof(TouchCardPressPatches),
             typeof(TouchCollectionsShelfPatch),
-            typeof(TouchScreenFillCameraPatch),
             typeof(TouchEnchantPreviewPatches),
         ];
 
@@ -251,6 +249,17 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
                 $"{patchType.FullName} resolved zero target methods against the managed snapshot."
             );
         }
+
+        // ScreenFill subscribes to CinemachineCore.CameraUpdatedEvent rather than Harmony-patching
+        // CinemachineBrain.LateUpdate so Unity.Cinemachine stays fully AOT-compiled on iOS.
+        var cinemachinePatches = typeof(HostPlatformKey)
+            .Assembly.GetTypes()
+            .Where(type =>
+                type.GetCustomAttributes<HarmonyPatch>(inherit: false)
+                    .Any(attr => attr.info.declaringType?.FullName?.Contains("Cinemachine") == true)
+            )
+            .ToArray();
+        Assert.Empty(cinemachinePatches);
     }
 
     [Fact]

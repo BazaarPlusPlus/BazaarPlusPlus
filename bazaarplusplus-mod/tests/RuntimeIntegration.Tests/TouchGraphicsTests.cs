@@ -7,13 +7,13 @@ using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.GameInterop.GraphicsUpscaling;
 using BazaarPlusPlus.GameInterop.RunSnapshot;
+using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Ui;
-using BazaarPlusPlus.Patches.ScreenFill;
 using BazaarPlusPlus.TestSupport;
 using UnityEngine;
 using Xunit;
@@ -540,20 +540,18 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Contains("applied_urp=", rendered);
     }
 
-    [Theory]
-    [InlineData("iPhone16,1", 2556, 1179, false)]
-    [InlineData("iPhone16,1", 0, 0, true)]
-    [InlineData("iPhone16,1", 1200, 1000, true)]
-    [InlineData("iPad13,1", 2400, 1080, true)]
-    [InlineData("Fold", 2400, 1080, true)]
-    [InlineData("", 2556, 1179, true)]
-    [InlineData(null, 2556, 1179, true)]
-    public void Camera_hook_is_optional_only_on_wide_iphones(
-        string? model,
-        int width,
-        int height,
-        bool required
-    ) => Assert.Equal(required, TouchScreenFillCameraPatch.NeedsCameraHook(model, width, height));
+    [Fact]
+    public void Screen_fill_camera_listener_handles_only_primary_camera_when_main_is_present()
+    {
+        var mainCamera = new object();
+        var overlayCamera = new object();
+
+        Assert.True(TouchScreenFillCameraListener.ShouldHandleCamera(mainCamera, mainCamera));
+        Assert.False(TouchScreenFillCameraListener.ShouldHandleCamera(overlayCamera, mainCamera));
+        Assert.True(TouchScreenFillCameraListener.ShouldHandleCamera(overlayCamera, null));
+        Assert.False(TouchScreenFillCameraListener.ShouldHandleCamera(null, mainCamera));
+        Assert.False(TouchScreenFillCameraListener.ShouldHandleCamera(null, null));
+    }
 
     private sealed class FakeQualitySettings : IQualitySettingsSurface
     {
