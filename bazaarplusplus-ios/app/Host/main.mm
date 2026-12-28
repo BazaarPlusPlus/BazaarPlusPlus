@@ -1,10 +1,44 @@
 #import <UIKit/UIKit.h>
 #import <UnityFramework/UnityFramework.h>
 #import <mach-o/ldsyms.h>
+#import <objc/runtime.h>
 
 static int savedArgc;
 static char **savedArgv;
 static UnityFramework *engine;
+
+static UIInterfaceOrientationMask bppSupportedLandscape(id self, SEL _cmd) {
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+static UIInterfaceOrientation bppPreferredLandscape(id self, SEL _cmd) {
+    return UIInterfaceOrientationLandscapeRight;
+}
+
+static BOOL bppPrefersOrientationLocked(id self, SEL _cmd) {
+    if (@available(iOS 26.0, *)) {
+        UIWindowScene *ws = ((UIViewController *)self).viewIfLoaded.window.windowScene;
+        if (ws && UIInterfaceOrientationIsPortrait(ws.effectiveGeometry.interfaceOrientation)) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+static void bppLockUnityViewControllersToLandscape(void) {
+    const char *maskTypes = [NSString stringWithFormat:@"%s@:", @encode(UIInterfaceOrientationMask)].UTF8String;
+    const char *orientTypes = [NSString stringWithFormat:@"%s@:", @encode(UIInterfaceOrientation)].UTF8String;
+    const char *boolTypes = [NSString stringWithFormat:@"%s@:", @encode(BOOL)].UTF8String;
+    for (NSString *name in @[@"UnityViewControllerBase", @"UnityDefaultViewController", @"UnityFixedOrientationViewController"]) {
+        Class cls = NSClassFromString(name);
+        if (!cls) continue;
+        class_replaceMethod(cls, @selector(supportedInterfaceOrientations), (IMP)bppSupportedLandscape, maskTypes);
+        class_replaceMethod(cls, @selector(preferredInterfaceOrientationForPresentation), (IMP)bppPreferredLandscape, orientTypes);
+        if (@available(iOS 26.0, *)) {
+            class_replaceMethod(cls, @selector(prefersInterfaceOrientationLocked), (IMP)bppPrefersOrientationLocked, boolTypes);
+        }
+    }
+}
 
 @protocol BPPFoldGuarding <NSObject>
 - (instancetype)initWithScene:(UIWindowScene *)scene hingeView:(UIView *)view pause:(void (^)(BOOL))pause;
@@ -18,6 +52,9 @@ static UnityFramework *engine;
 }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
     return UIInterfaceOrientationLandscapeRight;
+}
+- (BOOL)prefersInterfaceOrientationLocked API_AVAILABLE(ios(26.0)) {
+    return bppPrefersOrientationLocked(self, _cmd);
 }
 @end
 
@@ -33,9 +70,15 @@ static UnityFramework *engine;
     if (!windowScene) return;
     if (@available(iOS 16.0, *)) {
         [self.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        if (@available(iOS 26.0, *)) {
+            [self.window.rootViewController setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+        }
         if (engine) {
             UIViewController *unityVC = [(id)engine.appController rootViewController];
             [unityVC setNeedsUpdateOfSupportedInterfaceOrientations];
+            if (@available(iOS 26.0, *)) {
+                [unityVC setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+            }
         }
         BOOL needsUpdate = YES;
         if (@available(iOS 26.0, *)) {
@@ -46,7 +89,7 @@ static UnityFramework *engine;
         self.landscapeRequestInFlight = YES;
         UIWindowSceneGeometryPreferencesIOS *prefs =
             [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
-        __weak typeof(self) weakSelf = self;
+        __weak GameScene *weakSelf = self;
         [windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
             weakSelf.landscapeRequestInFlight = NO;
             if (error) NSLog(@"Landscape geometry request error: %@", error.localizedDescription);
@@ -62,6 +105,12 @@ static UnityFramework *engine;
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
     if (UIInterfaceOrientationIsPortrait(windowScene.effectiveGeometry.interfaceOrientation)) {
         [self enforceLandscape:windowScene];
+    } else {
+        [self.window.rootViewController setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+        if (engine) {
+            UIViewController *unityVC = [(id)engine.appController rootViewController];
+            [unityVC setNeedsUpdateOfPrefersInterfaceOrientationLocked];
+        }
     }
 }
 
@@ -105,6 +154,7 @@ static UnityFramework *engine;
     }
     NSBundle *framework = [NSBundle bundleWithPath:[app.privateFrameworksPath stringByAppendingPathComponent:@"UnityFramework.framework"]];
     [framework load];
+    bppLockUnityViewControllersToLandscape();
     engine = [framework.principalClass getInstance];
     [engine setExecuteHeader:&_mh_execute_header];
     // Screen.sleepTimeout manages UIApplication.idleTimerDisabled so iOS can dim/lock when idle.
