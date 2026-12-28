@@ -149,6 +149,7 @@ public sealed class IosRuntimeTests
         Assert.True(CollectionTouchLifecycle.CanWarm(false, 1f / 30));
         Assert.False(CollectionTouchLifecycle.CanWarm(true, 1f / 60));
         Assert.False(CollectionTouchLifecycle.CanWarm(false, 1f / 20));
+        Assert.False(CollectionTouchLifecycle.CanWarm(false, 1f / 30, isIos: true));
     }
 
     [Theory]
