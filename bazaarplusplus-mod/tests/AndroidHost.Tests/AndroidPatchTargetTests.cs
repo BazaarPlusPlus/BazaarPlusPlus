@@ -41,6 +41,27 @@ public sealed class AndroidPatchTargetTests
     }
 
     [Fact]
+    public void Pvp_reapplies_combat_mode_after_push_before_binding_the_opponent()
+    {
+        using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
+        var body = host.GetTypes()
+            .Single(t => t.Name == "AndroidReplayBootstrap")
+            .NestedTypes.Single(t =>
+                t.Name.StartsWith("<InjectSavedReplayAsync>", StringComparison.Ordinal)
+            )
+            .Methods.Single(m => m.Name == "MoveNext")
+            .Body.Instructions.ToList();
+        int Call(string name) =>
+            body.FindIndex(i => i.Operand is MethodReference m && m.Name == name);
+
+        var push = Call("TryPushState");
+        var frame = Call("SetPortraitFrame");
+        Assert.True(push >= 0 && push < frame && frame < Call("EnsureOpponentPortraitVisible"));
+        Assert.Equal(Mono.Cecil.Cil.Code.Ldc_I4_1, body[frame - 2].OpCode.Code);
+        Assert.Equal(Mono.Cecil.Cil.Code.Ldc_I4_1, body[frame - 1].OpCode.Code);
+    }
+
+    [Fact]
     public void ReplayHooksGuardNativeObjectsAndSnapshotUpgradesDuringDispatch()
     {
         using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));

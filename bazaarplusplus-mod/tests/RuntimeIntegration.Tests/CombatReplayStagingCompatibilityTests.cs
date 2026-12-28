@@ -102,6 +102,21 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
+    public void Pvp_reapplies_combat_mode_after_push_before_binding_the_opponent()
+    {
+        var inject = AccessTools.DeclaredMethod(typeof(ReplayBootstrap), "InjectSavedReplayAsync");
+        var machine = inject.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
+        var body = Instructions(AccessTools.DeclaredMethod(machine, "MoveNext"));
+        int Call(string name) => body.FindIndex(i => i.operand is MethodInfo m && m.Name == name);
+
+        var push = Call("TryPushState");
+        var frame = Call("SetPortraitFrame");
+        Assert.True(push >= 0 && push < frame && frame < Call("EnsureOpponentPortraitVisible"));
+        Assert.Equal(OpCodes.Ldc_I4_1, body[frame - 2].opcode);
+        Assert.Equal(OpCodes.Ldc_I4_1, body[frame - 1].opcode);
+    }
+
+    [Fact]
     public void Shared_variables_are_resolved_from_app_state_then_game_instance_then_resources()
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
