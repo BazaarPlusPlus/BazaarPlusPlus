@@ -250,6 +250,7 @@ public sealed partial class FullRunReplayTests
         runtime.Host.StorageOpen = true;
         runtime.Events.Clear();
         var playing = runtime.Playback.StepNextAsync();
+        await runtime.Host.Injected.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(["clear", "close stash", "decode", "opponent", "inject"], runtime.Events);
         var navigation = exit ? runtime.Exit() : runtime.Playback.StepNextAsync();
         await runtime.Host.Leaving.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -277,6 +278,190 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(["reconcile", "clear", "live 20"], runtime.Events.TakeLast(3));
             Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
         }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void SkipOrExitDuringTheCombatReadKeepsTheLeaseAndStillCleansUp(
+        bool exit,
+        bool decodeOffThread
+    )
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        storage.Save("battle");
+        using var runtime = new Runtime(storage, new Store());
+        runtime.Host.DecodeOffThread = decodeOffThread;
+        using var context = new ReplayTestContext(alwaysQueue: true);
+        Finish(context, runtime.Start());
+        Finish(context, StepToPvpAsync(runtime.Playback));
+        runtime.Events.Clear();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        storage.BeforeCatalogRead = () =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        var playing = runtime.Playback.StepNextAsync();
+        Task navigation;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            Assert.False(playing.IsCompleted);
+            Assert.Equal(FullRunReplayPhase.PlayingPvp, runtime.Playback.Snapshot.Phase);
+            navigation = exit ? runtime.Exit() : runtime.Playback.StepNextAsync();
+            Assert.False(navigation.IsCompleted);
+            Assert.False(storage.LeaseIsFree());
+            Assert.Equal(["clear"], runtime.Events);
+        }
+        finally
+        {
+            release.Set();
+        }
+        runtime.Host.AllowLeave.SetResult();
+        Finish(context, Task.WhenAll(playing, navigation));
+
+        Assert.True(storage.LeaseIsFree());
+        Assert.DoesNotContain("opponent", runtime.Events);
+        Assert.DoesNotContain("inject", runtime.Events);
+        Assert.Equal(
+            ["leave", "cleanup battle"],
+            runtime.Events.Where(e => e is "leave" or "cleanup battle")
+        );
+        Assert.Equal(exit, !runtime.Events.Contains("reset"));
+        Assert.Equal(exit, runtime.Events.Contains("release"));
+        Assert.Equal(exit, !runtime.Active);
+        if (!exit)
+        {
+            Assert.Equal(FullRunReplayPhase.Ready, runtime.Playback.Snapshot.Phase);
+            Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CombatReadLeavesTheHostThreadAndPlaybackResumesOnIt(bool decodeOffThread)
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        storage.Save("battle");
+        using var runtime = new Runtime(storage, new Store());
+        runtime.Host.DecodeOffThread = decodeOffThread;
+        runtime.Host.FinishNaturally = true;
+        runtime.Host.AllowLeave.SetResult();
+        using var context = new ReplayTestContext(alwaysQueue: true);
+        var hostThread = Environment.CurrentManagedThreadId;
+        Finish(context, runtime.Start());
+        Finish(context, StepToPvpAsync(runtime.Playback));
+        var readThread = 0;
+        storage.BeforeCatalogRead = () => readThread = Environment.CurrentManagedThreadId;
+
+        Finish(context, runtime.Playback.StepNextAsync());
+
+        Assert.NotEqual(hostThread, readThread);
+        // The IL2CPP host's serializer has to stay on the host thread even though its read moved.
+        Assert.Equal(decodeOffThread, runtime.Host.DecodeThread != hostThread);
+        Assert.Equal(hostThread, runtime.Host.OpponentThread);
+        Assert.Equal(hostThread, runtime.Host.InjectThread);
+        Assert.Equal(hostThread, runtime.Host.CleanupThread);
+        Assert.True(storage.LeaseIsFree());
+    }
+
+    [Fact]
+    public void AFailedCombatReadReleasesTheLeaseAndLeavesNextUsable()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        using var context = new ReplayTestContext(alwaysQueue: true);
+        Finish(context, runtime.Start());
+        Finish(context, StepToPvpAsync(runtime.Playback));
+        Finish(context, runtime.Playback.StepNextAsync());
+        Assert.True(storage.LeaseIsFree());
+        Assert.Equal(FullRunReplayPhase.Ready, runtime.Playback.Snapshot.Phase);
+        Assert.Contains("Missing battle.", runtime.Playback.Snapshot.StatusMessage);
+        Finish(context, runtime.Playback.StepNextAsync());
+        Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
+    }
+
+    [Theory]
+    [InlineData("lobby")]
+    [InlineData("saved replay")]
+    [InlineData("exit")]
+    public void AStartThatLosesTheLobbyWhileItsTimelineBuildsNeverEntersTheScene(string change)
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        using var context = new ReplayTestContext(alwaysQueue: true);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        runtime.Host.DecodeOffThread = true;
+        runtime.Host.BeforeInspect = () =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        var start = runtime.Start();
+        var exit = Task.CompletedTask;
+        try
+        {
+            // The record read posts first. Its continuation starts the build.
+            context.WaitForPost();
+            context.Drain();
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            Assert.True(runtime.Active);
+            runtime.Lobby = change != "lobby";
+            runtime.SavedSession = change == "saved replay";
+            if (change == "exit")
+                exit = runtime.Exit();
+        }
+        finally
+        {
+            release.Set();
+        }
+        Assert.False(context.Finish(start));
+        Finish(context, exit);
+        Assert.DoesNotContain("bootstrap", runtime.Events);
+        Assert.False(runtime.Active);
+        Assert.Equal(FullRunReplayPhase.Idle, runtime.Playback.Snapshot.Phase);
+        Assert.Empty(storage.LogLines("combat_replay.full_run.faulted"));
+
+        (runtime.Lobby, runtime.SavedSession, runtime.Host.BeforeInspect) = (true, false, null);
+        Assert.True(context.Finish(runtime.Start()));
+    }
+
+    [Fact]
+    public async Task BoardRestoreReportsItsPhasesAndTheMessagesItAppliedAgain()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        Assert.True(await runtime.Start());
+        var timeline = FullRunReplayTimelineBuilder.Build(Run(), Inspect);
+        await runtime.Host.ResetToStepAsync(timeline, 1, default);
+        var line = Assert.Single(storage.LogLines("combat_replay.full_run.board_restored"));
+        foreach (
+            var field in new[]
+            {
+                "step=1",
+                "messages=4",
+                "reset_ms=",
+                "decode_ms=",
+                "apply_ms=",
+                "flush_ms=",
+            }
+        )
+            Assert.Contains(field, line);
+    }
+
+    private static void Finish(ReplayTestContext context, Task task) =>
+        context.Finish(AsResult(task));
+
+    private static async Task<bool> AsResult(Task task)
+    {
+        await task;
+        return true;
     }
 
     [Fact]
@@ -490,7 +675,21 @@ public sealed partial class FullRunReplayTests
         public TaskCompletionSource AllowLeave { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override FullRunMessageMetadata InspectMessage(byte[] bytes) => Inspect(bytes);
+        public TaskCompletionSource Injected { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool DecodeOffThread;
+        public Action? BeforeInspect;
+        public int DecodeThread;
+        public int OpponentThread;
+        public int InjectThread;
+        public int CleanupThread;
+        public override bool CanDecodeOffThread => DecodeOffThread;
+
+        public override FullRunMessageMetadata InspectMessage(byte[] bytes)
+        {
+            BeforeInspect?.Invoke();
+            return Inspect(bytes);
+        }
 
         private Task Log(string entry)
         {
@@ -511,7 +710,9 @@ public sealed partial class FullRunReplayTests
         }
 
         protected override Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward) =>
-            Log($"{(fastForward ? "fold" : setup ? "setup" : "live")} {bytes[0]}");
+            Log(
+                $"{(fastForward ? "fold" : setup ? "setup" : "live")} {TimedDecode(b => b[0], bytes)}"
+            );
 
         protected override Task ReconcileAsync(object previous, bool reset) =>
             Log(reset ? "refresh" : "reconcile");
@@ -520,6 +721,7 @@ public sealed partial class FullRunReplayTests
 
         protected override PvpReplayPayload DecodeCombat(PvpReplayPayload payload)
         {
+            DecodeThread = Environment.CurrentManagedThreadId;
             owner.Events.Add("decode");
             return payload;
         }
@@ -539,7 +741,11 @@ public sealed partial class FullRunReplayTests
             PvpBattleManifest manifest,
             PvpReplayPayload sequence,
             ReplayPlaybackLogOperation outcome
-        ) => Log("opponent");
+        )
+        {
+            OpponentThread = Environment.CurrentManagedThreadId;
+            return Log("opponent");
+        }
 
         protected override Task InjectAndWaitAsync(
             PvpBattleManifest manifest,
@@ -548,7 +754,9 @@ public sealed partial class FullRunReplayTests
             CancellationToken ct
         )
         {
+            InjectThread = Environment.CurrentManagedThreadId;
             owner.Events.Add("inject");
+            Injected.TrySetResult();
             Status.BeginCombatPlayback();
             for (var i = 0; i < 3; i++)
                 Status.AdvanceCombatFrame();
@@ -566,8 +774,11 @@ public sealed partial class FullRunReplayTests
             return AllowLeave.Task;
         }
 
-        protected override void CleanupCombat(string battleId) =>
+        protected override void CleanupCombat(string battleId)
+        {
+            CleanupThread = Environment.CurrentManagedThreadId;
             owner.Events.Add("cleanup " + battleId);
+        }
 
         protected override void ReleaseScene()
         {

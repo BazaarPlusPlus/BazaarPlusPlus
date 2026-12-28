@@ -291,6 +291,28 @@ public readonly record struct FullRunReplayHudLayout(
     bool ExitAnchoredToGear
 );
 
+/// <summary>What the replay HUD was laid out for, compared every frame and so free of allocation.
+/// Native anchors round to whole pixels, so their sub-pixel drift does not rebuild the HUD.</summary>
+public readonly record struct FullRunReplayHudKey(
+    string Screen,
+    (int Left, int Top, int Width, int Height)? Gear,
+    (int Left, int Top, int Width, int Height)? Vault
+)
+{
+    public static FullRunReplayHudKey Create(string screen, TouchRect? gear, TouchRect? vault) =>
+        new(screen, Round(gear), Round(vault));
+
+    private static (int, int, int, int)? Round(TouchRect? rect) =>
+        rect is { } r
+            ? (
+                (int)MathF.Round(r.Left),
+                (int)MathF.Round(r.Top),
+                (int)MathF.Round(r.Width),
+                (int)MathF.Round(r.Height)
+            )
+            : null;
+}
+
 public readonly record struct PlaybackLayout(
     TouchRect Panel,
     TouchRect Time,

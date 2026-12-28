@@ -161,26 +161,3 @@ internal static class AndroidNativeHud
         );
     }
 }
-
-internal sealed class SceneProbe(float initial, float maximum)
-{
-    private int? _scene;
-    private float _next;
-    private float _delay;
-
-    public void Reset() => _scene = null;
-
-    public bool TryStart(int scene, float now)
-    {
-        if (_scene != scene)
-        {
-            _scene = scene;
-            _delay = initial;
-        }
-        else if (now < _next)
-            return false;
-        _next = now + _delay;
-        _delay = Math.Min(maximum, _delay * 2);
-        return true;
-    }
-}

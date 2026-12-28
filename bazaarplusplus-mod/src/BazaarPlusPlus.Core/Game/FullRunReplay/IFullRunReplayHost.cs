@@ -21,4 +21,7 @@ public interface IFullRunReplayHost
     ) => throw new NotSupportedException("PvE playback is unavailable.");
     Task ExitRunSceneAsync(CancellationToken ct);
     FullRunMessageMetadata InspectMessage(byte[] bytes);
+
+    // Whether the host's serializer may decode recorded messages on a pool thread.
+    bool CanDecodeOffThread => false;
 }

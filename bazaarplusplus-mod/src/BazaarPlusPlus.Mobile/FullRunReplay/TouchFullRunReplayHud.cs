@@ -30,7 +30,7 @@ internal sealed class TouchFullRunReplayHud(
     private readonly FullRunReplayDrawerState _drawerState = new();
 
     private GameObject? _root;
-    private string? _layoutKey;
+    private FullRunReplayHudKey? _layoutKey;
     private TouchRect? _clock;
     private TouchMetrics _metrics;
     private FullRunReplayHudSnapshot? _shown;
@@ -149,17 +149,8 @@ internal sealed class TouchFullRunReplayHud(
         return _vault;
     }
 
-    private static string BuildLayoutKey(TouchRect? gear, TouchRect? vault)
-    {
-        var screen = TouchScreen.Key();
-        var gearKey = gear is { } g
-            ? $"gear {(int)MathF.Round(g.Left)},{(int)MathF.Round(g.Top)},{(int)MathF.Round(g.Width)},{(int)MathF.Round(g.Height)}"
-            : "no-gear";
-        var vaultKey = vault is { } v
-            ? $"vault {(int)MathF.Round(v.Left)},{(int)MathF.Round(v.Top)},{(int)MathF.Round(v.Width)},{(int)MathF.Round(v.Height)}"
-            : "no-vault";
-        return $"{screen}|{gearKey}|{vaultKey}";
-    }
+    private static FullRunReplayHudKey BuildLayoutKey(TouchRect? gear, TouchRect? vault) =>
+        FullRunReplayHudKey.Create(TouchScreen.Key(), gear, vault);
 
     private bool TryReadChangedSkinArt(IMobilePlatformPort port, out NativeSkinArt changedArt)
     {

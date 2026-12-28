@@ -78,6 +78,39 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         );
         Xunit.Assert.Equal("Rival", replay.Battles[0].OpponentName);
         Xunit.Assert.Equal("ready", replay.Battles[0].LocalPayloadState);
+        // Only the PvE summary keeps its text. The timeline reads nothing else from it.
+        Xunit.Assert.Equal(
+            new[] { "{}", "{}", "{}", """{"frame_count":284}""", "{}" },
+            replay.Events.Select(e => e.PayloadJson)
+        );
+    }
+
+    [Fact]
+    public void FullRunReplayBattlesSeekTheRunInsteadOfScanningEveryLocalBattle()
+    {
+        var path = Path.Combine(root, "history.db");
+        Directory.CreateDirectory(root);
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        RunLogSchema.EnsureInitialized(connection);
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "EXPLAIN QUERY PLAN " + HistoryPanelRepository.FullRunReplayBattlesSql;
+        command.Parameters.AddWithValue("$run", "run");
+        using var reader = command.ExecuteReader();
+        var plan = new List<string>();
+        while (reader.Read())
+            plan.Add(reader.GetString(3));
+        Xunit.Assert.Contains(
+            "SEARCH battles USING INDEX idx_battles_history_local (run_id=?)",
+            plan
+        );
+        Xunit.Assert.DoesNotContain(
+            plan,
+            row =>
+                row.StartsWith("SCAN", StringComparison.Ordinal)
+                || row.Contains("idx_battles_source_recorded", StringComparison.Ordinal)
+        );
     }
 
     [Fact]

@@ -12,6 +12,8 @@ namespace BazaarPlusPlus.GameInterop.Touch;
 internal static class TouchNativeHud
 {
     private static TheBazaar.PopupManager? _popup;
+    private static readonly SceneProbe PopupProbe = new(0.5f, 0.5f);
+    private static readonly SceneProbe SettingsProbe = new(0.5f, 2f);
 
     // One buffer for every read: main thread only, and GetWorldCorners overwrites all four.
     private static readonly Vector3[] Corners = new Vector3[4];
@@ -21,9 +23,28 @@ internal static class TouchNativeHud
     {
         get
         {
-            if (_popup == null)
-                _popup = UnityEngine.Object.FindFirstObjectByType<TheBazaar.PopupManager>();
+            if (_popup != null)
+                return _popup;
+            if (!PopupProbe.TryStart(Scene, Time.unscaledTime))
+                return null;
+            _popup = UnityEngine.Object.FindFirstObjectByType<TheBazaar.PopupManager>();
             return _popup;
+        }
+    }
+
+    /// <summary>The game scene that keys each search's pace; -1 when it cannot be read.</summary>
+    internal static int Scene
+    {
+        get
+        {
+            try
+            {
+                return (int)global::SceneLoader.ActiveScene;
+            }
+            catch
+            {
+                return -1;
+            }
         }
     }
 
@@ -54,7 +75,25 @@ internal static class TouchNativeHud
         }
     }
 
-    /// <summary>The active settings button; <paramref name="inRun"/> when it is the run's.</summary>
+    /// <summary>
+    /// <see cref="FindSettingsButton"/> for the touch HUD, which polls while no button is active:
+    /// misses back off from 0.5 s to 2 s until a button appears or the scene changes.
+    /// </summary>
+    public static Button? ProbeSettingsButton(out bool inRun)
+    {
+        inRun = false;
+        if (!SettingsProbe.TryStart(Scene, Time.unscaledTime))
+            return null;
+        var button = FindSettingsButton(out inRun);
+        if (button != null)
+            SettingsProbe.Reset();
+        return button;
+    }
+
+    /// <summary>
+    /// The active settings button; <paramref name="inRun"/> when it is the run's. Searches the
+    /// scene on every call: the desktop replay HUD paces its own.
+    /// </summary>
     public static Button? FindSettingsButton(out bool inRun)
     {
         // Scene objects only, inactive ones included: an asset is never active in a hierarchy.

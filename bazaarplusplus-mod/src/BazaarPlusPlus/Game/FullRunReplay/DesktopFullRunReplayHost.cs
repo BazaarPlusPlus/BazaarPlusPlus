@@ -37,6 +37,9 @@ internal sealed class DesktopFullRunReplayHost(
     protected override Cards SnapshotCards() =>
         Data.Entities.Values.Where(card => card != null).ToList();
 
+    // The game's MessagePack decode is managed code with no Unity calls.
+    public override bool CanDecodeOffThread => true;
+
     private static INetMessage Decode(byte[] bytes) =>
         MessagePackSerializer.Deserialize<INetMessage>(bytes, MessagePackConfig.Options);
 
@@ -138,7 +141,7 @@ internal sealed class DesktopFullRunReplayHost(
 
     protected override async Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward)
     {
-        var message = Decode(bytes);
+        var message = TimedDecode(Decode, bytes);
         if (message is NetMessageRunInitialized init)
         {
             if (
@@ -299,13 +302,36 @@ internal sealed class DesktopFullRunReplayHost(
     private static MethodInfo? BoardMethod(string name, params Type[] args) =>
         typeof(BoardManager).GetMethod(name, InstanceMethods, null, args, null);
 
+    private static readonly MethodInfo? InspectionMode = BoardMethod(
+        "SetReadOnlyInspectionMode",
+        typeof(bool)
+    );
+
+    private static readonly MethodInfo? CardMoveListening = BoardMethod(
+        "SetObservedCardMoveListening",
+        typeof(bool)
+    );
+
+    private static readonly MethodInfo? HardResetVisuals = BoardMethod(
+        "HardResetObservedBoardVisualsAsync"
+    );
+
+    private static readonly MethodInfo? ReconcilePresentation = BoardMethod(
+        "ReconcilePresentationAfterStateSyncAsync",
+        typeof(bool)
+    );
+
+    private static readonly MethodInfo? EnsureEncounterPortrait = BoardMethod(
+        "EnsureCurrentEncounterPortraitAsync"
+    );
+
     private static void SetReadOnlyInspectionMode(bool enabled)
     {
         var board = Singleton<BoardManager>.Instance;
         if (board == null)
             return;
-        BoardMethod("SetReadOnlyInspectionMode", typeof(bool))?.Invoke(board, [enabled]);
-        BoardMethod("SetObservedCardMoveListening", typeof(bool))?.Invoke(board, [enabled]);
+        InspectionMode?.Invoke(board, [enabled]);
+        CardMoveListening?.Invoke(board, [enabled]);
     }
 
     private static Task ResetVisualsAsync()
@@ -314,8 +340,7 @@ internal sealed class DesktopFullRunReplayHost(
         var board = Singleton<BoardManager>.Instance;
         if (board == null)
             return Task.CompletedTask;
-        return BoardMethod("HardResetObservedBoardVisualsAsync")?.Invoke(board, null) as Task
-            ?? Task.CompletedTask;
+        return HardResetVisuals?.Invoke(board, null) as Task ?? Task.CompletedTask;
     }
 
     internal static MethodInfo ResolveSyncItems(Type handler) =>
@@ -323,12 +348,21 @@ internal sealed class DesktopFullRunReplayHost(
         ?? handler.GetMethod("SyncItems", InstanceMethods, null, [typeof(Cards)], null)
         ?? throw new MissingMethodException(handler.FullName, "SyncItems");
 
+    // Main thread only, so a plain dictionary is enough.
+    private static readonly Dictionary<Type, (MethodInfo Method, bool TakesFlag)> SyncItemsMethods =
+        new();
+
     private static Task SyncItems(Cards previous)
     {
         var handler = AppState._gameStateHandler;
-        var sync = ResolveSyncItems(handler.GetType());
-        return (Task)
-            sync.Invoke(handler, sync.GetParameters().Length == 2 ? [previous, true] : [previous])!;
+        var type = handler.GetType();
+        if (!SyncItemsMethods.TryGetValue(type, out var sync))
+        {
+            var method = ResolveSyncItems(type);
+            sync = (method, method.GetParameters().Length == 2);
+            SyncItemsMethods.Add(type, sync);
+        }
+        return (Task)sync.Method.Invoke(handler, sync.TakesFlag ? [previous, true] : [previous])!;
     }
 
     private static Task ReconcilePresentationAfterStateSyncAsync(bool forceRefresh)
@@ -336,9 +370,7 @@ internal sealed class DesktopFullRunReplayHost(
         var board = Singleton<BoardManager>.Instance;
         if (board == null)
             return Task.CompletedTask;
-        return BoardMethod("ReconcilePresentationAfterStateSyncAsync", typeof(bool))
-                ?.Invoke(board, [forceRefresh]) as Task
-            ?? Task.CompletedTask;
+        return ReconcilePresentation?.Invoke(board, [forceRefresh]) as Task ?? Task.CompletedTask;
     }
 
     protected override async Task ReconcileAsync(Cards previous, bool reset)
@@ -518,8 +550,7 @@ internal sealed class DesktopFullRunReplayHost(
     }
 
     internal static Task EnsureEncounterPortraitAsync(BoardManager board) =>
-        BoardMethod("EnsureCurrentEncounterPortraitAsync")?.Invoke(board, null) as Task
-        ?? Task.CompletedTask;
+        EnsureEncounterPortrait?.Invoke(board, null) as Task ?? Task.CompletedTask;
 
     protected override async Task InjectAndWaitAsync(
         PvpBattleManifest manifest,

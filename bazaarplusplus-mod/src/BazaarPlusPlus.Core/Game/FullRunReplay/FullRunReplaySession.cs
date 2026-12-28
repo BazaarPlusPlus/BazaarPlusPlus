@@ -81,7 +81,13 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
     private volatile FullRunReplayHudSnapshot snapshot = new(Idle, -1, 0, null, null, null);
     public FullRunReplayHudSnapshot Snapshot => snapshot;
 
-    public async Task<bool> StartAsync(FullRunReplayRecord record, CancellationToken ct = default)
+    // canEnter is asked again once the timeline is built, because the player can leave the lobby
+    // while a worker builds it.
+    public async Task<bool> StartAsync(
+        FullRunReplayRecord record,
+        CancellationToken ct = default,
+        Func<bool>? canEnter = null
+    )
     {
         if (!gate.Wait(0))
             return false;
@@ -97,7 +103,15 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 ct.ThrowIfCancellationRequested();
                 if (!record.Events.Any(e => e.MessageBytes is { Length: > 0 }))
                     throw new InvalidOperationException("No replay messages available.");
-                timeline = FullRunReplayTimelineBuilder.Build(record, host.InspectMessage);
+                var (built, exited) = await BuildTimelineAsync(record);
+                ct.ThrowIfCancellationRequested();
+                if (exited || canEnter?.Invoke() == false)
+                {
+                    Clear();
+                    Publish(Idle);
+                    return false;
+                }
+                timeline = built;
                 attempted = true;
                 if (!await host.StartRunSceneAsync(timeline, ct))
                 {
@@ -121,6 +135,29 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         finally
         {
             gate.Release();
+        }
+    }
+
+    private async Task<(FullRunReplayTimeline Timeline, bool Exited)> BuildTimelineAsync(
+        FullRunReplayRecord record
+    )
+    {
+        // ExitAsync cancels and takes this source, then waits for the gate this start holds.
+        var source = new CancellationTokenSource();
+        var exit = source.Token;
+        playback = source;
+        try
+        {
+            var built = host.CanDecodeOffThread
+                ? await Task.Run(() =>
+                    FullRunReplayTimelineBuilder.Build(record, host.InspectMessage)
+                )
+                : FullRunReplayTimelineBuilder.Build(record, host.InspectMessage);
+            return (built, exit.IsCancellationRequested);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref playback, null)?.Dispose();
         }
     }
 

@@ -141,6 +141,14 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.Contains(Calls(coordinator, "ApplyStepAsync"), c => c.Name == "ApplyFrameAsync");
         Assert.Contains(Calls(replay, "ApplyFrameAsync"), c => c.Name == "SanitizeSimEvents");
         Assert.Contains(Calls(coordinator, "PlayPvpCombatAsync"), c => c.Name == "DecodeCombat");
+        // The coordinator decodes on a worker when this is true. The IL2CPP serializer must not.
+        Assert.Equal(
+            "ldc.i4.0",
+            replay
+                .Methods.Single(m => m.Name == "get_CanDecodeOffThread")
+                .Body.Instructions[0]
+                .OpCode.Name
+        );
         Assert.Contains(Calls(coordinator, "PlayPveCombatAsync"), c => c.Name == "DecodePveCombat");
         Assert.Equal(2, Calls(replay, "DecodePveCombat").Count(c => c.Name == "SanitizeSimEvents"));
         Assert.Contains(Calls(replay, "InjectAndWaitAsync"), c => c.Name == "set_SimPvpOpponent");

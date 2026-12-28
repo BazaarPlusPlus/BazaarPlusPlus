@@ -1,5 +1,6 @@
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
+using Newtonsoft.Json;
 using Xunit;
 using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
 
@@ -1209,8 +1210,84 @@ public sealed partial class FullRunReplayTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PooledAndInlineTimelinesAreIdentical(bool offThread)
+    {
+        var caller = Environment.CurrentManagedThreadId;
+        foreach (var run in new[] { Run(), MonsterRun() })
+        {
+            var threads = new List<int>();
+            var host = new Host { CanDecodeOffThread = offThread };
+            host.OnInspect = () => threads.Add(Environment.CurrentManagedThreadId);
+            var session = new FullRunReplaySession(host);
+            caller = Environment.CurrentManagedThreadId;
+            Assert.True(await session.StartAsync(run));
+            await session.ExitAsync();
+            Assert.NotEmpty(threads);
+            if (!offThread)
+                Assert.All(threads, thread => Assert.Equal(caller, thread));
+            Assert.Equal(
+                JsonConvert.SerializeObject(FullRunReplayTimelineBuilder.Build(run, Inspect)),
+                JsonConvert.SerializeObject(host.Started)
+            );
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeavingWhileTheTimelineBuildsAbandonsTheStartWithoutTheScene(bool callerToken)
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var cancel = new CancellationTokenSource();
+        var host = new Host { CanDecodeOffThread = true };
+        host.OnInspect = () =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        var session = new FullRunReplaySession(host);
+        var start = session.StartAsync(Run(), cancel.Token);
+        var exit = Task.CompletedTask;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Equal(FullRunReplayPhase.Starting, session.Snapshot.Phase);
+            Assert.False(start.IsCompleted);
+            if (callerToken)
+                cancel.Cancel();
+            else
+                exit = session.ExitAsync();
+        }
+        finally
+        {
+            release.Set();
+        }
+        if (callerToken)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        else
+            Assert.False(await start);
+        await exit;
+        Assert.Null(host.Started);
+        Assert.Equal(0, host.Exits);
+        Assert.False(FullRunReplayGuard.IsActive);
+        Assert.Equal(
+            callerToken ? FullRunReplayPhase.Faulted : FullRunReplayPhase.Idle,
+            session.Snapshot.Phase
+        );
+        host.OnInspect = null;
+        Assert.True(await session.StartAsync(Run()));
+        await session.ExitAsync();
+    }
+
     private sealed class Host : IFullRunReplayHost
     {
+        public bool CanDecodeOffThread { get; init; }
+        public Action? OnInspect;
+        public FullRunReplayTimeline? Started;
         public bool StartSuccess = true;
         public bool FailExit;
         public Exception? PvpError;
@@ -1224,12 +1301,17 @@ public sealed partial class FullRunReplayTests
         public Action? OnPlay;
         public Action? OnExit;
 
-        public FullRunMessageMetadata InspectMessage(byte[] bytes) => Inspect(bytes);
+        public FullRunMessageMetadata InspectMessage(byte[] bytes)
+        {
+            OnInspect?.Invoke();
+            return Inspect(bytes);
+        }
 
         public Task<bool> StartRunSceneAsync(FullRunReplayTimeline timeline, CancellationToken ct)
         {
             Assert.True(FullRunReplayGuard.IsActive);
             Assert.Equal(Setup, timeline.Steps[0].Kind);
+            Started = timeline;
             return Task.FromResult(StartSuccess);
         }
 

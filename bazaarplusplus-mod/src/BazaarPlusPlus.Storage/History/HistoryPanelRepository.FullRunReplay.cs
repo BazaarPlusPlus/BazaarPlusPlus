@@ -14,6 +14,13 @@ public interface IFullRunReplayStore
 
 public sealed partial class HistoryPanelRepository : IFullRunReplayStore
 {
+    // Without the hint SQLite picks idx_battles_source_recorded and reads every local battle.
+    internal const string FullRunReplayBattlesSql = """
+        SELECT battle_id, day, hour, opponent_name, opponent_hero, result, local_payload_state
+        FROM battles INDEXED BY idx_battles_history_local WHERE run_id = $run AND source = 'LOCAL'
+        ORDER BY day IS NULL, day, hour IS NULL, hour, recorded_at_ms;
+        """;
+
     public FullRunReplayRecord? LoadFullRunReplay(string runId)
     {
         if (!DatabaseExists || string.IsNullOrWhiteSpace(runId))
@@ -43,9 +50,7 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
             WHERE run_id = $run AND kind IN ('run_started', '{RunMessageStreamKinds.Command}',
                 '{RunMessageStreamKinds.Message}', 'pve_combat_recorded', 'pvp_combat_recorded')
             ORDER BY seq;
-            SELECT battle_id, day, hour, opponent_name, opponent_hero, result, local_payload_state
-            FROM battles WHERE run_id = $run AND source = 'LOCAL'
-            ORDER BY day IS NULL, day, hour IS NULL, hour, recorded_at_ms;
+            {FullRunReplayBattlesSql}
             """;
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -113,7 +118,11 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
                 (body["command_args"] as JObject)?.ToString(Formatting.None),
                 bytes,
                 body.Value<long?>("responds_to_seq") ?? body.Value<long?>("responds_to_command"),
-                json
+                // Only the PvE summary is read again. A message row would hold its bytes twice,
+                // the second time as Base64 text, for the whole replay.
+                kind == "pve_combat_recorded"
+                    ? json
+                    : "{}"
             );
         }
         catch (Exception ex)
