@@ -633,21 +633,21 @@ public sealed class TouchGraphicsTests : IDisposable
 
         var overrides = new IosQualityOverrides(quality);
 
-        // Normal mode caps MSAA to 2, disables URP soft shadows, and caps shadows to HardOnly / 1 cascade / 20m / 1024px
+        // Normal iOS mode disables MSAA and shadows while preserving opaque/depth textures
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
-        Assert.Equal(2, quality.AntiAliasing);
-        Assert.Equal(ShadowQuality.HardOnly, quality.Shadows);
+        Assert.Equal(0, quality.AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(1, quality.ShadowCascades);
-        Assert.Equal(20f, quality.ShadowDistance);
-        Assert.Equal(2, urp1.msaaSampleCount);
+        Assert.Equal(0f, quality.ShadowDistance);
+        Assert.Equal(1, urp1.msaaSampleCount);
         Assert.Equal(1, urp1.shadowCascadeCount);
-        Assert.Equal(20f, urp1.shadowDistance);
-        Assert.Equal(1024, urp1.mainLightShadowmapResolution);
+        Assert.Equal(0f, urp1.shadowDistance);
+        Assert.Equal(256, urp1.mainLightShadowmapResolution);
         Assert.False(urp1.supportsSoftShadows);
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
-        // Low Power Mode disables MSAA (QualitySettings=0, URP=1)
+        // Low Power Mode keeps MSAA disabled (QualitySettings=0, URP=1)
         overrides.Apply(lowPowerMode: true, thermalTier: 0, surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(1, urp1.msaaSampleCount);
@@ -655,13 +655,13 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
-        // Exiting LPM restores normal 2x MSAA cap while keeping soft shadows disabled
+        // Exiting LPM keeps MSAA and soft shadows disabled
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
-        Assert.Equal(2, quality.AntiAliasing);
-        Assert.Equal(2, urp1.msaaSampleCount);
+        Assert.Equal(0, quality.AntiAliasing);
+        Assert.Equal(1, urp1.msaaSampleCount);
         Assert.False(urp1.supportsSoftShadows);
 
-        // Thermal tier >= Serious (2) disables MSAA again
+        // Thermal tier >= Serious (2) keeps MSAA disabled
         overrides.Apply(lowPowerMode: false, thermalTier: 2, surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(1, urp1.msaaSampleCount);
@@ -673,10 +673,10 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(40f, urp1.shadowDistance);
         Assert.Equal(2048, urp1.mainLightShadowmapResolution);
         Assert.True(urp1.supportsSoftShadows);
-        Assert.Equal(2, urp2.msaaSampleCount);
+        Assert.Equal(1, urp2.msaaSampleCount);
         Assert.Equal(1, urp2.shadowCascadeCount);
-        Assert.Equal(20f, urp2.shadowDistance);
-        Assert.Equal(1024, urp2.mainLightShadowmapResolution);
+        Assert.Equal(0f, urp2.shadowDistance);
+        Assert.Equal(256, urp2.mainLightShadowmapResolution);
         Assert.False(urp2.supportsSoftShadows);
 
         // Dispose restores QualitySettings and active URP asset (including supportsSoftShadows) to original defaults
@@ -717,11 +717,11 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(0, quality.ShadowCascades);
-        Assert.Equal(12f, quality.ShadowDistance);
+        Assert.Equal(0f, quality.ShadowDistance);
         Assert.Equal(1, urp.msaaSampleCount);
         Assert.Equal(1, urp.shadowCascadeCount);
-        Assert.Equal(10f, urp.shadowDistance);
-        Assert.Equal(512, urp.mainLightShadowmapResolution);
+        Assert.Equal(0f, urp.shadowDistance);
+        Assert.Equal(256, urp.mainLightShadowmapResolution);
         Assert.False(urp.supportsSoftShadows);
     }
 
@@ -750,12 +750,12 @@ public sealed class TouchGraphicsTests : IDisposable
         );
         var overrides = new IosQualityOverrides(quality);
 
-        // Apply on PC High (level 2): caps 4x -> 2x MSAA and shadows
+        // Apply on PC High (level 2): disables MSAA and shadows
         overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
-        Assert.Equal(2, quality.Level(2).AntiAliasing);
-        Assert.Equal(ShadowQuality.HardOnly, quality.Level(2).Shadows);
+        Assert.Equal(0, quality.Level(2).AntiAliasing);
+        Assert.Equal(ShadowQuality.Disable, quality.Level(2).Shadows);
         Assert.Equal(1, quality.Level(2).ShadowCascades);
-        Assert.Equal(20f, quality.Level(2).ShadowDistance);
+        Assert.Equal(0f, quality.Level(2).ShadowDistance);
 
         // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
         quality.QualityLevel = 0;
@@ -763,7 +763,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(0, quality.Level(0).AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
         Assert.Equal(0, quality.Level(0).ShadowCascades);
-        Assert.Equal(10f, quality.Level(0).ShadowDistance);
+        Assert.Equal(0f, quality.Level(0).ShadowDistance);
 
         // Dispose while on PC Low restores PC Low's own baseline (never writes PC High into PC Low)
         overrides.Dispose();
@@ -777,7 +777,7 @@ public sealed class TouchGraphicsTests : IDisposable
         quality.Level(2).AntiAliasing = 4;
         var secondOverrides = new IosQualityOverrides(quality);
         secondOverrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
-        Assert.Equal(2, quality.Level(2).AntiAliasing);
+        Assert.Equal(0, quality.Level(2).AntiAliasing);
         quality.QualityLevel = 0;
         secondOverrides.Dispose();
         Assert.Equal(0, quality.Level(0).AntiAliasing);

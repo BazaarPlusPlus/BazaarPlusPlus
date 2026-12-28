@@ -92,8 +92,13 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         : null;
     private readonly TouchAdaptiveFrameRate _adaptiveFps = new();
     private readonly TouchDownloadProbe _downloadProbe = new();
+    private const float IosFsrSharpness = 0.85f;
     private UrpUpscalingAdapter.UrpAssetSurface? _asset;
     private float _originalScale;
+    private UrpUpscalingFilter _originalFilter;
+    private bool _originalFsrOverride;
+    private float _originalFsrSharpness;
+    private bool _upscalingModified;
     private readonly TouchRenderSchedule _schedule = new();
     private float _lastTickTime;
     private bool _hasLastTickTime;
@@ -276,9 +281,36 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             if (_asset == null)
                 return;
             _originalScale = _asset.RenderScale;
+            _originalFilter = _asset.Filter;
+            _originalFsrOverride = _asset.FsrOverrideSharpness;
+            _originalFsrSharpness = _asset.FsrSharpness;
+            _upscalingModified = false;
         }
         if (!Mathf.Approximately(_asset.RenderScale, target))
             _asset.RenderScale = target;
+        if (_powerGovernor != null && target < 0.999f)
+        {
+            if (_asset.Filter != UrpUpscalingFilter.Fsr)
+            {
+                _asset.SetFsrFilter();
+                _upscalingModified = true;
+            }
+            if (!_asset.FsrOverrideSharpness)
+            {
+                _asset.FsrOverrideSharpness = true;
+                _upscalingModified = true;
+            }
+            if (!Mathf.Approximately(_asset.FsrSharpness, IosFsrSharpness))
+            {
+                _asset.FsrSharpness = IosFsrSharpness;
+                _upscalingModified = true;
+            }
+        }
+        else if (_upscalingModified)
+        {
+            RestoreUpscaling(_asset);
+            _upscalingModified = false;
+        }
     }
 
     private static bool HasInput()
@@ -366,11 +398,23 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             Application.targetFrameRate = fps;
     }
 
+    private void RestoreUpscaling(UrpUpscalingAdapter.UrpAssetSurface asset)
+    {
+        asset.Filter = _originalFilter;
+        asset.FsrOverrideSharpness = _originalFsrOverride;
+        asset.FsrSharpness = _originalFsrSharpness;
+    }
+
     private void RestoreScale()
     {
         if (_asset is { IsAlive: true })
+        {
             _asset.RenderScale = _originalScale;
+            if (_upscalingModified)
+                RestoreUpscaling(_asset);
+        }
         _asset = null;
+        _upscalingModified = false;
     }
 
     public void Dispose()

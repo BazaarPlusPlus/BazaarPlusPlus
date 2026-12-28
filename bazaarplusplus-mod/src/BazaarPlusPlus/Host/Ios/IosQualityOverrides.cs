@@ -276,13 +276,13 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
 /// </summary>
 internal sealed class IosQualityOverrides : IDisposable
 {
-    internal const int NormalMaxQualityMsaa = 2;
+    internal const int NormalMaxQualityMsaa = 0;
     internal const int ReducedMaxQualityMsaa = 0;
-    internal const int NormalMaxUrpMsaa = 2;
+    internal const int NormalMaxUrpMsaa = 1;
     internal const int ReducedMaxUrpMsaa = 1;
     internal const int MaxShadowCascades = 1;
-    internal const float MaxShadowDistance = 20f;
-    internal const int MaxMainLightShadowmapResolution = 1024;
+    internal const float MaxShadowDistance = 0f;
+    internal const int MaxMainLightShadowmapResolution = 256;
 
     private readonly IQualitySettingsSurface _quality;
     private readonly Dictionary<int, QualitySnapshot> _originalQualityByLevel = new();
@@ -349,8 +349,7 @@ internal sealed class IosQualityOverrides : IDisposable
             if (_quality.AntiAliasing != desiredAa)
                 _quality.AntiAliasing = desiredAa;
 
-            var desiredShadows = (ShadowQuality)
-                Math.Min((int)original.Shadows, (int)ShadowQuality.HardOnly);
+            var desiredShadows = ShadowQuality.Disable;
             if (_quality.Shadows > desiredShadows)
                 _quality.Shadows = desiredShadows;
 
