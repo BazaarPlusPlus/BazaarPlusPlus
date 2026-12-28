@@ -64,10 +64,23 @@ class AppMetadataTests(unittest.TestCase):
         info = plistlib.loads((ROOT / 'app/Resources/Info.plist').read_bytes())
         self.assertIs(info['ITSAppUsesNonExemptEncryption'], False)
         self.assertIs(info['LSRequiresIPhoneOS'], True)
-        self.assertIs(info['UIRequiresFullScreen'], True)
+        self.assertNotIn('UIRequiresFullScreen', info)
         self.assertEqual(info['UIRequiredDeviceCapabilities'], ['arm64', 'metal'])
         self.assertEqual(info['UILaunchScreen'], {})
         self.assertIs(info['CADisableMinimumFrameDurationOnPhone'], True)
+        self.assertEqual(
+            info['UISupportedInterfaceOrientations'],
+            ['UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight'],
+        )
+        self.assertEqual(
+            set(info['UISupportedInterfaceOrientations~ipad']),
+            {
+                'UIInterfaceOrientationPortrait',
+                'UIInterfaceOrientationPortraitUpsideDown',
+                'UIInterfaceOrientationLandscapeLeft',
+                'UIInterfaceOrientationLandscapeRight',
+            },
+        )
 
     def test_device_entitlements_do_not_hardcode_get_task_allow(self):
         entitlements = plistlib.loads((ROOT / 'app/Resources/device.entitlements').read_bytes())

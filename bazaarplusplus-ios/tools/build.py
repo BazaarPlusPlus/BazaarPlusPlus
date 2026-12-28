@@ -172,8 +172,23 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
         settings['OTHER_LDFLAGS'] = flags
         settings['GCC_SYMBOLS_PRIVATE_EXTERN'] = 'NO'
         settings['DEAD_CODE_STRIPPING'] = 'NO' if sim else 'YES'
+    sources = next(objects[k] for k in framework['buildPhases'] if objects[k]['isa'] == 'PBXSourcesBuildPhase')
+    bpp_sources = export / 'Classes/BPP'
+    bpp_sources.mkdir(parents=True, exist_ok=True)
+    for name in ('landscape_layout.h', 'landscape_controller.mm'):
+        shutil.copy2(ROOT / 'runtime/engine' / name, bpp_sources / name)
+    objects['ABCDEF000000000000000100'] = {
+        'isa': 'PBXFileReference',
+        'lastKnownFileType': 'sourcecode.cpp.objcpp',
+        'path': 'Classes/BPP/landscape_controller.mm',
+        'sourceTree': 'SOURCE_ROOT',
+    }
+    objects['ABCDEF000000000000000101'] = {
+        'isa': 'PBXBuildFile',
+        'fileRef': 'ABCDEF000000000000000100',
+    }
+    sources['files'].append('ABCDEF000000000000000101')
     if not sim:
-        sources = next(objects[k] for k in framework['buildPhases'] if objects[k]['isa'] == 'PBXSourcesBuildPhase')
         for index, name in enumerate(['UnityClassRegistration.cpp', 'UnityICallRegistration.cpp']):
             ref, build = f'ABCDEF0000000000000000{index}0', f'ABCDEF0000000000000000{index}1'
             objects[ref] = {'isa': 'PBXFileReference', 'lastKnownFileType': 'sourcecode.cpp.cpp', 'path': f'Il2CppOutputProject/Source/il2cppOutput/{name}', 'sourceTree': 'SOURCE_ROOT'}
