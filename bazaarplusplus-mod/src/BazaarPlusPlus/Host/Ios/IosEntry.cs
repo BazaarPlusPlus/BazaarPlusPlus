@@ -21,21 +21,11 @@ internal static class IosEntry
         set(LogType.Warning, StackTraceLogType.None);
     }
 
-    internal static void LockLandscapeOrientation()
-    {
-        Screen.autorotateToPortrait = false;
-        Screen.autorotateToPortraitUpsideDown = false;
-        Screen.autorotateToLandscapeLeft = true;
-        Screen.autorotateToLandscapeRight = true;
-        Screen.orientation = ScreenOrientation.AutoRotation;
-    }
-
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Start()
     {
         if (Application.platform != RuntimePlatform.IPhonePlayer)
             return;
-        LockLandscapeOrientation();
         ConfigureStackTraces(Application.SetStackTraceLogType);
         HostPlatformKey.UseIos();
         InterpreterMethodPatcher.Install();
@@ -52,7 +42,6 @@ internal sealed class IosPlugin : MonoBehaviour
 
     private void Awake()
     {
-        IosEntry.LockLandscapeOrientation();
         var root = Application.persistentDataPath;
         _host = new DesktopHostRuntime(
             this,
