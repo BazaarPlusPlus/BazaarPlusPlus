@@ -55,13 +55,13 @@
       "unityVersion": "6000.3.27f2",
       "interopSha256": "e6192d8e8d118f650184b95e752db1b733e8a5915d967ed73239ea02a0ea1376",
       "loader": {
-        "tag": "v0.7.4-android.4",
+        "tag": "v0.7.4-bpp.1",
         "sha256": "e098b943b4f83baf219e9ce330be2aa0bc7c69e019f4968ee362bfb7aaee8506",
         "managedRuntimeVersion": "11.0.0"
       },
       "patcher": {
-        "tag": "v2.1.0",
-        "sha256": "7a7175bbc34aa31e0338deadc471ef924bfbc580f23711e6633d10716da97c3c"
+        "tag": "v2.1.0-bpp.1",
+        "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
       },
       "cpp2ilVersion": "2022.1.0-pre-release.21",
       "cpp2ilSha256": "526998e593c52c029c5a6215c5c6c9f9d963706bfc409fc9ff80a95c4c500349",
@@ -88,13 +88,13 @@
       "unityVersion": "6000.3.27f2",
       "interopSha256": "08e8a02e5aa375975d221e0517086912500f89576c40b5fabdef068411236465",
       "loader": {
-        "tag": "v0.7.4-android.4",
+        "tag": "v0.7.4-bpp.1",
         "sha256": "e098b943b4f83baf219e9ce330be2aa0bc7c69e019f4968ee362bfb7aaee8506",
         "managedRuntimeVersion": "11.0.0"
       },
       "patcher": {
-        "tag": "v2.1.0",
-        "sha256": "7a7175bbc34aa31e0338deadc471ef924bfbc580f23711e6633d10716da97c3c"
+        "tag": "v2.1.0-bpp.1",
+        "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
       },
       "cpp2ilVersion": "2022.1.0-pre-release.21",
       "cpp2ilSha256": "526998e593c52c029c5a6215c5c6c9f9d963706bfc409fc9ff80a95c4c500349",
