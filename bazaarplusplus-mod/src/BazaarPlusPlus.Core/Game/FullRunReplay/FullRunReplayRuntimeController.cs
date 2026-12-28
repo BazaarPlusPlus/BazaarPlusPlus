@@ -8,6 +8,7 @@ public abstract class FullRunReplayRuntimeController(
 ) : IDisposable
 {
     private bool _loading;
+    internal event Action? Disposing;
     protected bool Disposed { get; private set; }
     protected internal bool Exiting { get; private set; }
     protected internal IFullRunReplayHighlight Highlight { get; } = highlight;
@@ -119,6 +120,8 @@ public abstract class FullRunReplayRuntimeController(
     public virtual void Dispose()
     {
         Disposed = true;
+        // Session exit waits for playback, whose continuation may never run during shutdown.
+        Disposing?.Invoke();
         Highlight.Clear();
         if (Active)
             _ = ExitAsync();

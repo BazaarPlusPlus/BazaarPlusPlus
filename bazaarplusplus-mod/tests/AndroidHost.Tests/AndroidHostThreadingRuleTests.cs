@@ -1,6 +1,7 @@
 #nullable enable
 using System.Reflection;
 using Architecture.Tests;
+using BazaarPlusPlus.Game.FullRunReplay;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -141,18 +142,34 @@ public sealed class AndroidHostThreadingRuleTests
     }
 
     [Fact]
-    public void Saved_replay_playback_in_core_awaits_only_on_the_callers_context()
+    public void Replay_playback_in_core_awaits_only_on_the_callers_context()
     {
+        var coordinatorName = typeof(FullRunReplayHostCoordinator<,>).FullName!;
         string[] scope =
         [
             "BazaarPlusPlus.Game.CombatReplay.SavedReplayPlayback",
             "BazaarPlusPlus.Game.CombatReplay.SavedReplayLifecycle",
+            coordinatorName,
         ];
         var core = CompiledAssembly.Load(
             typeof(BazaarPlusPlus.Game.CombatReplay.SavedReplayPlayback).Assembly.Location
         );
         var types = core.Types.Where(type => scope.Contains(type.FullName)).ToArray();
         Assert.Equal(scope.Length, types.Length);
+        var coordinator = types.Single(type => type.FullName == coordinatorName);
+        var combat = coordinator
+            .MethodClosure("PlayPvpCombatAsync")
+            .SelectMany(method => method.Instructions);
+        Assert.Contains(
+            combat,
+            op => op.Targets("BazaarPlusPlus.Game.CombatReplay.PendingSavedReplayRead", "LoadAsync")
+        );
+        Assert.DoesNotContain(
+            coordinator.Instructions,
+            op =>
+                op.TargetType?.FullName == "BazaarPlusPlus.Game.CombatReplay.SavedReplayCatalog"
+                && op.IsMemberAccess
+        );
         var instructions = types
             .SelectMany(type => type.Methods)
             .SelectMany(method => method.Instructions.Select(instruction => (method, instruction)))
@@ -171,7 +188,7 @@ public sealed class AndroidHostThreadingRuleTests
             .ToArray();
         Assert.True(
             violations.Length == 0,
-            "Saved Replay Playback awaits on the host's context, never the pool:\n  "
+            "Replay playback awaits on the host's context, never the pool:\n  "
                 + string.Join("\n  ", violations)
         );
     }

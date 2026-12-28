@@ -24,7 +24,14 @@ internal sealed class PendingSavedReplayRead
 
     public void ReleaseOwner() => Interlocked.Exchange(ref _owner, null)?.Dispose();
 
-    public Task<ReadResult> LoadAsync(SavedReplayCatalog catalog, string battleId)
+    public Task<ReadResult<object?>> LoadAsync(SavedReplayCatalog catalog, string battleId) =>
+        LoadAsync<object?>(catalog, battleId, decode: null);
+
+    public Task<ReadResult<TDecoded>> LoadAsync<TDecoded>(
+        SavedReplayCatalog catalog,
+        string battleId,
+        Func<PvpReplayPayload, TDecoded>? decode
+    )
     {
         try
         {
@@ -33,13 +40,15 @@ internal sealed class PendingSavedReplayRead
             {
                 try
                 {
-                    catalog.TryLoad(battleId, out var manifest, out var payload);
-                    return new ReadResult(manifest, payload, null);
+                    var manifest = catalog.LoadBattle(battleId);
+                    var payload = manifest == null ? null : catalog.LoadPayload(manifest);
+                    var decoded = payload != null && decode != null ? decode(payload) : default;
+                    return new ReadResult<TDecoded>(manifest, payload, decoded, null);
                 }
                 catch (Exception exception)
                 {
                     // A stopped host can discard the continuation. Keep faults observed.
-                    return new ReadResult(null, null, exception);
+                    return new ReadResult<TDecoded>(null, null, default, exception);
                 }
                 finally
                 {
@@ -72,9 +81,10 @@ internal sealed class PendingSavedReplayRead
         public void Dispose() => Interlocked.Exchange(ref _shared, null)?.Release();
     }
 
-    internal sealed record ReadResult(
+    internal sealed record ReadResult<TDecoded>(
         PvpBattleManifest? Manifest,
         PvpReplayPayload? Payload,
+        TDecoded? Decoded,
         Exception? Exception
     );
 }
