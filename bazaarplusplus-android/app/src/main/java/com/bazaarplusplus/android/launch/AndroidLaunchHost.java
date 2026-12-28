@@ -56,11 +56,10 @@ final class AndroidLaunchHost implements LaunchHost {
     }
 
     @Override
-    public void prepareGame(File interopZip, String interopSha256) throws Exception {
+    public void prepareGame(File interopDir) throws Exception {
         long appVersionCode = BuildConfigFacts.versionCode(context);
         GameSession.prepare(context, game, new GameSession.Inputs(RuntimeFiles.bridgeDex(context, appVersionCode),
-                RuntimeFiles.runtimeDir(context, runtime.runtimeZipSha256),
-                RuntimeFiles.interopDir(context, interopZip, interopSha256)));
+                RuntimeFiles.runtimeDir(context, runtime.runtimeZipSha256), interopDir));
     }
 
     @Override

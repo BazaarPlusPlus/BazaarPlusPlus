@@ -7,7 +7,6 @@ import static org.junit.Assert.assertTrue;
 
 import com.bazaarplusplus.android.TestZips;
 import com.bazaarplusplus.android.io.AtomicFiles;
-import com.bazaarplusplus.android.release.InteropPackage;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -73,14 +72,16 @@ public class RuntimeFilesTest {
     public void interopSwapsIndependentlyAndRejectsStrayOrNestedEntries() throws IOException {
         File root = tmp.getRoot();
         File runtime = runtime(A, Map.of(ROOT + "payload.json", "{}"));
-        String entry = InteropPackage.ENTRY_ROOT + "Assembly-CSharp.dll";
-        File zip = TestZips.write(tmp.newFile(), Map.of(entry, "publisher"));
+        String prefix = ROOT + "runtime/interop/";
+        String entry = prefix + "Assembly-CSharp.dll";
+        File zip = TestZips.write(tmp.newFile(), Map.of(entry, "publisher", prefix + "Il2Cppmscorlib.dll", "library"));
         File first = RuntimeFiles.interopDir(root, zip, A);
         assertEquals(new File(root, "interop-trees/" + A), first);
         assertEquals("publisher", AtomicFiles.readUtf8(new File(first, "Assembly-CSharp.dll")));
+        assertEquals("library", AtomicFiles.readUtf8(new File(first, "Il2Cppmscorlib.dll")));
         Files.delete(zip.toPath());
         assertEquals(first, RuntimeFiles.interopDir(root, zip, A));
-        for (String bad : List.of(ROOT + "payload.json", entry + "/nested", InteropPackage.ENTRY_ROOT + "../other")) {
+        for (String bad : List.of(ROOT + "payload.json", prefix, entry + "/nested", prefix + "../other")) {
             TestZips.write(zip, Map.of(entry, "ok", bad, "bad"));
             assertThrows(IOException.class, () -> RuntimeFiles.interopDir(root, zip, B));
             assertEquals(List.of(A), List.of(first.getParentFile().list()));

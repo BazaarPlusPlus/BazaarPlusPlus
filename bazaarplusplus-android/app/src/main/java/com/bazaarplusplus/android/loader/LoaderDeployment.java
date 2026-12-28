@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -16,7 +17,7 @@ import java.util.Objects;
 
 // LemonLoader keys deployment on the game's lastUpdateTime. App or interop updates leave it unchanged (ADR 0012).
 public final class LoaderDeployment {
-    static final List<String> RUNTIME_MARKERS = Collections.unmodifiableList(List.of(
+    private static final List<String> RUNTIME_MARKERS = Collections.unmodifiableList(List.of(
             ".lemonloader-deployment-state",
             ".lemonloader-deployment-state.next",
             ".lemonloader-deployment-state.previous",
@@ -28,7 +29,7 @@ public final class LoaderDeployment {
             "MelonLoader/Il2CppAssemblies",
             // LemonLoader keeps the previously deployed Updater until its file is removed.
             "Plugins/BazaarPlusPlus.Updater.dll"));
-    static final List<String> INTEROP_MARKERS = Collections.unmodifiableList(List.of(
+    private static final List<String> INTEROP_MARKERS = Collections.unmodifiableList(List.of(
             ".lemonloader-interop-hash",
             "MelonLoader/Il2CppAssemblies"));
 
@@ -52,7 +53,7 @@ public final class LoaderDeployment {
 
     private LoaderDeployment() {}
 
-    public static List<String> stalePaths(Identity previous, Identity next) {
+    private static List<String> stalePaths(Identity previous, Identity next) {
         if (previous == null || previous.appVersionCode != next.appVersionCode) return RUNTIME_MARKERS;
         if (!previous.interopSha256.equals(next.interopSha256)) return INTEROP_MARKERS;
         return List.of();
@@ -63,9 +64,12 @@ public final class LoaderDeployment {
         List<String> deleted = new ArrayList<>();
         for (String relative : stalePaths(previous, next)) {
             File target = new File(melonRoot, relative);
-            if (target.exists()) {
-                deleteTree(target);
-                if (target.exists()) throw new IOException("Cannot delete " + target);
+            // Installing the new interop tree can leave the old assembly link dangling.
+            if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                AtomicFiles.deleteTree(target);
+                if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("Cannot delete " + target);
+                }
                 deleted.add(relative);
             }
         }
@@ -73,7 +77,7 @@ public final class LoaderDeployment {
         return deleted;
     }
 
-    static Identity read(File stateFile) {
+    private static Identity read(File stateFile) {
         try {
             return Identity.fromJson(new JSONObject(new String(Files.readAllBytes(stateFile.toPath()),
                     StandardCharsets.UTF_8)));
@@ -82,17 +86,11 @@ public final class LoaderDeployment {
         }
     }
 
-    static void write(File stateFile, Identity identity) throws IOException {
+    private static void write(File stateFile, Identity identity) throws IOException {
         try {
             AtomicFiles.writeUtf8(stateFile, identity.toJson().toString());
         } catch (JSONException e) {
             throw new IOException(e);
         }
-    }
-
-    private static void deleteTree(File file) {
-        File[] children = Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
-        if (children != null) for (File child : children) deleteTree(child);
-        file.delete();
     }
 }

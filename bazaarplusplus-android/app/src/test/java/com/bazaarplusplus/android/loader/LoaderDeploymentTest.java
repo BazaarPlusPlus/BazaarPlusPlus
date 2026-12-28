@@ -20,26 +20,6 @@ public class LoaderDeploymentTest {
     static final String INTEROP_B = "b".repeat(64);
 
     @Test
-    public void aNewAppBuildResetsTheWholeLoaderDeployment() {
-        assertEquals(LoaderDeployment.RUNTIME_MARKERS, LoaderDeployment.stalePaths(
-                new LoaderDeployment.Identity(6001000, INTEROP_A), new LoaderDeployment.Identity(6001001, INTEROP_A)));
-        assertEquals(LoaderDeployment.RUNTIME_MARKERS,
-                LoaderDeployment.stalePaths(null, new LoaderDeployment.Identity(6001000, INTEROP_A)));
-    }
-
-    @Test
-    public void aNewInteropWithTheSameAppResetsOnlyTheInteropMarker() {
-        assertEquals(LoaderDeployment.INTEROP_MARKERS, LoaderDeployment.stalePaths(
-                new LoaderDeployment.Identity(6001000, INTEROP_A), new LoaderDeployment.Identity(6001000, INTEROP_B)));
-    }
-
-    @Test
-    public void anUnchangedLaunchKeepsEverything() {
-        assertEquals(List.of(), LoaderDeployment.stalePaths(
-                new LoaderDeployment.Identity(6001000, INTEROP_A), new LoaderDeployment.Identity(6001000, INTEROP_A)));
-    }
-
-    @Test
     public void applyDeletesTheStaleMarkersKeepsTheModsAndRecordsTheLaunch() throws IOException {
         File melon = tmp.newFolder("MelonLoader");
         File state = new File(tmp.getRoot(), "loader-deployment.json");
@@ -67,33 +47,33 @@ public class LoaderDeploymentTest {
     }
 
     @Test
-    public void aSwapUnlinksAssembliesAndOnlyAnAppUpdateResetsTheSeededUpdater() throws IOException {
+    public void aSwapUnlinksPrunedAssembliesAndOnlyAnAppUpdateResetsTheSeededUpdater() throws IOException {
         File melon = tmp.newFolder("MelonLoader");
         File state = new File(tmp.getRoot(), "state");
         LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(1, INTEROP_A));
-        File tree = tmp.newFolder("interop-trees", INTEROP_A);
-        File dll = new File(tree, "Assembly-CSharp.dll");
-        Files.write(dll.toPath(), new byte[] {1});
+        File pruned = new File(tmp.getRoot(), "interop-trees/" + INTEROP_A);
         File link = new File(melon, "MelonLoader/Il2CppAssemblies");
         assertTrue(link.getParentFile().mkdirs());
-        Files.createSymbolicLink(link.toPath(), tree.toPath());
+        Files.createSymbolicLink(link.toPath(), pruned.toPath());
         File updater = new File(melon, "Plugins/BazaarPlusPlus.Updater.dll");
         assertTrue(updater.getParentFile().mkdirs());
         Files.write(updater.toPath(), new byte[] {2});
 
         LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(1, INTEROP_B));
         assertFalse(Files.isSymbolicLink(link.toPath()));
-        assertTrue(dll.isFile());
         assertTrue(updater.isFile());
         LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(2, INTEROP_B));
         assertFalse(updater.exists());
-        assertTrue(dll.isFile());
     }
 
     @Test
     public void anUnreadableRecordCountsAsANewAppBuild() throws IOException {
         File state = tmp.newFile("loader-deployment.json");
         Files.write(state.toPath(), "{not json".getBytes());
-        assertEquals(null, LoaderDeployment.read(state));
+        File melon = tmp.newFolder("MelonLoader");
+        File marker = new File(melon, ".lemonloader-deployment-state");
+        assertTrue(marker.createNewFile());
+        LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(1, INTEROP_A));
+        assertFalse(marker.exists());
     }
 }

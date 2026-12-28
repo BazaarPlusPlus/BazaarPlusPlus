@@ -17,7 +17,6 @@ import com.bazaarplusplus.android.payload.FastCdcChunker;
 import com.bazaarplusplus.android.payload.ManagedPayloadChunkIndex;
 import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 import com.bazaarplusplus.android.release.Download;
-import com.bazaarplusplus.android.release.InteropPackage;
 import com.bazaarplusplus.android.release.InteropStatement;
 import com.bazaarplusplus.android.release.PlatformManifest;
 import com.bazaarplusplus.android.release.ReleaseOrigin;
@@ -40,6 +39,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -48,14 +48,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
 
 public class BppLaunchTest {
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
-    static final byte[] INTEROP = "development interop".getBytes(StandardCharsets.UTF_8);
-    static final byte[] STALE = "DEVELOPMENT INTEROP".getBytes(StandardCharsets.UTF_8);
-    static final long SOURCE_TIME = 1_700_000_000_000L;
-
+    static final String ASSEMBLY = "assets/LemonLoader/runtime/interop/Assembly-CSharp.dll";
     static final String RELEASE = "6.1.0";
     static final GameCodeHash GAME = LaunchGateTest.ADAPTED;
     static final String GAME_VERSION_NAME = "1.0.12825-production-android-d9601ded";
@@ -83,86 +81,16 @@ public class BppLaunchTest {
         }
     }
 
-    File source() throws Exception {
-        File source = new File(tmp.getRoot(), "dev/interop.zip");
-        assertTrue(source.getParentFile().mkdirs());
-        Files.write(source.toPath(), INTEROP);
-        assertTrue(source.setLastModified(SOURCE_TIME));
-        return source;
+    File developmentInterop() throws IOException {
+        return TestZips.write(new File(tmp.newFolder("dev"), "interop.zip"), Map.of(ASSEMBLY, "development"));
     }
 
-    File target() {
-        return new File(tmp.getRoot(), "cache/interop/development.zip");
-    }
-
-    File tmpOf(File target) {
-        return new File(target.getPath() + ".tmp");
-    }
-
-    File existing(byte[] bytes, long time) throws Exception {
-        File target = target();
-        assertTrue(target.getParentFile().mkdirs());
-        Files.write(target.toPath(), bytes);
-        assertTrue(target.setLastModified(time));
-        return target;
+    File interopTree(byte[] zip) throws Exception {
+        return new File(context().getNoBackupFilesDir(), "interop-trees/" + sha256(zip));
     }
 
     static byte[] read(File file) throws Exception {
         return Files.readAllBytes(file.toPath());
-    }
-
-    @Test
-    public void aFreshCopyIsByteEqualAndReadOnly() throws Exception {
-        File source = source();
-        File copy = BppLaunch.readOnlyCopy(source, target());
-        assertEquals(target(), copy);
-        assertArrayEquals(INTEROP, read(copy));
-        assertFalse(copy.canWrite());
-        assertFalse(tmpOf(copy).exists());
-        assertTrue("the source stays as it was", source.canWrite());
-        assertArrayEquals(INTEROP, read(source));
-    }
-
-    @Test
-    public void aCopyOfTheSameLengthAndNoOlderThanTheSourceIsReusedUnread() throws Exception {
-        File source = source();
-        File target = existing(STALE, SOURCE_TIME);
-        assertEquals(target, BppLaunch.readOnlyCopy(source, target));
-        assertArrayEquals("same length and modification time: the bytes are not compared", STALE, read(target));
-
-        assertTrue(target.setLastModified(SOURCE_TIME + 60_000));
-        BppLaunch.readOnlyCopy(source, target);
-        assertArrayEquals("a copy newer than the source is reused too", STALE, read(target));
-    }
-
-    @Test
-    public void aNewerSourceReplacesACopyOfTheSameLength() throws Exception {
-        File source = source();
-        File target = existing(STALE, SOURCE_TIME - 60_000);
-        assertTrue(target.setWritable(false, false));
-        BppLaunch.readOnlyCopy(source, target);
-        assertArrayEquals(INTEROP, read(target));
-        assertFalse(target.canWrite());
-    }
-
-    @Test
-    public void aSourceOfAnotherLengthReplacesANewerCopy() throws Exception {
-        File source = source();
-        File target = existing("an older and longer interop".getBytes(StandardCharsets.UTF_8), SOURCE_TIME + 60_000);
-        BppLaunch.readOnlyCopy(source, target);
-        assertArrayEquals(INTEROP, read(target));
-        assertFalse(target.canWrite());
-    }
-
-    @Test
-    public void aLeftoverTmpIsOverwrittenByACopy() throws Exception {
-        File source = source();
-        File target = target();
-        assertTrue(target.getParentFile().mkdirs());
-        Files.write(tmpOf(target).toPath(), "a partial copy from a launch that stopped".getBytes(StandardCharsets.UTF_8));
-        BppLaunch.readOnlyCopy(source, target);
-        assertArrayEquals(INTEROP, read(target));
-        assertFalse("the tmp file became the copy", tmpOf(target).exists());
     }
 
     ContextWrapper context() {
@@ -215,7 +143,7 @@ public class BppLaunchTest {
 
     byte[] interopZip(boolean stray, String assembly) throws Exception {
         Map<String, String> entries = new LinkedHashMap<>();
-        entries.put(InteropPackage.ENTRY_ROOT + "Assembly-CSharp.dll", assembly);
+        entries.put(ASSEMBLY, assembly);
         if (stray) entries.put("assets/LemonLoader/payload.json", "{}");
         return read(TestZips.write(tmp.newFile(), entries));
     }
@@ -273,9 +201,9 @@ public class BppLaunchTest {
         final byte[] playPayload;
         final PlatformManifest manifest;
 
-        Release(boolean stray, KeyPair signer, GameCodeHash signedFor) throws Exception {
+        Release(byte[] interop, KeyPair signer, GameCodeHash signedFor) throws Exception {
             String purpose = InteropStatement.releasePurpose(RELEASE);
-            interop = interopZip(stray, "assembly");
+            this.interop = interop;
             payload = payloadZip("core");
             playInterop = interopZip(false, "play assembly");
             playPayload = payloadZip("play core");
@@ -287,7 +215,7 @@ public class BppLaunchTest {
         }
 
         Release() throws Exception {
-            this(false, KEY, GAME);
+            this(interopZip(false, "assembly"), KEY, GAME);
         }
 
         PlatformManifest.Adaptation adaptation(String source) {
@@ -358,10 +286,10 @@ public class BppLaunchTest {
             return APP;
         }
 
-        @Override public void prepareGame(File interopZip, String interopSha256) throws Exception {
+        @Override public void prepareGame(File interopDir) throws Exception {
             events.add("prepareGame");
-            assertEquals(sha256(read(interopZip)), interopSha256);
-            preparedWith = interopZip;
+            assertTrue(new File(interopDir, "Assembly-CSharp.dll").isFile());
+            preparedWith = interopDir;
             probe.run();
             if (prepareFails != null) throw prepareFails;
         }
@@ -418,7 +346,6 @@ public class BppLaunchTest {
     void earlierLaunch() throws Exception {
         LaunchDirs dirs = dirs();
         write(new File(dirs.interopCache, "0".repeat(64) + ".zip"), "an older Interop Package");
-        write(new File(dirs.interopCache, "development.zip"), "a Development interop");
         write(new File(dirs.managedPayloadCache, "1".repeat(64) + ".zip"), "an older Managed Payload");
         write(new File(dirs.updates, "6.0.9/manifest.txt"), "version 6.0.9\n");
         write(dirs.stagedVersion, "6.0.9\n");
@@ -458,8 +385,9 @@ public class BppLaunchTest {
 
     @Test
     public void aStatementThatDoesNotVerifyOpensNoSourceAndChangesNoFile() throws Exception {
-        for (Release release : List.of(new Release(false, OTHER_KEY, GAME),
-                new Release(false, KEY, LaunchGateTest.OTHER))) {
+        byte[] interop = interopZip(false, "assembly");
+        for (Release release : List.of(new Release(interop, OTHER_KEY, GAME),
+                new Release(interop, KEY, LaunchGateTest.OTHER))) {
             earlierLaunch();
             Map<String, String> before = tree();
             FakeHost host = new FakeHost(release);
@@ -472,16 +400,30 @@ public class BppLaunchTest {
     }
 
     @Test
-    public void aStrayEntryDeletesTheZipAndStopsBeforeStaging() throws Exception {
-        Release release = new Release(true, KEY, GAME);
+    public void invalidInteropIsEvictedBeforeStagingOrResettingDeployment() throws Exception {
+        byte[] valid = interopZip(false, "assembly");
+        byte[] truncated = Arrays.copyOf(valid, valid.length - ZipEntry.ENDHDR);
+        byte[] corrupt = valid.clone();
+        // The single entry has an ASCII name and no comment or extra fields.
+        int centralHeader = valid.length - ZipEntry.ENDHDR - ZipEntry.CENHDR - ASSEMBLY.length();
+        corrupt[centralHeader + ZipEntry.CENCRC] ^= 1;
+        for (byte[] invalid : List.of(interopZip(true, "assembly"), truncated, corrupt)) {
+            assertRejectedInterop(new Release(invalid, KEY, GAME));
+        }
+    }
+
+    private void assertRejectedInterop(Release release) throws Exception {
         LaunchDirs dirs = dirs();
         write(dirs.loaderDeployment, "{\"appVersionCode\":6000900,\"interopSha256\":\"" + "0".repeat(64) + "\"}");
         byte[] loaderState = read(dirs.loaderDeployment);
         FakeHost host = new FakeHost(release);
-        IOException e = assertThrows(IOException.class, () -> prepare(host, inputs(host, "6.0.0")));
-        assertEquals("The Interop Package holds assets/LemonLoader/payload.json", e.getMessage());
+        File marker = new File(dirs.external, "MelonLoader/.lemonloader-interop-hash");
+        write(marker, "previous");
+        assertThrows(IOException.class, () -> prepare(host, inputs(host, "6.0.0")));
         assertEquals("the zip was downloaded", List.of("source interop", "open interop"), host.sources());
         assertFalse("the zip is deleted", release.cachedZip().exists());
+        assertFalse(interopTree(release.interop).exists());
+        assertEquals("previous", text(marker));
         assertEquals("nothing staged", List.of(), names(dirs.updates));
         assertFalse(dirs.stagedVersion.exists());
         assertFalse(dirs.stagedGame.exists());
@@ -519,7 +461,8 @@ public class BppLaunchTest {
                 text(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
         assertEquals(RELEASE + "\n", text(dirs().stagedVersion));
         assertEquals(PLAY_GAME + "\n", text(dirs().stagedGame));
-        assertEquals(host.preparedWith, new File(dirs().interopCache, sha256(host.release.playInterop) + ".zip"));
+        assertEquals(interopTree(host.release.playInterop), host.preparedWith);
+        assertEquals("play assembly", text(new File(host.preparedWith, "Assembly-CSharp.dll")));
         JSONObject written = new JSONObject(text(record()));
         assertEquals(sha256(host.release.playInterop), written.getJSONObject("interop").getString("sha256"));
         assertEquals(PLAY_GAME.il2cppSha256, written.getJSONObject("game").getString("il2cppSha256"));
@@ -576,7 +519,7 @@ public class BppLaunchTest {
         Exception e = assertThrows(Exception.class, () -> prepare(host, inputs(host, "6.0.0")));
         assertEquals("no game", e.getMessage());
         assertFalse(record().exists());
-        assertEquals(host.release.cachedZip(), host.preparedWith);
+        assertEquals(interopTree(host.release.interop), host.preparedWith);
     }
 
     @Test
@@ -633,7 +576,7 @@ public class BppLaunchTest {
     @Test
     public void aDevelopmentInteropNeedsNoManifestAndDeletesAStaleRecordAfterThePreparedGame() throws Exception {
         earlierLaunch();
-        File devInterop = source();
+        File devInterop = developmentInterop();
         FakeHost host = new FakeHost(null);
         boolean[] recordAtPrepare = {false};
         host.probe = () -> recordAtPrepare[0] = record().exists();
@@ -641,10 +584,11 @@ public class BppLaunchTest {
                 GAME_VERSION_NAME, GAME_VERSION_CODE, null, null, "6.0.0", trusted(host.events, KEY.getPublic()),
                 devInterop);
         prepare(host, in);
-        File copy = new File(dirs().interopCache, "development.zip");
-        assertEquals("the game gets the read-only copy", copy, host.preparedWith);
-        assertArrayEquals(INTEROP, read(copy));
-        assertFalse(copy.canWrite());
+        assertEquals(interopTree(read(devInterop)), host.preparedWith);
+        assertEquals("development", text(new File(host.preparedWith, "Assembly-CSharp.dll")));
+        assertEquals(sha256(read(devInterop)), new JSONObject(text(dirs().loaderDeployment)).getString("interopSha256"));
+        assertFalse(new File(dirs().interopCache, "development.zip").exists());
+        assertTrue(devInterop.canWrite());
         assertTrue("the stale record is deleted only after the game is prepared", recordAtPrepare[0]);
         assertFalse("no Launch Record", record().exists());
         assertEquals("no source", List.of(), host.sources());
@@ -656,6 +600,7 @@ public class BppLaunchTest {
     @Test
     public void aNormalLaunchRemovesALeftoverDevelopmentZip() throws Exception {
         earlierLaunch();
+        write(new File(dirs().interopCache, "development.zip"), "legacy copy");
         FakeHost host = new FakeHost(new Release());
         prepare(host, inputs(host, RELEASE));
         assertEquals(List.of(host.release.cachedZip().getName()), names(dirs().interopCache));
@@ -695,7 +640,7 @@ public class BppLaunchTest {
 
     @Test
     public void aRefusedDecisionThrowsBeforeAnyFileIsTouched() throws Exception {
-        File devInterop = source();
+        File devInterop = developmentInterop();
         Map<String, String> before = tree();
         int refused = 0;
         for (boolean development : new boolean[] {false, true}) {
@@ -740,6 +685,7 @@ public class BppLaunchTest {
     public void theAppsLaunchDirsAreAppFilesPaths() throws Exception {
         LaunchDirs dirs = dirs();
         ContextWrapper context = context();
+        assertEquals(context.getNoBackupFilesDir(), dirs.noBackup);
         assertEquals(AppFiles.interopCache(context), dirs.interopCache);
         assertEquals(AppFiles.managedPayloadCache(context), dirs.managedPayloadCache);
         assertEquals(AppFiles.stagedVersion(context), dirs.stagedVersion);
@@ -882,7 +828,7 @@ public class BppLaunchTest {
             }
             @Override public long appVersionCode() { return APP.versionCode; }
             @Override public LaunchRecord.App app() { return APP; }
-            @Override public void prepareGame(File interopZip, String interopSha256) {}
+            @Override public void prepareGame(File interopDir) {}
             @Override public long processId() { return PID; }
         };
 
