@@ -35,19 +35,23 @@ internal sealed class CollectionTouchLifecycle : MonoBehaviour
                 MobilePlatform.Port.PlayState().IsPlaying,
                 Time.unscaledDeltaTime,
                 MobilePowerSignals.LowPowerMode,
-                _memoryPressurePaused
+                _memoryPressurePaused,
+                HostPlatformKey.IsIos
             )
         )
             _catalog.Warm();
     }
 
     // Allow normal 30 fps frames (33.3 ms) and yield after a slow frame.
+    // On iOS, defer closed-panel catalog warmup until the Collection panel is opened so gameplay
+    // and main menu frames avoid background metadata churn and Boehm GC pauses.
     internal static bool CanWarm(
         bool playing,
         float frameSeconds,
         bool lowPower = false,
-        bool memoryPressurePaused = false
-    ) => !memoryPressurePaused && !lowPower && !playing && frameSeconds <= 0.040f;
+        bool memoryPressurePaused = false,
+        bool isIos = false
+    ) => !isIos && !memoryPressurePaused && !lowPower && !playing && frameSeconds <= 0.040f;
 
     private void OnApplicationPause(bool paused)
     {
