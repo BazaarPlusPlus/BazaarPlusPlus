@@ -136,6 +136,50 @@ public sealed class IosCompositionTests
         }
     }
 
+    [Fact]
+    public void Touch_card_rental_resets_pooled_preview_state_before_setup_and_on_return()
+    {
+        const string preview = "TheBazaar.UI.CardPreviewBase";
+        const string setup = "BazaarPlusPlus.GameInterop.Cards.NativeCardSetUp";
+        const string backend = "BazaarPlusPlus.GameInterop.Touch.TouchCardRentalBackend";
+        const string board = "BazaarPlusPlus.GameInterop.MonsterBoardPreview.NativeBoardCardRental";
+
+        static bool CallsReset(IlInstruction op) =>
+            op.OpCode == "call" && op.Targets(setup, "ResetForReuse");
+        static bool CallsSetUp(IlInstruction op) =>
+            op.OpCode is "call" or "callvirt" && op.Targets(preview, "SetUp");
+
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var reset = build
+                .Type(setup)
+                .Methods.Single(m => m.Name == "ResetForReuse")
+                .Instructions;
+            Assert.Contains(
+                reset,
+                op => op.OpCode == "stfld" && op.Targets(preview, "_clientCard")
+            );
+            Assert.Contains(
+                reset,
+                op => op.OpCode is "stfld" or "ldflda" && op.Targets(preview, "_enchantmentType")
+            );
+
+            var methods = build.Type(backend).Methods;
+            var begin = methods.Single(m => m.Name == "BeginSetUp").Instructions;
+            Assert.Contains(begin, CallsSetUp);
+            Assert.Contains(begin.TakeWhile(op => !CallsSetUp(op)), CallsReset);
+            foreach (var name in new[] { "Park", "Detach" })
+                Assert.Contains(methods.Single(m => m.Name == name).Instructions, CallsReset);
+
+            Assert.DoesNotContain(
+                build
+                    .Types.Where(type => type.FullName is not (backend or board))
+                    .SelectMany(type => type.Methods),
+                method => method.Instructions.Any(CallsSetUp)
+            );
+        }
+    }
+
     [Theory]
     [InlineData("TryReadShown")]
     [InlineData("Release")]
