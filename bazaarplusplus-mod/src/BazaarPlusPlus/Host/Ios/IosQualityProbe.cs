@@ -17,6 +17,7 @@ internal static class IosQualityProbe
         "shadowResolution",
         "vSyncCount",
         "globalTextureMipmapLimit",
+        "asyncUploadBufferSize",
     ];
 
     internal static readonly string[] UrpProperties =

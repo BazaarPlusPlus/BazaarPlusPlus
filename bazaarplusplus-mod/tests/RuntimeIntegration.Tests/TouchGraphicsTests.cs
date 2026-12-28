@@ -561,6 +561,7 @@ public sealed class TouchGraphicsTests : IDisposable
         public int ShadowCascades { get; set; } = 2;
         public float ShadowDistance { get; set; } = 40f;
         public int GlobalTextureMipmapLimit { get; set; }
+        public int AsyncUploadBufferSize { get; set; } = 16;
     }
 
     private sealed class MultiLevelQualitySettings : IQualitySettingsSurface
@@ -572,6 +573,7 @@ public sealed class TouchGraphicsTests : IDisposable
             public int ShadowCascades { get; set; }
             public float ShadowDistance { get; set; }
             public int GlobalTextureMipmapLimit { get; set; }
+            public int AsyncUploadBufferSize { get; set; } = 16;
         }
 
         private readonly Dictionary<int, LevelState> _levels;
@@ -615,6 +617,12 @@ public sealed class TouchGraphicsTests : IDisposable
             get => _levels[QualityLevel].GlobalTextureMipmapLimit;
             set => _levels[QualityLevel].GlobalTextureMipmapLimit = value;
         }
+
+        public int AsyncUploadBufferSize
+        {
+            get => _levels[QualityLevel].AsyncUploadBufferSize;
+            set => _levels[QualityLevel].AsyncUploadBufferSize = value;
+        }
     }
 
     private sealed class FakeUrpAsset
@@ -652,6 +660,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(1, quality.ShadowCascades);
         Assert.Equal(0f, quality.ShadowDistance);
         Assert.Equal(1, quality.GlobalTextureMipmapLimit);
+        Assert.Equal(8, quality.AsyncUploadBufferSize);
         Assert.Equal(1, urp1.msaaSampleCount);
         Assert.Equal(1, urp1.shadowCascadeCount);
         Assert.Equal(0f, urp1.shadowDistance);
@@ -699,6 +708,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(2, quality.ShadowCascades);
         Assert.Equal(40f, quality.ShadowDistance);
         Assert.Equal(0, quality.GlobalTextureMipmapLimit);
+        Assert.Equal(16, quality.AsyncUploadBufferSize);
         Assert.Equal(8, urp2.msaaSampleCount);
         Assert.Equal(2, urp2.shadowCascadeCount);
         Assert.Equal(40f, urp2.shadowDistance);
@@ -716,6 +726,7 @@ public sealed class TouchGraphicsTests : IDisposable
             ShadowCascades = 0,
             ShadowDistance = 12f,
             GlobalTextureMipmapLimit = 2,
+            AsyncUploadBufferSize = 4,
         };
         var urp = new FakeUrpAsset
         {
@@ -734,6 +745,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(0, quality.ShadowCascades);
         Assert.Equal(0f, quality.ShadowDistance);
         Assert.Equal(2, quality.GlobalTextureMipmapLimit);
+        Assert.Equal(4, quality.AsyncUploadBufferSize);
         Assert.Equal(1, urp.msaaSampleCount);
         Assert.Equal(1, urp.shadowCascadeCount);
         Assert.Equal(0f, urp.shadowDistance);
@@ -754,6 +766,7 @@ public sealed class TouchGraphicsTests : IDisposable
                     Shadows = ShadowQuality.All,
                     ShadowCascades = 2,
                     ShadowDistance = 40f,
+                    AsyncUploadBufferSize = 16,
                 },
                 [0] = new()
                 {
@@ -761,6 +774,7 @@ public sealed class TouchGraphicsTests : IDisposable
                     Shadows = ShadowQuality.Disable,
                     ShadowCascades = 0,
                     ShadowDistance = 10f,
+                    AsyncUploadBufferSize = 4,
                 },
             }
         );
@@ -772,6 +786,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(ShadowQuality.Disable, quality.Level(2).Shadows);
         Assert.Equal(1, quality.Level(2).ShadowCascades);
         Assert.Equal(0f, quality.Level(2).ShadowDistance);
+        Assert.Equal(8, quality.Level(2).AsyncUploadBufferSize);
 
         // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
         quality.QualityLevel = 0;
@@ -780,6 +795,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
         Assert.Equal(0, quality.Level(0).ShadowCascades);
         Assert.Equal(0f, quality.Level(0).ShadowDistance);
+        Assert.Equal(4, quality.Level(0).AsyncUploadBufferSize);
 
         // Dispose while on PC Low restores PC Low's own baseline (never writes PC High into PC Low)
         overrides.Dispose();
@@ -787,6 +803,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
         Assert.Equal(0, quality.Level(0).ShadowCascades);
         Assert.Equal(10f, quality.Level(0).ShadowDistance);
+        Assert.Equal(4, quality.Level(0).AsyncUploadBufferSize);
 
         // Switching from applied PC High to an unapplied PC Low and disposing also leaves PC Low untouched
         quality.QualityLevel = 2;
