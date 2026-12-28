@@ -43,7 +43,7 @@ internal sealed class ReplayPlayerHeroOverride
         ApplyRunHero();
     }
 
-    private bool ApplyRunHero()
+    internal bool ApplyRunHero()
     {
         if (ReplayHero is { } hero && Data.Run?.Player is { } player)
         {
@@ -99,7 +99,14 @@ internal sealed class ReplayPlayerHeroOverride
                 [typeof(bool)],
                 null
             );
-            if (refresh?.Invoke(board, [false]) is Task task)
+            var loaded = typeof(BoardManager)
+                .GetField(
+                    "_loadedPlayerPortraitHero",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                )
+                ?.GetValue(board);
+            var forceRebuild = loaded is not EHero hero || hero != Data.Run.Player.Hero;
+            if (refresh?.Invoke(board, [forceRebuild]) is Task task)
                 await task;
         }
         catch (Exception ex)

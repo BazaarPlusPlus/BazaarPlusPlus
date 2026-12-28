@@ -48,6 +48,8 @@ internal static class ReplayBootstrap
 
         await SceneLoader.SetActiveScene(SceneID.GameScene);
         SceneLoader.LoadingComplete();
+        // Release the loading snapshot even though replay skips the native fade.
+        Events.LoadingScreenFadeOut?.Trigger();
         if (SceneLoader.IsSceneLoaded(SceneID.GameplayLoading))
             await SceneLoader.UnloadScene(SceneID.GameplayLoading);
 
@@ -156,6 +158,10 @@ internal static class ReplayBootstrap
         if (AppState.CurrentState is not ReplayState replayState)
             throw new InvalidOperationException("ReplayState did not become active.");
         Singleton<BoardManager>.Instance.ShowReplayAndRecapButtons(show: false, deactivate: true);
+        // ChoiceState can cache combat mode without switching the opponent's board.
+        // Reapply it in ReplayState before binding the portrait to the battle anchor.
+        if (manifest.CombatKind != "Combat")
+            Singleton<BoardManager>.Instance.SetPortraitFrame(true, true);
         HealthBarBinder.HideEncounterPickerOverlays();
         HealthBarBinder.EnsureOpponentPortraitVisible();
         await ObserveQualityStepAsync(
@@ -199,6 +205,7 @@ internal static class ReplayBootstrap
                 );
         }
         AudioBankWarmer.EnsureAudioReadyForPlayback(outcome);
+        await ReplayMusic.BeginCombatAsync(manifest.CombatKind, outcome);
         replayState.Replay();
         HealthBarBinder.EnsureOpponentPortraitVisible();
         Singleton<BoardManager>.Instance.ShowReplayAndRecapButtons(show: false, deactivate: true);

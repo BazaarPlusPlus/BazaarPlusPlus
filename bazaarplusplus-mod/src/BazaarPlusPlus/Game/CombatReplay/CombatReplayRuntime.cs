@@ -1112,6 +1112,8 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
 
     private void OnNativeReplayEnded()
     {
+        if (!FullRunReplayGuard.IsActive)
+            ReplayMusic.Session.EndCombat(false);
         var currentNativeRecording = _currentRecording.NativeReplayStarted;
         var managedRecordedReplay = SavedReplays?.Active?.RecordVideo == true;
         if (!currentNativeRecording && !managedRecordedReplay)

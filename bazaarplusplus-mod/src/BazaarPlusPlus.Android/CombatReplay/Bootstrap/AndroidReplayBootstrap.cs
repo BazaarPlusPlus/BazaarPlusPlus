@@ -214,6 +214,10 @@ internal static class AndroidReplayBootstrap
             AppState.CurrentState?.TryCast<ReplayState>()
             ?? throw new InvalidOperationException("ReplayState did not become active.");
         RequireBoardManager().ShowReplayAndRecapButtons(false, true);
+        // ChoiceState can cache combat mode without switching the opponent's board.
+        // Reapply it in ReplayState before binding the portrait to the battle anchor.
+        if (manifest.CombatKind != "Combat")
+            RequireBoardManager().SetPortraitFrame(true, true);
         AndroidReplayPlaybackUi.HideEncounterPickerOverlays();
         AndroidReplayPlaybackUi.EnsureOpponentPortraitVisible();
         await QualityAsync(
@@ -240,6 +244,7 @@ internal static class AndroidReplayBootstrap
                 published.Exception
             );
         Stage(battleId, "replay");
+        await AndroidReplayMusic.BeginCombatAsync(manifest.CombatKind, outcome);
         replayState.Replay();
         AndroidReplayPlaybackUi.EnsureOpponentPortraitVisible();
         RequireBoardManager().ShowReplayAndRecapButtons(false, true);

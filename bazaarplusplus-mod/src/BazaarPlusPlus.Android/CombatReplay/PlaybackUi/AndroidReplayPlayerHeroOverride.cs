@@ -47,7 +47,7 @@ internal sealed class AndroidReplayPlayerHeroOverride
         ApplyRunHero();
     }
 
-    private bool ApplyRunHero()
+    internal bool ApplyRunHero()
     {
         if (
             ReplayHero is { } hero
@@ -110,7 +110,10 @@ internal sealed class AndroidReplayPlayerHeroOverride
             var board = BoardManager.Instance;
             if (board is { WasCollected: false } && board != null)
                 await Il2CppTasks.AwaitAsync(
-                    board.RefreshPlayerPortraitAsync(false),
+                    board.RefreshPlayerPortraitAsync(
+                        AndroidGameIds.Unboxed(() => board._loadedPlayerPortraitHero)
+                            != Data.Run.Player.Hero
+                    ),
                     "BoardManager.RefreshPlayerPortraitAsync"
                 );
         }

@@ -31,6 +31,8 @@ internal sealed partial class CombatStatusBar
     private int _layoutScreenHeight;
     private Rect _layoutCameraRect;
     private RectTransform? _barRoot;
+    internal static (CombatStatusBarBounds Bar, Rect Viewport)? VisibleBounds { get; private set; }
+    internal static event Action? BoundsChanged;
     private readonly NativePlayerPortraitBounds _portraitBounds = new();
     private TextMeshProUGUI? _timeValue;
     private TextMeshProUGUI? _speedValue;
@@ -335,7 +337,7 @@ internal sealed partial class CombatStatusBar
                 viewport.yMin,
                 viewport.yMax,
                 scale,
-                out var height
+                out var bar
             )
         )
             return false;
@@ -362,7 +364,7 @@ internal sealed partial class CombatStatusBar
         if (
             !RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 canvasRect,
-                new Vector2(frame.center.x, viewport.yMin),
+                new Vector2(bar.CenterX, bar.Bottom),
                 camera,
                 out var position
             )
@@ -371,7 +373,7 @@ internal sealed partial class CombatStatusBar
         var anchoredPosition = position - canvasRect.rect.min;
         if (_barRoot.anchoredPosition != anchoredPosition)
             _barRoot.anchoredPosition = anchoredPosition;
-        var sizeDelta = new Vector2(frame.width / scale, height / scale);
+        var sizeDelta = new Vector2(bar.Width / scale, bar.Height / scale);
         if (_barRoot.sizeDelta != sizeDelta)
         {
             _barRoot.sizeDelta = sizeDelta;
@@ -386,11 +388,19 @@ internal sealed partial class CombatStatusBar
             if (_pauseIcon != null)
                 _pauseIcon.rectTransform.sizeDelta = new Vector2(12f, 14f) * contentScale;
         }
+        // HUDs that already ticked in Update need the new bounds before this frame renders.
+        if (VisibleBounds is not { } old || old.Bar != bar || old.Viewport != viewport)
+        {
+            VisibleBounds = (bar, viewport);
+            BoundsChanged?.Invoke();
+        }
         return true;
     }
 
     private void SetUiVisible(bool visible)
     {
+        if (!visible)
+            VisibleBounds = null;
         // Keep the CanvasScaler active while hidden so resize/re-entry uses the current scale.
         SetCanvasEnabled(visible);
         if (_barRoot != null && _barRoot.gameObject.activeSelf != visible)
@@ -412,6 +422,7 @@ internal sealed partial class CombatStatusBar
             _canvasObject.SetActive(false);
             Destroy(_canvasObject);
         }
+        VisibleBounds = null;
         _canvasObject = null;
         _canvas = null;
         _canvasEnabled = false;

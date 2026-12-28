@@ -12,6 +12,12 @@ internal static class BppPatchHost
 
     internal static bool FullRunReplayActive => Game.FullRunReplay.FullRunReplayGuard.IsActive;
 
+    internal static bool FullRunReplayPlayingStep =>
+        FullRunReplayActive && Game.FullRunReplay.FullRunReplayGuard.LiveStep != null;
+
+    internal static void OnReplayCombatStart() =>
+        Game.CombatReplay.ReplayMusic.Session.OnReplayCombatStart();
+
     internal static EHero? ReplayPlayerHero => ReplayPlayerHeroOverride.Current;
 
     public static IBppServices Services =>

@@ -21,11 +21,9 @@ internal class CombatSimPatch
         ref Task __result
     )
     {
-        if (BppPatchHost.FullRunReplayActive)
-            return true;
-
         if (
-            CombatReplayRuntime.Instance?.TryDeferCurrentReplaySimulation(
+            !BppPatchHost.FullRunReplayActive
+            && CombatReplayRuntime.Instance?.TryDeferCurrentReplaySimulation(
                 __instance,
                 message,
                 cancellationToken,
@@ -43,7 +41,7 @@ internal class CombatSimPatch
                 new CombatSimSnapshot(message.MessageId, message.Data?.Frames?.Count ?? 0)
             )
         );
-        if (!TouchPlatform.IsMobile)
+        if (!BppPatchHost.FullRunReplayActive && !TouchPlatform.IsMobile)
             BppPatchHost.Features.PostCombatImpact.ObserveCombatSimulation(message.Data);
         return true;
     }
@@ -55,7 +53,6 @@ internal class CombatFrameAdvancePatch
     [HarmonyPostfix]
     private static void Postfix()
     {
-        if (!BppPatchHost.FullRunReplayActive)
-            BppPatchHost.Services.EventBus.Publish(CombatFrameAdvanced.Instance);
+        BppPatchHost.Services.EventBus.Publish(CombatFrameAdvanced.Instance);
     }
 }

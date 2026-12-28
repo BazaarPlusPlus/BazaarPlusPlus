@@ -28,6 +28,7 @@ public enum FullRunMessageKind
     GameStateSync,
     GameSim,
     Error,
+    CombatSim,
 }
 
 public readonly record struct FullRunMessageMetadata(
@@ -36,7 +37,11 @@ public readonly record struct FullRunMessageMetadata(
     int? Hour = null,
     string? StateName = null,
     bool HasStateTransition = false
-);
+)
+{
+    public string? EncounterId { get; init; }
+    public string? UpgradeTargetId { get; init; }
+}
 
 public sealed record FullRunReplayMessageFrame(
     long Seq,
@@ -49,6 +54,18 @@ public sealed record FullRunPveSummary(int? Day, int? Hour, string? Winner, int 
     // CombatSim advances 50 ms per frame (RunMessageStreamWriter).
     public double DurationSeconds => FrameCount / 20.0;
 }
+
+public sealed record FullRunPveBattleRef(
+    string BattleId,
+    int? Day,
+    int? Hour,
+    string? EncounterId,
+    string? Winner,
+    int FrameCount,
+    byte[] SpawnMessageBytes,
+    byte[] CombatMessageBytes,
+    byte[] DespawnMessageBytes
+);
 
 public sealed record FullRunPvpBattleRef(
     string BattleId,
@@ -94,7 +111,8 @@ public sealed record FullRunReplayStep(
     IReadOnlyList<FullRunReplayMessageFrame> Messages,
     bool HasStateTransition,
     FullRunPveSummary? PveSummary = null,
-    FullRunPvpBattleRef? PvpBattle = null
+    FullRunPvpBattleRef? PvpBattle = null,
+    FullRunPveBattleRef? PveBattle = null
 )
 {
     public int ActionCount { get; init; } = 1;
@@ -113,6 +131,24 @@ public sealed record FullRunReplayStep(
             "EndRunDefeat" => isChinese ? "战败完结" : "Defeat",
             _ => StateName ?? string.Empty,
         };
+
+    private static bool ContainsHeroName(string name, string hero)
+    {
+        // Match a full name or annotation, not the "Mak" in "Maker".
+        for (var start = 0; start < name.Length; )
+        {
+            var index = name.IndexOf(hero, start, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                return false;
+            start = index + hero.Length;
+            if (
+                (index == 0 || !char.IsLetterOrDigit(name[index - 1]))
+                && (start == name.Length || !char.IsLetterOrDigit(name[start]))
+            )
+                return true;
+        }
+        return false;
+    }
 
     public string FormatUpcomingAction(
         bool isChinese,
@@ -146,8 +182,11 @@ public sealed record FullRunReplayStep(
         if (Kind == PvpCombat && PvpBattle is { } pvp)
         {
             var opponent = pvp.OpponentName ?? (isChinese ? "对手" : "Opponent");
-            if (!string.IsNullOrEmpty(pvp.OpponentHero))
-                opponent += $" ({pvp.OpponentHero})";
+            if (
+                pvp.OpponentHero?.Trim() is { Length: > 0 } hero
+                && !ContainsHeroName(opponent, hero)
+            )
+                opponent += $" ({hero})";
             var result = Result(pvp.Result);
             return Detail("PvP", "vs " + opponent) + (result.Length > 0 ? " · " + result : "");
         }

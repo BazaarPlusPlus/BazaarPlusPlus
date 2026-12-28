@@ -20,6 +20,101 @@ internal static class HealthBarBinder
         HideSceneObjectsOfType<InjectedEncounterPickerMapController>();
     }
 
+    internal static void ShowHeroPortrait(EncounterController portrait)
+    {
+        // SetPortraitFrame swaps merchant and battle anchors after the skin has loaded.
+        var board = Singleton<BoardManager>.Instance;
+        var anchor =
+            board != null ? board.GetAnchor(AnchorSide.Opponent, AnchorType.Portrait) : null;
+        if (anchor != null && portrait.transform.parent != anchor)
+        {
+            portrait.transform.SetParent(anchor, false);
+        }
+        portrait.transform.SetLocalPositionAndRotation(portrait.socketOffset, Quaternion.identity);
+        portrait.transform.localScale = Vector3.one;
+        portrait.gameObject.SetActive(true);
+        portrait.ShowCard(true);
+        if (portrait.Animator != null)
+            TheBazaar.Extensions.AnimatorExtensions.SetParamSafe(
+                portrait.Animator,
+                AnimationParameterDefinitions.CardFaceUpParam,
+                true
+            );
+        FitOpponentFrame(portrait);
+    }
+
+    private static void FitOpponentFrame(EncounterController portrait)
+    {
+        // LoadHeroPortraitAsync creates the player's tier frame. Its bottom trim can
+        // extend below the opponent socket. Measure only frame meshes, never skin VFX.
+        var camera = Camera.main;
+        if (camera == null || portrait.backgroundRenderer == null)
+            return;
+        var frame = portrait.backgroundRenderer.transform.parent;
+        var opponent = ResolveBoardUiControllers().OpponentController;
+        if (
+            frame == null
+            || opponent == null
+            || (GetBoardUiHealthBar(opponent) as HealthBarController) is not { } health
+            || health == null
+            || health.HealthBar == null
+        )
+            return;
+        var bar = health.HealthBar.rectTransform;
+        var canvas = bar.GetComponentInParent<Canvas>();
+        if (canvas == null || !bar.gameObject.activeInHierarchy)
+            return;
+        var uiCamera =
+            canvas.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay
+                ? null
+                : canvas.rootCanvas.worldCamera ?? camera;
+        // Opponent canvases may be mirrored, so use the upper projected edge.
+        var rect = bar.rect;
+        float Edge(float y) =>
+            RectTransformUtility
+                .WorldToScreenPoint(uiCamera, bar.TransformPoint(new Vector3(rect.center.x, y)))
+                .y;
+        var barTop = Mathf.Max(Edge(rect.yMin), Edge(rect.yMax));
+        var bottom = float.PositiveInfinity;
+        var top = float.NegativeInfinity;
+        for (var i = 0; i < frame.childCount; i++)
+        {
+            var renderer = frame.GetChild(i).GetComponent<MeshRenderer>();
+            if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
+                continue;
+            var bounds = renderer.bounds;
+            for (var j = 0; j < 8; j++)
+            {
+                var corner =
+                    bounds.center
+                    + Vector3.Scale(
+                        bounds.extents,
+                        new Vector3(
+                            (j & 1) == 0 ? -1 : 1,
+                            (j & 2) == 0 ? -1 : 1,
+                            (j & 4) == 0 ? -1 : 1
+                        )
+                    );
+                var y = camera.WorldToScreenPoint(corner).y;
+                bottom = Mathf.Min(bottom, y);
+                top = Mathf.Max(top, y);
+            }
+        }
+        var pivot = camera.WorldToScreenPoint(portrait.transform.position);
+        var margin = camera.pixelHeight * .005f;
+        var (scale, lift) = ReplayPortraitFit.AboveBar(
+            pivot.y,
+            bottom,
+            top,
+            barTop + margin,
+            Mathf.Min(camera.pixelRect.yMax, Screen.safeArea.yMax) - margin
+        );
+        if (scale != 1)
+            portrait.transform.localScale = Vector3.one * scale;
+        if (lift != 0)
+            portrait.transform.position = camera.ScreenToWorldPoint(pivot + Vector3.up * lift);
+    }
+
     internal static void EnsureOpponentPortraitVisible()
     {
         var replayPortrait = PlaybackUiState.ActiveOpponentPortrait;
@@ -28,8 +123,7 @@ internal static class HealthBarBinder
             if (Data.CurrentEncounterController != null)
                 Data.CurrentEncounterController.ShowCard(show: false);
 
-            replayPortrait.gameObject.SetActive(true);
-            replayPortrait.ShowCard(show: true);
+            ShowHeroPortrait(replayPortrait);
             return;
         }
 

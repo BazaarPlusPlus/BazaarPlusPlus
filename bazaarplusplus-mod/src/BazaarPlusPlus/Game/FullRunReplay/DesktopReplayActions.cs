@@ -1,0 +1,288 @@
+#nullable enable
+using BazaarGameClient.Domain.Models.Cards;
+using BazaarGameShared.Infra.Messages;
+using BazaarGameShared.Infra.Messages.GameSimEvents;
+using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
+using DG.Tweening;
+using TheBazaar;
+using TheBazaar.UI.Components;
+using UnityEngine;
+using UnityEngine.UI;
+using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
+
+namespace BazaarPlusPlus.Game.FullRunReplay;
+
+internal sealed class DesktopReplayActions
+{
+    private ItemController? _purchase;
+    private ItemController? _move;
+    private ItemController? _sale;
+    private bool _clicked;
+    private bool _fusion;
+    private Action<GameSimEventCardUpgraded>? _upgradeListener;
+    private readonly List<string> _skippedUpgrades = new();
+
+    public static async Task<DesktopReplayActions?> BeforeAsync(NetMessageGameSim sim, byte[] bytes)
+    {
+        if (FullRunReplayGuard.LiveStep is not { } step)
+            return null;
+        var action = new DesktopReplayActions();
+        var first = step.Messages.FirstOrDefault(f =>
+            f.Metadata.MessageKind == FullRunMessageKind.GameSim
+        );
+        if (ReferenceEquals(first?.Bytes, bytes))
+            ReplayMusicSession.TryPlay(() => PlayButton(step.Kind));
+        if (step.Kind == CommitToPedestal && step.TargetInstanceId is { } target)
+            await PlayPedestalAsync(sim, target);
+        var hasUpgrades = false;
+        foreach (var entry in sim.Data.Events)
+        {
+            if (entry == null)
+                continue;
+            if (entry is GameSimEventCardFused)
+                action._fusion = true;
+            else if (entry is GameSimEventCardUpgraded)
+                hasUpgrades = true;
+            else if (step.Kind == SelectItem && entry is GameSimEventCardPurchased purchase)
+                action._purchase = Item(purchase.InstanceId);
+            else if (step.Kind == MoveItem && entry is GameSimEventCardMoved move)
+            {
+                // A swap can list the displaced item before the dragged item.
+                if (action._move == null || move.InstanceId == step.TargetInstanceId)
+                    action._move = Item(move.InstanceId) ?? action._move;
+            }
+            else if (step.Kind == SellCard && entry is GameSimEventCardSold sale)
+                action._sale = Item(sale.InstanceId);
+            else if (
+                step.Kind == SellCard
+                && entry is GameSimEventCardDisposed removal
+                && action._sale == null
+                && removal.InstanceId == step.TargetInstanceId
+            )
+                action._sale = Item(removal.InstanceId);
+        }
+        if (action._purchase != null)
+        {
+            action._clicked = action._purchase.IsPurchasedFromClick;
+            action._purchase.IsPurchasedFromClick = true;
+        }
+        var item = action._sale ?? action._move ?? action._purchase;
+        if (item != null)
+            ReplayMusicSession.TryPlay(() =>
+                item.soundCardHandler?.SoundCardPickup(item.transform.position)
+            );
+        if (action._sale != null)
+        {
+            await AnimateAsync(action._sale, true);
+            if (action._sale.CardData is ItemCard sold)
+                ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
+        }
+        if (hasUpgrades)
+        {
+            action._upgradeListener = action.ObserveUpgrade;
+            Events.CardUpgradedSimEvent.AddListener(action._upgradeListener, null);
+        }
+        return action;
+    }
+
+    // Direct GameSim dispatch otherwise changes to Choice and removes the NPC before
+    // the upgrade. Mirror PedestalState's observed drop and consume its upgrade once.
+    private static async Task PlayPedestalAsync(NetMessageGameSim sim, string target)
+    {
+        var state = AppState.CurrentState as PedestalState;
+        var board = Singleton<BoardManager>.Instance;
+        var item = Item(target);
+        if (
+            state == null
+            || board == null
+            || board.BoardStatePresentation == null
+            || !board.BoardStatePresentation.HasFeature(
+                BoardStatePresentationFeature.PedestalCollection
+            )
+            || item == null
+            || !sim.Data.Cards.ContainsKey(target)
+        )
+            return;
+
+        GameSimEventStateTransitioned? transition = null;
+        var appliesToTarget = false;
+        foreach (var entry in sim.Data.Events)
+        {
+            if (
+                (entry as GameSimEventCardUpgraded)?.InstanceId == target
+                || (entry as GameSimEventCardEnchanted)?.InstanceId == target
+            )
+                appliesToTarget = true;
+            if ((entry as GameSimEventStateTransitioned) is { } change)
+                transition = change;
+        }
+        if (transition == null || !appliesToTarget)
+            return;
+
+        if (Data.CurrentEncounterController == null)
+            await DesktopFullRunReplayHost.EnsureEncounterPortraitAsync(board);
+        state.CanHandleCurrentUpgradeMessage = true;
+        try
+        {
+            item.ShowCard(true);
+            Events.PedestalRequirementMet.Trigger();
+            await Task.Yield();
+            Events.ItemDroppedOnPedestal.Trigger(item);
+            await Task.Yield();
+            if (state.HandleCardUpgradedEvent(sim) | state.HandleCardEnchantmentEvent(sim))
+            {
+                // The native helpers remove the transition. Dispatch it once after the effect.
+                sim.Data.Events.Add(transition);
+                try
+                {
+                    await BootstrapManagerInitializer.WaitUntilAsync(
+                        () => state._animationCompleted,
+                        TimeSpan.FromSeconds(4)
+                    );
+                }
+                catch (TimeoutException)
+                {
+                    // An interrupted visual script must not block the next choice.
+                }
+            }
+        }
+        finally
+        {
+            state.CanHandleCurrentUpgradeMessage = false;
+            if (item != null)
+                item.EnableMovement(true);
+        }
+    }
+
+    // GameSim sets NewTier immediately before this event and disposes shop cards
+    // later in the same message. Only here does CanFuse see both the right tier and duplicate.
+    private void ObserveUpgrade(GameSimEventCardUpgraded upgrade)
+    {
+        var card = DesktopFullRunReplayHost.FindCard(upgrade.InstanceId);
+        if (
+            card != null
+            && (
+                TheBazaar.CardExtensions.CanFuse(card)
+                || AppState.CurrentState is PedestalState { CanHandleCurrentUpgradeMessage: true }
+            )
+        )
+            _skippedUpgrades.Add(upgrade.InstanceId);
+    }
+
+    private static ItemController? Item(string id) =>
+        DesktopFullRunReplayHighlightAdapter.TryResolveCardController(id) as ItemController;
+
+    public async Task FinishAsync()
+    {
+        if (_move != null)
+            await AnimateAsync(_move, false);
+        if (_purchase != null || _fusion || _upgradeListener != null)
+        {
+            var board = Singleton<BoardManager>.Instance;
+            try
+            {
+                await BootstrapManagerInitializer.WaitUntilAsync(
+                    () =>
+                        (_purchase == null || _purchase.IsCardIdle())
+                        && (
+                            board == null
+                            || !board.IsPlayingUpgradeOrFuseAnimation
+                                && board._enchantManager?.IsEnchanting != true
+                        ),
+                    TimeSpan.FromSeconds(4)
+                );
+            }
+            catch (TimeoutException)
+            {
+                // A missing native animation callback must not block navigation.
+            }
+        }
+        var landed = _move ?? _purchase;
+        if (landed != null && landed.CardData != null)
+            ReplayMusicSession.TryPlay(() =>
+                landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
+            );
+        foreach (var id in _skippedUpgrades)
+        {
+            var card = DesktopFullRunReplayHost.FindCard(id);
+            if (card == null)
+                continue;
+            var controller = Data.CardAndSkillLookup?.GetCardController(card);
+            if (controller == null)
+                continue;
+            controller.VFXController?.PlayCardUpgradeVFX();
+            if (controller is ItemController item)
+                await item.UpdateCard();
+            else if (controller is SkillController skill)
+                await skill.UpdateCard(card);
+        }
+    }
+
+    public void Restore()
+    {
+        if (_upgradeListener != null)
+            Events.CardUpgradedSimEvent.RemoveListener(_upgradeListener);
+        if (_purchase != null)
+            _purchase.IsPurchasedFromClick = _clicked;
+        if (_sale != null && _sale.Rig != null)
+            _sale.ResetRig();
+    }
+
+    private static async Task AnimateAsync(ItemController item, bool selling)
+    {
+        var rig = item.Rig;
+        if (rig == null)
+            return;
+        var start = rig.localPosition;
+        var scale = rig.localScale;
+        var startTime = Time.unscaledTime;
+        while (rig != null && item != null && item.gameObject.activeInHierarchy)
+        {
+            var t = Mathf.Clamp01((Time.unscaledTime - startTime) / (selling ? .2f : .3f));
+            var (lift, size) = FullRunReplayBoard.Motion(t, selling);
+            rig.localPosition = start + (selling ? Vector3.forward : Vector3.up) * lift;
+            rig.localScale = scale * size;
+            if (t >= 1)
+                break;
+            await Task.Yield();
+        }
+    }
+
+    private static void PlayButton(FullRunReplayStepKind kind)
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null || board.soundBoardHandler == null)
+            return;
+        if (kind == Reroll)
+            board.soundBoardHandler.SoundReroll(
+                DesktopFullRunReplayHighlightAdapter.Instance.ResolveReroll()?.gameObject
+                    ?? board.gameObject
+            );
+        else if (kind == ExitState)
+            board.soundBoardHandler.SoundExit(board.gameObject);
+    }
+
+    public static void KillCardTweens()
+    {
+        if (Data.CardAndSkillLookup == null)
+            return;
+        foreach (var card in Data.CardAndSkillLookup.CardControllerDictionary.Values)
+        {
+            if (card == null)
+                continue;
+            card.KillMoveSequence(false);
+            foreach (var number in card.GetComponentsInChildren<GameNumber>(true))
+            {
+                number.FadeInSequence?.Kill();
+                number.FadeOutSequence?.Kill();
+            }
+            foreach (var child in card.GetComponentsInChildren<Transform>(true))
+                DOTween.Kill(child, false);
+            foreach (var graphic in card.GetComponentsInChildren<Graphic>(true))
+                DOTween.Kill(graphic, false);
+            foreach (var group in card.GetComponentsInChildren<CanvasGroup>(true))
+                DOTween.Kill(group, false);
+        }
+    }
+}

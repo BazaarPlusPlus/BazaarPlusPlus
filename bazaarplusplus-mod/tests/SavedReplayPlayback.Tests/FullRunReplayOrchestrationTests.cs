@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
@@ -12,6 +13,7 @@ public sealed partial class FullRunReplayTests
     [InlineData(FullRunReplayPhase.Ready, true)]
     [InlineData(FullRunReplayPhase.Faulted, true)]
     [InlineData(FullRunReplayPhase.PlayingPvp, true)]
+    [InlineData(FullRunReplayPhase.PlayingPve, true)]
     [InlineData(FullRunReplayPhase.Starting, false)]
     [InlineData(FullRunReplayPhase.Stepping, false)]
     [InlineData(FullRunReplayPhase.Idle, false)]
@@ -132,6 +134,7 @@ public sealed partial class FullRunReplayTests
             [
                 new(1, [97], default),
                 new(2, [98], new(FullRunMessageKind.Error)),
+                new(15, [15], new(FullRunMessageKind.CombatSim)),
                 new(3, [3], Inspect([3])),
                 new(4, [6], Inspect([6])),
             ],
@@ -166,6 +169,75 @@ public sealed partial class FullRunReplayTests
     }
 
     [Theory]
+    [InlineData(false, false, 0, true)]
+    [InlineData(true, false, 0, false)]
+    [InlineData(false, true, 0, false)]
+    [InlineData(false, false, 3, false)]
+    [InlineData(false, false, 1, false)]
+    public void StashWaitsForBothBoardAndChoiceAnimations(
+        bool moving,
+        bool hiding,
+        int choices,
+        bool ready
+    ) => Assert.Equal(ready, FullRunReplayBoard.IsStorageReady(moving, hiding, choices));
+
+    [Theory]
+    [InlineData("next")]
+    [InlineData("rewind")]
+    [InlineData("exit")]
+    public async Task CompletedTimerSurvivesCleanupAndBoardRestorationUntilNavigation(string action)
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        var session = runtime.Playback;
+        Assert.True(await session.StartAsync(MonsterRun()));
+        await session.StepNextAsync();
+        runtime.Host.FinishNaturally = true;
+        runtime.Host.AllowLeave.SetResult();
+        await session.StepNextAsync();
+        var status = runtime.Host.Status;
+        Assert.Contains("cleanup run-pve01", runtime.Events);
+        Assert.Contains("reset", runtime.Events);
+        Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), status.LastCombatLogicalElapsed);
+        Assert.Equal("0:00.10", status.GetDisplayedTimeText());
+
+        if (action == "next")
+            await session.StepNextAsync();
+        else if (action == "rewind")
+            await session.StepPreviousAsync();
+        else
+            await runtime.Exit();
+        Assert.False(status.HasCompletedCombatPlayback);
+        Assert.Equal(TimeSpan.Zero, status.LastCombatLogicalElapsed);
+        Assert.Equal("0:00.00", status.GetDisplayedTimeText());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PausedSkipAndExitResumeBeforeNativeCancellation(bool exit)
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        var session = runtime.Playback;
+        Assert.True(await session.StartAsync(MonsterRun()));
+        await session.StepNextAsync();
+        var play = session.StepNextAsync();
+        var status = runtime.Host.Status;
+        Assert.True(status.SetCombatPaused(true));
+        var navigation = exit ? runtime.Exit() : session.StepNextAsync();
+        await runtime.Host.Leaving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(runtime.Host.PausedOnLeave);
+        Assert.False(status.IsCombatPaused);
+        runtime.Host.AllowLeave.SetResult();
+        await Task.WhenAll(play, navigation);
+        Assert.False(status.IsCombatPlaybackActive);
+        Assert.Equal(0, status.ProcessedCombatFrames);
+        Assert.Equal("0:00.00", status.GetDisplayedTimeText());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CombatLeaseCoversCleanupAndOnlySkipRebuildsTheBoard(bool exit)
@@ -175,9 +247,10 @@ public sealed partial class FullRunReplayTests
         using var runtime = new Runtime(storage, new Store());
         Assert.True(await runtime.Start());
         await StepToPvpAsync(runtime.Playback);
+        runtime.Host.StorageOpen = true;
         runtime.Events.Clear();
         var playing = runtime.Playback.StepNextAsync();
-        Assert.Equal(["clear", "decode", "opponent", "inject"], runtime.Events);
+        Assert.Equal(["clear", "close stash", "decode", "opponent", "inject"], runtime.Events);
         var navigation = exit ? runtime.Exit() : runtime.Playback.StepNextAsync();
         await runtime.Host.Leaving.Task.WaitAsync(TimeSpan.FromSeconds(5));
         if (exit)
@@ -188,13 +261,13 @@ public sealed partial class FullRunReplayTests
         runtime.Host.AllowLeave.SetResult();
         await Task.WhenAll(playing, navigation);
         Assert.True(storage.LeaseIsFree());
-        Assert.Equal(["cleanup battle", "clear"], runtime.Events.Skip(5).Take(2));
+        Assert.Equal(["cleanup battle", "clear"], runtime.Events.Skip(6).Take(2));
         if (exit)
         {
             Assert.DoesNotContain("reset", runtime.Events);
             Assert.Equal(
                 ["clear", "release", "forget", "clear", "dispose"],
-                runtime.Events.Skip(7)
+                runtime.Events.Skip(8)
             );
             Assert.False(runtime.Active);
         }
@@ -204,6 +277,101 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(["reconcile", "clear", "live 20"], runtime.Events.TakeLast(3));
             Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
         }
+    }
+
+    [Fact]
+    public async Task StashPreviewKeepsConsecutiveSellsVisibleAndRechecksManualClose()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        var run = Run() with
+        {
+            Events =
+            [
+                Msg(4),
+                Cmd(5, "SendSellCard", """{"cardId":"dust"}"""),
+                Msg(6),
+                Cmd(7, "SendSellCard", """{"cardId":"tool"}"""),
+                Msg(8),
+                Cmd(9, "SendSellCard", """{"cardId":"board"}"""),
+                Msg(10),
+            ],
+        };
+        Assert.True(await runtime.Playback.StartAsync(run));
+        Assert.True(runtime.Host.StorageOpen);
+        runtime.Events.Clear();
+        runtime.Host.StorageOpen = false;
+        await runtime.Playback.StepNextAsync();
+        Assert.Equal(["clear", "open stash", "live 6"], runtime.Events);
+        Assert.True(runtime.Host.StorageOpen);
+        await runtime.Playback.StepNextAsync();
+        Assert.False(runtime.Host.StorageOpen);
+        Assert.Equal(["open stash", "close stash"], runtime.Events.Where(e => e.EndsWith("stash")));
+    }
+
+    [Fact]
+    public async Task OnlySingleMovesFromStashOpenItAndNavigationClosesIt()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        Assert.True(await runtime.Start());
+        var session = runtime.Playback;
+        await session.StepNextAsync();
+        Assert.True(runtime.Host.StorageOpen);
+        var move = session.Snapshot.UpcomingStep!;
+        await runtime.Host.SyncStorageAsync(move with { ActionCount = 2 });
+        Assert.False(runtime.Host.StorageOpen);
+        await runtime.Host.SyncStorageAsync(
+            move with
+            {
+                TargetInstanceId = "board",
+                TargetSection = "Stash",
+            }
+        );
+        Assert.False(runtime.Host.StorageOpen);
+        await runtime.Host.SyncStorageAsync(move);
+        runtime.Events.Clear();
+        await session.StepPreviousAsync();
+        Assert.False(runtime.Host.StorageOpen);
+        Assert.Equal(["clear", "close stash", "snapshot", "reset"], runtime.Events.Take(4));
+        await session.StepNextAsync();
+        runtime.Events.Clear();
+        await session.JumpToDayAsync(2);
+        Assert.Equal(["clear", "close stash", "snapshot"], runtime.Events.Take(3));
+        Assert.False(runtime.Host.StorageOpen);
+        runtime.Host.StorageOpen = true;
+        runtime.Events.Clear();
+        await runtime.Exit();
+        Assert.Equal(["clear", "close stash", "release"], runtime.Events.Take(3));
+    }
+
+    [Fact]
+    public async Task SkippingMonsterCombatWaitsForCleanupWithoutCreatingAPvpOpponent()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        var session = runtime.Playback;
+        Assert.True(await session.StartAsync(MonsterRun()));
+        await session.StepNextAsync();
+        runtime.Host.StorageOpen = true;
+        runtime.Events.Clear();
+        var play = session.StepNextAsync();
+        Assert.Equal(FullRunReplayPhase.PlayingPve, session.Snapshot.Phase);
+        Assert.Equal("Skip ▶", FullRunReplayHudText.FormatNextButton(session.Snapshot, false));
+        Assert.True(session.Snapshot.CanStepNext);
+        Assert.Equal(["clear", "close stash", "monster", "inject"], runtime.Events);
+        var skip = session.StepNextAsync();
+        await runtime.Host.Leaving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(skip.IsCompleted);
+        Assert.False(storage.LeaseIsFree());
+        runtime.Host.AllowLeave.SetResult();
+        await Task.WhenAll(play, skip);
+        Assert.True(storage.LeaseIsFree());
+        Assert.Equal("Loot", session.Snapshot.CurrentStep!.StateName);
+        Assert.Contains("cleanup run-pve01", runtime.Events);
+        Assert.Contains("reset", runtime.Events);
+        Assert.DoesNotContain("opponent", runtime.Events);
+        Assert.Equal("live 16", runtime.Events.Last());
     }
 
     private sealed class Store(ManualResetEventSlim? read = null) : IFullRunReplayStore
@@ -219,7 +387,7 @@ public sealed partial class FullRunReplayTests
     {
         public List<string> Events { get; } = [];
 
-        public bool Update(string? targetInstanceId) => false;
+        public bool UpdateHint(FullRunReplayTargetHint? hint) => false;
 
         public void Clear() => Events.Add("clear");
     }
@@ -268,6 +436,17 @@ public sealed partial class FullRunReplayTests
         protected override void ReportExitError(Exception error) => Events.Add("exit error");
     }
 
+    private sealed class PauseControl : ICombatPauseControl
+    {
+        public bool IsAvailable => true;
+
+        public bool TrySetPaused(bool paused, out bool isPaused)
+        {
+            isPaused = paused;
+            return true;
+        }
+    }
+
     private sealed class RecordingHost(SavedReplayPlaybackHarness storage, Runtime owner)
         : FullRunReplayHostCoordinator<object, PvpReplayPayload>(
             storage.Catalog,
@@ -275,7 +454,37 @@ public sealed partial class FullRunReplayTests
             owner
         )
     {
+        public CombatStatusBarState Status { get; } = new(new PauseControl());
+        protected override CombatStatusBarState CombatStatus => Status;
+        public bool FinishNaturally;
+        public bool PausedOnLeave;
         public bool FailRelease;
+        public bool StorageOpen;
+        private bool _finished;
+
+        protected override Task FinishRunAsync()
+        {
+            _finished = true;
+            return Log("finish");
+        }
+
+        protected override void RestoreOpponentUi()
+        {
+            if (_finished)
+                owner.Events.Add("restore");
+            _finished = false;
+        }
+
+        protected override bool IsInStash(string instanceId) => instanceId is "tool" or "dust";
+
+        protected override Task SetStorageOpenAsync(bool open)
+        {
+            if (StorageOpen == open)
+                return Task.CompletedTask;
+            StorageOpen = open;
+            return Log(open ? "open stash" : "close stash");
+        }
+
         public TaskCompletionSource Leaving { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource AllowLeave { get; } =
@@ -315,6 +524,17 @@ public sealed partial class FullRunReplayTests
             return payload;
         }
 
+        protected override (PvpBattleManifest Manifest, PvpReplayPayload Sequence) DecodePveCombat(
+            FullRunPveBattleRef battle
+        )
+        {
+            owner.Events.Add("monster");
+            return (
+                new() { BattleId = battle.BattleId, CombatKind = "Combat" },
+                new() { CombatMessageBytes = battle.CombatMessageBytes }
+            );
+        }
+
         protected override Task PrepareOpponentAsync(
             PvpBattleManifest manifest,
             PvpReplayPayload sequence,
@@ -329,11 +549,18 @@ public sealed partial class FullRunReplayTests
         )
         {
             owner.Events.Add("inject");
-            return Task.Delay(Timeout.Infinite, ct);
+            Status.BeginCombatPlayback();
+            for (var i = 0; i < 3; i++)
+                Status.AdvanceCombatFrame();
+            if (!FinishNaturally)
+                return Task.Delay(Timeout.Infinite, ct);
+            Status.EndCombatPlayback();
+            return Task.CompletedTask;
         }
 
         protected override Task LeaveCombatAsync()
         {
+            PausedOnLeave = Status.IsCombatPaused;
             owner.Events.Add("leave");
             Leaving.SetResult();
             return AllowLeave.Task;

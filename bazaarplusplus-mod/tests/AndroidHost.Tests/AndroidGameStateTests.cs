@@ -57,6 +57,7 @@ public sealed class AndroidGameStateTests
     [InlineData(FullRunReplayPhase.Ready, true)]
     [InlineData(FullRunReplayPhase.Stepping, false)]
     [InlineData(FullRunReplayPhase.PlayingPvp, true)]
+    [InlineData(FullRunReplayPhase.PlayingPve, true)]
     [InlineData(FullRunReplayPhase.Exiting, false)]
     [InlineData(FullRunReplayPhase.Faulted, true)]
     public void Scene_loss_exits_active_full_run_playback(

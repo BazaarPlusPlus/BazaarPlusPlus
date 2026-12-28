@@ -9,25 +9,36 @@ using UnityEngine;
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
 internal sealed class AndroidFullRunReplayHighlightAdapter
-    : IFullRunHighlightAdapter<CardController, EncounterCardVFXController, CardVFXController>
+    : IFullRunHighlightAdapter<Component, EncounterCardVFXController, CardVFXController>
 {
     internal static readonly AndroidFullRunReplayHighlightAdapter Instance = new();
 
     private static bool IsUnityAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
         value is { WasCollected: false } && value != null;
 
-    public static Vector3? TryGetCardWorldPosition(string instanceId)
+    public static Vector3? TryGetTargetWorldPosition(FullRunReplayTargetHint hint)
     {
         try
         {
-            if (
-                TryResolveCardController(instanceId) is { } controller
-                && IsUnityAlive(controller.transform)
-            )
+            if (ResolveTarget(hint) is { } controller && IsUnityAlive(controller.transform))
                 return controller.transform.position;
         }
         catch (Exception) { }
         return null;
+    }
+
+    private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
+        hint.Kind == FullRunReplayStepKind.Reroll
+            ? Instance.ResolveReroll()
+            : Instance.ResolveLiveCard(hint.InstanceId!);
+
+    public Component? ResolveReroll()
+    {
+        var board = BoardManager.Instance;
+        if (board == null)
+            return null;
+        var button = board.ActiveBoardButtons?.Reroll;
+        return button != null && button.isActiveAndEnabled ? button : null;
     }
 
     internal static CardController? TryResolveCardController(string instanceId)
@@ -49,10 +60,23 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         return null;
     }
 
-    public CardController? ResolveLiveCard(string instanceId) =>
-        TryResolveCardController(instanceId);
+    public Component? ResolveLiveCard(string instanceId)
+    {
+        var controller = TryResolveCardController(instanceId);
+        // Newly dealt choices already have transforms on the sign before they are shown.
+        if (
+            (controller?.TryCast<EncounterController>()) is { } encounter
+            && (
+                !encounter.IsSelectableEncounter
+                || Data.TransitionIn?.IsProcessing == true
+                || Data.TransitionOut?.IsProcessing == true
+            )
+        )
+            return null;
+        return controller;
+    }
 
-    public bool IsCardAlive(CardController? card)
+    public bool IsCardAlive(Component? card)
     {
         try
         {
@@ -66,10 +90,10 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         }
     }
 
-    public bool IsSameCard(CardController? first, CardController? second) =>
+    public bool IsSameCard(Component? first, Component? second) =>
         IsUnityAlive(first) && IsUnityAlive(second) && first.Pointer == second.Pointer;
 
-    public EncounterCardVFXController? FindEncounterVfx(CardController card)
+    public EncounterCardVFXController? FindEncounterVfx(Component card)
     {
         try
         {
@@ -128,11 +152,11 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
-    public CardVFXController? FindHintVfx(CardController card)
+    public CardVFXController? FindHintVfx(Component card)
     {
         try
         {
-            var vfx = card.VFXController;
+            var vfx = card.TryCast<CardController>()?.VFXController;
             return
                 IsUnityAlive(vfx)
                 && IsUnityAlive(vfx.hintEffectVFX)
@@ -215,7 +239,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
-    public bool TryShowFocusIndicator(CardController card)
+    public bool TryShowFocusIndicator(Component card)
     {
         try
         {
@@ -231,7 +255,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         }
     }
 
-    public bool IsFocusIndicatorShowing(CardController card)
+    public bool IsFocusIndicatorShowing(Component card)
     {
         try
         {
@@ -250,7 +274,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         }
     }
 
-    public void HideFocusIndicatorIfShowing(CardController card)
+    public void HideFocusIndicatorIfShowing(Component card)
     {
         try
         {

@@ -141,6 +141,25 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         Assert.Contains(Calls(coordinator, "ApplyStepAsync"), c => c.Name == "ApplyFrameAsync");
         Assert.Contains(Calls(replay, "ApplyFrameAsync"), c => c.Name == "SanitizeSimEvents");
         Assert.Contains(Calls(coordinator, "PlayPvpCombatAsync"), c => c.Name == "DecodeCombat");
+        Assert.Contains(Calls(coordinator, "PlayPveCombatAsync"), c => c.Name == "DecodePveCombat");
+        Assert.Equal(2, Calls(replay, "DecodePveCombat").Count(c => c.Name == "SanitizeSimEvents"));
+        Assert.Contains(Calls(replay, "InjectAndWaitAsync"), c => c.Name == "set_SimPvpOpponent");
+        Assert.Contains(
+            Calls(replay, "InjectAndWaitAsync"),
+            c => c.Name == "RestoreMonsterPortraitAsync"
+        );
+        var portrait = Calls(replay, "RestoreMonsterPortraitAsync");
+        string[] restore =
+        [
+            "MonsterPortraitToRestore",
+            "SetEncounter",
+            "HasEncounterCard",
+            "GetOrCreateCard",
+            "set_LeftSocketId",
+            "EnsureCurrentEncounterPortraitAsync",
+        ];
+        Assert.Equal(restore, portrait.Select(c => c.Name).Where(restore.Contains));
+        Assert.Contains(Calls(replay, "get_CombatStatus"), c => c.Name == "get_State");
         Assert.Equal(2, Calls(replay, "DecodeCombat").Count(c => c.Name == "SanitizeSimEvents"));
         foreach (
             var name in new[]
@@ -148,6 +167,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "ApplyStepAsync",
                 "ResetToStepAsync",
                 "PlayPvpCombatAsync",
+                "PlayPveCombatAsync",
                 "ExitRunSceneAsync",
             }
         )
@@ -160,6 +180,7 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             {
                 "ApplyFrameAsync",
                 "ResetVisualsAsync",
+                "SetStorageOpenAsync",
                 "ReconcileAsync",
                 "LeaveCombatAsync",
             }
@@ -236,6 +257,11 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
                 "NativeSkin.Tag",
                 "NativeSkinArtChange.HasLostBuiltSprite",
                 "NativeSkinArtChange.NeedsRebuild",
+                "TouchHudLayout.FullRunRow",
+                "FullRunReplayDrawerState.get_ShowAction",
+                "FullRunReplayHudSnapshot.get_StepProgress",
+                "FullRunProgressBar.Set",
+                "FullRunProgressBar.Tick",
                 "FullRunReplayDrawerState.Toggle",
                 "FullRunReplayDrawerState.OnPhaseChanged",
                 "UiActions.OnTap",
@@ -708,6 +734,63 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             pump.Tick();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => wait);
+    }
+
+    [Fact]
+    public void Touch_full_run_hud_tracks_late_vault_bounds_and_patches_guard_was_collected()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+
+        var hud = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
+        var tickCalls = hud
+            .Methods.Single(m => m.Name == "Tick")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => c.Name)
+            .ToArray();
+        Assert.Contains("ReadVaultBounds", tickCalls);
+        Assert.Contains("BuildLayoutKey", tickCalls);
+
+        var readVaultCalls = hud
+            .Methods.Single(m => m.Name == "ReadVaultBounds")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        Assert.Contains("Time.get_unscaledTime", readVaultCalls);
+        Assert.Contains("IMobilePlatformPort.TryReadVault", readVaultCalls);
+
+        foreach (
+            var (typeName, methodName) in new[]
+            {
+                ("AndroidFullRunDividerPatch", "Postfix"),
+                ("AndroidFullRunRevealPatch", "CanAnimate"),
+                ("AndroidFullRunEncounterPatch", "Prefix"),
+                ("AndroidFullRunCarpetPatch", "Postfix"),
+            }
+        )
+        {
+            var calls = host
+                .Types.Single(t => t.Name == typeName)
+                .Methods.Single(m => m.Name == methodName)
+                .Body.Instructions.Select(i => i.Operand)
+                .OfType<MethodReference>()
+                .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+                .ToList();
+            var wasCollected = calls.FindIndex(c =>
+                c.EndsWith(".get_WasCollected", StringComparison.Ordinal)
+            );
+            var unityNull = calls.FindIndex(c =>
+                c is "Object.op_Inequality" or "Object.op_Equality"
+            );
+            Assert.True(wasCollected >= 0, $"{typeName}.{methodName} must check WasCollected.");
+            Assert.True(
+                unityNull > wasCollected,
+                $"{typeName}.{methodName} must check WasCollected ({wasCollected}) before Unity null check ({unityNull})."
+            );
+        }
     }
 
     private static AndroidReplayPresentationTasks<FakeTask> Tracker() =>

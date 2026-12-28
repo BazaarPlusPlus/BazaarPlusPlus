@@ -2,6 +2,7 @@ using BazaarPlusPlus.Android.CombatReplay;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Android.Patches;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Mobile.FullRunReplay;
@@ -16,11 +17,11 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
     private readonly TouchFullRunReplayHud _hud;
     protected override FullRunReplaySession Session { get; }
 
-    public AndroidFullRunReplayRuntime(AndroidComposition composition)
+    public AndroidFullRunReplayRuntime(AndroidComposition composition, Func<TouchRect?> clockPanel)
         : base(
             new HistoryPanelRepository(composition.DatabasePath),
             new FullRunReplayHighlightCoordinator<
-                CardController,
+                UnityEngine.Component,
                 EncounterCardVFXController,
                 CardVFXController
             >(AndroidFullRunReplayHighlightAdapter.Instance)
@@ -31,8 +32,9 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
             Session,
             ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
-            AndroidFullRunReplayHighlightAdapter.TryGetCardWorldPosition,
-            Highlight.Update
+            AndroidFullRunReplayHighlightAdapter.TryGetTargetWorldPosition,
+            Highlight.UpdateHint,
+            clockPanel
         );
     }
 

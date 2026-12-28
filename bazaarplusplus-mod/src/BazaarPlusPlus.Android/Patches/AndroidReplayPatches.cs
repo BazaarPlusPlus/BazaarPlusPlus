@@ -40,6 +40,13 @@ internal static class AndroidReplayPatchCounters
             ("replay_visual_skips", Interlocked.Read(ref _visualSkips)),
         ];
 
+    public static bool ManagedReplayActive =>
+        AndroidPatchHost.Mode == AndroidPatchMode.Enabled
+        && (
+            AndroidReplayGuard.IsActive
+            || BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
+        );
+
     public static bool ReplayActive =>
         AndroidPatchHost.Mode == AndroidPatchMode.Enabled && AndroidReplayGuard.IsActive;
 }
@@ -75,13 +82,27 @@ internal static class AndroidReplayFinalizeRunInitializationPatch
     [HarmonyPrefix]
     private static bool Prefix(ref Il2CppSystem.Threading.Tasks.Task __result)
     {
-        if (
-            !AndroidReplayPatchCounters.ReplayActive
-            && !BazaarPlusPlus.Game.FullRunReplay.FullRunReplayGuard.IsActive
-        )
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
             return true;
         __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         AndroidReplayPatchCounters.FinalizeSkipped();
+        return false;
+    }
+}
+
+// GameplayLoading is unloaded by replay bootstrap. Keep the rest of Awake native.
+[HarmonyPatch(
+    typeof(Il2CppTheBazaar.SequenceFramework.VisualSequences.TransitionInComponent),
+    "WaitForLoadingScreenFade"
+)]
+internal static class AndroidReplayLoadingScreenFadePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(ref Il2CppSystem.Threading.Tasks.Task __result)
+    {
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
+            return true;
+        __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         return false;
     }
 }
@@ -195,5 +216,50 @@ internal static class AndroidReplaySelectedHeroPatch
 
         __result = hero;
         return false;
+    }
+}
+
+// CombatSimHandler also emits CombatStarted during ReplayState. The injected
+// replay has already selected and started its warmed track.
+[HarmonyPatch(typeof(SoundEventListener), "OnCombatStart")]
+internal static class AndroidReplayCombatMusicPatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix()
+    {
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
+            return true;
+        AndroidReplayMusic.Session.OnReplayCombatStart();
+        return false;
+    }
+}
+
+// Both board loaders write IsCombatState() after awaiting materials. ReplayState
+// returns false, bypassing BoardManager's already-true frame cache.
+[HarmonyPatch(typeof(HeroBoardController), nameof(HeroBoardController.SetToCombat))]
+internal static class AndroidReplayBoardFramePatch
+{
+    internal static bool InPvpReplay =>
+        AndroidReplayPatchCounters.ManagedReplayActive
+        && AppState.CurrentState?.TryCast<ReplayState>() != null
+        && Data.SimPvpOpponent != null;
+
+    [HarmonyPrefix]
+    internal static void Prefix(ref bool __0)
+    {
+        if (!__0 && InPvpReplay)
+            __0 = true;
+    }
+}
+
+// Registration alone doesn't apply the cached mode while materials are pending.
+[HarmonyPatch(typeof(HeroBoardController), nameof(HeroBoardController.OnEnable))]
+internal static class AndroidReplayBoardEnablePatch
+{
+    [HarmonyPostfix]
+    internal static void Postfix(HeroBoardController __instance)
+    {
+        if (AndroidReplayBoardFramePatch.InPvpReplay && __instance is { WasCollected: false })
+            __instance.SetToCombat(true);
     }
 }

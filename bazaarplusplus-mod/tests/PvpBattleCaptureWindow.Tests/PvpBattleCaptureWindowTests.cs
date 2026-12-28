@@ -10,6 +10,41 @@ namespace BazaarPlusPlus.Tests.PvpBattles;
 public sealed class PvpBattleCaptureWindowTests
 {
     [Fact]
+    public void MonsterReplayCombinesTheCurrentPlayerAndSpawnedMonsterWithoutCapture()
+    {
+        var reads = new ScriptedBattleReads
+        {
+            PlayerAttributeMap = () => new Dictionary<string, int> { ["Level"] = 5, ["Gold"] = 0 },
+        };
+        var spawn = FakeMessage.Opening("Combat");
+        var manifest = FullRunPveManifest.Create(
+            new("run-pve01", 1, 2, "wolf", "Player", 20, [1], [2], [3]),
+            spawn,
+            reads
+        );
+        Assert.Equal("Combat", manifest.CombatKind);
+        Assert.Equal("Common", manifest.Participants.OpponentHero);
+        Assert.Equal("wolf", manifest.EncounterId);
+        Assert.Equal(5, manifest.Participants.PlayerLevel);
+        Assert.Null(manifest.Participants.PlayerIncome);
+        Assert.Equal(0, manifest.Participants.PlayerGold);
+        Assert.Equal(
+            ["hand-1", "hand-2"],
+            manifest.Snapshots.PlayerHand.Items.Select(c => c.InstanceId)
+        );
+        Assert.Equal(
+            ["opp-1", "opp-2"],
+            manifest.Snapshots.OpponentHand.Items.Select(c => c.InstanceId)
+        );
+        Assert.Equal("skill-1", Assert.Single(manifest.Snapshots.PlayerSkills.Items).InstanceId);
+        Assert.Equal(
+            "opp-skill",
+            Assert.Single(manifest.Snapshots.OpponentSkills.Items).InstanceId
+        );
+        Assert.Empty(reads.PartsAsked);
+    }
+
+    [Fact]
     public void FullRunPlaybackDoesNotOpenOrPersistBattles()
     {
         using var h = new WindowHarness();

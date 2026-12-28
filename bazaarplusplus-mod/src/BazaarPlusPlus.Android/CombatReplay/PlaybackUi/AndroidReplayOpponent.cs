@@ -28,8 +28,7 @@ internal sealed class AndroidReplayOpponent
     {
         if (_portrait is { WasCollected: false } && _portrait != null)
         {
-            _portrait.gameObject.SetActive(true);
-            _portrait.ShowCard(true);
+            AndroidReplayPlaybackUi.ShowHeroPortrait(_portrait);
             AndroidReplayPlaybackUi.ActiveOpponentPortrait = _portrait;
             return;
         }
@@ -98,8 +97,20 @@ internal sealed class AndroidReplayOpponent
         )
             encounter.ShowCard(false);
         portrait.gameObject.name = "ReplayOpponentPortrait";
-        portrait.gameObject.SetActive(true);
-        portrait.ShowCard(true);
+        portrait.LockToSocket();
+        if (boardManager.OpponentPortraitSocketController is { } socket && socket != null)
+            portrait.AssignSocketController(socket);
+        portrait.SetupHero();
+        portrait.boardSection = Il2CppBazaarBattleService.Models.BazaarBoard.ESections.Opponent;
+        portrait.socketOffset = portrait.mapOffset;
+        portrait.EnableXPBar(false);
+        portrait.SetArtLayerDefault();
+        portrait.transform.SetLocalPositionAndRotation(
+            portrait.socketOffset,
+            UnityEngine.Quaternion.identity
+        );
+        portrait.transform.localScale = UnityEngine.Vector3.one;
+        AndroidReplayPlaybackUi.ShowHeroPortrait(portrait);
         _portrait = portrait;
         AndroidReplayPlaybackUi.ActiveOpponentPortrait = portrait;
     }
@@ -127,11 +138,15 @@ internal sealed class AndroidReplayOpponent
             }
         }
 
-        if (_portrait is { WasCollected: false } && _portrait != null)
+        var portrait = _portrait;
+        _portrait = null;
+        AndroidReplayPlaybackUi.ActiveOpponentPortrait = null;
+        if (portrait is { WasCollected: false } && portrait != null)
         {
             try
             {
-                UnityEngine.Object.Destroy(_portrait.gameObject);
+                portrait.ClearSocketController();
+                UnityEngine.Object.Destroy(portrait.gameObject);
             }
             catch (Exception exception)
             {
@@ -149,8 +164,6 @@ internal sealed class AndroidReplayOpponent
                         ]
                 );
             }
-            _portrait = null;
-            AndroidReplayPlaybackUi.ActiveOpponentPortrait = null;
         }
         var encounter = Data.CurrentEncounterController;
         if (encounter is { WasCollected: false } && encounter != null)

@@ -91,10 +91,12 @@ internal sealed class AndroidSavedReplayHost : ISavedReplayHost
             ?
             [
                 new("opponent_portrait", () => _opponent.Cleanup(battleId)),
+                new("music", AndroidReplayMusic.Session.Exit),
                 new("hero_restore", _playerHero.Restore),
             ]
             :
             [
+                new("music", AndroidReplayMusic.Session.Exit),
                 new("hero_restore", _playerHero.Restore),
                 new("opponent_portrait", () => _opponent.Cleanup(battleId)),
                 new("playback_ui", AndroidReplayPlaybackUi.ClearBoardUi),
