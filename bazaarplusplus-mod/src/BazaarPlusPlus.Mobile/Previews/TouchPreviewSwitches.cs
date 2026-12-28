@@ -200,7 +200,7 @@ internal sealed class TouchPreviewSwitches : IDisposable
             TouchMetrics.From(
                 Screen.width,
                 Screen.height,
-                Screen.dpi,
+                TouchScreen.EffectiveDpi(),
                 Screen.height / pixelsPerUnit,
                 0,
                 0,

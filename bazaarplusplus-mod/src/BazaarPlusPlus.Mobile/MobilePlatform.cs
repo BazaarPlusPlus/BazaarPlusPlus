@@ -99,6 +99,9 @@ internal interface IMobilePlatformPort
 
     // The vault rect uses canvas units at referenceHeight.
     bool TryReadVault(float referenceHeight, out TouchRect vault);
+
+    // Ratio of the active backbuffer scale to native display scale (<= 1 when capped on iOS).
+    float BackbufferScaleRatio { get; }
 }
 
 internal readonly record struct MobileCardPreview(
@@ -144,6 +147,8 @@ internal static class MobilePlatform
         ?? throw new InvalidOperationException(
             "The host built Mobile UI before it installed its Mobile Platform Port."
         );
+
+    public static float BackbufferScaleRatio => _port?.BackbufferScaleRatio ?? 1f;
 
     public static void Install(IMobilePlatformPort port) =>
         _port = port ?? throw new ArgumentNullException(nameof(port));

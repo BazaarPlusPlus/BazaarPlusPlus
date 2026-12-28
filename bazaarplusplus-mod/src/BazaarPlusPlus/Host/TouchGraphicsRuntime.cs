@@ -257,10 +257,18 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
                 IosQualityProbe.TryLog(current, _initialQualityLog, _initialUrpLog);
         }
 
+        var configuredScale =
+            _powerGovernor != null
+                ? ResolvePairedIosRenderScale(
+                    settings.RenderScale,
+                    settings.IsDefaultIosRenderScale,
+                    IosBackbufferScale.GetScaleRatio()
+                )
+                : settings.RenderScale;
         var targetScale =
             _powerGovernor != null
-                ? _powerGovernor.ResolveRenderScale(settings.RenderScale)
-                : settings.RenderScale;
+                ? _powerGovernor.ResolveRenderScale(configuredScale)
+                : configuredScale;
         if (targetScale is not { } target)
         {
             RestoreScale();
@@ -296,6 +304,24 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             _asset.Filter = _originalFilter;
             _upscalingModified = false;
         }
+    }
+
+    internal const float MaxPairedIosDefaultRenderScale = 0.75f;
+
+    internal static float? ResolvePairedIosRenderScale(
+        float? configuredScale,
+        bool isDefaultIosScale,
+        float backbufferScaleRatio
+    )
+    {
+        if (configuredScale is not { } scale)
+            return null;
+        if (!isDefaultIosScale)
+            return scale;
+        var ratio = IosBackbufferScale.Sanitize(backbufferScaleRatio);
+        if (ratio >= 0.999f)
+            return scale;
+        return Math.Clamp(scale / ratio, scale, MaxPairedIosDefaultRenderScale);
     }
 
     internal static UrpUpscalingFilter? ResolveIosUpscalingFilter(float targetScale) =>

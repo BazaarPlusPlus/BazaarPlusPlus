@@ -1,6 +1,11 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+
 namespace bpp {
+
+constexpr double kMaxBackbufferPixels = 2560000.0;
 
 struct LandscapeLayout {
     double canvasWidth;
@@ -8,6 +13,67 @@ struct LandscapeLayout {
     int quarterTurn;
     int lastWideSide;
 };
+
+struct PixelSize {
+    double width;
+    double height;
+};
+
+// Matches UnityView.mm (CGFloat bounds * float contentScaleFactor -> ::roundf).
+inline PixelSize computeBackbufferPixelSize(
+    double canvasWidth,
+    double canvasHeight,
+    double scale
+) {
+    const float fscale = static_cast<float>(scale);
+    const double w = static_cast<double>(std::roundf(static_cast<float>(canvasWidth * static_cast<double>(fscale))));
+    const double h = static_cast<double>(std::roundf(static_cast<float>(canvasHeight * static_cast<double>(fscale))));
+    return PixelSize{w, h};
+}
+
+// Caps UIView.contentScaleFactor so the Metal backbuffer (CGFloat * float -> roundf,
+// matching UnityView.mm) stays within maxPixels while leaving smaller displays at nativeScale.
+inline double computeBackbufferScale(
+    double canvasWidth,
+    double canvasHeight,
+    double nativeScale,
+    double maxPixels = kMaxBackbufferPixels
+) {
+    if (nativeScale <= 0.0 || !std::isfinite(nativeScale)) return 1.0;
+    if (canvasWidth <= 0.0 || canvasHeight <= 0.0 || maxPixels <= 0.0
+        || !std::isfinite(canvasWidth) || !std::isfinite(canvasHeight)
+        || !std::isfinite(maxPixels)) {
+        return nativeScale;
+    }
+
+    auto roundedPixels = [canvasWidth, canvasHeight](double s) {
+        const PixelSize px = computeBackbufferPixelSize(canvasWidth, canvasHeight, s);
+        return px.width * px.height;
+    };
+
+    if (roundedPixels(nativeScale) <= maxPixels) {
+        return nativeScale;
+    }
+
+    double scale = std::sqrt(maxPixels / (canvasWidth * canvasHeight));
+    if (scale > nativeScale) {
+        scale = nativeScale;
+    }
+    for (int i = 0; i < 64 && scale > 0.0 && roundedPixels(scale) > maxPixels; ++i) {
+        scale -= std::max(1e-4, scale * 1e-4);
+    }
+    return scale > 0.0 ? scale : nativeScale;
+}
+
+inline double computeBackbufferScaleRatio(double effectiveScale, double nativeScale) {
+    if (nativeScale <= 0.0 || effectiveScale <= 0.0
+        || !std::isfinite(nativeScale) || !std::isfinite(effectiveScale)) {
+        return 1.0;
+    }
+    double ratio = effectiveScale / nativeScale;
+    if (ratio > 1.0) return 1.0;
+    return ratio > 0.0 ? ratio : 1.0;
+}
 
 inline int normalizeQuarterTurn(int delta) {
     int r = delta % 4;

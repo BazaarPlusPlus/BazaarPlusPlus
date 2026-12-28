@@ -135,6 +135,43 @@ int main() {{
     assert(bpp::resolveTransitionSceneSide(1, 1, 2, 951.0, 669.0) == 3);
     assert(bpp::resolveTransitionSceneSide(1, 3, 2, 951.0, 669.0) == 3);
     assert(bpp::resolveTransitionSceneSide(0, 0, 1, 951.0, 669.0) == 1);
+
+    // Adaptive backbuffer pixel budget cap (2.56M px):
+    // 1. Small/uncapped displays keep exact nativeScale and ratio == 1.0.
+    assert(bpp::computeBackbufferScale(667.0, 375.0, 2.0) == 2.0);
+    assert(bpp::computeBackbufferScale(600.0, 400.0, 3.0) == 3.0);
+    assert(std::fabs(bpp::computeBackbufferScaleRatio(2.0, 2.0) - 1.0) < 1e-9);
+
+    // 2. High-res displays (Duo, iPad Pro, Pro iPhones, fractional points) stay strictly <= kMaxBackbufferPixels after UnityView rounding.
+    const double displays[7][3] = {{
+        {{890.0, 626.0, 3.0}},            // Duo inner (2670x1878 native -> capped ~1907x1342)
+        {{951.0, 669.0, 3.0}},            // Duo full (2853x2007 native)
+        {{1366.0, 1024.0, 2.0}},          // iPad Pro 12.9" (2732x2048 native)
+        {{1365.0, 1024.0, 2.0}},          // Near-boundary iPad Pro width
+        {{825.0 + 1.0 / 3.0, 708.0, 3.0}},// Fractional point width (CGFloat * float order)
+        {{852.0, 393.0, 3.0}},            // iPhone 15 Pro (2556x1179 native)
+        {{932.0, 430.0, 3.0}},            // iPhone 15 Pro Max (2796x1290 native)
+    }};
+    for (const auto& d : displays) {{
+        double s = bpp::computeBackbufferScale(d[0], d[1], d[2]);
+        assert(s > 0.0 && s < d[2]);
+        auto px = bpp::computeBackbufferPixelSize(d[0], d[1], s);
+        assert(px.width * px.height <= bpp::kMaxBackbufferPixels);
+        assert(px.width * px.height >= bpp::kMaxBackbufferPixels * 0.985);
+        // Re-running with the capped scale is idempotent.
+        assert(std::fabs(bpp::computeBackbufferScale(d[0], d[1], s) - s) < 1e-9);
+        double ratio = bpp::computeBackbufferScaleRatio(s, d[2]);
+        assert(ratio > 0.0 && ratio < 1.0);
+    }}
+
+    // 3. Invalid inputs fall back cleanly without NaN or zero.
+    assert(bpp::computeBackbufferScale(0.0, 626.0, 3.0) == 3.0);
+    assert(bpp::computeBackbufferScale(890.0, -1.0, 3.0) == 3.0);
+    assert(bpp::computeBackbufferScale(890.0, 626.0, 0.0) == 1.0);
+    assert(bpp::computeBackbufferScale(890.0, 626.0, NAN) == 1.0);
+    assert(bpp::computeBackbufferScaleRatio(0.0, 3.0) == 1.0);
+    assert(bpp::computeBackbufferScaleRatio(4.0, 3.0) == 1.0);
+    assert(bpp::computeBackbufferScaleRatio(NAN, 3.0) == 1.0);
     return 0;
 }}
 '''
@@ -149,9 +186,13 @@ int main() {{
         src = CONTROLLER.read_text()
         self.assertIn('IMPL_APP_CONTROLLER_SUBCLASS(BPPUnityAppController)', src)
         self.assertIn('prefersInterfaceOrientationLocked', src)
+        self.assertIn('bpp_ios_backbuffer_scale_ratio', src)
+        self.assertIn('setContentScaleFactor:', src)
+        self.assertIn('_lastNotifiedPixelSize', src)
         build_py = (ROOT / 'tools/build.py').read_text()
         self.assertIn('landscape_controller.mm', build_py)
         self.assertIn('landscape_layout.h', build_py)
+        self.assertIn('_bpp_ios_backbuffer_scale_ratio', build_py)
 
 
 if __name__ == '__main__':

@@ -154,7 +154,8 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
         # Mono resolves public C entry points. Compiler block descriptors contain
         # control characters and must not become response-file linker roots.
         roots = sorted({line.strip() for line in symbols.splitlines()
-                        if re.fullmatch(r'_[A-Za-z][A-Za-z0-9_]*', line.strip())})
+                        if re.fullmatch(r'_[A-Za-z][A-Za-z0-9_]*', line.strip())}
+                       | {'_bpp_ios_backbuffer_scale_ratio'})
         retained = out / 'runtime-symbols.ldflags'
         retained.write_text(''.join(f'-Wl,-u,{symbol}\n' for symbol in roots))
     for config in objects[framework['buildConfigurationList']]['buildConfigurations']:

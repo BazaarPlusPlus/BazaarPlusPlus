@@ -91,6 +91,8 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
         }
     }
     internal bool KeepScreenAwake => _keepScreenAwake.Value;
+    internal bool IsDefaultIosRenderScale =>
+        HostPlatformKey.IsIos && _renderScale.Value == TouchRenderScaleSetting.IosDefaultPercent;
     internal float? RenderScale =>
         _renderScale.Value == TouchRenderScaleSetting.NativePercent
             ? null

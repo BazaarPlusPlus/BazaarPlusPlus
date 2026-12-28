@@ -14,12 +14,27 @@ internal static class TouchScreen
     private static float _keySafeHeight;
     private static string? _key;
 
+    public static float EffectiveDpi() =>
+        EffectiveDpi(Screen.dpi, MobilePlatform.BackbufferScaleRatio);
+
+    internal static float EffectiveDpi(float rawDpi, float backbufferScaleRatio)
+    {
+        var ratio =
+            backbufferScaleRatio > 0f
+            && backbufferScaleRatio <= 1f
+            && !float.IsNaN(backbufferScaleRatio)
+            && !float.IsInfinity(backbufferScaleRatio)
+                ? backbufferScaleRatio
+                : 1f;
+        return TouchMetrics.EffectiveDpi(rawDpi) * ratio;
+    }
+
     // Checked every frame, so format the layout key only when its inputs change.
     public static string Key()
     {
         var width = Screen.width;
         var height = Screen.height;
-        var dpi = Screen.dpi;
+        var dpi = EffectiveDpi();
         var safe = Screen.safeArea;
         if (
             _key != null
@@ -49,7 +64,7 @@ internal static class TouchScreen
         return TouchMetrics.From(
             Math.Max(1, Screen.width),
             Math.Max(1, Screen.height),
-            Screen.dpi,
+            EffectiveDpi(),
             UiKit.ReferenceResolution.y,
             safe.x,
             safe.y,
