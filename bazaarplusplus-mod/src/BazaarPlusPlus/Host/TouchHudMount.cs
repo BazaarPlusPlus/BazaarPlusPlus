@@ -5,6 +5,7 @@ using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.Game.VoiceSubtitles;
+using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Mobile.Hud;
@@ -66,6 +67,8 @@ internal sealed class TouchHudMount(
             AfterTick = hud =>
             {
                 _graphics.Tick(Time.unscaledTime);
+                if (HostPlatformKey.IsIos)
+                    NativeGameTypography.WarmChineseFallbacksAsync();
                 subtitles.WarmOnTouch(services.Config.EnableVoiceSubtitlesConfig.Value);
                 _subtitles.Tick(hud);
             },
