@@ -34,7 +34,7 @@ public final class FoldGuard: NSObject {
         if folded {
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert
-            let screen = UIHostingController(rootView: UnfoldPrompt())
+            let screen = LandscapeHostingController(rootView: UnfoldPrompt())
             screen.view.backgroundColor = .black
             window.rootViewController = screen
             window.isHidden = false
@@ -49,6 +49,11 @@ public final class FoldGuard: NSObject {
     }
 
     @MainActor @objc private func pauseAgain() { pause(true) }
+}
+
+private final class LandscapeHostingController<Content: View>: UIHostingController<Content> {
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .landscapeRight }
 }
 
 private struct UnfoldPrompt: View {

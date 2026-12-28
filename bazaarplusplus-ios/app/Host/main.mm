@@ -10,16 +10,65 @@ static UnityFramework *engine;
 - (instancetype)initWithScene:(UIWindowScene *)scene hingeView:(UIView *)view pause:(void (^)(BOOL))pause;
 @end
 
+@interface LandscapeSplashViewController : UIViewController
+@end
+@implementation LandscapeSplashViewController
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskLandscape;
+}
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+    return UIInterfaceOrientationLandscapeRight;
+}
+@end
+
 @interface GameScene : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) id<BPPFoldGuarding> foldGuard;
 @property(nonatomic, strong) UIActivityIndicatorView *loading;
+@property(nonatomic, assign) BOOL landscapeRequestInFlight;
 @end
 
 @implementation GameScene
+- (void)enforceLandscape:(UIWindowScene *)windowScene {
+    if (!windowScene) return;
+    if (@available(iOS 16.0, *)) {
+        [self.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        if (engine) {
+            UIViewController *unityVC = [(id)engine.appController rootViewController];
+            [unityVC setNeedsUpdateOfSupportedInterfaceOrientations];
+        }
+        BOOL needsUpdate = YES;
+        if (@available(iOS 26.0, *)) {
+            UIInterfaceOrientation orientation = windowScene.effectiveGeometry.interfaceOrientation;
+            needsUpdate = orientation == UIInterfaceOrientationUnknown || UIInterfaceOrientationIsPortrait(orientation);
+        }
+        if (!needsUpdate || self.landscapeRequestInFlight) return;
+        self.landscapeRequestInFlight = YES;
+        UIWindowSceneGeometryPreferencesIOS *prefs =
+            [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+        __weak typeof(self) weakSelf = self;
+        [windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
+            weakSelf.landscapeRequestInFlight = NO;
+            if (error) NSLog(@"Landscape geometry request error: %@", error.localizedDescription);
+        }];
+        dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.landscapeRequestInFlight = NO; });
+    }
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientationsForWindowScene:(UIWindowScene *)windowScene {
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+- (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
+    if (UIInterfaceOrientationIsPortrait(windowScene.effectiveGeometry.interfaceOrientation)) {
+        [self enforceLandscape:windowScene];
+    }
+}
+
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    UIViewController *splash = [UIViewController new];
+    UIWindowScene *windowScene = (UIWindowScene *)scene;
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    UIViewController *splash = [LandscapeSplashViewController new];
     splash.view.backgroundColor = UIColor.blackColor;
     self.loading = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     self.loading.center = splash.view.center;
@@ -30,9 +79,11 @@ static UnityFramework *engine;
     self.window.rootViewController = splash;
     self.window.windowLevel = UIWindowLevelNormal + 1;
     [self.window makeKeyAndVisible];
+    [self enforceLandscape:windowScene];
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
+    [self enforceLandscape:(UIWindowScene *)scene];
     if (engine) {
         [(id)engine.appController applicationDidBecomeActive:UIApplication.sharedApplication];
         return;
@@ -60,6 +111,7 @@ static UnityFramework *engine;
     [engine runEmbeddedWithArgc:savedArgc argv:savedArgv appLaunchOpts:nil];
     self.window.windowLevel = UIWindowLevelNormal - 1;
     [self.loading stopAnimating];
+    [self enforceLandscape:self.window.windowScene];
     self.foldGuard = [(id<BPPFoldGuarding>)[NSClassFromString(@"BPPFoldGuard") alloc]
         initWithScene:self.window.windowScene hingeView:self.window.rootViewController.view
         pause:^(BOOL paused) { [engine pause:paused]; }];
