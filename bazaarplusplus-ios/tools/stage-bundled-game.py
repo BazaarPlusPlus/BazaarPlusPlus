@@ -18,6 +18,18 @@ CORE = ROOT.parent / 'bazaarplusplus-installer/src-tauri/resources/SourceForBuil
 # BepInEx types are referenced by the desktop host. The iOS host starts via IosEntry,
 # so the desktop preloader and BepInEx.Harmony bootstrap stay out of the player.
 CORE_LIBRARIES = json.loads((ROOT / 'tools/mod-core.json').read_text())
+# Unity 6 defaults to 0 (decompress every shader chunk on load), bloating Malloc Small by
+# hundreds of MiB for multi-chunk card/VFX shaders. Streaming at most 2 chunks keeps RAM low.
+SHADER_MAX_CHUNKS = 2
+
+
+def configure_boot_config(source, destination, max_chunks=SHADER_MAX_CHUNKS):
+    lines = [
+        line for line in source.read_text(encoding='utf-8-sig').splitlines()
+        if line.split('=', 1)[0].strip() != 'max-chunks-per-shader'
+    ]
+    lines.append(f'max-chunks-per-shader={max_chunks}')
+    destination.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
 
 
 def register_entries(data):
@@ -48,7 +60,7 @@ def stage_data(source, player, engine, adapter, helper, mod, data):
     managed = data / 'Managed'
     managed.mkdir(parents=True)
     shutil.copytree(player / 'Resources', data / 'Resources')
-    shutil.copyfile(player / 'boot.config', data / 'boot.config')
+    configure_boot_config(player / 'boot.config', data / 'boot.config')
     for item in source.iterdir():
         if item.is_file() and (item.name.startswith(('globalgamemanagers', 'level', 'sharedassets', 'resources'))
                                or item.name in ('ScriptingAssemblies.json', 'RuntimeInitializeOnLoads.json')):
