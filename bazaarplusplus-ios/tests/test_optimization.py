@@ -26,8 +26,11 @@ ASTC_PYTHON = Path.home() / '.cache/bpp-ios/astc-venv/bin/python'
 
 class OptimizationTests(unittest.TestCase):
     def test_policy(self):
-        t = SimpleNamespace(m_Name='Card', m_TextureFormat=25, m_Width=256, m_Height=128, m_IsReadable=False)
+        t = SimpleNamespace(m_Name='Card', m_TextureFormat=25, m_Width=128, m_Height=128, m_IsReadable=False)
         self.assertEqual(astc.policy(t, 'card_a.bundle'), 'ASTC_4x4')
+        t.m_Width = 256
+        self.assertEqual(astc.policy(t, 'card_a.bundle'), 'ASTC_6x6')
+        self.assertEqual(astc.policy(t, 'other_a.bundle'), 'ASTC_4x4')
         t.m_Height = 257
         for fmt in (3, 4, 10, 12, 25, 28, 29):
             t.m_TextureFormat = fmt
@@ -52,8 +55,8 @@ class OptimizationTests(unittest.TestCase):
         t.m_IsReadable = True
         self.assertEqual(astc.policy(t, 'defaultlocalgroup_a.bundle'), 'IsReadable')
 
-    def test_policy_astc8x8_tier_and_exclusions(self):
-        self.assertEqual(astc.POLICY, 'v3-vram-balanced')
+    def test_policy_v4_tiers_and_exclusions(self):
+        self.assertEqual(astc.POLICY, 'v4-vram-mobile')
         coarse_prefixes = (
             'card_', 'skin_', 'board_', 'encounter_', 'stash_', 'scenes_',
             'bank_', 'carpet_', 'cardback_', 'textures_', 'projectiles_',
@@ -65,16 +68,34 @@ class OptimizationTests(unittest.TestCase):
                 self.assertEqual(astc.policy(t, f'{prefix}sample_assets_all.bundle'), 'ASTC_8x8')
                 self.assertEqual(astc.policy(t, f'{prefix.upper()}SAMPLE.BUNDLE'), 'ASTC_8x8')
 
-            # <1024px in coarse bundles stays ASTC_6x6; <=256px stays ASTC_4x4.
+            # <1024px in coarse bundles uses ASTC_6x6 down to 129px (except 512px VFX -> ASTC_8x8); <=128px stays ASTC_4x4.
             mid = SimpleNamespace(m_Name='Hero_Detail_TD', m_TextureFormat=25,
                                   m_Width=512, m_Height=512, m_IsReadable=False)
-            self.assertEqual(astc.policy(mid, f'{prefix}sample.bundle'), 'ASTC_6x6')
+            expected_mid = 'ASTC_8x8' if prefix in ('textures_', 'projectiles_') else 'ASTC_6x6'
+            self.assertEqual(astc.policy(mid, f'{prefix}sample.bundle'), expected_mid)
             edge = SimpleNamespace(m_Name='Hero_Detail_TD', m_TextureFormat=25,
                                    m_Width=1023, m_Height=1023, m_IsReadable=False)
-            self.assertEqual(astc.policy(edge, f'{prefix}sample.bundle'), 'ASTC_6x6')
+            self.assertEqual(astc.policy(edge, f'{prefix}sample.bundle'), expected_mid)
             small = SimpleNamespace(m_Name='Hero_Small_TD', m_TextureFormat=25,
                                     m_Width=256, m_Height=256, m_IsReadable=False)
-            self.assertEqual(astc.policy(small, f'{prefix}sample.bundle'), 'ASTC_4x4')
+            self.assertEqual(astc.policy(small, f'{prefix}sample.bundle'), 'ASTC_6x6')
+            tiny = SimpleNamespace(m_Name='Hero_Tiny_TD', m_TextureFormat=25,
+                                   m_Width=128, m_Height=128, m_IsReadable=False)
+            self.assertEqual(astc.policy(tiny, f'{prefix}sample.bundle'), 'ASTC_4x4')
+
+        # Extra coarse non-UI bundles (rewards, cardframes, encounterframes) use ASTC_8x8 at >=1024px.
+        for extra_bundle in ('rewards_assets_all.bundle', 'cardframes_assets_all.bundle', 'encounterframes_assets_all.bundle'):
+            mrao = SimpleNamespace(m_Name='Card_Frame_Gold_M_TMRAO', m_TextureFormat=25,
+                                   m_Width=1024, m_Height=1024, m_IsReadable=False)
+            self.assertEqual(astc.policy(mrao, extra_bundle), 'ASTC_8x8')
+
+        # Skills 256x256 icons use ASTC_6x6 even though names start with Icon_.
+        skill = SimpleNamespace(m_Name='Icon_Skill_PYG_Endurance', m_TextureFormat=25,
+                                m_Width=256, m_Height=256, m_IsReadable=False)
+        self.assertEqual(astc.policy(skill, 'skills_assets_all.bundle'), 'ASTC_6x6')
+        skill_tiny = SimpleNamespace(m_Name='Icon_Skill_Tiny', m_TextureFormat=25,
+                                     m_Width=128, m_Height=128, m_IsReadable=False)
+        self.assertEqual(astc.policy(skill_tiny, 'skills_assets_all.bundle'), 'ASTC_4x4')
 
         # Normal maps stay ASTC_6x6 to prevent lighting banding; unrelated _Noise textures use ASTC_8x8.
         for normal_name in ('Board_Ground_N', 'Board_Ground_n', 'TrophyIcon_Diamond_TN',
@@ -86,7 +107,7 @@ class OptimizationTests(unittest.TestCase):
                                 m_Width=1024, m_Height=1024, m_IsReadable=False)
         self.assertEqual(astc.policy(noise, 'board_crashsite_assets_all.bundle'), 'ASTC_8x8')
 
-        # Crisp UI sprites & UI SpriteAtlases use ASTC_4x4 up to 1024px and ASTC_5x5 at >=2048px.
+        # Dense UI atlases & crisp UI use ASTC_4x4 at <1024px and ASTC_6x6 at >=1024px.
         for crisp_name, bundle_name in (
             ('ui_atlas', 'skin_hero_assets_all.bundle'),
             ('Icon_Large', 'skin_hero_assets_all.bundle'),
@@ -95,34 +116,208 @@ class OptimizationTests(unittest.TestCase):
             ('Emblem_Hero', 'skin_hero_assets_all.bundle'),
             ('Skin_Overlay_TUI', 'skin_hero_assets_all.bundle'),
             ('Collections_UI_TAtlas', 'scenes_collections_assets_all.bundle'),
+            ('sactx-0-4096x4096-DXT5|BC3-Common_TAtlas-5d1a6012', 'sharedassets0.assets'),
+            ('sactx-0-4096x4096-DXT5|BC3-Atlas_TAtlas-bc1a06c5', 'ui_sprite_atlas_assets_all.bundle'),
             ('sactx-0-2048x2048-DXT5|BC3-Collections_UI_TAtlas-0e57ccd4', 'scenes_collections_assets_all.bundle'),
-            ('sactx-0-4096x4096-DXT5|BC3-EndOfRun_TAtlas-f189afbb', 'scenes_endofrun_assets_all.bundle'),
-            ('sactx-0-4096x2048-BC7-EndOfRun_NPOW2_Atlas-cedb7e4f', 'scenes_endofrun_scenes_all.bundle'),
             ('sactx-0-2048x1024-DXT5|BC3-LoadingTheBazaar_Atlas-0023402e', 'scenes_loading_scenes_all.bundle'),
             ('Hud_Panel_UI', 'scenes_collections_assets_all.bundle'),
         ):
             large_ui = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
                                        m_Width=2048, m_Height=2048, m_IsReadable=False)
-            self.assertEqual(astc.policy(large_ui, bundle_name), 'ASTC_5x5')
+            self.assertEqual(astc.policy(large_ui, bundle_name), 'ASTC_6x6')
             med_ui = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
                                      m_Width=1024, m_Height=1024, m_IsReadable=False)
-            self.assertEqual(astc.policy(med_ui, bundle_name), 'ASTC_4x4')
+            self.assertEqual(astc.policy(med_ui, bundle_name), 'ASTC_6x6')
+            small_ui = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
+                                       m_Width=512, m_Height=512, m_IsReadable=False)
+            self.assertEqual(astc.policy(small_ui, bundle_name), 'ASTC_4x4')
+
+        # Low-density large UI atlases & cosmetic store previews at >=2048px use ASTC_8x8.
+        for coarse_ui_name, bundle_name in (
+            ('sactx-0-4096x4096-DXT5|BC3-PlayerProfile_TAtlas-c5f014a0', 'sharedassets0.assets'),
+            ('sactx-1-4096x4096-DXT5|BC3-PlayerProfile_TAtlas-c5f014a0', 'sharedassets0.assets'),
+            ('sactx-0-4096x4096-DXT5|BC3-EndOfRun_TAtlas-f189afbb', 'scenes_endofrun_assets_all.bundle'),
+            ('sactx-0-4096x2048-Crunch-Battlepass_TAtlas-c1739540', 'ui_sprite_atlas_assets_all.bundle'),
+            ('Bank_AncientHand_StoreImage_TUI', 'bank_ancienthand_assets_all.bundle'),
+            ('Board_Spring_PreviewCollection_TUI', 'board_palago_assets_all.bundle'),
+            ('Login_BG_Right_TUI', 'sharedassets0.assets'),
+            ('Checkout_Dressing_Curtain_TUI', 'sharedassets0.assets'),
+            ('Checkout_Dressing_Scroll_TUI', 'sharedassets0.assets'),
+        ):
+            t_ui = SimpleNamespace(m_Name=coarse_ui_name, m_TextureFormat=25,
+                                   m_Width=2048, m_Height=2048, m_IsReadable=False)
+            self.assertEqual(astc.policy(t_ui, bundle_name), 'ASTC_8x8')
+
+        # Data-driven SpriteAtlas density: >=2048px pages with all sprites >=100px use ASTC_8x8, else ASTC_6x6.
+        tooltip_page = SimpleNamespace(m_Name='sactx-0-2048x2048-DXT5|BC3-Tooltip_TAtlas-4897b0fe',
+                                       m_TextureFormat=25, m_Width=2048, m_Height=2048, m_IsReadable=False)
+        self.assertEqual(astc.policy(tooltip_page, 'ui_sprite_atlas_assets_all.bundle', min_sprite_dim=196.0), 'ASTC_8x8')
+        self.assertEqual(astc.policy(tooltip_page, 'ui_sprite_atlas_assets_all.bundle', min_sprite_dim=32.0), 'ASTC_6x6')
 
         # Non-UI VFX flipbook atlases in projectiles_* still use ASTC_8x8.
         fx_atlas = SimpleNamespace(m_Name='FX_VortexCannon_Atlas_1_T', m_TextureFormat=25,
                                    m_Width=1024, m_Height=1024, m_IsReadable=False)
         self.assertEqual(astc.policy(fx_atlas, 'projectiles_assets_all.bundle'), 'ASTC_8x8')
 
-        # Large card_* art uses ASTC_8x8; ui_* uses ASTC_5x5 at >=2048px and ASTC_4x4 at 1024px;
-        # non-UI sharedassets0 textures stay ASTC_6x6.
-        large = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
-                                m_Width=2048, m_Height=2048, m_IsReadable=False)
-        self.assertEqual(astc.policy(large, 'card_items_assets_all.bundle'), 'ASTC_8x8')
-        self.assertEqual(astc.policy(large, 'ui_menus_assets_all.bundle'), 'ASTC_5x5')
-        self.assertEqual(astc.policy(large, 'sharedassets0.assets'), 'ASTC_6x6')
-        med_ui = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
-                                 m_Width=1024, m_Height=1024, m_IsReadable=False)
-        self.assertEqual(astc.policy(med_ui, 'ui_menus_assets_all.bundle'), 'ASTC_4x4')
+        # Downsampled targets keep ASTC_6x6 on cards/normals/1024 boards, ASTC_8x8 on frame diffuse/2048 boards.
+        card = SimpleNamespace(m_Name='CF_M_VAN_StarChart_D', m_TextureFormat=25,
+                               m_Width=1024, m_Height=1024, m_IsReadable=False)
+        self.assertEqual(astc.policy(card, 'card_vanessa_assets_all.bundle', width=512, height=512, downsample='color_card'), 'ASTC_6x6')
+        frame_d = SimpleNamespace(m_Name='Card_Frame_Gold_M', m_TextureFormat=25,
+                                  m_Width=2048, m_Height=2048, m_IsReadable=False)
+        self.assertEqual(astc.policy(frame_d, 'cardframes_assets_all.bundle', width=1024, height=1024, downsample='color'), 'ASTC_8x8')
+        board = SimpleNamespace(m_Name='Board_Palago_Main_TD', m_TextureFormat=25,
+                                m_Width=4096, m_Height=4096, m_IsReadable=False)
+        self.assertEqual(astc.policy(board, 'board_palago_assets_all.bundle', width=2048, height=2048, downsample='color_board'), 'ASTC_8x8')
+        self.assertEqual(astc.policy(board, 'board_palago_assets_all.bundle', width=1024, height=1024, downsample='color_board'), 'ASTC_6x6')
+
+    def test_downsample_whitelist_and_safety_guards(self):
+        def make_tex(**kw):
+            base = dict(
+                m_Name='CF_M_VAN_StarChart_D', m_TextureFormat=25, m_Width=1024, m_Height=1024,
+                m_MipCount=1, m_ColorSpace=1, m_IsReadable=False, m_ImageCount=1, m_TextureDimension=2,
+                m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+            )
+            base.update(kw)
+            return SimpleNamespace(**base)
+
+        self.assertEqual(
+            astc.downsample_mode(make_tex(), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}),
+            'color_card',
+        )
+        self.assertEqual(
+            astc.downsample_mode(make_tex(m_Name='Card_Frame_Gold_M', m_Width=2048, m_Height=2048),
+                                 'cardframes_assets_all.bundle', material_slots={'_Base_Color'}),
+            'color',
+        )
+        self.assertEqual(
+            astc.downsample_mode(make_tex(m_Name='RarityFrame_Gold_TD', m_Width=2048, m_Height=2048),
+                                 'encounterframes_assets_all.bundle', material_slots={'_BaseMap', '_Base_Color'}),
+            'color',
+        )
+        self.assertEqual(
+            astc.downsample_mode(make_tex(m_Name='Board_Palago_Main_TD', m_Width=4096, m_Height=4096),
+                                 'board_palago_assets_all.bundle', material_slots={'_Texture'}),
+            'color_board',
+        )
+        self.assertEqual(
+            astc.downsample_mode(make_tex(m_Name='Card_Frame_Gold_M_TN', m_Width=2048, m_Height=2048, m_ColorSpace=0),
+                                 'cardframes_assets_all.bundle', material_slots={'_NormalMap'}),
+            'normal_dxt5nm',
+        )
+
+        # Every safety guard must reject downsampling.
+        self.assertIsNone(astc.downsample_mode(make_tex(), 'card_vanessa_assets_all.bundle', is_sprite=True, material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_MipCount=11), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_IsReadable=True), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_TextureSettings=SimpleNamespace(m_FilterMode=0)), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(), 'card_vanessa_assets_all.bundle', material_slots=()))
+        self.assertIsNone(astc.downsample_mode(make_tex(), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex', '_Noise_Texture'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_Name='GlintsMask_Random'), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_Width=1024, m_Height=128), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_Width=2048, m_Height=256), 'board_palago_assets_all.bundle', material_slots={'_BaseMap'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_ImageCount=2), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_TextureDimension=3), 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_Name='Card_Frame_Gold_M', m_Width=2048, m_Height=2048),
+                                               'cardframes_assets_all.bundle', material_slots={'_MainTex'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(m_Name='Card_Frame_Gold_M_TMRAO', m_Width=2048, m_Height=2048),
+                                               'cardframes_assets_all.bundle', material_slots={'_MRAO'}))
+        self.assertIsNone(astc.downsample_mode(make_tex(), 'rewards_assets_all.bundle', material_slots={'_MainTex'}))
+        missing_fields = SimpleNamespace(
+            m_Name='CF_M_VAN_StarChart_D', m_TextureFormat=25, m_Width=1024, m_Height=1024,
+            m_MipCount=1, m_ColorSpace=1, m_IsReadable=False,
+        )
+        self.assertIsNone(astc.downsample_mode(missing_fields, 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
+
+    def test_parse_workers(self):
+        default = min(os.cpu_count() or 1, 16)
+        for raw in ('', '   ', '0', '00', '+0', '-0'):
+            self.assertEqual(astc.parse_workers(raw), default)
+        self.assertEqual(astc.parse_workers('6'), 6)
+        for bad in ('-3', 'abc'):
+            with self.assertRaises(ValueError):
+                astc.parse_workers(bad)
+
+    def test_collect_texture_metadata_scopes_by_serialized_file(self):
+        class FakeFile:
+            def __init__(self, name, externals):
+                self.name = name
+                self.externals = externals
+
+        sf_a = FakeFile('CAB-aaa', [SimpleNamespace(path='archive:/CAB-bbb/CAB-bbb')])
+        sf_b = FakeFile('CAB-bbb', [SimpleNamespace(path='archive:/CAB-other/CAB-other')])
+        sf_c = object()
+        sprite_obj = Mock()
+        sprite_obj.type.name = 'Sprite'
+        sprite_obj.assets_file = sf_a
+        sprite_obj.read.return_value = SimpleNamespace(
+            m_RD=SimpleNamespace(
+                texture=SimpleNamespace(file_id=0, path_id=10),
+                alphaTexture=SimpleNamespace(file_id=0, path_id=11),
+                secondaryTextures=[SimpleNamespace(texture=SimpleNamespace(file_id=0, path_id=12))],
+            )
+        )
+        atlas_obj = Mock()
+        atlas_obj.type.name = 'SpriteAtlas'
+        atlas_obj.assets_file = sf_a
+        atlas_obj.read.return_value = SimpleNamespace(
+            m_RenderDataMap=[
+                (None, SimpleNamespace(
+                    texture=SimpleNamespace(file_id=0, path_id=20),
+                    alphaTexture=None,
+                    secondaryTextures=[],
+                    textureRect=SimpleNamespace(width=320.0, height=240.0),
+                )),
+                (None, SimpleNamespace(
+                    texture=SimpleNamespace(file_id=0, path_id=20),
+                    alphaTexture=None,
+                    secondaryTextures=[],
+                    textureRect=SimpleNamespace(width=400.0, height=150.0),
+                )),
+                (None, SimpleNamespace(
+                    texture=SimpleNamespace(file_id=0, path_id=10),
+                    alphaTexture=None,
+                    secondaryTextures=[],
+                    textureRect=SimpleNamespace(width=180.0, height=180.0),
+                )),
+            ]
+        )
+        mat_obj = Mock()
+        mat_obj.type.name = 'Material'
+        mat_obj.assets_file = sf_b
+        mat_obj.read.return_value = SimpleNamespace(
+            m_SavedProperties=SimpleNamespace(
+                m_TexEnvs=[
+                    ('_MainTex', SimpleNamespace(m_Texture=SimpleNamespace(file_id=0, path_id=10))),
+                    # External CAB-other is outside this env and must not pollute local path_id 10.
+                    ('_Noise', SimpleNamespace(m_Texture=SimpleNamespace(file_id=1, path_id=10))),
+                ]
+            )
+        )
+        mat_cross_local = Mock()
+        mat_cross_local.type.name = 'Material'
+        mat_cross_local.assets_file = sf_a
+        mat_cross_local.read.return_value = SimpleNamespace(
+            m_SavedProperties=SimpleNamespace(
+                m_TexEnvs=[('_BaseMap', SimpleNamespace(m_Texture=SimpleNamespace(file_id=1, path_id=77)))]
+            )
+        )
+        mat_unresolved = Mock()
+        mat_unresolved.type.name = 'Material'
+        mat_unresolved.assets_file = sf_c
+        mat_unresolved.read.return_value = SimpleNamespace(
+            m_SavedProperties=SimpleNamespace(
+                m_TexEnvs=[('_Noise', SimpleNamespace(m_Texture=SimpleNamespace(file_id=1, path_id=99)))]
+            )
+        )
+        env = SimpleNamespace(objects=[sprite_obj, atlas_obj, mat_obj, mat_cross_local, mat_unresolved])
+        sp_keys, ext_sp, mat_slots, ext_mat, atlas_min = astc.collect_texture_metadata(env)
+        self.assertEqual(sp_keys, {(sf_a, 10), (sf_a, 11), (sf_a, 12), (sf_a, 20)})
+        self.assertNotIn((sf_b, 10), sp_keys)
+        self.assertEqual(ext_sp, set())
+        self.assertEqual(mat_slots, {(sf_b, 10): {'_MainTex'}, (sf_b, 77): {'_BaseMap'}})
+        self.assertEqual(ext_mat, {99})
+        self.assertEqual(atlas_min, {(sf_a, 20): 150.0, (sf_a, 10): 180.0})
 
     def test_optimize_writes_bundle_when_only_astc8x8_converted(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,11 +408,214 @@ tex = SimpleNamespace(
 )
 counts = Counter()
 out = api['convert'](tex, red * (2048 * 2048), 'ui_sprite_atlas_assets_all.bundle', counts)
-expected_size = api['blocks'](2048, 2048, 5) * 16
-assert len(out) == expected_size == 2689600
-assert tex.m_TextureFormat == 49
+expected_size = api['blocks'](2048, 2048, 6) * 16
+assert len(out) == expected_size == 1871424
+assert tex.m_TextureFormat == 50
 assert tex.m_CompleteImageSize == expected_size
-assert counts['ASTC_5x5'] == 1
+assert counts['ASTC_6x6'] == 1
+"""], cwd=TOOLS, check=True)
+
+    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
+    def test_downsample_card_board_normal_and_atomic_rollback(self):
+        subprocess.run([str(ASTC_PYTHON), '-c', """
+from collections import Counter
+import math
+import runpy
+from types import SimpleNamespace
+import astc_encoder as astc
+api = runpy.run_path('transcode-astc.py')
+
+def decode_astc(data, w, h, block, srgb):
+    image = astc.ASTCImage(astc.ASTCType.U8, w, h)
+    api['encoder'](block, srgb).decompress(data, image, astc.ASTCSwizzle())
+    return image.data
+
+# 1. Card color_card: RGB artwork where A==0 MUST NOT be zeroed (A is distortion strength).
+w = h = 1024
+card_px = bytes((240, 120, 40, 0)) * (w * h)
+card_tex = SimpleNamespace(
+    m_Name='CF_M_VAN_Test_D', m_Width=w, m_Height=h, m_MipCount=1,
+    m_ColorSpace=1, m_TextureFormat=4, m_IsReadable=False, m_CompleteImageSize=0,
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+)
+counts = Counter()
+out = api['convert'](card_tex, card_px, 'card_vanessa_assets_all.bundle', counts, material_slots={'_MainTex'})
+assert (card_tex.m_Width, card_tex.m_Height, card_tex.m_TextureFormat) == (512, 512, 50)
+assert counts['ASTC_6x6'] == 1 and counts['downsampled'] == 1
+dec = decode_astc(out, 512, 512, 6, 1)
+assert abs(dec[0] - 240) <= 6 and abs(dec[1] - 120) <= 6 and abs(dec[2] - 40) <= 6 and dec[3] <= 2, dec[:4]
+
+# 2. Cutout board texture (black under A==0): premultiply avoids dark edge halo & bleeds RGB into adjacent A==0.
+bw = bh = 256
+raw_board = bytearray(bw * bh * 4)
+for y in range(bh):
+    for x in range(bw):
+        off = (y * bw + x) * 4
+        if x < bw // 2:
+            raw_board[off:off + 4] = bytes((255, 255, 255, 255))
+        else:
+            raw_board[off:off + 4] = bytes((0, 0, 0, 0))
+ds_board, ow, oh = api['_downsample_rgba'](bytes(raw_board), bw, bh, 'color_board')
+assert (ow, oh) == (128, 128)
+# Pixel just inside opaque side (x=63) keeps pure white RGB=255 even across Lanczos soft alpha edge.
+inside = ds_board[(64 * ow + 63) * 4:(64 * ow + 63) * 4 + 4]
+assert inside[:3] == b'\\xff\\xff\\xff' and inside[3] >= 220, inside
+# First fully transparent pixel next to the edge keeps alpha=0 and receives white foreground RGB bleed.
+outside = next(
+    ds_board[(64 * ow + x) * 4:(64 * ow + x) * 4 + 4]
+    for x in range(64, 70)
+    if ds_board[(64 * ow + x) * 4 + 3] == 0
+)
+assert outside[3] == 0 and outside[0] >= 240, outside
+
+# 2b. Artist-dilated straight-alpha board texture (white RGB under A==0, like Board_Spring_Foliage_TD):
+# must preserve colored transparent RGB instead of letting Pillow RGBA premultiply zero it to black.
+raw_dilated = bytearray(bw * bh * 4)
+for y in range(bh):
+    for x in range(bw):
+        off = (y * bw + x) * 4
+        if x < bw // 2:
+            raw_dilated[off:off + 4] = bytes((240, 240, 240, 255))
+        else:
+            raw_dilated[off:off + 4] = bytes((255, 255, 255, 0))
+ds_dilated, dow, doh = api['_downsample_rgba'](bytes(raw_dilated), bw, bh, 'color_board')
+assert (dow, doh) == (128, 128)
+far_transparent = ds_dilated[(64 * dow + 100) * 4:(64 * dow + 100) * 4 + 4]
+edge_transparent = ds_dilated[(64 * dow + 65) * 4:(64 * dow + 65) * 4 + 4]
+assert far_transparent[:3] == b'\\xff\\xff\\xff' and far_transparent[3] == 0, far_transparent
+assert edge_transparent[0] >= 240 and edge_transparent[1] >= 240 and edge_transparent[2] >= 240 and edge_transparent[3] == 0, edge_transparent
+
+# 2c. 2D stratified grid catches interior faults on 2048x2048 even when x==0 (and x==1024) differ.
+g2k = 2048
+row_bad_norm = bytearray(bytes((128, 128, 255, 255)) * g2k)
+row_bad_norm[0:4] = bytes((255, 128, 128, 128))
+img_bad_norm = bytes(row_bad_norm) * g2k
+assert api['_is_dxt5nm_rgba'](img_bad_norm, g2k, g2k) is False
+row_cutout = bytearray(bytes((0, 0, 0, 0)) * g2k)
+row_cutout[0:4] = bytes((255, 255, 255, 0))
+row_cutout[1024 * 4:1024 * 4 + 4] = bytes((255, 255, 255, 0))
+img_cutout = bytes(row_cutout) * g2k
+assert api['_is_black_cutout_alpha'](img_cutout, g2k, g2k) is True
+
+# 3. DXT5nm normal map: linear tangent-space average, opposing-normal cancellation & full-res fallback.
+nw = nh = 512
+n_ok = bytes((255, 192, 192, 128)) * (nw * nh)
+ds_n = api['_downsample_rgba'](n_ok, nw, nh, 'normal_dxt5nm')
+assert ds_n is not None
+n_bytes, now, noh = ds_n
+assert (now, noh) == (256, 256)
+assert n_bytes[0] == 255 and abs(n_bytes[1] - 192) <= 2 and n_bytes[1] == n_bytes[2] and abs(n_bytes[3] - 128) <= 2, n_bytes[:4]
+
+# Opposing tangent-plane normals (+1, 0, 0) and (-1, 0, 0) must cancel to neutral (255, 128, 128, 128).
+opp_row = (bytes((255, 128, 128, 255)) + bytes((255, 128, 128, 0))) * 2
+opp_rgba = opp_row * 4
+opp_ds = api['_downsample_rgba'](opp_rgba, 4, 4, 'normal_dxt5nm')
+assert opp_ds is not None and opp_ds[0][:4] == bytes((255, 128, 128, 128)), opp_ds[0][:4]
+
+# Non-DXT5nm (R=128) in convert() declines downsampling and falls back cleanly to full-res ASTC_6x6.
+bad_n_tex = SimpleNamespace(
+    m_Name='Card_Frame_RGB_TN', m_Width=2048, m_Height=2048, m_MipCount=1,
+    m_ColorSpace=0, m_TextureFormat=4, m_IsReadable=False, m_CompleteImageSize=0,
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+)
+counts_fb = Counter()
+fb_out = api['convert'](
+    bad_n_tex, bytes((128, 128, 255, 255)) * (2048 * 2048),
+    'cardframes_assets_all.bundle', counts_fb, material_slots={'_NormalMap'},
+)
+assert (bad_n_tex.m_Width, bad_n_tex.m_Height, bad_n_tex.m_TextureFormat) == (2048, 2048, 50)
+assert len(fb_out) == api['expected_astc_size'](2048, 2048, 1, 6)
+assert counts_fb['downsampled'] == 0 and counts_fb['ASTC_6x6'] == 1
+
+# 4. Atomic rollback: truncated payload AND short-encoded ASTC leave every Texture2D field untouched.
+fail_tex = SimpleNamespace(
+    m_Name='Card_Frame_Gold_M', m_Width=2048, m_Height=2048, m_MipCount=1,
+    m_ColorSpace=1, m_TextureFormat=25, m_IsReadable=False, m_CompleteImageSize=999,
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+)
+counts2 = Counter()
+orig_payload = b'truncated'
+ret = api['convert'](fail_tex, orig_payload, 'cardframes_assets_all.bundle', counts2, material_slots={'_Base_Color'})
+assert ret is orig_payload
+assert (fail_tex.m_Width, fail_tex.m_Height, fail_tex.m_TextureFormat, fail_tex.m_CompleteImageSize) == (2048, 2048, 25, 999)
+assert counts2['failed'] == 1 and counts2['downsampled'] == 0
+
+short_tex = SimpleNamespace(
+    m_Name='CF_M_VAN_Short_D', m_Width=1024, m_Height=1024, m_MipCount=1,
+    m_ColorSpace=1, m_TextureFormat=4, m_IsReadable=False, m_CompleteImageSize=1024 * 1024 * 4,
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+)
+class ShortEncoder:
+    def compress(self, *_a, **_kw):
+        return b'short'
+orig_enc = api['encoder']
+api['convert'].__globals__['encoder'] = lambda *_a, **_kw: ShortEncoder()
+try:
+    counts3 = Counter()
+    short_raw = bytes((200, 100, 50, 255)) * (1024 * 1024)
+    ret3 = api['convert'](short_tex, short_raw, 'card_vanessa_assets_all.bundle', counts3, material_slots={'_MainTex'})
+    assert ret3 is short_raw
+    assert (short_tex.m_Width, short_tex.m_Height, short_tex.m_TextureFormat, short_tex.m_CompleteImageSize) == (1024, 1024, 4, 1024 * 1024 * 4)
+    assert counts3['failed'] == 1 and counts3['downsampled'] == 0
+finally:
+    api['convert'].__globals__['encoder'] = orig_enc
+
+# 5. Inline vs .resS stream downsampling both update dimensions, format, CompleteImageSize and packed stream length.
+import tempfile
+from pathlib import Path
+from unittest.mock import Mock
+class FakeFile:
+    def __init__(self, name, externals):
+        self.name = name
+        self.externals = externals
+sf = FakeFile('CAB-test', [])
+raw_1k = bytes((180, 90, 45, 255)) * (1024 * 1024)
+expected_512_len = api['expected_astc_size'](512, 512, 1, 6)
+
+inline_tex = SimpleNamespace(
+    m_Name='CF_M_VAN_Inline_D', m_Width=1024, m_Height=1024, m_MipCount=1,
+    m_ColorSpace=1, m_TextureFormat=4, m_IsReadable=False, m_CompleteImageSize=len(raw_1k),
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+    m_StreamData=SimpleNamespace(path='', offset=0, size=0),
+    image_data=raw_1k,
+    object_reader=SimpleNamespace(assets_file=sf, path_id=101, type=SimpleNamespace(value=28)),
+    save=Mock(),
+)
+stream_tex = SimpleNamespace(
+    m_Name='CF_M_VAN_Stream_D', m_Width=1024, m_Height=1024, m_MipCount=1,
+    m_ColorSpace=1, m_TextureFormat=4, m_IsReadable=False, m_CompleteImageSize=len(raw_1k),
+    m_ImageCount=1, m_TextureDimension=2, m_TextureSettings=SimpleNamespace(m_FilterMode=1),
+    m_StreamData=SimpleNamespace(path='archive:/CAB-test/CAB-test.resS', offset=0, size=len(raw_1k)),
+    image_data=b'',
+    object_reader=SimpleNamespace(assets_file=sf, path_id=102, type=SimpleNamespace(value=28)),
+    save=Mock(),
+)
+mat_obj = Mock()
+mat_obj.type.name = 'Material'
+mat_obj.assets_file = sf
+mat_obj.read.return_value = SimpleNamespace(
+    m_SavedProperties=SimpleNamespace(m_TexEnvs=[
+        ('_MainTex', SimpleNamespace(m_Texture=SimpleNamespace(file_id=0, path_id=101))),
+        ('_MainTex', SimpleNamespace(m_Texture=SimpleNamespace(file_id=0, path_id=102))),
+    ])
+)
+tex_obj1 = Mock(assets_file=sf)
+tex_obj1.type = SimpleNamespace(name='Texture2D', value=28)
+tex_obj1.read.return_value = inline_tex
+tex_obj2 = Mock(assets_file=sf)
+tex_obj2.type = SimpleNamespace(name='Texture2D', value=28)
+tex_obj2.read.return_value = stream_tex
+stream_reader = SimpleNamespace(bytes=raw_1k, flags=0)
+fake_env = SimpleNamespace(objects=[mat_obj, tex_obj1, tex_obj2], file=SimpleNamespace(files={'CAB-test.resS': stream_reader}))
+counts4 = Counter()
+with tempfile.TemporaryDirectory() as tmp:
+    api['repack'](Path(tmp) / 'card_vanessa_assets_all.bundle', fake_env, Path(tmp), counts4)
+assert (inline_tex.m_Width, inline_tex.m_Height, inline_tex.m_TextureFormat, inline_tex.m_CompleteImageSize) == (512, 512, 50, expected_512_len)
+assert len(inline_tex.image_data) == expected_512_len
+assert (stream_tex.m_Width, stream_tex.m_Height, stream_tex.m_TextureFormat, stream_tex.m_CompleteImageSize) == (512, 512, 50, expected_512_len)
+assert stream_tex.m_StreamData.offset == 0 and stream_tex.m_StreamData.size == expected_512_len
+assert len(fake_env.file.files['CAB-test.resS'].bytes) == ((expected_512_len + 15) & ~15)
+assert counts4['downsampled'] == 2 and counts4['ASTC_6x6'] == 2
 """], cwd=TOOLS, check=True)
 
     @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
