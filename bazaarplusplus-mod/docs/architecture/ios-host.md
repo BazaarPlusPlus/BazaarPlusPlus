@@ -12,4 +12,4 @@ The iOS-only Harmony patches in `Patches/Ios/IosDirectLoginPatches.cs` skip Stea
 
 Once the game's performance controller is initialized and adaptive performance is inactive, the host holds `DynamicFrameCapping` and `DynamicScaleResolution` off. This keeps the game from overriding the frame target or resizing Metal buffers alongside URP render scaling. The host restores the saved flags on teardown.
 
-`IosQualityOverrides` limits shadows and MSAA in Unity quality settings and the active URP asset. Low Power Mode or thermal tier 2 and above further reduce MSAA. The host restores the previous asset on replacement and the active settings on disposal.
+`IosQualityOverrides` disables MSAA and shadows in Unity quality settings and the active URP asset while preserving HDR, opaque, and depth textures. When iOS runs at a sub-native render scale, `TouchGraphics` enables URP FSR 1.0 upscaling (`0.85` sharpness) on the active URP asset. The host restores the previous asset on replacement and the active settings on disposal.
