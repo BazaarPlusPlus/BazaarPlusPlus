@@ -30,6 +30,10 @@ TheBazaarRuntime BazaarGameClient Bazaar.Sdk Bazaar.Sdk.Unity Unity.Cinemachine
 UnityEngine.UI Unity.TextMeshPro Unity.InputSystem Unity.RenderPipelines.Core.Runtime
 Unity.RenderPipelines.Universal.Runtime Unity.Addressables Unity.ResourceManager FMODUnity DOTween
 UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule
+Unity.2D.Animation.Runtime Unity.2D.Common.Runtime
+spine-csharp spine-unity spine-timeline
+UnityEngine.ParticleSystemModule UnityEngine.DirectorModule Unity.Timeline
+LeTai.TrueShadow Assembly-CSharp
 """.split()
 MOD_MODULES = ('BazaarPlusPlus', 'BazaarPlusPlus.Ios.Helper')
 MOD_ONLY = {'BazaarPlusPlus.Core', 'BazaarPlusPlus.ModApi', 'BazaarPlusPlus.Storage',
@@ -55,6 +59,13 @@ COMPILER_EXCLUDES = {
     'UnityEngine.CoreModule:06002be2': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned1',
     'UnityEngine.CoreModule:06002be3': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned2',
     'UnityEngine.CoreModule:06002be4': 'UnityEngine.Bindings.CreateAndFillCalbacks::CreateAndCallbackPinned3',
+    'Unity.2D.Animation.Runtime:0600002e': 'UnityEngine.U2D.Animation.SkinDeformBatchedJob/CopyBuffer_00000025$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:0600009b': 'UnityEngine.U2D.Animation.MeshUtilities/GenerateUTessOutline_00000084$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:060000a2': 'UnityEngine.U2D.Animation.MeshUtilities/GetOutlineEdgesFallback_00000085$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:060000a9': 'UnityEngine.U2D.Animation.MeshUtilities/AddToEdgeMap_00000086$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:060000b0': 'UnityEngine.U2D.Animation.MeshUtilities/SortEdges_00000087$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:060001dd': 'UnityEngine.U2D.Animation.BurstedSpriteSkinUtilities/ValidateBoneWeights_000001AB$BurstDirectCall::Invoke',
+    'Unity.2D.Animation.Runtime:060001e4': 'UnityEngine.U2D.Animation.BurstedSpriteSkinUtilities/SetVertexPositionFromByteBuffer_000001AC$BurstDirectCall::Invoke',
 }
 FLAGS = 'full,interp,deterministic,asmonly,static,mtriple=arm64-ios,nopagetrampolines'
 POOLS = (',ntrampolines=131072,nrgctx-trampolines=131072,nimt-trampolines=32768'
