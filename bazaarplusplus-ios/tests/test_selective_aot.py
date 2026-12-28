@@ -79,6 +79,10 @@ class SelectiveAotTests(unittest.TestCase):
 
     def test_expanded_modules(self):
         additions = {'UnityEngine.CoreModule', 'UnityEngine.AudioModule', 'Unity.Collections',
+                     'Unity.2D.Animation.Runtime', 'Unity.2D.Common.Runtime',
+                     'spine-csharp', 'spine-unity', 'spine-timeline',
+                     'UnityEngine.ParticleSystemModule', 'UnityEngine.DirectorModule',
+                     'Unity.Timeline', 'LeTai.TrueShadow', 'Assembly-CSharp',
                      'BazaarPlusPlus.Storage', 'Microsoft.Data.Sqlite', 'SQLitePCLRaw.core',
                      'SQLitePCLRaw.batteries_v2', 'SQLitePCLRaw.provider.e_sqlite3',
                      'Mono.Cecil', 'MonoMod.Utils'}

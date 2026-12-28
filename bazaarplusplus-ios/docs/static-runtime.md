@@ -26,10 +26,10 @@ Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BP
 
 ### 已知 AOT 编译器排除项
 
-`tools/mono_aot.py` 的 `COMPILER_EXCLUDES` 固定排除 15 个在 ARM64 主机 AOT 编译阶段稳定触发崩溃的 MethodDef（两端共用同一套令牌，游戏或 Unity 升级后需复验）：
+`tools/mono_aot.py` 的 `COMPILER_EXCLUDES` 固定排除 22 个在 ARM64 主机 AOT 编译阶段稳定触发崩溃的 MethodDef（两端共用同一套令牌，游戏或 Unity 升级后需复验）：
 
 - CoreModule 的 `UnsafeUtility.EnumEquals<T>`（`06000464`）触发 `mono_local_cprop` 崩溃；三种 OutArray 的 `BindingsMarshaller.ConvertToUnmanaged` 在生成托管包装器时触发 `create_custom_attr` 崩溃。
-- `encode_method_ref` 无法编码间接原生调用包装器，涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口，以及 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
+- `encode_method_ref` 无法编码间接原生调用包装器，涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口、`Unity.2D.Animation.Runtime` 的七个 BurstDirectCall 入口，以及 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
 
 `SixLabors.ImageSharp` 在输出汇编后于 `acfg_free → mono_destroy_compile` 释放无效指针，无法定位到单个方法，整库保留解释执行。
 
