@@ -65,7 +65,31 @@ internal sealed class TouchGraphicsSettings(IBppSettingsStore store)
         "Prevent automatic screen lock while the game is open."
     );
 
-    internal TouchFrameRateMode FrameRateMode => ParseFrameRateMode(_frameRate.Value);
+    private string? _cachedFrameRateRaw;
+    private TouchFrameRateMode _cachedFrameRateMode;
+    private bool _hasCachedFrameRate;
+
+    internal TouchFrameRateMode FrameRateMode
+    {
+        get
+        {
+            var raw = _frameRate.Value;
+            if (
+                _hasCachedFrameRate
+                && (
+                    ReferenceEquals(raw, _cachedFrameRateRaw)
+                    || string.Equals(raw, _cachedFrameRateRaw, StringComparison.Ordinal)
+                )
+            )
+            {
+                return _cachedFrameRateMode;
+            }
+            _cachedFrameRateRaw = raw;
+            _cachedFrameRateMode = ParseFrameRateMode(raw);
+            _hasCachedFrameRate = true;
+            return _cachedFrameRateMode;
+        }
+    }
     internal bool KeepScreenAwake => _keepScreenAwake.Value;
     internal float? RenderScale =>
         _renderScale.Value == TouchRenderScaleSetting.NativePercent
