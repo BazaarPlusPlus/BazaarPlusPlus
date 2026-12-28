@@ -37,8 +37,8 @@ internal static class AndroidFullRunDividerPatch
             return;
         var dividers = __instance.Dividers;
         for (var i = __state; i < dividers.Count; i++)
-            if (dividers[i] != null)
-                DOTween.Kill(dividers[i], true);
+            if (dividers[i] is { WasCollected: false } divider && divider != null)
+                DOTween.Kill(divider, true);
     }
 }
 
@@ -64,8 +64,9 @@ internal static class AndroidFullRunRevealPatch
             // Match GetCardBounds, including its choice of the first active child.
             var card = cards[i];
             if (
-                card == null
-                || card.GetComponentInChildren<Collider>() is not { } collider
+                card is not { WasCollected: false }
+                || card == null
+                || card.GetComponentInChildren<Collider>() is not { WasCollected: false } collider
                 || collider == null
             )
                 return false;
@@ -161,7 +162,10 @@ internal static class AndroidFullRunEncounterPatch
             || __instance.CurrentState
                 is not (ERunState.Encounter or ERunState.Combat or ERunState.Loot)
                 && AppState.CurrentState?.TryCast<ReplayState>() == null
-            || Data.CurrentEncounterController != null
+            || (
+                Data.CurrentEncounterController is { WasCollected: false } encounter
+                && encounter != null
+            )
             || AndroidGameIds.Unboxed(() => Data.CurrentEncounterId) is not { } id
         )
             return true;

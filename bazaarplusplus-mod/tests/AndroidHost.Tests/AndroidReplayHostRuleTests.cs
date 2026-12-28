@@ -736,6 +736,63 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => wait);
     }
 
+    [Fact]
+    public void Touch_full_run_hud_tracks_late_vault_bounds_and_patches_guard_was_collected()
+    {
+        using var host = ModuleDefinition.ReadModule(
+            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
+        );
+
+        var hud = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
+        var tickCalls = hud
+            .Methods.Single(m => m.Name == "Tick")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => c.Name)
+            .ToArray();
+        Assert.Contains("ReadVaultBounds", tickCalls);
+        Assert.Contains("BuildLayoutKey", tickCalls);
+
+        var readVaultCalls = hud
+            .Methods.Single(m => m.Name == "ReadVaultBounds")
+            .Body.Instructions.Select(i => i.Operand)
+            .OfType<MethodReference>()
+            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+            .ToArray();
+        Assert.Contains("Time.get_unscaledTime", readVaultCalls);
+        Assert.Contains("IMobilePlatformPort.TryReadVault", readVaultCalls);
+
+        foreach (
+            var (typeName, methodName) in new[]
+            {
+                ("AndroidFullRunDividerPatch", "Postfix"),
+                ("AndroidFullRunRevealPatch", "CanAnimate"),
+                ("AndroidFullRunEncounterPatch", "Prefix"),
+                ("AndroidFullRunCarpetPatch", "Postfix"),
+            }
+        )
+        {
+            var calls = host
+                .Types.Single(t => t.Name == typeName)
+                .Methods.Single(m => m.Name == methodName)
+                .Body.Instructions.Select(i => i.Operand)
+                .OfType<MethodReference>()
+                .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
+                .ToList();
+            var wasCollected = calls.FindIndex(c =>
+                c.EndsWith(".get_WasCollected", StringComparison.Ordinal)
+            );
+            var unityNull = calls.FindIndex(c =>
+                c is "Object.op_Inequality" or "Object.op_Equality"
+            );
+            Assert.True(wasCollected >= 0, $"{typeName}.{methodName} must check WasCollected.");
+            Assert.True(
+                unityNull > wasCollected,
+                $"{typeName}.{methodName} must check WasCollected ({wasCollected}) before Unity null check ({unityNull})."
+            );
+        }
+    }
+
     private static AndroidReplayPresentationTasks<FakeTask> Tracker() =>
         new(task => task.Completed, task => task.Faulted);
 

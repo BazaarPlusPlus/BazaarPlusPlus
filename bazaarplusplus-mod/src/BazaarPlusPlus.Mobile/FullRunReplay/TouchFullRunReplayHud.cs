@@ -47,6 +47,8 @@ internal sealed class TouchFullRunReplayHud(
     private RectTransform? _gearRect;
     private Canvas? _gearCanvas;
     private float _nextAnchorCheck;
+    private TouchRect? _vault;
+    private float _nextVaultCheck;
 
     private Button _dayToggle = null!;
     private TextMeshProUGUI _dayToggleLabel = null!;
@@ -74,10 +76,12 @@ internal sealed class TouchFullRunReplayHud(
         }
 
         var port = MobilePlatform.Port;
+        var rootAlive = port.IsAlive(_root);
         var gearBounds = ReadGearBounds(port);
-        var key = BuildLayoutKey(gearBounds);
+        var vaultBounds = ReadVaultBounds(port, !rootAlive);
+        var key = BuildLayoutKey(gearBounds, vaultBounds);
         var clock = clockPanel();
-        var needsBuild = !port.IsAlive(_root) || key != _layoutKey || clock != _clock;
+        var needsBuild = !rootAlive || key != _layoutKey || clock != _clock;
         NativeSkinArt? nextArt = null;
         if (needsBuild)
             nextArt = port.ReadNativeSkinArt();
@@ -94,7 +98,7 @@ internal sealed class TouchFullRunReplayHud(
             try
             {
                 _clock = clock;
-                Build(snapshot, font, gearBounds, nextArt!);
+                Build(snapshot, font, gearBounds, vaultBounds, nextArt!);
                 _layoutKey = key;
                 _shown = null;
             }
@@ -135,12 +139,26 @@ internal sealed class TouchFullRunReplayHud(
         return null;
     }
 
-    private static string BuildLayoutKey(TouchRect? gear)
+    private TouchRect? ReadVaultBounds(IMobilePlatformPort port, bool force)
+    {
+        if (force || Time.unscaledTime >= _nextVaultCheck)
+        {
+            _nextVaultCheck = Time.unscaledTime + AnchorRetryInterval;
+            _vault = port.TryReadVault(UiKit.ReferenceResolution.y, out var vault) ? vault : null;
+        }
+        return _vault;
+    }
+
+    private static string BuildLayoutKey(TouchRect? gear, TouchRect? vault)
     {
         var screen = TouchScreen.Key();
-        if (gear is not { } g)
-            return screen + "|no-gear";
-        return $"{screen}|gear {(int)MathF.Round(g.Left)},{(int)MathF.Round(g.Top)},{(int)MathF.Round(g.Width)},{(int)MathF.Round(g.Height)}";
+        var gearKey = gear is { } g
+            ? $"gear {(int)MathF.Round(g.Left)},{(int)MathF.Round(g.Top)},{(int)MathF.Round(g.Width)},{(int)MathF.Round(g.Height)}"
+            : "no-gear";
+        var vaultKey = vault is { } v
+            ? $"vault {(int)MathF.Round(v.Left)},{(int)MathF.Round(v.Top)},{(int)MathF.Round(v.Width)},{(int)MathF.Round(v.Height)}"
+            : "no-vault";
+        return $"{screen}|{gearKey}|{vaultKey}";
     }
 
     private bool TryReadChangedSkinArt(IMobilePlatformPort port, out NativeSkinArt changedArt)
@@ -173,6 +191,7 @@ internal sealed class TouchFullRunReplayHud(
         FullRunReplayHudSnapshot snapshot,
         TMP_FontAsset font,
         TouchRect? gear,
+        TouchRect? vault,
         NativeSkinArt rawArt
     )
     {
@@ -192,12 +211,7 @@ internal sealed class TouchFullRunReplayHud(
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
         _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
 
-        var layout = TouchHudLayout.FullRunReplay(
-            m,
-            gear,
-            _clock,
-            port.TryReadVault(UiKit.ReferenceResolution.y, out var vault) ? vault : null
-        );
+        var layout = TouchHudLayout.FullRunReplay(m, gear, _clock, vault);
         BuildBottomPlaque(font, m, layout.Plaque);
         BuildActionBar(font, m, layout.Action);
         BuildDayDrawer(snapshot, font, m, layout.Drawer);
@@ -713,5 +727,7 @@ internal sealed class TouchFullRunReplayHud(
         _gearAnchor = null;
         _gearRect = null;
         _gearCanvas = null;
+        _vault = null;
+        _nextVaultCheck = 0f;
     }
 }

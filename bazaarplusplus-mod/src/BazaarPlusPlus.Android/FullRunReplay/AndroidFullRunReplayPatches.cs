@@ -83,7 +83,12 @@ internal static class AndroidFullRunCarpetPatch
         )
             return;
         var board = BoardManager.Instance;
-        if (board != null && board._isUnrolling && board.playerCarpet == __instance)
+        if (
+            board is { WasCollected: false }
+            && board != null
+            && board._isUnrolling
+            && board.playerCarpet == __instance
+        )
             board.CarpetUnrolled();
     }
 }
