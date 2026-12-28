@@ -12,6 +12,7 @@ internal interface IQualitySettingsSurface
     ShadowQuality Shadows { get; set; }
     int ShadowCascades { get; set; }
     float ShadowDistance { get; set; }
+    int GlobalTextureMipmapLimit { get; set; }
 }
 
 internal interface IUrpQualitySurface
@@ -53,6 +54,12 @@ internal sealed class UnityQualitySettingsSurface : IQualitySettingsSurface
     {
         get => QualitySettings.shadowDistance;
         set => QualitySettings.shadowDistance = value;
+    }
+
+    public int GlobalTextureMipmapLimit
+    {
+        get => QualitySettings.globalTextureMipmapLimit;
+        set => QualitySettings.globalTextureMipmapLimit = value;
     }
 }
 
@@ -283,6 +290,7 @@ internal sealed class IosQualityOverrides : IDisposable
     internal const int MaxShadowCascades = 1;
     internal const float MaxShadowDistance = 0f;
     internal const int MaxMainLightShadowmapResolution = 256;
+    internal const int MinTextureMipmapLimit = 1;
 
     private readonly IQualitySettingsSurface _quality;
     private readonly Dictionary<int, QualitySnapshot> _originalQualityByLevel = new();
@@ -322,6 +330,7 @@ internal sealed class IosQualityOverrides : IDisposable
                 _quality.Shadows = original.Shadows;
                 _quality.ShadowCascades = original.ShadowCascades;
                 _quality.ShadowDistance = original.ShadowDistance;
+                _quality.GlobalTextureMipmapLimit = original.GlobalTextureMipmapLimit;
             }
         }
         catch (Exception) { }
@@ -339,7 +348,8 @@ internal sealed class IosQualityOverrides : IDisposable
                     _quality.AntiAliasing,
                     _quality.Shadows,
                     _quality.ShadowCascades,
-                    _quality.ShadowDistance
+                    _quality.ShadowDistance,
+                    _quality.GlobalTextureMipmapLimit
                 );
                 _originalQualityByLevel[level] = original;
             }
@@ -360,6 +370,13 @@ internal sealed class IosQualityOverrides : IDisposable
             var desiredDistance = Math.Min(original.ShadowDistance, MaxShadowDistance);
             if (_quality.ShadowDistance > desiredDistance + 0.001f)
                 _quality.ShadowDistance = desiredDistance;
+
+            var desiredMipmapLimit = Math.Max(
+                original.GlobalTextureMipmapLimit,
+                MinTextureMipmapLimit
+            );
+            if (_quality.GlobalTextureMipmapLimit < desiredMipmapLimit)
+                _quality.GlobalTextureMipmapLimit = desiredMipmapLimit;
         }
         catch (Exception) { }
     }
@@ -455,7 +472,8 @@ internal sealed class IosQualityOverrides : IDisposable
         int AntiAliasing,
         ShadowQuality Shadows,
         int ShadowCascades,
-        float ShadowDistance
+        float ShadowDistance,
+        int GlobalTextureMipmapLimit
     );
 
     private readonly record struct UrpSnapshot(

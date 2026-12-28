@@ -18,7 +18,7 @@ import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.getenv('BPP_IOS_ASTC_CACHE', '~/.cache/bpp-ios/astc-v1')).expanduser()
-POLICY = 'v2-astc8x8'
+POLICY = 'v3-vram-balanced'
 BUILD_DIGEST = hashlib.sha256(
     Path(__file__).read_bytes()
     + (ROOT / 'tools/requirements-astc.txt').read_bytes()
@@ -28,6 +28,7 @@ TRAILERS = 'trailers_assets_all.bundle'
 CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem', 'sactx-')
 CRISP_TOKENS = ('tatlas', '_ui_')
 COARSE_BUNDLES = (
+    'card_',
     'skin_',
     'board_',
     'encounter_',
@@ -42,6 +43,7 @@ COARSE_BUNDLES = (
 NORMAL_SUFFIXES = ('_n', '_tn', '_normal', '_nrm')
 ASTC_TIERS = {
     'ASTC_4x4': (4, 48),
+    'ASTC_5x5': (5, 49),
     'ASTC_6x6': (6, 50),
     'ASTC_8x8': (8, 51),
 }
@@ -71,8 +73,10 @@ def policy(texture, name):
     bundle = name.lower()
     sprite = texture.m_Name.lower()
     max_dim = max(texture.m_Width, texture.m_Height)
-    if max_dim <= 256 or is_crisp_ui(bundle, sprite):
+    if max_dim <= 256:
         return 'ASTC_4x4'
+    if is_crisp_ui(bundle, sprite):
+        return 'ASTC_5x5' if max_dim >= 2048 else 'ASTC_4x4'
     if max_dim >= 1024 and bundle.startswith(COARSE_BUNDLES) and not is_normal_map(sprite):
         return 'ASTC_8x8'
     return 'ASTC_6x6'

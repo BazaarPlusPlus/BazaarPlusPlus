@@ -53,9 +53,9 @@ class OptimizationTests(unittest.TestCase):
         self.assertEqual(astc.policy(t, 'defaultlocalgroup_a.bundle'), 'IsReadable')
 
     def test_policy_astc8x8_tier_and_exclusions(self):
-        self.assertEqual(astc.POLICY, 'v2-astc8x8')
+        self.assertEqual(astc.POLICY, 'v3-vram-balanced')
         coarse_prefixes = (
-            'skin_', 'board_', 'encounter_', 'stash_', 'scenes_',
+            'card_', 'skin_', 'board_', 'encounter_', 'stash_', 'scenes_',
             'bank_', 'carpet_', 'cardback_', 'textures_', 'projectiles_',
         )
         for prefix in coarse_prefixes:
@@ -65,7 +65,7 @@ class OptimizationTests(unittest.TestCase):
                 self.assertEqual(astc.policy(t, f'{prefix}sample_assets_all.bundle'), 'ASTC_8x8')
                 self.assertEqual(astc.policy(t, f'{prefix.upper()}SAMPLE.BUNDLE'), 'ASTC_8x8')
 
-            # <1024px in cosmetic bundles stays ASTC_6x6; <=256px stays ASTC_4x4.
+            # <1024px in coarse bundles stays ASTC_6x6; <=256px stays ASTC_4x4.
             mid = SimpleNamespace(m_Name='Hero_Detail_TD', m_TextureFormat=25,
                                   m_Width=512, m_Height=512, m_IsReadable=False)
             self.assertEqual(astc.policy(mid, f'{prefix}sample.bundle'), 'ASTC_6x6')
@@ -86,7 +86,7 @@ class OptimizationTests(unittest.TestCase):
                                 m_Width=1024, m_Height=1024, m_IsReadable=False)
         self.assertEqual(astc.policy(noise, 'board_crashsite_assets_all.bundle'), 'ASTC_8x8')
 
-        # Crisp UI sprites & UI SpriteAtlases stay ASTC_4x4 even at >=1024px inside cosmetic/scene bundles.
+        # Crisp UI sprites & UI SpriteAtlases use ASTC_4x4 up to 1024px and ASTC_5x5 at >=2048px.
         for crisp_name, bundle_name in (
             ('ui_atlas', 'skin_hero_assets_all.bundle'),
             ('Icon_Large', 'skin_hero_assets_all.bundle'),
@@ -101,21 +101,28 @@ class OptimizationTests(unittest.TestCase):
             ('sactx-0-2048x1024-DXT5|BC3-LoadingTheBazaar_Atlas-0023402e', 'scenes_loading_scenes_all.bundle'),
             ('Hud_Panel_UI', 'scenes_collections_assets_all.bundle'),
         ):
-            c = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
-                                m_Width=2048, m_Height=2048, m_IsReadable=False)
-            self.assertEqual(astc.policy(c, bundle_name), 'ASTC_4x4')
+            large_ui = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
+                                       m_Width=2048, m_Height=2048, m_IsReadable=False)
+            self.assertEqual(astc.policy(large_ui, bundle_name), 'ASTC_5x5')
+            med_ui = SimpleNamespace(m_Name=crisp_name, m_TextureFormat=25,
+                                     m_Width=1024, m_Height=1024, m_IsReadable=False)
+            self.assertEqual(astc.policy(med_ui, bundle_name), 'ASTC_4x4')
 
         # Non-UI VFX flipbook atlases in projectiles_* still use ASTC_8x8.
         fx_atlas = SimpleNamespace(m_Name='FX_VortexCannon_Atlas_1_T', m_TextureFormat=25,
                                    m_Width=1024, m_Height=1024, m_IsReadable=False)
         self.assertEqual(astc.policy(fx_atlas, 'projectiles_assets_all.bundle'), 'ASTC_8x8')
 
-        # Gameplay card_* stays ASTC_6x6 and ui_* stays ASTC_4x4 at >=1024px.
+        # Large card_* art uses ASTC_8x8; ui_* uses ASTC_5x5 at >=2048px and ASTC_4x4 at 1024px;
+        # non-UI sharedassets0 textures stay ASTC_6x6.
         large = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
                                 m_Width=2048, m_Height=2048, m_IsReadable=False)
-        self.assertEqual(astc.policy(large, 'card_items_assets_all.bundle'), 'ASTC_6x6')
-        self.assertEqual(astc.policy(large, 'ui_menus_assets_all.bundle'), 'ASTC_4x4')
+        self.assertEqual(astc.policy(large, 'card_items_assets_all.bundle'), 'ASTC_8x8')
+        self.assertEqual(astc.policy(large, 'ui_menus_assets_all.bundle'), 'ASTC_5x5')
         self.assertEqual(astc.policy(large, 'sharedassets0.assets'), 'ASTC_6x6')
+        med_ui = SimpleNamespace(m_Name='Item_Art_TD', m_TextureFormat=25,
+                                 m_Width=1024, m_Height=1024, m_IsReadable=False)
+        self.assertEqual(astc.policy(med_ui, 'ui_menus_assets_all.bundle'), 'ASTC_4x4')
 
     def test_optimize_writes_bundle_when_only_astc8x8_converted(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,6 +178,46 @@ for srgb in (0, 1):
         image = astc.ASTCImage(astc.ASTCType.U8, w, h)
         api['encoder'](4, srgb).decompress(data, image, astc.ASTCSwizzle())
         assert image.data == pixels
+"""], cwd=TOOLS, check=True)
+
+    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
+    def test_encoder_astc5x5_roundtrip_and_format_code(self):
+        subprocess.run([str(ASTC_PYTHON), '-c', """
+from collections import Counter
+import runpy
+from types import SimpleNamespace
+import astc_encoder as astc
+from UnityPy.enums import TextureFormat
+api = runpy.run_path('transcode-astc.py')
+assert TextureFormat.ASTC_RGB_5x5.value == 49
+red, blue = (bytes(rgba) for rgba in [(255, 0, 0, 128), (0, 0, 255, 64)])
+# 10x5 mip0 (2x1 blocks = 32B) + 5x2 mip1 (1x1 block = 16B) = 48B
+for srgb in (0, 1):
+    tex = SimpleNamespace(m_Width=10, m_Height=5, m_MipCount=2, m_ColorSpace=srgb, m_TextureFormat=4)
+    raw = (red * 5 + blue * 5) * 5 + red * 10
+    encoded = api['encode'](tex, raw, 5)
+    assert len(encoded) == 48
+    for w, h, data, pixels in [(10, 5, encoded[:32], (red * 5 + blue * 5) * 5), (5, 2, encoded[32:], red * 10)]:
+        image = astc.ASTCImage(astc.ASTCType.U8, w, h)
+        api['encoder'](5, srgb).decompress(data, image, astc.ASTCSwizzle())
+        assert image.data == pixels
+tex = SimpleNamespace(
+    m_Name='sactx-0-2048x2048-DXT5|BC3-Common_TAtlas-5d1a6012',
+    m_Width=2048,
+    m_Height=2048,
+    m_MipCount=1,
+    m_ColorSpace=1,
+    m_TextureFormat=4,
+    m_IsReadable=False,
+    m_CompleteImageSize=0,
+)
+counts = Counter()
+out = api['convert'](tex, red * (2048 * 2048), 'ui_sprite_atlas_assets_all.bundle', counts)
+expected_size = api['blocks'](2048, 2048, 5) * 16
+assert len(out) == expected_size == 2689600
+assert tex.m_TextureFormat == 49
+assert tex.m_CompleteImageSize == expected_size
+assert counts['ASTC_5x5'] == 1
 """], cwd=TOOLS, check=True)
 
     @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
