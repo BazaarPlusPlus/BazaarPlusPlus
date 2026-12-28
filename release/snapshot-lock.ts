@@ -72,6 +72,11 @@ export interface PatcherPin {
   sha256: string;
 }
 
+export interface UnityDepsPin {
+  version: string;
+  sha256: string;
+}
+
 export interface NativeLibPin {
   package: string;
   version: string;
@@ -90,6 +95,7 @@ export interface InteropLockEntry {
   interopSha256: string;
   loader: LoaderPin;
   patcher: PatcherPin;
+  unityDeps: UnityDepsPin;
   cpp2ilVersion: string;
   cpp2ilSha256: string;
   il2cppInteropVersion: string;
@@ -158,6 +164,7 @@ const INTEROP_ENTRY_FIELDS: readonly (keyof InteropLockEntry)[] = Object.freeze(
     'interopSha256',
     'loader',
     'patcher',
+    'unityDeps',
     'cpp2ilVersion',
     'cpp2ilSha256',
     'il2cppInteropVersion',
@@ -258,7 +265,7 @@ export const isApkEtag = (value: unknown): value is string =>
   typeof value === 'string' && /^[\x21\x23-\x7e]{1,256}$/.test(value);
 
 function assertSha256(key: string, label: string, value: unknown): void {
-  if (!isSha256(value))
+  if (typeof value !== 'string' || !isSha256(value))
     throw new Error(`Lock entry ${key} has an invalid ${label}`);
 }
 
@@ -329,6 +336,12 @@ function assertInteropEntry(key: string, entry: Record<string, unknown>): void {
   assertFields(`Lock entry ${key} patcher`, entry.patcher, ['tag', 'sha256']);
   assertToken(key, 'patcher.tag', entry.patcher.tag);
   assertSha256(key, 'patcher.sha256', entry.patcher.sha256);
+  assertFields(`Lock entry ${key} unityDeps`, entry.unityDeps, [
+    'version',
+    'sha256'
+  ]);
+  assertToken(key, 'unityDeps.version', entry.unityDeps.version);
+  assertSha256(key, 'unityDeps.sha256', entry.unityDeps.sha256);
   assertToken(key, 'cpp2ilVersion', entry.cpp2ilVersion);
   assertToken(key, 'il2cppInteropVersion', entry.il2cppInteropVersion);
   if (!isObject(entry.nativeLibs))

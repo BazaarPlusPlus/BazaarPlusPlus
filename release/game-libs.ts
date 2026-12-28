@@ -88,7 +88,7 @@ const usage = `Game Assembly and Interop Snapshot commands (driven by bazaarplus
                                              android-publisher entry
   bun release/game-libs.ts snapshot-android --apk <base.apk> [--apk <split.apk> ...] [--apk-etag <etag>]
       [--interop <dir>] [--loader <zip> --loader-tag <tag>] [--patcher <tar.gz> --patcher-tag <tag>]
-      [--cpp2il <file>] [--native-package <id>@<version> ...]
+      [--unity-deps <zip>] [--cpp2il <file>] [--native-package <id>@<version> ...]
   bun release/game-libs.ts upload-apks --apk <base.apk> [--apk <split.apk> ...]
                                              Store APKs pulled from a device in the private bucket and
                                              print their sha256 values, comma-separated, base first
@@ -176,6 +176,7 @@ export async function cliMain(
         'loader-tag': { type: 'string' },
         patcher: { type: 'string' },
         'patcher-tag': { type: 'string' },
+        'unity-deps': { type: 'string' },
         cpp2il: { type: 'string' },
         'native-package': { type: 'string', multiple: true },
         'apk-etag': { type: 'string' },
@@ -376,6 +377,7 @@ export async function cliMain(
           loaderTag: values['loader-tag'] ?? '',
           patcher: values.patcher ?? '',
           patcherTag: values['patcher-tag'] ?? '',
+          unityDeps: values['unity-deps'] ?? '',
           cpp2il: values.cpp2il ?? '',
           nativePackages: values['native-package'] ?? [],
           storeFactory: gameLibsStore,

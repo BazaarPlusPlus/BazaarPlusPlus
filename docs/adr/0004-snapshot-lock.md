@@ -27,7 +27,7 @@ mod 编译依赖游戏本身：
 - 快照按内容 sha256 存在私有 bucket `bazaarplusplus-game-libs`，构建前取到 git 忽略的 `bazaarplusplus-mod/game-libs/`。
 - 快照不进公开仓库、Actions cache 或 Payload Inventory，与 mod ADR 0010 不分发游戏自带库的规则一致。唯一的例外在发布时：Interop Snapshot 打成签了名的 Interop Package，放进公开桶给 App 下载（[ADR 0012](0012-android-app.md)）。
 - 官方 APK 也进私有桶。发行商在同一个 URL 原地覆盖文件，CI 又拿不到 Play 的 APK，所以锁里的 APK 过后就下载不到了。重新生成 interop、在模拟器上装锁定的游戏，都要用它。
-- Loader Release、Patcher 和 Cpp2IL 也进私有桶，上游删了 tag 也能复现。用 `--interop` 采用现成的 interop 时，这些工具链字段记录的是重新生成要用的输入。
+- Loader Release、Patcher、UnityDependencies 和 Cpp2IL 也进私有桶，上游删了 tag 也能复现。UnityDependencies 按 Unity 版本去掉构建后缀取包（如 `6000.3.27f2` 对应 `6000.3.27`），换版本时用 `--unity-deps <Managed.zip>` 指定新包。生成时将解压目录传给 Patcher 的 `--unity-libraries`。用 `--interop` 采用现成的 interop 时，这些工具链字段记录的是重新生成要用的输入。
 - interop 摘要覆盖目录里的每个顶层文件，不只 DLL，因为 Interop Package 打包的是每个文件。
 - interop 的生成结果不逐字节确定：`interop-manifest.json` 带生成时间。所以锁钉的是存下来的那份字节，只在推进锁时重新生成。
 - 两个 Android 条目钉同一个 Loader Release 和同一组 `nativeLibs`，因为 App 只带一份运行时。为空的条目采集时沿用另一个条目的工具链。

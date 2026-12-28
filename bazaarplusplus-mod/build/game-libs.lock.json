@@ -63,6 +63,10 @@
         "tag": "v2.1.0-bpp.1",
         "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
       },
+      "unityDeps": {
+        "version": "6000.3.27",
+        "sha256": "41b54bcfca70bb4df73d65f84380010a520a130ec744765cd95754d58a97887a"
+      },
       "cpp2ilVersion": "2022.1.0-pre-release.21",
       "cpp2ilSha256": "526998e593c52c029c5a6215c5c6c9f9d963706bfc409fc9ff80a95c4c500349",
       "il2cppInteropVersion": "1.5.3.0",
@@ -95,6 +99,10 @@
       "patcher": {
         "tag": "v2.1.0-bpp.1",
         "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
+      },
+      "unityDeps": {
+        "version": "6000.3.27",
+        "sha256": "41b54bcfca70bb4df73d65f84380010a520a130ec744765cd95754d58a97887a"
       },
       "cpp2ilVersion": "2022.1.0-pre-release.21",
       "cpp2ilSha256": "526998e593c52c029c5a6215c5c6c9f9d963706bfc409fc9ff80a95c4c500349",

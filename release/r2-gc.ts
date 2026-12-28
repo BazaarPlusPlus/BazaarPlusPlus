@@ -183,6 +183,7 @@ async function planGameLibs(options: GcOptions): Promise<GcManifest> {
       keep.add(interopBlobKey(android.interopSha256));
       keep.add(androidInputKey('loader', android.loader.sha256));
       keep.add(androidInputKey('patcher', android.patcher.sha256));
+      keep.add(androidInputKey('unityDeps', android.unityDeps.sha256));
       keep.add(androidInputKey('cpp2il', android.cpp2ilSha256));
     } else keep.add(snapshotBlobKey((entry as ManagedLockEntry).sha256));
   }

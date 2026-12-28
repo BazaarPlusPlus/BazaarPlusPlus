@@ -41,7 +41,8 @@ import type {
   InteropLockKey,
   LoaderPin,
   NativeLibPin,
-  PatcherPin
+  PatcherPin,
+  UnityDepsPin
 } from './snapshot-lock.ts';
 
 export interface InteropSnapshotManifest extends InteropLockEntry {
@@ -50,7 +51,12 @@ export interface InteropSnapshotManifest extends InteropLockEntry {
   channel: AndroidSource;
 }
 
-export type AndroidInputKind = 'apk' | 'loader' | 'patcher' | 'cpp2il';
+export type AndroidInputKind =
+  | 'apk'
+  | 'loader'
+  | 'patcher'
+  | 'unityDeps'
+  | 'cpp2il';
 
 export interface AndroidInput {
   extension: string;
@@ -67,6 +73,10 @@ export const ANDROID_INPUTS: Readonly<Record<AndroidInputKind, AndroidInput>> =
     patcher: {
       extension: '.tar.gz',
       sha256s: (entry) => [entry.patcher.sha256]
+    },
+    unityDeps: {
+      extension: '.zip',
+      sha256s: (entry) => [entry.unityDeps.sha256]
     },
     cpp2il: { extension: '', sha256s: (entry) => [entry.cpp2ilSha256] }
   });
@@ -416,6 +426,7 @@ async function ensureLoader({
 // The Patcher CLI requires Linux x64. Other hosts reuse output for the same APK via --interop.
 export interface GenerateInteropOptions {
   patcher: string;
+  unityDeps: string;
   cpp2il: string;
   il2cpp: string;
   metadata: string;
@@ -424,18 +435,40 @@ export interface GenerateInteropOptions {
   workDirectory: string;
 }
 
-export function generateInterop({
+export function generateInterop(options: GenerateInteropOptions): void {
+  if (process.platform !== 'linux' || process.arch !== 'x64')
+    throw new Error(
+      `Interop generation runs the LemonLoader Patcher's Linux x64 CLI, and this is ${process.platform}-${process.arch}; generate on Linux x64, or pass --interop <dir> with an interop directory generated from this APK`
+    );
+  const { command, args } = prepareInteropCommand(options);
+  // Child output goes to stderr so the CLI's stdout keeps only its result.
+  execFileSync(command, args, {
+    stdio: ['ignore', 2, 2],
+    env: { ...process.env, TMPDIR: options.workDirectory }
+  });
+}
+
+export function prepareInteropCommand({
   patcher,
+  unityDeps,
   cpp2il,
   il2cpp,
   metadata,
   unityVersion,
   output,
   workDirectory
-}: GenerateInteropOptions): void {
-  if (process.platform !== 'linux' || process.arch !== 'x64')
+}: GenerateInteropOptions): { command: string; args: string[] } {
+  const unityLibraries = path.join(workDirectory, 'unity-libs');
+  unzipInto(unityDeps, unityLibraries);
+  if (
+    !fs
+      .statSync(path.join(unityLibraries, 'UnityEngine.dll'), {
+        throwIfNoEntry: false
+      })
+      ?.isFile()
+  )
     throw new Error(
-      `Interop generation runs the LemonLoader Patcher's Linux x64 CLI, and this is ${process.platform}-${process.arch}; generate on Linux x64, or pass --interop <dir> with an interop directory generated from this APK`
+      `UnityDependencies archive ${unityDeps} has no top-level UnityEngine.dll`
     );
   const tools = path.join(workDirectory, 'patcher');
   fs.mkdirSync(tools, { recursive: true });
@@ -443,10 +476,9 @@ export function generateInterop({
   const cpp2ilBinary = path.join(workDirectory, 'Cpp2IL');
   fs.copyFileSync(cpp2il, cpp2ilBinary);
   fs.chmodSync(cpp2ilBinary, 0o755);
-  // Child output goes to stderr so the CLI's stdout keeps only its result.
-  execFileSync(
-    path.join(tools, 'LemonLoader.Patcher.CLI'),
-    [
+  return {
+    command: path.join(tools, 'LemonLoader.Patcher.CLI'),
+    args: [
       'generate-interop',
       '--game-assembly',
       il2cpp,
@@ -454,18 +486,16 @@ export function generateInterop({
       metadata,
       '--unity-version',
       unityVersion,
+      '--unity-libraries',
+      unityLibraries,
       '--output',
       output,
       '--cpp2il',
       cpp2ilBinary,
       '--il2cppinterop-cli',
       path.join(tools, 'Tools/Il2CppInterop/Il2CppInterop.CLI.dll')
-    ],
-    {
-      stdio: ['ignore', 2, 2],
-      env: { ...process.env, TMPDIR: workDirectory }
-    }
-  );
+    ]
+  };
 }
 
 function defaultNugetRoot(): string {
@@ -517,11 +547,13 @@ interface ToolchainOptions {
   loaderTag: string;
   patcher: string;
   patcherTag: string;
+  unityDeps: string;
   cpp2il: string;
 }
 
 interface CaptureToolchainOptions {
   modRoot: string;
+  unityVersion: string;
   previous: InteropLockEntry | null;
   options: ToolchainOptions;
   store: () => Pick<ObjectStore, 'getFile'>;
@@ -531,6 +563,7 @@ interface CaptureToolchainOptions {
 interface CaptureToolchain {
   loader: { file: string; pin: LoaderPin };
   patcher: { file: string; pin: PatcherPin };
+  unityDeps: { file: string; pin: UnityDepsPin };
   cpp2il: { file: string; sha256: string };
 }
 
@@ -540,6 +573,7 @@ interface LoaderRelease {
 
 async function captureToolchain({
   modRoot,
+  unityVersion,
   previous,
   options,
   store,
@@ -604,6 +638,24 @@ async function captureToolchain({
       pin: { ...locked.patcher }
     };
   }
+  const version = unityVersion.replace(/[abfp]\d+$/, '');
+  let unityDeps: CaptureToolchain['unityDeps'];
+  if (options.unityDeps) {
+    unityDeps = {
+      file: options.unityDeps,
+      pin: { version, sha256: await sha256File(options.unityDeps) }
+    };
+  } else {
+    const locked = need('--unity-deps <Managed.zip>');
+    if (locked.unityDeps.version !== version)
+      throw new Error(
+        `Unity ${unityVersion} needs UnityDependencies ${version}, but the lock pins ${locked.unityDeps.version}; pass --unity-deps <Managed.zip>`
+      );
+    unityDeps = {
+      file: await pinned('unityDeps', locked),
+      pin: { ...locked.unityDeps }
+    };
+  }
   let cpp2il: CaptureToolchain['cpp2il'];
   if (options.cpp2il) {
     cpp2il = {
@@ -617,7 +669,7 @@ async function captureToolchain({
       sha256: locked.cpp2ilSha256
     };
   }
-  return { loader, patcher, cpp2il };
+  return { loader, patcher, unityDeps, cpp2il };
 }
 
 function copyInteropInto(
@@ -660,6 +712,7 @@ export interface CaptureInteropSnapshotOptions {
   loaderTag?: string;
   patcher?: string;
   patcherTag?: string;
+  unityDeps?: string;
   cpp2il?: string;
   nativePackages?: readonly string[];
   nugetRoot?: string;
@@ -686,6 +739,7 @@ export async function captureInteropSnapshot({
   loaderTag = '',
   patcher = '',
   patcherTag = '',
+  unityDeps = '',
   cpp2il = '',
   nativePackages = [],
   nugetRoot,
@@ -724,8 +778,9 @@ export async function captureInteropSnapshot({
       null;
     const tools = await captureToolchain({
       modRoot,
+      unityVersion: facts.unityVersion,
       previous,
-      options: { loader, loaderTag, patcher, patcherTag, cpp2il },
+      options: { loader, loaderTag, patcher, patcherTag, unityDeps, cpp2il },
       store,
       log
     });
@@ -735,6 +790,7 @@ export async function captureInteropSnapshot({
       log(`Generating interop for ${facts.versionName}`);
       generate({
         patcher: tools.patcher.file,
+        unityDeps: tools.unityDeps.file,
         cpp2il: tools.cpp2il.file,
         il2cpp: facts.il2cpp,
         metadata: facts.metadata,
@@ -767,6 +823,7 @@ export async function captureInteropSnapshot({
       interopSha256,
       loader: tools.loader.pin,
       patcher: tools.patcher.pin,
+      unityDeps: tools.unityDeps.pin,
       cpp2ilVersion: generated.cpp2ilVersion,
       cpp2ilSha256: tools.cpp2il.sha256,
       il2cppInteropVersion: generated.il2cppInteropVersion,
@@ -800,6 +857,7 @@ export async function captureInteropSnapshot({
         apk: apks.map((apk) => path.resolve(apk)),
         loader: path.resolve(tools.loader.file),
         patcher: path.resolve(tools.patcher.file),
+        unityDeps: path.resolve(tools.unityDeps.file),
         cpp2il: path.resolve(tools.cpp2il.file)
       })
     );
