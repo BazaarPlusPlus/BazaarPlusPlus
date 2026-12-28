@@ -68,6 +68,17 @@ public sealed class AndroidPatchTargetTests
                 .Where(m => m is "get_PlayerLoadout" or "StartCombatMusic")
         );
         Assert.Contains("CanFuse", Calls("AndroidReplayActions", "ObserveUpgrade"));
+        Assert.Contains("FitOpponentFrame", Calls("AndroidReplayPlaybackUi", "ShowHeroPortrait"));
+        Assert.Contains("AboveBar", Calls("AndroidReplayPlaybackUi", "FitOpponentFrame"));
+        Assert.Contains("Kill", Calls("AndroidFullRunDividerPatch", "Postfix"));
+        Assert.Contains("CompleteExit", Calls("AndroidFullRunPickerPatch", "Prefix"));
+        Assert.Contains("CanAnimate", Calls("AndroidFullRunRevealPatch", "Prefix"));
+        Assert.Contains(
+            "EnsureCurrentEncounterPortraitAsync",
+            Calls("AndroidFullRunEncounterPatch", "Prefix")
+        );
+        foreach (var type in new[] { "AndroidFullRunRewardPatch", "AndroidFullRunCleanupPatch" })
+            Assert.Contains("Enter", Calls(type, "Postfix"));
         string[] guards =
         [
             "get_WasCollected",

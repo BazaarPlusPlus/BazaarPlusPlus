@@ -33,6 +33,8 @@ internal sealed class DesktopReplayActions
         );
         if (ReferenceEquals(first?.Bytes, bytes))
             ReplayMusicSession.TryPlay(() => PlayButton(step.Kind));
+        if (step.Kind == CommitToPedestal && step.TargetInstanceId is { } target)
+            await PlayPedestalAsync(sim, target);
         var hasUpgrades = false;
         foreach (var entry in sim.Data.Events)
         {
@@ -82,6 +84,75 @@ internal sealed class DesktopReplayActions
             Events.CardUpgradedSimEvent.AddListener(action._upgradeListener, null);
         }
         return action;
+    }
+
+    // Direct GameSim dispatch otherwise changes to Choice and removes the NPC before
+    // the upgrade. Mirror PedestalState's observed drop and consume its upgrade once.
+    private static async Task PlayPedestalAsync(NetMessageGameSim sim, string target)
+    {
+        var state = AppState.CurrentState as PedestalState;
+        var board = Singleton<BoardManager>.Instance;
+        var item = Item(target);
+        if (
+            state == null
+            || board == null
+            || board.BoardStatePresentation == null
+            || !board.BoardStatePresentation.HasFeature(
+                BoardStatePresentationFeature.PedestalCollection
+            )
+            || item == null
+            || !sim.Data.Cards.ContainsKey(target)
+        )
+            return;
+
+        GameSimEventStateTransitioned? transition = null;
+        var appliesToTarget = false;
+        foreach (var entry in sim.Data.Events)
+        {
+            if (
+                (entry as GameSimEventCardUpgraded)?.InstanceId == target
+                || (entry as GameSimEventCardEnchanted)?.InstanceId == target
+            )
+                appliesToTarget = true;
+            if ((entry as GameSimEventStateTransitioned) is { } change)
+                transition = change;
+        }
+        if (transition == null || !appliesToTarget)
+            return;
+
+        if (Data.CurrentEncounterController == null)
+            await DesktopFullRunReplayHost.EnsureEncounterPortraitAsync(board);
+        state.CanHandleCurrentUpgradeMessage = true;
+        try
+        {
+            item.ShowCard(true);
+            Events.PedestalRequirementMet.Trigger();
+            await Task.Yield();
+            Events.ItemDroppedOnPedestal.Trigger(item);
+            await Task.Yield();
+            if (state.HandleCardUpgradedEvent(sim) | state.HandleCardEnchantmentEvent(sim))
+            {
+                // The native helpers remove the transition. Dispatch it once after the effect.
+                sim.Data.Events.Add(transition);
+                try
+                {
+                    await BootstrapManagerInitializer.WaitUntilAsync(
+                        () => state._animationCompleted,
+                        TimeSpan.FromSeconds(4)
+                    );
+                }
+                catch (TimeoutException)
+                {
+                    // An interrupted visual script must not block the next choice.
+                }
+            }
+        }
+        finally
+        {
+            state.CanHandleCurrentUpgradeMessage = false;
+            if (item != null)
+                item.EnableMovement(true);
+        }
     }
 
     // GameSim sets NewTier immediately before this event and disposes shop cards

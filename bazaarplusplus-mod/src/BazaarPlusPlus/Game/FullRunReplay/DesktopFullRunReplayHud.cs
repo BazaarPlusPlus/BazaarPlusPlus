@@ -23,9 +23,9 @@ internal sealed class DesktopFullRunReplayHud(
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
 ) : IDisposable
 {
-    internal const float PlaqueWidth = 620f;
-    internal const float PlaqueHeight = 46f;
-    internal const float TopMargin = 10f;
+    internal const float PlaqueWidth = FullRunDock.ReplayWidth;
+    internal const float PlaqueHeight = FullRunDock.Height;
+    private RectTransform _plaque = null!;
     internal const float DrawerGap = 6f;
     internal const float DrawerHeight = 40f;
     internal const int FallbackSortingOrder = 145;
@@ -95,13 +95,20 @@ internal sealed class DesktopFullRunReplayHud(
         _kit!.Tick();
         RefreshNativePlaquesIfReady();
         SyncCanvasLayering();
+        PlaceBottomDock();
         SyncExitButtonAnchor();
         if (!ReferenceEquals(_shown, snapshot))
         {
             Bind(snapshot);
             _shown = snapshot;
         }
-        Highlight(snapshot.TargetHint(_chinese));
+        Highlight(
+            snapshot.TargetHint(
+                _chinese,
+                hint =>
+                    DesktopFullRunReplayHighlightAdapter.TryGetTargetWorldPosition(hint).HasValue
+            )
+        );
         HandleKeys();
     }
 
@@ -155,7 +162,7 @@ internal sealed class DesktopFullRunReplayHud(
         scaler.referenceResolution = new(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
-        BuildTopPlaque(kit);
+        BuildBottomPlaque(kit);
         BuildDayDrawer(snapshot, kit);
         BuildTopRightExitButton(kit);
         BuildTargetBadge(kit);
@@ -166,12 +173,37 @@ internal sealed class DesktopFullRunReplayHud(
         SyncExitButtonAnchor();
     }
 
-    private void BuildTopPlaque(DesktopKit kit)
+    private void PlaceBottomDock()
+    {
+        var canvas = _canvas!;
+        var root = (RectTransform)_root!.transform;
+        var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        var safe = Screen.safeArea;
+        var dock =
+            CombatStatusBar.CombatStatusBar.ReplayDock
+            ?? FullRunDock.Place(safe.xMin, safe.yMin, safe.width, safe.height, safe.height, false);
+        if (
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                root,
+                new Vector2(dock.ReplayX, dock.Bottom),
+                camera,
+                out var point
+            )
+        )
+            return;
+        var scale = dock.Scale / canvas.scaleFactor;
+        _plaque.localScale = _drawer.localScale = Vector3.one * scale;
+        _plaque.anchoredPosition = point - root.rect.min;
+        _drawer.anchoredPosition =
+            _plaque.anchoredPosition + Vector2.up * ((PlaqueHeight + DrawerGap) * scale);
+    }
+
+    private void BuildBottomPlaque(DesktopKit kit)
     {
         var plaque = DesktopKit.Rect(_root!.transform, "Plaque");
-        plaque.anchorMin = plaque.anchorMax = new Vector2(0.5f, 1f);
-        plaque.pivot = new Vector2(0.5f, 1f);
-        plaque.anchoredPosition = new Vector2(0f, -TopMargin);
+        _plaque = plaque;
+        plaque.anchorMin = plaque.anchorMax = Vector2.zero;
+        plaque.pivot = new Vector2(0.5f, 0f);
         plaque.sizeDelta = new Vector2(PlaqueWidth, PlaqueHeight);
         AddBronzePlaque(plaque, kit);
 
@@ -185,7 +217,7 @@ internal sealed class DesktopFullRunReplayHud(
         group.childForceExpandWidth = false;
         group.childForceExpandHeight = false;
 
-        _dayToggle = kit.Button(row, "D1 · 0h ▼", KitButtonKind.Chip, KitSize.Sm, ToggleDayDrawer);
+        _dayToggle = kit.Button(row, "D1 · 0h ▲", KitButtonKind.Chip, KitSize.Sm, ToggleDayDrawer);
         _dayToggle.name = "DayToggle";
         _dayToggle.InkOverride = InGameTheme.AccentBright;
         ConfigureCompactButton(_dayToggle, width: 118f, height: 34f, fontSize: 15f, padX: 8);
@@ -250,9 +282,8 @@ internal sealed class DesktopFullRunReplayHud(
     private void BuildDayDrawer(FullRunReplayHudSnapshot snapshot, DesktopKit kit)
     {
         _drawer = DesktopKit.Rect(_root!.transform, "DayDrawer");
-        _drawer.anchorMin = _drawer.anchorMax = new Vector2(0.5f, 1f);
-        _drawer.pivot = new Vector2(0.5f, 1f);
-        _drawer.anchoredPosition = new Vector2(0f, -(TopMargin + PlaqueHeight + DrawerGap));
+        _drawer.anchorMin = _drawer.anchorMax = Vector2.zero;
+        _drawer.pivot = new Vector2(0.5f, 0f);
         _drawer.sizeDelta = new Vector2(PlaqueWidth, DrawerHeight);
         AddBronzePlaque(_drawer, kit);
 

@@ -114,8 +114,12 @@ internal sealed class OpponentPortraitController
         if (boardManager.OpponentPortraitSocketController is { } socket && socket != null)
             portraitController.AssignSocketController(socket);
         portraitController.SetupHero();
+        portraitController.boardSection = BazaarBattleService.Models.BazaarBoard.ESections.Opponent;
+        portraitController.socketOffset = portraitController.mapOffset;
+        portraitController.EnableXPBar(false);
+        portraitController.SetArtLayerDefault();
         portraitController.transform.SetLocalPositionAndRotation(
-            UnityEngine.Vector3.zero,
+            portraitController.socketOffset,
             UnityEngine.Quaternion.identity
         );
         portraitController.transform.localScale = UnityEngine.Vector3.one;

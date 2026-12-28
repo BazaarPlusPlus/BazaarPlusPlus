@@ -2,6 +2,7 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CombatStatusBar;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Mobile.Ui;
@@ -109,7 +110,10 @@ internal sealed class TouchCombatClock : IDisposable
             _layoutKey == null
                 ? _missedFrames++ % BuildAheadCheckFrames == 0
                 : appearing || _shownFrames++ % VaultReadFrames == 0;
-        var key = read ? LayoutKey() : _layoutKey;
+        var fullRun = FullRunReplayGuard.IsActive;
+        var modeChanged =
+            fullRun != (_layoutKey?.StartsWith("replay|", StringComparison.Ordinal) == true);
+        var key = read || modeChanged ? LayoutKey() : _layoutKey;
         if (key == null)
         {
             Hide();
@@ -117,6 +121,7 @@ internal sealed class TouchCombatClock : IDisposable
         }
         if (
             _root == null
+            || modeChanged
             || _builtWithoutArt
             || (appearing && !string.Equals(key, _relayout?.LaidOut, StringComparison.Ordinal))
             || (read && _relayout != null && _relayout.Observe(key, settingUp: false))
@@ -210,6 +215,8 @@ internal sealed class TouchCombatClock : IDisposable
 
     private string? LayoutKey()
     {
+        if (FullRunReplayGuard.IsActive)
+            return _layoutKey = "replay|" + TouchScreen.Key();
         var port = MobilePlatform.Port;
         if (
             !port.TryReadVault(UiKit.ReferenceResolution.y, out var vault)
@@ -228,6 +235,7 @@ internal sealed class TouchCombatClock : IDisposable
         var boardTop = _boardTop is { } top ? (int?)MathF.Round(top) : null;
         if (
             _layoutKey != null
+            && !_layoutKey.StartsWith("replay|", StringComparison.Ordinal)
             && ReferenceEquals(screen, _keyScreen)
             && rounded == _keyVault
             && boardTop == _keyBoardTop
@@ -252,7 +260,9 @@ internal sealed class TouchCombatClock : IDisposable
         // Beneath the native card drawer (Tooltip_Mobile_P, order 150) so its slide-out covers
         // the clock as it reappears; above the board HUD (order 0).
         _root = UiKit.CreateOverlayCanvas("BPP.CombatStatus", 149);
-        var layout = TouchHudLayout.Playback(chrome.Metrics, _vault, _boardTop);
+        var layout = FullRunReplayGuard.IsActive
+            ? TouchHudLayout.FullRunClock(chrome.Metrics)
+            : TouchHudLayout.Playback(chrome.Metrics, _vault, _boardTop);
         _panel = layout.Panel;
         var plaque = TouchScreen.Child("ClockPlaque", _root.transform, layout.Panel);
         var background = UiKit.Fill(plaque, UiKit.ButtonColor, false);

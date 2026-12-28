@@ -30,7 +30,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
     private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
         hint.Kind == FullRunReplayStepKind.Reroll
             ? Instance.ResolveReroll()
-            : TryResolveCardController(hint.InstanceId!);
+            : Instance.ResolveLiveCard(hint.InstanceId!);
 
     public Component? ResolveReroll()
     {
@@ -60,7 +60,21 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         return null;
     }
 
-    public Component? ResolveLiveCard(string instanceId) => TryResolveCardController(instanceId);
+    public Component? ResolveLiveCard(string instanceId)
+    {
+        var controller = TryResolveCardController(instanceId);
+        // Newly dealt choices already have transforms on the sign before they are shown.
+        if (
+            (controller?.TryCast<EncounterController>()) is { } encounter
+            && (
+                !encounter.IsSelectableEncounter
+                || Data.TransitionIn?.IsProcessing == true
+                || Data.TransitionOut?.IsProcessing == true
+            )
+        )
+            return null;
+        return controller;
+    }
 
     public bool IsCardAlive(Component? card)
     {

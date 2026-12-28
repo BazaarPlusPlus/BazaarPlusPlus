@@ -6,6 +6,116 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
 
 public sealed partial class FullRunReplayTests
 {
+    [Theory]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(3440, 1440)]
+    public void DockCentersBothPlaquesAndFitsBelowPortrait(float width, float height)
+    {
+        var room = height * .04f;
+        var dock = FullRunDock.Place(0, 12, width, height, room, true);
+        var left = dock.ReplayX - FullRunDock.ReplayWidth * dock.Scale / 2;
+        var right = dock.ClockX + FullRunDock.ClockWidth * dock.Scale / 2;
+        Assert.True(left > width * .275f);
+        Assert.Equal(width, left + right, .01f);
+        Assert.Equal(12, dock.Bottom);
+        Assert.True(FullRunDock.Height * dock.Scale <= room + .01f);
+        Assert.Equal(
+            FullRunDock.Gap * dock.Scale,
+            dock.ClockX
+                - dock.ReplayX
+                - (FullRunDock.ClockWidth + FullRunDock.ReplayWidth) * dock.Scale / 2,
+            .01f
+        );
+        Assert.Equal(width / 2, FullRunDock.Place(0, 0, width, height, room, false).ReplayX);
+    }
+
+    [Theory]
+    [InlineData(0, 160, 30, 180)]
+    [InlineData(10, 145, 36, 220)]
+    [InlineData(45, 155, 36, 220)]
+    public void OpponentFrameClearsHealthFillAndStaysOnScreen(
+        float bottom,
+        float top,
+        float bar,
+        float ceiling
+    )
+    {
+        var pivot = (top + bottom) / 2;
+        var (scale, lift) = ReplayPortraitFit.AboveBar(pivot, bottom, top, bar, ceiling);
+        Assert.InRange(scale, .01f, 1);
+        Assert.True(pivot + lift + (bottom - pivot) * scale >= bar - .01f);
+        Assert.True(pivot + lift + (top - pivot) * scale <= ceiling + .01f);
+        if (bottom >= bar)
+            Assert.Equal((1f, 0f), (scale, lift));
+    }
+
+    [Fact]
+    public void PedestalKeepsTheUpgradedItemUntilTheNextChoiceIsVisible()
+    {
+        var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[1];
+        var upgrade = step with { Kind = CommitToPedestal, TargetInstanceId = "card#00003" };
+        var pick = step with { Kind = SelectEncounter, TargetInstanceId = "card#00135" };
+        var snapshot = new FullRunReplayHudSnapshot(
+            FullRunReplayPhase.Ready,
+            93,
+            444,
+            upgrade,
+            pick,
+            null
+        );
+        Assert.Equal(
+            new FullRunReplayTargetHint(CommitToPedestal, "card#00003", "UPGRADE"),
+            snapshot.TargetHint(false, _ => false)
+        );
+        Assert.Equal(
+            new FullRunReplayTargetHint(SelectEncounter, "card#00135", "PICK"),
+            snapshot.TargetHint(false, _ => true)
+        );
+        var moving = snapshot with { Phase = FullRunReplayPhase.Stepping, UpcomingStep = upgrade };
+        Assert.Null(moving.TargetHint(true));
+        try
+        {
+            FullRunReplayGuard.LiveStep = upgrade;
+            Assert.Equal("强化", moving.TargetHint(true)?.Label);
+        }
+        finally
+        {
+            FullRunReplayGuard.LiveStep = null;
+        }
+    }
+
+    [Fact]
+    public async Task EndRunHidesOpponentOnlyAfterRebuildAndRestoresBeforeRewind()
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        using var runtime = new Runtime(storage, new Store());
+        Assert.True(await runtime.Start());
+        var timeline = FullRunReplayTimelineBuilder.Build(Run(), Inspect);
+        var end = timeline.Steps[1] with { Kind = EndRun };
+        foreach (var fast in new[] { false, true })
+        {
+            runtime.Events.Clear();
+            await runtime.Host.ApplyStepAsync(end, fast, default);
+            Assert.Equal("finish", runtime.Events.Last());
+            if (fast)
+                Assert.Equal("refresh", runtime.Events[^2]);
+            runtime.Events.Clear();
+            await runtime.Host.ResetToStepAsync(timeline, 0, default);
+            Assert.Equal(
+                ["restore", "reset"],
+                runtime.Events.Where(e => e is "restore" or "reset")
+            );
+        }
+        await runtime.Host.ApplyStepAsync(end, false, default);
+        runtime.Events.Clear();
+        await runtime.Exit();
+        Assert.Equal(
+            ["restore", "release"],
+            runtime.Events.Where(e => e is "restore" or "release")
+        );
+    }
+
     [Fact]
     public async Task StorageWaitsForRemovalAndClearsOnlyAnOrphanedPortrait()
     {

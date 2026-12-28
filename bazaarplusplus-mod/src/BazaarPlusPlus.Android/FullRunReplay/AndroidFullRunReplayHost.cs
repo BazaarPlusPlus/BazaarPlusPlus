@@ -602,6 +602,44 @@ internal sealed class AndroidFullRunReplayHost(
         _opponent.Cleanup(battleId);
     }
 
+    private readonly List<UnityEngine.GameObject> _hiddenOpponentUi = new();
+
+    protected override async Task FinishRunAsync()
+    {
+        var board = BoardManager.Instance;
+        if (board == null)
+            return;
+        if (Data.CardRemoval?.HasCardsPendingRemoval() == true && Data.TransitionIn != null)
+            await Il2CppTasks.AwaitAsync(
+                Data.TransitionIn.TryProcessCardsPendingRemoval(false, false),
+                "Finish opponent removal"
+            );
+        board.ToggleOpponentPortrait(false);
+        board.HideOpponentCarpet();
+        Hide(board.GetAnchor(AnchorSide.Opponent, AnchorType.Board)?.gameObject);
+        Hide(Data.OpponentSkillPresenationManager?.gameObject);
+        Hide(board.battleFrame);
+        Hide(board.merchantFrame);
+        Hide(board.opponentStashAnchor?.gameObject);
+        Hide(board.opponentBankAnchor?.gameObject);
+    }
+
+    private void Hide(UnityEngine.GameObject? root)
+    {
+        if (root == null || !root.activeSelf)
+            return;
+        _hiddenOpponentUi.Add(root);
+        root.SetActive(false);
+    }
+
+    protected override void RestoreOpponentUi()
+    {
+        foreach (var root in _hiddenOpponentUi)
+            if (root is { WasCollected: false } && root != null)
+                root.SetActive(true);
+        _hiddenOpponentUi.Clear();
+    }
+
     protected override void ReleaseScene()
     {
         try

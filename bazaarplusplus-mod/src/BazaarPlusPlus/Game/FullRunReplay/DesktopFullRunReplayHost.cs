@@ -514,9 +514,12 @@ internal sealed class DesktopFullRunReplayHost(
             );
             card.LeftSocketId = EContainerSocketId.Socket_5;
         }
-        if (BoardMethod("EnsureCurrentEncounterPortraitAsync")?.Invoke(board, null) is Task restore)
-            await restore;
+        await EnsureEncounterPortraitAsync(board);
     }
+
+    internal static Task EnsureEncounterPortraitAsync(BoardManager board) =>
+        BoardMethod("EnsureCurrentEncounterPortraitAsync")?.Invoke(board, null) as Task
+        ?? Task.CompletedTask;
 
     protected override async Task InjectAndWaitAsync(
         PvpBattleManifest manifest,
@@ -575,6 +578,41 @@ internal sealed class DesktopFullRunReplayHost(
         PlaybackUiState.InitializedBoardUiControllers.Clear();
         ReplayOpeningStateRestorer.Cleanup();
         _opponent.Cleanup(battleId);
+    }
+
+    private readonly List<UnityEngine.GameObject> _hiddenOpponentUi = new();
+
+    protected override async Task FinishRunAsync()
+    {
+        var board = Singleton<BoardManager>.Instance;
+        if (board == null)
+            return;
+        if (Data.CardRemoval?.HasCardsPendingRemoval() == true && Data.TransitionIn != null)
+            await Data.TransitionIn.TryProcessCardsPendingRemoval(false, false);
+        board.ToggleOpponentPortrait(false);
+        board.HideOpponentCarpet();
+        Hide(board.GetAnchor(AnchorSide.Opponent, AnchorType.Board)?.gameObject);
+        Hide(Data.OpponentSkillPresenationManager?.gameObject);
+        Hide(board.battleFrame);
+        Hide(board.merchantFrame);
+        Hide(board.opponentStashAnchor?.gameObject);
+        Hide(board.opponentBankAnchor?.gameObject);
+    }
+
+    private void Hide(UnityEngine.GameObject? root)
+    {
+        if (root == null || !root.activeSelf)
+            return;
+        _hiddenOpponentUi.Add(root);
+        root.SetActive(false);
+    }
+
+    protected override void RestoreOpponentUi()
+    {
+        foreach (var root in _hiddenOpponentUi)
+            if (root != null)
+                root.SetActive(true);
+        _hiddenOpponentUi.Clear();
     }
 
     protected override void ReleaseScene()

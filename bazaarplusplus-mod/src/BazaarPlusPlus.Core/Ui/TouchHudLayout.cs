@@ -149,7 +149,6 @@ public static class TouchHudLayout
 
         TouchRect exitButton;
         bool anchored;
-        float availableRight;
         if (
             gear is { } g
             && float.IsFinite(g.Left)
@@ -164,23 +163,39 @@ public static class TouchHudLayout
             // native wall-clock text immediately to the left of the gear.
             exitButton = ShortcutBelow(metrics, g);
             anchored = true;
-            availableRight = Math.Min(exitButton.Left, WallClockLeft(metrics, g)) - gap;
         }
         else
         {
             var size = metrics.MinTarget;
             exitButton = new TouchRect(safe.Right - size - gap, top, size, size);
             anchored = false;
-            availableRight = exitButton.Left - gap;
         }
 
-        var maxAllowedWidth = Math.Max(metrics.Dp(260), availableRight - safe.Left);
-        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), maxAllowedWidth);
-        var centeredLeft = safe.Left + (safe.Width - width) / 2f;
-        var left = Math.Clamp(centeredLeft, safe.Left, Math.Max(safe.Left, availableRight - width));
-        var plaque = new TouchRect(left, top, width, height);
-        var drawer = new TouchRect(left, plaque.Bottom + metrics.Dp(4), width, height);
+        var gutter = metrics.Dp(4);
+        var clockWidth = metrics.Dp(80) + 2 * metrics.MinTarget;
+        var width = Math.Min(
+            metrics.Dp(FullRunPlaqueMaxWidthDp),
+            safe.Width - clockWidth - 3 * gutter
+        );
+        var left = safe.CenterX - (width + gutter + clockWidth) / 2;
+        var plaque = new TouchRect(left, safe.Bottom - height, width, height);
+        var drawer = new TouchRect(left, plaque.Top - gutter - height, width, height);
         return new FullRunReplayHudLayout(plaque, drawer, exitButton, anchored);
+    }
+
+    public static PlaybackLayout FullRunClock(TouchMetrics metrics)
+    {
+        var plaque = FullRunReplay(metrics, null).Plaque;
+        var time = new TouchRect(
+            plaque.Right + metrics.Dp(4),
+            plaque.Top,
+            metrics.Dp(80),
+            plaque.Height
+        );
+        var speed = time with { Left = time.Right, Width = metrics.MinTarget };
+        var pause = speed with { Left = speed.Right };
+        var controls = speed with { Width = 2 * speed.Width };
+        return new(time with { Width = time.Width + controls.Width }, time, controls, speed, pause);
     }
 }
 

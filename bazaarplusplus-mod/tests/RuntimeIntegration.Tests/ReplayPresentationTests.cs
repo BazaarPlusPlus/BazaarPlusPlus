@@ -15,6 +15,37 @@ namespace RuntimeIntegration.Tests;
 public sealed partial class CombatReplayStagingCompatibilityTests
 {
     [Fact]
+    public void ReplayGuardsSkipEmptyRevealBeforeAnimatorMutationAndLeaveLivePlayAlone()
+    {
+        Task result = Task.Delay(1);
+        Assert.True(FullRunRevealPatch.Prefix([], false, ref result));
+        Assert.True(FullRunPickerPatch.Prefix(null!));
+        using var guard = FullRunReplayGuard.Begin("empty-reveal");
+        Assert.True(FullRunRevealPatch.Prefix([], true, ref result));
+        Assert.False(FullRunRevealPatch.Prefix([], false, ref result));
+        Assert.True(result.IsCompletedSuccessfully);
+        var finish = Members(AccessTools.DeclaredMethod(typeof(FullRunDividerPatch), "Postfix"));
+        Assert.Contains(finish, m => m.Name == "Kill" && m.DeclaringType?.Name == "DOTween");
+    }
+
+    [Fact]
+    public void PedestalUsesTheNativeDropBeforeConsumingTheUpgradeAndRestoringMovement()
+    {
+        AssertAsyncOrder(
+            typeof(DesktopReplayActions),
+            "PlayPedestalAsync",
+            "CardController.ShowCard",
+            "PedestalState.HandleCardUpgradedEvent",
+            "PedestalState.HandleCardEnchantmentEvent",
+            "BootstrapManagerInitializer.WaitUntilAsync",
+            "CardController.EnableMovement"
+        );
+        var fit = Members(AccessTools.DeclaredMethod(typeof(HealthBarBinder), "FitOpponentFrame"));
+        Assert.Contains(fit, m => m.Name == "AboveBar");
+        Assert.Contains(fit, m => m.Name == "ScreenToWorldPoint");
+    }
+
+    [Fact]
     public void RewindAppliesFusionTierAndEnchantmentAndDisposesTheSelection()
     {
         var fusion = new GameSimEventCardFused(

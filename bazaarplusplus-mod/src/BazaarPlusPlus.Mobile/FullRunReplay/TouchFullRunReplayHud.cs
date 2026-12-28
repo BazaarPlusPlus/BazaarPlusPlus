@@ -103,7 +103,7 @@ internal sealed class TouchFullRunReplayHud(
             Bind(snapshot);
             _shown = snapshot;
         }
-        Highlight(snapshot.TargetHint(_chinese));
+        Highlight(snapshot.TargetHint(_chinese, hint => tryGetTargetWorldPosition(hint).HasValue));
     }
 
     private TouchRect? ReadGearBounds(IMobilePlatformPort port)
@@ -186,13 +186,13 @@ internal sealed class TouchFullRunReplayHud(
         _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
 
         var layout = TouchHudLayout.FullRunReplay(m, gear);
-        BuildTopPlaque(font, m, layout.Plaque);
+        BuildBottomPlaque(font, m, layout.Plaque);
         BuildDayDrawer(snapshot, font, m, layout.Drawer);
         BuildTopRightExitButton(m, layout, gear);
         BuildTargetBadge(font, m);
     }
 
-    private void BuildTopPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
+    private void BuildBottomPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
     {
         var plaque = TouchScreen.Child("Plaque", _root!.transform, area);
         DrawBronzeSurface(plaque, m);
@@ -224,7 +224,7 @@ internal sealed class TouchFullRunReplayHud(
         _dayToggle.navigation = new Navigation { mode = Navigation.Mode.None };
         UiActions.OnTap(_dayToggle, "full_run.days_toggle", ToggleDayDrawer);
         _dayToggleLabel = Label(toggleVisual, font, m.Sp(13), InGameTheme.AccentBright);
-        _dayToggleLabel.text = "D1 · 0h ▼";
+        _dayToggleLabel.text = "D1 · 0h ▲";
         x += toggleW + gap;
 
         Divider(plaque, new(x, divInset, divW, innerH - 2 * divInset));

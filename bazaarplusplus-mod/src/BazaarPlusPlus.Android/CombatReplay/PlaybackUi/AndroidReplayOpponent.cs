@@ -101,8 +101,12 @@ internal sealed class AndroidReplayOpponent
         if (boardManager.OpponentPortraitSocketController is { } socket && socket != null)
             portrait.AssignSocketController(socket);
         portrait.SetupHero();
+        portrait.boardSection = Il2CppBazaarBattleService.Models.BazaarBoard.ESections.Opponent;
+        portrait.socketOffset = portrait.mapOffset;
+        portrait.EnableXPBar(false);
+        portrait.SetArtLayerDefault();
         portrait.transform.SetLocalPositionAndRotation(
-            UnityEngine.Vector3.zero,
+            portrait.socketOffset,
             UnityEngine.Quaternion.identity
         );
         portrait.transform.localScale = UnityEngine.Vector3.one;

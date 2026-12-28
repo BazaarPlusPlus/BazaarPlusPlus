@@ -260,7 +260,14 @@ public sealed class TouchHudLayoutTests
             Assert.False(anchored.Plaque.Overlaps(anchored.ExitButton));
             Assert.False(anchored.Plaque.Overlaps(gear));
             Assert.True(anchored.Plaque.Right <= TouchHudLayout.WallClockLeft(metrics, gear));
-            Assert.True(anchored.Drawer.Top > anchored.Plaque.Bottom);
+            var clock = TouchHudLayout.FullRunClock(metrics);
+            Assert.True(safe.Contains(clock.Panel));
+            Assert.Equal(safe.Bottom, anchored.Plaque.Bottom, .01f);
+            Assert.Equal(clock.Panel.Top, anchored.Plaque.Top, .01f);
+            Assert.Equal(clock.Panel.Height, anchored.Plaque.Height, .01f);
+            Assert.True(clock.Panel.Left > anchored.Plaque.Right);
+            Assert.True(anchored.Drawer.Bottom < anchored.Plaque.Top);
+            Assert.True(anchored.Plaque.Width >= metrics.Dp(390));
             Assert.Equal(anchored.Plaque.Left, anchored.Drawer.Left, 0.01f);
             Assert.Equal(anchored.Plaque.Width, anchored.Drawer.Width, 0.01f);
         }

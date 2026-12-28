@@ -460,6 +460,20 @@ public sealed partial class FullRunReplayTests
         public bool PausedOnLeave;
         public bool FailRelease;
         public bool StorageOpen;
+        private bool _finished;
+
+        protected override Task FinishRunAsync()
+        {
+            _finished = true;
+            return Log("finish");
+        }
+
+        protected override void RestoreOpponentUi()
+        {
+            if (_finished)
+                owner.Events.Add("restore");
+            _finished = false;
+        }
 
         protected override bool IsInStash(string instanceId) => instanceId is "tool" or "dust";
 

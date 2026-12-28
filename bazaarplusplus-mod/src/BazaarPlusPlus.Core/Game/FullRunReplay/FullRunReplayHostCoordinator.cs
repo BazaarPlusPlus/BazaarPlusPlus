@@ -52,6 +52,10 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         await SetStorageOpenAsync(open);
     }
 
+    protected virtual Task FinishRunAsync() => Task.CompletedTask;
+
+    protected virtual void RestoreOpponentUi() { }
+
     protected abstract void ReleaseScene();
     protected abstract void ClearContext();
 
@@ -115,6 +119,13 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
             if (kind == FullRunMessageKind.GameStateSync && !fastForward && step.Index != 0)
                 await FlushCardsAsync(reset: false);
         }
+        // EndRun's live AppState transition is filtered, so nothing drains the final
+        // opponent removals. A seek must finish rebuilding before hiding those visuals.
+        if (step.Kind == FullRunReplayStepKind.EndRun)
+        {
+            await FlushCardsAsync(reset: true);
+            await FinishRunAsync();
+        }
     }
 
     // Fast-forward and setup batch their state syncs into one presentation rebuild.
@@ -144,6 +155,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     )
     {
         await SetStorageOpenAsync(false);
+        RestoreOpponentUi();
         _previousEntities = SnapshotCards();
         await ResetBoardAsync();
         for (var i = 0; i <= targetIndex; i++)
@@ -270,6 +282,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 finally
                 {
                     CombatStatus?.ResetPlayback();
+                    RestoreOpponentUi();
                     ReleaseScene();
                 }
             }

@@ -44,7 +44,26 @@ public sealed record FullRunReplayHudSnapshot(
     public bool CanPlayPvp => Phase == Ready && CurrentStep?.PvpBattle?.HasLocalPayload == true;
 
     public FullRunReplayTargetHint? TargetHint(bool chinese) =>
-        Phase == Ready ? FullRunReplayTargetHint.From(UpcomingStep, chinese) : null;
+        Phase == Ready
+        || Phase == Stepping
+            && UpcomingStep?.Kind == FullRunReplayStepKind.CommitToPedestal
+            && ReferenceEquals(FullRunReplayGuard.LiveStep, UpcomingStep)
+            ? FullRunReplayTargetHint.From(UpcomingStep, chinese)
+            : null;
+
+    public FullRunReplayTargetHint? TargetHint(
+        bool chinese,
+        Func<FullRunReplayTargetHint, bool> visible
+    )
+    {
+        var next = TargetHint(chinese);
+        return
+            CurrentStep?.Kind == FullRunReplayStepKind.CommitToPedestal
+            && next is { Kind: FullRunReplayStepKind.SelectEncounter } pick
+            && !visible(pick)
+            ? FullRunReplayTargetHint.From(CurrentStep, chinese)
+            : next;
+    }
 
     public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
 }
