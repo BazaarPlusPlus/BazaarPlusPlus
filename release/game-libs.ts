@@ -28,7 +28,6 @@ import {
   checkGameLibsLock,
   fetchAndroidInput,
   fetchInteropSnapshot,
-  lockedInteropEntry,
   publishInteropSnapshot,
   uploadApks
 } from './interop-snapshot.ts';
@@ -48,6 +47,7 @@ import {
   interopKey,
   isInteropPlatform,
   lockKey,
+  lockedInteropEntry,
   managedEntries,
   readGameLibsLock,
   validateGameLibsLock

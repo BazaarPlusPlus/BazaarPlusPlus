@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import { sha256File } from './android-apk.ts';
 import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
-import { androidInputKey, lockedInteropEntry } from './interop-snapshot.ts';
 import { WORKSPACE_ROOT } from './product.ts';
 import type { ObjectStore } from './r2-store.ts';
 import {
   PUBLISHER_KEY,
+  androidInputKey,
   isApkEtag,
+  lockedInteropEntry,
   writeGameLibsLockEntry
 } from './snapshot-lock.ts';
 import type { InteropLockEntry } from './snapshot-lock.ts';

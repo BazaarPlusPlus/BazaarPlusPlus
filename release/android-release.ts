@@ -29,10 +29,14 @@ import {
   fetchInteropSnapshot,
   interopDirectoryDigest,
   interopDirectoryRecords,
-  isLockedLoader,
-  lockedInteropEntry
+  isLockedLoader
 } from './interop-snapshot.ts';
-import { ANDROID_SOURCES, PUBLISHER_KEY, interopKey } from './snapshot-lock.ts';
+import {
+  ANDROID_SOURCES,
+  PUBLISHER_KEY,
+  interopKey,
+  lockedInteropEntry
+} from './snapshot-lock.ts';
 import { sha256File } from './android-apk.ts';
 import {
   CARRIED_RELEASE_DIR,

@@ -16,25 +16,30 @@ import { putReplaceable } from './r2-store.ts';
 import type { ObjectStore } from './r2-store.ts';
 import {
   hash,
-  isSha256,
   jsonBytes,
   readSnapshotManifest,
   tar
 } from './snapshot-files.ts';
 import type { ExecFileError } from './snapshot-files.ts';
 import {
+  ANDROID_INPUTS,
   ANDROID_SOURCES,
+  androidInputKey,
   assertLockEntry,
   gameVersionKey,
+  interopBlobKey,
   interopKey,
   interopManifestKey,
   interopSnapshotDirectory,
   lockWarnings,
+  lockedInteropEntry,
   managedEntries,
   readGameLibsLock,
   writeGameLibsLockEntry
 } from './snapshot-lock.ts';
 import type {
+  AndroidInput,
+  AndroidInputKind,
   AndroidSource,
   GameLibsLock,
   InteropLockEntry,
@@ -51,35 +56,6 @@ export interface InteropSnapshotManifest extends InteropLockEntry {
   channel: AndroidSource;
 }
 
-export type AndroidInputKind =
-  | 'apk'
-  | 'loader'
-  | 'patcher'
-  | 'unityDeps'
-  | 'cpp2il';
-
-export interface AndroidInput {
-  extension: string;
-  sha256s: (entry: InteropLockEntry) => string[];
-}
-
-export const ANDROID_INPUTS: Readonly<Record<AndroidInputKind, AndroidInput>> =
-  Object.freeze({
-    apk: {
-      extension: '.apk',
-      sha256s: (entry) => [entry.apkSha256, ...entry.splitApkSha256s]
-    },
-    loader: { extension: '.zip', sha256s: (entry) => [entry.loader.sha256] },
-    patcher: {
-      extension: '.tar.gz',
-      sha256s: (entry) => [entry.patcher.sha256]
-    },
-    unityDeps: {
-      extension: '.zip',
-      sha256s: (entry) => [entry.unityDeps.sha256]
-    },
-    cpp2il: { extension: '', sha256s: (entry) => [entry.cpp2ilSha256] }
-  });
 // Where the Loader Release keeps the managed assemblies a host compiles
 // against; build/InteropPath.props names the same directory.
 export const LOADER_MANAGED_DIRECTORY =
@@ -88,28 +64,6 @@ export const LOADER_MARKER = '.bpp-loader-sha256';
 // Local paths of the inputs a capture read, so publish can upload them without
 // copying a multi-gigabyte APK under game-libs/. Never uploaded.
 const SOURCES_FILE = 'sources.json';
-
-function inputKind(kind: AndroidInputKind): AndroidInput {
-  if (!Object.hasOwn(ANDROID_INPUTS, kind))
-    throw new Error(
-      `Unknown Android input '${kind}'; expected ${Object.keys(ANDROID_INPUTS).join(', ')}`
-    );
-  return ANDROID_INPUTS[kind];
-}
-
-export function interopBlobKey(sha256: string): string {
-  if (!isSha256(sha256)) throw new Error('Invalid interop sha256');
-  return `game-libs/interop/${sha256}.tar.gz`;
-}
-
-export function androidInputKey(
-  kind: AndroidInputKind,
-  sha256: string
-): string {
-  const { extension } = inputKind(kind);
-  if (!isSha256(sha256)) throw new Error(`Invalid ${kind} sha256`);
-  return `game-libs/${kind}/${sha256}${extension}`;
-}
 
 export function loaderDirectory(modRoot: string, tag: string): string {
   return path.join(modRoot, 'game-libs', `loader-${tag}`);
@@ -120,11 +74,12 @@ function androidInputFile(
   kind: AndroidInputKind,
   sha256: string
 ): string {
+  const { extension }: AndroidInput = ANDROID_INPUTS[kind];
   return path.join(
     modRoot,
     'game-libs',
     'inputs',
-    `${kind}-${sha256}${inputKind(kind).extension}`
+    `${kind}-${sha256}${extension}`
   );
 }
 
@@ -888,19 +843,6 @@ function verifiedInteropSnapshot(
   return { directory, interop };
 }
 
-export function lockedInteropEntry(
-  workspaceRoot: string,
-  source: AndroidSource
-): InteropLockEntry {
-  const key = interopKey(source);
-  const entry = readGameLibsLock(workspaceRoot).entries[key];
-  if (entry === null)
-    throw new Error(
-      `Lock entry ${key} is empty; capture it with 'just mod::snapshot-android <APK>...', publish it with 'just mod::publish android ${source}', and commit the lock`
-    );
-  return entry;
-}
-
 function packInteropArchive(snapshotDirectory: string, temp: string): string {
   const archive = path.join(temp, 'interop.tar.gz');
   tar(
@@ -1173,7 +1115,7 @@ export async function fetchLockedAndroidInput({
   const entry = lockedInteropEntry(workspaceRoot, source);
   const store = lazyStore(storeFactory, STORE_REMEDY);
   const files: string[] = [];
-  for (const sha256 of inputKind(kind).sha256s(entry))
+  for (const sha256 of ANDROID_INPUTS[kind].sha256s(entry))
     files.push(await fetchAndroidInput({ modRoot, kind, sha256, store, log }));
   return files;
 }

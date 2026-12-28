@@ -12,15 +12,12 @@ import type { AndroidManifestVersion } from './android-apk.ts';
 import { cliMain } from './game-libs.ts';
 import type { CliOptions } from './game-libs.ts';
 import {
-  ANDROID_INPUTS,
   LOADER_MANAGED_DIRECTORY,
-  androidInputKey,
   assertPortableInteropArchive,
   captureInteropSnapshot,
   checkGameLibsLock,
   fetchInteropSnapshot,
   fetchLockedAndroidInput,
-  interopBlobKey,
   interopDirectoryDigest,
   prepareInteropCommand,
   publishInteropSnapshot,
@@ -40,6 +37,8 @@ import type { ApkHeadFetch } from './official-apk.ts';
 import {
   GAME_LIBS_LOCK_PATH,
   PUBLISHER_KEY,
+  androidInputKey,
+  interopBlobKey,
   lockKeys,
   managedEntries,
   readGameLibsLock
@@ -510,15 +509,10 @@ test('publish stores every pinned input by content; fetch restores interop and l
     log: (line) => logs.push(line)
   });
   expect(published.manifestKey).toBe('game-libs/android-publisher-12825.json');
-  expect(androidInputKey('apk', entry.apkSha256)).toBe(
-    `game-libs/apk/${entry.apkSha256}.apk`
-  );
+  expect(store.objects.has(androidInputKey('apk', entry.apkSha256))).toBe(true);
   expect(
     store.objects.get(androidInputKey('loader', entry.loader.sha256))
   ).toEqual(fs.readFileSync(tools.loader));
-  expect(ANDROID_INPUTS.unityDeps.sha256s(entry)).toEqual([
-    entry.unityDeps.sha256
-  ]);
   expect(
     store.objects.get(`game-libs/unityDeps/${entry.unityDeps.sha256}.zip`)
   ).toEqual(fs.readFileSync(tools.unityDeps));

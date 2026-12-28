@@ -1,4 +1,4 @@
-import { lockedInteropEntry } from './interop-snapshot.ts';
+import { lockedInteropEntry } from './snapshot-lock.ts';
 import { WORKSPACE_ROOT } from './product.ts';
 
 const STORE_URL =

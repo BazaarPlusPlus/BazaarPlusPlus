@@ -2,21 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { GAME_LIBS_BUCKET } from './game-assembly-snapshot.ts';
-import { androidInputKey, interopBlobKey } from './interop-snapshot.ts';
 import { managedChunkKey } from './managed-payload-chunks.ts';
 import {
   GAME_LIBS_LOCK_PATH,
-  interopManifestKey,
-  snapshotBlobKey,
-  snapshotManifestKey,
+  gameLibsManifestFamily,
+  lockReferencedKeys,
   readGameLibsLock,
   validateGameLibsLock
 } from './snapshot-lock.ts';
-import type {
-  GameLibsLock,
-  InteropLockEntry,
-  ManagedLockEntry
-} from './snapshot-lock.ts';
+import type { GameLibsLock } from './snapshot-lock.ts';
 import {
   credentialsFromApiToken,
   RELEASE_BUCKET,
@@ -98,31 +92,6 @@ function manifestReferences(
   );
 }
 
-function currentGameLibManifestKeys(lock: GameLibsLock): Set<string> {
-  const keys = new Set<string>();
-  for (const [name, entry] of Object.entries(lock.entries)) {
-    if (entry === null) continue;
-    if (name.startsWith('android-')) {
-      keys.add(
-        interopManifestKey(
-          name.slice('android-'.length) as 'publisher' | 'play',
-          (entry as InteropLockEntry).versionCode
-        )
-      );
-    } else {
-      const [platform, channel] = name.split('-');
-      keys.add(
-        snapshotManifestKey(
-          platform,
-          channel,
-          (entry as ManagedLockEntry).gameVersion
-        )
-      );
-    }
-  }
-  return keys;
-}
-
 function sortNewest(left: R2ObjectSummary, right: R2ObjectSummary): number {
   const leftTime = left.lastModified?.getTime() ?? 0;
   const rightTime = right.lastModified?.getTime() ?? 0;
@@ -135,23 +104,12 @@ function sortNewest(left: R2ObjectSummary, right: R2ObjectSummary): number {
 async function planGameLibs(options: GcOptions): Promise<GcManifest> {
   const objects = await listAll(options.store, 'game-libs/');
   const lock = options.lock ?? readGameLibsLock(WORKSPACE_ROOT);
-  const current = currentGameLibManifestKeys(lock);
-  const manifests = objects.filter(
-    ({ key }) =>
-      current.has(key) ||
-      /^game-libs\/(?:macos|windows|android)-(?:online|staging|ptr|publisher|play)-.+\.json$/.test(
-        key
-      )
-  );
+  const { manifests: keptManifestKeys, blobs } = lockReferencedKeys(lock);
   const keepPrevious = options.keepPrevious ?? 1;
-  const keptManifestKeys = new Set(current);
   const byFamily = new Map<string, R2ObjectSummary[]>();
-  for (const object of manifests) {
-    if (current.has(object.key)) continue;
-    const family =
-      /^game-libs\/((?:macos|windows)-(?:online|staging|ptr)|android-(?:publisher|play))-/.exec(
-        object.key
-      )?.[1];
+  for (const object of objects) {
+    if (keptManifestKeys.has(object.key)) continue;
+    const family = gameLibsManifestFamily(object.key);
     if (family) byFamily.set(family, [...(byFamily.get(family) ?? []), object]);
   }
   for (const group of byFamily.values())
@@ -164,7 +122,7 @@ async function planGameLibs(options: GcOptions): Promise<GcManifest> {
     if (!object) throw new Error(`R2 GC cannot read game-libs manifest ${key}`);
     manifestBodies.push({ key, bytes: object.bytes });
   }
-  const keep = new Set<string>(keptManifestKeys);
+  const keep = new Set([...keptManifestKeys, ...blobs]);
   const allKeys = objects.map(({ key }) => key);
   for (const manifest of manifestBodies) {
     for (const key of manifestReferences(
@@ -172,20 +130,6 @@ async function planGameLibs(options: GcOptions): Promise<GcManifest> {
       allKeys
     ))
       keep.add(key);
-  }
-  for (const [name, entry] of Object.entries(lock.entries)) {
-    if (entry === null) continue;
-    if (name.startsWith('android-')) {
-      const android = entry as InteropLockEntry;
-      keep.add(androidInputKey('apk', android.apkSha256));
-      for (const sha of android.splitApkSha256s)
-        keep.add(androidInputKey('apk', sha));
-      keep.add(interopBlobKey(android.interopSha256));
-      keep.add(androidInputKey('loader', android.loader.sha256));
-      keep.add(androidInputKey('patcher', android.patcher.sha256));
-      keep.add(androidInputKey('unityDeps', android.unityDeps.sha256));
-      keep.add(androidInputKey('cpp2il', android.cpp2ilSha256));
-    } else keep.add(snapshotBlobKey((entry as ManagedLockEntry).sha256));
   }
   return makeManifest(
     'game-libs',
