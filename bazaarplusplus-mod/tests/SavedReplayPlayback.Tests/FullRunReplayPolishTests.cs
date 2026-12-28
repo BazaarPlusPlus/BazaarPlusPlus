@@ -50,12 +50,13 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(FullRunDock.ReplayWidth * scale, dock.Width, .001f);
         Assert.Equal(clock.Height, dock.Height);
         Assert.Equal(clock.Bottom, dock.Bottom);
+        CheckUpperRows(dock);
     }
 
     [Theory]
     [InlineData(580, 1)]
     [InlineData(261, .5f)]
-    public void RightInsetShrinksPreviewBeforeControls(float available, float expectedScale)
+    public void RightInsetShrinksTrackBeforeControls(float available, float expectedScale)
     {
         var clock = new CombatStatusBarBounds(761, 31, 218, 46);
         var right = clock.Right + 2 * FullRunDock.Gap + available;
@@ -64,7 +65,82 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(expectedScale, dock.Scale);
         Assert.True(dock.Left > clock.Right && dock.Left + dock.Width < right);
         Assert.Equal(clock.Bottom, dock.Bottom);
+        CheckUpperRows(dock);
         Assert.Equal(clock.Height, dock.Height);
+    }
+
+    private static void CheckUpperRows(FullRunDock dock)
+    {
+        var action = dock.Upper(false);
+        var drawer = dock.Upper(true);
+        foreach (var upper in new[] { action, drawer })
+        {
+            Assert.Equal(dock.Left, upper.Left);
+            Assert.Equal(dock.Left + dock.Width, upper.Left + upper.Width);
+            Assert.Equal(dock.Scale, upper.Scale);
+            Assert.Equal(dock.Bottom + dock.Height + 6 * dock.Scale, upper.Bottom, .001f);
+        }
+        Assert.Equal(30 * dock.Scale, action.Height);
+        Assert.Equal(40 * dock.Scale, drawer.Height);
+    }
+
+    [Theory]
+    [InlineData(12, 0, 0)]
+    [InlineData(0, -1, 0)]
+    [InlineData(int.MinValue, 444, 0)]
+    [InlineData(-1, 444, 0)]
+    [InlineData(0, 444, 1)]
+    [InlineData(35, 444, 36)]
+    [InlineData(443, 444, 444)]
+    [InlineData(int.MaxValue, 444, 444)]
+    [InlineData(0, 1, 1)]
+    public void ProgressUsesTheDisplayedStepAndStaysInsideTheTrack(int index, int total, int step)
+    {
+        var hud = new FullRunReplayHudSnapshot(
+            FullRunReplayPhase.Ready,
+            index,
+            total,
+            null,
+            null,
+            null
+        );
+        Assert.Equal(step, hud.StepNumber);
+        Assert.InRange(hud.StepProgress, 0f, 1f);
+        Assert.Equal(total <= 0 ? 0f : (float)step / total, hud.StepProgress);
+    }
+
+    [Theory]
+    [InlineData("Dooley (Bronze)", "Dooley", "Dooley (Bronze)")]
+    [InlineData("DOOLEY", "Dooley", "DOOLEY")]
+    [InlineData("Alice (Bronze)", "Dooley", "Alice (Bronze) (Dooley)")]
+    [InlineData("Alice (Dooley)", "Dooley", "Alice (Dooley)")]
+    [InlineData("Maker", "Mak", "Maker (Mak)")]
+    [InlineData("Alice", null, "Alice")]
+    public void PvpKeepsRankAndOnlyAddsMissingHeroNames(string name, string? hero, string expected)
+    {
+        var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[7] with
+        {
+            PvpBattle = new("battle", 1, 6, name, hero, null, true),
+        };
+        Assert.Equal($"PvP: vs {expected}", step.FormatUpcomingAction(false));
+        Assert.Equal($"PvP：vs {expected}", step.FormatUpcomingAction(true));
+    }
+
+    [Fact]
+    public void TheUpperRowSwitchesInPlaceAndRestoresTheActionOnCollapse()
+    {
+        var drawer = new FullRunReplayDrawerState();
+        Assert.True(drawer.ShowAction);
+        Assert.True(drawer.Toggle(12));
+        Assert.False(drawer.ShowAction);
+        Assert.False(drawer.Toggle(12));
+        Assert.True(drawer.ShowAction);
+        drawer.Toggle(12);
+        drawer.OnDaySelected();
+        Assert.True(drawer.ShowAction);
+        drawer.Toggle(12);
+        drawer.OnPhaseChanged(FullRunReplayPhase.PlayingPve);
+        Assert.True(drawer.ShowAction);
     }
 
     [Theory]

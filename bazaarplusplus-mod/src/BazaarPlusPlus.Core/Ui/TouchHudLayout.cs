@@ -140,13 +140,14 @@ public static class TouchHudLayout
 
     public const float FullRunPlaqueHeightDp = 48f;
 
-    // Three controls, step count and enough space for the action preview.
+    // Three controls, step count and room for the progress track.
     private const float FullRunPlaqueMinWidthDp = 390f;
 
     public static FullRunReplayHudLayout FullRunReplay(
         TouchMetrics metrics,
         TouchRect? gear,
-        TouchRect? clock
+        TouchRect? clock,
+        TouchRect? vault = null
     )
     {
         var safe = metrics.SafeArea;
@@ -180,14 +181,25 @@ public static class TouchHudLayout
 
         var gutter = metrics.Dp(4);
         var minWidth = metrics.Dp(FullRunPlaqueMinWidthDp);
-        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), safe.Width - 2 * gutter);
-        var left = safe.CenterX - width / 2;
         var bottom = safe.Bottom;
-        if (clock is { } panel && panel.Bottom > bottom - 2 * height - 2 * gutter)
+        var right = safe.Right;
+        var band = 2 * height + 2 * gutter;
+        // A clock beside the vault does not reserve the vault's own footprint.
+        if (vault is { } bank && FitsBesideVault(metrics, bank) && bank.Bottom > bottom - band)
+        {
+            if (bank.Left - safe.Left >= minWidth + 2 * gutter)
+                right = Math.Min(right, bank.Left);
+            else
+                bottom = bank.Top - gutter;
+        }
+
+        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), right - safe.Left - 2 * gutter);
+        var left = Math.Min(safe.CenterX - width / 2, right - gutter - width);
+        if (clock is { } panel && panel.Bottom > bottom - band && panel.Top < bottom)
         {
             // The ordinary touch clock usually sits beside the vault at the far right.
-            var after = safe.Right - panel.Right - 2 * gutter;
-            var before = panel.Left - safe.Left - 2 * gutter;
+            var after = right - panel.Right - 2 * gutter;
+            var before = Math.Min(panel.Left, right) - safe.Left - 2 * gutter;
             if (after >= minWidth - .01f)
             {
                 width = Math.Min(width, after);
@@ -196,7 +208,7 @@ public static class TouchHudLayout
             else if (before >= minWidth - .01f)
             {
                 width = Math.Min(width, before);
-                left = panel.Left - gutter - width;
+                left = Math.Min(panel.Left, right) - gutter - width;
             }
             else
                 bottom = panel.Top - gutter;
@@ -204,7 +216,36 @@ public static class TouchHudLayout
 
         var plaque = new TouchRect(left, bottom - height, width, height);
         var drawer = new TouchRect(left, plaque.Top - gutter - height, width, height);
-        return new FullRunReplayHudLayout(plaque, drawer, exitButton, anchored);
+        var actionHeight = metrics.Dp(30);
+        var action = drawer with { Top = drawer.Bottom - actionHeight, Height = actionHeight };
+        return new FullRunReplayHudLayout(plaque, action, drawer, exitButton, anchored);
+    }
+
+    // Local to the plaque. Only the visuals are inset, never the button hit areas.
+    public static FullRunControls FullRunRow(TouchMetrics m, TouchRect plaque)
+    {
+        var pad = m.Dp(6);
+        var gap = m.Dp(4);
+        var height = plaque.Height;
+        var toggle = new TouchRect(
+            pad,
+            0,
+            Math.Clamp(plaque.Width * .21f, m.Dp(96), m.Dp(120)),
+            height
+        );
+        var nextWidth = Math.Clamp(plaque.Width * .19f, m.Dp(88), m.Dp(108));
+        var next = new TouchRect(plaque.Width - pad - nextWidth, 0, nextWidth, height);
+        var previous = new TouchRect(next.Left - gap - m.MinTarget, 0, m.MinTarget, height);
+        var left = new TouchRect(toggle.Right + gap, m.Dp(8), m.Dp(1), height - m.Dp(16));
+        var right = left with { Left = previous.Left - gap - left.Width };
+        var count = new TouchRect(right.Left - gap - m.Dp(54), 0, m.Dp(54), height);
+        var track = new TouchRect(
+            left.Right + gap,
+            (height - m.Dp(8)) / 2,
+            Math.Max(0, count.Left - left.Right - 2 * gap),
+            m.Dp(8)
+        );
+        return new(toggle, left, track, count, right, previous, next);
     }
 
     // Saved playback may not have spawned the vault yet. Reserve a compact clock until it does.
@@ -232,8 +273,19 @@ public static class TouchHudLayout
     }
 }
 
+public readonly record struct FullRunControls(
+    TouchRect Toggle,
+    TouchRect LeftDivider,
+    TouchRect Progress,
+    TouchRect Count,
+    TouchRect RightDivider,
+    TouchRect Previous,
+    TouchRect Next
+);
+
 public readonly record struct FullRunReplayHudLayout(
     TouchRect Plaque,
+    TouchRect Action,
     TouchRect Drawer,
     TouchRect ExitButton,
     bool ExitAnchoredToGear

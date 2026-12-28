@@ -8,6 +8,7 @@ using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure.DesktopKit;
 using BazaarPlusPlus.Infrastructure.UiTokens;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using TheBazaar;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -26,8 +27,8 @@ internal sealed class DesktopFullRunReplayHud(
     internal const float PlaqueWidth = FullRunDock.ReplayWidth;
     internal const float PlaqueHeight = FullRunDock.ReplayHeight;
     private RectTransform _plaque = null!;
-    internal const float DrawerGap = 6f;
-    internal const float DrawerHeight = 40f;
+    private RectTransform _upper = null!;
+    private FullRunProgressBar _progress = null!;
     internal const int FallbackSortingOrder = 145;
     private const float FallbackExitSize = 44f;
     private const float FallbackExitOffset = 16f;
@@ -102,6 +103,7 @@ internal sealed class DesktopFullRunReplayHud(
             Bind(snapshot);
             _shown = snapshot;
         }
+        _progress.Tick();
         Highlight(
             snapshot.TargetHint(
                 _chinese,
@@ -163,7 +165,7 @@ internal sealed class DesktopFullRunReplayHud(
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
         BuildBottomPlaque(kit);
-        BuildDayDrawer(snapshot, kit);
+        BuildUpperRow(snapshot, kit);
         BuildTopRightExitButton(kit);
         BuildTargetBadge(kit);
         CombatStatusBar.CombatStatusBar.BoundsChanged += PlaceBottomDock;
@@ -201,7 +203,7 @@ internal sealed class DesktopFullRunReplayHud(
         var dock = FullRunDock.Place(clock, viewport.xMax, reference);
         if (dock.Scale <= 0)
         {
-            _plaque.localScale = _drawer.localScale = Vector3.zero;
+            _plaque.localScale = _upper.localScale = Vector3.zero;
             return;
         }
         if (
@@ -216,11 +218,13 @@ internal sealed class DesktopFullRunReplayHud(
         var scale = dock.Scale / canvas.scaleFactor;
         var width = dock.Width / dock.Scale;
         _plaque.sizeDelta = new Vector2(width, dock.Height / dock.Scale);
-        _drawer.sizeDelta = new Vector2(width, DrawerHeight);
-        _plaque.localScale = _drawer.localScale = Vector3.one * scale;
+        var upper = dock.Upper(_drawerState.IsExpanded);
+        _upper.sizeDelta = new Vector2(width, upper.Height / dock.Scale);
+        _plaque.localScale = _upper.localScale = Vector3.one * scale;
         _plaque.anchoredPosition = point - root.rect.min;
-        _drawer.anchoredPosition =
-            _plaque.anchoredPosition + Vector2.up * ((_plaque.sizeDelta.y + DrawerGap) * scale);
+        _upper.anchoredPosition =
+            _plaque.anchoredPosition
+            + Vector2.up * ((upper.Bottom - dock.Bottom) / canvas.scaleFactor);
     }
 
     private void BuildBottomPlaque(DesktopKit kit)
@@ -249,24 +253,9 @@ internal sealed class DesktopFullRunReplayHud(
 
         AddVerticalDivider(row);
 
-        _preview = kit.Text(
-            row,
-            "",
-            KitTextRole.Meta,
-            InGameTheme.Ink,
-            TextAlignmentOptions.MidlineLeft
-        );
-        _preview.name = "Action";
-        _preview.richText = false;
-        _preview.fontSize = 15f;
-        _preview.textWrappingMode = TextWrappingModes.Normal;
-        _preview.overflowMode = TextOverflowModes.Ellipsis;
-        _preview.maxVisibleLines = 2;
-        StyleHudText(_preview, 0.14f);
-        var previewLayout = _preview.gameObject.AddComponent<LayoutElement>();
-        previewLayout.minWidth = 140f;
-        previewLayout.flexibleWidth = 1f;
-        previewLayout.preferredHeight = 38f;
+        var track = DesktopKit.Rect(row, "Progress");
+        DesktopKit.Size(track, 140f, 9f).flexibleWidth = 1f;
+        _progress = new FullRunProgressBar(track, 1f);
 
         _count = kit.Text(
             row,
@@ -304,14 +293,33 @@ internal sealed class DesktopFullRunReplayHud(
         ConfigureCompactButton(_next, width: 108f, height: 34f, fontSize: 15f, padX: 8);
     }
 
-    private void BuildDayDrawer(FullRunReplayHudSnapshot snapshot, DesktopKit kit)
+    private void BuildUpperRow(FullRunReplayHudSnapshot snapshot, DesktopKit kit)
     {
-        _drawer = DesktopKit.Rect(_root!.transform, "DayDrawer");
-        _drawer.anchorMin = _drawer.anchorMax = Vector2.zero;
-        _drawer.pivot = new Vector2(0.5f, 0f);
-        _drawer.sizeDelta = new Vector2(PlaqueWidth, DrawerHeight);
-        AddBronzePlaque(_drawer, kit);
+        _upper = DesktopKit.Rect(_root!.transform, "UpperRow");
+        _upper.anchorMin = _upper.anchorMax = Vector2.zero;
+        _upper.pivot = new Vector2(.5f, 0);
+        _upper.sizeDelta = new Vector2(PlaqueWidth, FullRunDock.ActionHeight);
+        AddBronzePlaque(_upper, kit);
 
+        _preview = kit.Text(
+            _upper,
+            "",
+            KitTextRole.Meta,
+            InGameTheme.Ink,
+            TextAlignmentOptions.Midline
+        );
+        _preview.name = "Action";
+        _preview.richText = false;
+        _preview.fontSize = 15f;
+        _preview.textWrappingMode = TextWrappingModes.NoWrap;
+        _preview.overflowMode = TextOverflowModes.Ellipsis;
+        _preview.maxVisibleLines = 1;
+        StyleHudText(_preview, .14f);
+        var text = DesktopKit.Fill(_preview.rectTransform);
+        text.offsetMin = new Vector2(12, 0);
+        text.offsetMax = new Vector2(-12, 0);
+
+        _drawer = DesktopKit.Fill(DesktopKit.Rect(_upper, "DayDrawer"));
         var viewport = DesktopKit.Fill(DesktopKit.Rect(_drawer, "Viewport"));
         viewport.offsetMin = new Vector2(6f, 4f);
         viewport.offsetMax = new Vector2(-6f, -4f);
@@ -867,8 +875,9 @@ internal sealed class DesktopFullRunReplayHud(
 
     private void ApplyDrawerVisibility()
     {
-        if (_drawer != null)
-            _drawer.gameObject.SetActive(_drawerState.IsExpanded && _days.Count > 0);
+        _preview.gameObject.SetActive(_drawerState.ShowAction);
+        _drawer.gameObject.SetActive(_drawerState.IsExpanded);
+        PlaceBottomDock();
     }
 
     private void UpdateDayToggleLabel(FullRunReplayStep step)
@@ -899,7 +908,8 @@ internal sealed class DesktopFullRunReplayHud(
             )
         );
         NativeGameTypography.EnsureNativeTextCoverage(_preview, _preview.text);
-        _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
+        _progress.Set(s.StepProgress);
+        _count.text = $"{s.StepNumber}/{Math.Max(0, s.TotalSteps)}";
 
         var nextLabel = Localize(FullRunReplayHudText.FormatNextButton(s, _chinese));
         _next.Label = nextLabel;

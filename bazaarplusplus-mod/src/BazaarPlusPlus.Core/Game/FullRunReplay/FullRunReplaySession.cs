@@ -33,6 +33,8 @@ public sealed record FullRunReplayHudSnapshot(
 )
 {
     public IReadOnlyList<FullRunDaySegment> DaySegments { get; init; } = [];
+    public int StepNumber => TotalSteps <= 0 ? 0 : Math.Clamp(CurrentIndex, -1, TotalSteps - 1) + 1;
+    public float StepProgress => TotalSteps <= 0 ? 0 : (float)StepNumber / TotalSteps;
     public bool IsCurrentStepPlayablePvp { get; init; }
     public bool IsCurrentStepPlayablePve { get; init; }
     public bool IsCurrentStepPlayableCombat => IsCurrentStepPlayablePvp || IsCurrentStepPlayablePve;

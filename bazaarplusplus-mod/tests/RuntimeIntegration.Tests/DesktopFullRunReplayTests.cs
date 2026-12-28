@@ -420,6 +420,11 @@ public sealed partial class CombatReplayStagingCompatibilityTests
                 "Canvas.get_scaleFactor",
                 "Canvas.get_renderMode",
                 "Canvas.get_worldCamera",
+                "FullRunDock.Upper",
+                "FullRunReplayDrawerState.get_ShowAction",
+                "FullRunReplayHudSnapshot.get_StepProgress",
+                "FullRunProgressBar.Set",
+                "FullRunProgressBar.Tick",
                 "FullRunReplayDrawerState.Toggle",
                 "FullRunReplayDrawerState.OnPhaseChanged",
             }

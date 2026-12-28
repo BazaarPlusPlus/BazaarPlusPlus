@@ -245,8 +245,16 @@ public sealed class TouchHudLayoutTests
         var safe = metrics.SafeArea;
         foreach (var gear in Gears(metrics))
         {
-            var clock = TouchHudLayout.Playback(metrics, Bank(metrics));
-            var anchored = TouchHudLayout.FullRunReplay(metrics, gear, clock.Panel);
+            var vault = Bank(metrics);
+            var clock = TouchHudLayout.Playback(metrics, vault);
+            var anchored = TouchHudLayout.FullRunReplay(metrics, gear, clock.Panel, vault);
+            CheckReplayRows(metrics, anchored, clock.Panel);
+            foreach (var area in new[] { anchored.Plaque, anchored.Action, anchored.Drawer })
+            {
+                Assert.False(area.Overlaps(vault));
+                Assert.False(area.Overlaps(gear));
+                Assert.False(area.Overlaps(anchored.ExitButton));
+            }
             Assert.True(anchored.ExitAnchoredToGear);
             Assert.True(safe.Contains(anchored.Plaque));
             Assert.True(safe.Contains(anchored.Drawer));
@@ -291,6 +299,7 @@ public sealed class TouchHudLayoutTests
         var metrics = Metrics(name);
         var clock = TouchHudLayout.FullRunClock(metrics);
         var hud = TouchHudLayout.FullRunReplay(metrics, null, clock.Panel);
+        CheckReplayRows(metrics, hud, clock.Panel);
         Assert.True(hud.Plaque.Left > clock.Panel.Right);
         Assert.Equal(clock.Panel.Bottom, hud.Plaque.Bottom, .01f);
         Assert.True(hud.Plaque.Width >= metrics.Dp(390) - .01f);
@@ -304,6 +313,54 @@ public sealed class TouchHudLayoutTests
         }
     }
 
+    private static void CheckReplayRows(
+        TouchMetrics metrics,
+        FullRunReplayHudLayout hud,
+        TouchRect clock
+    )
+    {
+        var plaque = hud.Plaque;
+        foreach (var area in new[] { plaque, hud.Action, hud.Drawer })
+        {
+            Assert.True(metrics.SafeArea.Contains(area));
+            Assert.Equal(plaque.Left, area.Left);
+            Assert.Equal(plaque.Right, area.Right);
+            Assert.False(area.Overlaps(clock));
+        }
+        Assert.Equal(metrics.Dp(30), hud.Action.Height);
+        Assert.Equal(hud.Drawer.Bottom, hud.Action.Bottom, .01f);
+        Assert.True(hud.Action.Bottom < plaque.Top);
+        Assert.True(hud.Drawer.Height >= metrics.MinTarget);
+        var row = TouchHudLayout.FullRunRow(metrics, plaque);
+        var bounds = plaque with { Left = 0, Top = 0 };
+        foreach (var target in new[] { row.Toggle, row.Previous, row.Next })
+        {
+            Assert.True(bounds.Contains(target));
+            Assert.True(target.Width >= metrics.MinTarget && target.Height >= metrics.MinTarget);
+        }
+        Assert.True(row.Progress.Width > 0);
+        Assert.True(row.Toggle.Right < row.Progress.Left);
+        Assert.True(row.Progress.Right < row.Count.Left);
+        Assert.True(row.Count.Right < row.Previous.Left);
+        Assert.True(row.Previous.Right < row.Next.Left);
+    }
+
+    [Theory]
+    [InlineData(1600, 900)]
+    [InlineData(1920, 1080)]
+    [InlineData(1440, 900)]
+    [InlineData(1200, 900)]
+    [InlineData(3440, 1440)]
+    public void TouchReplayKeepsBothRowsAlignedAroundACenteredClock(float width, float height)
+    {
+        var metrics = TouchMetrics.From(width, height, 160, height, 0, 0, width, height);
+        var clock = new TouchRect(width / 2 - 110, height - 48, 220, 48);
+        var hud = TouchHudLayout.FullRunReplay(metrics, null, clock);
+        CheckReplayRows(metrics, hud, clock);
+        Assert.Equal(clock.Bottom, hud.Plaque.Bottom);
+        Assert.True(clock.Right < hud.Plaque.Left);
+    }
+
     [Theory]
     [InlineData(1600, true)]
     [InlineData(720, false)]
@@ -315,6 +372,7 @@ public sealed class TouchHudLayoutTests
         var metrics = TouchMetrics.From(width, 400, 160, 400, 0, 0, width, 400);
         var clock = new TouchRect(width / 2 - 100, 348, 200, 52);
         var hud = TouchHudLayout.FullRunReplay(metrics, null, clock);
+        CheckReplayRows(metrics, hud, clock);
         Assert.Equal(fits, hud.Plaque.Left > clock.Right);
         if (!fits)
             Assert.True(hud.Plaque.Bottom < clock.Top);

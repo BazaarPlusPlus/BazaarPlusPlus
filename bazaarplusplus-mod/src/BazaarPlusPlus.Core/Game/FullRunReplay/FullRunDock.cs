@@ -14,7 +14,18 @@ public readonly record struct FullRunDock(
     public const float ReplayWidth = 620;
     public const float ReplayHeight = 46;
     public const float Gap = 8;
-    private const float MinimumRowWidth = 522; // Controls, 140-wide preview, dividers, padding and gaps.
+    private const float MinimumRowWidth = 522; // Controls, 140-wide progress track, dividers, padding and gaps.
+
+    public const float DrawerGap = 6;
+    public const float ActionHeight = 30;
+    public const float DrawerHeight = 40;
+
+    public FullRunDock Upper(bool expanded) =>
+        this with
+        {
+            Bottom = Bottom + Height + DrawerGap * Scale,
+            Height = (expanded ? DrawerHeight : ActionHeight) * Scale,
+        };
 
     public static FullRunDock Place(
         CombatStatusBarBounds clock,
@@ -26,7 +37,7 @@ public readonly record struct FullRunDock(
         var available = Math.Max(0, viewportRight - Gap * viewportScale - left);
         var scale = Math.Min(viewportScale, clock.Height / ReplayHeight);
         var width = Math.Min(ReplayWidth * scale, available);
-        // Give up preview space first. Only shrink the controls if the row itself cannot fit.
+        // Give up track space first. Only shrink the controls if the row itself cannot fit.
         return new(
             left,
             clock.Bottom,

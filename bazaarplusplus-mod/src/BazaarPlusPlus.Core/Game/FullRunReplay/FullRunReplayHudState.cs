@@ -10,6 +10,7 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 public sealed class FullRunReplayDrawerState
 {
     public bool IsExpanded { get; private set; }
+    public bool ShowAction => !IsExpanded;
 
     public bool Toggle(int daySegmentCount)
     {

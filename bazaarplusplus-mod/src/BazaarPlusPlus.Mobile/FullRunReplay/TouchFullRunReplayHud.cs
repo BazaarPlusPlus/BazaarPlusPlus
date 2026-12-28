@@ -50,6 +50,8 @@ internal sealed class TouchFullRunReplayHud(
 
     private Button _dayToggle = null!;
     private TextMeshProUGUI _dayToggleLabel = null!;
+    private FullRunProgressBar _progress = null!;
+    private GameObject _actionRoot = null!;
     private TextMeshProUGUI _preview = null!;
     private TextMeshProUGUI _count = null!;
     private Button _prev = null!;
@@ -107,6 +109,7 @@ internal sealed class TouchFullRunReplayHud(
             Bind(snapshot);
             _shown = snapshot;
         }
+        _progress.Tick();
         Highlight(snapshot.TargetHint(_chinese, hint => tryGetTargetWorldPosition(hint).HasValue));
     }
 
@@ -189,8 +192,14 @@ internal sealed class TouchFullRunReplayHud(
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
         _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
 
-        var layout = TouchHudLayout.FullRunReplay(m, gear, _clock);
+        var layout = TouchHudLayout.FullRunReplay(
+            m,
+            gear,
+            _clock,
+            port.TryReadVault(UiKit.ReferenceResolution.y, out var vault) ? vault : null
+        );
         BuildBottomPlaque(font, m, layout.Plaque);
+        BuildActionBar(font, m, layout.Action);
         BuildDayDrawer(snapshot, font, m, layout.Drawer);
         BuildTopRightExitButton(m, layout, gear);
         BuildTargetBadge(font, m);
@@ -201,18 +210,8 @@ internal sealed class TouchFullRunReplayHud(
         var plaque = TouchScreen.Child("Plaque", _root!.transform, area);
         DrawBronzeSurface(plaque, m);
 
-        var pad = m.Dp(6);
-        var innerH = area.Height;
-        var prevW = m.MinTarget;
-        var nextW = Math.Clamp(area.Width * 0.19f, m.Dp(88), m.Dp(108));
-        var toggleW = Math.Clamp(area.Width * 0.21f, m.Dp(96), m.Dp(120));
-        var countW = m.Dp(50);
-        var divW = m.Dp(1);
-        var divInset = m.Dp(8);
-        var gap = m.Dp(4);
-
-        var x = pad;
-        var toggleRect = TouchScreen.Child("DayToggle", plaque, new(x, 0, toggleW, innerH));
+        var row = TouchHudLayout.FullRunRow(m, area);
+        var toggleRect = TouchScreen.Child("DayToggle", plaque, row.Toggle);
         var toggleVisual = UiKit.Rect(
             "Chip",
             toggleRect,
@@ -229,30 +228,15 @@ internal sealed class TouchFullRunReplayHud(
         UiActions.OnTap(_dayToggle, "full_run.days_toggle", ToggleDayDrawer);
         _dayToggleLabel = Label(toggleVisual, font, m.Sp(13), InGameTheme.AccentBright);
         _dayToggleLabel.text = "D1 · 0h ▲";
-        x += toggleW + gap;
 
-        Divider(plaque, new(x, divInset, divW, innerH - 2 * divInset));
-        x += divW + gap;
-
-        var rightControlsLeft = area.Width - pad - nextW - gap - prevW;
-        var rightDivX = rightControlsLeft - gap - divW;
-        Divider(plaque, new(rightDivX, divInset, divW, innerH - 2 * divInset));
-
-        var countLeft = rightDivX - gap - countW;
-        var previewW = Math.Max(0, countLeft - gap - x);
-        var previewRect = TouchScreen.Child("Action", plaque, new(x, 0, previewW, innerH));
-        _preview = Label(previewRect, font, m.Sp(13), InGameTheme.Ink, TextAlignmentOptions.Left);
-        MobilePlatform.Port.SetWordWrapping(_preview, true);
-        _preview.maxVisibleLines = 2;
-
-        var countRect = TouchScreen.Child("Count", plaque, new(countLeft, 0, countW, innerH));
+        Divider(plaque, row.LeftDivider);
+        Divider(plaque, row.RightDivider);
+        var track = TouchScreen.Child("Progress", plaque, row.Progress);
+        _progress = new FullRunProgressBar(track, m.Dp(1));
+        var countRect = TouchScreen.Child("Count", plaque, row.Count);
         _count = Label(countRect, font, m.Sp(12), InGameTheme.InkMuted, TextAlignmentOptions.Right);
 
-        var prevRect = TouchScreen.Child(
-            "Previous",
-            plaque,
-            new(rightControlsLeft, 0, prevW, innerH)
-        );
+        var prevRect = TouchScreen.Child("Previous", plaque, row.Previous);
         var prevControl = _skin.Button(
             prevRect,
             font,
@@ -270,11 +254,7 @@ internal sealed class TouchFullRunReplayHud(
         MobilePlatform.Port.CoverText(prevControl.Label);
         _prev = prevControl.Button;
 
-        var nextRect = TouchScreen.Child(
-            "Next",
-            plaque,
-            new(rightControlsLeft + prevW + gap, 0, nextW, innerH)
-        );
+        var nextRect = TouchScreen.Child("Next", plaque, row.Next);
         var nextControl = _skin.Button(
             nextRect,
             font,
@@ -290,6 +270,19 @@ internal sealed class TouchFullRunReplayHud(
         MobilePlatform.Port.CoverText(nextControl.Label);
         _next = nextControl.Button;
         _nextLabel = nextControl.Label;
+    }
+
+    private void BuildActionBar(TMP_FontAsset font, TouchMetrics m, TouchRect area)
+    {
+        var action = TouchScreen.Child("Action", _root!.transform, area);
+        _actionRoot = action.gameObject;
+        DrawBronzeSurface(action, m);
+        // The read-only strip must not intercept taps on the board.
+        action.GetComponent<Image>().raycastTarget = false;
+        _preview = Label(action, font, m.Sp(13), InGameTheme.Ink);
+        UiKit.InsetLabel(_preview.rectTransform, m.Dp(12));
+        MobilePlatform.Port.SetWordWrapping(_preview, false);
+        _preview.maxVisibleLines = 1;
     }
 
     private void BuildDayDrawer(
@@ -538,8 +531,11 @@ internal sealed class TouchFullRunReplayHud(
 
     private void ApplyDrawerVisibility()
     {
-        if (MobilePlatform.Port.IsAlive(_drawerRoot))
-            _drawerRoot.SetActive(_drawerState.IsExpanded && _days.Count > 0);
+        var port = MobilePlatform.Port;
+        if (port.IsAlive(_actionRoot))
+            _actionRoot.SetActive(_drawerState.ShowAction);
+        if (port.IsAlive(_drawerRoot))
+            _drawerRoot.SetActive(_drawerState.IsExpanded);
     }
 
     private void UpdateDayToggleLabel(FullRunReplayStep step)
@@ -574,7 +570,8 @@ internal sealed class TouchFullRunReplayHud(
 
         _preview.text = Localize(FullRunReplayHudText.FormatPreview(s, _chinese, resolveCardName));
         MobilePlatform.Port.CoverText(_preview);
-        _count.text = $"{s.CurrentIndex + 1}/{s.TotalSteps}";
+        _progress.Set(s.StepProgress);
+        _count.text = $"{s.StepNumber}/{Math.Max(0, s.TotalSteps)}";
 
         _nextLabel.text = Localize(FullRunReplayHudText.FormatNextButton(s, _chinese));
         MobilePlatform.Port.CoverText(_nextLabel);

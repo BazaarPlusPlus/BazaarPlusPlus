@@ -132,6 +132,24 @@ public sealed record FullRunReplayStep(
             _ => StateName ?? string.Empty,
         };
 
+    private static bool ContainsHeroName(string name, string hero)
+    {
+        // Match a full name or annotation, not the "Mak" in "Maker".
+        for (var start = 0; start < name.Length; )
+        {
+            var index = name.IndexOf(hero, start, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                return false;
+            start = index + hero.Length;
+            if (
+                (index == 0 || !char.IsLetterOrDigit(name[index - 1]))
+                && (start == name.Length || !char.IsLetterOrDigit(name[start]))
+            )
+                return true;
+        }
+        return false;
+    }
+
     public string FormatUpcomingAction(
         bool isChinese,
         Func<string, string?>? resolveCardName = null
@@ -164,8 +182,11 @@ public sealed record FullRunReplayStep(
         if (Kind == PvpCombat && PvpBattle is { } pvp)
         {
             var opponent = pvp.OpponentName ?? (isChinese ? "对手" : "Opponent");
-            if (!string.IsNullOrEmpty(pvp.OpponentHero))
-                opponent += $" ({pvp.OpponentHero})";
+            if (
+                pvp.OpponentHero?.Trim() is { Length: > 0 } hero
+                && !ContainsHeroName(opponent, hero)
+            )
+                opponent += $" ({hero})";
             var result = Result(pvp.Result);
             return Detail("PvP", "vs " + opponent) + (result.Length > 0 ? " · " + result : "");
         }
