@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { managedChunkKey } from './managed-payload-chunks.ts';
 import { planGc, executeGc } from './r2-gc.ts';
+import { interopManifestKey, readGameLibsLock } from './snapshot-lock.ts';
 import type { GameLibsLock } from './snapshot-lock.ts';
 import type {
   R2BucketAdmin,
@@ -218,6 +219,23 @@ test('game-libs keeps the locked manifest and one previous family version', asyn
     `game-libs/${'c'.repeat(64)}.tar.gz`
   ]);
   expect(manifest.candidateBytes).toBe(330);
+});
+
+test('game-libs keeps pinned UnityDependencies even when the stored manifest predates the pin', async () => {
+  const lock = readGameLibsLock();
+  for (const key of Object.keys(lock.entries))
+    if (key !== 'android-publisher') lock.entries[key] = null;
+  const entry = lock.entries['android-publisher']!;
+  const pinned = `game-libs/unityDeps/${entry.unityDeps.sha256}.zip`;
+  const unused = `game-libs/unityDeps/${'b'.repeat(64)}.zip`;
+  const store = new MemoryAdmin([
+    { key: interopManifestKey('publisher', entry.versionCode), bytes: '{}' },
+    { key: pinned },
+    { key: unused }
+  ]);
+  const manifest = await planGc('game-libs', { store, lock });
+  expect(manifest.kept.map(({ key }) => key)).toContain(pinned);
+  expect(manifest.candidates.map(({ key }) => key)).toEqual([unused]);
 });
 
 test('--apply executes exactly the planned deletion manifest', async () => {

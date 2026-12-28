@@ -186,6 +186,7 @@ test('lock validation holds an Android entry to its schema and field order', () 
       managedRuntimeVersion: '11.0.0'
     },
     patcher: { tag: 'v2.1.0', sha256: 'f'.repeat(64) },
+    unityDeps: { version: '6000.3.11', sha256: '0'.repeat(64) },
     cpp2ilVersion: '2022.1.0-pre-release.21',
     cpp2ilSha256: '1'.repeat(64),
     il2cppInteropVersion: '1.5.3.0',
@@ -213,8 +214,31 @@ test('lock validation holds an Android entry to its schema and field order', () 
     /which is a android-publisher build/
   );
   const { gameVersion, ...rest } = entry;
+  const { unityDeps, ...withoutDeps } = entry;
   const cases: [object, RegExp][] = [
     [{ ...rest, gameVersion }, /in the order gameVersion, versionCode/],
+    [withoutDeps, /exactly the fields .*patcher, unityDeps, cpp2ilVersion/],
+    [
+      { ...withoutDeps, unityDeps },
+      /in the order .*patcher, unityDeps, cpp2ilVersion/
+    ],
+    [{ ...entry, unityDeps: null }, /unityDeps must be an object/],
+    [
+      { ...entry, unityDeps: { ...unityDeps, extra: true } },
+      /unityDeps must have exactly the fields version, sha256/
+    ],
+    [
+      { ...entry, unityDeps: { ...unityDeps, version: '' } },
+      /unityDeps\.version/
+    ],
+    [
+      { ...entry, unityDeps: { ...unityDeps, sha256: 'xyz' } },
+      /invalid unityDeps\.sha256/
+    ],
+    [
+      { ...entry, unityDeps: { ...unityDeps, sha256: [unityDeps.sha256] } },
+      /invalid unityDeps\.sha256/
+    ],
     [{ ...entry, sha256: 'a'.repeat(64) }, /exactly the fields/],
     [
       { ...entry, gameVersion: '1.0.12651-prod-macos-arm64-d5cc730f' },

@@ -165,7 +165,7 @@ async function cmdSnapshotAndroid(
 ): Promise<number> {
   if (args.length < 1 || args[0].startsWith('--')) {
     throw new Error(
-      'Usage: just mod::snapshot-android <base.apk> [<split.apk> ...] [--interop <dir>] [--loader <zip> --loader-tag <tag>] [--patcher <tar.gz> --patcher-tag <tag>] [--cpp2il <file>] [--native-package <id>@<version>]'
+      'Usage: just mod::snapshot-android <base.apk> [<split.apk> ...] [--interop <dir>] [--loader <zip> --loader-tag <tag>] [--patcher <tar.gz> --patcher-tag <tag>] [--unity-deps <zip>] [--cpp2il <file>] [--native-package <id>@<version>]'
     );
   }
   const apkFlags: string[] = [];

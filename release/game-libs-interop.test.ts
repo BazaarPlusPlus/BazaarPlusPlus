@@ -12,6 +12,7 @@ import type { AndroidManifestVersion } from './android-apk.ts';
 import { cliMain } from './game-libs.ts';
 import type { CliOptions } from './game-libs.ts';
 import {
+  ANDROID_INPUTS,
   LOADER_MANAGED_DIRECTORY,
   androidInputKey,
   assertPortableInteropArchive,
@@ -21,6 +22,7 @@ import {
   fetchLockedAndroidInput,
   interopBlobKey,
   interopDirectoryDigest,
+  prepareInteropCommand,
   publishInteropSnapshot,
   tarballEntries
 } from './interop-snapshot.ts';
@@ -143,8 +145,14 @@ function fakeApk(
   {
     versionName = ANDROID_VERSION,
     versionCode = 12825,
-    il2cpp = 'il2cpp'
-  }: { versionName?: string; versionCode?: number; il2cpp?: string } = {}
+    il2cpp = 'il2cpp',
+    unityVersion = UNITY_VERSION
+  }: {
+    versionName?: string;
+    versionCode?: number;
+    il2cpp?: string;
+    unityVersion?: string;
+  } = {}
 ): string {
   write(
     file,
@@ -155,7 +163,7 @@ function fakeApk(
       },
       {
         name: 'assets/bin/Data/data.unity3d',
-        data: unityBundle(UNITY_VERSION)
+        data: unityBundle(unityVersion)
       },
       {
         name: 'assets/bin/Data/Managed/Metadata/global-metadata.dat',
@@ -214,7 +222,14 @@ function toolchain(root: string) {
   ]);
   const cpp2il = path.join(root, 'Cpp2IL-2022.1.0-pre-release.21-Linux');
   write(cpp2il, 'cpp2il');
-  return { loader, patcher, cpp2il };
+  const unityDeps = path.join(root, 'Managed.zip');
+  write(
+    unityDeps,
+    buildZipBuffer([
+      { name: 'UnityEngine.dll', data: Buffer.from('unity'), mode: 0o644 }
+    ])
+  );
+  return { loader, patcher, unityDeps, cpp2il };
 }
 
 function nugetPackage(root: string): string {
@@ -326,6 +341,7 @@ function firstCapture(
     loaderTag: 'v0.7.4-android.4',
     patcher: tools.patcher,
     patcherTag: 'v2.1.0',
+    unityDeps: tools.unityDeps,
     cpp2il: tools.cpp2il,
     nativePackages: ['SourceGear.sqlite3@3.53.4'],
     nugetRoot: nugetPackage(path.join(root, 'nuget')),
@@ -381,6 +397,10 @@ test('a first capture records the APK, the interop digest and the named toolchai
     patcher: {
       tag: 'v2.1.0',
       sha256: sha(fs.readFileSync(result.tools.patcher))
+    },
+    unityDeps: {
+      version: '6000.3.11',
+      sha256: sha(fs.readFileSync(result.tools.unityDeps))
     },
     cpp2ilVersion: '2022.1.0-pre-release.21',
     cpp2ilSha256: sha('cpp2il'),
@@ -451,8 +471,12 @@ test('a capture refuses a desktop APK, a missing toolchain, foreign interop and 
     loaderTag: 'v0.7.4-android.4',
     patcher: tools.patcher,
     patcherTag: 'v2.1.0',
+    unityDeps: tools.unityDeps,
     cpp2il: tools.cpp2il
   };
+  await expect(
+    captureInteropSnapshot({ ...named, unityDeps: '' })
+  ).rejects.toThrow(/pass --unity-deps/);
   await expect(
     captureInteropSnapshot({ ...named, loaderTag: '' })
   ).rejects.toThrow(/--loader needs --loader-tag/);
@@ -492,6 +516,12 @@ test('publish stores every pinned input by content; fetch restores interop and l
   expect(
     store.objects.get(androidInputKey('loader', entry.loader.sha256))
   ).toEqual(fs.readFileSync(tools.loader));
+  expect(ANDROID_INPUTS.unityDeps.sha256s(entry)).toEqual([
+    entry.unityDeps.sha256
+  ]);
+  expect(
+    store.objects.get(`game-libs/unityDeps/${entry.unityDeps.sha256}.zip`)
+  ).toEqual(fs.readFileSync(tools.unityDeps));
   logs.length = 0;
   await publishInteropSnapshot({
     workspaceRoot: ws.workspaceRoot,
@@ -501,7 +531,7 @@ test('publish stores every pinned input by content; fetch restores interop and l
     log: (line) => logs.push(line)
   });
   expect(logs.filter((line) => line.startsWith('Already stored'))).toHaveLength(
-    5
+    6
   );
   expect(logs).toContain(
     `Already stored and verified: ${interopBlobKey(entry.interopSha256)}`
@@ -624,6 +654,30 @@ test('publish replaces a stored interop archive that would extract to other file
   );
 });
 
+test('generation refuses a UnityDependencies zip with only a nested UnityEngine.dll', async () => {
+  const ws = workspace();
+  const root = tempRoot('bpp-interop-in-');
+  const unityDeps = path.join(root, 'nested.zip');
+  write(
+    unityDeps,
+    buildZipBuffer([
+      {
+        name: 'Managed/UnityEngine.dll',
+        data: Buffer.from('unity'),
+        mode: 0o644
+      }
+    ])
+  );
+  await expect(
+    firstCapture(ws, root, {
+      interop: '',
+      unityDeps,
+      generate: prepareInteropCommand
+    })
+  ).rejects.toThrow(/no top-level UnityEngine\.dll/);
+  expect(ws.entry()).toBeNull();
+});
+
 test('a recapture reuses the pinned toolchain from the store and generates interop with it', async () => {
   const ws = workspace();
   const root = tempRoot('bpp-interop-in-');
@@ -652,6 +706,13 @@ test('a recapture reuses the pinned toolchain from the store and generates inter
     storeFactory: () => store,
     generate: (options) => {
       calls.push(options);
+      const { args } = prepareInteropCommand(options);
+      const unityLibraries = path.join(options.workDirectory, 'unity-libs');
+      expect(args).toContain('--unity-libraries');
+      expect(args[args.indexOf('--unity-libraries') + 1]).toBe(unityLibraries);
+      expect(
+        fs.readFileSync(path.join(unityLibraries, 'UnityEngine.dll'), 'utf8')
+      ).toBe('unity');
       interopDirectory(options.output);
       write(path.join(options.output, 'Il2CppNext.dll'), 'next proxy');
     },
@@ -661,12 +722,24 @@ test('a recapture reuses the pinned toolchain from the store and generates inter
   expect(sha(fs.readFileSync(calls[0].patcher))).toBe(first.patcher.sha256);
   expect(sha(fs.readFileSync(calls[0].cpp2il))).toBe(first.cpp2ilSha256);
   expect(calls[0].unityVersion).toBe(UNITY_VERSION);
+  expect(sha(fs.readFileSync(calls[0].unityDeps))).toBe(first.unityDeps.sha256);
   const next = ws.entry()!;
   expect(next.gameVersion).toBe(nextVersion);
   expect(next.interopSha256).not.toBe(first.interopSha256);
   expect(next.loader).toEqual(first.loader);
   expect(next.patcher).toEqual(first.patcher);
+  expect(next.unityDeps).toEqual(first.unityDeps);
   expect(next.nativeLibs).toEqual(first.nativeLibs);
+  await expect(
+    captureInteropSnapshot({
+      workspaceRoot: ws.workspaceRoot,
+      apks: [
+        fakeApk(path.join(root, 'updated.apk'), { unityVersion: '6000.3.27f2' })
+      ],
+      storeFactory: () => store,
+      generate: noGeneration
+    })
+  ).rejects.toThrow(/needs UnityDependencies 6000\.3\.27.*--unity-deps/);
 });
 
 test('InteropPath.props resolves the fetched interop and loader directories from the lock', async () => {
@@ -852,6 +925,8 @@ async function cliFirstCapture(ws: ReturnType<typeof workspace>, root: string) {
       tools.patcher,
       '--patcher-tag',
       'v2.1.0',
+      '--unity-deps',
+      tools.unityDeps,
       '--cpp2il',
       tools.cpp2il
     ],
@@ -917,6 +992,7 @@ test('snapshot-android prints the snapshot directory and writes the android entr
     'interopSha256',
     'loader',
     'patcher',
+    'unityDeps',
     'cpp2ilVersion',
     'cpp2ilSha256',
     'il2cppInteropVersion',
@@ -929,6 +1005,7 @@ test('snapshot-android prints the snapshot directory and writes the android entr
     'managedRuntimeVersion'
   ]);
   expect(Object.keys(entry.patcher)).toEqual(['tag', 'sha256']);
+  expect(Object.keys(entry.unityDeps)).toEqual(['version', 'sha256']);
 
   const refused = await runCli(['snapshot-android'], {
     workspaceRoot: ws.workspaceRoot,
@@ -960,6 +1037,7 @@ test('publish android publisher stores the interop archive, every pinned input a
     `game-libs/apk/${entry.apkSha256}.apk`,
     `game-libs/loader/${entry.loader.sha256}.zip`,
     `game-libs/patcher/${entry.patcher.sha256}.tar.gz`,
+    `game-libs/unityDeps/${entry.unityDeps.sha256}.zip`,
     `game-libs/cpp2il/${entry.cpp2ilSha256}`,
     'game-libs/android-publisher-12825.json'
   ]);
@@ -973,7 +1051,7 @@ test('publish android publisher stores the interop archive, every pinned input a
     out: [],
     err: "Unknown android snapshot channel 'ptr'; expected publisher, play\n"
   });
-  expect(store.writes).toHaveLength(6);
+  expect(store.writes).toHaveLength(7);
 }, 60000);
 
 test('snapshot-android as the APK watch runs it: only the APK and its ETag, the toolchain from the store', async () => {
@@ -1025,6 +1103,7 @@ test('snapshot-android as the APK watch runs it: only the APK and its ETag, the 
     apkEtag: 'v2',
     loader: first.loader,
     patcher: first.patcher,
+    unityDeps: first.unityDeps,
     cpp2ilSha256: first.cpp2ilSha256
   });
 }, 60000);
@@ -1109,6 +1188,7 @@ test("snapshot-android records a Google Play base APK and its split as android-p
     metadataSha256: sha('metadata'),
     loader: publisher.loader,
     patcher: publisher.patcher,
+    unityDeps: publisher.unityDeps,
     cpp2ilSha256: publisher.cpp2ilSha256,
     nativeLibs: publisher.nativeLibs
   });
