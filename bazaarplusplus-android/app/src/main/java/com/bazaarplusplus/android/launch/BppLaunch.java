@@ -155,7 +155,7 @@ final class BppLaunch {
     private void startGame(long appVersionCode, File interop, String interopSha256) throws Exception {
         AppLog.i(TAG, "loader deployment reset: " + LoaderDeployment.apply(dirs.loaderDeployment,
                 new File(dirs.external, "MelonLoader"), new LoaderDeployment.Identity(appVersionCode, interopSha256)));
-        host.prepareGame(interop);
+        host.prepareGame(interop, interopSha256);
     }
 
     private static void keepOnly(File dir, String keep) {

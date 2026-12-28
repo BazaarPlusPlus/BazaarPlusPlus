@@ -10,13 +10,13 @@ BPP 是官方合作的 mod 开发商。合作方授权两件事：在 BPP 的 Ap
 
 ### 加载方式
 
-- Android App 在自己的进程里加载用户已装、未修改的官方游戏（`com.tempogames.thebazaar`）。它只用公开 API：`AppComponentFactory`、`PathClassLoader`、`ContextWrapper`、`ResourcesLoader`。
+- Android App 在自己的进程里加载用户已装、未修改的官方游戏（`com.tempogames.thebazaar`）。它只用公开 API：`AppComponentFactory`、`PathClassLoader`、`ContextWrapper`。
 - 游戏的 Activity 由游戏全部 APK（base 与 split）建成的类加载器创建。游戏看到的 Context 报告游戏的包名与资源。所有可写目录都在 Android App 的沙盒里。
-- LemonLoader 从游戏的 `AssetManager` 读 `LemonLoader/**`。Android App 用 `ResourcesLoader` 把自己的运行时和 interop 包加进游戏的资源。
+- 所有支持的系统都用 Route B。App 将运行时和 interop 包分别解压到 `no_backup/loader/<runtimeZipSha256>/` 和 `no_backup/interop-trees/<interopSha256>/`，解压完成后原子改名。相同摘要直接复用。启动前检查 `payload.json`，再用 `LEMONLOADER_RUNTIME_DIR` 和 `LEMONLOADER_INTEROP_DIR` 把目录交给 LemonLoader。游戏资源保持原样。
 - Unity 按绝对路径从 `nativeLibraryDir` 加载 `libmain.so`。所以 Android App 解压自己的原生库，并建一个链接目录（`LibraryLinks`）。游戏没有解压的库从游戏 APK 内部加载。
 - 系统杀进程后，可能直接恢复游戏的 Activity。这时游戏还没有准备好。Android App 改为打开启动器，重新走一遍门禁（`RestoreActivity`）。
 - 包名一经发布永不更改。Android 只允许同包名、同签名证书的 APK 覆盖安装（[ADR 0009](0009-android-release-key.md)）。
-- 最低 API 30（Android 11）：`ResourcesLoader` 从 API 30 起才有。6.3.0 到 6.3.2 曾要求 API 32，与 Play 版游戏相同。后来改回 30：HarmonyOS 4.2 基于 Android 12，没有 Google Play，只能装发行商 APK。API 30 和 31 上只能运行发行商的游戏。
+- Android App 最低 API 29（Android 10）。发行商 APK 最低 API 25，可用于 Android 10 和支持该 API 级别的 HarmonyOS 2–4 设备。Google Play 版游戏仍要求 API 32。
 
 ### 每个 Android 来源一个 Game Adaptation
 
@@ -55,7 +55,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 - Android 每次发布有三类产物，都在公开桶里：Android App APK；每个来源一个 interop 包；每个来源一个 Managed Payload。
 - Android App APK 放在版本目录下，由 BPP Android 发布密钥签名（[ADR 0009](0009-android-release-key.md)）。它的 `versionCode` 由产品版本算出。
-- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），同一份快照只上传一次。它不需要 APK 签名：`ResourcesProvider.loadFromApk` 接受只有 `assets/` 的普通 zip。
+- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），同一份快照只上传一次。
 - Managed Payload 由 minisign 签名，由 Updater 验证（mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。
 - 平台键 `android-aarch64` 是永久线上契约。平台表（`release/release-platforms.ts`）里 Android 是 `kind: 'android'`，没有任何 Tauri 字段。
 - Android 不在 `latest.json` 的 lockstep 集合（`LOCKSTEP_PLATFORM_KEYS`）里，可以跳过版本，只写自己的 Platform Release Manifest。候选构建与按平台提升见 [ADR 0001](0001-product-release-promotion.md)。大陆镜像的规则与桌面相同（[ADR 0002](0002-mainland-mirror-check.md)）。
@@ -68,8 +68,8 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 - 每个 interop 包有一份签名的 interop 声明。声明的内容是格式标记 `bpp-interop-v1`、zip 的 sha256、`il2cppSha256`、`metadataSha256` 和用途 `release <产品版本>`。算法是 SHA256withRSA，密钥是 Android 发布密钥。样例在 `release/fixtures/android-interop/`。
 - 声明把 interop 绑到它适配的游戏代码。被篡改的清单不能把一份真的 interop 配给另一个游戏。
 - 用途把 interop 绑到产品版本。Android App 只接受用途等于平台清单版本的声明，而 Updater 验证同一版本的 Managed Payload。所以改清单的人不能把一个版本的 interop 配给另一个版本的 Mods。
-- Android App 内置发布证书（`res/raw/bpp_release_cert.der`），测试把它钉到 `ANDROID_RELEASE_SIGNER_SHA256`。Android 11 原生支持 SHA256withRSA。调试构建内置同一份证书，所以也能用正式发布的 interop。
-- 加载前，Android App 还检查 zip 里没有 `assets/LemonLoader/runtime/interop/` 以外的条目。后加的 `ResourcesLoader` 会遮盖运行时里的同名 asset。
+- Android App 内置发布证书（`res/raw/bpp_release_cert.der`），测试把它钉到 `ANDROID_RELEASE_SIGNER_SHA256`。Android 10 原生支持 SHA256withRSA。调试构建内置同一份证书，所以也能用正式发布的 interop。
+- 解压时只接受 `assets/LemonLoader/runtime/interop/` 下的直接子文件，拒绝嵌套路径和越界条目。
 
 ### Android App 携带的内容
 
@@ -81,7 +81,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 - 需要 interop 包或 Managed Payload zip 时，Android App 先找携带版本里同一 sha256 的文件，没有才下载。下载先写临时文件，校验大小与 sha256 后再改名。interop 包还要验证声明。
 - Managed Payload 暂存到 Data Root 的 `Updates/<版本>/`，布局与 Core 的 `ManagedPayloadStager` 相同（`ManagedPayloadStaging`）。zip 里只能有签名的清单和 `MelonLoader/Mods/`、`MelonLoader/UserLibs/` 下的文件。有任何别的条目，就拒绝整个 zip。
-- minisign 签名只由 Updater 验证。API 30 没有 Ed25519，而 Updater 已经带着验证实现和钉住的公钥。
+- minisign 签名只由 Updater 验证。API 29 没有 Ed25519，而 Updater 已经带着验证实现和钉住的公钥。
 - 启动前，Android App 删除 `Updates/` 下这次没有暂存的版本。这样 Updater 只会换入与这次 interop 对应的 Mods。
 - 在 Android App 里运行时，mod 不自己下载和暂存 Managed Payload，只提示用户从 BPP App 重新启动。这样换入的 Mods 总是对应 Android App 这次选定的 interop。
 - Updater 拒绝一份暂存时会删除它，游戏照常启动，但没有新的 Mods。Android App 记住自己暂存的版本。下次启动发现没有装上，就提示"上次安装 Mods 失败"，提供诊断导出，再暂存一次。
@@ -110,7 +110,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ### Android App 管理 LemonLoader 的部署状态
 
 - LemonLoader 按**游戏**的 `lastUpdateTime` 判断要不要重新部署。在 Android App 里，Android App 更新或只换 interop 时，这个值都不变，LemonLoader 就不会重新部署。
-- 所以 Android App 记录上一次启动时的 Android App `versionCode` 与 interop sha256（`LoaderDeployment`）。`versionCode` 变了，就删除 LemonLoader 的部署标记、生成的程序集和已部署的 Updater，让它重新部署。只有 interop 变了，就只删 interop 标记和生成的程序集。
+- Android App 记录上次启动的 App `versionCode` 与 interop 包的 sha256（`LoaderDeployment`）。App 更新时删除部署标记、程序集链接和已部署的 Updater，让 LemonLoader 重新放入新版 Updater。只换 interop 时，仅删除 interop 标记与程序集链接，保留 Updater。
 - 已装的 Mods 与 Data Root 不动。新运行时与已装 Mods 的摘要不同，由 Updater 按启动记录比较解决。
 
 ### Android App 的版本与更新提醒
@@ -131,7 +131,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 - **interop 在设备上生成。** 锁定的 Loader Release 不带生成器（没有 `Il2CppAssemblyGenerator`，也没有 Cpp2IL）。就算带，首次启动也要灰屏几分钟。换成带生成器的 Loader Release 时再重新考虑。
 - **interop 包放进版本目录。** 每个版本都要重传约 15 MB。
 - **interop 包做成 aapt2 生成的资源 APK，用 APK 签名保护。** 普通 zip 就被接受。aapt2 的输出不保证跨版本逐字节相同，内容寻址就靠不住。
-- **interop 用 minisign 签名，或由 Android App 自己验证 Managed Payload 的签名。** API 30 没有 Ed25519，要引入 BouncyCastle 或再写一份 Updater 已有的实现。RSA 签名由系统直接验证。
+- **interop 用 minisign 签名，或由 Android App 自己验证 Managed Payload 的签名。** API 29 没有 Ed25519，要引入 BouncyCastle 或再写一份 Updater 已有的实现。RSA 签名由系统直接验证。
 - **一个产品版本只适配一个游戏。** 游戏版本分散又没有强制更新，装着另一个来源或另一个版本的用户总有一部分用不了 BPP。
 - **每个游戏版本一个锁键（`android-<versionCode>`），维护任意多个 build。** 锁的校验、写入、告警、快照目录和 `InteropPath.props` 都假设键是固定的。每个来源只需要最新的 build，旧 build 的用户可以从同一来源更新。
 - **Managed Payload Manifest 加 `game` 行，由 Updater 按游戏换入。** Updater 也是非托管载荷。它的字节一变，桌面与 Android 的 `nonManagedPayloadDigest` 都会变，每个已装客户端都要手动更新。旧 Updater 还会拒绝带 `game` 行的清单。

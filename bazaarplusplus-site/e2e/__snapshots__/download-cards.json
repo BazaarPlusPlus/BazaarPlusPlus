@@ -38,7 +38,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "v3.1.2",
       "publisher": {
@@ -122,7 +122,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "v3.1.2",
       "publisher": {
@@ -208,7 +208,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "v3.1.2",
       "publisher": {
@@ -290,7 +290,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "v3.1.2",
       "publisher": {
@@ -379,7 +379,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "Unavailable",
       "publisher": null,
@@ -459,7 +459,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "Unavailable",
       "publisher": null,
@@ -539,7 +539,7 @@
     },
     "android": {
       "badge": "Experimental",
-      "requirements": "Android 11+ · arm64",
+      "requirements": "Android 10+ · arm64",
       "notice": "Features differ from desktop, and undiscovered issues may remain.",
       "version": "v3.1.2",
       "publisher": {

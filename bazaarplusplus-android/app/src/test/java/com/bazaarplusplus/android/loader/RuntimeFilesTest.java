@@ -1,0 +1,96 @@
+package com.bazaarplusplus.android.loader;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import com.bazaarplusplus.android.TestZips;
+import com.bazaarplusplus.android.io.AtomicFiles;
+import com.bazaarplusplus.android.release.InteropPackage;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class RuntimeFilesTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+    private static final String ROOT = "assets/LemonLoader/";
+    private static final String A = "a".repeat(64);
+    private static final String B = "b".repeat(64);
+
+    private File runtime(String hash, Map<String, String> entries) throws IOException {
+        File zip = TestZips.write(tmp.newFile(), entries);
+        return RuntimeFiles.runtimeDir(tmp.getRoot(), hash, () -> new FileInputStream(zip));
+    }
+
+    @Test
+    public void publishesOnlyCompleteTreesAndReusesThemWithoutOpeningTheAsset() throws IOException {
+        File old = tmp.newFolder("loader", A);
+        File partial = tmp.newFolder("loader", B + ".tmp");
+        AtomicFiles.writeUtf8(new File(partial, "partial"), "unfinished");
+        File legacy = tmp.newFile("123-lemon-runtime.zip");
+        File unrelated = tmp.newFile("123-other.zip");
+        File tree = runtime(B, Map.of(ROOT + "payload.json", "{}", ROOT + "runtime/loader/net6/a.dll", "dll"));
+        assertEquals(new File(tmp.getRoot(), "loader/" + B), tree);
+        assertEquals("dll", AtomicFiles.readUtf8(new File(tree, "runtime/loader/net6/a.dll")));
+        assertFalse(new File(tree, "partial").exists());
+        assertFalse(partial.exists());
+        assertFalse(old.exists());
+        assertFalse(legacy.exists());
+        assertTrue(unrelated.exists());
+        assertEquals(tree, RuntimeFiles.runtimeDir(tmp.getRoot(), B, () -> { throw new AssertionError("cache miss"); }));
+    }
+
+    @Test
+    public void aFailedUpgradeLeavesThePreviousRuntimeAndNoPartialPublication() throws IOException {
+        File old = runtime(A, Map.of(ROOT + "payload.json", "old"));
+        for (String bad : List.of("outside", ROOT + "../escape", ROOT + "a/../../escape",
+                ROOT + "/absolute", ROOT + "a\\b", ROOT + "a//b", ROOT + "./file")) {
+            Map<String, String> entries = new LinkedHashMap<>();
+            entries.put(ROOT + "payload.json", "new");
+            entries.put(bad, "bad");
+            assertThrows(IOException.class, () -> runtime(B, entries));
+            assertEquals(List.of(A), List.of(old.getParentFile().list()));
+            assertEquals("old", AtomicFiles.readUtf8(new File(old, "payload.json")));
+        }
+        assertThrows(IOException.class, () -> runtime(B, Map.of(ROOT + "other", "data")));
+        assertThrows(IOException.class, () -> runtime("../escape", Map.of(ROOT + "payload.json", "{}")));
+        assertFalse(new File(tmp.getRoot(), "loader/" + B).exists());
+        assertTrue(runtime(B, Map.of(ROOT + "payload.json", "retry")).isDirectory());
+        assertFalse(old.exists());
+    }
+
+    @Test
+    public void interopSwapsIndependentlyAndRejectsStrayOrNestedEntries() throws IOException {
+        File root = tmp.getRoot();
+        File runtime = runtime(A, Map.of(ROOT + "payload.json", "{}"));
+        String entry = InteropPackage.ENTRY_ROOT + "Assembly-CSharp.dll";
+        File zip = TestZips.write(tmp.newFile(), Map.of(entry, "publisher"));
+        File first = RuntimeFiles.interopDir(root, zip, A);
+        assertEquals(new File(root, "interop-trees/" + A), first);
+        assertEquals("publisher", AtomicFiles.readUtf8(new File(first, "Assembly-CSharp.dll")));
+        Files.delete(zip.toPath());
+        assertEquals(first, RuntimeFiles.interopDir(root, zip, A));
+        for (String bad : List.of(ROOT + "payload.json", entry + "/nested", InteropPackage.ENTRY_ROOT + "../other")) {
+            TestZips.write(zip, Map.of(entry, "ok", bad, "bad"));
+            assertThrows(IOException.class, () -> RuntimeFiles.interopDir(root, zip, B));
+            assertEquals(List.of(A), List.of(first.getParentFile().list()));
+        }
+        TestZips.write(zip, Map.of());
+        assertThrows(IOException.class, () -> RuntimeFiles.interopDir(root, zip, B));
+        TestZips.write(zip, Map.of(entry, "play"));
+        File second = RuntimeFiles.interopDir(root, zip, B);
+        assertEquals("play", AtomicFiles.readUtf8(new File(second, "Assembly-CSharp.dll")));
+        assertFalse(first.exists());
+        assertTrue(runtime.isDirectory());
+    }
+}

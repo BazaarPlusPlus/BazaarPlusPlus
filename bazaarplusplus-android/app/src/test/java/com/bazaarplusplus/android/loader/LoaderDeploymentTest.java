@@ -67,6 +67,30 @@ public class LoaderDeploymentTest {
     }
 
     @Test
+    public void aSwapUnlinksAssembliesAndOnlyAnAppUpdateResetsTheSeededUpdater() throws IOException {
+        File melon = tmp.newFolder("MelonLoader");
+        File state = new File(tmp.getRoot(), "state");
+        LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(1, INTEROP_A));
+        File tree = tmp.newFolder("interop-trees", INTEROP_A);
+        File dll = new File(tree, "Assembly-CSharp.dll");
+        Files.write(dll.toPath(), new byte[] {1});
+        File link = new File(melon, "MelonLoader/Il2CppAssemblies");
+        assertTrue(link.getParentFile().mkdirs());
+        Files.createSymbolicLink(link.toPath(), tree.toPath());
+        File updater = new File(melon, "Plugins/BazaarPlusPlus.Updater.dll");
+        assertTrue(updater.getParentFile().mkdirs());
+        Files.write(updater.toPath(), new byte[] {2});
+
+        LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(1, INTEROP_B));
+        assertFalse(Files.isSymbolicLink(link.toPath()));
+        assertTrue(dll.isFile());
+        assertTrue(updater.isFile());
+        LoaderDeployment.apply(state, melon, new LoaderDeployment.Identity(2, INTEROP_B));
+        assertFalse(updater.exists());
+        assertTrue(dll.isFile());
+    }
+
+    @Test
     public void anUnreadableRecordCountsAsANewAppBuild() throws IOException {
         File state = tmp.newFile("loader-deployment.json");
         Files.write(state.toPath(), "{not json".getBytes());

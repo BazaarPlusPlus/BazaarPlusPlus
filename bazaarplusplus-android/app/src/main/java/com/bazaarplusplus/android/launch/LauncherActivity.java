@@ -12,6 +12,7 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -54,7 +55,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         // Match Android 15's enforced edge-to-edge layout on older versions.
-        getWindow().setDecorFitsSystemWindows(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) getWindow().setDecorFitsSystemWindows(false);
         inflate(0);
         session.attach(this);
         session.loadCover(this, getResources().getDisplayMetrics().heightPixels * 3 / 5);
@@ -112,12 +113,17 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         setContentView(layout == LauncherLayout.COLUMN ? R.layout.launcher
                 : layout == LauncherLayout.PANES ? R.layout.launcher_panes : R.layout.launcher_wide);
         View root = findViewById(R.id.root);
-        root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
-            insets = windowInsets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                insets = windowInsets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                pad();
+                return WindowInsets.CONSUMED;
+            });
+            root.requestApplyInsets();
+        } else {
+            insets = Insets.NONE;
             pad();
-            return WindowInsets.CONSUMED;
-        });
-        root.requestApplyInsets();
+        }
 
         if (layout == LauncherLayout.COLUMN && largeText) {
             View stats = findViewById(R.id.stats);

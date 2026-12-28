@@ -3,17 +3,12 @@ package com.bazaarplusplus.android.game;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
-import android.content.res.AssetManager;
 import android.content.res.Resources;
-import android.content.res.loader.ResourcesLoader;
-import android.content.res.loader.ResourcesProvider;
-import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import com.bazaarplusplus.android.DevOverrides;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 
@@ -25,14 +20,25 @@ public final class GameSession {
 
     public static final class Inputs {
         public final File bridgeDex;
-        public final File runtimeZip;
-        public final File interopZip;
+        public final File runtimeDir;
+        public final File interopDir;
 
-        public Inputs(File bridgeDex, File runtimeZip, File interopZip) {
+        public Inputs(File bridgeDex, File runtimeDir, File interopDir) {
             this.bridgeDex = bridgeDex;
-            this.runtimeZip = runtimeZip;
-            this.interopZip = interopZip;
+            this.runtimeDir = runtimeDir;
+            this.interopDir = interopDir;
         }
+    }
+
+    interface Environment {
+        void set(String name, String value, boolean overwrite) throws android.system.ErrnoException;
+    }
+
+    static void configureLoader(Inputs inputs, Environment env) throws IOException, android.system.ErrnoException {
+        File payload = new File(inputs.runtimeDir, "payload.json");
+        if (!payload.isFile()) throw new IOException("Missing LemonLoader payload: " + payload);
+        env.set("LEMONLOADER_RUNTIME_DIR", inputs.runtimeDir.getAbsolutePath(), true);
+        env.set("LEMONLOADER_INTEROP_DIR", inputs.interopDir.getAbsolutePath(), true);
     }
 
     // The prepared game outlives each Activity, so retain only the application Context.
@@ -48,6 +54,7 @@ public final class GameSession {
 
     public static synchronized void prepare(Context context, InstalledGame installed, Inputs inputs) throws Exception {
         if (prepared) return;
+        configureLoader(inputs, android.system.Os::setenv);
         Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         // CoreCLR must inherit the debug login mailbox when it starts.
         File login = DevOverrides.loginDirectory(app);
@@ -68,12 +75,6 @@ public final class GameSession {
         Log.i(TAG, "game loader dex=" + dexPath + " lib=" + libraryPath);
 
         gameResources = app.createPackageContext(InstalledGame.PACKAGE, 0).getResources();
-        addLoader(gameResources, inputs.runtimeZip);
-        if (inputs.interopZip != null) addLoader(gameResources, inputs.interopZip);
-        AssetManager assets = gameResources.getAssets();
-        try (InputStream probe = assets.open("LemonLoader/payload.json")) {
-            Log.i(TAG, "LemonLoader runtime visible through the game's assets");
-        }
         wrappedApp = new GameApplication(app, game, gameResources, gameLoader, libraryDir);
         prepared = true;
     }
@@ -93,15 +94,6 @@ public final class GameSession {
         GameContext wrapped = new GameContext(base, game, gameResources, gameLoader, libraryDir);
         wrapped.setApplicationContext(wrappedApp);
         return wrapped;
-    }
-
-    private static void addLoader(Resources resources, File zip) throws IOException {
-        ResourcesLoader loader = new ResourcesLoader();
-        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(zip, ParcelFileDescriptor.MODE_READ_ONLY)) {
-            loader.addProvider(ResourcesProvider.loadFromApk(fd));
-        }
-        resources.addLoaders(loader);
-        Log.i(TAG, "added " + zip.getName() + " (" + zip.length() + " bytes) to the game's resources");
     }
 
     private static File linkLibraries(Context app, File appLibraryDir, File gameLibraryDir) throws Exception {

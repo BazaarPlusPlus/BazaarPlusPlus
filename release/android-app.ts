@@ -17,7 +17,7 @@ import { ANDROID_SOURCES } from './snapshot-lock.ts';
 import type { LoaderPin } from './snapshot-lock.ts';
 import type { AndroidCarriedRelease } from './manifest.ts';
 
-// LemonLoader reads assets/LemonLoader/ through the game's AssetManager after the App adds each zip.
+// The App strips the runtime and interop asset prefixes when installing the two LemonLoader directories.
 
 const WORKSPACE_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
