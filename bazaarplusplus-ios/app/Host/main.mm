@@ -6,7 +6,7 @@
 static int savedArgc;
 static char **savedArgv;
 static UnityFramework *engine;
-static BOOL gAllowOrientationTransition = NO;
+static BOOL gLockLandscape = NO;
 
 static UIInterfaceOrientationMask bppSupportedLandscape(id self, SEL _cmd) {
     return UIInterfaceOrientationMaskLandscape;
@@ -28,16 +28,7 @@ static UIInterfaceOrientation bppLandscapeForDeviceOrientation(UIDeviceOrientati
 }
 
 static BOOL bppPrefersOrientationLocked(id self, SEL _cmd) {
-    if (gAllowOrientationTransition) {
-        return NO;
-    }
-    if (@available(iOS 26.0, *)) {
-        UIWindowScene *ws = ((UIViewController *)self).viewIfLoaded.window.windowScene;
-        if (ws && UIInterfaceOrientationIsPortrait(ws.effectiveGeometry.interfaceOrientation)) {
-            return NO;
-        }
-    }
-    return YES;
+    return gLockLandscape;
 }
 
 static void bppLockUnityViewControllersToLandscape(void) {
@@ -69,7 +60,7 @@ static void bppLockUnityViewControllersToLandscape(void) {
     return UIInterfaceOrientationLandscapeRight;
 }
 - (BOOL)prefersInterfaceOrientationLocked API_AVAILABLE(ios(26.0)) {
-    return bppPrefersOrientationLocked(self, _cmd);
+    return gLockLandscape;
 }
 @end
 
@@ -78,8 +69,8 @@ static void bppLockUnityViewControllersToLandscape(void) {
 @property(nonatomic, strong) id<BPPFoldGuarding> foldGuard;
 @property(nonatomic, strong) UIActivityIndicatorView *loading;
 @property(nonatomic, assign) BOOL landscapeRequestInFlight;
-@property(nonatomic, assign) UIInterfaceOrientation pendingLandscapeOrientation;
-@property(nonatomic, assign) NSUInteger transitionToken;
+@property(nonatomic, assign) UIDeviceOrientation lastLockedDeviceOrientation;
+@property(nonatomic, assign) NSUInteger lockGeneration;
 @property(nonatomic, assign) BOOL observingDeviceOrientation;
 @end
 
@@ -109,14 +100,56 @@ static void bppLockUnityViewControllersToLandscape(void) {
         __weak GameScene *weakSelf = self;
         [windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
             weakSelf.landscapeRequestInFlight = NO;
-            if (error) {
-                NSLog(@"Landscape geometry request error: %@", error.localizedDescription);
-                weakSelf.pendingLandscapeOrientation = UIInterfaceOrientationUnknown;
-                gAllowOrientationTransition = NO;
-                [weakSelf refreshOrientationPreferences];
-            }
+            if (error) NSLog(@"Landscape geometry request error: %@", error.localizedDescription);
         }];
         dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.landscapeRequestInFlight = NO; });
+    }
+}
+
+- (void)scheduleLockForDeviceOrientation:(UIDeviceOrientation)targetDev onScene:(UIWindowScene *)windowScene delay:(NSTimeInterval)delay {
+    if (@available(iOS 26.0, *)) {
+        NSUInteger gen = ++self.lockGeneration;
+        __weak GameScene *weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            GameScene *strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.lockGeneration != gen) return;
+            UIWindowScene *ws = windowScene ?: strongSelf.window.windowScene;
+            if (!ws || ws.activationState != UISceneActivationStateForegroundActive) return;
+            UIDeviceOrientation nowDev = UIDevice.currentDevice.orientation;
+            if (!UIDeviceOrientationIsLandscape(nowDev)) return;
+            if (UIInterfaceOrientationIsPortrait(ws.effectiveGeometry.interfaceOrientation)) return;
+            strongSelf.lastLockedDeviceOrientation = nowDev;
+            gLockLandscape = YES;
+            [strongSelf refreshOrientationPreferences];
+        });
+    }
+}
+
+- (void)syncLandscapeLockWithDeviceOnScene:(UIWindowScene *)windowScene {
+    if (@available(iOS 26.0, *)) {
+        if (!windowScene || windowScene.activationState != UISceneActivationStateForegroundActive) return;
+        UIDeviceOrientation dev = UIDevice.currentDevice.orientation;
+        UIInterfaceOrientation desired = bppLandscapeForDeviceOrientation(dev);
+        if (desired == UIInterfaceOrientationUnknown) {
+            // Portrait / PortraitUpsideDown / FaceUp / FaceDown / Unknown:
+            // If already locked in landscape, keep locked (blocks portrait rotation).
+            // If not yet locked (e.g. cold-launched while held vertically), stay unlocked so
+            // turning the device horizontally exits the portrait shell immediately.
+            return;
+        }
+        if (gLockLandscape && dev == self.lastLockedDeviceOrientation) {
+            return;
+        }
+        // Device is physically in a landscape side we are not locked to yet (either first time
+        // entering landscape or a 180-degree flip between LandscapeLeft and LandscapeRight):
+        // unlock briefly so iOS rotates smoothly to this landscape side, then lock it.
+        gLockLandscape = NO;
+        [self refreshOrientationPreferences];
+        __weak GameScene *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf requestMask:(1UL << desired) onScene:weakSelf.window.windowScene];
+        });
+        [self scheduleLockForDeviceOrientation:dev onScene:windowScene delay:0.6];
     }
 }
 
@@ -129,47 +162,18 @@ static void bppLockUnityViewControllersToLandscape(void) {
             UIInterfaceOrientation orientation = windowScene.effectiveGeometry.interfaceOrientation;
             needsUpdate = orientation == UIInterfaceOrientationUnknown || UIInterfaceOrientationIsPortrait(orientation);
         }
-        if (!needsUpdate) return;
-        UIInterfaceOrientation desired = bppLandscapeForDeviceOrientation(UIDevice.currentDevice.orientation);
-        UIInterfaceOrientationMask mask =
-            desired != UIInterfaceOrientationUnknown ? (1UL << desired) : UIInterfaceOrientationMaskLandscape;
-        [self requestMask:mask onScene:windowScene];
+        if (needsUpdate) {
+            UIInterfaceOrientation desired = bppLandscapeForDeviceOrientation(UIDevice.currentDevice.orientation);
+            UIInterfaceOrientationMask mask =
+                desired != UIInterfaceOrientationUnknown ? (1UL << desired) : UIInterfaceOrientationMaskLandscape;
+            [self requestMask:mask onScene:windowScene];
+        }
     }
+    [self syncLandscapeLockWithDeviceOnScene:windowScene];
 }
 
 - (void)handleDeviceOrientationDidChange:(NSNotification *)notification {
-    if (@available(iOS 26.0, *)) {
-        UIWindowScene *windowScene = self.window.windowScene;
-        if (!windowScene || windowScene.activationState != UISceneActivationStateForegroundActive) return;
-        UIInterfaceOrientation desired = bppLandscapeForDeviceOrientation(UIDevice.currentDevice.orientation);
-        if (desired == UIInterfaceOrientationUnknown) return;
-        UIInterfaceOrientation current = windowScene.effectiveGeometry.interfaceOrientation;
-        if (desired == current) {
-            if (self.pendingLandscapeOrientation != UIInterfaceOrientationUnknown || gAllowOrientationTransition) {
-                self.pendingLandscapeOrientation = UIInterfaceOrientationUnknown;
-                gAllowOrientationTransition = NO;
-                [self refreshOrientationPreferences];
-            }
-            return;
-        }
-        self.pendingLandscapeOrientation = desired;
-        gAllowOrientationTransition = YES;
-        NSUInteger token = ++self.transitionToken;
-        [self refreshOrientationPreferences];
-        __weak GameScene *weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            GameScene *strongSelf = weakSelf;
-            if (!strongSelf || strongSelf.transitionToken != token) return;
-            [strongSelf requestMask:(1UL << desired) onScene:strongSelf.window.windowScene];
-        });
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            GameScene *strongSelf = weakSelf;
-            if (!strongSelf || strongSelf.transitionToken != token) return;
-            strongSelf.pendingLandscapeOrientation = UIInterfaceOrientationUnknown;
-            gAllowOrientationTransition = NO;
-            [strongSelf refreshOrientationPreferences];
-        });
-    }
+    [self syncLandscapeLockWithDeviceOnScene:self.window.windowScene];
 }
 
 - (void)stopObservingDeviceOrientation {
@@ -184,25 +188,11 @@ static void bppLockUnityViewControllersToLandscape(void) {
 }
 
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
-    UIInterfaceOrientation orientation = windowScene.effectiveGeometry.interfaceOrientation;
-    BOOL locked = windowScene.effectiveGeometry.isInterfaceOrientationLocked;
-    if (UIInterfaceOrientationIsPortrait(orientation)) {
-        self.pendingLandscapeOrientation = UIInterfaceOrientationUnknown;
-        gAllowOrientationTransition = NO;
+    if (UIInterfaceOrientationIsPortrait(windowScene.effectiveGeometry.interfaceOrientation)) {
+        gLockLandscape = NO;
+        self.lastLockedDeviceOrientation = UIDeviceOrientationUnknown;
         [self enforceLandscape:windowScene];
-        return;
     }
-    if (self.pendingLandscapeOrientation != UIInterfaceOrientationUnknown) {
-        if (orientation == self.pendingLandscapeOrientation) {
-            self.pendingLandscapeOrientation = UIInterfaceOrientationUnknown;
-            gAllowOrientationTransition = NO;
-            [self refreshOrientationPreferences];
-        } else if (!locked) {
-            [self requestMask:(1UL << self.pendingLandscapeOrientation) onScene:windowScene];
-        }
-        return;
-    }
-    [self refreshOrientationPreferences];
 }
 
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
@@ -234,7 +224,6 @@ static void bppLockUnityViewControllersToLandscape(void) {
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self enforceLandscape:(UIWindowScene *)scene];
-    [self handleDeviceOrientationDidChange:nil];
     if (engine) {
         [(id)engine.appController applicationDidBecomeActive:UIApplication.sharedApplication];
         return;
@@ -264,14 +253,19 @@ static void bppLockUnityViewControllersToLandscape(void) {
     self.window.windowLevel = UIWindowLevelNormal - 1;
     [self.loading stopAnimating];
     [self enforceLandscape:self.window.windowScene];
-    [self handleDeviceOrientationDidChange:nil];
     self.foldGuard = [(id<BPPFoldGuarding>)[NSClassFromString(@"BPPFoldGuard") alloc]
         initWithScene:self.window.windowScene hingeView:self.window.rootViewController.view
         pause:^(BOOL paused) { [engine pause:paused]; }];
 }
 - (void)sceneDidDisconnect:(UIScene *)scene { [self stopObservingDeviceOrientation]; }
 - (void)dealloc { [self stopObservingDeviceOrientation]; }
-- (void)sceneDidEnterBackground:(UIScene *)scene { [(id)engine.appController applicationDidEnterBackground:UIApplication.sharedApplication]; }
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+    gLockLandscape = NO;
+    self.lastLockedDeviceOrientation = UIDeviceOrientationUnknown;
+    self.lockGeneration++;
+    [self refreshOrientationPreferences];
+    [(id)engine.appController applicationDidEnterBackground:UIApplication.sharedApplication];
+}
 - (void)sceneWillEnterForeground:(UIScene *)scene { [(id)engine.appController applicationWillEnterForeground:UIApplication.sharedApplication]; }
 - (void)sceneWillResignActive:(UIScene *)scene { [(id)engine.appController applicationWillResignActive:UIApplication.sharedApplication]; }
 @end

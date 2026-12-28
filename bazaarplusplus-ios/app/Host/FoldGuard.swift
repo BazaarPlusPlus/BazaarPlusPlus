@@ -54,14 +54,6 @@ public final class FoldGuard: NSObject {
 private final class LandscapeHostingController<Content: View>: UIHostingController<Content> {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .landscapeRight }
-    override var prefersInterfaceOrientationLocked: Bool {
-        if #available(iOS 26.0, *),
-           let orient = viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation,
-           orient.isPortrait {
-            return false
-        }
-        return true
-    }
 }
 
 private struct UnfoldPrompt: View {
