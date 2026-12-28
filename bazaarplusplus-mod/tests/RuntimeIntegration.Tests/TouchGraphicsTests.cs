@@ -1,8 +1,10 @@
+using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
+using BazaarPlusPlus.GameInterop.RunSnapshot;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
@@ -1313,5 +1315,165 @@ public sealed class TouchGraphicsTests : IDisposable
         overrides.Dispose();
         Assert.True(newFeature.isActive);
         Assert.Equal(0, brokenFeature.SetActiveCalls);
+    }
+
+    [Fact]
+    public void Run_basics_snapshot_cache_reuses_snapshot_until_any_field_changes_or_clears()
+    {
+        var cache = new RunBasicsSnapshotCache();
+        var heroFormats = 0;
+        var modeFormats = 0;
+
+        string FormatHero(EHero hero)
+        {
+            heroFormats++;
+            return hero.ToString();
+        }
+
+        string FormatMode(EPlayMode mode)
+        {
+            modeFormats++;
+            return mode.ToString();
+        }
+
+        var first = cache.GetOrCreate(
+            day: 3,
+            hour: 2,
+            victories: 1,
+            losses: 0,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        var second = cache.GetOrCreate(
+            day: 3,
+            hour: 2,
+            victories: 1,
+            losses: 0,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.Same(first, second);
+        Assert.Equal(1, heroFormats);
+        Assert.Equal(1, modeFormats);
+
+        var nextHour = cache.GetOrCreate(
+            day: 3,
+            hour: 3,
+            victories: 1,
+            losses: 0,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(first, nextHour);
+        Assert.Equal(3, nextHour.Hour);
+        Assert.Equal(2, heroFormats);
+
+        var nextDay = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 1,
+            losses: 0,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextHour, nextDay);
+        Assert.Equal(4, nextDay.Day);
+
+        var nextVictory = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 0,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextDay, nextVictory);
+        Assert.Equal(2, nextVictory.Victories);
+
+        var nextLoss = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 1,
+            hasPlayer: true,
+            hero: EHero.Vanessa,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextVictory, nextLoss);
+        Assert.Equal(1, nextLoss.Losses);
+
+        var nextHero = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 1,
+            hasPlayer: true,
+            hero: EHero.Pygmalien,
+            playMode: EPlayMode.Ranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextLoss, nextHero);
+        Assert.Equal(nameof(EHero.Pygmalien), nextHero.Hero);
+
+        var nextMode = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 1,
+            hasPlayer: true,
+            hero: EHero.Pygmalien,
+            playMode: EPlayMode.Unranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextHero, nextMode);
+        Assert.Equal(nameof(EPlayMode.Unranked), nextMode.GameMode);
+
+        var noPlayer = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 1,
+            hasPlayer: false,
+            hero: EHero.Pygmalien,
+            playMode: EPlayMode.Unranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(nextMode, noPlayer);
+        Assert.Null(noPlayer.Hero);
+        Assert.Equal(7, heroFormats);
+
+        cache.Clear();
+        var rebuilt = cache.GetOrCreate(
+            day: 4,
+            hour: 3,
+            victories: 2,
+            losses: 1,
+            hasPlayer: false,
+            hero: EHero.Pygmalien,
+            playMode: EPlayMode.Unranked,
+            FormatHero,
+            FormatMode
+        );
+        Assert.NotSame(noPlayer, rebuilt);
     }
 }
