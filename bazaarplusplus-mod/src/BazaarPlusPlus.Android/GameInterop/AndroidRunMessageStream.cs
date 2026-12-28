@@ -55,6 +55,8 @@ internal static class AndroidRunMessageStream
     private static long _bytes;
     private static long _serializeTicks;
     private static long _serializeMaxTicks;
+    private static long _pveSummaryTicks;
+    private static long _pveSummaryMaxTicks;
 
     public static BppLogField[] Summary() =>
         [
@@ -64,6 +66,8 @@ internal static class AndroidRunMessageStream
             ("stream_bytes", Interlocked.Read(ref _bytes)),
             ("stream_serialize_ms", Milliseconds(Interlocked.Read(ref _serializeTicks))),
             ("stream_serialize_max_ms", Milliseconds(Interlocked.Read(ref _serializeMaxTicks))),
+            ("stream_pve_summary_ms", Milliseconds(Interlocked.Read(ref _pveSummaryTicks))),
+            ("stream_pve_summary_max_ms", Milliseconds(Interlocked.Read(ref _pveSummaryMaxTicks))),
         ];
 
     // Settle completed responses that bypass the dispatch seam (ReestablishSession) without
@@ -242,12 +246,12 @@ internal static class AndroidRunMessageStream
                 var combatSim = message.TryCast<NetMessageCombatSim>();
                 if (combatSim?.Data is { } combat)
                 {
-                    bus.Publish(
-                        new RunMessageStreamFrameObserved
-                        {
-                            PveCombat = ExtractPveSummary(opening, combat),
-                        }
-                    );
+                    var extractStarted = Stopwatch.GetTimestamp();
+                    var summary = ExtractPveSummary(opening, combat);
+                    var extractTicks = Stopwatch.GetTimestamp() - extractStarted;
+                    _pveSummaryTicks += extractTicks;
+                    _pveSummaryMaxTicks = Math.Max(_pveSummaryMaxTicks, extractTicks);
+                    bus.Publish(new RunMessageStreamFrameObserved { PveCombat = summary });
                 }
             }
             return;

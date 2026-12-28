@@ -415,4 +415,41 @@ public sealed class TouchHudLayoutTests
         )
             Assert.False(TouchHudLayout.FitsBesideVault(metrics, read));
     }
+
+    [Fact]
+    public void FullRunHudKeyChangesOnlyWithTheScreenOrAWholePixelOfAnAnchor()
+    {
+        TouchRect gear = new(1801.4f, 22.6f, 96.2f, 48.2f);
+        TouchRect vault = new(1500, 900, 200, 120);
+        var key = FullRunReplayHudKey.Create("landscape", gear, vault);
+        Assert.Equal(
+            key,
+            FullRunReplayHudKey.Create("landscape", new(1801.2f, 23.4f, 96.4f, 47.8f), vault)
+        );
+        Assert.NotEqual(key, FullRunReplayHudKey.Create("portrait", gear, vault));
+        Assert.NotEqual(key, FullRunReplayHudKey.Create("landscape", null, vault));
+        Assert.NotEqual(key, FullRunReplayHudKey.Create("landscape", gear, null));
+        // A quarter turn swaps the sides around the same corner.
+        Assert.NotEqual(
+            key,
+            FullRunReplayHudKey.Create(
+                "landscape",
+                gear with
+                {
+                    Width = gear.Height,
+                    Height = gear.Width,
+                },
+                vault
+            )
+        );
+        Assert.NotEqual(
+            FullRunReplayHudKey.Create("landscape", gear, null),
+            FullRunReplayHudKey.Create("landscape", null, gear)
+        );
+        // A missing anchor is not one measured at the origin.
+        Assert.NotEqual(
+            FullRunReplayHudKey.Create("landscape", null, null),
+            FullRunReplayHudKey.Create("landscape", new(0, 0, 0, 0), null)
+        );
+    }
 }

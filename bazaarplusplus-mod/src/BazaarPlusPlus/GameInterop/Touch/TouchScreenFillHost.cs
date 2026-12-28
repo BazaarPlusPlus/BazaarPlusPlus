@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using TheBazaar;
 using TheBazaar.UI;
@@ -28,8 +29,24 @@ internal sealed class TouchScreenFillHost : IScreenFillHost
         return true;
     }
 
-    public IEnumerable<CanvasScaler> CanvasScalers() =>
-        UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None);
+    private readonly SceneProbe _scan = new(0.5f, 2f);
+    private int _width;
+    private int _height;
+
+    public IEnumerable<CanvasScaler> CanvasScalers()
+    {
+        var width = UnityEngine.Screen.width;
+        var height = UnityEngine.Screen.height;
+        if (_width != width || _height != height)
+        {
+            _width = width;
+            _height = height;
+            _scan.Reset();
+        }
+        return _scan.TryStart(TouchNativeHud.Scene, UnityEngine.Time.unscaledTime)
+            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None)
+            : Array.Empty<CanvasScaler>();
+    }
 
     public Transform? BoardCenter() => global::BoardManager.Instance?.BoardCenter;
 

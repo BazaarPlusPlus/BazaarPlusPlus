@@ -1,7 +1,10 @@
+using System.Diagnostics;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Logging;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
@@ -16,8 +19,14 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
 {
     private FullRunReplayTimeline? _timeline;
     private TCards? _previousEntities;
+    private long _decodeTicks;
+    private int _decodedMessages;
 
     public abstract FullRunMessageMetadata InspectMessage(byte[] bytes);
+
+    // Covers InspectMessage and DecodeCombat. Each host states it, since an IL2CPP serializer must
+    // stay on the main thread.
+    public abstract bool CanDecodeOffThread { get; }
     protected abstract Task BootstrapAsync(FullRunReplayRecord run);
     protected abstract TCards SnapshotCards();
     protected abstract Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward);
@@ -156,11 +165,42 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     {
         await SetStorageOpenAsync(false);
         RestoreOpponentUi();
+        var started = Stopwatch.GetTimestamp();
         _previousEntities = SnapshotCards();
         await ResetBoardAsync();
+        var reset = Stopwatch.GetTimestamp();
+        _decodeTicks = 0;
+        _decodedMessages = 0;
         for (var i = 0; i <= targetIndex; i++)
             await ApplyStepAsync(timeline.Steps[i], true, ct);
+        var applied = Stopwatch.GetTimestamp();
         await FlushCardsAsync(reset: false);
+        BppLog.InfoEvent(
+            new BppLogEvent(
+                BppLogFeatureScope.CombatReplay,
+                "combat_replay.full_run.board_restored"
+            ),
+            ("step", targetIndex),
+            ("messages", _decodedMessages),
+            ("reset_ms", Milliseconds(reset - started)),
+            ("decode_ms", Milliseconds(_decodeTicks)),
+            ("apply_ms", Milliseconds(applied - reset - _decodeTicks)),
+            ("flush_ms", Milliseconds(Stopwatch.GetTimestamp() - applied))
+        );
+    }
+
+    private static double Milliseconds(long ticks) =>
+        Math.Round(ticks * 1000.0 / Stopwatch.Frequency, 1);
+
+    // ApplyFrameAsync decodes and applies in one call. Route its decode through here so the board
+    // restore can report the two apart.
+    protected TMessage TimedDecode<TMessage>(Func<byte[], TMessage> decode, byte[] bytes)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var message = decode(bytes);
+        _decodeTicks += Stopwatch.GetTimestamp() - started;
+        _decodedMessages++;
+        return message;
     }
 
     protected abstract TSequence DecodeCombat(PvpReplayPayload payload);
@@ -192,12 +232,11 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         runtime.Highlight.Clear();
         await SetStorageOpenAsync(false);
         using var lease = AcquirePlayback();
-        var manifest =
-            catalog.LoadBattle(battle.BattleId)
-            ?? throw new InvalidDataException("Missing battle.");
-        var payload =
-            catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
-        var sequence = DecodeCombat(payload);
+        // Do not pass the token. A skip or exit must wait for the read, or it would release the
+        // lease and let maintenance evict the payload that the worker still has open.
+        var (manifest, payload, sequence) = await Task.Run(() => ReadCombat(battle.BattleId));
+        if (!CanDecodeOffThread)
+            sequence = DecodeCombat(payload);
         await PlayCombatAsync(step, manifest, sequence, ct);
     }
 
@@ -212,6 +251,17 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         using var lease = AcquirePlayback();
         var (manifest, sequence) = DecodePveCombat(battle);
         await PlayCombatAsync(step, manifest, sequence, ct);
+    }
+
+    private (PvpBattleManifest Manifest, PvpReplayPayload Payload, TSequence Sequence) ReadCombat(
+        string battleId
+    )
+    {
+        var manifest =
+            catalog.LoadBattle(battleId) ?? throw new InvalidDataException("Missing battle.");
+        var payload =
+            catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
+        return (manifest, payload, CanDecodeOffThread ? DecodeCombat(payload) : default!);
     }
 
     private IDisposable AcquirePlayback() =>
@@ -233,6 +283,8 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         status?.ResetPlayback();
         try
         {
+            // The player can skip or exit during the read. Cleanup below still has to run.
+            ct.ThrowIfCancellationRequested();
             if (step.Kind == FullRunReplayStepKind.PvpCombat)
                 await PrepareOpponentAsync(manifest, sequence, outcome);
             ct.ThrowIfCancellationRequested();

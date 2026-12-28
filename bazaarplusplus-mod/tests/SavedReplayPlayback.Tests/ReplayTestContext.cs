@@ -11,13 +11,22 @@ internal sealed class ReplayTestContext : SynchronizationContext, IDisposable
     private readonly ManualResetEventSlim _posted = new();
     private volatile bool _stopped;
 
-    public ReplayTestContext() => SetSynchronizationContext(this);
+    private readonly bool _alwaysQueue;
+
+    // Both hosts queue even from their own thread. Ask for that when the code under test hands over
+    // a SemaphoreSlim: it posts inside Release, and a continuation run inline there can release it
+    // again and lose the count.
+    public ReplayTestContext(bool alwaysQueue = false)
+    {
+        _alwaysQueue = alwaysQueue;
+        SetSynchronizationContext(this);
+    }
 
     public override void Post(SendOrPostCallback callback, object? state)
     {
         if (_stopped)
             return;
-        if (Environment.CurrentManagedThreadId == _thread)
+        if (!_alwaysQueue && Environment.CurrentManagedThreadId == _thread)
             callback(state);
         else
         {
@@ -35,6 +44,12 @@ internal sealed class ReplayTestContext : SynchronizationContext, IDisposable
             action();
         }
         return task.GetAwaiter().GetResult();
+    }
+
+    public void Drain()
+    {
+        while (_queue.TryTake(out var action))
+            action();
     }
 
     public void Stop() => _stopped = true;

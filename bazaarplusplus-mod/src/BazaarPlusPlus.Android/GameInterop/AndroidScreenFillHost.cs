@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.UI;

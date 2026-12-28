@@ -49,6 +49,9 @@ internal sealed class AndroidFullRunReplayHost(
         return cards;
     }
 
+    // AndroidReplayMessages calls the game's IL2CPP serializer, so decoding stays on the main thread.
+    public override bool CanDecodeOffThread => false;
+
     private static INetMessage Decode(byte[] bytes) =>
         AndroidReplayMessages.Deserialize<INetMessage>(bytes, "full_run_stream");
 
@@ -151,7 +154,7 @@ internal sealed class AndroidFullRunReplayHost(
 
     protected override async Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward)
     {
-        var message = Decode(bytes);
+        var message = TimedDecode(Decode, bytes);
         if (message.TryCast<NetMessageRunInitialized>() is { } init)
         {
             if (Enum.TryParse<EPlayMode>(init.PlayMode, true, out var mode) && Enum.IsDefined(mode))

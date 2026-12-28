@@ -151,7 +151,7 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
     public string? OpenPanelId => overlayPanels()?.OpenPanelId;
 
     public Button? FindSettingsButton(out bool inRun) =>
-        TouchNativeHud.FindSettingsButton(out inRun);
+        TouchNativeHud.ProbeSettingsButton(out inRun);
 
     public TouchRect ScreenBounds(RectTransform rect, Canvas rootCanvas, float referenceHeight) =>
         TouchNativeHud.ScreenBounds(rect, rootCanvas, referenceHeight);

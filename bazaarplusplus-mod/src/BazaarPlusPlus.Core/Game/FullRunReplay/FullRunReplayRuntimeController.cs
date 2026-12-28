@@ -42,13 +42,16 @@ public abstract class FullRunReplayRuntimeController(
                 && !Disposed
                 && record != null
                 && (ReserveWhileLoading || CanStart)
-                && await Session.StartAsync(record);
+                && await Session.StartAsync(record, canEnter: MayEnterScene);
         }
         finally
         {
             _loading = false;
         }
     }
+
+    private bool MayEnterScene() =>
+        !Disposed && !Exiting && (ReserveWhileLoading || (SavedReplayAllowsStart && InLobby));
 
     public static bool ShouldExitOnSceneLoss(FullRunReplayPhase phase) =>
         phase is FullRunReplayPhase.Ready or FullRunReplayPhase.Faulted || phase.IsPlayingCombat();

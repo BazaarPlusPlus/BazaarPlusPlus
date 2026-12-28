@@ -2,6 +2,7 @@ using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.GameState;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Mobile.Ui;
 using Il2Cpp;
