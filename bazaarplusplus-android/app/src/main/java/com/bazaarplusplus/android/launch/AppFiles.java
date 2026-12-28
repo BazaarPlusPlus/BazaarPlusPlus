@@ -57,7 +57,7 @@ final class AppFiles {
 
     static LaunchDirs launchDirs(Context context) {
         File external = GameStorage.root(context);
-        return new LaunchDirs(external, interopCache(context), managedPayloadCache(context), updates(external),
-                stagedVersion(context), stagedGame(context), loaderDeployment(context));
+        return new LaunchDirs(context.getNoBackupFilesDir(), external, interopCache(context), managedPayloadCache(context),
+                updates(external), stagedVersion(context), stagedGame(context), loaderDeployment(context));
     }
 }

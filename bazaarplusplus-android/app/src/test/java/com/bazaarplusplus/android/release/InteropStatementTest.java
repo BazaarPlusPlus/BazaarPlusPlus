@@ -2,15 +2,11 @@ package com.bazaarplusplus.android.release;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.bazaarplusplus.android.TestZips;
 import com.bazaarplusplus.android.game.GameCodeHash;
 
-import org.junit.Rule;
 import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,11 +19,8 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 
 public class InteropStatementTest {
-    @Rule public TemporaryFolder tmp = new TemporaryFolder();
-
     static final GameCodeHash GAME = new GameCodeHash("a".repeat(64), "b".repeat(64));
     static final String ZIP = "c".repeat(64);
     static final String RELEASE_CERT_SHA256 = "0d53bd4d2011c3e3181eb291c2154a0162f5dd9f4c4330b7bbc3728840851ce9";
@@ -88,20 +81,5 @@ public class InteropStatementTest {
         try (InputStream in = new FileInputStream(der)) {
             assertEquals("RSA", InteropStatement.certificateKey(in).getAlgorithm());
         }
-    }
-
-    @Test
-    public void anInteropPackageHoldsOnlyInteropFiles() throws Exception {
-        String root = InteropPackage.ENTRY_ROOT;
-        assertNull(InteropPackage.strayEntry(TestZips.write(tmp.newFile("ok.zip"),
-                Map.of(root + "Assembly-CSharp.dll", "a", root + "Il2Cppmscorlib.dll", "b"))));
-        assertEquals("assets/LemonLoader/payload.json", InteropPackage.strayEntry(TestZips.write(tmp.newFile("shadow.zip"),
-                Map.of(root + "Assembly-CSharp.dll", "a", "assets/LemonLoader/payload.json", "{}"))));
-        assertEquals(root + "nested/x.dll", InteropPackage.strayEntry(TestZips.write(tmp.newFile("nested.zip"),
-                Map.of(root + "nested/x.dll", "a"))));
-        assertEquals(root + "../payload.json", InteropPackage.strayEntry(TestZips.write(tmp.newFile("slip.zip"),
-                Map.of(root + "../payload.json", "a"))));
-        assertEquals(root, InteropPackage.strayEntry(TestZips.write(tmp.newFile("dir.zip"), Map.of(root, ""))));
-        assertEquals("(no entries)", InteropPackage.strayEntry(TestZips.write(tmp.newFile("empty.zip"), Map.of())));
     }
 }

@@ -6,19 +6,23 @@ import android.util.Log;
 
 import com.bazaarplusplus.android.io.AtomicFiles;
 import com.bazaarplusplus.android.release.Download;
-import com.bazaarplusplus.android.release.InteropPackage;
 import com.bazaarplusplus.android.release.SafeNames;
 
 import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Enumeration;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 /** Android 14 refuses to load a writable dex, so the bridge copy must be read-only. */
@@ -28,6 +32,7 @@ public final class RuntimeFiles {
     public static final String RUNTIME_FACTS_ASSET = "bpp-runtime.json";
 
     private static final String RUNTIME_PREFIX = "assets/LemonLoader/";
+    private static final String INTEROP_PREFIX = RUNTIME_PREFIX + "runtime/interop/";
 
     private RuntimeFiles() {}
 
@@ -57,22 +62,22 @@ public final class RuntimeFiles {
     }
 
     static File runtimeDir(File root, String sha256, Download.Source asset) throws IOException {
-        File tree = install(new File(root, "loader"), sha256, asset, RUNTIME_PREFIX);
+        File tree = install(new File(root, "loader"), sha256, tmp -> unpackRuntime(asset, tmp));
         File[] legacy = root.listFiles(file -> file.isFile() && file.getName().endsWith("-" + RUNTIME_ASSET));
         if (legacy != null) for (File file : legacy) file.delete();
         return tree;
     }
 
-    public static File interopDir(Context context, File interopZip, String interopSha256) throws IOException {
-        return interopDir(context.getNoBackupFilesDir(), interopZip, interopSha256);
+    public static File interopDir(File noBackup, File zip, String sha256) throws IOException {
+        return install(new File(noBackup, "interop-trees"), sha256, tmp -> unpackInterop(zip, tmp));
     }
 
-    static File interopDir(File root, File zip, String sha256) throws IOException {
-        return install(new File(root, "interop-trees"), sha256, () -> new FileInputStream(zip), InteropPackage.ENTRY_ROOT);
+    private interface Archive {
+        void unpack(File tmp) throws IOException;
     }
 
     // Only a completed rename creates a digest directory. Keep the previous tree until the new one is ready.
-    private static File install(File parent, String sha256, Download.Source source, String prefix) throws IOException {
+    private static File install(File parent, String sha256, Archive archive) throws IOException {
         if (!sha256.matches("[0-9a-f]{64}")) throw new IOException("Invalid archive SHA-256");
         File target = new File(parent, sha256);
         if (!target.isDirectory()) {
@@ -80,7 +85,7 @@ public final class RuntimeFiles {
             AtomicFiles.deleteTree(tmp);
             if (!tmp.mkdirs()) throw new IOException("Cannot create " + tmp);
             try {
-                unpack(source, prefix, tmp);
+                archive.unpack(tmp);
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
             } finally {
                 if (tmp.exists()) AtomicFiles.deleteTree(tmp);
@@ -93,17 +98,39 @@ public final class RuntimeFiles {
         return target;
     }
 
-    private static void unpack(Download.Source source, String prefix, File tmp) throws IOException {
-        boolean runtime = prefix.equals(RUNTIME_PREFIX);
+    private static void unpackInterop(File zip, File tmp) throws IOException {
+        // ZipFile also rejects a truncated archive whose last local entry is still readable.
+        try (ZipFile archive = new ZipFile(zip)) {
+            Enumeration<? extends ZipEntry> entries = archive.entries();
+            if (!entries.hasMoreElements()) throw new ZipException("Empty Interop Package");
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                String relative = name.startsWith(INTEROP_PREFIX) ? name.substring(INTEROP_PREFIX.length()) : "";
+                if (!SafeNames.isFileName(relative)) throw new ZipException("The Interop Package holds " + name);
+                File file = new File(tmp, relative);
+                try (CheckedInputStream in = new CheckedInputStream(archive.getInputStream(entry), new CRC32())) {
+                    long size = Files.copy(in, file.toPath());
+                    if (size != entry.getSize() || in.getChecksum().getValue() != entry.getCrc()) {
+                        throw new ZipException("Corrupt Interop Package entry: " + name);
+                    }
+                } catch (FileAlreadyExistsException e) {
+                    throw new ZipException("Duplicate Interop Package entry: " + name);
+                }
+            }
+        }
+    }
+
+    private static void unpackRuntime(Download.Source source, File tmp) throws IOException {
         try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source.open(), 65536))) {
             ZipEntry entry = zip.getNextEntry();
             if (entry == null) throw new IOException("Empty archive");
             for (; entry != null; entry = zip.getNextEntry()) {
                 String name = entry.getName();
-                if (runtime ? !name.startsWith(prefix) : !InteropPackage.allowed(name)) {
+                if (!name.startsWith(RUNTIME_PREFIX)) {
                     throw new IOException("Unexpected archive entry: " + name);
                 }
-                String relative = name.substring(prefix.length());
+                String relative = name.substring(RUNTIME_PREFIX.length());
                 for (String part : relative.split("/", -1)) {
                     if (!SafeNames.isFileName(part)) throw new IOException("Invalid archive path: " + name);
                 }
@@ -112,7 +139,7 @@ public final class RuntimeFiles {
                 Files.copy(zip, file.toPath());
             }
         }
-        if (runtime && !new File(tmp, "payload.json").isFile()) throw new IOException("Missing runtime payload.json");
+        if (!new File(tmp, "payload.json").isFile()) throw new IOException("Missing runtime payload.json");
     }
 
     private static File extract(Context context, String asset, File target) throws IOException {

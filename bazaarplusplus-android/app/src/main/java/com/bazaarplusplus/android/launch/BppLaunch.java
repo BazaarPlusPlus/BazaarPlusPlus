@@ -5,16 +5,18 @@ import com.bazaarplusplus.android.game.InstalledGame;
 import com.bazaarplusplus.android.io.AtomicFiles;
 import com.bazaarplusplus.android.io.Sha256;
 import com.bazaarplusplus.android.loader.LoaderDeployment;
+import com.bazaarplusplus.android.loader.RuntimeFiles;
 import com.bazaarplusplus.android.payload.ManagedPayloadIncremental;
 import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
 import com.bazaarplusplus.android.release.Download;
-import com.bazaarplusplus.android.release.InteropPackage;
 import com.bazaarplusplus.android.release.InteropStatement;
 import com.bazaarplusplus.android.release.PlatformManifest;
 
+import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.zip.ZipException;
 
 final class BppLaunch {
     static final String TAG = LauncherActivity.TAG;
@@ -57,18 +59,19 @@ final class BppLaunch {
         if (!InteropStatement.verify(interop.file.sha256, in.hash, purpose, interop.signature, in.trusted)) {
             throw new IOException("The interop statement for " + interop.file.sha256 + " (" + purpose + ") does not verify");
         }
-        File interopDir = dirs.interopCache;
         File zip = Download.cachedOrFetch(host.source(interop.file), interop.file.size, interop.file.sha256,
-                new File(interopDir, interop.file.sha256 + ".zip"),
+                new File(dirs.interopCache, interop.file.sha256 + ".zip"),
                 (received, total) -> progress.downloading(true, received, total));
-        String stray = InteropPackage.strayEntry(zip);
-        if (stray != null) {
+        progress.preparing();
+        File interopDir;
+        try {
+            interopDir = RuntimeFiles.interopDir(dirs.noBackup, zip, interop.file.sha256);
+        } catch (ZipException | EOFException e) {
             zip.setWritable(true);
             zip.delete();
-            throw new IOException("The Interop Package holds " + stray);
+            throw e;
         }
-        keepOnly(interopDir, zip.getName());
-        progress.preparing();
+        keepOnly(dirs.interopCache, zip.getName());
 
         String release = manifest.version;
         File updates = dirs.updates;
@@ -126,7 +129,7 @@ final class BppLaunch {
         List<String> pruned = ManagedPayloadStaging.prune(updates, staged);
         if (!pruned.isEmpty()) AppLog.i(TAG, "deleted Updates/ entries this launch did not stage: " + pruned);
 
-        startGame(appVersionCode, zip, interop.file.sha256);
+        startGame(appVersionCode, interopDir, interop.file.sha256);
         LaunchRecord record = new LaunchRecord(host.processId(), host.app(), release,
                 new LaunchRecord.Game(InstalledGame.PACKAGE, in.gameVersionName, in.gameVersionCode,
                         in.hash.il2cppSha256, in.hash.metadataSha256),
@@ -144,18 +147,18 @@ final class BppLaunch {
 
     /** Clear a stale Launch Record so the Updater treats this as a development deployment (ADR 0012). */
     private void prepareDevelopment(LaunchInputs inputs, long appVersionCode) throws Exception {
-        File interop = readOnlyCopy(inputs.devInterop, new File(dirs.interopCache, "development.zip"));
-        String sha256 = Sha256.of(interop);
-        startGame(appVersionCode, interop, sha256);
+        String sha256 = Sha256.of(inputs.devInterop);
+        File interopDir = RuntimeFiles.interopDir(dirs.noBackup, inputs.devInterop, sha256);
+        startGame(appVersionCode, interopDir, sha256);
         File record = new File(dirs.external, LaunchRecord.PATH);
         if (record.exists() && !record.delete()) throw new IOException("Cannot delete " + record);
         AppLog.i(TAG, "Development interop " + sha256 + ": no Launch Record");
     }
 
-    private void startGame(long appVersionCode, File interop, String interopSha256) throws Exception {
+    private void startGame(long appVersionCode, File interopDir, String interopSha256) throws Exception {
         AppLog.i(TAG, "loader deployment reset: " + LoaderDeployment.apply(dirs.loaderDeployment,
                 new File(dirs.external, "MelonLoader"), new LoaderDeployment.Identity(appVersionCode, interopSha256)));
-        host.prepareGame(interop, interopSha256);
+        host.prepareGame(interopDir);
     }
 
     private static void keepOnly(File dir, String keep) {
@@ -166,20 +169,5 @@ final class BppLaunch {
             file.setWritable(true);
             AtomicFiles.deleteTree(file);
         }
-    }
-
-    /** Loaders require a stable, read-only copy of the developer's interop. */
-    static File readOnlyCopy(File source, File target) throws IOException {
-        if (target.isFile() && target.length() == source.length() && target.lastModified() >= source.lastModified()) {
-            return target;
-        }
-        File parent = target.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
-        File tmp = new File(target.getPath() + ".tmp");
-        java.nio.file.Files.copy(source.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        target.setWritable(true);
-        target.delete();
-        if (!tmp.renameTo(target) || !target.setWritable(false, false)) throw new IOException("Cannot install " + target);
-        return target;
     }
 }

@@ -18,8 +18,8 @@ public class GameSessionTest {
 
     @Test
     public void configuresBothDirectoriesOnlyAfterCheckingThePayload() throws Exception {
-        File runtime = tmp.newFolder("runtime");
-        File interop = tmp.newFolder("interop");
+        File runtime = tmp.newFolder("loader", "a".repeat(64));
+        File interop = tmp.newFolder("interop-trees", "b".repeat(64));
         GameSession.Inputs inputs = new GameSession.Inputs(tmp.newFile("bridge.dex"), runtime, interop);
         Map<String, String> values = new HashMap<>();
         GameSession.Environment env = (key, value, overwrite) -> {

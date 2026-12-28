@@ -5,7 +5,9 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.util.Log;
+
 import com.bazaarplusplus.android.DevOverrides;
+import com.bazaarplusplus.android.io.AtomicFiles;
 
 import java.io.File;
 import java.io.IOException;
@@ -103,7 +105,7 @@ public final class GameSession {
                 own == null ? List.of() : List.of(own), appLibraryDir);
         File parent = dir.getParentFile();
         File[] stale = parent == null ? null : parent.listFiles();
-        if (stale != null) for (File old : stale) if (!old.equals(dir)) deleteTree(old);
+        if (stale != null) for (File old : stale) if (!old.equals(dir)) AtomicFiles.deleteTree(old);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
         for (Map.Entry<String, File> e : targets.entrySet()) {
             File link = new File(dir, e.getKey());
@@ -112,19 +114,5 @@ public final class GameSession {
         }
         Log.i(TAG, "linked " + targets.size() + " libraries into " + dir);
         return dir;
-    }
-
-    static void deleteTree(File file) {
-        File[] children = file.listFiles();
-        if (children != null && !isSymlink(file)) for (File child : children) deleteTree(child);
-        file.delete();
-    }
-
-    private static boolean isSymlink(File file) {
-        try {
-            return java.nio.file.Files.isSymbolicLink(file.toPath());
-        } catch (SecurityException e) {
-            return false;
-        }
     }
 }
