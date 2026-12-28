@@ -500,7 +500,7 @@ test('prepare refuses an interop directory that is not the locked snapshot and u
       })
     })
   ).rejects.toThrow(
-    /is not the Loader Release v0\.7\.4-android\.4 .* lock entry android-publisher records/
+    `is not the Loader Release ${f.entry.loader.tag} (${f.entry.loader.sha256}) lock entry android-publisher records`
   );
   await expect(
     prepareAndroidPayload({
