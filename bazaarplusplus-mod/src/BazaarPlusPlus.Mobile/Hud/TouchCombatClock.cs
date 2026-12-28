@@ -110,10 +110,10 @@ internal sealed class TouchCombatClock : IDisposable
             _layoutKey == null
                 ? _missedFrames++ % BuildAheadCheckFrames == 0
                 : appearing || _shownFrames++ % VaultReadFrames == 0;
-        var fullRun = FullRunReplayGuard.IsActive;
-        var modeChanged =
-            fullRun != (_layoutKey?.StartsWith("replay|", StringComparison.Ordinal) == true);
-        var key = read || modeChanged ? LayoutKey() : _layoutKey;
+        var leavingFallback =
+            !FullRunReplayGuard.IsActive
+            && _layoutKey?.StartsWith("replay|", StringComparison.Ordinal) == true;
+        var key = read || leavingFallback ? LayoutKey() : _layoutKey;
         if (key == null)
         {
             Hide();
@@ -121,7 +121,7 @@ internal sealed class TouchCombatClock : IDisposable
         }
         if (
             _root == null
-            || modeChanged
+            || leavingFallback
             || _builtWithoutArt
             || (appearing && !string.Equals(key, _relayout?.LaidOut, StringComparison.Ordinal))
             || (read && _relayout != null && _relayout.Observe(key, settingUp: false))
@@ -215,14 +215,12 @@ internal sealed class TouchCombatClock : IDisposable
 
     private string? LayoutKey()
     {
-        if (FullRunReplayGuard.IsActive)
-            return _layoutKey = "replay|" + TouchScreen.Key();
         var port = MobilePlatform.Port;
         if (
             !port.TryReadVault(UiKit.ReferenceResolution.y, out var vault)
             || !TouchHudLayout.FitsBesideVault(TouchScreen.Read(), vault)
         )
-            return _layoutKey = null;
+            return _layoutKey = FullRunReplayGuard.IsActive ? "replay|" + TouchScreen.Key() : null;
         var screen = TouchScreen.Key();
         var rounded = (
             (int)MathF.Round(vault.Left),
@@ -260,7 +258,7 @@ internal sealed class TouchCombatClock : IDisposable
         // Beneath the native card drawer (Tooltip_Mobile_P, order 150) so its slide-out covers
         // the clock as it reappears; above the board HUD (order 0).
         _root = UiKit.CreateOverlayCanvas("BPP.CombatStatus", 149);
-        var layout = FullRunReplayGuard.IsActive
+        var layout = key.StartsWith("replay|", StringComparison.Ordinal)
             ? TouchHudLayout.FullRunClock(chrome.Metrics)
             : TouchHudLayout.Playback(chrome.Metrics, _vault, _boardTop);
         _panel = layout.Panel;

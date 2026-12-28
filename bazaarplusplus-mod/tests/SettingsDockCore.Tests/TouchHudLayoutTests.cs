@@ -245,7 +245,8 @@ public sealed class TouchHudLayoutTests
         var safe = metrics.SafeArea;
         foreach (var gear in Gears(metrics))
         {
-            var anchored = TouchHudLayout.FullRunReplay(metrics, gear);
+            var clock = TouchHudLayout.Playback(metrics, Bank(metrics));
+            var anchored = TouchHudLayout.FullRunReplay(metrics, gear, clock.Panel);
             Assert.True(anchored.ExitAnchoredToGear);
             Assert.True(safe.Contains(anchored.Plaque));
             Assert.True(safe.Contains(anchored.Drawer));
@@ -259,20 +260,21 @@ public sealed class TouchHudLayoutTests
             Assert.False(anchored.ExitButton.Overlaps(gear));
             Assert.False(anchored.Plaque.Overlaps(anchored.ExitButton));
             Assert.False(anchored.Plaque.Overlaps(gear));
-            Assert.True(anchored.Plaque.Right <= TouchHudLayout.WallClockLeft(metrics, gear));
-            var clock = TouchHudLayout.FullRunClock(metrics);
-            Assert.True(safe.Contains(clock.Panel));
             Assert.Equal(safe.Bottom, anchored.Plaque.Bottom, .01f);
-            Assert.Equal(clock.Panel.Top, anchored.Plaque.Top, .01f);
-            Assert.Equal(clock.Panel.Height, anchored.Plaque.Height, .01f);
-            Assert.True(clock.Panel.Left > anchored.Plaque.Right);
+            Assert.True(anchored.Plaque.Right < clock.Panel.Left);
+            foreach (var target in new[] { clock.Panel, clock.Speed, clock.Pause })
+            {
+                Assert.True(safe.Contains(target));
+                Assert.False(anchored.Plaque.Overlaps(target));
+                Assert.False(anchored.Drawer.Overlaps(target));
+            }
             Assert.True(anchored.Drawer.Bottom < anchored.Plaque.Top);
             Assert.True(anchored.Plaque.Width >= metrics.Dp(390));
             Assert.Equal(anchored.Plaque.Left, anchored.Drawer.Left, 0.01f);
             Assert.Equal(anchored.Plaque.Width, anchored.Drawer.Width, 0.01f);
         }
 
-        var fallback = TouchHudLayout.FullRunReplay(metrics, null);
+        var fallback = TouchHudLayout.FullRunReplay(metrics, null, null);
         Assert.False(fallback.ExitAnchoredToGear);
         Assert.True(safe.Contains(fallback.Plaque));
         Assert.True(safe.Contains(fallback.Drawer));
@@ -280,6 +282,50 @@ public sealed class TouchHudLayoutTests
         Assert.True(fallback.ExitButton.Width >= metrics.MinTarget);
         Assert.True(fallback.ExitButton.Height >= metrics.MinTarget);
         Assert.False(fallback.Plaque.Overlaps(fallback.ExitButton));
+    }
+
+    [Theory]
+    [MemberData(nameof(Screens))]
+    public void ReplayWithoutAVaultLeavesRoomForTheClockAndBothHitTargets(string name)
+    {
+        var metrics = Metrics(name);
+        var clock = TouchHudLayout.FullRunClock(metrics);
+        var hud = TouchHudLayout.FullRunReplay(metrics, null, clock.Panel);
+        Assert.True(hud.Plaque.Left > clock.Panel.Right);
+        Assert.Equal(clock.Panel.Bottom, hud.Plaque.Bottom, .01f);
+        Assert.True(hud.Plaque.Width >= metrics.Dp(390) - .01f);
+        Assert.True(metrics.SafeArea.Contains(hud.Plaque));
+        Assert.True(metrics.SafeArea.Contains(hud.Drawer));
+        foreach (var target in new[] { clock.Speed, clock.Pause })
+        {
+            Assert.True(metrics.SafeArea.Contains(target));
+            Assert.True(target.Width >= metrics.MinTarget && target.Height >= metrics.MinTarget);
+            Assert.False(hud.Plaque.Overlaps(target));
+        }
+    }
+
+    [Theory]
+    [InlineData(1600, true)]
+    [InlineData(720, false)]
+    public void CenteredClockStaysPutAndNarrowScreensStackWithoutShrinkingTargets(
+        float width,
+        bool fits
+    )
+    {
+        var metrics = TouchMetrics.From(width, 400, 160, 400, 0, 0, width, 400);
+        var clock = new TouchRect(width / 2 - 100, 348, 200, 52);
+        var hud = TouchHudLayout.FullRunReplay(metrics, null, clock);
+        Assert.Equal(fits, hud.Plaque.Left > clock.Right);
+        if (!fits)
+            Assert.True(hud.Plaque.Bottom < clock.Top);
+        Assert.Equal(hud.Plaque.Width, hud.Drawer.Width);
+        Assert.True(hud.Drawer.Bottom < hud.Plaque.Top);
+        foreach (var area in new[] { hud.Plaque, hud.Drawer })
+        {
+            Assert.True(metrics.SafeArea.Contains(area));
+            Assert.True(area.Height >= metrics.MinTarget);
+            Assert.False(area.Overlaps(clock));
+        }
     }
 
     [Theory]

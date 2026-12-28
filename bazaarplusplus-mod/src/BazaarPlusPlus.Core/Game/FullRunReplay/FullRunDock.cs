@@ -1,30 +1,38 @@
+using BazaarPlusPlus.Game.CombatStatusBar;
+
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
-// Pixel coordinates, bottom-left origin. Both camera canvases use this geometry
-// even though their CanvasScaler modes differ on ultrawide monitors.
-public readonly record struct FullRunDock(float ReplayX, float ClockX, float Bottom, float Scale)
+// Screen pixels, bottom-left origin. The clock owns its placement, even during replay.
+public readonly record struct FullRunDock(
+    float Left,
+    float Bottom,
+    float Width,
+    float Height,
+    float Scale
+)
 {
     public const float ReplayWidth = 620;
-    public const float ClockWidth = 200;
-    public const float Height = 46;
-    public const float Gap = 6;
+    public const float ReplayHeight = 46;
+    public const float Gap = 8;
+    private const float MinimumRowWidth = 522; // Controls, 140-wide preview, dividers, padding and gaps.
 
     public static FullRunDock Place(
-        float left,
-        float bottom,
-        float width,
-        float height,
-        float availableHeight,
-        bool clock
+        CombatStatusBarBounds clock,
+        float viewportRight,
+        float viewportScale
     )
     {
-        var scale = Math.Min(Math.Min(width / 1920, height / 1080), availableHeight / Height);
-        var center = left + width / 2;
+        var left = clock.Right + Gap * viewportScale;
+        var available = Math.Max(0, viewportRight - Gap * viewportScale - left);
+        var scale = Math.Min(viewportScale, clock.Height / ReplayHeight);
+        var width = Math.Min(ReplayWidth * scale, available);
+        // Give up preview space first. Only shrink the controls if the row itself cannot fit.
         return new(
-            center - (clock ? (ClockWidth + Gap) * scale / 2 : 0),
-            center + (ReplayWidth + Gap) * scale / 2,
-            bottom,
-            scale
+            left,
+            clock.Bottom,
+            width,
+            clock.Height,
+            Math.Min(scale, width / MinimumRowWidth)
         );
     }
 }

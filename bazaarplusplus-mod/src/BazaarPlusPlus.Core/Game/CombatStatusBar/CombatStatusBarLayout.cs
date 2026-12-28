@@ -1,6 +1,16 @@
 #nullable enable
 namespace BazaarPlusPlus.Game.CombatStatusBar;
 
+public readonly record struct CombatStatusBarBounds(
+    float CenterX,
+    float Bottom,
+    float Width,
+    float Height
+)
+{
+    public float Right => CenterX + Width / 2;
+}
+
 public static class CombatStatusBarLayout
 {
     // Screen coordinates have their origin at the bottom-left.
@@ -13,10 +23,12 @@ public static class CombatStatusBarLayout
         float viewportBottom,
         float viewportTop,
         float uiScale,
-        out float height
+        out CombatStatusBarBounds bar
     )
     {
-        height = portraitBottom - 3f * uiScale - viewportBottom;
+        var height = portraitBottom - 3f * uiScale - viewportBottom;
+        var width = right - left;
+        bar = new(left + width / 2, viewportBottom, width, height);
         return float.IsFinite(left)
             && float.IsFinite(right)
             && float.IsFinite(height)

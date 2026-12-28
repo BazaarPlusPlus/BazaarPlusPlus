@@ -21,10 +21,10 @@ public sealed class CombatStatusBarLayoutTests
                 0f,
                 1080f * scale,
                 scale,
-                out var height
+                out var bar
             )
         );
-        Assert.Equal(60f * scale, height);
+        Assert.Equal(60f * scale, bar.Height);
     }
 
     [Fact]
@@ -40,10 +40,10 @@ public sealed class CombatStatusBarLayoutTests
                 100f,
                 980f,
                 1f,
-                out var height
+                out var bar
             )
         );
-        Assert.Equal(60f, height);
+        Assert.Equal(60f, bar.Height);
     }
 
     [Theory]

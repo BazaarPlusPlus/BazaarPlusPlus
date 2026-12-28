@@ -24,7 +24,7 @@ internal sealed class DesktopFullRunReplayHud(
 ) : IDisposable
 {
     internal const float PlaqueWidth = FullRunDock.ReplayWidth;
-    internal const float PlaqueHeight = FullRunDock.Height;
+    internal const float PlaqueHeight = FullRunDock.ReplayHeight;
     private RectTransform _plaque = null!;
     internal const float DrawerGap = 6f;
     internal const float DrawerHeight = 40f;
@@ -166,6 +166,7 @@ internal sealed class DesktopFullRunReplayHud(
         BuildDayDrawer(snapshot, kit);
         BuildTopRightExitButton(kit);
         BuildTargetBadge(kit);
+        CombatStatusBar.CombatStatusBar.BoundsChanged += PlaceBottomDock;
 
         _skinGeneration = -1;
         RefreshNativePlaquesIfReady();
@@ -175,27 +176,51 @@ internal sealed class DesktopFullRunReplayHud(
 
     private void PlaceBottomDock()
     {
-        var canvas = _canvas!;
-        var root = (RectTransform)_root!.transform;
+        if (_root == null || _canvas == null)
+            return;
+        var canvas = _canvas;
+        var root = (RectTransform)_root.transform;
         var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        var safe = Screen.safeArea;
-        var dock =
-            CombatStatusBar.CombatStatusBar.ReplayDock
-            ?? FullRunDock.Place(safe.xMin, safe.yMin, safe.width, safe.height, safe.height, false);
+        var measured = CombatStatusBar.CombatStatusBar.VisibleBounds;
+        var viewport = measured?.Viewport ?? Screen.safeArea;
+        if (measured == null && camera != null)
+        {
+            viewport.min = Vector2.Max(viewport.min, camera.pixelRect.min);
+            viewport.max = Vector2.Min(viewport.max, camera.pixelRect.max);
+        }
+        var reference = Mathf.Min(viewport.width / 1920f, viewport.height / 1080f);
+        // Reserve the default clock footprint if the user disabled the timer.
+        var clock =
+            measured?.Bar
+            ?? new CombatStatusBar.CombatStatusBarBounds(
+                viewport.center.x,
+                viewport.yMin,
+                220 * reference,
+                PlaqueHeight * reference
+            );
+        var dock = FullRunDock.Place(clock, viewport.xMax, reference);
+        if (dock.Scale <= 0)
+        {
+            _plaque.localScale = _drawer.localScale = Vector3.zero;
+            return;
+        }
         if (
             !RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 root,
-                new Vector2(dock.ReplayX, dock.Bottom),
+                new Vector2(dock.Left + dock.Width / 2, dock.Bottom),
                 camera,
                 out var point
             )
         )
             return;
         var scale = dock.Scale / canvas.scaleFactor;
+        var width = dock.Width / dock.Scale;
+        _plaque.sizeDelta = new Vector2(width, dock.Height / dock.Scale);
+        _drawer.sizeDelta = new Vector2(width, DrawerHeight);
         _plaque.localScale = _drawer.localScale = Vector3.one * scale;
         _plaque.anchoredPosition = point - root.rect.min;
         _drawer.anchoredPosition =
-            _plaque.anchoredPosition + Vector2.up * ((PlaqueHeight + DrawerGap) * scale);
+            _plaque.anchoredPosition + Vector2.up * ((_plaque.sizeDelta.y + DrawerGap) * scale);
     }
 
     private void BuildBottomPlaque(DesktopKit kit)
@@ -1036,6 +1061,7 @@ internal sealed class DesktopFullRunReplayHud(
 
     public void Dispose()
     {
+        CombatStatusBar.CombatStatusBar.BoundsChanged -= PlaceBottomDock;
         updateNativeHighlight(null);
         _drawerState.Collapse();
         if (_root != null)

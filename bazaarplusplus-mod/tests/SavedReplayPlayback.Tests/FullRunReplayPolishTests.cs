@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Tests.SavedReplays;
 using Xunit;
@@ -9,25 +10,61 @@ public sealed partial class FullRunReplayTests
     [Theory]
     [InlineData(1600, 900)]
     [InlineData(1920, 1080)]
+    [InlineData(1440, 900)]
+    [InlineData(1200, 900)]
     [InlineData(3440, 1440)]
-    public void DockCentersBothPlaquesAndFitsBelowPortrait(float width, float height)
+    public void ReplayKeepsTheOriginalClockAndUsesOnlyTheSpaceToItsRight(float width, float height)
     {
-        var room = height * .04f;
-        var dock = FullRunDock.Place(0, 12, width, height, room, true);
-        var left = dock.ReplayX - FullRunDock.ReplayWidth * dock.Scale / 2;
-        var right = dock.ClockX + FullRunDock.ClockWidth * dock.Scale / 2;
-        Assert.True(left > width * .275f);
-        Assert.Equal(width, left + right, .01f);
-        Assert.Equal(12, dock.Bottom);
-        Assert.True(FullRunDock.Height * dock.Scale <= room + .01f);
-        Assert.Equal(
-            FullRunDock.Gap * dock.Scale,
-            dock.ClockX
-                - dock.ReplayX
-                - (FullRunDock.ClockWidth + FullRunDock.ReplayWidth) * dock.Scale / 2,
-            .01f
-        );
-        Assert.Equal(width / 2, FullRunDock.Place(0, 0, width, height, room, false).ReplayX);
+        var scale = Math.Min(width / 1920, height / 1080);
+        var center = width / 2;
+        var half = 115 * scale;
+        CombatStatusBarBounds Measure()
+        {
+            Assert.True(
+                CombatStatusBarLayout.TryPlace(
+                    center - half,
+                    center + half,
+                    12 + 63 * scale,
+                    0,
+                    width,
+                    12,
+                    height,
+                    scale,
+                    out var bar
+                )
+            );
+            return bar;
+        }
+
+        Assert.False(FullRunReplayGuard.IsActive);
+        var original = Measure();
+        using var guard = FullRunReplayGuard.Begin("right-dock");
+        var clock = Measure();
+        var dock = FullRunDock.Place(clock, width, scale);
+        Assert.Equal(original.CenterX, clock.CenterX);
+        Assert.Equal(original, clock);
+        Assert.Equal(center, clock.CenterX);
+        Assert.True(dock.Left > clock.Right);
+        Assert.True(dock.Left + dock.Width < width);
+        Assert.Equal(FullRunDock.Gap * scale, dock.Left - clock.Right, .001f);
+        Assert.Equal(FullRunDock.ReplayWidth * scale, dock.Width, .001f);
+        Assert.Equal(clock.Height, dock.Height);
+        Assert.Equal(clock.Bottom, dock.Bottom);
+    }
+
+    [Theory]
+    [InlineData(580, 1)]
+    [InlineData(261, .5f)]
+    public void RightInsetShrinksPreviewBeforeControls(float available, float expectedScale)
+    {
+        var clock = new CombatStatusBarBounds(761, 31, 218, 46);
+        var right = clock.Right + 2 * FullRunDock.Gap + available;
+        var dock = FullRunDock.Place(clock, right, 1);
+        Assert.Equal(available, dock.Width);
+        Assert.Equal(expectedScale, dock.Scale);
+        Assert.True(dock.Left > clock.Right && dock.Left + dock.Width < right);
+        Assert.Equal(clock.Bottom, dock.Bottom);
+        Assert.Equal(clock.Height, dock.Height);
     }
 
     [Theory]

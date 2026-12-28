@@ -140,7 +140,14 @@ public static class TouchHudLayout
 
     public const float FullRunPlaqueHeightDp = 48f;
 
-    public static FullRunReplayHudLayout FullRunReplay(TouchMetrics metrics, TouchRect? gear)
+    // Three controls, step count and enough space for the action preview.
+    private const float FullRunPlaqueMinWidthDp = 390f;
+
+    public static FullRunReplayHudLayout FullRunReplay(
+        TouchMetrics metrics,
+        TouchRect? gear,
+        TouchRect? clock
+    )
     {
         var safe = metrics.SafeArea;
         var height = Math.Max(metrics.Dp(FullRunPlaqueHeightDp), metrics.MinTarget);
@@ -172,25 +179,51 @@ public static class TouchHudLayout
         }
 
         var gutter = metrics.Dp(4);
-        var clockWidth = metrics.Dp(80) + 2 * metrics.MinTarget;
-        var width = Math.Min(
-            metrics.Dp(FullRunPlaqueMaxWidthDp),
-            safe.Width - clockWidth - 3 * gutter
-        );
-        var left = safe.CenterX - (width + gutter + clockWidth) / 2;
-        var plaque = new TouchRect(left, safe.Bottom - height, width, height);
+        var minWidth = metrics.Dp(FullRunPlaqueMinWidthDp);
+        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), safe.Width - 2 * gutter);
+        var left = safe.CenterX - width / 2;
+        var bottom = safe.Bottom;
+        if (clock is { } panel && panel.Bottom > bottom - 2 * height - 2 * gutter)
+        {
+            // The ordinary touch clock usually sits beside the vault at the far right.
+            var after = safe.Right - panel.Right - 2 * gutter;
+            var before = panel.Left - safe.Left - 2 * gutter;
+            if (after >= minWidth - .01f)
+            {
+                width = Math.Min(width, after);
+                left = panel.Right + gutter;
+            }
+            else if (before >= minWidth - .01f)
+            {
+                width = Math.Min(width, before);
+                left = panel.Left - gutter - width;
+            }
+            else
+                bottom = panel.Top - gutter;
+        }
+
+        var plaque = new TouchRect(left, bottom - height, width, height);
         var drawer = new TouchRect(left, plaque.Top - gutter - height, width, height);
         return new FullRunReplayHudLayout(plaque, drawer, exitButton, anchored);
     }
 
+    // Saved playback may not have spawned the vault yet. Reserve a compact clock until it does.
     public static PlaybackLayout FullRunClock(TouchMetrics metrics)
     {
-        var plaque = FullRunReplay(metrics, null).Plaque;
+        var safe = metrics.SafeArea;
+        var width = metrics.Dp(80) + 2 * metrics.MinTarget;
+        var left = Math.Max(
+            safe.Left + metrics.Dp(4),
+            Math.Min(
+                safe.CenterX - width / 2,
+                safe.Right - width - metrics.Dp(FullRunPlaqueMinWidthDp + 8)
+            )
+        );
         var time = new TouchRect(
-            plaque.Right + metrics.Dp(4),
-            plaque.Top,
+            left,
+            safe.Bottom - metrics.MinTarget,
             metrics.Dp(80),
-            plaque.Height
+            metrics.MinTarget
         );
         var speed = time with { Left = time.Right, Width = metrics.MinTarget };
         var pause = speed with { Left = speed.Right };

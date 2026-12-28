@@ -39,6 +39,21 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
+    public void ClockLayoutDoesNotBranchOnReplayAndTheHudReadsItsFinalBounds()
+    {
+        var layout = Members(AccessTools.DeclaredMethod(typeof(CombatStatusBar), "RefreshLayout"));
+        Assert.DoesNotContain(layout, m => m.DeclaringType == typeof(FullRunReplayGuard));
+        Assert.Contains(layout, m => m.Name == "set_VisibleBounds");
+        var place = Members(
+            AccessTools.DeclaredMethod(typeof(DesktopFullRunReplayHud), "PlaceBottomDock")
+        );
+        Assert.Contains(
+            place,
+            m => m.DeclaringType == typeof(CombatStatusBar) && m.Name == "get_VisibleBounds"
+        );
+    }
+
+    [Fact]
     public void FullRunTimerReceivesNativeFramesAndReplaysTheSameMessageAfterReset()
     {
         using var guard = FullRunReplayGuard.Begin("timer");

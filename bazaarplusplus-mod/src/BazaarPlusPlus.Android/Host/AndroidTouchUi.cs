@@ -3,6 +3,7 @@ using BazaarPlusPlus.Android.Game;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Android.Supporters;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CollectionPanel.Sources;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Infrastructure;
@@ -81,6 +82,8 @@ internal sealed class AndroidTouchUi
             )
         );
     }
+
+    public TouchRect? ClockPanel => _hud.ClockPanel;
 
     public BppLogField[] Summary() =>
         [

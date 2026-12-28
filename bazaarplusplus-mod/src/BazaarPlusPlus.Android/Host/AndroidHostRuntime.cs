@@ -566,7 +566,10 @@ internal sealed class AndroidHostRuntime
                 );
                 _replayRuntime = runtime;
                 runtime.Start();
-                _fullRunReplay = new AndroidFullRunReplayRuntime(composition);
+                _fullRunReplay = new AndroidFullRunReplayRuntime(
+                    composition,
+                    () => _touchUi?.ClockPanel
+                );
                 _overlayPanels!.ExitFullRunReplay = _fullRunReplay.TryExit;
                 _historyPanel = new TouchHistoryEntry(
                     new TouchHistoryData(

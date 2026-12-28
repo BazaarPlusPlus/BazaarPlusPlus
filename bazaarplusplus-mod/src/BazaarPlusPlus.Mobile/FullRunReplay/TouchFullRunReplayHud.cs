@@ -16,7 +16,8 @@ internal sealed class TouchFullRunReplayHud(
     Func<Task> exit,
     Func<string, string?> resolveCardName,
     Func<FullRunReplayTargetHint, Vector3?> tryGetTargetWorldPosition,
-    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
+    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
+    Func<TouchRect?> clockPanel
 ) : IDisposable
 {
     // Strictly below native card inspection drawer (Tooltip_Mobile_P, order 150) so inspecting
@@ -30,6 +31,7 @@ internal sealed class TouchFullRunReplayHud(
 
     private GameObject? _root;
     private string? _layoutKey;
+    private TouchRect? _clock;
     private TouchMetrics _metrics;
     private FullRunReplayHudSnapshot? _shown;
     private bool _chinese;
@@ -72,7 +74,8 @@ internal sealed class TouchFullRunReplayHud(
         var port = MobilePlatform.Port;
         var gearBounds = ReadGearBounds(port);
         var key = BuildLayoutKey(gearBounds);
-        var needsBuild = !port.IsAlive(_root) || key != _layoutKey;
+        var clock = clockPanel();
+        var needsBuild = !port.IsAlive(_root) || key != _layoutKey || clock != _clock;
         NativeSkinArt? nextArt = null;
         if (needsBuild)
             nextArt = port.ReadNativeSkinArt();
@@ -88,6 +91,7 @@ internal sealed class TouchFullRunReplayHud(
                 return;
             try
             {
+                _clock = clock;
                 Build(snapshot, font, gearBounds, nextArt!);
                 _layoutKey = key;
                 _shown = null;
@@ -185,7 +189,7 @@ internal sealed class TouchFullRunReplayHud(
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
         _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
 
-        var layout = TouchHudLayout.FullRunReplay(m, gear);
+        var layout = TouchHudLayout.FullRunReplay(m, gear, _clock);
         BuildBottomPlaque(font, m, layout.Plaque);
         BuildDayDrawer(snapshot, font, m, layout.Drawer);
         BuildTopRightExitButton(m, layout, gear);
@@ -235,7 +239,7 @@ internal sealed class TouchFullRunReplayHud(
         Divider(plaque, new(rightDivX, divInset, divW, innerH - 2 * divInset));
 
         var countLeft = rightDivX - gap - countW;
-        var previewW = Math.Max(m.Dp(60), countLeft - gap - x);
+        var previewW = Math.Max(0, countLeft - gap - x);
         var previewRect = TouchScreen.Child("Action", plaque, new(x, 0, previewW, innerH));
         _preview = Label(previewRect, font, m.Sp(13), InGameTheme.Ink, TextAlignmentOptions.Left);
         MobilePlatform.Port.SetWordWrapping(_preview, true);
