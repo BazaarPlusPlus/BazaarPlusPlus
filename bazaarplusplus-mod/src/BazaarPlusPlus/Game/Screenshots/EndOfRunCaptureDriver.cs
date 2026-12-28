@@ -105,6 +105,7 @@ internal sealed class EndOfRunCaptureDriver
     {
         if (TournamentSpectateState.IsSpectating())
         {
+            _workflow?.ObserveSpectating();
             _cachedScreen = null;
             return null;
         }

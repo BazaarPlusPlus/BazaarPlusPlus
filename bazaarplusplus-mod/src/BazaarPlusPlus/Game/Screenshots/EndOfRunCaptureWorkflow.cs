@@ -19,17 +19,24 @@ internal interface IEndOfRunCaptureWorkflow
 internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDisposable
 {
     private const string TransitionCountFieldName = "_transitionCount";
+    private const float SteadyContextRefreshIntervalSeconds = 1f;
     private readonly IBppServices _services;
     private readonly EndOfRunCaptureWorkflowCore<EndOfRunScreenController> _core;
     private readonly Func<bool> _isSpectating;
     private readonly Func<bool> _hasDeferredEndRun;
     private readonly Func<(EHero? Hero, int? Victories)?> _readDeferredEndRun;
     private readonly Func<EHero?> _readLivePlayerHero;
+    private readonly Func<float>? _readUnscaledTime;
+    private readonly Func<object?>? _readCurrentAppState;
     private EndOfRunCaptureDriver? _driver;
     private string? _bufferedRunId;
     private string? _bufferedHeroName;
     private RunBasicsSnapshot? _bufferedBasics;
     private bool _sawSpectatingSinceLocalRun;
+    private bool _hasBufferedContext;
+    private object? _lastObservedAppState;
+    private float _lastContextRefreshAt;
+    private float _nextContextRefreshAt;
     private EHero _canonicalHeroIdSource;
     private string? _canonicalHeroId;
     private bool _disposed;
@@ -40,7 +47,9 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
             TournamentSpectateState.IsSpectating,
             TournamentSpectateState.HasDeferredEndRun,
             TournamentSpectateState.TryReadDeferredEndRun,
-            static () => Data.Run?.Player?.Hero
+            static () => Data.Run?.Player?.Hero,
+            static () => UnityEngine.Time.unscaledTime,
+            static () => AppState.CurrentState
         ) { }
 
     internal EndOfRunCaptureWorkflow(
@@ -48,7 +57,9 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         Func<bool> isSpectating,
         Func<bool> hasDeferredEndRun,
         Func<(EHero? Hero, int? Victories)?> readDeferredEndRun,
-        Func<EHero?> readLivePlayerHero
+        Func<EHero?> readLivePlayerHero,
+        Func<float>? readUnscaledTime = null,
+        Func<object?>? readCurrentAppState = null
     )
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
@@ -59,6 +70,8 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
             readDeferredEndRun ?? throw new ArgumentNullException(nameof(readDeferredEndRun));
         _readLivePlayerHero =
             readLivePlayerHero ?? throw new ArgumentNullException(nameof(readLivePlayerHero));
+        _readUnscaledTime = readUnscaledTime;
+        _readCurrentAppState = readCurrentAppState;
         _core = new EndOfRunCaptureWorkflowCore<EndOfRunScreenController>(
             new EndOfRunArtifactPersistence(services, databaseOptions: null),
             new UnityEndOfRunCaptureClock(),
@@ -98,7 +111,10 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         {
             var screen = summary.StateMachine;
             if (screen != null && screen.gameObject.activeInHierarchy)
+            {
+                _hasBufferedContext = false;
                 _core.ObserveRevealStarted(screen);
+            }
         }
         catch (Exception ex)
         {
@@ -128,7 +144,7 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
             return;
         try
         {
-            _core.OnFrame(ReadContext());
+            _core.OnFrame(ReadFrameContext());
         }
         catch (Exception ex)
         {
@@ -138,8 +154,10 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
 
     internal void ObserveSpectating()
     {
-        if (!_disposed)
-            _sawSpectatingSinceLocalRun = true;
+        if (_disposed || _sawSpectatingSinceLocalRun)
+            return;
+        _sawSpectatingSinceLocalRun = true;
+        _hasBufferedContext = false;
     }
 
     internal void OnRunStarted()
@@ -149,6 +167,7 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         if (_isSpectating())
         {
             _sawSpectatingSinceLocalRun = true;
+            _hasBufferedContext = false;
             return;
         }
         _sawSpectatingSinceLocalRun = false;
@@ -161,8 +180,10 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
 
     internal void OnEndOfRunInitializing()
     {
-        if (!_disposed)
-            _core.OnEndOfRunInitializing();
+        if (_disposed)
+            return;
+        _hasBufferedContext = false;
+        _core.OnEndOfRunInitializing();
     }
 
     internal void ObserveRunInitialized(RunInitializedObserved observed)
@@ -260,13 +281,40 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
     internal EndOfRunCaptureContext ReadContext()
     {
         RefreshBufferedRunContext();
-        return new EndOfRunCaptureContext(
+        return BuildCaptureContext();
+    }
+
+    internal EndOfRunCaptureContext ReadFrameContext()
+    {
+        var currentAppState = _readCurrentAppState?.Invoke();
+        var needsRefresh =
+            !_hasBufferedContext
+            || _readUnscaledTime == null
+            || (
+                _readCurrentAppState != null
+                && !ReferenceEquals(currentAppState, _lastObservedAppState)
+            )
+            || (currentAppState is AppState appState && appState.IsEndOfRunState());
+
+        if (!needsRefresh)
+        {
+            var now = _readUnscaledTime!();
+            needsRefresh = now >= _nextContextRefreshAt || now < _lastContextRefreshAt;
+        }
+
+        if (needsRefresh)
+            RefreshBufferedRunContext(currentAppState);
+
+        return BuildCaptureContext();
+    }
+
+    private EndOfRunCaptureContext BuildCaptureContext() =>
+        new(
             _driver?.IsAvailable == true
                 && EndOfRunScreenshotSettingsPolicy.IsEnabledOrForced(_services.Config),
             _bufferedRunId,
             _bufferedHeroName
         );
-    }
 
     internal ScreenshotCaptureMetadata CaptureMetadata()
     {
@@ -295,8 +343,20 @@ internal sealed class EndOfRunCaptureWorkflow : IEndOfRunCaptureWorkflow, IDispo
         );
     }
 
-    private void RefreshBufferedRunContext()
+    private void RefreshBufferedRunContext() =>
+        RefreshBufferedRunContext(_readCurrentAppState?.Invoke());
+
+    private void RefreshBufferedRunContext(object? currentAppState)
     {
+        _lastObservedAppState = currentAppState;
+        if (_readUnscaledTime != null)
+        {
+            var now = _readUnscaledTime();
+            _lastContextRefreshAt = now;
+            _nextContextRefreshAt = now + SteadyContextRefreshIntervalSeconds;
+        }
+        _hasBufferedContext = true;
+
         if (_isSpectating())
         {
             _sawSpectatingSinceLocalRun = true;

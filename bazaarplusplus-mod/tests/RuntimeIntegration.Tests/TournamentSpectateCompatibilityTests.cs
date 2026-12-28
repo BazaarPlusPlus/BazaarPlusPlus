@@ -80,6 +80,107 @@ public sealed class TournamentSpectateCompatibilityTests
         isSpectatingSetter.Invoke(service, [false]);
         Assert.False(TournamentSpectateState.IsSpectating(null, serviceMap, static _ => true));
         Assert.False(TournamentSpectateState.IsSpectating(null, serviceMap));
+
+        // Replacing the service instance rebinds the cached instance delegate cleanly.
+        var replacement = RuntimeHelpers.GetUninitializedObject(serviceType);
+        isSpectatingSetter.Invoke(replacement, [true]);
+        serviceMap[serviceType] = replacement;
+        Assert.True(TournamentSpectateState.IsSpectating(null, serviceMap, static _ => true));
+        isSpectatingSetter.Invoke(replacement, [false]);
+        Assert.False(TournamentSpectateState.IsSpectating(null, serviceMap, static _ => true));
+    }
+
+    [Fact]
+    public void EndOfRunCaptureWorkflow_throttles_steady_frame_context_refreshes_and_refreshes_immediately_on_transitions()
+    {
+        var tempRoot = Path.Combine(
+            Path.GetTempPath(),
+            "bpp-eor-throttle-" + Guid.NewGuid().ToString("N")
+        );
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var now = 10f;
+            var appState = new object();
+            var spectateReads = 0;
+            var snapshotProbe = new FakeRunSnapshotProbe
+            {
+                Basics = new RunBasicsSnapshot
+                {
+                    Day = 1,
+                    Victories = 0,
+                    Hero = "Vanessa",
+                },
+            };
+            var services = new FakeBppServices(tempRoot, snapshotProbe);
+            services.RunContext.CurrentServerRunId = "run-1";
+
+            using var workflow = new EndOfRunCaptureWorkflow(
+                services,
+                () =>
+                {
+                    spectateReads++;
+                    return false;
+                },
+                static () => false,
+                static () => null,
+                static () => EHero.Vanessa,
+                () => now,
+                () => appState
+            );
+
+            Assert.Equal(1, spectateReads);
+
+            // Steady frames within 1 second reuse buffered context without re-polling spectate/run state.
+            for (var i = 0; i < 30; i++)
+            {
+                now += 0.016f;
+                var ctx = workflow.ReadFrameContext();
+                Assert.Equal("run-1", ctx.RunId);
+                Assert.Equal("Vanessa", ctx.HeroName);
+            }
+            Assert.Equal(1, spectateReads);
+
+            // Reaching the 1 second interval refreshes once.
+            now = 11.05f;
+            workflow.ReadFrameContext();
+            Assert.Equal(2, spectateReads);
+
+            // AppState change refreshes immediately even within the 1 second window.
+            now = 11.10f;
+            appState = new object();
+            workflow.ReadFrameContext();
+            Assert.Equal(3, spectateReads);
+
+            // Lifecycle transitions and explicit ReadContext always refresh immediately.
+            now = 11.15f;
+            workflow.OnEndOfRunInitializing();
+            workflow.ReadFrameContext();
+            Assert.Equal(4, spectateReads);
+
+            now = 11.20f;
+            workflow.ReadContext();
+            Assert.Equal(5, spectateReads);
+
+            // A brief spectating pulse observed by the driver latches spectating and blocks stale observed Data.Run.
+            workflow.ObserveSpectating();
+            snapshotProbe.Basics = new RunBasicsSnapshot
+            {
+                Day = 14,
+                Victories = 9,
+                Hero = "Pygmalien",
+            };
+            now = 11.25f;
+            var afterPulse = workflow.ReadFrameContext();
+            Assert.Equal("run-1", afterPulse.RunId);
+            Assert.Equal("Vanessa", afterPulse.HeroName);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 
     [Fact]

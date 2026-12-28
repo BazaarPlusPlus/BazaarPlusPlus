@@ -80,6 +80,62 @@ internal sealed class TouchDownloadProbe
     }
 }
 
+internal sealed class TouchGraphicsSignalCache
+{
+    private const float RefreshIntervalSeconds = 1f;
+
+    private bool _hasRefreshRate;
+    private int _refreshRate = 60;
+    private int _refreshWidth;
+    private int _refreshHeight;
+    private float _lastRefreshRateAt;
+    private float _nextRefreshRateAt;
+
+    private bool _hasDownloadState;
+    private bool _isDownloading;
+    private float _lastDownloadAt;
+    private float _nextDownloadAt;
+
+    internal int ReadRefreshRate(
+        float now,
+        int screenWidth,
+        int screenHeight,
+        bool preferencesChanged,
+        Func<int> readRefreshRate
+    )
+    {
+        if (
+            !_hasRefreshRate
+            || preferencesChanged
+            || screenWidth != _refreshWidth
+            || screenHeight != _refreshHeight
+            || now >= _nextRefreshRateAt
+            || now < _lastRefreshRateAt
+        )
+        {
+            _refreshRate = readRefreshRate();
+            _refreshWidth = screenWidth;
+            _refreshHeight = screenHeight;
+            _lastRefreshRateAt = now;
+            _nextRefreshRateAt = now + RefreshIntervalSeconds;
+            _hasRefreshRate = true;
+        }
+        return _refreshRate;
+    }
+
+    internal bool ReadIsDownloading(float now, Func<bool> readIsDownloading)
+    {
+        if (!_hasDownloadState || now >= _nextDownloadAt || now < _lastDownloadAt)
+        {
+            _isDownloading = readIsDownloading();
+            _lastDownloadAt = now;
+            _nextDownloadAt = now + RefreshIntervalSeconds;
+            _hasDownloadState = true;
+        }
+        return _isDownloading;
+    }
+}
+
 // Only change URP's camera scale. Screen space stays native for UI layout and input.
 internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposable
 {
@@ -92,6 +148,8 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         : null;
     private readonly TouchAdaptiveFrameRate _adaptiveFps = new();
     private readonly TouchDownloadProbe _downloadProbe = new();
+    private readonly TouchGraphicsSignalCache _signalCache = new();
+    private Func<bool>? _readIsDownloading;
     private UrpUpscalingAdapter.UrpAssetSurface? _asset;
     private float _originalScale;
     private UrpUpscalingFilter _originalFilter;
@@ -117,7 +175,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         bool DynamicScaleResolution
     );
 
-    private int ReadGamePreferredFrameRateAndSync()
+    private int ReadGamePreferredFrameRateAndSync(float now)
     {
         try
         {
@@ -125,7 +183,8 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             if (prefs == null)
                 return 60;
             var current = (prefs.TargetFramerate, prefs.VideoSynchronization);
-            if (_lastObservedGameRate is { } previous && previous != current)
+            var preferencesChanged = _lastObservedGameRate is { } previous && previous != current;
+            if (preferencesChanged)
                 settings.SetFrameRateMode(
                     TouchGraphicsSettings.ModeForGamePreference(
                         current.TargetFramerate,
@@ -133,8 +192,13 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
                     )
                 );
             _lastObservedGameRate = current;
-            var refreshRate = Mathf.RoundToInt(
-                (float)Screen.currentResolution.refreshRateRatio.value
+            var refreshRate = _signalCache.ReadRefreshRate(
+                now,
+                Screen.width,
+                Screen.height,
+                preferencesChanged,
+                static () =>
+                    Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value)
             );
             return TouchGraphicsSettings.ResolveGamePreferredFrameRate(
                 current.TargetFramerate,
@@ -154,7 +218,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
         _lastTickTime = now;
         _hasLastTickTime = true;
 
-        var gameTargetFps = ReadGamePreferredFrameRateAndSync();
+        var gameTargetFps = ReadGamePreferredFrameRateAndSync(now);
         var mode = settings.FrameRateMode;
         var input = HasInput();
         _sinceInput = input ? 0f : _sinceInput + deltaTime;
@@ -206,7 +270,10 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             _sinceInput,
             settings.KeepScreenAwake,
             playing,
-            _downloadProbe.IsDownloading(),
+            _signalCache.ReadIsDownloading(
+                now,
+                _readIsDownloading ??= _downloadProbe.IsDownloading
+            ),
             MobilePowerSignals.LowPowerMode
         );
         var sleep = keepAwake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;

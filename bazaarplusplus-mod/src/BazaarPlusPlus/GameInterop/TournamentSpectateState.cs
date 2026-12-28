@@ -1,5 +1,4 @@
 #nullable enable
-using System.Linq.Expressions;
 using System.Reflection;
 using BazaarGameClient.Domain.Models;
 using BazaarGameShared.Domain.Core.Types;
@@ -25,10 +24,15 @@ internal static class TournamentSpectateState
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
     );
 
-    private static readonly Func<object, bool>? ReadIsSpectating = BuildIsSpectatingReader(
-        SpectatorServiceType,
-        IsSpectatingProperty
-    );
+    private static readonly MethodInfo? IsSpectatingGetter =
+        SpectatorServiceType != null
+        && !SpectatorServiceType.IsValueType
+        && IsSpectatingProperty?.GetMethod is { IsStatic: false } getter
+        && IsSpectatingProperty.PropertyType == typeof(bool)
+            ? getter
+            : null;
+
+    private static volatile BoundSpectatingReader? _boundSpectatingReader;
 
     private static readonly Type? StartSpectateAppStateType = typeof(AppState).Assembly.GetType(
         StartSpectateAppStateTypeName,
@@ -55,7 +59,7 @@ internal static class TournamentSpectateState
 
     internal static bool HasNativeSpectateTypes =>
         SpectatorServiceType != null
-        && ReadIsSpectating != null
+        && IsSpectatingGetter != null
         && StartSpectateAppStateType != null;
 
     internal static bool HasNativeDeferredEndRunTypes =>
@@ -90,7 +94,7 @@ internal static class TournamentSpectateState
         if (IsStartSpectateAppState(currentAppState))
             return true;
 
-        if (SpectatorServiceType == null || ReadIsSpectating == null || serviceMap == null)
+        if (SpectatorServiceType == null || IsSpectatingGetter == null || serviceMap == null)
             return false;
 
         if (
@@ -103,7 +107,7 @@ internal static class TournamentSpectateState
 
         try
         {
-            return ReadIsSpectating(service);
+            return ReadIsSpectatingFromService(service);
         }
         catch
         {
@@ -166,22 +170,27 @@ internal static class TournamentSpectateState
         }
     }
 
-    private static Func<object, bool>? BuildIsSpectatingReader(
-        Type? serviceType,
-        PropertyInfo? property
-    )
+    private static bool ReadIsSpectatingFromService(object service)
     {
-        if (
-            serviceType == null
-            || property?.GetMethod == null
-            || property.PropertyType != typeof(bool)
-        )
-            return null;
+        var bound = _boundSpectatingReader;
+        if (bound != null && ReferenceEquals(bound.Service, service))
+            return bound.Read();
 
-        var instance = Expression.Parameter(typeof(object), "service");
-        var typedInstance = Expression.Convert(instance, serviceType);
-        var access = Expression.Property(typedInstance, property);
-        return Expression.Lambda<Func<object, bool>>(access, instance).Compile();
+        var getter = IsSpectatingGetter;
+        if (getter == null)
+            return false;
+
+        Func<bool> read;
+        try
+        {
+            read = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), service, getter);
+        }
+        catch
+        {
+            read = () => getter.Invoke(service, null) is true;
+        }
+        _boundSpectatingReader = new BoundSpectatingReader(service, read);
+        return read();
     }
 
     private static Func<T>? BuildStaticPropertyReader<T>(Type? declaringType, string propertyName)
@@ -190,12 +199,33 @@ internal static class TournamentSpectateState
             propertyName,
             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
         );
-        if (property?.GetMethod == null || !typeof(T).IsAssignableFrom(property.PropertyType))
+        if (
+            property?.GetMethod is not { IsStatic: true } getter
+            || !typeof(T).IsAssignableFrom(property.PropertyType)
+        )
             return null;
 
-        var access = Expression.Property(null, property);
-        Expression body =
-            property.PropertyType == typeof(T) ? access : Expression.Convert(access, typeof(T));
-        return Expression.Lambda<Func<T>>(body).Compile();
+        if (
+            property.PropertyType == typeof(T)
+            || (!property.PropertyType.IsValueType && !typeof(T).IsValueType)
+        )
+        {
+            try
+            {
+                return (Func<T>)Delegate.CreateDelegate(typeof(Func<T>), getter);
+            }
+            catch
+            {
+                // Fall back to reflection if a runtime rejects delegate binding.
+            }
+        }
+
+        return () => (T)getter.Invoke(null, null)!;
+    }
+
+    private sealed class BoundSpectatingReader(object service, Func<bool> read)
+    {
+        internal readonly object Service = service;
+        internal readonly Func<bool> Read = read;
     }
 }
