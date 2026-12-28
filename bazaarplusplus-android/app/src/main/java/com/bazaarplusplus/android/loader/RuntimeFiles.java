@@ -4,17 +4,30 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.util.Log;
 
+import com.bazaarplusplus.android.io.AtomicFiles;
+import com.bazaarplusplus.android.release.Download;
+import com.bazaarplusplus.android.release.InteropPackage;
+import com.bazaarplusplus.android.release.SafeNames;
+
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /** Android 14 refuses to load a writable dex, so the bridge copy must be read-only. */
 public final class RuntimeFiles {
     public static final String BRIDGE_ASSET = "bridge.dex";
     public static final String RUNTIME_ASSET = "lemon-runtime.zip";
     public static final String RUNTIME_FACTS_ASSET = "bpp-runtime.json";
+
+    private static final String RUNTIME_PREFIX = "assets/LemonLoader/";
 
     private RuntimeFiles() {}
 
@@ -28,7 +41,7 @@ public final class RuntimeFiles {
 
     public static RuntimeFacts facts(Context context) throws IOException {
         try (InputStream in = context.getAssets().open(RUNTIME_FACTS_ASSET)) {
-            return RuntimeFacts.parse(new String(com.bazaarplusplus.android.io.AtomicFiles.readAtMost(in, 1 << 16),
+            return RuntimeFacts.parse(new String(AtomicFiles.readAtMost(in, 1 << 16),
                     java.nio.charset.StandardCharsets.UTF_8));
         } catch (org.json.JSONException e) {
             throw new IOException("Unreadable " + RUNTIME_FACTS_ASSET, e);
@@ -39,8 +52,67 @@ public final class RuntimeFiles {
         return extract(context, BRIDGE_ASSET, new File(context.getCodeCacheDir(), appVersionCode + "-" + BRIDGE_ASSET));
     }
 
-    public static File runtimeZip(Context context, long appVersionCode) throws IOException {
-        return extract(context, RUNTIME_ASSET, new File(context.getNoBackupFilesDir(), appVersionCode + "-" + RUNTIME_ASSET));
+    public static File runtimeDir(Context context, String runtimeZipSha256) throws IOException {
+        return runtimeDir(context.getNoBackupFilesDir(), runtimeZipSha256, () -> context.getAssets().open(RUNTIME_ASSET));
+    }
+
+    static File runtimeDir(File root, String sha256, Download.Source asset) throws IOException {
+        File tree = install(new File(root, "loader"), sha256, asset, RUNTIME_PREFIX);
+        File[] legacy = root.listFiles(file -> file.isFile() && file.getName().endsWith("-" + RUNTIME_ASSET));
+        if (legacy != null) for (File file : legacy) file.delete();
+        return tree;
+    }
+
+    public static File interopDir(Context context, File interopZip, String interopSha256) throws IOException {
+        return interopDir(context.getNoBackupFilesDir(), interopZip, interopSha256);
+    }
+
+    static File interopDir(File root, File zip, String sha256) throws IOException {
+        return install(new File(root, "interop-trees"), sha256, () -> new FileInputStream(zip), InteropPackage.ENTRY_ROOT);
+    }
+
+    // Only a completed rename creates a digest directory. Keep the previous tree until the new one is ready.
+    private static File install(File parent, String sha256, Download.Source source, String prefix) throws IOException {
+        if (!sha256.matches("[0-9a-f]{64}")) throw new IOException("Invalid archive SHA-256");
+        File target = new File(parent, sha256);
+        if (!target.isDirectory()) {
+            File tmp = new File(parent, sha256 + ".tmp");
+            AtomicFiles.deleteTree(tmp);
+            if (!tmp.mkdirs()) throw new IOException("Cannot create " + tmp);
+            try {
+                unpack(source, prefix, tmp);
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                if (tmp.exists()) AtomicFiles.deleteTree(tmp);
+            }
+        }
+        File[] siblings = parent.listFiles();
+        if (siblings != null) for (File sibling : siblings) {
+            if (!sibling.equals(target)) AtomicFiles.deleteTree(sibling);
+        }
+        return target;
+    }
+
+    private static void unpack(Download.Source source, String prefix, File tmp) throws IOException {
+        boolean runtime = prefix.equals(RUNTIME_PREFIX);
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source.open(), 65536))) {
+            ZipEntry entry = zip.getNextEntry();
+            if (entry == null) throw new IOException("Empty archive");
+            for (; entry != null; entry = zip.getNextEntry()) {
+                String name = entry.getName();
+                if (runtime ? !name.startsWith(prefix) : !InteropPackage.allowed(name)) {
+                    throw new IOException("Unexpected archive entry: " + name);
+                }
+                String relative = name.substring(prefix.length());
+                for (String part : relative.split("/", -1)) {
+                    if (!SafeNames.isFileName(part)) throw new IOException("Invalid archive path: " + name);
+                }
+                File file = new File(tmp, relative);
+                Files.createDirectories(file.toPath().getParent());
+                Files.copy(zip, file.toPath());
+            }
+        }
+        if (runtime && !new File(tmp, "payload.json").isFile()) throw new IOException("Missing runtime payload.json");
     }
 
     private static File extract(Context context, String asset, File target) throws IOException {

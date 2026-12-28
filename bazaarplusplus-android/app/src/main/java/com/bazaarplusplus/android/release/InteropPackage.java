@@ -6,7 +6,7 @@ import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** A later resource loader can shadow runtime assets, so interop entries must stay under {@link #ENTRY_ROOT}. */
+/** Interop assemblies must be direct children of {@link #ENTRY_ROOT}. */
 public final class InteropPackage {
     public static final String ENTRY_ROOT = "assets/LemonLoader/runtime/interop/";
 
@@ -24,7 +24,7 @@ public final class InteropPackage {
         return null;
     }
 
-    static boolean allowed(String name) {
+    public static boolean allowed(String name) {
         if (!name.startsWith(ENTRY_ROOT)) return false;
         return SafeNames.isFileName(name.substring(ENTRY_ROOT.length()));
     }

@@ -15,6 +15,7 @@ val lock = JsonSlurper().parseText(
 val sdk = lock["androidSdk"] as Map<String, Any>
 @Suppress("UNCHECKED_CAST")
 val testDependencies = lock["testDependencies"] as Map<String, String>
+val lockedMinSdk = (sdk["minSdk"] as Number).toInt()
 val lockedBuildTools = sdk["buildTools"] as String
 val abi = lock["abi"] as String
 
@@ -30,7 +31,7 @@ android {
 
     defaultConfig {
         applicationId = "com.bazaarplusplus.android"
-        minSdk = (sdk["minSdk"] as Number).toInt()
+        minSdk = lockedMinSdk
         targetSdk = (sdk["targetSdk"] as Number).toInt()
         versionCode = appVersionCode.get()
         versionName = productVersion.get()
@@ -98,6 +99,7 @@ dependencies {
 
 // D8 builds a separate dex so the bridge superclass resolves in the game class loader.
 abstract class DexBridge : DefaultTask() {
+    @get:Input abstract val minApi: Property<Int>
     @get:InputFiles abstract val sources: ConfigurableFileCollection
     @get:InputFiles abstract val stubSources: ConfigurableFileCollection
     @get:InputFiles abstract val androidJar: ConfigurableFileCollection
@@ -126,7 +128,7 @@ abstract class DexBridge : DefaultTask() {
         }
         exec.exec {
             // Invoke D8's Java entry point on every host, without a platform-specific shell wrapper.
-            commandLine(listOf(java.get().asFile.path, "-cp", d8.get().asFile.path, "com.android.tools.r8.D8", "--min-api", "30") + libs + listOf("--classpath", stubs.path,
+            commandLine(listOf(java.get().asFile.path, "-cp", d8.get().asFile.path, "com.android.tools.r8.D8", "--min-api", minApi.get().toString()) + libs + listOf("--classpath", stubs.path,
                 "--output", dex.path) + classes.walkTopDown().filter { it.extension == "class" }.map { it.path })
         }
         val out = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
@@ -138,6 +140,7 @@ val javaLauncher = javaToolchains.launcherFor { languageVersion.set(JavaLanguage
 val javaCompiler = javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of((lock["jdk"] as Map<*, *>)["major"] as Int)) }
 
 val dexBridge = tasks.register<DexBridge>("dexBridge") {
+    minApi.set(lockedMinSdk)
     sources.from(fileTree("src/bridge/java") { include("**/*.java") })
     stubSources.from(fileTree("src/unityStub/java") { include("**/*.java") })
     androidJar.from(androidComponents.sdkComponents.bootClasspath)

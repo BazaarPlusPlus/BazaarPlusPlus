@@ -358,8 +358,9 @@ public class BppLaunchTest {
             return APP;
         }
 
-        @Override public void prepareGame(File interopZip) throws Exception {
+        @Override public void prepareGame(File interopZip, String interopSha256) throws Exception {
             events.add("prepareGame");
+            assertEquals(sha256(read(interopZip)), interopSha256);
             preparedWith = interopZip;
             probe.run();
             if (prepareFails != null) throw prepareFails;
@@ -881,7 +882,7 @@ public class BppLaunchTest {
             }
             @Override public long appVersionCode() { return APP.versionCode; }
             @Override public LaunchRecord.App app() { return APP; }
-            @Override public void prepareGame(File interopZip) {}
+            @Override public void prepareGame(File interopZip, String interopSha256) {}
             @Override public long processId() { return PID; }
         };
 

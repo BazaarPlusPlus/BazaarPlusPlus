@@ -22,7 +22,7 @@ interface LaunchHost {
 
     LaunchRecord.App app();
 
-    void prepareGame(File interopZip) throws Exception;
+    void prepareGame(File interopZip, String interopSha256) throws Exception;
 
     /** The Updater compares this PID with the Launch Record to reject records from earlier processes. */
     long processId();

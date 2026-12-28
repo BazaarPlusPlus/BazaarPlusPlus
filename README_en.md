@@ -23,7 +23,7 @@ BazaarPlusPlus leaves game balance alone and adds information and records: a car
 Get the package for your platform from the [download page](https://bazaarplusplus.com/download?lang=en); step-by-step instructions are in the [tutorial](https://bazaarplusplus.com/tutorial?lang=en).
 
 - **Windows / macOS**: close the game, run the installer, then launch the game once. The **Card Collection** button on the main menu means it worked. The installer also repairs, uninstalls, and updates.
-- **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 11+), and start the game from BazaarPlusPlus. Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
+- **Android (experimental)**: install the official _The Bazaar_ first, then the BazaarPlusPlus APK (arm64, Android 10+), and start the game from BazaarPlusPlus. Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
 - **iOS (beta)**: supports iPhone and iPad (iOS 15+) via TestFlight or local builds (see [`bazaarplusplus-ios/`](bazaarplusplus-ios/)). Feedback: [Issues](https://github.com/BazaarPlusPlus/BazaarPlusPlus/issues) or QQ group 1083470305.
 - **Linux / Steam Proton (unofficial community build)**: community-maintained at [yceachan/BazaarPlusPlus](https://github.com/yceachan/BazaarPlusPlus/releases). Report problems on that fork's [Issues](https://github.com/yceachan/BazaarPlusPlus/issues).
 

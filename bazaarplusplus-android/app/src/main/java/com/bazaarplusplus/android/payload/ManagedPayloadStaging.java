@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** Android 11 lacks native Ed25519 support, so the Updater verifies the Managed Payload signature (ADR 0012). */
+/** Android 10 lacks native Ed25519 support, so the Updater verifies the Managed Payload signature (ADR 0012). */
 public final class ManagedPayloadStaging {
     public static final String UPDATES = "Updates";
     public static final String MANIFEST = "manifest.txt";
