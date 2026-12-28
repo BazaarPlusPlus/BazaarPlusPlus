@@ -36,7 +36,26 @@ internal static class NativeGameTypography
     private static readonly Dictionary<object, TMP_FontAsset> LoadedByRuntimeKey = new();
     private static readonly List<FontBinding> Bindings = new();
     private static readonly List<PanelScope> PanelScopes = new();
+    private static readonly List<(TMP_Text Text, string SampleText)> PendingCoverageTargets = new();
     private static readonly OperationalHealthTracker<int, NativeGameFontReasonCode> Health = new();
+    private static readonly NativeGameFontAsyncLoader<
+        TMP_FontAsset,
+        AsyncOperationHandle<TMP_FontAsset>
+    > AsyncLoader = new(
+        startLoad: static key => Addressables.LoadAssetAsync<TMP_FontAsset>(key),
+        subscribeCompleted: static (handle, onCompleted) => handle.Completed += onCompleted,
+        isDone: static handle => handle.IsDone,
+        waitForCompletion: static handle => handle.WaitForCompletion(),
+        readResult: static handle =>
+            (handle.Status == AsyncOperationStatus.Succeeded, handle.Result),
+        releaseHandle: TryRelease,
+        isFontAlive: static font => font != null,
+        getNow: static () => Time.realtimeSinceStartup,
+        prepareFont: static font => font.ReadFontAssetDefinition(),
+        onAnyFinished: OnAsyncFontProgress
+    );
+    private static bool _asyncPreloadEnabled;
+    private static bool _warmStarted;
 
     private static TMP_FontAsset[]? _serifFallbacks;
     private static TMP_FontAsset[]? _sansFallbacks;
@@ -89,6 +108,19 @@ internal static class NativeGameTypography
     internal static Outcome PrepareOwnedText(out OwnedTextPreparation? preparation) =>
         PrepareOwnedText(OwnedTextRole.Body, out preparation);
 
+    internal static void WarmChineseFallbacksAsync()
+    {
+        if (_warmStarted)
+            return;
+        EnsureMainThread();
+        _asyncPreloadEnabled = true;
+        if (!NotoFontFallbackRuntime.HasConfiguration)
+            return;
+        _warmStarted = true;
+        _ = ResolveFallbacks(preferSerif: false, blockIfPending: false);
+        _ = ResolveFallbacks(preferSerif: true, blockIfPending: false);
+    }
+
     internal static Outcome PrepareOwnedText(
         OwnedTextRole role,
         out OwnedTextPreparation? preparation
@@ -112,7 +144,11 @@ internal static class NativeGameTypography
         return NotoFontFallbackRuntime.HasConfiguration ? Outcome.Unavailable : Outcome.Waiting;
     }
 
-    internal static Outcome EnsureNativeTextCoverage(TMP_Text text, string? sampleText)
+    internal static Outcome EnsureNativeTextCoverage(
+        TMP_Text text,
+        string? sampleText,
+        bool blockIfPending = false
+    )
     {
         EnsureMainThread();
         if (text == null)
@@ -122,15 +158,23 @@ internal static class NativeGameTypography
         if (string.IsNullOrWhiteSpace(sampleText) || !UnicodeFontCoverage.ContainsCjk(sampleText))
             return Outcome.NotNeeded;
 
+        var shouldBlock = blockIfPending || !_asyncPreloadEnabled;
         var preferSerif = text.font.name.IndexOf("Serif", StringComparison.OrdinalIgnoreCase) >= 0;
-        var attempt = ResolveFallbacks(preferSerif);
-        if (attempt.Fonts.Length == 0 && preferSerif)
+        var attempt = ResolveFallbacks(preferSerif, shouldBlock);
+        if (attempt.Fonts.Length == 0 && !attempt.IsPending && preferSerif)
         {
-            var sansAttempt = ResolveFallbacks(preferSerif: false);
+            var sansAttempt = ResolveFallbacks(preferSerif: false, shouldBlock);
             attempt =
-                sansAttempt.Fonts.Length > 0 ? sansAttempt : attempt.MergeFailure(sansAttempt);
+                sansAttempt.Fonts.Length > 0 || sansAttempt.IsPending
+                    ? sansAttempt
+                    : attempt.MergeFailure(sansAttempt);
         }
         Observe(attempt);
+        if (attempt.IsPending)
+        {
+            QueuePendingCoverage(text, sampleText!);
+            return Outcome.Waiting;
+        }
         if (attempt.Fonts.Length == 0)
             return attempt.WasAttempted ? Outcome.Unavailable : Outcome.Waiting;
 
@@ -478,6 +522,10 @@ internal static class NativeGameTypography
                 TryRelease(handle);
             Handles.Clear();
             LoadedByRuntimeKey.Clear();
+            AsyncLoader.Reset();
+            PendingCoverageTargets.Clear();
+            _asyncPreloadEnabled = false;
+            _warmStarted = false;
         }
 
         _serifFallbacks = null;
@@ -573,7 +621,7 @@ internal static class NativeGameTypography
         Object.DestroyImmediate(copy);
     }
 
-    private static FontLoadAttempt ResolveFallbacks(bool preferSerif)
+    private static FontLoadAttempt ResolveFallbacks(bool preferSerif, bool blockIfPending = true)
     {
         var cached = preferSerif ? _serifFallbacks : _sansFallbacks;
         if (cached != null)
@@ -591,7 +639,9 @@ internal static class NativeGameTypography
                 wasAttempted: false
             );
 
-        var attempt = LoadChineseFallbacks(preferSerif);
+        var attempt = LoadChineseFallbacks(preferSerif, blockIfPending);
+        if (attempt.IsPending)
+            return attempt;
         var loaded = attempt.Fonts.Length > 0;
         retryAt = NativeGameFontSelection.NextFallbackRetryAt(
             now,
@@ -614,7 +664,7 @@ internal static class NativeGameTypography
         return attempt;
     }
 
-    private static FontLoadAttempt LoadChineseFallbacks(bool preferSerif)
+    private static FontLoadAttempt LoadChineseFallbacks(bool preferSerif, bool blockIfPending)
     {
         var configuration = NotoFontFallbackRuntime._configuration;
         if (
@@ -629,17 +679,24 @@ internal static class NativeGameTypography
         }
 
         return LoadReferences(
-            preferSerif ? rule.NotoSerifFallbacksOrdered : rule.NotoSansFallbacksOrdered
+            preferSerif ? rule.NotoSerifFallbacksOrdered : rule.NotoSansFallbacksOrdered,
+            blockIfPending
         );
     }
 
-    private static FontLoadAttempt LoadReferences(AssetReferenceT<TMP_FontAsset>[]? references)
+    private static FontLoadAttempt LoadReferences(
+        AssetReferenceT<TMP_FontAsset>[]? references,
+        bool blockIfPending
+    )
     {
         if (references == null || references.Length == 0)
             return FontLoadAttempt.Failed(
                 NativeGameFontStage.LoadFonts,
                 NativeGameFontReasonCode.FontReferencesUnavailable
             );
+
+        if (_asyncPreloadEnabled)
+            return LoadReferencesViaAsyncLoader(references, blockIfPending);
 
         var loaded = new List<TMP_FontAsset>(references.Length);
         Exception? firstException = null;
@@ -695,6 +752,73 @@ internal static class NativeGameTypography
             firstException,
             wasAttempted: sawValidReference || references.Length > 0
         );
+    }
+
+    private static FontLoadAttempt LoadReferencesViaAsyncLoader(
+        AssetReferenceT<TMP_FontAsset>[] references,
+        bool blockIfPending
+    )
+    {
+        var keys = new List<object>(references.Length);
+        foreach (var reference in references)
+            if (reference != null && reference.RuntimeKeyIsValid())
+                keys.Add(reference.RuntimeKey);
+
+        if (keys.Count == 0)
+            return FontLoadAttempt.Failed(
+                NativeGameFontStage.LoadFonts,
+                NativeGameFontReasonCode.FontReferencesUnavailable,
+                wasAttempted: references.Length > 0
+            );
+
+        var (state, fonts, firstException) = AsyncLoader.Resolve(keys, blockIfPending);
+        if (state == NativeGameFontAsyncState.Pending)
+            return FontLoadAttempt.Pending();
+        if (
+            state == NativeGameFontAsyncState.Ready
+            && NativeGameFontSelection.HasCompleteChain(references.Length, fonts.Length)
+        )
+            return FontLoadAttempt.Succeeded(fonts);
+
+        return FontLoadAttempt.Failed(
+            NativeGameFontStage.LoadFonts,
+            NativeGameFontReasonCode.FontLoadFailed,
+            firstException,
+            wasAttempted: true
+        );
+    }
+
+    private static void QueuePendingCoverage(TMP_Text text, string sampleText)
+    {
+        for (var i = 0; i < PendingCoverageTargets.Count; i++)
+        {
+            if (PendingCoverageTargets[i].Text == text)
+            {
+                PendingCoverageTargets[i] = (text, sampleText);
+                return;
+            }
+        }
+        PendingCoverageTargets.Add((text, sampleText));
+    }
+
+    private static void OnAsyncFontProgress()
+    {
+        if (PendingCoverageTargets.Count == 0)
+            return;
+
+        var targets = PendingCoverageTargets.ToArray();
+        PendingCoverageTargets.Clear();
+        foreach (var (text, sampleText) in targets)
+        {
+            if (text == null)
+                continue;
+            try
+            {
+                var currentSample = !string.IsNullOrWhiteSpace(text.text) ? text.text : sampleText;
+                EnsureNativeTextCoverage(text, currentSample);
+            }
+            catch (Exception) { }
+        }
     }
 
     private static void TryRelease(AsyncOperationHandle<TMP_FontAsset> handle)
@@ -913,6 +1037,7 @@ internal static class NativeGameTypography
         private FontLoadAttempt(
             TMP_FontAsset[] fonts,
             bool wasAttempted,
+            bool isPending,
             NativeGameFontStage stage,
             NativeGameFontReasonCode reasonCode,
             Exception? exception
@@ -920,6 +1045,7 @@ internal static class NativeGameTypography
         {
             Fonts = fonts;
             WasAttempted = wasAttempted;
+            IsPending = isPending;
             Stage = stage;
             ReasonCode = reasonCode;
             Exception = exception;
@@ -927,19 +1053,24 @@ internal static class NativeGameTypography
 
         internal TMP_FontAsset[] Fonts { get; }
         internal bool WasAttempted { get; }
+        internal bool IsPending { get; }
         internal NativeGameFontStage Stage { get; }
         internal NativeGameFontReasonCode ReasonCode { get; }
         internal Exception? Exception { get; }
 
         internal static FontLoadAttempt Cached(TMP_FontAsset[] fonts) =>
-            new(fonts, false, default, default, null);
+            new(fonts, false, false, default, default, null);
 
         internal static FontLoadAttempt Succeeded(TMP_FontAsset[] fonts) =>
-            new(fonts, true, default, default, null);
+            new(fonts, true, false, default, default, null);
+
+        internal static FontLoadAttempt Pending() =>
+            new(Array.Empty<TMP_FontAsset>(), false, true, default, default, null);
 
         internal static FontLoadAttempt NotReady() =>
             new(
                 Array.Empty<TMP_FontAsset>(),
+                false,
                 false,
                 NativeGameFontStage.ResolveConfiguration,
                 NativeGameFontReasonCode.ConfigurationUnavailable,
@@ -951,7 +1082,7 @@ internal static class NativeGameTypography
             NativeGameFontReasonCode reasonCode,
             Exception? exception = null,
             bool wasAttempted = true
-        ) => new(Array.Empty<TMP_FontAsset>(), wasAttempted, stage, reasonCode, exception);
+        ) => new(Array.Empty<TMP_FontAsset>(), wasAttempted, false, stage, reasonCode, exception);
 
         internal FontLoadAttempt MergeFailure(FontLoadAttempt later) =>
             later.WasAttempted ? later : this;

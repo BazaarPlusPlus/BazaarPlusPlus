@@ -60,7 +60,11 @@ internal static class BppTooltipSections
 
         ApplyHostPadding(section, style);
         if (
-            NativeGameTypography.EnsureNativeTextCoverage(section.Text.textObject, content)
+            NativeGameTypography.EnsureNativeTextCoverage(
+                section.Text.textObject,
+                content,
+                blockIfPending: true
+            )
             is not (NativeGameTypography.Outcome.Applied or NativeGameTypography.Outcome.NotNeeded)
         )
         {
