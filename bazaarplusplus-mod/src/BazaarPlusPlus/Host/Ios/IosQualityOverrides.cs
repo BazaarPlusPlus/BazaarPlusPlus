@@ -15,6 +15,14 @@ internal interface IQualitySettingsSurface
     int GlobalTextureMipmapLimit { get; set; }
 }
 
+internal interface ISsaoFeatureSurface
+{
+    int InstanceId { get; }
+    bool IsAlive { get; }
+    bool? IsActive { get; }
+    void SetActive(bool active);
+}
+
 internal interface IUrpQualitySurface
 {
     int InstanceId { get; }
@@ -24,6 +32,7 @@ internal interface IUrpQualitySurface
     float? ShadowDistance { get; set; }
     int? MainLightShadowmapResolution { get; set; }
     bool? SupportsSoftShadows { get; set; }
+    IReadOnlyList<ISsaoFeatureSurface> SsaoFeatures { get; }
 }
 
 internal sealed class UnityQualitySettingsSurface : IQualitySettingsSurface
@@ -63,10 +72,214 @@ internal sealed class UnityQualitySettingsSurface : IQualitySettingsSurface
     }
 }
 
+internal sealed class ReflectedSsaoFeature : ISsaoFeatureSurface
+{
+    internal const string SsaoTypeName =
+        "UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion";
+
+    private static readonly Dictionary<Type, FieldInfo?> RendererDataListFields = new();
+    private static readonly Dictionary<Type, FieldInfo?> RendererFeaturesFields = new();
+    private static readonly Dictionary<Type, FeatureMembers?> FeatureMembersByType = new();
+
+    private readonly object _feature;
+    private readonly Func<bool> _isAlive;
+    private readonly PropertyInfo _isActive;
+    private readonly MethodInfo _setActive;
+
+    private ReflectedSsaoFeature(
+        object feature,
+        int instanceId,
+        Func<bool> isAlive,
+        PropertyInfo isActive,
+        MethodInfo setActive
+    )
+    {
+        _feature = feature;
+        InstanceId = instanceId;
+        _isAlive = isAlive;
+        _isActive = isActive;
+        _setActive = setActive;
+    }
+
+    public int InstanceId { get; }
+    public bool IsAlive => _isAlive();
+
+    public bool? IsActive
+    {
+        get
+        {
+            if (!IsAlive)
+                return null;
+            try
+            {
+                return _isActive.GetValue(_feature) is bool value ? value : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+
+    public void SetActive(bool active)
+    {
+        if (!IsAlive)
+            return;
+        try
+        {
+            _setActive.Invoke(_feature, [active]);
+        }
+        catch (Exception) { }
+    }
+
+    internal static IReadOnlyList<ISsaoFeatureSurface> Discover(
+        object? asset,
+        Func<object, int>? getInstanceId = null,
+        Func<object, bool>? isFeatureAlive = null,
+        Func<Type, bool>? isSsaoType = null
+    )
+    {
+        if (asset == null || (asset is UnityEngine.Object unityAsset && unityAsset == null))
+            return [];
+
+        try
+        {
+            var rendererDataListField = GetRendererDataListField(asset.GetType());
+            if (
+                rendererDataListField?.GetValue(asset)
+                is not System.Collections.IEnumerable renderers
+            )
+                return [];
+
+            var matchType = isSsaoType ?? (static t => t.FullName == SsaoTypeName);
+            List<ISsaoFeatureSurface>? discovered = null;
+            HashSet<int>? seen = null;
+
+            foreach (var rendererData in renderers)
+            {
+                if (
+                    rendererData == null
+                    || (rendererData is UnityEngine.Object unityRenderer && unityRenderer == null)
+                )
+                    continue;
+                var featuresField = GetRendererFeaturesField(rendererData.GetType());
+                if (
+                    featuresField?.GetValue(rendererData) is not System.Collections.IEnumerable list
+                )
+                    continue;
+
+                foreach (var item in list)
+                {
+                    if (item == null || (item is UnityEngine.Object unityItem && unityItem == null))
+                        continue;
+
+                    var featureType = item.GetType();
+                    if (!matchType(featureType))
+                        continue;
+
+                    var members = GetFeatureMembers(featureType);
+                    if (members == null)
+                        continue;
+
+                    int id;
+                    Func<bool> alive;
+                    if (getInstanceId != null)
+                    {
+                        id = getInstanceId(item);
+                        alive =
+                            isFeatureAlive != null ? () => isFeatureAlive(item) : static () => true;
+                    }
+                    else if (item is UnityEngine.Object unityObject)
+                    {
+                        id = unityObject.GetInstanceID();
+                        alive = () => unityObject != null;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    seen ??= [];
+                    if (!seen.Add(id))
+                        continue;
+
+                    discovered ??= [];
+                    discovered.Add(
+                        new ReflectedSsaoFeature(
+                            item,
+                            id,
+                            alive,
+                            members.Value.IsActive,
+                            members.Value.SetActive
+                        )
+                    );
+                }
+            }
+
+            return discovered ?? (IReadOnlyList<ISsaoFeatureSurface>)[];
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    private static FieldInfo? GetRendererDataListField(Type assetType)
+    {
+        if (RendererDataListFields.TryGetValue(assetType, out var field))
+            return field;
+        field = assetType.GetField(
+            "m_RendererDataList",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
+        );
+        RendererDataListFields[assetType] = field;
+        return field;
+    }
+
+    private static FieldInfo? GetRendererFeaturesField(Type rendererDataType)
+    {
+        if (RendererFeaturesFields.TryGetValue(rendererDataType, out var field))
+            return field;
+        field = rendererDataType.GetField(
+            "m_RendererFeatures",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
+        );
+        RendererFeaturesFields[rendererDataType] = field;
+        return field;
+    }
+
+    private static FeatureMembers? GetFeatureMembers(Type featureType)
+    {
+        if (FeatureMembersByType.TryGetValue(featureType, out var cached))
+            return cached;
+        var isActiveProp = featureType.GetProperty(
+            "isActive",
+            BindingFlags.Public | BindingFlags.Instance
+        );
+        var setActiveMethod = featureType.GetMethod(
+            "SetActive",
+            BindingFlags.Public | BindingFlags.Instance,
+            null,
+            [typeof(bool)],
+            null
+        );
+        FeatureMembers? resolved =
+            isActiveProp is { CanRead: true }
+            && isActiveProp.PropertyType == typeof(bool)
+            && setActiveMethod != null
+                ? new FeatureMembers(isActiveProp, setActiveMethod)
+                : null;
+        FeatureMembersByType[featureType] = resolved;
+        return resolved;
+    }
+
+    private readonly record struct FeatureMembers(PropertyInfo IsActive, MethodInfo SetActive);
+}
+
 /// <summary>
 /// Safe reflection wrapper for the subset of <c>UniversalRenderPipelineAsset</c> quality properties
-/// that iOS overrides. Intentionally omits <c>supportsCameraOpaqueTexture</c> and
-/// <c>supportsCameraDepthTexture</c> so VFX and card shaders stay visually intact.
+/// and renderer features that iOS overrides. Intentionally omits <c>supportsCameraOpaqueTexture</c>
+/// and <c>supportsCameraDepthTexture</c> so VFX and card shaders stay visually intact.
 /// </summary>
 internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
 {
@@ -82,6 +295,7 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
     private readonly PropertyInfo? _supportsSoftShadows;
     private readonly MethodInfo? _setSupportsSoftShadows;
     private readonly FieldInfo? _supportsSoftShadowsField;
+    private readonly IReadOnlyList<ISsaoFeatureSurface> _ssaoFeatures;
 
     private ReflectedUrpQualitySurface(
         object asset,
@@ -93,7 +307,8 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         PropertyInfo? mainLightShadowmapResolution,
         PropertyInfo? supportsSoftShadows,
         MethodInfo? setSupportsSoftShadows,
-        FieldInfo? supportsSoftShadowsField
+        FieldInfo? supportsSoftShadowsField,
+        IReadOnlyList<ISsaoFeatureSurface> ssaoFeatures
     )
     {
         _asset = asset;
@@ -106,10 +321,12 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         _supportsSoftShadows = supportsSoftShadows;
         _setSupportsSoftShadows = setSupportsSoftShadows;
         _supportsSoftShadowsField = supportsSoftShadowsField;
+        _ssaoFeatures = ssaoFeatures;
     }
 
     public int InstanceId { get; }
     public bool IsAlive => _isAlive();
+    public IReadOnlyList<ISsaoFeatureSurface> SsaoFeatures => _ssaoFeatures;
 
     public int? MsaaSampleCount
     {
@@ -152,7 +369,10 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
     internal static ReflectedUrpQualitySurface? TryCreateUnchecked(
         object? asset,
         int instanceId,
-        Func<bool> isAlive
+        Func<bool> isAlive,
+        Func<object, int>? getFeatureId = null,
+        Func<object, bool>? isFeatureAlive = null,
+        Func<Type, bool>? isSsaoType = null
     )
     {
         if (asset == null)
@@ -167,12 +387,19 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         var softShadowsSetter = softShadowsProp?.GetSetMethod(nonPublic: true);
         var softShadowsField = softShadowsSetter == null ? FindSoftShadowsField(type) : null;
         var hasSoftShadows = softShadowsSetter != null || softShadowsField != null;
+        var ssaoFeatures = ReflectedSsaoFeature.Discover(
+            asset,
+            getFeatureId,
+            isFeatureAlive,
+            isSsaoType
+        );
         if (
             msaa == null
             && cascades == null
             && distance == null
             && shadowmap == null
             && !hasSoftShadows
+            && ssaoFeatures.Count == 0
         )
             return null;
 
@@ -186,7 +413,8 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
             shadowmap,
             hasSoftShadows ? softShadowsProp : null,
             softShadowsSetter,
-            softShadowsField
+            softShadowsField,
+            ssaoFeatures
         );
     }
 
@@ -294,6 +522,8 @@ internal sealed class IosQualityOverrides : IDisposable
 
     private readonly IQualitySettingsSurface _quality;
     private readonly Dictionary<int, QualitySnapshot> _originalQualityByLevel = new();
+    private readonly Dictionary<int, TrackedSsaoFeature> _modifiedSsao = new();
+    private readonly HashSet<int> _currentSsaoIds = new();
     private IUrpQualitySurface? _modifiedUrp;
     private UrpSnapshot _originalUrp;
 
@@ -394,7 +624,7 @@ internal sealed class IosQualityOverrides : IDisposable
             && (!_modifiedUrp.IsAlive || _modifiedUrp.InstanceId != currentUrp.InstanceId)
         )
         {
-            RestoreUrpAsset();
+            RestoreUrpProperties();
         }
 
         if (_modifiedUrp == null)
@@ -408,6 +638,8 @@ internal sealed class IosQualityOverrides : IDisposable
             );
             _modifiedUrp = currentUrp;
         }
+
+        ApplySsaoFeatures(currentUrp.SsaoFeatures);
 
         if (_originalUrp.MsaaSampleCount is { } originalMsaa)
         {
@@ -445,7 +677,60 @@ internal sealed class IosQualityOverrides : IDisposable
             currentUrp.SupportsSoftShadows = false;
     }
 
-    private void RestoreUrpAsset()
+    private void ApplySsaoFeatures(IReadOnlyList<ISsaoFeatureSurface> features)
+    {
+        _currentSsaoIds.Clear();
+        for (var i = 0; i < features.Count; i++)
+            _currentSsaoIds.Add(features[i].InstanceId);
+        RestoreSsaoFeatures(_currentSsaoIds);
+
+        for (var i = 0; i < features.Count; i++)
+        {
+            var feature = features[i];
+            if (!feature.IsAlive)
+                continue;
+            var currentActive = feature.IsActive;
+            if (currentActive is not { } isActive)
+                continue;
+            if (
+                !_modifiedSsao.TryGetValue(feature.InstanceId, out var existing)
+                || !existing.Feature.IsAlive
+            )
+            {
+                _modifiedSsao[feature.InstanceId] = new TrackedSsaoFeature(feature, isActive);
+            }
+            if (isActive)
+                feature.SetActive(false);
+        }
+    }
+
+    private void RestoreSsaoFeatures(HashSet<int>? keepIds)
+    {
+        if (_modifiedSsao.Count == 0)
+            return;
+
+        List<int>? toRemove = null;
+        foreach (var (id, tracked) in _modifiedSsao)
+        {
+            if (keepIds != null && keepIds.Contains(id) && tracked.Feature.IsAlive)
+                continue;
+            if (tracked.Feature.IsAlive && tracked.Feature.IsActive is { } active)
+            {
+                if (active != tracked.OriginalActive)
+                    tracked.Feature.SetActive(tracked.OriginalActive);
+            }
+            toRemove ??= [];
+            toRemove.Add(id);
+        }
+
+        if (toRemove != null)
+        {
+            for (var i = 0; i < toRemove.Count; i++)
+                _modifiedSsao.Remove(toRemove[i]);
+        }
+    }
+
+    private void RestoreUrpProperties()
     {
         if (_modifiedUrp == null)
             return;
@@ -467,6 +752,17 @@ internal sealed class IosQualityOverrides : IDisposable
         _modifiedUrp = null;
         _originalUrp = default;
     }
+
+    private void RestoreUrpAsset()
+    {
+        RestoreUrpProperties();
+        RestoreSsaoFeatures(keepIds: null);
+    }
+
+    private readonly record struct TrackedSsaoFeature(
+        ISsaoFeatureSurface Feature,
+        bool OriginalActive
+    );
 
     private readonly record struct QualitySnapshot(
         int AntiAliasing,

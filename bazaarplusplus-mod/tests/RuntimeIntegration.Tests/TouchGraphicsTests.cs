@@ -1136,4 +1136,182 @@ public sealed class TouchGraphicsTests : IDisposable
                 && line.Contains("unload_unused=invoked")
         );
     }
+
+    private sealed class FakeSsaoFeature
+    {
+        public int Id { get; init; }
+        public bool Alive { get; set; } = true;
+        public bool isActive { get; private set; }
+        public int SetActiveCalls { get; private set; }
+
+        public FakeSsaoFeature(int id, bool initialActive)
+        {
+            Id = id;
+            isActive = initialActive;
+        }
+
+        public void SetActive(bool active)
+        {
+            isActive = active;
+            SetActiveCalls++;
+        }
+    }
+
+    private sealed class FakeOtherRendererFeature
+    {
+        public bool isActive { get; private set; } = true;
+
+        public void SetActive(bool active) => isActive = active;
+    }
+
+    private sealed class FakeRendererData
+    {
+        public List<object?> m_RendererFeatures = [];
+    }
+
+    private sealed class FakeUrpAssetWithRenderers
+    {
+        public int msaaSampleCount { get; set; } = 4;
+        public FakeRendererData?[] m_RendererDataList = [];
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_disable_ssao_features_deduplicate_and_restore_even_if_asset_dies()
+    {
+        var ssaoShared = new FakeSsaoFeature(10, initialActive: true);
+        var ssaoOverlay = new FakeSsaoFeature(20, initialActive: true);
+        var ssaoOriginallyOff = new FakeSsaoFeature(30, initialActive: false);
+        var otherFeature = new FakeOtherRendererFeature();
+
+        var asset1 = new FakeUrpAssetWithRenderers
+        {
+            m_RendererDataList =
+            [
+                new FakeRendererData
+                {
+                    m_RendererFeatures = [ssaoShared, otherFeature, ssaoOriginallyOff],
+                },
+                new FakeRendererData { m_RendererFeatures = [ssaoShared, ssaoOverlay] },
+            ],
+        };
+        var asset2 = new FakeUrpAssetWithRenderers
+        {
+            m_RendererDataList = [new FakeRendererData { m_RendererFeatures = [ssaoShared] }],
+        };
+
+        var asset1Alive = true;
+        static int GetId(object f) => f is FakeSsaoFeature s ? s.Id : -1;
+        static bool IsAlive(object f) => f is FakeSsaoFeature s && s.Alive;
+        static bool IsSsao(Type t) => t == typeof(FakeSsaoFeature);
+
+        var surface1 = ReflectedUrpQualitySurface.TryCreateUnchecked(
+            asset1,
+            101,
+            () => asset1Alive,
+            GetId,
+            IsAlive,
+            IsSsao
+        )!;
+        var surface2 = ReflectedUrpQualitySurface.TryCreateUnchecked(
+            asset2,
+            202,
+            () => true,
+            GetId,
+            IsAlive,
+            IsSsao
+        )!;
+
+        Assert.Equal(3, surface1.SsaoFeatures.Count);
+
+        var overrides = new IosQualityOverrides(new FakeQualitySettings());
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+
+        Assert.False(ssaoShared.isActive);
+        Assert.False(ssaoOverlay.isActive);
+        Assert.False(ssaoOriginallyOff.isActive);
+        Assert.Equal(0, ssaoOriginallyOff.SetActiveCalls);
+        Assert.True(otherFeature.isActive);
+
+        // Switching to asset2 restores asset1-only ssaoOverlay without flickering shared ssaoShared,
+        // and never enables ssaoOriginallyOff. Even if asset1 is already dead, its surviving
+        // renderer features still restore cleanly.
+        asset1Alive = false;
+        var sharedCallsBeforeSwitch = ssaoShared.SetActiveCalls;
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+
+        Assert.True(ssaoOverlay.isActive);
+        Assert.False(ssaoOriginallyOff.isActive);
+        Assert.Equal(0, ssaoOriginallyOff.SetActiveCalls);
+        Assert.False(ssaoShared.isActive);
+        Assert.Equal(sharedCallsBeforeSwitch, ssaoShared.SetActiveCalls);
+
+        // Dispose restores the remaining live feature.
+        overrides.Dispose();
+        Assert.True(ssaoShared.isActive);
+        Assert.True(otherFeature.isActive);
+    }
+
+    private sealed class ThrowingSsaoFeature
+    {
+        public int SetActiveCalls { get; private set; }
+        public bool isActive => throw new InvalidOperationException("broken");
+
+        public void SetActive(bool active) => SetActiveCalls++;
+    }
+
+    [Fact]
+    public void Ios_quality_overrides_re_snapshot_reused_ssao_id_and_skip_unreadable_features()
+    {
+        var oldFeature = new FakeSsaoFeature(42, initialActive: false);
+        var newFeature = new FakeSsaoFeature(42, initialActive: true);
+        var brokenFeature = new ThrowingSsaoFeature();
+
+        var asset1 = new FakeUrpAssetWithRenderers
+        {
+            m_RendererDataList =
+            [
+                new FakeRendererData { m_RendererFeatures = [oldFeature, brokenFeature] },
+            ],
+        };
+        var asset2 = new FakeUrpAssetWithRenderers
+        {
+            m_RendererDataList = [new FakeRendererData { m_RendererFeatures = [newFeature] }],
+        };
+
+        static int GetId(object f) => f is FakeSsaoFeature s ? s.Id : 99;
+        static bool IsAlive(object f) => f is not FakeSsaoFeature s || s.Alive;
+        static bool IsSsao(Type t) =>
+            t == typeof(FakeSsaoFeature) || t == typeof(ThrowingSsaoFeature);
+
+        var surface1 = ReflectedUrpQualitySurface.TryCreateUnchecked(
+            asset1,
+            301,
+            () => true,
+            GetId,
+            IsAlive,
+            IsSsao
+        )!;
+        var surface2 = ReflectedUrpQualitySurface.TryCreateUnchecked(
+            asset2,
+            302,
+            () => true,
+            GetId,
+            IsAlive,
+            IsSsao
+        )!;
+
+        var overrides = new IosQualityOverrides(new FakeQualitySettings());
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        Assert.Equal(0, brokenFeature.SetActiveCalls);
+        Assert.False(oldFeature.isActive);
+
+        // Old feature dies and a new live feature reuses ID 42: must re-snapshot and restore it!
+        oldFeature.Alive = false;
+        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        Assert.False(newFeature.isActive);
+
+        overrides.Dispose();
+        Assert.True(newFeature.isActive);
+        Assert.Equal(0, brokenFeature.SetActiveCalls);
+    }
 }
