@@ -233,3 +233,33 @@ internal static class AndroidReplayCombatMusicPatch
         return false;
     }
 }
+
+// Both board loaders write IsCombatState() after awaiting materials. ReplayState
+// returns false, bypassing BoardManager's already-true frame cache.
+[HarmonyPatch(typeof(HeroBoardController), nameof(HeroBoardController.SetToCombat))]
+internal static class AndroidReplayBoardFramePatch
+{
+    internal static bool InPvpReplay =>
+        AndroidReplayPatchCounters.ManagedReplayActive
+        && AppState.CurrentState?.TryCast<ReplayState>() != null
+        && Data.SimPvpOpponent != null;
+
+    [HarmonyPrefix]
+    internal static void Prefix(ref bool __0)
+    {
+        if (!__0 && InPvpReplay)
+            __0 = true;
+    }
+}
+
+// Registration alone doesn't apply the cached mode while materials are pending.
+[HarmonyPatch(typeof(HeroBoardController), nameof(HeroBoardController.OnEnable))]
+internal static class AndroidReplayBoardEnablePatch
+{
+    [HarmonyPostfix]
+    internal static void Postfix(HeroBoardController __instance)
+    {
+        if (AndroidReplayBoardFramePatch.InPvpReplay && __instance is { WasCollected: false })
+            __instance.SetToCombat(true);
+    }
+}

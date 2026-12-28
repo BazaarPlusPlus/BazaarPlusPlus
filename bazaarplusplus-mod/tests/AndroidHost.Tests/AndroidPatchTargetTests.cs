@@ -62,6 +62,43 @@ public sealed class AndroidPatchTargetTests
     }
 
     [Fact]
+    public void LateBoardWritesAndRegistrationBothUseTheManagedPvpGuard()
+    {
+        using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));
+        var board = host.GetTypes().Single(t => t.Name == "AndroidReplayBoardFramePatch");
+        var guard = board.Methods.Single(m => m.Name == "get_InPvpReplay");
+        var calls = guard.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>();
+        Assert.Contains(calls, m => m.Name == "get_ManagedReplayActive");
+        Assert.Contains(calls, m => m.Name == "get_CurrentState");
+        Assert.Contains(
+            calls,
+            m =>
+                m is GenericInstanceMethod { Name: "TryCast" } cast
+                && cast.GenericArguments.Single().Name == "ReplayState"
+        );
+        Assert.Contains(calls, m => m.Name == "get_SimPvpOpponent");
+
+        var prefix = board.Methods.Single(m => m.Name == "Prefix");
+        Assert.Equal("System.Boolean&", Assert.Single(prefix.Parameters).ParameterType.FullName);
+        var enable = host.GetTypes()
+            .Single(t => t.Name == "AndroidReplayBoardEnablePatch")
+            .Methods.Single(m => m.Name == "Postfix");
+        foreach (var method in new[] { prefix, enable })
+        {
+            var body = method.Body.Instructions.ToList();
+            int check = body.FindIndex(i =>
+                i.Operand is MethodReference { Name: "get_InPvpReplay" }
+            );
+            int write =
+                method == prefix
+                    ? body.FindIndex(i => i.OpCode.Code == Mono.Cecil.Cil.Code.Stind_I1)
+                    : body.FindIndex(i => i.Operand is MethodReference { Name: "SetToCombat" });
+            Assert.True(check >= 0 && check < write);
+            Assert.Equal(Mono.Cecil.Cil.Code.Ldc_I4_1, body[write - 1].OpCode.Code);
+        }
+    }
+
+    [Fact]
     public void ReplayHooksGuardNativeObjectsAndSnapshotUpgradesDuringDispatch()
     {
         using var host = ModuleDefinition.ReadModule(PathFor("BppAndroidHostAssembly"));

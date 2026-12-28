@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
@@ -14,6 +15,65 @@ namespace RuntimeIntegration.Tests;
 
 public sealed partial class CombatReplayStagingCompatibilityTests
 {
+    [Fact]
+    public void LateBoardLoadsKeepCombatFramesOnlyDuringManagedPvp()
+    {
+        var state = AccessTools.Property(typeof(AppState), "CurrentState");
+        var previous = AppState.CurrentState;
+        var opponent = AccessTools.Property(typeof(Data), "SimPvpOpponent");
+        var identity = Data.SimPvpOpponent;
+        var replay = (ReplayState)RuntimeHelpers.GetUninitializedObject(typeof(ReplayState));
+        Assert.False(replay.IsCombatState());
+
+        static bool Apply(bool combat)
+        {
+            CombatReplayBoardFramePatch.Prefix(ref combat);
+            return combat;
+        }
+
+        try
+        {
+            state.SetValue(null, replay);
+            opponent.SetValue(null, RuntimeHelpers.GetUninitializedObject(opponent.PropertyType));
+            Assert.False(Apply(false));
+            using (FullRunReplayGuard.Begin("late-board"))
+            {
+                Assert.True(Apply(true));
+                Assert.True(Apply(replay.IsCombatState()));
+                Assert.True(Apply(false));
+                Data.SimPvpOpponent = null;
+                Assert.False(Apply(false));
+                opponent.SetValue(
+                    null,
+                    RuntimeHelpers.GetUninitializedObject(opponent.PropertyType)
+                );
+                state.SetValue(null, RuntimeHelpers.GetUninitializedObject(typeof(ChoiceState)));
+                Assert.False(Apply(false));
+            }
+        }
+        finally
+        {
+            state.SetValue(null, previous);
+            Data.SimPvpOpponent = identity;
+        }
+    }
+
+    [Fact]
+    public void BothBoardLoadersWriteAfterRegistrationAndMaterialLoading()
+    {
+        foreach (var type in new[] { "CollectableObjectLoader", "BoardTransitionController" })
+            AssertAsyncOrder(
+                typeof(ReplayState).Assembly.GetType("TheBazaar." + type, true)!,
+                "LoadBoardAsync",
+                "HeroBoardController.Init",
+                "DataExtensions.IsCombatState",
+                "HeroBoardController.SetToCombat",
+                "HeroBoardController.RefreshPropManager"
+            );
+        var enable = AccessTools.DeclaredMethod(typeof(CombatReplayBoardEnablePatch), "Postfix");
+        Assert.Equal(["get_InPvpReplay", "SetToCombat"], Members(enable).Select(m => m.Name));
+    }
+
     [Fact]
     public void ReplayGuardsSkipEmptyRevealBeforeAnimatorMutationAndLeaveLivePlayAlone()
     {
