@@ -4,6 +4,7 @@ using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
+using BazaarPlusPlus.GameInterop.GraphicsUpscaling;
 using BazaarPlusPlus.GameInterop.RunSnapshot;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
@@ -1475,5 +1476,14 @@ public sealed class TouchGraphicsTests : IDisposable
             FormatMode
         );
         Assert.NotSame(noPlayer, rebuilt);
+    }
+
+    [Fact]
+    public void Ios_sub_native_render_scale_uses_hardware_linear_upscaling()
+    {
+        Assert.Equal(UrpUpscalingFilter.Linear, TouchGraphics.ResolveIosUpscalingFilter(0.50f));
+        Assert.Equal(UrpUpscalingFilter.Linear, TouchGraphics.ResolveIosUpscalingFilter(0.67f));
+        Assert.Equal(UrpUpscalingFilter.Linear, TouchGraphics.ResolveIosUpscalingFilter(0.80f));
+        Assert.Null(TouchGraphics.ResolveIosUpscalingFilter(1.00f));
     }
 }
