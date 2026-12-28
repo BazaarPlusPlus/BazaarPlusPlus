@@ -15,7 +15,7 @@ Webhook 只验签、处理 QQ 验证挑战、将消息放入 Queue 并 ACK。con
 
 默认统计北京时间今天和前两天，可选今天或含今天的七天。候选 Bundle 按上传时间选到处理开始，最终按 Run 结束时间过滤，因此支持前一天结束、当天上传的对局。异常客户端时钟不作修正。仅统计已上传、英雄与最终段位可识别的完成局；统计语义以 analyzer 的 `docs/specs/consumer-data-contract.md` 为准。战绩图每局一行：左边是胜负和英雄，右边是最终阵容，新局在上，最多画 `ROWS` 局。图片固定宽 720 px，按十格排布。超过 60 份上传时仅解码最新 60 份，并在战报注明。超过 10 页时提示缩短查询时间。缺失数据保留为空；无法解码的 Bundle 在图中标注为不完整统计。
 
-D1 只存 Binding。服务端按游戏名查找账号时使用近 7 天上传的 Bundle 中的合格 Ghost 投影。机器人按名字查战绩时还会匹配已保存的绑定名。按名字找不到账号时，可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。仍无法区分同名账号时，请用 `account:游戏账号ID` 指定账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
+D1 存 Binding 与已见群组 `groups`（由 `GROUP_ADD_ROBOT`、`GROUP_DEL_ROBOT` 与 `GROUP_AT_MESSAGE_CREATE` 自动维护，供 `just bot::groups` 查询新群 `group_openid`）。服务端按游戏名查找账号时使用近 7 天上传的 Bundle 中的合格 Ghost 投影。机器人按名字查战绩时还会匹配已保存的绑定名。按名字找不到账号时，可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。仍无法区分同名账号时，请用 `account:游戏账号ID` 指定账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
 
 ## 本地验证
 
@@ -31,7 +31,7 @@ D1 只存 Binding。服务端按游戏名查找账号时使用近 7 天上传的
 
 1. 在同一 Cloudflare 账号创建 Queue 和 D1（名字由两个 Wrangler 配置持有），将真实 D1 ID 写入 `wrangler.consumer.toml`。启用 Browser Run。
 2. 对 server 应用新增迁移，对 Bot 应用 `migrations/`；在 server 与 consumer 设置相同的 `BOT_STATS_TOKEN`，其格式与现有 service token 相同且值必须不同。在两个 Worker 设置 `QQ_BOT_APP_SECRET`、`QQ_BOT_APP_ID`。本地 `.dev.vars` 不会自动上传。
-3. 部署 server、consumer、webhook。将 webhook 的 HTTPS `/webhook` 地址填入 QQ 开放平台，订阅 `GROUP_AT_MESSAGE_CREATE`。
+3. 部署 server、consumer、webhook。将 webhook 的 HTTPS `/webhook` 地址填入 QQ 开放平台，订阅 `GROUP_AT_MESSAGE_CREATE`、`GROUP_ADD_ROBOT` 与 `GROUP_DEL_ROBOT`。
 4. 用 `just zh-names <文件>`（`scripts/dev/zh-names.ts`）生成名称数据，再用 `just release::mod-data zh-names <文件>` 发布。`cards` 字段把模板 ID 对应到英文名称，`names` 再把英文名称映射为中文。名称数据缺少某个物品时，显示“物品资料待更新”，不展示 UUID。
 5. 测试群依次验证帮助、绑定、只 @、战绩 游戏名、英雄、解绑、未绑定查询；再由同一 QQ 用户在第二个测试群查自己，确认平台的 `member_openid` 跨群稳定。代码不混用 `author.id`；若实测不稳定，应先调整身份方案再开放使用。
 6. 检查 Browser Run 的中文字体、真实 Bundle 解码耗时与回复时限，以及 QQ 图片额度。失败日志只记录类型和错误码，不记录凭据、下载 URL 或对局正文。持续图片限额失败时可使用文字回退，或单独申请查询机器人。

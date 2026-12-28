@@ -21,6 +21,10 @@ dev:
 preview *args:
     bun run preview "$@"
 
+# List QQ groups recorded by the Bot in remote D1 and compare with scripts/qqbot/groups.json.
+groups:
+    bun ../scripts/workspace.ts run qqbot -- bun ../scripts/qqbot/list-groups.ts
+
 # Format Bot sources.
 fmt:
     bun run format

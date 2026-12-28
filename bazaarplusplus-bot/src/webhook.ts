@@ -1,6 +1,21 @@
 import type { Job, WebhookEnv } from './env';
 import { signature, validSignature } from './qq';
 
+function parseEventTimestamp(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value))
+    return value < 1e12 ? value * 1000 : value;
+  if (typeof value === 'string') {
+    if (/^\d+$/.test(value)) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed))
+        return parsed < 1e12 ? parsed * 1000 : parsed;
+    }
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
 export default {
   async fetch(request: Request, env: WebhookEnv): Promise<Response> {
     if (new URL(request.url).pathname !== '/webhook')
@@ -57,6 +72,7 @@ export default {
         timestamp <= Date.now() + 30_000
       ) {
         const job: Job = {
+          kind: 'at_message',
           messageId: d.id,
           groupId: d.group_openid,
           memberId: author.member_openid,
@@ -66,6 +82,23 @@ export default {
         // A successful ACK means the Queue accepted the job, not just waitUntil.
         await env.JOBS.send(job);
       } else console.log(JSON.stringify({ dropped: 'stale', at: d.timestamp }));
+    } else if (
+      payload.op === 0 &&
+      (payload.t === 'GROUP_ADD_ROBOT' || payload.t === 'GROUP_DEL_ROBOT') &&
+      d
+    ) {
+      if (typeof d.group_openid !== 'string' || !d.group_openid) {
+        console.log(
+          JSON.stringify({ dropped: 'fields', keys: Object.keys(d) })
+        );
+        return new Response('Invalid event', { status: 400 });
+      }
+      const job: Job = {
+        kind: payload.t === 'GROUP_ADD_ROBOT' ? 'group_add' : 'group_del',
+        groupId: d.group_openid,
+        timestamp: parseEventTimestamp(d.timestamp, Date.now())
+      };
+      await env.JOBS.send(job);
     }
     return Response.json({ op: 12 });
   }
