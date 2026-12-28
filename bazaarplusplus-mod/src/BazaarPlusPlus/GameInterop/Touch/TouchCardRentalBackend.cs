@@ -150,6 +150,7 @@ internal sealed class TouchCardRentalBackend : ICardRentalBackend<CardPreviewBas
             "bpp-rental-" + ++_instanceSerial
         );
         var kept = NativeCardSetUp.Keep(instance);
+        NativeCardSetUp.ResetForReuse(card);
         return new SetUpOperation(
             card.SetUp(template, false, instance, System.Threading.CancellationToken.None),
             kept,
@@ -201,12 +202,14 @@ internal sealed class TouchCardRentalBackend : ICardRentalBackend<CardPreviewBas
 
     public void Park(CardPreviewBase card)
     {
+        NativeCardSetUp.ResetForReuse(card);
         card.gameObject.SetActive(false);
         card.transform.SetParent(PoolRoot(), false);
     }
 
     public void Detach(CardPreviewBase card)
     {
+        NativeCardSetUp.ResetForReuse(card);
         Group(card).alpha = 0f;
         card.transform.SetParent(PoolRoot(), false);
     }
