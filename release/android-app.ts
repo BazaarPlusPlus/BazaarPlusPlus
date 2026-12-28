@@ -10,10 +10,9 @@ import { interopStatement, signInteropStatement } from './android-interop.ts';
 import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
 import {
   fetchInteropSnapshot,
-  interopDirectoryRecords,
-  lockedInteropEntry
+  interopDirectoryRecords
 } from './interop-snapshot.ts';
-import { ANDROID_SOURCES } from './snapshot-lock.ts';
+import { ANDROID_SOURCES, lockedInteropEntry } from './snapshot-lock.ts';
 import type { LoaderPin } from './snapshot-lock.ts';
 import type { AndroidCarriedRelease } from './manifest.ts';
 

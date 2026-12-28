@@ -8,10 +8,12 @@ import {
   GAME_LIBS_LOCK_PATH,
   GAME_VERSION_PATTERN,
   PUBLISHER_KEY,
+  gameLibsManifestFamily,
   gameVersionKey,
   interopSnapshotName,
   lockKey,
   lockKeys,
+  lockReferencedKeys,
   parseGameVersion,
   readGameLibsLock,
   validateGameLibsLock
@@ -168,9 +170,8 @@ test('build/ManagedPath.props mirrors the game version pattern', () => {
   ).toBe(GAME_VERSION_PATTERN.source);
 }, 30000);
 
-test('lock validation holds an Android entry to its schema and field order', () => {
-  const ws = workspace();
-  const entry = {
+function publisherEntry() {
+  return {
     gameVersion: ANDROID_VERSION,
     versionCode: 12825,
     apkSha256: 'a'.repeat(64),
@@ -193,19 +194,86 @@ test('lock validation holds an Android entry to its schema and field order', () 
     nativeLibs: {},
     capturedAt: NOW.toISOString()
   };
+}
+
+function playEntry() {
+  return {
+    ...publisherEntry(),
+    gameVersion: '1.0.6',
+    versionCode: 13168,
+    apkEtag: null,
+    splitApkSha256s: ['2'.repeat(64), '3'.repeat(64)]
+  };
+}
+
+test('the lock pins managed and interop manifests, archives and all Android inputs', () => {
+  const lock = emptyLock();
+  lock.entries['macos-staging'] = {
+    gameVersion: STAGING_VERSION,
+    sha256: '4'.repeat(64),
+    buildid: '25661913',
+    steamBranch: 'staging',
+    capturedAt: NOW.toISOString()
+  };
+  lock.entries['android-play'] = playEntry();
+
+  expect(lockReferencedKeys(lock)).toEqual({
+    manifests: new Set([
+      `game-libs/macos-staging-${STAGING_VERSION}.json`,
+      'game-libs/android-play-13168.json'
+    ]),
+    blobs: new Set([
+      `game-libs/${'4'.repeat(64)}.tar.gz`,
+      `game-libs/interop/${'d'.repeat(64)}.tar.gz`,
+      `game-libs/apk/${'a'.repeat(64)}.apk`,
+      `game-libs/apk/${'2'.repeat(64)}.apk`,
+      `game-libs/apk/${'3'.repeat(64)}.apk`,
+      `game-libs/loader/${'e'.repeat(64)}.zip`,
+      `game-libs/patcher/${'f'.repeat(64)}.tar.gz`,
+      `game-libs/unityDeps/${'0'.repeat(64)}.zip`,
+      `game-libs/cpp2il/${'1'.repeat(64)}`
+    ])
+  });
+});
+
+test('empty lock entries pin no manifests or blobs', () => {
+  expect(lockReferencedKeys(emptyLock())).toEqual({
+    manifests: new Set(),
+    blobs: new Set()
+  });
+});
+
+test('game-libs manifest families follow the lock keys', () => {
+  for (const key of lockKeys())
+    expect(gameLibsManifestFamily(`game-libs/${key}-previous.json`)).toBe(key);
+  expect(
+    gameLibsManifestFamily(`game-libs/macos-online-${ONLINE_VERSION}.json`)
+  ).toBe('macos-online');
+  expect(gameLibsManifestFamily('game-libs/android-play-13168.json')).toBe(
+    'android-play'
+  );
+  for (const key of [
+    'game-libs/windows-beta-1.json',
+    'game-libs/android-online-1.json',
+    'game-libs/macos-play-1.json',
+    'game-libs/android-play-.json',
+    'game-libs/android-play-13168.json.bak',
+    'game-libs/interop/archive.tar.gz',
+    'android-play-13168.json'
+  ])
+    expect(gameLibsManifestFamily(key), key).toBeNull();
+});
+
+test('lock validation holds an Android entry to its schema and field order', () => {
+  const ws = workspace();
+  const entry = publisherEntry();
   const lock = (value: object, key: string = PUBLISHER_KEY) => {
     const parsed = readGameLibsLock(ws.workspaceRoot);
     (parsed.entries as Record<string, unknown>)[key] = value;
     return parsed;
   };
   expect(validateGameLibsLock(lock(entry))).toBeTruthy();
-  const play = {
-    ...entry,
-    gameVersion: '1.0.6',
-    versionCode: 13168,
-    apkEtag: null,
-    splitApkSha256s: ['2'.repeat(64), '3'.repeat(64)]
-  };
+  const play = playEntry();
   expect(validateGameLibsLock(lock(play, 'android-play'))).toBeTruthy();
   expect(() => validateGameLibsLock(lock(play))).toThrow(
     /Lock entry android-publisher names game version 1\.0\.6, which is a android-play build/

@@ -103,6 +103,36 @@ export interface InteropLockEntry {
   capturedAt: string;
 }
 
+export type AndroidInputKind =
+  | 'apk'
+  | 'loader'
+  | 'patcher'
+  | 'unityDeps'
+  | 'cpp2il';
+
+export interface AndroidInput {
+  extension: string;
+  sha256s: (entry: InteropLockEntry) => string[];
+}
+
+export const ANDROID_INPUTS: Readonly<Record<AndroidInputKind, AndroidInput>> =
+  Object.freeze({
+    apk: {
+      extension: '.apk',
+      sha256s: (entry) => [entry.apkSha256, ...entry.splitApkSha256s]
+    },
+    loader: { extension: '.zip', sha256s: (entry) => [entry.loader.sha256] },
+    patcher: {
+      extension: '.tar.gz',
+      sha256s: (entry) => [entry.patcher.sha256]
+    },
+    unityDeps: {
+      extension: '.zip',
+      sha256s: (entry) => [entry.unityDeps.sha256]
+    },
+    cpp2il: { extension: '', sha256s: (entry) => [entry.cpp2ilSha256] }
+  });
+
 export type LockEntry = ManagedLockEntry | InteropLockEntry;
 
 export interface GameLibsLockEntries {
@@ -461,6 +491,19 @@ export function readGameLibsLock(
   return validateGameLibsLock(parsed);
 }
 
+export function lockedInteropEntry(
+  workspaceRoot: string,
+  source: AndroidSource
+): InteropLockEntry {
+  const key = interopKey(source);
+  const entry = readGameLibsLock(workspaceRoot).entries[key];
+  if (entry === null)
+    throw new Error(
+      `Lock entry ${key} is empty; capture it with 'just mod::snapshot-android <APK>...', publish it with 'just mod::publish android ${source}', and commit the lock`
+    );
+  return entry;
+}
+
 export function writeGameLibsLockEntry(
   workspaceRoot: string,
   key: string,
@@ -575,6 +618,28 @@ export function snapshotBlobKey(sha256: string): string {
   return `game-libs/${sha256}.tar.gz`;
 }
 
+function inputKind(kind: AndroidInputKind): AndroidInput {
+  if (!Object.hasOwn(ANDROID_INPUTS, kind))
+    throw new Error(
+      `Unknown Android input '${kind}'; expected ${Object.keys(ANDROID_INPUTS).join(', ')}`
+    );
+  return ANDROID_INPUTS[kind];
+}
+
+export function interopBlobKey(sha256: string): string {
+  if (!isSha256(sha256)) throw new Error('Invalid interop sha256');
+  return `game-libs/interop/${sha256}.tar.gz`;
+}
+
+export function androidInputKey(
+  kind: AndroidInputKind,
+  sha256: string
+): string {
+  const { extension } = inputKind(kind);
+  if (!isSha256(sha256)) throw new Error(`Invalid ${kind} sha256`);
+  return `game-libs/${kind}/${sha256}${extension}`;
+}
+
 export function snapshotManifestKey(
   platform: string,
   channel: string,
@@ -589,4 +654,35 @@ export function interopManifestKey(
   versionCode: number
 ): string {
   return `game-libs/${interopSnapshotName(source, versionCode)}.json`;
+}
+
+const GAME_LIBS_MANIFEST = new RegExp(
+  `^game-libs/(${lockKeys().join('|')})-.+\\.json$`
+);
+
+export function gameLibsManifestFamily(key: string): string | null {
+  return GAME_LIBS_MANIFEST.exec(key)?.[1] ?? null;
+}
+
+export function lockReferencedKeys(lock: GameLibsLock): {
+  manifests: Set<string>;
+  blobs: Set<string>;
+} {
+  const manifests = new Set<string>();
+  const blobs = new Set<string>();
+  for (const { platform, channel, entry } of lockedEntries(lock)) {
+    if ('sha256' in entry) {
+      manifests.add(snapshotManifestKey(platform, channel, entry.gameVersion));
+      blobs.add(snapshotBlobKey(entry.sha256));
+      continue;
+    }
+    manifests.add(
+      interopManifestKey(channel as AndroidSource, entry.versionCode)
+    );
+    blobs.add(interopBlobKey(entry.interopSha256));
+    for (const [kind, input] of Object.entries(ANDROID_INPUTS))
+      for (const sha256 of input.sha256s(entry))
+        blobs.add(androidInputKey(kind as AndroidInputKind, sha256));
+  }
+  return { manifests, blobs };
 }

@@ -3,10 +3,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  fetchLockedAndroidInput,
-  lockedInteropEntry
-} from '../../release/interop-snapshot.ts';
+import { fetchLockedAndroidInput } from '../../release/interop-snapshot.ts';
+import { lockedInteropEntry } from '../../release/snapshot-lock.ts';
 import type { AndroidSource } from '../../release/snapshot-lock.ts';
 import { signIn, withLoginCancellation } from './android-login.ts';
 import { inspectScreen } from './android-screen.ts';
