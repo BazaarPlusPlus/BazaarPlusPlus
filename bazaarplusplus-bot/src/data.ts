@@ -122,6 +122,20 @@ interface BundlePage {
   items: BundleRef[];
   next_after: { stored_at_ms: number; bundle_id: string } | null;
 }
+
+export async function recordGroup(
+  db: D1Database,
+  groupOpenid: string,
+  active: boolean,
+  atMs: number
+): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO groups(group_openid, active, first_seen_at_ms, last_seen_at_ms) VALUES (?1, ?2, ?3, ?3) ON CONFLICT(group_openid) DO UPDATE SET active = CASE WHEN excluded.last_seen_at_ms >= groups.last_seen_at_ms THEN excluded.active ELSE groups.active END, last_seen_at_ms = MAX(groups.last_seen_at_ms, excluded.last_seen_at_ms)'
+    )
+    .bind(groupOpenid, active ? 1 : 0, atMs)
+    .run();
+}
 export class Data {
   constructor(
     private readonly env: Env,

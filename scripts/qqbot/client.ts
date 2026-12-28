@@ -59,6 +59,13 @@ interface UploadPrepareResponse {
 }
 
 /** The group files response; file_info goes into a msg_type 7 message. */
+export interface GroupInfo {
+  group_openid?: string;
+  name?: string;
+  member_count?: number;
+  max_member_count?: number;
+}
+
 export interface GroupFileResponse {
   file_info: string;
 }
@@ -99,16 +106,24 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
     };
   }
 
-  async function post<T>(route: string, body: object): Promise<T> {
+  async function request<T>(
+    method: 'GET' | 'POST',
+    route: string,
+    body?: object
+  ): Promise<T> {
     const res = await fetch(API + route, {
-      method: 'POST',
+      method,
       headers: await authHeaders(),
-      body: JSON.stringify(body)
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {})
     });
     const text = await res.text();
     if (!res.ok) throw new QQError(route, res.status, text);
     return (text ? JSON.parse(text) : {}) as T;
   }
+
+  const post = <T>(route: string, body: object): Promise<T> =>
+    request<T>('POST', route, body);
+  const get = <T>(route: string): Promise<T> => request<T>('GET', route);
 
   // Chunked file upload. URL upload does not work: QQ cannot fetch from the
   // R2 CDN (40093007).
@@ -206,6 +221,8 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
         msg_type: 7,
         media: { file_info: fileInfo }
       }),
+    getGroupInfo: (group: string) =>
+      get<GroupInfo>(`/v2/groups/${encodeURIComponent(group)}/info`),
     uploadFile,
     uploadImage
   };

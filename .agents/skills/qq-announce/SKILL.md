@@ -16,7 +16,7 @@ argument-hint: [release notes]
 | Role    | Group                                                               |
 | ------- | ------------------------------------------------------------------- |
 | test    | BPP Bot 开发测试 (2 members)                                        |
-| release | Bazaar++内测, 巴扎加加 2 群, 巴扎加加 3 群, BazaarPlusPlus 安卓测试 |
+| release | Bazaar++内测, 巴扎加加 2 群, 巴扎加加 3 群, 巴扎加加 4 群, BazaarPlusPlus 安卓测试 |
 
 Each group gets the same messages, in this order: notes, Win, Mac, Android. `heroReport` in the same file names the groups that get the daily report (`.github/workflows/daily-report.yml`).
 
@@ -49,4 +49,4 @@ Each group gets the same messages, in this order: notes, Win, Mac, Android. `her
 
 ## Adding a group
 
-The QQ API has no call that lists the bot's groups, and a QQ group number is not a `group_openid`. A new group's openid only arrives in an event: add the bot to the group (with 「接收所有消息」 and 「设置主动推送消息能力」 on) while a gateway listener runs, then add `{ "name", "openid" }` to `scripts/qqbot/groups.json`. `GET /v2/groups/{openid}/info` returns the group name and member count.
+The QQ API has no call that lists the bot's groups, and a QQ group number is not a `group_openid`. Instead, `bazaarplusplus-bot` automatically records every `group_openid` it sees in D1 (`groups` table) whenever the bot is added to a group (`GROUP_ADD_ROBOT`), removed (`GROUP_DEL_ROBOT`), or `@`-mentioned (`GROUP_AT_MESSAGE_CREATE`). Add the bot to the group (with 「接收所有消息」 and 「设置主动推送消息能力」 on) or `@`-mention it once, then run `just bot::groups` to list newly discovered groups with their live QQ name and member count, and add `{ "name", "openid" }` to `scripts/qqbot/groups.json`.

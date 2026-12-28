@@ -269,3 +269,126 @@ test('a late 401 cancels its body and reuses the token refreshed by another requ
     Authorization: 'QQBot second'
   });
 });
+
+test('webhook enqueues group membership events and parses Unix or ISO timestamps', async () => {
+  const send = vi.fn().mockResolvedValue(undefined);
+  const bindings = { ...env, JOBS: { send } as unknown as Queue<Job> };
+  const addBody = JSON.stringify({
+    op: 0,
+    t: 'GROUP_ADD_ROBOT',
+    d: { group_openid: 'grp-new', timestamp: 1784570534 }
+  });
+  const addHeaders = new Headers({
+    'X-Signature-Timestamp': '123',
+    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '123' + addBody)
+  });
+  expect(
+    await (
+      await webhook.fetch(
+        new Request('https://test/webhook', {
+          method: 'POST',
+          body: addBody,
+          headers: addHeaders
+        }),
+        bindings
+      )
+    ).json()
+  ).toEqual({ op: 12 });
+  expect(send).toHaveBeenCalledWith({
+    kind: 'group_add',
+    groupId: 'grp-new',
+    timestamp: 1784570534_000
+  });
+
+  const delBody = JSON.stringify({
+    op: 0,
+    t: 'GROUP_DEL_ROBOT',
+    d: { group_openid: 'grp-new', timestamp: '1784570600' }
+  });
+  const delHeaders = new Headers({
+    'X-Signature-Timestamp': '124',
+    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '124' + delBody)
+  });
+  expect(
+    await (
+      await webhook.fetch(
+        new Request('https://test/webhook', {
+          method: 'POST',
+          body: delBody,
+          headers: delHeaders
+        }),
+        bindings
+      )
+    ).json()
+  ).toEqual({ op: 12 });
+  expect(send).toHaveBeenCalledWith({
+    kind: 'group_del',
+    groupId: 'grp-new',
+    timestamp: 1784570600_000
+  });
+});
+
+test('consumer persists discovered groups in D1 and ignores stale out-of-order updates', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const path = url instanceof Request ? url.url : String(url);
+    return Response.json(
+      path.includes('getAppAccessToken')
+        ? { access_token: 'token', expires_in: 7200 }
+        : path.includes('zh-names')
+          ? { heroes: {}, names: {} }
+          : { id: 'sent' }
+    );
+  });
+
+  const t1 = Date.now() - 10_000;
+  const t2 = t1 + 5_000;
+  const t3 = t2 + 5_000;
+
+  await handleJob({ ...job, groupId: 'grp-4', timestamp: t2 }, env);
+  const afterAt = await env.DB.prepare(
+    'SELECT group_openid, active, first_seen_at_ms, last_seen_at_ms FROM groups WHERE group_openid=?1'
+  )
+    .bind('grp-4')
+    .first<{
+      group_openid: string;
+      active: number;
+      first_seen_at_ms: number;
+      last_seen_at_ms: number;
+    }>();
+  expect(afterAt).toEqual({
+    group_openid: 'grp-4',
+    active: 1,
+    first_seen_at_ms: t2,
+    last_seen_at_ms: t2
+  });
+
+  await handleJob({ kind: 'group_del', groupId: 'grp-4', timestamp: t3 }, env);
+  // A stale earlier @mention retry must not flip a newer removal back to active.
+  await handleJob({ ...job, groupId: 'grp-4', timestamp: t1 }, env);
+  const afterDel = await env.DB.prepare(
+    'SELECT active, first_seen_at_ms, last_seen_at_ms FROM groups WHERE group_openid=?1'
+  )
+    .bind('grp-4')
+    .first<{
+      active: number;
+      first_seen_at_ms: number;
+      last_seen_at_ms: number;
+    }>();
+  expect(afterDel).toEqual({
+    active: 0,
+    first_seen_at_ms: t2,
+    last_seen_at_ms: t3
+  });
+
+  // Re-adding the bot at a newer timestamp restores active=1.
+  await handleJob(
+    { kind: 'group_add', groupId: 'grp-4', timestamp: t3 + 1000 },
+    env
+  );
+  const afterReadd = await env.DB.prepare(
+    'SELECT active, last_seen_at_ms FROM groups WHERE group_openid=?1'
+  )
+    .bind('grp-4')
+    .first<{ active: number; last_seen_at_ms: number }>();
+  expect(afterReadd).toEqual({ active: 1, last_seen_at_ms: t3 + 1000 });
+});

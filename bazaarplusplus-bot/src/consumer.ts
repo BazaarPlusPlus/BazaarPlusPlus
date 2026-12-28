@@ -1,4 +1,4 @@
-import type { Env, Job } from './env';
+import type { AtMessageJob, Env, GroupMembershipJob, Job } from './env';
 import {
   type Names,
   DAY,
@@ -16,6 +16,7 @@ import {
   cardArt,
   heroes,
   names,
+  recordGroup,
   type CardArt
 } from './data';
 import { decodeBundle, readBounded } from './bundle';
@@ -137,7 +138,7 @@ async function reportBundles(
 }
 
 export async function replyFor(
-  job: Job,
+  job: AtMessageJob,
   env: Env,
   signal: AbortSignal,
   { mark = () => {}, image = () => {} }: Hooks = {}
@@ -256,7 +257,20 @@ export async function replyFor(
   };
   return { text: statsText(input), html: statsHtml(input) };
 }
+function isGroupMembershipJob(job: Job): job is GroupMembershipJob {
+  return job.kind === 'group_add' || job.kind === 'group_del';
+}
 export async function handleJob(job: Job, env: Env): Promise<void> {
+  if (isGroupMembershipJob(job)) {
+    await recordGroup(
+      env.DB,
+      job.groupId,
+      job.kind === 'group_add',
+      job.timestamp
+    );
+    return;
+  }
+  await recordGroup(env.DB, job.groupId, true, job.timestamp).catch(() => {});
   const remaining = job.timestamp + 280_000 - Date.now();
   if (remaining <= 0) return;
   const signal = AbortSignal.timeout(Math.max(1, Math.min(240_000, remaining)));

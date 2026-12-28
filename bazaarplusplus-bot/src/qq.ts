@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { Buffer } from 'node:buffer';
-import type { Job } from './env';
+import type { AtMessageJob } from './env';
 
 // QQ's published Ed25519 seed derivation and validation vectors:
 // https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/sign.html
@@ -121,7 +121,7 @@ export class QQClient {
     if (!response.ok || code) throw new QQError(code, response.status);
     return data;
   }
-  async text(job: Job, content: string): Promise<void> {
+  async text(job: AtMessageJob, content: string): Promise<void> {
     await this.post(`/v2/groups/${encodeURIComponent(job.groupId)}/messages`, {
       msg_type: 0,
       content,
@@ -129,7 +129,7 @@ export class QQClient {
       msg_seq: 1
     });
   }
-  async image(job: Job, image: Uint8Array): Promise<void> {
+  async image(job: AtMessageJob, image: Uint8Array): Promise<void> {
     if (image.length > 5 * 1024 * 1024)
       throw new Error('Report image exceeds QQ upload limit');
     const file = await this.post(
