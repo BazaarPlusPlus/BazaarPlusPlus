@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
@@ -18,6 +19,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     where TCards : class
 {
     private FullRunReplayTimeline? _timeline;
+    private PendingSavedReplayRead? _pendingCombatRead;
     private TCards? _previousEntities;
     private long _decodeTicks;
     private int _decodedMessages;
@@ -231,13 +233,34 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     {
         runtime.Highlight.Clear();
         await SetStorageOpenAsync(false);
-        using var lease = AcquirePlayback();
-        // Do not pass the token. A skip or exit must wait for the read, or it would release the
-        // lease and let maintenance evict the payload that the worker still has open.
-        var (manifest, payload, sequence) = await Task.Run(() => ReadCombat(battle.BattleId));
-        if (!CanDecodeOffThread)
-            sequence = DecodeCombat(payload);
-        await PlayCombatAsync(step, manifest, sequence, ct);
+        var pending = new PendingSavedReplayRead(AcquirePlayback());
+        _pendingCombatRead = pending;
+        runtime.Disposing += AbandonCombatRead;
+        try
+        {
+            var decodeOffThread = CanDecodeOffThread;
+            var result = await pending.LoadAsync<TSequence>(
+                catalog,
+                battle.BattleId,
+                decodeOffThread ? DecodeCombat : null
+            );
+            if (!ReferenceEquals(_pendingCombatRead, pending))
+                return;
+            if (result.Exception != null)
+                ExceptionDispatchInfo.Capture(result.Exception).Throw();
+            var manifest = result.Manifest ?? throw new InvalidDataException("Missing battle.");
+            var payload = result.Payload ?? throw new InvalidDataException("Missing replay.");
+            var sequence = decodeOffThread ? result.Decoded! : DecodeCombat(payload);
+            using var playbackLease = pending.TakeOwnerLease();
+            await PlayCombatAsync(step, manifest, sequence, ct);
+        }
+        finally
+        {
+            runtime.Disposing -= AbandonCombatRead;
+            if (ReferenceEquals(_pendingCombatRead, pending))
+                _pendingCombatRead = null;
+            pending.ReleaseOwner();
+        }
     }
 
     public async Task PlayPveCombatAsync(
@@ -253,15 +276,10 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         await PlayCombatAsync(step, manifest, sequence, ct);
     }
 
-    private (PvpBattleManifest Manifest, PvpReplayPayload Payload, TSequence Sequence) ReadCombat(
-        string battleId
-    )
+    private void AbandonCombatRead()
     {
-        var manifest =
-            catalog.LoadBattle(battleId) ?? throw new InvalidDataException("Missing battle.");
-        var payload =
-            catalog.LoadPayload(manifest) ?? throw new InvalidDataException("Missing replay.");
-        return (manifest, payload, CanDecodeOffThread ? DecodeCombat(payload) : default!);
+        _pendingCombatRead?.ReleaseOwner();
+        _pendingCombatRead = null;
     }
 
     private IDisposable AcquirePlayback() =>
@@ -341,6 +359,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         }
         finally
         {
+            AbandonCombatRead();
             _timeline = null;
             ClearContext();
             _previousEntities = null;

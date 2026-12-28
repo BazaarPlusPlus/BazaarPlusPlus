@@ -205,7 +205,7 @@ public sealed class SavedReplayPlayback : ISavedReplayRuntime, IDisposable
     {
         try
         {
-            var (manifest, payload, exception) = await pending.LoadAsync(_catalog, battleId);
+            var (manifest, payload, _, exception) = await pending.LoadAsync(_catalog, battleId);
             if (_disposed || !ReferenceEquals(_pendingRead, pending))
                 return false;
             cancellationToken.ThrowIfCancellationRequested();

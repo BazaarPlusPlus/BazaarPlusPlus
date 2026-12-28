@@ -344,6 +344,64 @@ public sealed partial class FullRunReplayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void AbandonedCombatReadReleasesTheGateWithoutPumpingTheHost(bool dispose)
+    {
+        using var storage = new SavedReplayPlaybackHarness();
+        storage.Save("battle");
+        using var runtime = new Runtime(storage, new Store());
+        using var context = new ReplayTestContext(alwaysQueue: true);
+        Finish(context, runtime.Start());
+        Finish(context, StepToPvpAsync(runtime.Playback));
+        var step = runtime.Playback.Snapshot.CurrentStep!;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        storage.BeforeCatalogRead = () =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+
+        // Session exit normally waits for combat. Also exercise scene teardown directly
+        // with a read that does not hold the session's navigation gate.
+        var playing = dispose
+            ? runtime.Playback.StepNextAsync()
+            : runtime.Host.PlayPvpCombatAsync(step, step.PvpBattle!, default);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            if (dispose)
+                runtime.Dispose();
+            else
+                Finish(context, runtime.Exit());
+            Assert.False(storage.LeaseIsFree());
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        // No Host continuation runs between unblocking the catalog and acquiring maintenance.
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var maintenance = storage.Gate.AcquireMaintenance(timeout.Token);
+            Assert.False(playing.IsCompleted);
+        }
+        finally
+        {
+            // Drain late work to release the session guard. It must not enter the adapter.
+            runtime.Host.AllowLeave.SetResult();
+            Finish(context, playing);
+            context.Drain();
+        }
+        Assert.False(runtime.Active);
+        Assert.DoesNotContain("decode", runtime.Events);
+        Assert.DoesNotContain("inject", runtime.Events);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void CombatReadLeavesTheHostThreadAndPlaybackResumesOnIt(bool decodeOffThread)
     {
         using var storage = new SavedReplayPlaybackHarness();
