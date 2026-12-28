@@ -40,7 +40,7 @@ internal sealed class TouchHudMount(
     {
         var screenFill = new TouchScreenFill(new TouchScreenFillHost());
         _graphics = new TouchGraphics(settings);
-        _memoryPressure = new TouchMemoryPressureHandler(heroBundlePreloader);
+        _memoryPressure = new TouchMemoryPressureHandler(heroBundlePreloader, services.EventBus);
         _subtitles = new TouchVoicePlayback(services);
         _hud = new TouchHud(
             new TouchHudData(

@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
@@ -556,6 +557,7 @@ public sealed class TouchGraphicsTests : IDisposable
         public ShadowQuality Shadows { get; set; } = ShadowQuality.All;
         public int ShadowCascades { get; set; } = 2;
         public float ShadowDistance { get; set; } = 40f;
+        public int GlobalTextureMipmapLimit { get; set; }
     }
 
     private sealed class MultiLevelQualitySettings : IQualitySettingsSurface
@@ -566,6 +568,7 @@ public sealed class TouchGraphicsTests : IDisposable
             public ShadowQuality Shadows { get; set; }
             public int ShadowCascades { get; set; }
             public float ShadowDistance { get; set; }
+            public int GlobalTextureMipmapLimit { get; set; }
         }
 
         private readonly Dictionary<int, LevelState> _levels;
@@ -603,6 +606,12 @@ public sealed class TouchGraphicsTests : IDisposable
             get => _levels[QualityLevel].ShadowDistance;
             set => _levels[QualityLevel].ShadowDistance = value;
         }
+
+        public int GlobalTextureMipmapLimit
+        {
+            get => _levels[QualityLevel].GlobalTextureMipmapLimit;
+            set => _levels[QualityLevel].GlobalTextureMipmapLimit = value;
+        }
     }
 
     private sealed class FakeUrpAsset
@@ -633,12 +642,13 @@ public sealed class TouchGraphicsTests : IDisposable
 
         var overrides = new IosQualityOverrides(quality);
 
-        // Normal iOS mode disables MSAA and shadows while preserving opaque/depth textures
+        // Normal iOS mode disables MSAA and shadows and raises mipmap limit while preserving opaque/depth textures
         overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(1, quality.ShadowCascades);
         Assert.Equal(0f, quality.ShadowDistance);
+        Assert.Equal(1, quality.GlobalTextureMipmapLimit);
         Assert.Equal(1, urp1.msaaSampleCount);
         Assert.Equal(1, urp1.shadowCascadeCount);
         Assert.Equal(0f, urp1.shadowDistance);
@@ -685,6 +695,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(ShadowQuality.All, quality.Shadows);
         Assert.Equal(2, quality.ShadowCascades);
         Assert.Equal(40f, quality.ShadowDistance);
+        Assert.Equal(0, quality.GlobalTextureMipmapLimit);
         Assert.Equal(8, urp2.msaaSampleCount);
         Assert.Equal(2, urp2.shadowCascadeCount);
         Assert.Equal(40f, urp2.shadowDistance);
@@ -701,6 +712,7 @@ public sealed class TouchGraphicsTests : IDisposable
             Shadows = ShadowQuality.Disable,
             ShadowCascades = 0,
             ShadowDistance = 12f,
+            GlobalTextureMipmapLimit = 2,
         };
         var urp = new FakeUrpAsset
         {
@@ -718,6 +730,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(0, quality.ShadowCascades);
         Assert.Equal(0f, quality.ShadowDistance);
+        Assert.Equal(2, quality.GlobalTextureMipmapLimit);
         Assert.Equal(1, urp.msaaSampleCount);
         Assert.Equal(1, urp.shadowCascadeCount);
         Assert.Equal(0f, urp.shadowDistance);
@@ -1062,6 +1075,65 @@ public sealed class TouchGraphicsTests : IDisposable
             line =>
                 line.Contains("event=touch.memory.low")
                 && line.Contains("unload_unused=rate_limited")
+        );
+    }
+
+    [Fact]
+    public void Memory_pressure_handler_reclaims_unused_assets_on_run_exit_only_after_entering_run()
+    {
+        var sink = new InfoLogSink();
+        BppLog.Install(sink);
+        var collectionReleases = 0;
+        var unloads = 0;
+        var inCombat = false;
+        var now = 10f;
+
+        using var handler = new TouchMemoryPressureHandler(
+            static _ => { },
+            static _ => { },
+            static () => false,
+            () =>
+            {
+                collectionReleases++;
+                return true;
+            },
+            () => inCombat,
+            () => now,
+            () => unloads++
+        );
+
+        // Initial non-run event does not trigger cleanup
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = false });
+        Assert.Equal(0, collectionReleases);
+        Assert.Equal(0, unloads);
+
+        // Entering a run marks active run state without unloading
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = true });
+        Assert.Equal(0, unloads);
+
+        // Exiting the run releases closed caches and unloads unused assets
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = false });
+        Assert.Equal(1, collectionReleases);
+        Assert.Equal(1, unloads);
+
+        // Duplicate exit event is ignored until another run starts
+        now = 60f;
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = false });
+        Assert.Equal(1, unloads);
+
+        // Re-entering and exiting within cooldown shares the 30s rate limit
+        now = 20f;
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = true });
+        handler.OnRunLifecycleChanged(new RunLifecycleChanged { IsInGameRun = false });
+        Assert.Equal(2, collectionReleases);
+        Assert.Equal(1, unloads);
+
+        BppLog.Flush();
+        Assert.Contains(
+            sink.Lines,
+            line =>
+                line.Contains("event=touch.memory.run_exit")
+                && line.Contains("unload_unused=invoked")
         );
     }
 }

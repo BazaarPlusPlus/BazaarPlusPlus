@@ -1,5 +1,6 @@
 #nullable enable
 using System.Reflection;
+using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
@@ -10,9 +11,9 @@ using UnityEngine;
 namespace BazaarPlusPlus.Host;
 
 /// <summary>
-/// Subscribes to <c>Application.lowMemory</c> on mobile/iOS and releases speculative,
-/// reconstructable caches immediately while rate-limiting <see cref="Resources.UnloadUnusedAssets"/>
-/// outside active combat/replay.
+/// Subscribes to <c>Application.lowMemory</c> (and optionally <see cref="RunLifecycleChanged"/>) on
+/// mobile/iOS and releases speculative, reconstructable caches immediately while rate-limiting
+/// <see cref="Resources.UnloadUnusedAssets"/> outside active combat/replay.
 /// </summary>
 internal sealed class TouchMemoryPressureHandler : IDisposable
 {
@@ -27,15 +28,20 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
 
     private readonly Action<Application.LowMemoryCallback> _unsubscribe;
     private readonly Application.LowMemoryCallback _callback;
+    private readonly IDisposable? _runLifecycleSubscription;
     private readonly Func<bool> _releaseHeroBundle;
     private readonly Func<bool> _releaseCollectionCache;
     private readonly Func<bool> _isInCombatOrReplay;
     private readonly Func<float> _now;
     private readonly Action _unloadUnusedAssets;
     private float _nextUnloadAt = float.NegativeInfinity;
+    private bool _wasInGameRun;
     private bool _disposed;
 
-    internal TouchMemoryPressureHandler(IosHeroCardBundlePreloader? heroBundlePreloader)
+    internal TouchMemoryPressureHandler(
+        IosHeroCardBundlePreloader? heroBundlePreloader,
+        IBppEventBus? eventBus = null
+    )
         : this(
             SubscribeApplicationLowMemory,
             UnsubscribeApplicationLowMemory,
@@ -43,7 +49,8 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
             CollectionPanelMount.ReleaseClosedCacheForMemoryPressure,
             static () => MobilePowerSignals.IsPlayingCombatOrReplay(AppState.CurrentState),
             static () => Time.realtimeSinceStartup,
-            static () => Resources.UnloadUnusedAssets()
+            static () => Resources.UnloadUnusedAssets(),
+            eventBus
         ) { }
 
     internal static void SubscribeApplicationLowMemory(Application.LowMemoryCallback handler) =>
@@ -59,7 +66,8 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
         Func<bool> releaseCollectionCache,
         Func<bool> isInCombatOrReplay,
         Func<float> now,
-        Action unloadUnusedAssets
+        Action unloadUnusedAssets,
+        IBppEventBus? eventBus = null
     )
     {
         if (subscribe == null)
@@ -77,6 +85,32 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
             unloadUnusedAssets ?? throw new ArgumentNullException(nameof(unloadUnusedAssets));
         _callback = OnLowMemory;
         subscribe(_callback);
+        _runLifecycleSubscription = eventBus?.Subscribe<RunLifecycleChanged>(OnRunLifecycleChanged);
+    }
+
+    internal void OnRunLifecycleChanged(RunLifecycleChanged changed)
+    {
+        if (_disposed || changed == null)
+            return;
+
+        if (changed.IsInGameRun)
+        {
+            _wasInGameRun = true;
+            return;
+        }
+
+        if (!_wasInGameRun)
+            return;
+
+        _wasInGameRun = false;
+        var collectionCacheReleased = TryInvoke(_releaseCollectionCache, fallback: false);
+        var unloadOutcome = TryUnloadUnusedAssets();
+
+        BppLog.InfoEvent(
+            new BppLogEvent(BppLogFeatureScope.Touch, "touch.memory.run_exit"),
+            ("collection_cache_released", collectionCacheReleased),
+            ("unload_unused", unloadOutcome)
+        );
     }
 
     internal void OnLowMemory()
@@ -86,34 +120,7 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
 
         var heroBundleReleased = TryInvoke(_releaseHeroBundle, fallback: false);
         var collectionCacheReleased = TryInvoke(_releaseCollectionCache, fallback: false);
-        var inCombatOrReplay = TryInvoke(_isInCombatOrReplay, fallback: true);
-
-        string unloadOutcome;
-        if (inCombatOrReplay)
-        {
-            unloadOutcome = "skipped_combat";
-        }
-        else
-        {
-            var now = _now();
-            if (now >= _nextUnloadAt)
-            {
-                _nextUnloadAt = now + UnloadCooldownSeconds;
-                try
-                {
-                    _unloadUnusedAssets();
-                    unloadOutcome = "invoked";
-                }
-                catch (Exception)
-                {
-                    unloadOutcome = "failed";
-                }
-            }
-            else
-            {
-                unloadOutcome = "rate_limited";
-            }
-        }
+        var unloadOutcome = TryUnloadUnusedAssets();
 
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Touch, "touch.memory.low"),
@@ -123,11 +130,38 @@ internal sealed class TouchMemoryPressureHandler : IDisposable
         );
     }
 
+    private string TryUnloadUnusedAssets()
+    {
+        var inCombatOrReplay = TryInvoke(_isInCombatOrReplay, fallback: true);
+        if (inCombatOrReplay)
+            return "skipped_combat";
+
+        var now = _now();
+        if (now < _nextUnloadAt)
+            return "rate_limited";
+
+        _nextUnloadAt = now + UnloadCooldownSeconds;
+        try
+        {
+            _unloadUnusedAssets();
+            return "invoked";
+        }
+        catch (Exception)
+        {
+            return "failed";
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
             return;
         _disposed = true;
+        try
+        {
+            _runLifecycleSubscription?.Dispose();
+        }
+        catch (Exception) { }
         try
         {
             _unsubscribe(_callback);
