@@ -101,7 +101,11 @@ internal sealed class ManagedPayloadSwap
 
     // The installed Mods carry the previous App's digest. A digest from this process's
     // Launch Record describes the runtime the staged files will use.
+#if NET
+    private bool Compatible(
+#else
     private static bool Compatible(
+#endif
         ManagedPayloadManifest manifest,
         string directoryVersion,
         Installed installed,
@@ -114,6 +118,9 @@ internal sealed class ManagedPayloadSwap
             manifest.Version != directoryVersion ? "version_mismatch"
             : installed.ManifestUnreadable ? "installed_manifest_invalid"
             : installed.Manifest != null
+#if NET
+            && _platformKey != UpdaterRun.AndroidPlatformKey
+#endif
             && manifest.HistoryDatabaseUserVersion != installed.Manifest.HistoryDatabaseUserVersion
                 ? "history_database_mismatch"
             : digest != null && manifest.NonManagedPayloadDigest != digest

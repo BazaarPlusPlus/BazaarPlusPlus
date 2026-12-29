@@ -21,6 +21,7 @@ public sealed class MainMenuSelfUpdate
     private readonly ManagedPayloadStager? _stager;
     private readonly Func<HttpClient>? _downloadClient;
     private readonly string? _runtimeDigest;
+    private readonly bool _enforceHistoryDatabaseVersion;
 
     // The Launch Record can override the installed manifest's runtime digest when a launcher supplies the runtime.
     public MainMenuSelfUpdate(
@@ -30,11 +31,13 @@ public sealed class MainMenuSelfUpdate
         SelfUpdateHost host,
         int historyDatabaseUserVersion,
         Func<HttpClient>? downloadClient,
-        string? runtimeDigest = null
+        string? runtimeDigest = null,
+        bool enforceHistoryDatabaseVersion = true
     )
     {
         _installedManifestPath = SelfUpdatePaths.InstalledManifest(installRoot, host);
         _historyDatabaseUserVersion = historyDatabaseUserVersion;
+        _enforceHistoryDatabaseVersion = enforceHistoryDatabaseVersion;
         _platformKey = platformKey;
         _stager =
             platformKey == null
@@ -78,7 +81,8 @@ public sealed class MainMenuSelfUpdate
             running,
             latestVersion,
             release,
-            staged: _stager?.IsStaged(latestVersion) == true
+            staged: _stager?.IsStaged(latestVersion) == true,
+            enforceHistoryDatabaseVersion: _enforceHistoryDatabaseVersion
         );
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.SelfUpdate, "self_update.release.checked"),

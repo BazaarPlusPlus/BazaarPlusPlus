@@ -22,7 +22,8 @@ public static class SelfUpdatePolicy
         RunningManagedPayload running,
         string latestVersion,
         ManagedPayloadRelease? release,
-        bool staged
+        bool staged,
+        bool enforceHistoryDatabaseVersion = true
     )
     {
         if (running == null)
@@ -38,7 +39,10 @@ public static class SelfUpdatePolicy
             release == null
             || release.Version != latestVersion
             || running.NonManagedPayloadDigest == null
-            || release.HistoryDatabaseUserVersion != running.HistoryDatabaseUserVersion
+            || (
+                enforceHistoryDatabaseVersion
+                && release.HistoryDatabaseUserVersion != running.HistoryDatabaseUserVersion
+            )
             || !string.Equals(
                 release.NonManagedPayloadDigest,
                 running.NonManagedPayloadDigest,

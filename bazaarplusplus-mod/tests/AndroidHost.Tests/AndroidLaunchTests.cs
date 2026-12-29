@@ -129,7 +129,7 @@ public sealed class AndroidLaunchTests : IDisposable
     }
 
     [Fact]
-    public void Self_update_stages_nothing_and_compares_with_the_launch_record_runtime()
+    public void Self_update_across_history_schemas_requires_the_running_digest_and_restarts_from_app()
     {
         var installRoot = Path.Combine(_root, "files");
         var dataRoot = Path.Combine(installRoot, "BazaarPlusPlusV6");
@@ -176,7 +176,7 @@ public sealed class AndroidLaunchTests : IDisposable
             10,
             new string('b', 64),
             "sig",
-            RunLogSchema.LocalDatabaseSchemaVersion,
+            RunLogSchema.LocalDatabaseSchemaVersion + 1,
             digest
         );
 

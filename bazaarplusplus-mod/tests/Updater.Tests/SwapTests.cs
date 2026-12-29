@@ -391,6 +391,50 @@ public sealed class SwapTests : IDisposable
         Assert.False(Directory.Exists(swap));
     }
 
+    [Theory]
+    [InlineData("6.9.0", true, true, nameof(SwapOutcome.Applied), null)]
+    [InlineData("6.9.0", false, true, nameof(SwapOutcome.Rejected), "non_managed_payload_mismatch")]
+    [InlineData("6.9.0", true, false, nameof(SwapOutcome.Rejected), "installed_manifest_invalid")]
+    [InlineData("6.6.7", true, true, nameof(SwapOutcome.NothingStaged), null)]
+    [InlineData("6.6.6", true, true, nameof(SwapOutcome.NothingStaged), null)]
+    public void Android_allows_a_history_upgrade_but_keeps_runtime_manifest_and_version_checks(
+        string version,
+        bool matchingRuntime,
+        bool validInstall,
+        string expected,
+        string? reason
+    )
+    {
+        const string platform = UpdaterRun.AndroidPlatformKey;
+        const string mods = "MelonLoader/Mods/";
+        var host = ManagedPayloadHost.MelonLoader;
+        WriteInstall(mods + "A.dll", "old");
+        WriteInstall(
+            host.InstalledManifestPath,
+            validInstall ? ManifestText("6.6.7", platform, mods, [("A.dll", "old")]) : "invalid"
+        );
+        _stageHistoryVersion = 2;
+        Stage(version, TestSigner.Default, platform, mods, ("A.dll", "new"));
+
+        var outcome = new ManagedPayloadSwap(
+            InstallRoot,
+            Path.Combine(InstallRoot, UpdaterRun.DataRootDirectoryName),
+            host,
+            platform,
+            TestSigner.Default.MinisignKey,
+            new UpdaterLog(_log.Add, _log.Add, _log.Add),
+            matchingRuntime ? Digest : new string('e', 64)
+        ).Run();
+
+        Assert.Equal(expected, outcome.ToString());
+        Assert.Equal(outcome == SwapOutcome.Applied ? "new" : "old", ReadInstall(mods + "A.dll"));
+        if (reason != null)
+            Assert.Contains(
+                _log,
+                line => line.Contains("reason_code=" + reason, StringComparison.Ordinal)
+            );
+    }
+
     private SwapOutcome Run(string? runtimeDigest = null) =>
         new ManagedPayloadSwap(
             InstallRoot,
