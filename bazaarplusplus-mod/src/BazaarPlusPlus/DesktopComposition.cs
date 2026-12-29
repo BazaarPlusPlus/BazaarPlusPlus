@@ -32,6 +32,7 @@ using BazaarPlusPlus.Game.RunLogging;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.Game.SkillAnimations;
 using BazaarPlusPlus.Game.StreamOverlay;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Game.Tooltips;
@@ -338,7 +339,19 @@ internal sealed class DesktopComposition : IDisposable
             graphics.Register(_settingsDockRegistry);
         }
         else
+        {
             _settingsDockRegistry.Register(ClassicHeroSelectionSettingsDockEntry.Create());
+            _settingsDockRegistry.Register(AnimatedSkillsSettingsDockEntry.Create());
+            _mountables.Register(
+                new ComponentMount<SkillAnimationController>(
+                    (controller, services) =>
+                    {
+                        controller.Initialize(services.Config);
+                        _patchFeatures.SkillAnimation = controller;
+                    }
+                )
+            );
+        }
 
         _mountables.Register(new UploadPumpMount());
         if (!TouchPlatform.IsMobile)
