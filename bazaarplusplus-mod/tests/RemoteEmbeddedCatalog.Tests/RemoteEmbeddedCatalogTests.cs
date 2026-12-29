@@ -70,7 +70,7 @@ public sealed class RemoteEmbeddedCatalogTests
         Assert.Equal("REMOTE", refreshed.Value);
         Assert.Equal(CatalogSource.Remote, refreshed.Source);
         Assert.False(refreshed.IsStale);
-        Assert.Equal(["remote"], cache.Writes);
+        Assert.Equal([("remote", (string?)null)], cache.Writes);
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class RemoteEmbeddedCatalogTests
         using var catalog = new RemoteEmbeddedCatalog<string>(
             new TextParser(),
             new EmbeddedSource(null),
-            new ThrowingWriteCache(),
+            new CacheSource(null) { ThrowOnWrite = true },
             new RemoteSource("remote"),
             new FixedClock(new DateTime(2026, 7, 18, 12, 0, 0, DateTimeKind.Utc)),
             new RecordingScheduler(),
@@ -619,7 +619,7 @@ public sealed class RemoteEmbeddedCatalogTests
         var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
         var clock = new FixedClock(now);
         var parser = new CountingParser();
-        var cache = new ETagCacheSource(
+        var cache = new CacheSource(
             new CatalogCacheDocument("cached-v1", now.AddHours(-25), "\"etag-1\"")
         );
         var remote = new ConditionalRemoteSource(_ =>
@@ -660,7 +660,7 @@ public sealed class RemoteEmbeddedCatalogTests
         var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
         var clock = new MutableClock(now);
         var parser = new CountingParser();
-        var cache = new ETagCacheSource(null);
+        var cache = new CacheSource(null);
         var call = 0;
         var remote = new ConditionalRemoteSource(ifNoneMatch =>
         {
@@ -773,7 +773,7 @@ public sealed class RemoteEmbeddedCatalogTests
         var now = new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc);
         var clock = new MutableClock(now);
         var parser = new CountingParser();
-        var cache = new ETagCacheSource(
+        var cache = new CacheSource(
             new CatalogCacheDocument("cached-v1", now.AddHours(-1), "\"etag-1\"")
         )
         {
@@ -891,7 +891,7 @@ public sealed class RemoteEmbeddedCatalogTests
         }
     }
 
-    private sealed class ETagCacheSource(CatalogCacheDocument? initial) : IETagLocalCatalogCache
+    private class CacheSource(CatalogCacheDocument? initial) : ILocalCatalogCache
     {
         public List<(string Document, string? ETag)> Writes { get; } = [];
         public int TouchCount { get; private set; }
@@ -903,11 +903,9 @@ public sealed class RemoteEmbeddedCatalogTests
         public ValueTask<bool> ExistsAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult(ExistsOnDisk);
 
-        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult(initial);
-
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-            WriteAsync(document, eTag: null, cancellationToken);
+        public virtual ValueTask<CatalogCacheDocument?> ReadAsync(
+            CancellationToken cancellationToken
+        ) => ValueTask.FromResult(initial);
 
         public ValueTask WriteAsync(
             string document,
@@ -937,12 +935,9 @@ public sealed class RemoteEmbeddedCatalogTests
 
     private sealed class ConditionalRemoteSource(
         Func<string?, RemoteCatalogDownloadResult> responder
-    ) : IConditionalRemoteCatalogSource
+    ) : IRemoteCatalogSource
     {
         public List<string?> ReceivedIfNoneMatch { get; } = [];
-
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult(responder(null).Document);
 
         public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
             string? ifNoneMatch,
@@ -999,35 +994,20 @@ public sealed class RemoteEmbeddedCatalogTests
         internal void CompleteRead(string? document) => _read.SetResult(document);
     }
 
-    private sealed class CacheSource(CatalogCacheDocument? document) : ILocalCatalogCache
-    {
-        public List<string> Writes { get; } = [];
-
-        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult(document);
-
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken)
-        {
-            Writes.Add(document);
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class CountingCacheSource : ILocalCatalogCache
+    private sealed class CountingCacheSource() : CacheSource(null)
     {
         public int ReadCount { get; private set; }
 
-        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken)
+        public override ValueTask<CatalogCacheDocument?> ReadAsync(
+            CancellationToken cancellationToken
+        )
         {
             ReadCount++;
             return ValueTask.FromResult<CatalogCacheDocument?>(null);
         }
-
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
     }
 
-    private sealed class BlockingCacheSource : ILocalCatalogCache
+    private sealed class BlockingCacheSource() : CacheSource(null)
     {
         private readonly TaskCompletionSource<CatalogCacheDocument?> _read = new(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -1035,81 +1015,86 @@ public sealed class RemoteEmbeddedCatalogTests
 
         public int ReadCount { get; private set; }
 
-        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken)
+        public override ValueTask<CatalogCacheDocument?> ReadAsync(
+            CancellationToken cancellationToken
+        )
         {
             ReadCount++;
             return new ValueTask<CatalogCacheDocument?>(_read.Task);
         }
 
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
-
         public void CompleteRead(CatalogCacheDocument? document) => _read.SetResult(document);
-    }
-
-    private sealed class ThrowingWriteCache : ILocalCatalogCache
-    {
-        public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult<CatalogCacheDocument?>(null);
-
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-            ValueTask.FromException(new IOException("cache write failed"));
     }
 
     private sealed class RemoteSource(string? document) : IRemoteCatalogSource
     {
         public int DownloadCount { get; private set; }
 
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
         {
             DownloadCount++;
-            return ValueTask.FromResult(document);
+            return ValueTask.FromResult(RemoteCatalogDownloadResult.Modified(document));
         }
     }
 
     private sealed class ThrowingRemoteSource : IRemoteCatalogSource
     {
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromException<string?>(new HttpRequestException("download failed"));
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        ) =>
+            ValueTask.FromException<RemoteCatalogDownloadResult>(
+                new HttpRequestException("download failed")
+            );
     }
 
     private sealed class BlockingRemoteSource : IRemoteCatalogSource
     {
-        private readonly TaskCompletionSource<string?> _download = new(
+        private readonly TaskCompletionSource<RemoteCatalogDownloadResult> _download = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         public int DownloadCount { get; private set; }
 
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
         {
             DownloadCount++;
-            return new ValueTask<string?>(_download.Task);
+            return new ValueTask<RemoteCatalogDownloadResult>(_download.Task);
         }
 
-        public void CompleteDownload(string? document) => _download.SetResult(document);
+        public void CompleteDownload(string? document) =>
+            _download.SetResult(RemoteCatalogDownloadResult.Modified(document));
     }
 
     private sealed class SequencedBlockingRemoteSource : IRemoteCatalogSource
     {
-        private readonly List<TaskCompletionSource<string?>> _downloads = [];
+        private readonly List<TaskCompletionSource<RemoteCatalogDownloadResult>> _downloads = [];
 
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
         {
             // Deliberately ignore cancellation and run continuations inline: completing a download
             // returns only after the catalog has had a chance to publish it.
-            var download = new TaskCompletionSource<string?>();
+            var download = new TaskCompletionSource<RemoteCatalogDownloadResult>();
             _downloads.Add(download);
-            return new ValueTask<string?>(download.Task);
+            return new ValueTask<RemoteCatalogDownloadResult>(download.Task);
         }
 
         internal void CompleteDownload(int index, string document) =>
-            _downloads[index].SetResult(document);
+            _downloads[index].SetResult(RemoteCatalogDownloadResult.Modified(document));
     }
 
     private sealed class CancellationAwareRemoteSource : IRemoteCatalogSource
     {
-        private readonly TaskCompletionSource<string?> _download = new(
+        private readonly TaskCompletionSource<RemoteCatalogDownloadResult> _download = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         private readonly TaskCompletionSource<bool> _started = new(
@@ -1122,7 +1107,10 @@ public sealed class RemoteEmbeddedCatalogTests
         internal Task Started => _started.Task;
         internal Task Canceled => _canceled.Task;
 
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
         {
             _started.TrySetResult(true);
             cancellationToken.Register(() =>
@@ -1130,7 +1118,7 @@ public sealed class RemoteEmbeddedCatalogTests
                 _canceled.TrySetResult(true);
                 _download.TrySetCanceled(cancellationToken);
             });
-            return new ValueTask<string?>(_download.Task);
+            return new ValueTask<RemoteCatalogDownloadResult>(_download.Task);
         }
     }
 
