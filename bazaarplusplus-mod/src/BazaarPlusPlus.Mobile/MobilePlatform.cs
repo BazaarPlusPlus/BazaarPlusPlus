@@ -105,6 +105,9 @@ internal interface IMobilePlatformPort
     // Left edge of the native main-menu currency bar (e.g. Gems) in canvas units at referenceHeight.
     bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left);
 
+    // Native in-run wall clock (RealWorldClockView) rendered text anchor in canvas units at referenceHeight.
+    bool TryReadInRunWallClock(float referenceHeight, out TouchWallClockAnchor clock);
+
     // Ratio of the active backbuffer scale to native display scale (<= 1 when capped on iOS).
     float BackbufferScaleRatio { get; }
 }

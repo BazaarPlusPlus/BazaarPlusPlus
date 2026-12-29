@@ -46,6 +46,9 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         int GearWidth,
         int GearHeight,
         int CurrencyLeft,
+        int WallClockState,
+        int WallClockLeft,
+        int WallClockCenterY,
         int AvoidLeft,
         int AvoidTop,
         int AvoidWidth,
@@ -78,7 +81,11 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         );
     }
 
-    public void Tick(bool panelOpen, TouchRect? avoid = null)
+    public void Tick(
+        bool panelOpen,
+        TouchRect? avoid = null,
+        TouchWallClockAnchor? sharedWallClock = null
+    )
     {
         var enabled = _enabled();
         if (!enabled)
@@ -117,18 +124,24 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         }
 
         float? currencyLeft = null;
+        TouchWallClockAnchor? wallClock = null;
         if (!active.InRun)
+        {
             currencyLeft = ReadCurrencyLeft(screen);
+        }
         else
+        {
             _cachedCurrencyLeft = null;
+            wallClock = sharedWallClock;
+        }
 
-        var key = BuildLayoutKey(screen, active, currencyLeft, avoid);
+        var key = BuildLayoutKey(screen, active, currencyLeft, wallClock, avoid);
         if (!MobilePlatform.Port.IsAlive(_root) || _layoutKey != key)
         {
             var font = MobilePlatform.Port.GameFont();
             if (font == null)
                 return;
-            Build(font, key, active, currencyLeft, avoid);
+            Build(font, key, active, currencyLeft, wallClock, avoid);
         }
 
         if (_layout.Obstructed)
@@ -209,11 +222,15 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         string screen,
         (TouchRect Gear, bool InRun, int ShortcutCount) anchor,
         float? currencyLeft,
+        TouchWallClockAnchor? wallClock,
         TouchRect? avoid
     )
     {
         var g = anchor.Gear;
         var cur = currencyLeft is { } c ? (int)MathF.Round(c) : -1;
+        var clockState = wallClock is null ? -1 : (wallClock.Value.Visible ? 1 : 0);
+        var clockLeft = wallClock is { Visible: true } wc ? (int)MathF.Round(wc.Left) : -1;
+        var clockCenterY = wallClock is { Visible: true } wcy ? (int)MathF.Round(wcy.CenterY) : -1;
         return new LayoutKey(
             screen,
             anchor.InRun,
@@ -223,6 +240,9 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             (int)MathF.Round(g.Width),
             (int)MathF.Round(g.Height),
             cur,
+            clockState,
+            clockLeft,
+            clockCenterY,
             avoid is { } a ? (int)MathF.Round(a.Left) : -1,
             avoid is { } b ? (int)MathF.Round(b.Top) : -1,
             avoid is { } d ? (int)MathF.Round(d.Width) : -1,
@@ -235,6 +255,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         LayoutKey key,
         (TouchRect Gear, bool InRun, int ShortcutCount) anchor,
         float? currencyLeft,
+        TouchWallClockAnchor? wallClock,
         TouchRect? avoid
     )
     {
@@ -249,7 +270,8 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             anchor.InRun,
             anchor.ShortcutCount,
             currencyLeft,
-            avoid
+            avoid,
+            wallClock
         );
         if (_layout.Obstructed)
             return;

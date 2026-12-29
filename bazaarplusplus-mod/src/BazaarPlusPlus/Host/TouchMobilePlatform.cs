@@ -206,6 +206,9 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
     public bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left) =>
         TouchNativeHud.TryReadMainMenuCurrencyLeft(referenceHeight, out left);
 
+    public bool TryReadInRunWallClock(float referenceHeight, out TouchWallClockAnchor clock) =>
+        TouchNativeHud.TryReadInRunWallClock(referenceHeight, out clock);
+
     public float BackbufferScaleRatio => IosBackbufferScale.GetScaleRatio();
 
     private sealed class EmptyScope : IDisposable

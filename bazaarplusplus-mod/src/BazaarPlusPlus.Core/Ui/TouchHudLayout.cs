@@ -18,22 +18,73 @@ public static class TouchHudLayout
             gear.Left - Math.Max(metrics.Dp(WallClockClearanceDp), gear.Width * WallClockWidthRatio)
         );
 
-    public static TouchRect ShortcutInRow(TouchMetrics metrics, TouchRect gear, int index)
+    public static TouchRect ShortcutInRow(
+        TouchMetrics metrics,
+        TouchRect gear,
+        int index,
+        float? rowRightEdge = null
+    )
     {
         var target = ShortcutSize(metrics, gear);
         var safe = metrics.SafeArea;
         var gap = metrics.Dp(4);
         var top = Math.Clamp(gear.CenterY - target / 2, safe.Top, safe.Bottom - target);
-        var right = WallClockLeft(metrics, gear) - gap - index * (target + gap);
+        var anchorRight =
+            rowRightEdge is { } customRight && float.IsFinite(customRight)
+                ? Math.Min(WallClockLeft(metrics, gear), customRight)
+                : WallClockLeft(metrics, gear);
+        var right = anchorRight - gap - index * (target + gap);
         return new TouchRect(Math.Max(safe.Left, right - target), top, target, target);
+    }
+
+    public static bool ShortcutInRowFits(
+        TouchMetrics metrics,
+        TouchRect gear,
+        int shortcutCount,
+        float? rowRightEdge = null,
+        TouchRect? avoid = null
+    )
+    {
+        var count = Math.Max(1, shortcutCount);
+        var target = ShortcutSize(metrics, gear);
+        var safe = metrics.SafeArea;
+        var gap = metrics.Dp(4);
+        var top = Math.Clamp(gear.CenterY - target / 2, safe.Top, safe.Bottom - target);
+        var anchorRight =
+            rowRightEdge is { } customRight && float.IsFinite(customRight)
+                ? Math.Min(WallClockLeft(metrics, gear), customRight)
+                : WallClockLeft(metrics, gear);
+        var rowLeft = anchorRight - gap - count * target - (count - 1) * gap;
+        if (rowLeft < safe.Left - 0.01f)
+            return false;
+
+        if (avoid is { } blocked && top < blocked.Bottom && top + target > blocked.Top)
+        {
+            var rowRect = new TouchRect(rowLeft, top, anchorRight - gap - rowLeft, target);
+            if (rowRect.Overlaps(blocked) || rowLeft < blocked.Right + gap - 0.01f)
+                return false;
+        }
+
+        return true;
     }
 
     // Stack shortcuts vertically below the settings gear so nothing sits over the native
     // wall-clock text immediately left of the gear. When Screen Fill gathers the HUD above a
-    // raised board on 4:3/squarer screens, place them in a row left of the wall clock instead.
-    public static TouchRect Shortcut(TouchMetrics metrics, TouchRect gear, int index, bool inRun) =>
-        inRun && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
-            ? ShortcutInRow(metrics, gear, index)
+    // raised board on 4:3/squarer screens, place them in a row left of the wall clock (and
+    // network signal) instead, falling back below the gear if the row would collide.
+    public static TouchRect Shortcut(
+        TouchMetrics metrics,
+        TouchRect gear,
+        int index,
+        bool inRun,
+        float? rowRightEdge = null,
+        int shortcutCount = 2,
+        TouchRect? avoid = null
+    ) =>
+        inRun
+        && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
+        && ShortcutInRowFits(metrics, gear, Math.Max(shortcutCount, index + 1), rowRightEdge, avoid)
+            ? ShortcutInRow(metrics, gear, index, rowRightEdge)
             : ShortcutBelow(metrics, gear, index);
 
     public static TouchRect ShortcutBelow(TouchMetrics metrics, TouchRect gear, int index = 0)
@@ -257,7 +308,8 @@ public static class TouchHudLayout
         bool inRun,
         int shortcutCount,
         float? mainMenuCurrencyLeft = null,
-        TouchRect? avoid = null
+        TouchRect? avoid = null,
+        TouchWallClockAnchor? wallClock = null
     )
     {
         var safe = metrics.SafeArea;
@@ -279,17 +331,28 @@ public static class TouchHudLayout
 
         var width = Math.Min(safe.Width, visualHeight);
         var gap = metrics.Dp(8f);
+        var centerY = gear.CenterY;
 
         float rightEdge;
         if (inRun)
         {
-            if (
-                shortcutCount > 0
-                && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
-            )
-                rightEdge = ShortcutInRow(metrics, gear, shortcutCount - 1).Left - gap;
+            if (wallClock is { Visible: true } measuredClock && float.IsFinite(measuredClock.Left))
+            {
+                rightEdge = Math.Min(gear.Left - gap, measuredClock.Left - gap);
+                if (
+                    float.IsFinite(measuredClock.CenterY)
+                    && MathF.Abs(measuredClock.CenterY - gear.CenterY) <= gearHeight
+                )
+                    centerY = measuredClock.CenterY;
+            }
+            else if (wallClock is { Visible: false })
+            {
+                rightEdge = gear.Left - gap;
+            }
             else
+            {
                 rightEdge = WallClockLeft(metrics, gear) - metrics.Dp(6f);
+            }
         }
         else if (mainMenuCurrencyLeft is { } currencyLeft && float.IsFinite(currencyLeft))
         {
@@ -302,7 +365,7 @@ public static class TouchHudLayout
         }
 
         var maxVisualTop = Math.Max(safe.Top, safe.Bottom - visualHeight);
-        var visualTop = Math.Clamp(gear.CenterY - visualHeight / 2f, safe.Top, maxVisualTop);
+        var visualTop = Math.Clamp(centerY - visualHeight / 2f, safe.Top, maxVisualTop);
         var hitHeight = Math.Min(safe.Height, Math.Max(metrics.MinTarget, visualHeight));
         var maxHitTop = Math.Max(safe.Top, safe.Bottom - hitHeight);
         var hitTop = Math.Clamp(
@@ -414,6 +477,8 @@ public static class TouchHudLayout
         return new(time with { Width = time.Width + controls.Width }, time, controls, speed, pause);
     }
 }
+
+public readonly record struct TouchWallClockAnchor(bool Visible, float Left, float CenterY);
 
 public readonly record struct FullRunControls(
     TouchRect Toggle,
