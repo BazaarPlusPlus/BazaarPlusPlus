@@ -38,6 +38,7 @@ internal sealed class BppPatchFeatures
     internal RandomCosmeticPoolService RandomCosmeticPool { get; } = new();
     internal DesktopSkillOverlayLayout SkillOverlayLayout { get; } = new();
     internal GameInterop.HeroPortraits.NativeHeroPortraitCatalog HeroPortraits { get; } = new();
+    internal Game.SkillAnimations.SkillAnimationController? SkillAnimation { get; set; }
     internal Game.HeroPortraits.AnimatedHeroPortraitController? PortraitAnimation { get; set; }
     internal Mobile.Previews.TouchEnchantPreview<TheBazaar.Tooltips.CardTooltipData>? TouchEnchantPreview { get; set; }
     internal Action<BazaarGameClient.Domain.Models.Cards.Card?>? BeginTouchUpgradeTooltip { get; set; }

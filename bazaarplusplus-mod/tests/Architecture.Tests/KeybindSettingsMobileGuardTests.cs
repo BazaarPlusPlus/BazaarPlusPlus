@@ -46,6 +46,26 @@ public sealed class KeybindSettingsMobileGuardTests
         );
     }
 
+    [Theory]
+    [InlineData("AnimatedSkillIconPatch")]
+    [InlineData("AnimatedSkillDetailPatch")]
+    public void Animated_skill_patches_skip_mobile_in_prepare(string patch)
+    {
+        ArchitectureRules.Holds(
+            $"{patch} must skip mobile hosts in Prepare.",
+            build =>
+            {
+                var type = build.Type("BazaarPlusPlus.Patches." + patch);
+                var prepare = Assert.Single(type.Methods, method => method.Name == "Prepare");
+                Assert.Contains(
+                    prepare.Instructions,
+                    op => op.Targets(TouchPlatform, "get_IsMobile")
+                );
+                return [];
+            }
+        );
+    }
+
     [Fact]
     public void Every_ios_patch_gates_on_ios_host_in_prepare()
     {

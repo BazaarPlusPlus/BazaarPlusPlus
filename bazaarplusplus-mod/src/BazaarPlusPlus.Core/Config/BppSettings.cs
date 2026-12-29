@@ -56,6 +56,7 @@ public sealed class BppSettings
     public ISetting<bool> EnableCombatStatusBarConfig { get; }
 
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
+    public ISetting<bool>? EnableAnimatedSkillsConfig { get; }
     public ISetting<bool>? EnableClassicHeroSelectionConfig { get; }
 
     public ISetting<float> CombatStatusBarSpeedMultiplierConfig { get; }
@@ -195,12 +196,20 @@ public sealed class BppSettings
             version: platform.Choose(desktop: 1, mobile: 0)
         );
         if (platform == SettingsPlatform.Desktop)
+        {
+            EnableAnimatedSkillsConfig = config.Bind(
+                "AnimatedSkills",
+                "Enabled",
+                true,
+                "Animate all skill icons on the board and in skill details."
+            );
             EnableClassicHeroSelectionConfig = config.Bind(
                 "ClassicHeroSelection",
                 "Enabled",
                 false,
                 "Desktop: show a direct hero picker on the left of the lobby."
             );
+        }
         EnableCombatStatusBarConfig = config.Bind(
             "CombatStatusBar",
             "Enabled",

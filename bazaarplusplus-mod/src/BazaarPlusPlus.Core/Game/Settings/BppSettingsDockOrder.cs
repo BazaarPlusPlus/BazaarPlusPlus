@@ -42,4 +42,5 @@ public static class BppSettingsDockOrder
     public const int KeepScreenAwake = 31;
     public const int FrameRateMode = 32;
     public const int NetworkLatency = 33;
+    public const int AnimatedSkills = 34;
 }

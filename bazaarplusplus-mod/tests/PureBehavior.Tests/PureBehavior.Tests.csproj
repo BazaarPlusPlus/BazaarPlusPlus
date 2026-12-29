@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/BazaarPlusPlus/Game/SkillAnimations/SkillMotion.cs" />
+    <EmbeddedResource
+      Include="../../src/BazaarPlusPlus/Resources/SkillAnimations/motions.bin"
+      LogicalName="BazaarPlusPlus.SkillMotions"
+    />
     <Compile Include="../AsyncLoadCache.Tests/*.cs" />
     <Compile Include="../../src/BazaarPlusPlus/Game/CollectionPanel/CollectionInspectionState.cs" />
     <Compile Include="../../src/BazaarPlusPlus/Game/CollectionPanel/CollectionInspectionLayout.cs" />

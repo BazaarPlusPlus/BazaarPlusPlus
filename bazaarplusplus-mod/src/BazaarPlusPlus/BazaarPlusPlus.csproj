@@ -29,6 +29,10 @@
 
   <ItemGroup>
     <EmbeddedResource
+      Include="Resources\SkillAnimations\motions.bin"
+      LogicalName="BazaarPlusPlus.SkillMotions"
+    />
+    <EmbeddedResource
       Include="Resources\DesktopKit\*.png"
       LogicalName="BazaarPlusPlus.Resources.DesktopKit.%(Filename)%(Extension)"
     />

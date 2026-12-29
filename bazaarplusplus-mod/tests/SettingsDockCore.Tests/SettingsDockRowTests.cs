@@ -113,6 +113,20 @@ public sealed class SettingsDockRowTests
     private static BppSettings Settings() => new(new MemoryStore());
 
     [Fact]
+    public void Animated_skills_default_on_and_restore_static_icons_when_disabled()
+    {
+        var settings = Settings();
+        var row = BazaarPlusPlus
+            .Game.SkillAnimations.AnimatedSkillsSettingsDockEntry.Create()
+            .Build(settings);
+        Assert.Equal("AnimatedSkills", row.Key);
+        Assert.True(row.ReadToggle!());
+        row.WriteToggle!(false);
+        Assert.False(settings.EnableAnimatedSkillsConfig!.Value);
+        Assert.False(row.ReadToggle());
+    }
+
+    [Fact]
     public void Animated_portraits_toggle_updates_the_saved_preference()
     {
         var settings = Settings();
