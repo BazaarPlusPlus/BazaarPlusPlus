@@ -90,13 +90,15 @@ def optimize_data(data, astc, strip_trailers, seed):
         shutil.copyfile(seed.expanduser(), data / 'Raw/bpp-preview-plans.json')
     if astc or strip_trailers:
         python = Path.home() / '.cache/bpp-ios/astc-venv/bin/python'
-        command = [str(python) if python.exists() else sys.executable,
-                   str(ROOT / 'tools/transcode-astc.py'), str(data)]
+        executable = str(python) if python.exists() else sys.executable
+        command = [executable, str(ROOT / 'tools/transcode-astc.py'), str(data)]
         if not astc:
             command.append('--no-astc')
         if not strip_trailers:
             command.append('--keep-trailers')
         subprocess.run(command, check=True)
+        if astc:
+            subprocess.run([executable, str(ROOT / 'tools/dedup_sharedassets.py'), str(data)], check=True)
 
 
 def main():

@@ -867,9 +867,13 @@ for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
                 run.assert_not_called()
                 self.assertEqual((data / 'Raw/bpp-preview-plans.json').read_bytes(), seed.read_bytes())
                 stage.optimize_data(data, False, True, None)
+                self.assertEqual(run.call_count, 1)
                 self.assertIn('--no-astc', run.call_args.args[0])
+                run.reset_mock()
                 stage.optimize_data(data, True, False, None)
-                self.assertIn('--keep-trailers', run.call_args.args[0])
+                self.assertEqual(run.call_count, 2)
+                self.assertIn('--keep-trailers', run.call_args_list[0].args[0])
+                self.assertTrue(run.call_args_list[1].args[0][1].endswith('dedup_sharedassets.py'))
 
     def test_ipa_interruption_preserves_previous_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
