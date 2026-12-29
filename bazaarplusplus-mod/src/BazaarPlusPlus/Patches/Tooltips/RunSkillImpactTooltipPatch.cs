@@ -27,7 +27,6 @@ internal static class RunSkillImpactTooltipPatch
     [HarmonyPostfix]
     private static void Postfix(
         CardTooltipController __instance,
-        object? __0,
         List<CardQuestGroupData>? questData
     )
     {

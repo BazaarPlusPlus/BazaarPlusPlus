@@ -53,7 +53,7 @@ internal static class BppTooltipSectionRenderPatch
     [HarmonyPriority(Priority.Last)]
     private static void Postfix(
         CardTooltipController __instance,
-        object? __0,
+        List<TooltipSegment>? __0,
         List<CardQuestGroupData>? questData
     )
     {

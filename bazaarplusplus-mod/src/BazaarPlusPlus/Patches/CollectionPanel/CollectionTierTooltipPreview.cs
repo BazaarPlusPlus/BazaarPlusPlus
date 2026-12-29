@@ -1,5 +1,4 @@
 #nullable enable
-using System.Text;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Cards;
 using BazaarGameShared.Domain.Cards.Interfaces;
@@ -8,7 +7,6 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
 using BazaarPlusPlus.GameInterop.Cards;
 using BazaarPlusPlus.GameInterop.Tooltips;
-using HarmonyLib;
 using TheBazaar;
 using TheBazaar.Tooltips;
 using TheBazaar.Utilities;
@@ -37,59 +35,7 @@ internal static class CollectionTierTooltipPreview
     public static void MergePassiveSegments(
         CardTooltipData tooltipData,
         List<TooltipSegment>? originalSegments
-    )
-    {
-        if (RenderPassiveSegments is not { } renderPassiveSegments)
-            return;
-
-        MergeSegments(tooltipData, originalSegments, renderPassiveSegments);
-    }
-
-    public static void MergePassiveLegacy(
-        CardTooltipData tooltipData,
-        ValueTuple<StringBuilder, TooltipSegment?> original
-    )
-    {
-        if (
-            RenderPassiveLegacy is not { } renderPassive
-            || original.Item1 == null
-            || !TryGetPreviewTiers(tooltipData, out var slot)
-            || slot.Tiers.Length < 2
-        )
-            return;
-
-        var tiers = slot.Tiers;
-
-        var variants = new List<IReadOnlyList<string>>(tiers.Length);
-        foreach (var tier in tiers)
-        {
-            if (tier == tooltipData.CardInstance.Tier)
-            {
-                variants.Add(SplitLines(original.Item1));
-                continue;
-            }
-
-            var tierData = slot.VariantFor(tooltipData, tier);
-            var tierResult = RenderVariant(() => renderPassive(tierData, tierData.CardInstance));
-            try
-            {
-                variants.Add(SplitLines(tierResult.Item1));
-            }
-            finally
-            {
-                tierResult.Item1.ReturnStringBuilder();
-            }
-        }
-
-        original.Item1.Clear();
-        var maximumCount = variants.Max(lines => lines.Count);
-        for (var lineIndex = 0; lineIndex < maximumCount; lineIndex++)
-        {
-            var merged = MergeLine(tiers, variants, lineIndex);
-            if (!string.IsNullOrWhiteSpace(merged))
-                original.Item1.AppendLine(merged);
-        }
-    }
+    ) => MergeSegments(tooltipData, originalSegments, static data => data.GetPassiveTooltipBlock());
 
     internal readonly record struct SegmentSnapshot(
         string Text,
@@ -144,8 +90,8 @@ internal static class CollectionTierTooltipPreview
             var segment = segments[i];
             snapshots[i] = new SegmentSnapshot(
                 segment.Text,
-                NativePassiveTooltipInterop.GetShouldDim(segment),
-                NativePassiveTooltipInterop.GetWorksFromStash(segment)
+                segment.ShouldDim,
+                segment.WorksFromStash
             );
         }
 
@@ -301,25 +247,6 @@ internal static class CollectionTierTooltipPreview
         return result.Select(value => value.Text).Distinct(StringComparer.Ordinal).Skip(1).Any();
     }
 
-    private static string MergeLine(
-        IReadOnlyList<ETier> tiers,
-        IReadOnlyList<IReadOnlyList<string>> variants,
-        int lineIndex
-    )
-    {
-        var lineVariants = new List<CollectionTierTooltipText>(tiers.Count);
-        for (var tierIndex = 0; tierIndex < tiers.Count; tierIndex++)
-        {
-            var lines = variants[tierIndex];
-            if (lineIndex < lines.Count && !string.IsNullOrWhiteSpace(lines[lineIndex]))
-                lineVariants.Add(
-                    new CollectionTierTooltipText(TierFacet(tiers[tierIndex]), lines[lineIndex])
-                );
-        }
-
-        return CollectionTierTooltipTextMerger.Merge(lineVariants);
-    }
-
     private static CardTier TierFacet(ETier tier) =>
         DesktopCardFacets.Tier.TryToFacet(tier, out var facet) ? facet : CardTier.Bronze;
 
@@ -364,51 +291,6 @@ internal static class CollectionTierTooltipPreview
         return slot.Tiers.Length > 0;
     }
 
-    // Online exposes GetPassiveTooltipBlock(Card) -> (StringBuilder, TooltipSegment?);
-    // Staging exposes GetPassiveTooltipBlock() -> List<TooltipSegment>.
-    private static readonly Func<
-        CardTooltipData,
-        Card,
-        ValueTuple<StringBuilder, TooltipSegment?>
-    >? RenderPassiveLegacy = BindRenderPassiveLegacy();
-
-    private static readonly Func<CardTooltipData, List<TooltipSegment>>? RenderPassiveSegments =
-        BindRenderPassiveSegments();
-
-    internal static bool HasLegacyPassiveRenderer => RenderPassiveLegacy != null;
-
-    internal static bool HasSegmentPassiveRenderer => RenderPassiveSegments != null;
-
-    private static Func<
-        CardTooltipData,
-        Card,
-        ValueTuple<StringBuilder, TooltipSegment?>
-    >? BindRenderPassiveLegacy()
-    {
-        var method = AccessTools.DeclaredMethod(
-            typeof(CardTooltipData),
-            nameof(CardTooltipData.GetPassiveTooltipBlock),
-            [typeof(Card)]
-        );
-        return method?.ReturnType == typeof(ValueTuple<StringBuilder, TooltipSegment?>)
-            ? AccessTools.MethodDelegate<
-                Func<CardTooltipData, Card, ValueTuple<StringBuilder, TooltipSegment?>>
-            >(method)
-            : null;
-    }
-
-    private static Func<CardTooltipData, List<TooltipSegment>>? BindRenderPassiveSegments()
-    {
-        var method = AccessTools.DeclaredMethod(
-            typeof(CardTooltipData),
-            nameof(CardTooltipData.GetPassiveTooltipBlock),
-            Type.EmptyTypes
-        );
-        return method?.ReturnType == typeof(List<TooltipSegment>)
-            ? AccessTools.MethodDelegate<Func<CardTooltipData, List<TooltipSegment>>>(method)
-            : null;
-    }
-
     private static T RenderVariant<T>(Func<T> render)
     {
         var previous = _isRenderingVariant;
@@ -447,11 +329,4 @@ internal static class CollectionTierTooltipPreview
             return variant;
         }
     }
-
-    private static IReadOnlyList<string> SplitLines(StringBuilder builder) =>
-        builder
-            .ToString()
-            .Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => !string.IsNullOrWhiteSpace(line))
-            .ToArray();
 }
