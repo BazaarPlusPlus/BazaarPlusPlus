@@ -151,8 +151,7 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
       if (!plan[lane].length) continue;
       if (lane === 'release') {
         if (!isDesignOutput(file)) jobs.add('workspace');
-      } else if (lane.startsWith('installer-') || lane === 'macos-icon')
-        jobs.add('installer');
+      } else if (lane.startsWith('installer-')) jobs.add('installer');
       else if (lane.startsWith('mod-')) jobs.add('mod');
       else jobs.add(lane);
     }
