@@ -103,7 +103,6 @@ internal static class BppDockButtonSpriteProvider
             return null;
         }
 
-        texture.Apply(updateMipmaps: false, makeNoLongerReadable: false);
         var sprite = Sprite.Create(
             texture,
             new Rect(0f, 0f, texture.width, texture.height),
@@ -113,6 +112,7 @@ internal static class BppDockButtonSpriteProvider
             SpriteMeshType.FullRect
         );
         sprite.name = $"BPP_{spriteName}_Sprite";
+        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
         return sprite;
     }
 
