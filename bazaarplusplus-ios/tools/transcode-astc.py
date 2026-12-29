@@ -17,7 +17,8 @@ import shutil
 import subprocess
 import tempfile
 import time
-import warnings
+
+from unity_assets import STREAMED_TYPES, TRAILERS, parse_workers, repack_stream, replace_stream, unity_py
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.getenv('BPP_IOS_ASTC_CACHE', '~/.cache/bpp-ios/astc-v1')).expanduser()
@@ -33,11 +34,11 @@ def _pillow_version():
 
 BUILD_DIGEST = hashlib.sha256(
     Path(__file__).read_bytes()
+    + (ROOT / 'tools/unity_assets.py').read_bytes()
     + (ROOT / 'tools/requirements-astc.txt').read_bytes()
     + (ROOT / 'game/game.json').read_bytes()
     + _pillow_version()
 ).digest()
-TRAILERS = 'trailers_assets_all.bundle'
 CRISP = ('ui_', 'icon', 'rank', 'cardui_', 'emblem', 'sactx-')
 CRISP_TOKENS = ('tatlas', '_ui_')
 COARSE_UI_PREVIEW_TOKENS = ('_storeimage_tui', '_previewcollection_tui')
@@ -431,13 +432,6 @@ def encode_downsampled(texture, data, name, mode):
     return bytes(encoded), tier, texture_format, out_w, out_h
 
 
-def replace_stream(bundle, name, data):
-    from UnityPy.streams import EndianBinaryReader
-    reader = EndianBinaryReader(data)
-    reader.flags = bundle.files[name].flags
-    bundle.files[name] = reader
-
-
 def blank_video():
     # A zero-length stream leaves the intro waiting forever for VideoPlayer.loopPointReached.
     with tempfile.TemporaryDirectory() as tmp:
@@ -603,7 +597,7 @@ def collect_streams(source, env, counts, metadata):
     streams = defaultdict(list)
     # Mesh and cubemap data are interleaved with Texture2Ds in the same .resS.
     for obj in env.objects:
-        if obj.type.name not in ('Texture2D', 'Mesh', 'Cubemap', 'Texture2DArray', 'Texture3D', 'CubemapArray'):
+        if obj.type.name not in STREAMED_TYPES:
             continue
         asset = obj.read()
         stream = asset.m_StreamData
@@ -632,15 +626,8 @@ def repack(source, env, output, counts):
         if not any(a.object_reader.type.value == 28 for a in assets):
             continue
         original = env.file.files[name].bytes if bundle else (source.parent / name).read_bytes()
-        packed = bytearray()
-        cursor = 0
-        for asset in sorted(assets, key=lambda a: a.m_StreamData.offset):
-            stream = asset.m_StreamData
-            if cursor != stream.offset:
-                raise ValueError(f'{source.name}: unaccounted stream bytes at {cursor}')
-            end = cursor + stream.size
-            data = original[cursor:end]
-            cursor = (end + 15) & ~15
+
+        def transcode(asset, data):
             if asset.object_reader.type.value == 28:
                 is_sprite, slots, min_sprite_dim = _texture_context(
                     asset, sprite_keys, external_sprite_ids, material_slots, external_material_ids, atlas_min_sprite_dim
@@ -649,12 +636,9 @@ def repack(source, env, output, counts):
                     asset, data, source.name, counts,
                     is_sprite=is_sprite, material_slots=slots, min_sprite_dim=min_sprite_dim,
                 )
-            stream.offset, stream.size = len(packed), len(data)
-            packed.extend(data)
-            packed.extend(bytes(-len(packed) % 16))
-            asset.save()
-        if cursor != len(original):
-            raise ValueError(f'{source.name}: unexpected stream length')
+            return data
+
+        packed = repack_stream(source, original, assets, transcode)
         if bundle:
             replace_stream(env.file, name, bytes(packed))
         else:
@@ -709,33 +693,6 @@ def process(source):
         if path.name != 'counts.json':
             shutil.copyfile(path, source.parent / path.name)
     return hit, json.loads((entry / 'counts.json').read_text())
-
-
-@lru_cache(None)
-def unity_py():
-    try:
-        import UnityPy
-    except ImportError as error:
-        raise SystemExit('Install tools/requirements-astc.txt in ~/.cache/bpp-ios/astc-venv (see README.md)') from error
-    from UnityPy.exceptions import UnityVersionFallbackWarning
-    UnityPy.config.FALLBACK_UNITY_VERSION = json.loads((ROOT / 'game/game.json').read_text())['unityVersion']
-    warnings.filterwarnings('ignore', category=UnityVersionFallbackWarning)
-    return UnityPy
-
-
-def parse_workers(raw=None):
-    if raw is None:
-        raw = os.getenv('BPP_ASTC_WORKERS', '')
-    text = raw.strip()
-    if not text:
-        return min(os.cpu_count() or 1, 16)
-    try:
-        value = int(text)
-    except ValueError as error:
-        raise ValueError(f'Invalid BPP_ASTC_WORKERS={raw!r}: expected non-negative integer') from error
-    if value < 0:
-        raise ValueError(f'Invalid BPP_ASTC_WORKERS={raw!r}: expected non-negative integer')
-    return value or min(os.cpu_count() or 1, 16)
 
 
 def main():
