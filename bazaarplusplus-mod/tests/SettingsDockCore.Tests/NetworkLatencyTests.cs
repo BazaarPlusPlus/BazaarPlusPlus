@@ -122,40 +122,65 @@ public sealed class NetworkLatencyTests
     }
 
     [Fact]
-    public void Service_tracks_single_ping_with_consistent_tier()
+    public void Display_changes_on_sample_staleness_locale_and_layout()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var scheduler = new NetworkLatencyPingScheduler(
+            TimeSpan.FromSeconds(5),
+            () => null,
+            utcNow: () => now
+        );
+        Assert.True(scheduler.ShouldRender("en", default, out _));
+        Assert.False(scheduler.ShouldRender("en", default, out _));
+        scheduler.ObservePing(42, true, NetworkLatencyFailureKind.None, null);
+        Assert.True(scheduler.ShouldRender("en", default, out _));
+        now += NetworkLatencyPolicy.StaleSampleAge;
+        Assert.True(scheduler.ShouldRender("en", default, out _));
+        Assert.False(scheduler.ShouldRender("en", default, out _));
+        Assert.True(scheduler.ShouldRender("zh", default, out _));
+        scheduler.InvalidateDisplay();
+        Assert.True(scheduler.ShouldRender("zh", default, out _));
+    }
+
+    [Fact]
+    public void Scheduler_tracks_single_ping_with_consistent_tier()
     {
         var now = new DateTimeOffset(2026, 12, 29, 8, 0, 0, TimeSpan.Zero);
-        var service = new NetworkLatencyService(() => now);
+        using var scheduler = new NetworkLatencyPingScheduler(
+            TimeSpan.FromSeconds(5),
+            () => null,
+            utcNow: () => now
+        );
 
         // Warm 1-RTT ping sets Good immediately.
-        service.ObservePing(112, true, NetworkLatencyFailureKind.None, "bbb-NRT");
-        Assert.True(service.Snapshot.HasSample);
-        Assert.Equal(112, service.Snapshot.PingMs);
-        Assert.Equal(NetworkLatencyTier.Good, service.Snapshot.Tier);
+        scheduler.ObservePing(112, true, NetworkLatencyFailureKind.None, "bbb-NRT");
+        Assert.True(scheduler.Snapshot.HasSample);
+        Assert.Equal(112, scheduler.Snapshot.PingMs);
+        Assert.Equal(NetworkLatencyTier.Good, scheduler.Snapshot.Tier);
 
         // Slow ping (200-449ms) -> Slow (2 bars).
         now = now.AddSeconds(5);
-        service.ObservePing(310, true, NetworkLatencyFailureKind.None, "ccc-HKG");
-        Assert.Equal(310, service.Snapshot.PingMs);
-        Assert.Equal(NetworkLatencyTier.Slow, service.Snapshot.Tier);
-        Assert.Equal("HKG", service.Snapshot.EdgePop);
+        scheduler.ObservePing(310, true, NetworkLatencyFailureKind.None, "ccc-HKG");
+        Assert.Equal(310, scheduler.Snapshot.PingMs);
+        Assert.Equal(NetworkLatencyTier.Slow, scheduler.Snapshot.Tier);
+        Assert.Equal("HKG", scheduler.Snapshot.EdgePop);
 
         // Bad ping (>=450ms) -> Bad (1 bar), immediately snaps back on recovery.
         now = now.AddSeconds(5);
-        service.ObservePing(620, true, NetworkLatencyFailureKind.None, "ddd-SJC");
-        Assert.Equal(NetworkLatencyTier.Bad, service.Snapshot.Tier);
+        scheduler.ObservePing(620, true, NetworkLatencyFailureKind.None, "ddd-SJC");
+        Assert.Equal(NetworkLatencyTier.Bad, scheduler.Snapshot.Tier);
 
         now = now.AddSeconds(5);
-        service.ObservePing(108, true, NetworkLatencyFailureKind.None, "eee-NRT");
-        Assert.Equal(NetworkLatencyTier.Good, service.Snapshot.Tier);
-        Assert.Equal("NRT", service.Snapshot.EdgePop);
+        scheduler.ObservePing(108, true, NetworkLatencyFailureKind.None, "eee-NRT");
+        Assert.Equal(NetworkLatencyTier.Good, scheduler.Snapshot.Tier);
+        Assert.Equal("NRT", scheduler.Snapshot.EdgePop);
 
         // Failure switches immediately to Error and clears POP on transport error.
         now = now.AddSeconds(5);
-        service.ObservePing(5000, false, NetworkLatencyFailureKind.Timeout, null);
-        Assert.Equal(NetworkLatencyTier.Error, service.Snapshot.Tier);
-        Assert.Equal(NetworkLatencyFailureKind.Timeout, service.Snapshot.LastFailureKind);
-        Assert.Null(service.Snapshot.EdgePop);
+        scheduler.ObservePing(5000, false, NetworkLatencyFailureKind.Timeout, null);
+        Assert.Equal(NetworkLatencyTier.Error, scheduler.Snapshot.Tier);
+        Assert.Equal(NetworkLatencyFailureKind.Timeout, scheduler.Snapshot.LastFailureKind);
+        Assert.Null(scheduler.Snapshot.EdgePop);
     }
 
     [Fact]
@@ -164,12 +189,10 @@ public sealed class NetworkLatencyTests
         var nowUtc = new DateTimeOffset(2026, 12, 29, 8, 0, 0, TimeSpan.Zero);
         long ticks = 0;
         const long freq = 1000;
-        var service = new NetworkLatencyService(() => nowUtc);
         var created = new List<FakePingHandle>();
         var returnNull = false;
 
         using var scheduler = new NetworkLatencyPingScheduler(
-            service,
             TimeSpan.FromSeconds(5),
             () =>
             {
@@ -191,8 +214,8 @@ public sealed class NetworkLatencyTests
         created[0].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "aaa-NRT");
         scheduler.Tick(1.38f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
         Assert.True(created[0].Disposed);
-        Assert.False(service.Snapshot.HasSample);
-        Assert.Null(service.Snapshot.EdgePop);
+        Assert.False(scheduler.Snapshot.HasSample);
+        Assert.Null(scheduler.Snapshot.EdgePop);
 
         // 150 ms later warm follow-up fires and records true 1-RTT.
         scheduler.Tick(1.55f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
@@ -200,8 +223,8 @@ public sealed class NetworkLatencyTests
         ticks += 112;
         created[1].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "bbb-NRT");
         scheduler.Tick(1.66f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
-        Assert.Equal(112, service.Snapshot.PingMs);
-        Assert.Equal("NRT", service.Snapshot.EdgePop);
+        Assert.Equal(112, scheduler.Snapshot.PingMs);
+        Assert.Equal("NRT", scheduler.Snapshot.EdgePop);
 
         // 2. Opening a panel (active=false) while ping is in flight MUST abort+dispose even if Abort throws,
         // and closing 10s later MUST NOT record a fake 10s red ping.
@@ -218,7 +241,7 @@ public sealed class NetworkLatencyTests
         ticks += 10_000;
         scheduler.Tick(17.02f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
         Assert.Equal(4, created.Count);
-        Assert.Equal(112, service.Snapshot.PingMs);
+        Assert.Equal(112, scheduler.Snapshot.PingMs);
 
         // 3. OS mobile suspend gap (>2.5s wall jump without blur frame) aborts in-flight ping immediately.
         nowUtc = nowUtc.AddSeconds(12);
@@ -232,7 +255,7 @@ public sealed class NetworkLatencyTests
         ticks += 100;
         created[4].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "ccc-NRT");
         scheduler.Tick(17.20f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
-        Assert.Equal(100, service.Snapshot.PingMs);
+        Assert.Equal(100, scheduler.Snapshot.PingMs);
 
         scheduler.Tick(22.30f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
         Assert.Equal(6, created.Count);
@@ -244,8 +267,8 @@ public sealed class NetworkLatencyTests
         created[5].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "stale-SJC");
         scheduler.Tick(23.30f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
         Assert.Equal(7, created.Count);
-        Assert.Equal(100, service.Snapshot.PingMs);
-        Assert.Equal("NRT", service.Snapshot.EdgePop);
+        Assert.Equal(100, scheduler.Snapshot.PingMs);
+        Assert.Equal("NRT", scheduler.Snapshot.EdgePop);
 
         // 5. Direct online switch (Wi-Fi -> Cellular) while in flight discards finished old handle and starts fresh same tick.
         created[6].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "old-FRA");
@@ -254,15 +277,15 @@ public sealed class NetworkLatencyTests
         Assert.True(created[6].Aborted);
         Assert.True(created[6].Disposed);
         Assert.Equal(8, created.Count);
-        Assert.Equal(100, service.Snapshot.PingMs);
-        Assert.Equal("NRT", service.Snapshot.EdgePop);
+        Assert.Equal(100, scheduler.Snapshot.PingMs);
+        Assert.Equal("NRT", scheduler.Snapshot.EdgePop);
 
         // Finish carrier ping so scheduler becomes idle for 5s, then direct switch Cellular -> Wi-Fi starts immediately.
         ticks += 85;
         created[7].Finish(PlayTheBazaarEndpoint.UnityResultSuccess, 200, null, "cell-HKG");
         scheduler.Tick(23.48f, active: true, focused: true, NetworkReachabilityKind.Carrier);
-        Assert.Equal(85, service.Snapshot.PingMs);
-        Assert.Equal("HKG", service.Snapshot.EdgePop);
+        Assert.Equal(85, scheduler.Snapshot.PingMs);
+        Assert.Equal("HKG", scheduler.Snapshot.EdgePop);
 
         // Still well before next scheduled ping (28.48f), switching back to LocalArea triggers immediate re-ping.
         scheduler.Tick(24.0f, active: true, focused: true, NetworkReachabilityKind.LocalArea);
@@ -284,12 +307,16 @@ public sealed class NetworkLatencyTests
     public void Inline_signal_and_popover_always_share_the_same_tier_and_bars()
     {
         var now = new DateTimeOffset(2026, 12, 29, 8, 0, 0, TimeSpan.Zero);
-        var service = new NetworkLatencyService(() => now);
+        using var scheduler = new NetworkLatencyPingScheduler(
+            TimeSpan.FromSeconds(5),
+            () => null,
+            utcNow: () => now
+        );
 
         // Waiting state.
-        var waitInline = NetworkLatencyFormatting.FormatInline(service.Snapshot, now);
+        var waitInline = NetworkLatencyFormatting.FormatInline(scheduler.Snapshot, now);
         var waitPop = NetworkLatencyFormatting.FormatPopover(
-            service.Snapshot,
+            scheduler.Snapshot,
             "zh-CN",
             BppChineseLocaleMode.Mainland
         );
@@ -299,10 +326,10 @@ public sealed class NetworkLatencyTests
         Assert.Equal("--", waitPop.PingNumberText);
 
         // Good state -> 3 green bars, no tip.
-        service.ObservePing(118, true, NetworkLatencyFailureKind.None, "aaa-NRT");
-        var goodInline = NetworkLatencyFormatting.FormatInline(service.Snapshot, now);
+        scheduler.ObservePing(118, true, NetworkLatencyFailureKind.None, "aaa-NRT");
+        var goodInline = NetworkLatencyFormatting.FormatInline(scheduler.Snapshot, now);
         var goodPop = NetworkLatencyFormatting.FormatPopover(
-            service.Snapshot,
+            scheduler.Snapshot,
             "zh-CN",
             BppChineseLocaleMode.Mainland
         );
@@ -320,10 +347,10 @@ public sealed class NetworkLatencyTests
         Assert.Equal("NRT", goodPop.NodeCode);
 
         // Bad state (650ms) -> BOTH inline and popover are Bad (Red, 1 bar) — never mismatched.
-        service.ObservePing(650, true, NetworkLatencyFailureKind.None, "bbb-SJC");
-        var badInline = NetworkLatencyFormatting.FormatInline(service.Snapshot, now);
+        scheduler.ObservePing(650, true, NetworkLatencyFailureKind.None, "bbb-SJC");
+        var badInline = NetworkLatencyFormatting.FormatInline(scheduler.Snapshot, now);
         var badPop = NetworkLatencyFormatting.FormatPopover(
-            service.Snapshot,
+            scheduler.Snapshot,
             "en",
             BppChineseLocaleMode.Mainland
         );
@@ -338,16 +365,16 @@ public sealed class NetworkLatencyTests
 
         // Stale after 45s.
         Assert.False(
-            NetworkLatencyFormatting.FormatInline(service.Snapshot, now.AddSeconds(10)).IsStale
+            NetworkLatencyFormatting.FormatInline(scheduler.Snapshot, now.AddSeconds(10)).IsStale
         );
         Assert.True(
-            NetworkLatencyFormatting.FormatInline(service.Snapshot, now.AddSeconds(50)).IsStale
+            NetworkLatencyFormatting.FormatInline(scheduler.Snapshot, now.AddSeconds(50)).IsStale
         );
 
         // Server 5xx error vs offline error.
-        service.ObservePing(180, false, NetworkLatencyFailureKind.HttpError, "ccc-SIN");
+        scheduler.ObservePing(180, false, NetworkLatencyFailureKind.HttpError, "ccc-SIN");
         var errPop = NetworkLatencyFormatting.FormatPopover(
-            service.Snapshot,
+            scheduler.Snapshot,
             "zh-TW",
             BppChineseLocaleMode.Taiwan
         );

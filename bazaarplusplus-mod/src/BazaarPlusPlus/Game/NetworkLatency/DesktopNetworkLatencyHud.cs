@@ -10,10 +10,10 @@ using BazaarPlusPlus.GameInterop.NativeSkin;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure.UiTokens;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Mobile.Hud;
 using TheBazaar;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.Networking;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -30,7 +30,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private static DesktopNetworkLatencyHud? _current;
 
     private IBppServices? _services;
-    private NetworkLatencyService? _service;
     private NetworkLatencyPingScheduler? _scheduler;
     private Func<DesktopOverlayPanels?>? _overlayPanels;
 
@@ -81,23 +80,12 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private float _hoverOpenAt;
     private float _hoverCloseAt;
 
-    private int _renderedRevision = -1;
-    private string? _renderedLanguage;
-    private BppChineseLocaleMode _renderedChineseMode;
-    private bool _renderedStale;
-
-    internal void Initialize(
-        IBppServices services,
-        NetworkLatencyService service,
-        Func<DesktopOverlayPanels?> overlayPanels
-    )
+    internal void Initialize(IBppServices services, Func<DesktopOverlayPanels?> overlayPanels)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
-        _service = service ?? throw new ArgumentNullException(nameof(service));
         _overlayPanels = overlayPanels ?? throw new ArgumentNullException(nameof(overlayPanels));
         _scheduler?.Dispose();
         _scheduler = new NetworkLatencyPingScheduler(
-            service,
             NetworkLatencyPolicy.DesktopPingInterval,
             UnityWebRequestPingHandle.Start
         );
@@ -132,14 +120,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             _scheduler?.NotifySuspended();
     }
 
-    private static NetworkReachabilityKind ReadNetworkReachability() =>
-        Application.internetReachability switch
-        {
-            NetworkReachability.ReachableViaCarrierDataNetwork => NetworkReachabilityKind.Carrier,
-            NetworkReachability.ReachableViaLocalAreaNetwork => NetworkReachabilityKind.LocalArea,
-            _ => NetworkReachabilityKind.Offline,
-        };
-
     private void OnDestroy()
     {
         if (_current == this)
@@ -151,7 +131,7 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_services == null || _service == null || _scheduler == null || TouchPlatform.IsMobile)
+        if (_services == null || _scheduler == null || TouchPlatform.IsMobile)
             return;
 
         var scene = TouchNativeHud.Scene;
@@ -241,30 +221,13 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             nowUnscaled,
             active: true,
             focused: Application.isFocused,
-            reachability: ReadNetworkReachability()
+            reachability: UnityWebRequestPingHandle.ReadNetworkReachability()
         );
 
-        var snapshot = _service.Snapshot;
-        var nowUtc = DateTimeOffset.UtcNow;
-        var stale =
-            snapshot.LastSampleAtUtc is { } at
-            && nowUtc - at >= NetworkLatencyPolicy.StaleSampleAge;
         var lang = L.CurrentLanguageCode;
         var mode = L.CurrentMode;
-
-        if (
-            snapshot.Revision != _renderedRevision
-            || !string.Equals(lang, _renderedLanguage, StringComparison.Ordinal)
-            || mode != _renderedChineseMode
-            || stale != _renderedStale
-        )
-        {
-            _renderedRevision = snapshot.Revision;
-            _renderedLanguage = lang;
-            _renderedChineseMode = mode;
-            _renderedStale = stale;
-            RenderContent(snapshot, nowUtc, lang, mode);
-        }
+        if (_scheduler.ShouldRender(lang, mode, out var nowUtc))
+            RenderContent(_scheduler.Snapshot, nowUtc, lang, mode);
     }
 
     private void UpdateHoverState(float nowUnscaled)
@@ -554,7 +517,7 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _hitRect.sizeDelta = new Vector2(hitSize, hitSize);
 
         PositionPopover();
-        _renderedRevision = -1;
+        _scheduler?.InvalidateDisplay();
     }
 
     private void PositionPopover()
@@ -907,59 +870,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _hoverOpenAt = 0f;
         _hoverCloseAt = 0f;
         _layoutKey = null;
-    }
-
-    private sealed class UnityWebRequestPingHandle : INetworkLatencyPingHandle
-    {
-        private readonly UnityWebRequest _request;
-        private readonly UnityWebRequestAsyncOperation _operation;
-
-        private UnityWebRequestPingHandle(
-            UnityWebRequest request,
-            UnityWebRequestAsyncOperation operation
-        )
-        {
-            _request = request;
-            _operation = operation;
-        }
-
-        public static INetworkLatencyPingHandle? Start()
-        {
-            UnityWebRequest? req = null;
-            try
-            {
-                req = UnityWebRequest.Get(PlayTheBazaarEndpoint.PingUrl);
-                if (req == null)
-                    return null;
-                req.timeout = NetworkLatencyPolicy.PingTimeoutSeconds;
-                var op = req.SendWebRequest();
-                if (op == null)
-                {
-                    req.Dispose();
-                    return null;
-                }
-                return new UnityWebRequestPingHandle(req, op);
-            }
-            catch
-            {
-                try
-                {
-                    req?.Dispose();
-                }
-                catch { }
-                return null;
-            }
-        }
-
-        public bool IsDone => ((AsyncOperation)_operation).isDone;
-        public int UnityResult => (int)_request.result;
-        public long ResponseCode => _request.responseCode;
-        public string? Error => _request.error;
-        public string? CfRay => _request.GetResponseHeader("cf-ray");
-
-        public void Abort() => _request.Abort();
-
-        public void Dispose() => _request.Dispose();
     }
 
     private sealed class ScreenshotSuppressionLease(DesktopNetworkLatencyHud owner) : IDisposable

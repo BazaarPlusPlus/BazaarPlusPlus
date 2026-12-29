@@ -83,7 +83,6 @@ internal sealed class DesktopComposition : IDisposable
     private readonly EncounterPreviewPlanPublisher _encounterPreviewPlans;
     private readonly INativeCardPreviewHost _nativeCardPreviewHost;
     private readonly EndOfRunCaptureWorkflow _endOfRunCaptureWorkflow;
-    private readonly NetworkLatencyService _networkLatencyService;
     private readonly TouchHudMount? _touchHudMount;
     private readonly BppPatchFeatures _patchFeatures;
     private readonly VoiceSubtitlesModule _voiceSubtitlesModule;
@@ -187,7 +186,6 @@ internal sealed class DesktopComposition : IDisposable
             TryResolveEncounterPreviewSeedPath()
         );
         _endOfRunCaptureWorkflow = new EndOfRunCaptureWorkflow(_services);
-        _networkLatencyService = new NetworkLatencyService();
         _patchFeatures = new BppPatchFeatures(
             new EncounterPreviewModule(_services.Config, _encounterPreviewPlans.Reads),
             _endOfRunCaptureWorkflow,
@@ -456,7 +454,6 @@ internal sealed class DesktopComposition : IDisposable
             _touchHudMount = new TouchHudMount(
                 graphics,
                 _voiceSubtitlesModule,
-                _networkLatencyService,
                 heroBundlePreloader
             );
             _mountables.Register(_touchHudMount);
@@ -464,12 +461,7 @@ internal sealed class DesktopComposition : IDisposable
         else
             _mountables.Register(
                 new ComponentMount<DesktopNetworkLatencyHud>(
-                    (hud, services) =>
-                        hud.Initialize(
-                            services,
-                            _networkLatencyService,
-                            () => overlayPanelHostMount.Host
-                        )
+                    (hud, services) => hud.Initialize(services, () => overlayPanelHostMount.Host)
                 )
             );
         _mountables.Register(

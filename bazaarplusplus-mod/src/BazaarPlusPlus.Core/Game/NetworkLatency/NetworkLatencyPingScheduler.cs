@@ -1,5 +1,6 @@
 #nullable enable
 using System.Diagnostics;
+using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Game.NetworkLatency;
 
@@ -27,7 +28,7 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
 {
     private static readonly TimeSpan SuspendGapThreshold = TimeSpan.FromSeconds(2.5);
 
-    private readonly NetworkLatencyService _service;
+    private (int Revision, string Language, BppChineseLocaleMode Mode, bool Stale)? _rendered;
     private readonly float _intervalSeconds;
     private readonly Func<INetworkLatencyPingHandle?> _startPing;
     private readonly Func<long> _getTicks;
@@ -44,7 +45,6 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
     private DateTimeOffset? _lastActiveUtc;
 
     public NetworkLatencyPingScheduler(
-        NetworkLatencyService service,
         TimeSpan pingInterval,
         Func<INetworkLatencyPingHandle?> startPing,
         Func<long>? getTicks = null,
@@ -52,7 +52,6 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
         Func<DateTimeOffset>? utcNow = null
     )
     {
-        _service = service ?? throw new ArgumentNullException(nameof(service));
         _intervalSeconds = Math.Max(0.5f, (float)pingInterval.TotalSeconds);
         _startPing = startPing ?? throw new ArgumentNullException(nameof(startPing));
         _getTicks = getTicks ?? Stopwatch.GetTimestamp;
@@ -61,6 +60,50 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
     }
 
     public bool HasInFlight => _inFlight != null;
+
+    public NetworkLatencySnapshot Snapshot { get; private set; }
+
+    public void ObservePing(
+        int durationMs,
+        bool succeeded,
+        NetworkLatencyFailureKind failureKind,
+        string? cfRayHeader
+    )
+    {
+        var ping = succeeded
+            ? Math.Clamp(durationMs, 1, NetworkLatencyPolicy.MaxRecordedMs)
+            : Snapshot.PingMs;
+        var failure =
+            succeeded ? NetworkLatencyFailureKind.None
+            : failureKind == NetworkLatencyFailureKind.None ? NetworkLatencyFailureKind.Transport
+            : failureKind;
+        Snapshot = new NetworkLatencySnapshot(
+            ping,
+            succeeded ? NetworkLatencyPolicy.ClassifyPing(ping!.Value) : NetworkLatencyTier.Error,
+            succeeded,
+            failure,
+            succeeded || failure == NetworkLatencyFailureKind.HttpError
+                ? PlayTheBazaarEndpoint.ParseCfRayPop(cfRayHeader)
+                : null,
+            _utcNow(),
+            Snapshot.Revision + 1
+        );
+    }
+
+    public void InvalidateDisplay() => _rendered = null;
+
+    public bool ShouldRender(string language, BppChineseLocaleMode mode, out DateTimeOffset nowUtc)
+    {
+        nowUtc = _utcNow();
+        var stale =
+            Snapshot.LastSampleAtUtc is { } at
+            && nowUtc - at >= NetworkLatencyPolicy.StaleSampleAge;
+        var key = (Snapshot.Revision, language, mode, stale);
+        if (_rendered == key)
+            return false;
+        _rendered = key;
+        return true;
+    }
 
     public void NotifySuspended()
     {
@@ -140,7 +183,7 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
 
         if (!networkReachable)
         {
-            _service.ObservePing(0, false, NetworkLatencyFailureKind.Offline, null);
+            ObservePing(0, false, NetworkLatencyFailureKind.Offline, null);
             _needsWarmFollowUp = true;
             _nextPingAt = nowUnscaled + _intervalSeconds;
             return;
@@ -194,7 +237,7 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
             }
 
             _needsWarmFollowUp = false;
-            _service.ObservePing(elapsedMs, true, NetworkLatencyFailureKind.None, cfRay);
+            ObservePing(elapsedMs, true, NetworkLatencyFailureKind.None, cfRay);
             _nextPingAt = nowUnscaled + _intervalSeconds;
             return;
         }
@@ -209,7 +252,7 @@ public sealed class NetworkLatencyPingScheduler : IDisposable
                 _ => NetworkLatencyFailureKind.Transport,
             };
             _needsWarmFollowUp = true;
-            _service.ObservePing(elapsedMs, false, failureKind, cfRay);
+            ObservePing(elapsedMs, false, failureKind, cfRay);
         }
 
         _nextPingAt = nowUnscaled + _intervalSeconds;

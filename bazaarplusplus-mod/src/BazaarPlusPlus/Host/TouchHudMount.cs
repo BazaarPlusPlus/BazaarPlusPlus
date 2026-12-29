@@ -2,7 +2,6 @@
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel;
-using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.Game.VoiceSubtitles;
@@ -29,7 +28,6 @@ namespace BazaarPlusPlus.Host;
 internal sealed class TouchHudMount(
     TouchGraphicsSettings settings,
     VoiceSubtitlesModule subtitles,
-    NetworkLatencyService networkLatency,
     IosHeroCardBundlePreloader? heroBundlePreloader = null
 ) : IBppMountable
 {
@@ -63,10 +61,7 @@ internal sealed class TouchHudMount(
                 ),
                 new TouchPreviewSwitches(new TouchTooltipPreviewHost()),
                 screenFill,
-                new TouchNetworkLatencyData(
-                    networkLatency,
-                    () => services.Config.ShowNetworkLatencyConfig.Value
-                )
+                () => services.Config.ShowNetworkLatencyConfig.Value
             )
         )
         {
