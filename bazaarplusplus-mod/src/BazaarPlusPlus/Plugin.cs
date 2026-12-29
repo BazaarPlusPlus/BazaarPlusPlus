@@ -34,6 +34,8 @@ public class Plugin : BaseUnityPlugin
 
     private void OnApplicationPause(bool paused) => _host?.OnApplicationPause(paused);
 
+    private void OnApplicationFocus(bool focused) => _host?.OnApplicationFocus(focused);
+
     protected virtual void OnDestroy()
     {
         _host?.Stop();

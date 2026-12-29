@@ -21,6 +21,31 @@ public static class HudVisibility
     public static bool TouchCombatClock(NativeHudState native, bool panelOpen, bool eligible) =>
         eligible && TouchControls(native, panelOpen);
 
+    public static bool TouchNetworkLatency(
+        NativeHudState native,
+        bool panelOpen,
+        bool enabled,
+        bool anchorAvailable,
+        bool fullRunReplayActive = false
+    ) => enabled && anchorAvailable && !fullRunReplayActive && TouchControls(native, panelOpen);
+
+    public static bool DesktopNetworkLatency(
+        NativeHudState native,
+        bool panelOpen,
+        bool enabled,
+        bool anchorAvailable,
+        bool screenshotSuppressed,
+        bool fullRunReplayActive = false
+    ) =>
+        enabled
+        && anchorAvailable
+        && !screenshotSuppressed
+        && !fullRunReplayActive
+        && !native.IsEndOfRun
+        && !panelOpen
+        && !native.HasPopup
+        && !native.IsChangingScene;
+
     public static bool DesktopDockButton(
         bool endOfRun,
         bool screenshotSuppressed,

@@ -73,6 +73,8 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
 
     public TMP_FontAsset? GameFont() => TouchFonts.Body();
 
+    public TMP_FontAsset? HeadingFont() => TouchFonts.Heading();
+
     public void CoverText(TMP_Text label) => TouchFonts.Cover(label);
 
     public string HeroName(CardHero hero) => TouchHeroNames.Display(hero);
@@ -200,6 +202,9 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);
+
+    public bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left) =>
+        TouchNativeHud.TryReadMainMenuCurrencyLeft(referenceHeight, out left);
 
     public float BackbufferScaleRatio => IosBackbufferScale.GetScaleRatio();
 

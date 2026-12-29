@@ -110,6 +110,21 @@
       Link="Resources/HistoryPanel/history-menu.png"
       LogicalName="BazaarPlusPlus.Resources.HistoryPanel.history-menu.png"
     />
+    <EmbeddedResource
+      Include="../BazaarPlusPlus/Resources/NetworkLatency/signal-*.png"
+      Link="Resources/NetworkLatency/%(Filename)%(Extension)"
+      LogicalName="BazaarPlusPlus.Resources.NetworkLatency.%(Filename)%(Extension)"
+    />
+    <EmbeddedResource
+      Include="../BazaarPlusPlus/Resources/DesktopKit/ground.png"
+      Link="Resources/DesktopKit/ground.png"
+      LogicalName="BazaarPlusPlus.Resources.DesktopKit.ground.png"
+    />
+    <EmbeddedResource
+      Include="../BazaarPlusPlus/Resources/DesktopKit/edge.png"
+      Link="Resources/DesktopKit/edge.png"
+      LogicalName="BazaarPlusPlus.Resources.DesktopKit.edge.png"
+    />
   </ItemGroup>
 
   <PropertyGroup>

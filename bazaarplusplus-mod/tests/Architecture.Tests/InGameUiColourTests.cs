@@ -12,6 +12,7 @@ public sealed class InGameUiColourTests
         "BazaarPlusPlus.Game.LiveBuildPanel",
         "BazaarPlusPlus.Game.CombatStatusBar",
         "BazaarPlusPlus.Game.LegendaryPosition",
+        "BazaarPlusPlus.Game.NetworkLatency",
         "BazaarPlusPlus.Game.Supporters",
         "BazaarPlusPlus.GameInterop.Heroes",
         "BazaarPlusPlus.GameInterop.NativeSkin",

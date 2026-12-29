@@ -268,6 +268,7 @@ internal sealed class AndroidHostRuntime
             return;
         _mainThreadBound = true;
         AndroidAppLifecycle.PauseChanged = OnPauseChanged;
+        AndroidAppLifecycle.FocusChanged = OnFocusChanged;
         AndroidAppLifecycle.Mount();
         var initializedOn = AndroidMainThread.Host.Capture();
         BppLog.InfoEvent(
@@ -279,11 +280,18 @@ internal sealed class AndroidHostRuntime
 
     private void OnPauseChanged(bool paused) => _interaction.PauseChanged(paused);
 
+    private void OnFocusChanged(bool focused)
+    {
+        if (!focused)
+            _touchUi?.OnAppFocusLost();
+    }
+
     public void Stop() => _interaction.Stop();
 
     private void RetireInteractionFeatures()
     {
         AndroidAppLifecycle.PauseChanged = null;
+        AndroidAppLifecycle.FocusChanged = null;
         var features = AndroidPatchHost.Features;
         AndroidPatchHost.Retire();
         AndroidChineseTranslationCatalog.Reset();
@@ -440,7 +448,13 @@ internal sealed class AndroidHostRuntime
                         shared,
                         AndroidPaths.DataRoot(melonBase),
                         runContext
-                    )
+                    ),
+                    _composition == null
+                        ? null
+                        : new TouchNetworkLatencyData(
+                            _composition.NetworkLatency,
+                            () => shared.ShowNetworkLatencyConfig.Value
+                        )
                 );
                 AndroidSettingsDock.Install(
                     shared,

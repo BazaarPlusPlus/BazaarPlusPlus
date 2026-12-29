@@ -6,6 +6,9 @@ namespace BazaarPlusPlus.Mobile.Hud;
 // Source the icon PNGs from the desktop kit under the same resource names.
 internal sealed class TouchHudIcons : IDisposable
 {
+    internal const float KitBorderPixels = 30f;
+    internal const float KitCornerDp = 10f;
+
     private readonly List<UnityEngine.Object> _owned = new();
 
     public Sprite Collection { get; }
@@ -14,6 +17,29 @@ internal sealed class TouchHudIcons : IDisposable
 
     public Sprite History { get; }
 
+    public Sprite SignalHalo { get; }
+
+    public Sprite SignalTrack { get; }
+
+    public Sprite SignalLit1 { get; }
+
+    public Sprite SignalLit2 { get; }
+
+    public Sprite SignalLit3 { get; }
+
+    public Sprite PopoverGround { get; }
+
+    public Sprite PopoverEdge { get; }
+
+    public Sprite? SignalLitFor(int bars) =>
+        bars switch
+        {
+            1 => SignalLit1,
+            2 => SignalLit2,
+            >= 3 => SignalLit3,
+            _ => null,
+        };
+
     public TouchHudIcons()
     {
         try
@@ -21,6 +47,13 @@ internal sealed class TouchHudIcons : IDisposable
             Collection = Load("DockButtons.collection-panel-icon.png");
             TenWins = Load("DockButtons.ten-win-builds-icon.png");
             History = Load("HistoryPanel.history-menu.png");
+            SignalHalo = Load("NetworkLatency.signal-halo.png");
+            SignalTrack = Load("NetworkLatency.signal-track.png");
+            SignalLit1 = Load("NetworkLatency.signal-lit-1.png");
+            SignalLit2 = Load("NetworkLatency.signal-lit-2.png");
+            SignalLit3 = Load("NetworkLatency.signal-lit-3.png");
+            PopoverGround = Load("DesktopKit.ground.png", KitBorderPixels);
+            PopoverEdge = Load("DesktopKit.edge.png", KitBorderPixels);
         }
         catch
         {
@@ -29,7 +62,7 @@ internal sealed class TouchHudIcons : IDisposable
         }
     }
 
-    private Sprite Load(string resource)
+    private Sprite Load(string resource, float borderPixels = 0f)
     {
         using var stream =
             typeof(TouchHudIcons).Assembly.GetManifestResourceStream(
@@ -41,19 +74,34 @@ internal sealed class TouchHudIcons : IDisposable
         Own(_owned, texture);
         if (!ImageConversion.LoadImage(texture, buffer.ToArray()))
             throw new InvalidOperationException("Cannot decode control artwork: " + resource);
-        return GpuOnlySprite(_owned, texture);
+        return GpuOnlySprite(_owned, texture, borderPixels);
     }
 
     // Cut the sprite before discarding the CPU pixels because sprite meshing reads them.
-    internal static Sprite GpuOnlySprite(List<UnityEngine.Object> owned, Texture2D texture)
+    internal static Sprite GpuOnlySprite(
+        List<UnityEngine.Object> owned,
+        Texture2D texture,
+        float borderPixels = 0f
+    )
     {
         texture.filterMode = FilterMode.Bilinear;
         texture.wrapMode = TextureWrapMode.Clamp;
-        var sprite = Sprite.Create(
-            texture,
-            new Rect(0, 0, texture.width, texture.height),
-            new Vector2(.5f, .5f)
-        );
+        var sprite =
+            borderPixels > 0f
+                ? Sprite.Create(
+                    texture,
+                    new Rect(0, 0, texture.width, texture.height),
+                    new Vector2(.5f, .5f),
+                    100f,
+                    0,
+                    SpriteMeshType.FullRect,
+                    Vector4.one * borderPixels
+                )
+                : Sprite.Create(
+                    texture,
+                    new Rect(0, 0, texture.width, texture.height),
+                    new Vector2(.5f, .5f)
+                );
         Own(owned, sprite);
         texture.Apply(false, true);
         return sprite;

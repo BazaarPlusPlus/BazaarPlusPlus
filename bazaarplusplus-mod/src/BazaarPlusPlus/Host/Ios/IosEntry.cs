@@ -60,6 +60,8 @@ internal sealed class IosPlugin : MonoBehaviour
 
     private void OnApplicationPause(bool paused) => _host?.OnApplicationPause(paused);
 
+    private void OnApplicationFocus(bool focused) => _host?.OnApplicationFocus(focused);
+
     private void OnDestroy() => _host?.Stop();
 }
 

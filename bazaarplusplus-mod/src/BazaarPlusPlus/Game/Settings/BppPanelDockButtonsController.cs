@@ -35,6 +35,8 @@ internal sealed class BppPanelDockButtonsController
 
     internal RectTransform? DockButtonRect => _dockButtonRect;
 
+    internal RectTransform? LiveBuildButtonRect => _liveBuildButtonRect;
+
     internal void SetLayoutAvailable(bool available)
     {
         _hasAvailableDockLayout = available;

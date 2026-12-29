@@ -7,6 +7,9 @@ public static class TouchHudLayout
 
     public const float WallClockWidthRatio = 1.4f;
 
+    // Native main-menu Gems currency bar extends ~3.7x gear diameter left of the settings gear.
+    public const float MainMenuCurrencyClearanceRatio = 3.85f;
+
     // The game's RealWorldClockView sits immediately left of the gameplay settings gear
     // (170x170 gear, 16px gap, 240px right-aligned clock text in Resources_Tabs_P).
     public static float WallClockLeft(TouchMetrics metrics, TouchRect gear) =>
@@ -248,6 +251,145 @@ public static class TouchHudLayout
         return new(toggle, left, track, count, right, previous, next);
     }
 
+    public static TouchLatencyLayout NetworkLatency(
+        TouchMetrics metrics,
+        TouchRect gear,
+        bool inRun,
+        int shortcutCount,
+        float? mainMenuCurrencyLeft = null,
+        TouchRect? avoid = null
+    )
+    {
+        var safe = metrics.SafeArea;
+        var gearHeight = gear.Height > 0.01f ? gear.Height : metrics.MinTarget;
+        var iconSize = Math.Clamp(gearHeight * 0.44f, metrics.Dp(18f), metrics.Dp(26f));
+        var margin = metrics.Dp(6f);
+        var availPopoverWidth = safe.Width - 2f * margin;
+        var availPopoverHeight = safe.Height - 2f * margin;
+        var visualHeight = Math.Max(metrics.Dp(24f), iconSize + metrics.Dp(4f));
+        if (
+            availPopoverWidth < metrics.Dp(160f)
+            || availPopoverHeight < metrics.Dp(120f)
+            || safe.Height < visualHeight
+        )
+        {
+            var empty = new TouchRect(safe.Left, safe.Top, 0f, 0f);
+            return new TouchLatencyLayout(empty, empty, empty, iconSize, Obstructed: true);
+        }
+
+        var width = Math.Min(safe.Width, visualHeight);
+        var gap = metrics.Dp(8f);
+
+        float rightEdge;
+        if (inRun)
+        {
+            if (
+                shortcutCount > 0
+                && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
+            )
+                rightEdge = ShortcutInRow(metrics, gear, shortcutCount - 1).Left - gap;
+            else
+                rightEdge = WallClockLeft(metrics, gear) - metrics.Dp(6f);
+        }
+        else if (mainMenuCurrencyLeft is { } currencyLeft && float.IsFinite(currencyLeft))
+        {
+            rightEdge = currencyLeft - gap;
+        }
+        else
+        {
+            var gearWidth = gear.Width > 0.01f ? gear.Width : metrics.MinTarget;
+            rightEdge = gear.Left - gearWidth * MainMenuCurrencyClearanceRatio;
+        }
+
+        var maxVisualTop = Math.Max(safe.Top, safe.Bottom - visualHeight);
+        var visualTop = Math.Clamp(gear.CenterY - visualHeight / 2f, safe.Top, maxVisualTop);
+        var hitHeight = Math.Min(safe.Height, Math.Max(metrics.MinTarget, visualHeight));
+        var maxHitTop = Math.Max(safe.Top, safe.Bottom - hitHeight);
+        var hitTop = Math.Clamp(
+            visualTop + visualHeight / 2f - hitHeight / 2f,
+            safe.Top,
+            maxHitTop
+        );
+
+        var obstructed = rightEdge - safe.Left < width;
+        var minRightEdge = Math.Min(safe.Right, safe.Left + width);
+        rightEdge = Math.Clamp(rightEdge, minRightEdge, safe.Right);
+        var (visual, hit) = BuildLatencyRects(
+            safe,
+            rightEdge,
+            width,
+            visualTop,
+            visualHeight,
+            hitTop,
+            hitHeight,
+            metrics.MinTarget
+        );
+
+        if (avoid is { } blocked && (hit.Overlaps(blocked) || visual.Overlaps(blocked)))
+        {
+            var shiftedRight = Math.Min(rightEdge, blocked.Left - gap);
+            if (shiftedRight - safe.Left >= width)
+            {
+                rightEdge = shiftedRight;
+                (visual, hit) = BuildLatencyRects(
+                    safe,
+                    rightEdge,
+                    width,
+                    visualTop,
+                    visualHeight,
+                    hitTop,
+                    hitHeight,
+                    metrics.MinTarget
+                );
+            }
+            if (hit.Overlaps(blocked) || visual.Overlaps(blocked))
+                obstructed = true;
+        }
+
+        var popoverWidth = Math.Min(metrics.Dp(216f), availPopoverWidth);
+        var popoverHeight = Math.Min(metrics.Dp(120f), availPopoverHeight);
+        var minPopLeft = safe.Left + margin;
+        var maxPopLeft = Math.Max(minPopLeft, safe.Right - margin - popoverWidth);
+        var minPopTop = safe.Top + margin;
+        var maxPopTop = Math.Max(minPopTop, safe.Bottom - margin - popoverHeight);
+        var popoverLeft = Math.Clamp(rightEdge - popoverWidth, minPopLeft, maxPopLeft);
+        var popoverTop = Math.Clamp(
+            Math.Max(visual.Bottom, hit.Bottom) + metrics.Dp(8f),
+            minPopTop,
+            maxPopTop
+        );
+        var popover = new TouchRect(popoverLeft, popoverTop, popoverWidth, popoverHeight);
+        if (avoid is { } avoidRect && popover.Overlaps(avoidRect))
+        {
+            var belowAvoid = Math.Clamp(avoidRect.Bottom + metrics.Dp(8f), minPopTop, maxPopTop);
+            popover = new TouchRect(popoverLeft, belowAvoid, popoverWidth, popoverHeight);
+            if (popover.Overlaps(avoidRect))
+                obstructed = true;
+        }
+        if (popover.Overlaps(hit))
+            obstructed = true;
+
+        return new TouchLatencyLayout(visual, hit, popover, iconSize, obstructed);
+    }
+
+    private static (TouchRect Visual, TouchRect Hit) BuildLatencyRects(
+        TouchRect safe,
+        float rightEdge,
+        float width,
+        float visualTop,
+        float visualHeight,
+        float hitTop,
+        float hitHeight,
+        float minTarget
+    )
+    {
+        var visualLeft = Math.Max(safe.Left, rightEdge - width);
+        var visual = new TouchRect(visualLeft, visualTop, rightEdge - visualLeft, visualHeight);
+        var hitWidth = Math.Min(rightEdge - safe.Left, Math.Max(minTarget, visual.Width));
+        var hit = new TouchRect(rightEdge - hitWidth, hitTop, hitWidth, hitHeight);
+        return (visual, hit);
+    }
+
     // Saved playback may not have spawned the vault yet. Reserve a compact clock until it does.
     public static PlaybackLayout FullRunClock(TouchMetrics metrics)
     {
@@ -323,3 +465,11 @@ public readonly record struct PlaybackLayout(
 {
     public bool Row => Controls.Left >= Time.Right - 0.01f;
 }
+
+public readonly record struct TouchLatencyLayout(
+    TouchRect Visual,
+    TouchRect Hit,
+    TouchRect Popover,
+    float IconSize,
+    bool Obstructed = false
+);

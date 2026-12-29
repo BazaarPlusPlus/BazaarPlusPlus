@@ -193,6 +193,12 @@ internal sealed class DesktopHostRuntime
             _composition?.OnApplicationPause(paused);
     }
 
+    public void OnApplicationFocus(bool focused)
+    {
+        if (!_teardownStarted)
+            _composition?.OnApplicationFocus(focused);
+    }
+
     public void Stop()
     {
         if (_teardownStarted)

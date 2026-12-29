@@ -46,6 +46,16 @@ internal static class TouchFonts
         return outcome == NativeGameTypography.Outcome.Ready ? preparation?.Font : null;
     }
 
+    /// <summary>The game's heading serif font, falling back to body while unavailable.</summary>
+    public static TMP_FontAsset? Heading()
+    {
+        var outcome = NativeGameTypography.PrepareOwnedText(
+            NativeGameTypography.OwnedTextRole.Heading,
+            out var preparation
+        );
+        return outcome == NativeGameTypography.Outcome.Ready ? preparation?.Font : Body();
+    }
+
     /// <summary>Adds the game's CJK fallbacks when <paramref name="label"/>'s text needs them.</summary>
     public static void Cover(TMP_Text label)
     {

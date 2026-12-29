@@ -15,6 +15,7 @@ internal sealed class AndroidAppLifecycle : MonoBehaviour
         : base(pointer) { }
 
     internal static Action<bool>? PauseChanged { get; set; }
+    internal static Action<bool>? FocusChanged { get; set; }
 
     public static void Mount()
     {
@@ -50,9 +51,12 @@ internal sealed class AndroidAppLifecycle : MonoBehaviour
         PauseChanged?.Invoke(paused);
     }
 
-    private void OnApplicationFocus(bool focused) =>
+    private void OnApplicationFocus(bool focused)
+    {
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Android, "android.app_lifecycle.focus"),
             ("focused", focused)
         );
+        FocusChanged?.Invoke(focused);
+    }
 }

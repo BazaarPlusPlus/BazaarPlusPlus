@@ -41,6 +41,8 @@ internal interface IMobilePlatformPort
 
     TMP_FontAsset? GameFont();
 
+    TMP_FontAsset? HeadingFont();
+
     void CoverText(TMP_Text label);
 
     string HeroName(CardHero hero);
@@ -99,6 +101,9 @@ internal interface IMobilePlatformPort
 
     // The vault rect uses canvas units at referenceHeight.
     bool TryReadVault(float referenceHeight, out TouchRect vault);
+
+    // Left edge of the native main-menu currency bar (e.g. Gems) in canvas units at referenceHeight.
+    bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left);
 
     // Ratio of the active backbuffer scale to native display scale (<= 1 when capped on iOS).
     float BackbufferScaleRatio { get; }

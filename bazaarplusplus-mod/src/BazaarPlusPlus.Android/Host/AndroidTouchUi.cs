@@ -47,7 +47,8 @@ internal sealed class AndroidTouchUi
         TouchCombatClockData? clock,
         TouchPreviewSwitches? previews,
         TouchScreenFill? screenFill,
-        AndroidVoiceSubtitles subtitles
+        AndroidVoiceSubtitles subtitles,
+        TouchNetworkLatencyData? networkLatency = null
     )
     {
         _subtitles = subtitles;
@@ -78,7 +79,8 @@ internal sealed class AndroidTouchUi
                 liveBuild == null ? null : liveBuild.RequestOpen,
                 clock,
                 previews,
-                screenFill
+                screenFill,
+                networkLatency
             )
         );
     }
@@ -98,8 +100,14 @@ internal sealed class AndroidTouchUi
             .. _panels.BackSummary(),
         ];
 
-    public void OnAppPaused() =>
+    public void OnAppPaused()
+    {
         Guarded("touch_ui:pause_collection", _collection.FlushHeroPreference);
+        Guarded("touch_ui:pause_network_latency", _hud.NotifyAppSuspended);
+    }
+
+    public void OnAppFocusLost() =>
+        Guarded("touch_ui:blur_network_latency", _hud.NotifyAppSuspended);
 
     public void EnsureMounted()
     {
