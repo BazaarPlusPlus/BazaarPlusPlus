@@ -231,8 +231,8 @@
 - `AndroidNativeHud` finds lobby, hero-select or fight gear every 0.5 s only
   outside combat/replay without an active anchor. Retain hidden fight gear
   to avoid relayout. Relayout on search (touch_icon_relayouts).
-  Borrow round art without callbacks. Embed book, History and crowned-card
-  art under desktop resource names. Rasterize only play/pause. Drop CPU
+  Borrow round art without callbacks. `TouchHudIcons` loads the embedded book, History and crowned-card icons,
+  `NetworkLatency` signals and `DesktopKit` popover art under desktop resource names. Rasterize only play/pause. Drop CPU
   pixels after cutting sprites, including History badges.
 - `AndroidOverlayPanels` delegates combat, frame count and release without
   IL2CPP. Core's OverlayPanelHost ticks panels and non-opening HUD with
