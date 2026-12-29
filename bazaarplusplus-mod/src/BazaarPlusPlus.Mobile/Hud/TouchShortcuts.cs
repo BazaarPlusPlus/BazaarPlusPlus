@@ -15,6 +15,7 @@ internal sealed class TouchShortcuts : IDisposable
 
     private readonly Func<string, OverlayRequestOutcome> _openCollection;
     private readonly Func<string, OverlayRequestOutcome>? _openLiveBuild;
+    private readonly Func<bool>? _networkLatencyEnabled;
     private readonly List<(GameObject Root, bool InRunOnly)> _entries = new();
     private TouchHudIcons? _icons;
     private GameObject? _canvas;
@@ -26,14 +27,18 @@ internal sealed class TouchShortcuts : IDisposable
     private float _nextAnchorCheck;
     private string? _laidOutScreen;
     private TouchRect? _laidOutAnchor;
+    private int _laidOutRowRightEdge = int.MinValue;
+    private TouchRect? _laidOutAvoid;
 
     public TouchShortcuts(
         Func<string, OverlayRequestOutcome> openCollection,
-        Func<string, OverlayRequestOutcome>? openLiveBuild
+        Func<string, OverlayRequestOutcome>? openLiveBuild,
+        Func<bool>? networkLatencyEnabled = null
     )
     {
         _openCollection = openCollection ?? throw new ArgumentNullException(nameof(openCollection));
         _openLiveBuild = openLiveBuild;
+        _networkLatencyEnabled = networkLatencyEnabled;
     }
 
     public TouchRect? GearFor(string screen) =>
@@ -59,7 +64,11 @@ internal sealed class TouchShortcuts : IDisposable
 
     public void Hide() => SetActive(_shortcuts?.gameObject, false);
 
-    public void Tick(bool panelOpen)
+    public void Tick(
+        bool panelOpen,
+        TouchWallClockAnchor? wallClock = null,
+        TouchRect? avoid = null
+    )
     {
         var fullRunReplay = FullRunReplayGuard.IsActive;
         if (fullRunReplay)
@@ -81,6 +90,8 @@ internal sealed class TouchShortcuts : IDisposable
             _anchorRect = _anchor?.GetComponent<RectTransform>();
             _anchorCanvas = _anchorRect?.GetComponentInParent<Canvas>()?.rootCanvas;
             _laidOutAnchor = null;
+            _laidOutRowRightEdge = int.MinValue;
+            _laidOutAvoid = null;
         }
         var anchorAvailable = _anchor != null && _anchor.gameObject.activeInHierarchy;
         var visible = HudVisibility.TouchShortcuts(
@@ -101,27 +112,59 @@ internal sealed class TouchShortcuts : IDisposable
         SetActive(_shortcuts?.gameObject, visible);
         if (!visible)
             return;
-        Layout(port);
+        Layout(port, wallClock, avoid);
         foreach (var entry in _entries)
             SetActive(entry.Root, !entry.InRunOnly || _inRun);
     }
 
-    private void Layout(IMobilePlatformPort port)
+    private void Layout(IMobilePlatformPort port, TouchWallClockAnchor? wallClock, TouchRect? avoid)
     {
         var gear = port.ScreenBounds(_anchorRect!, _anchorCanvas!, UiKit.ReferenceResolution.y);
         var screen = TouchScreen.Key();
+        var metrics = TouchScreen.Read();
+        var shortcutCount = _inRun ? (_openLiveBuild != null ? 2 : 1) : 1;
+        float? rowRightEdge = null;
+        if (
+            _inRun
+            && ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight)
+            && _networkLatencyEnabled?.Invoke() == true
+        )
+        {
+            var latency = TouchHudLayout.NetworkLatency(
+                metrics,
+                gear,
+                inRun: true,
+                shortcutCount: shortcutCount,
+                avoid: avoid,
+                wallClock: wallClock
+            );
+            if (!latency.Obstructed)
+                rowRightEdge = Math.Min(latency.Visual.Left, latency.Hit.Left);
+        }
+        var rowRightKey = rowRightEdge is { } r ? (int)MathF.Floor(r / 4f) * 4 : int.MinValue;
+        var quantizedAvoid = avoid is { } a
+            ? new TouchRect(
+                MathF.Round(a.Left),
+                MathF.Round(a.Top),
+                MathF.Round(a.Width),
+                MathF.Round(a.Height)
+            )
+            : (TouchRect?)null;
         if (
             gear == _laidOutAnchor
             && string.Equals(screen, _laidOutScreen, StringComparison.Ordinal)
+            && rowRightKey == _laidOutRowRightEdge
+            && quantizedAvoid == _laidOutAvoid
         )
             return;
         _laidOutScreen = screen;
         _laidOutAnchor = gear;
+        _laidOutRowRightEdge = rowRightKey;
+        _laidOutAvoid = quantizedAvoid;
         if (_shortcuts != null)
             UnityEngine.Object.Destroy(_shortcuts.gameObject);
         _entries.Clear();
         _canvas ??= UiKit.CreateOverlayCanvas("BPP.TouchHud", UiKit.SortingOrder);
-        var metrics = TouchScreen.Read();
         var art = port.ReadRoundArt(_anchor!, _anchorRect!, _anchorCanvas!);
         _shortcuts = TouchScreen.Child(
             "PanelShortcuts",
@@ -151,7 +194,15 @@ internal sealed class TouchShortcuts : IDisposable
             var rect = TouchScreen.Child(
                 name,
                 _shortcuts,
-                TouchHudLayout.Shortcut(metrics, gear, index, _inRun)
+                TouchHudLayout.Shortcut(
+                    metrics,
+                    gear,
+                    index,
+                    _inRun,
+                    rowRightEdge,
+                    shortcutCount,
+                    avoid
+                )
             );
             TouchRoundControl.Create(
                 rect,

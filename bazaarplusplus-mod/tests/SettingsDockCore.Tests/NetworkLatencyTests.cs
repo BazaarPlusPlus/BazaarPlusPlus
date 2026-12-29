@@ -408,7 +408,43 @@ public sealed class NetworkLatencyTests
         Assert.True(runLayout.Hit.Height >= metrics.MinTarget - 0.01f);
         Assert.True(runLayout.Hit.Right <= TouchHudLayout.WallClockLeft(metrics, gear) + 0.01f);
         if (ScreenFill.GathersHudAbove(metrics.CanvasWidth / metrics.CanvasHeight))
-            Assert.False(runLayout.Hit.Overlaps(TouchHudLayout.ShortcutInRow(metrics, gear, 1)));
+        {
+            var rowRight = Math.Min(runLayout.Visual.Left, runLayout.Hit.Left);
+            Assert.False(
+                runLayout.Hit.Overlaps(TouchHudLayout.ShortcutInRow(metrics, gear, 0, rowRight))
+            );
+            Assert.False(
+                runLayout.Hit.Overlaps(TouchHudLayout.ShortcutInRow(metrics, gear, 1, rowRight))
+            );
+        }
+
+        // Measured visible in-run wall clock anchors the signal tightly beside the clock digits.
+        var measuredClock = new TouchWallClockAnchor(
+            Visible: true,
+            Left: gear.Left - metrics.Dp(34f),
+            CenterY: gear.CenterY + metrics.Dp(2f)
+        );
+        var besideClock = TouchHudLayout.NetworkLatency(
+            metrics,
+            gear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: measuredClock
+        );
+        Assert.False(besideClock.Obstructed);
+        Assert.Equal(measuredClock.Left - metrics.Dp(8f), besideClock.Visual.Right, 0.01f);
+        Assert.Equal(measuredClock.CenterY, besideClock.Visual.CenterY, 0.01f);
+
+        // When the player disables the in-game clock, the signal snuggles directly beside the gear.
+        var hiddenClock = TouchHudLayout.NetworkLatency(
+            metrics,
+            gear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: new TouchWallClockAnchor(Visible: false, Left: 0f, CenterY: 0f)
+        );
+        Assert.False(hiddenClock.Obstructed);
+        Assert.Equal(gear.Left - metrics.Dp(8f), hiddenClock.Visual.Right, 0.01f);
 
         var menuFallback = TouchHudLayout.NetworkLatency(
             metrics,
@@ -511,8 +547,123 @@ public sealed class NetworkLatencyTests
         );
         Assert.True(tightLayout.Obstructed || tight.SafeArea.Contains(tightLayout.Popover));
 
-        // 200x300 dp with 48dp gear + 2 in-row shortcuts leaves no room left of shortcuts -> Obstructed.
-        var crowded = TouchMetrics.From(200f, 300f, 160f, 300f, 0f, 0f, 200f, 300f);
+        // On square-ish screens, in-run signal stays beside the wall clock while shortcuts sit to its left.
+        var squareMeasuredClock = new TouchWallClockAnchor(
+            Visible: true,
+            Left: gear.Left - metrics.Dp(32f),
+            CenterY: gear.CenterY
+        );
+        var squareBesideClock = TouchHudLayout.NetworkLatency(
+            metrics,
+            gear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: squareMeasuredClock
+        );
+        Assert.False(squareBesideClock.Obstructed);
+        Assert.Equal(
+            squareMeasuredClock.Left - metrics.Dp(8f),
+            squareBesideClock.Visual.Right,
+            0.01f
+        );
+        var squareRowRight = Math.Min(squareBesideClock.Visual.Left, squareBesideClock.Hit.Left);
+        var firstShortcut = TouchHudLayout.Shortcut(
+            metrics,
+            gear,
+            0,
+            inRun: true,
+            rowRightEdge: squareRowRight
+        );
+        var secondShortcut = TouchHudLayout.Shortcut(
+            metrics,
+            gear,
+            1,
+            inRun: true,
+            rowRightEdge: squareRowRight
+        );
+        Assert.False(firstShortcut.Overlaps(squareBesideClock.Hit));
+        Assert.False(secondShortcut.Overlaps(squareBesideClock.Hit));
+        Assert.True(firstShortcut.Right <= squareBesideClock.Hit.Left + 0.01f);
+
+        // Astra P1 counterexample: 660x660 square screen with top-band combat clock (boardTop=64).
+        // When latency sits beside the clock and pushing shortcuts left would overlap Pause, shortcuts drop below gear.
+        var sq660 = TouchMetrics.From(660f, 660f, 160f, 660f, 0f, 0f, 660f, 660f);
+        var sq660Gear = new TouchRect(604f, 8f, 48f, 48f);
+        var sq660ClockAnchor = new TouchWallClockAnchor(Visible: true, Left: 546f, CenterY: 32f);
+        var sq660Vault = new TouchRect(476f, 560f, 112f, 90f);
+        var sq660Playback = TouchHudLayout.Playback(sq660, sq660Vault, boardTop: 64f);
+        var sq660Avoid = Union(
+            Union(sq660Playback.Panel, sq660Playback.Speed),
+            sq660Playback.Pause
+        );
+        var sq660Latency = TouchHudLayout.NetworkLatency(
+            sq660,
+            sq660Gear,
+            inRun: true,
+            shortcutCount: 2,
+            avoid: sq660Avoid,
+            wallClock: sq660ClockAnchor
+        );
+        Assert.False(sq660Latency.Obstructed);
+        var sq660RowRight = Math.Min(sq660Latency.Visual.Left, sq660Latency.Hit.Left);
+        var sq660First = TouchHudLayout.Shortcut(
+            sq660,
+            sq660Gear,
+            0,
+            inRun: true,
+            rowRightEdge: sq660RowRight,
+            shortcutCount: 2,
+            avoid: sq660Avoid
+        );
+        var sq660Second = TouchHudLayout.Shortcut(
+            sq660,
+            sq660Gear,
+            1,
+            inRun: true,
+            rowRightEdge: sq660RowRight,
+            shortcutCount: 2,
+            avoid: sq660Avoid
+        );
+        Assert.False(sq660First.Overlaps(sq660Avoid));
+        Assert.False(sq660Second.Overlaps(sq660Avoid));
+        Assert.False(sq660First.Overlaps(sq660Latency.Hit));
+        Assert.False(sq660Second.Overlaps(sq660Latency.Hit));
+        Assert.False(sq660First.Overlaps(sq660Second));
+
+        // Astra P1 counterexample: 230x230 narrow square screen where in-row shortcuts would clamp and self-overlap.
+        var sq230 = TouchMetrics.From(230f, 230f, 160f, 230f, 0f, 0f, 230f, 230f);
+        var sq230Gear = new TouchRect(174f, 8f, 48f, 48f);
+        var sq230ClockAnchor = new TouchWallClockAnchor(Visible: true, Left: 140f, CenterY: 32f);
+        var sq230Latency = TouchHudLayout.NetworkLatency(
+            sq230,
+            sq230Gear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: sq230ClockAnchor
+        );
+        var sq230RowRight = Math.Min(sq230Latency.Visual.Left, sq230Latency.Hit.Left);
+        var sq230First = TouchHudLayout.Shortcut(
+            sq230,
+            sq230Gear,
+            0,
+            inRun: true,
+            rowRightEdge: sq230RowRight,
+            shortcutCount: 2
+        );
+        var sq230Second = TouchHudLayout.Shortcut(
+            sq230,
+            sq230Gear,
+            1,
+            inRun: true,
+            rowRightEdge: sq230RowRight,
+            shortcutCount: 2
+        );
+        Assert.False(sq230First.Overlaps(sq230Second));
+        Assert.False(sq230First.Overlaps(sq230Gear));
+        Assert.False(sq230Second.Overlaps(sq230Gear));
+
+        // 150x300 dp with 48dp gear leaves room for no popover (<160dp) -> Obstructed.
+        var crowded = TouchMetrics.From(150f, 300f, 160f, 300f, 0f, 0f, 150f, 300f);
         var crowdedGear = new TouchRect(
             crowded.SafeArea.Right - 48f - 8f,
             crowded.SafeArea.Top + 8f,

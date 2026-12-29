@@ -2,6 +2,8 @@ using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using BazaarPlusPlus.Mobile.Previews;
+using BazaarPlusPlus.Mobile.Ui;
+using UnityEngine;
 
 namespace BazaarPlusPlus.Mobile.Hud;
 
@@ -19,21 +21,31 @@ internal sealed class TouchHud : IDisposable
     public const string Id = "hud";
 
     private readonly TouchCombatClock? _clock;
+    private readonly Func<bool>? _networkLatencyEnabled;
     private readonly TouchNetworkLatencyBadge? _networkLatency;
     private readonly TouchPreviewSwitches? _previews;
     private readonly TouchScreenFill? _screenFill;
     private readonly MobilePanelHandle _handle;
 
+    private TouchWallClockAnchor? _cachedWallClock;
+    private string? _cachedWallClockScreen;
+    private float _wallClockRetryAt;
+
     public TouchHud(TouchHudData data)
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
-        Shortcuts = new TouchShortcuts(data.OpenCollection, data.OpenLiveBuild);
+        Shortcuts = new TouchShortcuts(
+            data.OpenCollection,
+            data.OpenLiveBuild,
+            data.NetworkLatencyEnabled
+        );
         _screenFill = data.ScreenFill;
         var screenFill = _screenFill;
         _clock = data.Clock is { } clock
             ? new TouchCombatClock(clock, () => screenFill?.BoardTop)
             : null;
+        _networkLatencyEnabled = data.NetworkLatencyEnabled;
         _networkLatency = data.NetworkLatencyEnabled is { } latency
             ? new TouchNetworkLatencyBadge(latency, Shortcuts.ActiveAnchor, () => Shortcuts.Icons)
             : null;
@@ -71,14 +83,48 @@ internal sealed class TouchHud : IDisposable
         _screenFill?.Tick();
         _previews?.Tick();
         var panelOpen = MobilePlatform.Port.OpenPanelId != null;
-        Shortcuts.Tick(panelOpen);
         _clock?.Tick(panelOpen);
-        _networkLatency?.Tick(panelOpen, _clock?.VisibleFootprint);
+        var avoid = _clock?.VisibleFootprint;
+        var wallClock =
+            _networkLatencyEnabled?.Invoke() == true ? ReadWallClock(TouchScreen.Key()) : null;
+        Shortcuts.Tick(panelOpen, wallClock, avoid);
+        _networkLatency?.Tick(panelOpen, avoid, wallClock);
         AfterTick?.Invoke(this);
+    }
+
+    private TouchWallClockAnchor? ReadWallClock(string screen)
+    {
+        if (
+            string.Equals(_cachedWallClockScreen, screen, StringComparison.Ordinal)
+            && Time.unscaledTime < _wallClockRetryAt
+        )
+            return _cachedWallClock;
+
+        _cachedWallClockScreen = screen;
+        _wallClockRetryAt = Time.unscaledTime + 0.5f;
+        if (!MobilePlatform.Port.TryReadInRunWallClock(UiKit.ReferenceResolution.y, out var clock))
+        {
+            _cachedWallClock = null;
+            return null;
+        }
+
+        if (
+            _cachedWallClock is { Visible: true } prev
+            && clock.Visible
+            && MathF.Abs(clock.Left - prev.Left) < 3f
+            && MathF.Abs(clock.CenterY - prev.CenterY) < 3f
+        )
+            return prev;
+
+        _cachedWallClock = clock;
+        return clock;
     }
 
     private void SceneChanged()
     {
+        _cachedWallClock = null;
+        _cachedWallClockScreen = null;
+        _wallClockRetryAt = 0f;
         _clock?.Dispose();
         _networkLatency?.SceneChanged();
         _previews?.Clear("scene_changed");

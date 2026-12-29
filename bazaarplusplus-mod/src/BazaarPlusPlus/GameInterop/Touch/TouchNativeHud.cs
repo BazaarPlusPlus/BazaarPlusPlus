@@ -13,9 +13,13 @@ internal static class TouchNativeHud
 {
     private static TheBazaar.PopupManager? _popup;
     private static TheBazaar.UI.GemHUDViewComponent? _gemHud;
+    private static TheBazaar.UI.GamePlayScene.RealWorldClockView? _wallClock;
+    private static TMP_Text? _wallClockText;
+    private static int _wallClockScene = int.MinValue;
     private static readonly SceneProbe PopupProbe = new(0.5f, 0.5f);
     private static readonly SceneProbe SettingsProbe = new(0.5f, 2f);
     private static readonly SceneProbe CurrencyProbe = new(0.5f, 2f);
+    private static readonly SceneProbe WallClockProbe = new(0.5f, 2f);
 
     // One buffer for every read: main thread only, and GetWorldCorners overwrites all four.
     private static readonly Vector3[] Corners = new Vector3[4];
@@ -127,6 +131,106 @@ internal static class TouchNativeHud
                 return heroSelect;
         }
         return null;
+    }
+
+    public static bool TryReadInRunWallClock(float referenceHeight, out TouchWallClockAnchor clock)
+    {
+        clock = default;
+        if (Screen.height <= 0)
+            return false;
+
+        var scene = Scene;
+        if (scene != _wallClockScene)
+        {
+            _wallClockScene = scene;
+            _wallClock = null;
+            _wallClockText = null;
+            WallClockProbe.Reset();
+        }
+
+        if (
+            (_wallClock == null || !_wallClock.gameObject.activeInHierarchy)
+            && WallClockProbe.TryStart(scene, Time.unscaledTime)
+        )
+        {
+            var clocks =
+                UnityEngine.Object.FindObjectsByType<TheBazaar.UI.GamePlayScene.RealWorldClockView>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                );
+            TheBazaar.UI.GamePlayScene.RealWorldClockView? chosen = null;
+            for (var i = 0; i < clocks.Length; i++)
+            {
+                var candidate = clocks[i];
+                if (candidate == null)
+                    continue;
+                if (candidate.gameObject.activeInHierarchy)
+                {
+                    chosen = candidate;
+                    break;
+                }
+                chosen ??= candidate;
+            }
+            if (!ReferenceEquals(chosen, _wallClock))
+            {
+                _wallClock = chosen;
+                _wallClockText = chosen?.GetComponentInChildren<TMP_Text>(includeInactive: true);
+            }
+            if (_wallClock != null && _wallClock.gameObject.activeInHierarchy)
+                WallClockProbe.Reset();
+        }
+
+        if (_wallClock == null)
+            return false;
+
+        if (!_wallClock.gameObject.activeInHierarchy)
+        {
+            clock = new TouchWallClockAnchor(Visible: false, 0f, 0f);
+            return true;
+        }
+
+        if (_wallClockText == null)
+            _wallClockText = _wallClock.GetComponentInChildren<TMP_Text>(includeInactive: true);
+
+        if (
+            _wallClockText == null
+            || !_wallClockText.enabled
+            || !_wallClockText.gameObject.activeInHierarchy
+            || string.IsNullOrWhiteSpace(_wallClockText.text)
+        )
+        {
+            clock = new TouchWallClockAnchor(Visible: false, 0f, 0f);
+            return true;
+        }
+
+        var rootCanvas = _wallClockText.rectTransform.GetComponentInParent<Canvas>()?.rootCanvas;
+        if (rootCanvas == null)
+            return false;
+
+        var bounds = _wallClockText.textBounds;
+        if (bounds.size.x <= 0.01f || bounds.size.y <= 0.01f)
+            return false;
+
+        var camera =
+            rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : rootCanvas.worldCamera;
+        var a = RectTransformUtility.WorldToScreenPoint(
+            camera,
+            _wallClockText.transform.TransformPoint(bounds.min)
+        );
+        var b = RectTransformUtility.WorldToScreenPoint(
+            camera,
+            _wallClockText.transform.TransformPoint(bounds.max)
+        );
+        var scale = referenceHeight / Screen.height;
+        var left = MathF.Min(a.x, b.x) * scale;
+        var top = (Screen.height - MathF.Max(a.y, b.y)) * scale;
+        var bottom = (Screen.height - MathF.Min(a.y, b.y)) * scale;
+        var centerY = (top + bottom) * 0.5f;
+        if (!float.IsFinite(left) || !float.IsFinite(centerY) || left < 0f)
+            return false;
+
+        clock = new TouchWallClockAnchor(Visible: true, left, centerY);
+        return true;
     }
 
     public static bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left) =>
