@@ -165,7 +165,7 @@ def build_framework(target, sim, sdk, flavor, source, out, managed, silent, fmod
         flags = [f for f in flags if 'il2cpp.a' not in f]
         for archive in archives:
             flags += ['-force_load', str(archive)]
-        for name in ['Security', 'GSS', 'CoreAudio', 'AudioToolbox', 'AVFoundation']:
+        for name in ['Security', 'GSS', 'CoreAudio', 'AudioToolbox', 'AVFoundation', 'CoreHaptics']:
             flags += ['-framework', name]
         flags += ['-lz', '-liconv', '-lc++', '-Wl,-export_dynamic', '-Wl,-no_deduplicate']
         if not sim:

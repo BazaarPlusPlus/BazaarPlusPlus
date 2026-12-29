@@ -58,6 +58,7 @@ public sealed class BppSettings
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
     public ISetting<bool>? EnableAnimatedSkillsConfig { get; }
     public ISetting<bool>? EnableClassicHeroSelectionConfig { get; }
+    public ISetting<bool>? EnableHapticFeedbackConfig { get; }
 
     public ISetting<float> CombatStatusBarSpeedMultiplierConfig { get; }
 
@@ -208,6 +209,15 @@ public sealed class BppSettings
                 "Enabled",
                 false,
                 "Desktop: show a direct hero picker on the left of the lobby."
+            );
+        }
+        if (platform == SettingsPlatform.Mobile)
+        {
+            EnableHapticFeedbackConfig = config.Bind(
+                "HapticFeedback",
+                "Enabled",
+                true,
+                "Mobile: play subtle haptic feedback for core interactions and live combat outcomes."
             );
         }
         EnableCombatStatusBarConfig = config.Bind(

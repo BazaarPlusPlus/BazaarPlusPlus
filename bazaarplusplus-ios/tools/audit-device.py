@@ -120,7 +120,8 @@ def audit(target, app, game, output):
     components['abci']['alsoMissingFromOriginalPlugin'] = sorted(s for s in groups['abci'] if '_' + s not in original)
     required = {'_bpp_native_selftest', '_SteamAPI_Init', '_mono_aot_module_mscorlib_info',
                 '_bpp_fmod_selftest', '_bpp_fmod_register_resonance', '_bpp_fmod_studio_initialize',
-                '_bpp_fmod_studio_release', '_bpp_fmod_mixer_suspend', '_bpp_fmod_mixer_resume'}
+                '_bpp_fmod_studio_release', '_bpp_fmod_mixer_suspend', '_bpp_fmod_mixer_resume',
+                '_bpp_ios_haptic', '_bpp_ios_haptic_prepare'}
     silent = (out / 'fmod-stub').exists()
     if not silent:
         required.update({'_FMOD_ResonanceAudioListener_GetDSPDescription',

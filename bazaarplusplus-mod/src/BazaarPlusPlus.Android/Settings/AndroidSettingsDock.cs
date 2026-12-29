@@ -4,6 +4,7 @@ using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.ChineseTranslations;
 using BazaarPlusPlus.Game.CombatStatusBar;
 using BazaarPlusPlus.Game.DetailedPreview;
+using BazaarPlusPlus.Game.Haptics;
 using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
@@ -32,7 +33,9 @@ internal sealed record AndroidSettingsDockHooks(
     Action? ChineseLocaleModeChanged = null,
     Action? TooltipPositionChanged = null,
     Action? RefreshNameOverride = null,
-    Action? RefreshRankDisplay = null
+    Action? RefreshRankDisplay = null,
+    Action<bool>? HapticFeedbackChanged = null,
+    Func<bool>? HapticFeedbackAvailable = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -180,6 +183,16 @@ internal static class AndroidSettingsDock
         registry.Register(
             NetworkLatencySettingsDockEntry.Create(enabled =>
                 LogChanged("NetworkLatency", "ShowBadge", enabled)
+            )
+        );
+        registry.Register(
+            HapticFeedbackSettingsDockEntry.Create(
+                enabled =>
+                {
+                    LogChanged("HapticFeedback", "Enabled", enabled);
+                    hooks.HapticFeedbackChanged?.Invoke(enabled);
+                },
+                hooks.HapticFeedbackAvailable
             )
         );
         registry.Register(

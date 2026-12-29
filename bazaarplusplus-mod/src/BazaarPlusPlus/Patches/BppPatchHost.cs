@@ -18,6 +18,21 @@ internal static class BppPatchHost
     internal static void OnReplayCombatStart() =>
         Game.CombatReplay.ReplayMusic.Session.OnReplayCombatStart();
 
+    internal static long CurrentHapticDomainSequence() =>
+        Game.Haptics.MobileHapticsObserver.CurrentDomainSequence();
+
+    internal static void NotifyHapticUiButtonClicked() =>
+        Game.Haptics.MobileHapticsObserver.NotifyUiButtonClicked();
+
+    internal static void NotifyHapticCardFocused() =>
+        Game.Haptics.MobileHapticsObserver.NotifyCardFocused();
+
+    internal static void NotifyHapticQuickConfirmArmed() =>
+        Game.Haptics.MobileHapticsObserver.NotifyQuickConfirmArmed();
+
+    internal static void NotifyHapticQuickConfirmEnded() =>
+        Game.Haptics.MobileHapticsObserver.NotifyQuickConfirmEnded();
+
     internal static EHero? ReplayPlayerHero => ReplayPlayerHeroOverride.Current;
 
     public static IBppServices Services =>
