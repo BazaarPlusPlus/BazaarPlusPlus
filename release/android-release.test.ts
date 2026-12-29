@@ -11,7 +11,7 @@ import {
   test,
   vi
 } from 'vite-plus/test';
-import { peFixture } from './pe-fixture.ts';
+import { peFixture } from './test-support/pe-fixture.ts';
 import {
   adaptationPaths,
   androidPaths,

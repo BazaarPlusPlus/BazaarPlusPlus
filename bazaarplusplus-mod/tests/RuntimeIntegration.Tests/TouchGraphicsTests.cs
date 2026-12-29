@@ -413,17 +413,6 @@ public sealed class TouchGraphicsTests : IDisposable
         );
     }
 
-    [Fact]
-    public void Interval_is_repaired_and_wakes_within_the_same_quality_check_window()
-    {
-        var schedule = new TouchRenderSchedule();
-        Assert.Equal(((int?)2, true), schedule.Tick(3, false, 2, 1));
-        Assert.Equal(((int?)null, false), schedule.Tick(3.03f, false, 2, 2));
-        Assert.Equal(((int?)2, false), schedule.Tick(3.06f, false, 2, 1));
-        Assert.Equal(((int?)1, false), schedule.Tick(3.09f, false, 1, 2));
-        Assert.Equal(((int?)null, true), schedule.Tick(3.12f, true, 1, 1));
-    }
-
     [Theory]
     [InlineData(149, false, false, false, false, true)]
     [InlineData(150, false, false, false, false, false)]
@@ -643,6 +632,23 @@ public sealed class TouchGraphicsTests : IDisposable
     }
 
     [Fact]
+    public void Ios_quality_surface_is_reused_until_pipeline_changes_or_is_cleared()
+    {
+        var overrides = new IosQualityOverrides(new FakeQualitySettings());
+        var asset = new FakeUrpAsset();
+        static ReflectedUrpQualitySurface? Create(FakeUrpAsset source) =>
+            ReflectedUrpQualitySurface.TryCreateUnchecked(source, 1, () => true);
+        var first = overrides.ResolveSurface(asset, Create);
+        Assert.NotNull(first);
+        Assert.Same(first, overrides.ResolveSurface(asset, Create));
+        Assert.NotSame(first, overrides.ResolveSurface(new FakeUrpAsset(), Create));
+        Assert.Null(overrides.ResolveSurface<FakeUrpAsset>(null, Create));
+        var next = overrides.ResolveSurface(asset, Create);
+        overrides.Dispose();
+        Assert.NotSame(next, overrides.ResolveSurface(asset, Create));
+    }
+
+    [Fact]
     public void Ios_quality_overrides_cap_msaa_and_shadows_preserve_opaque_depth_and_restore_on_dispose()
     {
         var quality = new FakeQualitySettings();
@@ -654,7 +660,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var overrides = new IosQualityOverrides(quality);
 
         // Normal iOS mode disables MSAA and shadows and raises mipmap limit while preserving opaque/depth textures
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(1, quality.ShadowCascades);
@@ -669,27 +675,8 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
-        // Low Power Mode keeps MSAA disabled (QualitySettings=0, URP=1)
-        overrides.Apply(lowPowerMode: true, thermalTier: 0, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-        Assert.False(urp1.supportsSoftShadows);
-        Assert.True(urp1.supportsCameraOpaqueTexture);
-        Assert.True(urp1.supportsCameraDepthTexture);
-
-        // Exiting LPM keeps MSAA and soft shadows disabled
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-        Assert.False(urp1.supportsSoftShadows);
-
-        // Thermal tier >= Serious (2) keeps MSAA disabled
-        overrides.Apply(lowPowerMode: false, thermalTier: 2, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-
         // Switching URP asset restores the previous asset (including supportsSoftShadows) and applies overrides to the new asset
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
         Assert.Equal(4, urp1.msaaSampleCount);
         Assert.Equal(2, urp1.shadowCascadeCount);
         Assert.Equal(40f, urp1.shadowDistance);
@@ -739,7 +726,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(urp, 1, () => true)!;
         using var overrides = new IosQualityOverrides(quality);
 
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        overrides.Apply(surface);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(0, quality.ShadowCascades);
@@ -781,7 +768,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var overrides = new IosQualityOverrides(quality);
 
         // Apply on PC High (level 2): disables MSAA and shadows
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        overrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(2).AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Level(2).Shadows);
         Assert.Equal(1, quality.Level(2).ShadowCascades);
@@ -790,7 +777,7 @@ public sealed class TouchGraphicsTests : IDisposable
 
         // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
         quality.QualityLevel = 0;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        overrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(0).AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
         Assert.Equal(0, quality.Level(0).ShadowCascades);
@@ -809,7 +796,7 @@ public sealed class TouchGraphicsTests : IDisposable
         quality.QualityLevel = 2;
         quality.Level(2).AntiAliasing = 4;
         var secondOverrides = new IosQualityOverrides(quality);
-        secondOverrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        secondOverrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(2).AntiAliasing);
         quality.QualityLevel = 0;
         secondOverrides.Dispose();
@@ -836,7 +823,7 @@ public sealed class TouchGraphicsTests : IDisposable
         );
 
         var overrides = new IosQualityOverrides(quality);
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        overrides.Apply(surface);
         Assert.False(fieldOnlyUrp.supportsSoftShadows);
 
         overrides.Dispose();
@@ -918,42 +905,6 @@ public sealed class TouchGraphicsTests : IDisposable
         thermal = 3;
         Assert.True(governor.PollThermal(2.5f, () => thermal, () => lowPower));
         Assert.Equal(15, governor.ResolveTargetFrameRate(TouchFrameRateMode.Auto, 0.016f, true));
-    }
-
-    [Fact]
-    public void Auto_fps_transitions_bypass_the_one_hz_quality_gate()
-    {
-        var schedule = new TouchRenderSchedule();
-
-        // Initial 1 Hz check applies 30 FPS
-        var due0 = schedule.Tick(3f, false, 1, 1).CheckQuality;
-        Assert.True(due0);
-        Assert.True(schedule.ShouldApplyFrameRateNow(30, due0));
-
-        // Same FPS inside 1 Hz window is skipped
-        var due1 = schedule.Tick(3.05f, false, 1, 1).CheckQuality;
-        Assert.False(due1);
-        Assert.False(schedule.ShouldApplyFrameRateNow(30, due1));
-
-        // Touch boost to 60 FPS bypasses the 1 Hz gate immediately
-        var due2 = schedule.Tick(3.10f, false, 1, 1).CheckQuality;
-        Assert.False(due2);
-        Assert.True(schedule.ShouldApplyFrameRateNow(60, due2));
-
-        // Continued 60 FPS inside the 1 Hz window does not re-apply redundantly
-        var due3 = schedule.Tick(3.20f, false, 1, 1).CheckQuality;
-        Assert.False(due3);
-        Assert.False(schedule.ShouldApplyFrameRateNow(60, due3));
-
-        // 300ms tail expiration drops back to 30 FPS immediately inside the same 1 Hz window
-        var due4 = schedule.Tick(3.45f, false, 1, 1).CheckQuality;
-        Assert.False(due4);
-        Assert.True(schedule.ShouldApplyFrameRateNow(30, due4));
-
-        // Next 1 Hz window reconciles normally
-        var due5 = schedule.Tick(4.05f, false, 1, 1).CheckQuality;
-        Assert.True(due5);
-        Assert.True(schedule.ShouldApplyFrameRateNow(30, due5));
     }
 
     [Fact]
@@ -1244,7 +1195,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(3, surface1.SsaoFeatures.Count);
 
         var overrides = new IosQualityOverrides(new FakeQualitySettings());
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
 
         Assert.False(ssaoShared.isActive);
         Assert.False(ssaoOverlay.isActive);
@@ -1257,7 +1208,7 @@ public sealed class TouchGraphicsTests : IDisposable
         // renderer features still restore cleanly.
         asset1Alive = false;
         var sharedCallsBeforeSwitch = ssaoShared.SetActiveCalls;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
 
         Assert.True(ssaoOverlay.isActive);
         Assert.False(ssaoOriginallyOff.isActive);
@@ -1321,13 +1272,13 @@ public sealed class TouchGraphicsTests : IDisposable
         )!;
 
         var overrides = new IosQualityOverrides(new FakeQualitySettings());
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
         Assert.Equal(0, brokenFeature.SetActiveCalls);
         Assert.False(oldFeature.isActive);
 
         // Old feature dies and a new live feature reuses ID 42: must re-snapshot and restore it!
         oldFeature.Alive = false;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
         Assert.False(newFeature.isActive);
 
         overrides.Dispose();
@@ -1527,22 +1478,11 @@ public sealed class TouchGraphicsTests : IDisposable
     }
 
     [Fact]
-    public void Ios_backbuffer_scale_override_sanitizes_and_default_render_scale_pairs_only_when_capped()
+    public void Ios_backbuffer_scale_sanitizes_and_default_render_scale_pairs_only_when_capped()
     {
-        try
-        {
-            IosBackbufferScale.RatioOverride = () => 0.714f;
-            Assert.Equal(0.714f, IosBackbufferScale.GetScaleRatio(), precision: 4);
-            IosBackbufferScale.RatioOverride = () => 0f;
-            Assert.Equal(1f, IosBackbufferScale.GetScaleRatio(), precision: 4);
-            IosBackbufferScale.RatioOverride = () => float.NaN;
-            Assert.Equal(1f, IosBackbufferScale.GetScaleRatio(), precision: 4);
-        }
-        finally
-        {
-            IosBackbufferScale.RatioOverride = null;
-        }
-
+        Assert.Equal(0.714f, IosBackbufferScale.Sanitize(0.714f));
+        Assert.Equal(1f, IosBackbufferScale.Sanitize(0f));
+        Assert.Equal(1f, IosBackbufferScale.Sanitize(float.NaN));
         // Uncapped iPhones stay at exact 0.67
         Assert.Equal(
             0.67f,
@@ -1602,52 +1542,193 @@ public sealed class TouchGraphicsTests : IDisposable
     }
 
     [Fact]
-    public void Touch_graphics_signal_cache_throttles_refresh_rate_and_download_probes_to_one_hz()
+    public void Tick_syncs_preferences_and_invalidates_cached_probes()
     {
-        var cache = new TouchGraphicsSignalCache();
-        var refreshReads = 0;
-        var currentRefresh = 120;
-        int ReadRefresh()
+        var host = new FakeTouchGraphicsHost();
+        var settings = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
+        settings.SetFrameRateMode(TouchFrameRateMode.Game);
+        using var graphics = new TouchGraphics(settings, host, false);
+        graphics.Tick(10);
+        host.Refresh = 60;
+        graphics.Tick(10.5f);
+        Assert.Equal((1, 1), (host.RefreshReads, host.DownloadReads));
+        host.Frame = host.Frame with { ScreenWidth = 200 };
+        graphics.Tick(10.6f);
+        host.Frame = host.Frame with { GamePreference = (30, false) };
+        graphics.Tick(10.7f);
+        Assert.Equal(TouchFrameRateMode.Battery30, settings.FrameRateMode);
+        Assert.Equal((3, 1), (host.RefreshReads, host.DownloadReads));
+        graphics.Tick(11.8f);
+        Assert.Equal((4, 2), (host.RefreshReads, host.DownloadReads));
+        Assert.Equal(new[] { 120, 60, 30, 30 }, host.Rates);
+        graphics.Tick(1);
+        Assert.Equal((5, 3), (host.RefreshReads, host.DownloadReads));
+    }
+
+    [Fact]
+    public void Tick_repairs_idle_pacing_and_boosts_immediately_between_quality_checks()
+    {
+        var host = new FakeTouchGraphicsHost();
+        var settings = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
+        settings.SetFrameRateMode(TouchFrameRateMode.Auto);
+        using var graphics = new TouchGraphics(settings, host, true);
+        for (int i = 0; i <= 40; i++)
+            graphics.Tick(i);
+        var idle = host.Frame.CurrentRenderFrameInterval;
+        Assert.True(idle > 1);
+        host.Frame = host.Frame with { CurrentRenderFrameInterval = 1 };
+        graphics.Tick(40.05f);
+        Assert.Equal(idle, host.Frame.CurrentRenderFrameInterval);
+        host.Frame = host.Frame with { HasInput = true };
+        graphics.Tick(40.1f);
+        Assert.Equal(1, host.Frame.CurrentRenderFrameInterval);
+        host.Frame = host.Frame with { HasInput = false };
+        graphics.Tick(40.2f);
+        graphics.Tick(40.45f);
+        Assert.Equal(new[] { 30, 60, 30 }, host.Rates.TakeLast(3));
+        Assert.Equal(41, host.QualityChecks);
+        for (int i = 41; i <= 81; i++)
+            graphics.Tick(i);
+        Assert.True(host.Frame.CurrentRenderFrameInterval > 1);
+        host.Frame = host.Frame with { SceneOrStateChanged = true };
+        graphics.Tick(81.1f);
+        Assert.Equal(1, host.Frame.CurrentRenderFrameInterval);
+    }
+
+    [Fact]
+    public void Tick_pairs_ios_scale_applies_thermal_caps_and_restores_host()
+    {
+        HostPlatformKey.UseIos();
+        try
         {
-            refreshReads++;
-            return currentRefresh;
+            var host = new FakeTouchGraphicsHost();
+            var settings = new TouchGraphicsSettings(IniSettingsStore.Open(_path));
+            settings.SetFrameRateMode(TouchFrameRateMode.Smooth60);
+            using (var graphics = new TouchGraphics(settings, host, true))
+            {
+                graphics.Tick(0);
+                Assert.Equal(0.75f, host.Scale);
+                Assert.Equal(UrpUpscalingFilter.Linear, host.Filter);
+                Assert.Equal(60, host.Rates.Last());
+                host.Thermal = 2;
+                graphics.Tick(0.5f);
+                Assert.Equal(1, host.QualityChecks);
+                graphics.Tick(1.25f);
+                graphics.Tick(2.1f);
+                Assert.Equal(0.60f, host.Cap);
+                Assert.Equal(0.60f, host.Scale);
+                Assert.Equal(30, host.Rates.Last());
+                Assert.Equal(3, host.QualityChecks);
+            }
+            Assert.Equal(1, host.Restores);
+        }
+        finally
+        {
+            HostPlatformKey.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void Tick_clamps_long_pauses_and_keeps_low_power_screen_awake_for_active_work()
+    {
+        var host = new FakeTouchGraphicsHost { LowPower = true };
+        using var graphics = new TouchGraphics(
+            new TouchGraphicsSettings(IniSettingsStore.Open(_path)),
+            host,
+            true
+        );
+        graphics.Tick(0);
+        for (int i = 1; i < 60; i++)
+            graphics.Tick(100 + i);
+        Assert.True(host.Awake);
+        graphics.Tick(160);
+        Assert.False(host.Awake);
+        host.Frame = host.Frame with { IsPlayingCombatOrReplay = true };
+        graphics.Tick(160.1f);
+        Assert.True(host.Awake);
+        host.Frame = host.Frame with { IsPlayingCombatOrReplay = false };
+        host.Downloading = true;
+        graphics.Tick(160.2f);
+        Assert.False(host.Awake);
+        graphics.Tick(161);
+        Assert.True(host.Awake);
+    }
+
+    private sealed class FakeTouchGraphicsHost : ITouchGraphicsHost
+    {
+        public TouchGraphicsFrameInput Frame = new(
+            (60, true),
+            100,
+            100,
+            false,
+            false,
+            true,
+            false,
+            true,
+            1
+        );
+        public int Refresh = 120,
+            RefreshReads,
+            DownloadReads,
+            Thermal,
+            QualityChecks,
+            Restores;
+        public bool LowPower,
+            Downloading,
+            Awake;
+        public float? Scale,
+            Cap;
+        public UrpUpscalingFilter? Filter;
+        public List<int> Rates = new();
+
+        public TouchGraphicsFrameInput ReadFrameInput() => Frame;
+
+        public int ReadRefreshRate()
+        {
+            RefreshReads++;
+            return Refresh;
         }
 
-        Assert.Equal(120, cache.ReadRefreshRate(10f, 1907, 1342, false, ReadRefresh));
-        Assert.Equal(1, refreshReads);
-
-        currentRefresh = 60;
-        Assert.Equal(120, cache.ReadRefreshRate(10.5f, 1907, 1342, false, ReadRefresh));
-        Assert.Equal(1, refreshReads);
-
-        // Screen resize refreshes immediately
-        Assert.Equal(60, cache.ReadRefreshRate(10.6f, 2556, 1179, false, ReadRefresh));
-        Assert.Equal(2, refreshReads);
-
-        // Preference change refreshes immediately
-        currentRefresh = 120;
-        Assert.Equal(120, cache.ReadRefreshRate(10.7f, 2556, 1179, true, ReadRefresh));
-        Assert.Equal(3, refreshReads);
-
-        // 1 Hz elapsed refreshes
-        currentRefresh = 90;
-        Assert.Equal(90, cache.ReadRefreshRate(11.8f, 2556, 1179, false, ReadRefresh));
-        Assert.Equal(4, refreshReads);
-
-        var downloadReads = 0;
-        var downloading = false;
-        bool ReadDownloading()
+        public bool ReadIsDownloading()
         {
-            downloadReads++;
-            return downloading;
+            DownloadReads++;
+            return Downloading;
         }
 
-        Assert.False(cache.ReadIsDownloading(10f, ReadDownloading));
-        downloading = true;
-        Assert.False(cache.ReadIsDownloading(10.5f, ReadDownloading));
-        Assert.Equal(1, downloadReads);
-        Assert.True(cache.ReadIsDownloading(11.1f, ReadDownloading));
-        Assert.Equal(2, downloadReads);
+        public int ReadThermalState() => Thermal;
+
+        public bool ReadLowPowerMode() => LowPower;
+
+        public float ReadBackbufferScaleRatio() => 0.714f;
+
+        public void PublishPowerSignals(TouchPowerGovernor governor, bool playing)
+        {
+            Assert.Equal(playing, Frame.IsPlayingCombatOrReplay);
+        }
+
+        public void SetThermalRenderScaleCap(float cap) => Cap = cap;
+
+        public void SetSleepTimeout(bool keepAwake) => Awake = keepAwake;
+
+        public void SetRenderFrameInterval(int interval) =>
+            Frame = Frame with { CurrentRenderFrameInterval = interval };
+
+        public void ApplyFrameRate(int fps, bool holdDynamicScaleResolution) => Rates.Add(fps);
+
+        public void ApplyQualityAndScale(
+            float? targetScale,
+            UrpUpscalingFilter? filter,
+            bool sceneLoaded
+        )
+        {
+            QualityChecks++;
+            Scale = targetScale;
+            Filter = filter;
+        }
+
+        public void TryLogPendingQuality() { }
+
+        public void RestoreOnDispose() => Restores++;
     }
 
     [Fact]

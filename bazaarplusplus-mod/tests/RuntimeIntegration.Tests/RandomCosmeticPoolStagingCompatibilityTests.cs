@@ -33,28 +33,10 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
     public void RandomCosmeticPoolPatchCapabilities_supports_loaded_runtime_and_requires_every_patch()
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
-        var hasLegacyRandomize =
-            runtime
-                .GetType("TheBazaar.CollectionManager", throwOnError: true)!
-                .GetMethod(
-                    "GetRandomizedLoadout",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                    binder: null,
-                    [typeof(EHero)],
-                    modifiers: null
-                ) != null;
-
         Assert.True(RandomCosmeticPoolPatchCapabilities.CanSupportLoadedRuntime());
         Assert.True(NativeRandomCosmeticInterop.CanReadCollection);
-        Assert.Equal(!hasLegacyRandomize, NativeRandomCosmeticInterop.UsesSdkLoadout);
-        Assert.Equal(hasLegacyRandomize, RandomCosmeticPoolLoadoutPatch.Prepare());
-        Assert.Equal(!hasLegacyRandomize, RandomCosmeticPoolSdkLoadoutPatch.Prepare());
-        Assert.Equal(!hasLegacyRandomize, RandomCosmeticPoolItemDataPatch.Prepare());
-        if (NativeRandomCosmeticInterop.UsesSdkLoadout)
-        {
-            Assert.True(NativeRandomCosmeticInterop.CanApplySdkLoadout);
-            Assert.True(NativeRandomCosmeticInterop.CanReadSdkCollection);
-        }
+        Assert.True(RandomCosmeticPoolSdkLoadoutPatch.Prepare());
+        Assert.True(NativeRandomCosmeticInterop.CanApplySdkLoadout);
 
         var expectedEntries = BuildExpectedPatchEntries(runtime);
         Assert.True(
@@ -128,118 +110,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
     }
 
     [Fact]
-    public void NativeRandomCosmeticInterop_FilterDisplayItems_filters_category_hero_and_default()
-    {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var saleItemType = runtime.GetType("BazaarSaleItem", throwOnError: true)!;
-        var collectionTypeField = saleItemType.GetField("CollectionType")!;
-        var idField = saleItemType.GetField("CollectionItemID")!;
-        var isDefaultField = saleItemType.GetField("IsDefault")!;
-        var heroesField = saleItemType.GetField("Heroes");
-
-        object MakeSaleItem(
-            BazaarInventoryTypes.ECollectionType category,
-            string id,
-            bool isDefault = false,
-            EHero[]? heroes = null
-        )
-        {
-            var item = Activator.CreateInstance(saleItemType)!;
-            collectionTypeField.SetValue(item, category);
-            idField.SetValue(item, id);
-            isDefaultField.SetValue(item, isDefault);
-            if (heroesField != null && heroes != null)
-                heroesField.SetValue(item, heroes);
-            return item;
-        }
-
-        var items = Array.CreateInstance(saleItemType, 6);
-        items.SetValue(
-            MakeSaleItem(
-                BazaarInventoryTypes.ECollectionType.HeroSkins,
-                "skin-vanessa",
-                false,
-                [EHero.Vanessa]
-            ),
-            0
-        );
-        items.SetValue(
-            MakeSaleItem(
-                BazaarInventoryTypes.ECollectionType.HeroSkins,
-                "skin-pyg",
-                false,
-                [EHero.Pygmalien]
-            ),
-            1
-        );
-        items.SetValue(
-            MakeSaleItem(
-                BazaarInventoryTypes.ECollectionType.HeroSkins,
-                "skin-shared",
-                false,
-                null
-            ),
-            2
-        );
-        items.SetValue(
-            MakeSaleItem(
-                BazaarInventoryTypes.ECollectionType.HeroSkins,
-                "default",
-                true,
-                [EHero.Vanessa]
-            ),
-            3
-        );
-        items.SetValue(
-            MakeSaleItem(
-                BazaarInventoryTypes.ECollectionType.HeroSkins,
-                "   ",
-                false,
-                [EHero.Vanessa]
-            ),
-            4
-        );
-        items.SetValue(
-            MakeSaleItem(BazaarInventoryTypes.ECollectionType.Boards, "board-1", false, null),
-            5
-        );
-
-        var filterMethod = typeof(NativeRandomCosmeticInterop).GetMethod(
-            "FilterDisplayItems",
-            BindingFlags.Static | BindingFlags.NonPublic
-        )!;
-        var vanessaSkins =
-            (IReadOnlyList<string>)
-                filterMethod.Invoke(
-                    null,
-                    [items, BazaarInventoryTypes.ECollectionType.HeroSkins, EHero.Vanessa]
-                )!;
-        var boards =
-            (IReadOnlyList<string>)
-                filterMethod.Invoke(
-                    null,
-                    [items, BazaarInventoryTypes.ECollectionType.Boards, EHero.Vanessa]
-                )!;
-
-        Assert.Equal(["board-1"], boards);
-        if (heroesField != null)
-        {
-            Assert.Equal(["skin-vanessa", "skin-shared"], vanessaSkins);
-            var allSkins =
-                (IReadOnlyList<string>)
-                    filterMethod.Invoke(
-                        null,
-                        [items, BazaarInventoryTypes.ECollectionType.HeroSkins, EHero.Common]
-                    )!;
-            Assert.Equal(["skin-vanessa", "skin-pyg", "skin-shared"], allSkins);
-        }
-        else
-        {
-            Assert.Equal(["skin-vanessa", "skin-pyg", "skin-shared"], vanessaSkins);
-        }
-    }
-
-    [Fact]
     public void Account_scope_isolates_staging_accounts_and_preserves_online_guid_keys()
     {
         var onlineGuid = "12345678-1234-1234-1234-123456789abc";
@@ -252,9 +122,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
             NativeRandomCosmeticInterop.ResolveAccountScope(Guid.Empty.ToString(), "FallbackUser")
         );
         Assert.Null(NativeRandomCosmeticInterop.ResolveAccountScope(Guid.Empty.ToString(), "  "));
-
-        if (!NativeRandomCosmeticInterop.CanApplySdkLoadout)
-            return;
 
         var runtime = Assembly.Load("TheBazaarRuntime");
         var fixture = CreateSdkFixture(seed: 10, accountId: 10001L);
@@ -345,9 +212,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
     [Fact]
     public void Staging_BazaarSdk_RandomiseLoadout_applies_pool_exclusions_to_player_loadout()
     {
-        if (!NativeRandomCosmeticInterop.CanApplySdkLoadout)
-            return;
-
         var runtime = Assembly.Load("TheBazaarRuntime");
         var fixture = CreateSdkFixture(seed: 1, accountId: 42001L);
         var collectionManager = CreateUninitializedCollectionManager(runtime);
@@ -471,9 +335,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
     [Fact]
     public void Staging_ReadOwnedCosmeticIds_reads_from_AccountSessionCoordinator_and_handles_missing_session()
     {
-        if (!NativeRandomCosmeticInterop.CanReadSdkCollection)
-            return;
-
         var runtime = Assembly.Load("TheBazaarRuntime");
         var servicesType = runtime.GetType("TheBazaar.AppFramework.Services", throwOnError: true)!;
         var sessionType = runtime.GetType(
@@ -494,7 +355,6 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         var hadExisting = serviceMap.TryGetValue(sessionType, out var existing);
         try
         {
-            // Missing session must return empty without invoking CollectionManager.GetCollectionDisplayItems(false).
             serviceMap.Remove(sessionType);
             var missingSessionBoards =
                 (IReadOnlyList<string>)
@@ -752,18 +612,15 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
         Assert.Equal("__result", sdkParams[2].Name);
         Assert.Equal(typeof(object), sdkParams[2].ParameterType);
 
-        if (NativeRandomCosmeticInterop.UsesSdkLoadout)
-        {
-            var target = Assert.IsAssignableFrom<MethodInfo>(
-                RandomCosmeticPoolSdkLoadoutPatch.TargetMethod()
-            );
-            Assert.Equal("RandomiseLoadout", target.Name);
-            var targetParams = target.GetParameters();
-            Assert.Single(targetParams);
-            Assert.Equal("hero", targetParams[0].Name);
-            Assert.False(target.ReturnType.IsValueType);
-            Assert.NotEqual(typeof(void), target.ReturnType);
-        }
+        var target = Assert.IsAssignableFrom<MethodInfo>(
+            RandomCosmeticPoolSdkLoadoutPatch.TargetMethod()
+        );
+        Assert.Equal("RandomiseLoadout", target.Name);
+        var targetParams = target.GetParameters();
+        Assert.Single(targetParams);
+        Assert.Equal("hero", targetParams[0].Name);
+        Assert.False(target.ReturnType.IsValueType);
+        Assert.NotEqual(typeof(void), target.ReturnType);
     }
 
     private static RandomCosmeticPoolService CreateInMemoryService(
@@ -872,17 +729,11 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
 
         var entries = new List<PatchEntry>
         {
-            NativeRandomCosmeticInterop.UsesSdkLoadout
-                ? new PatchEntry(
-                    RandomCosmeticPoolSdkLoadoutPatch.TargetMethod()!,
-                    typeof(RandomCosmeticPoolSdkLoadoutPatch),
-                    PatchKind.Postfix
-                )
-                : new PatchEntry(
-                    RandomCosmeticPoolLoadoutPatch.TargetMethod()!,
-                    typeof(RandomCosmeticPoolLoadoutPatch),
-                    PatchKind.Postfix
-                ),
+            new PatchEntry(
+                RandomCosmeticPoolSdkLoadoutPatch.TargetMethod()!,
+                typeof(RandomCosmeticPoolSdkLoadoutPatch),
+                PatchKind.Postfix
+            ),
             new(
                 AccessTools.DeclaredMethod(panelType, "OnCosmeticPressed")!,
                 typeof(RandomCosmeticPoolCategoryPatch),
@@ -938,17 +789,12 @@ public sealed class RandomCosmeticPoolStagingCompatibilityTests
                 typeof(RandomCosmeticPoolHoverPatch),
                 PatchKind.Prefix
             ),
+            new PatchEntry(
+                AccessTools.DeclaredMethod(itemType, "SetData")!,
+                typeof(RandomCosmeticPoolItemDataPatch),
+                PatchKind.Postfix
+            ),
         };
-        if (NativeRandomCosmeticInterop.UsesSdkLoadout)
-        {
-            entries.Add(
-                new PatchEntry(
-                    AccessTools.DeclaredMethod(itemType, "SetData")!,
-                    typeof(RandomCosmeticPoolItemDataPatch),
-                    PatchKind.Postfix
-                )
-            );
-        }
         return entries;
     }
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
-import { peFixture } from './pe-fixture.ts';
+import { peFixture } from './test-support/pe-fixture.ts';
 
 import {
   RUNTIME_FACTS,

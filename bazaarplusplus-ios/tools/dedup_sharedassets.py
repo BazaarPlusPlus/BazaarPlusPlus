@@ -3,56 +3,18 @@
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache
 import hashlib
-import json
 import os
 from pathlib import Path
 import tempfile
 import time
-import warnings
 
-ROOT = Path(__file__).resolve().parents[1]
+from unity_assets import STREAMED_TYPES, TRAILERS, parse_workers, repack_stream, replace_stream, unity_py
+
 SHAREDASSETS0 = 'sharedassets0.assets'
-TRAILERS = 'trailers_assets_all.bundle'
-STREAMED_TYPES = ('Texture2D', 'Mesh', 'Cubemap', 'Texture2DArray', 'Texture3D', 'CubemapArray')
 SAFE_CONSUMERS = frozenset({'SpriteAtlas', 'AssetBundle'})
 UNITY_BUNDLE_MAGIC = (b'UnityFS\x00', b'UnityRaw\x00', b'UnityWeb\x00')
 EXCLUDED_TEX_TREE_KEYS = frozenset({'m_StreamData', 'image data'})
-
-
-@lru_cache(None)
-def unity_py():
-    try:
-        import UnityPy
-    except ImportError as error:
-        raise SystemExit('Install tools/requirements-astc.txt in ~/.cache/bpp-ios/astc-venv (see README.md)') from error
-    from UnityPy.exceptions import UnityVersionFallbackWarning
-    UnityPy.config.FALLBACK_UNITY_VERSION = json.loads((ROOT / 'game/game.json').read_text())['unityVersion']
-    warnings.filterwarnings('ignore', category=UnityVersionFallbackWarning)
-    return UnityPy
-
-
-def parse_workers(raw=None):
-    if raw is None:
-        raw = os.getenv('BPP_ASTC_WORKERS', '')
-    text = raw.strip()
-    if not text:
-        return min(os.cpu_count() or 1, 16)
-    try:
-        value = int(text)
-    except ValueError as error:
-        raise ValueError(f'Invalid BPP_ASTC_WORKERS={raw!r}: expected non-negative integer') from error
-    if value < 0:
-        raise ValueError(f'Invalid BPP_ASTC_WORKERS={raw!r}: expected non-negative integer')
-    return value or min(os.cpu_count() or 1, 16)
-
-
-def replace_stream(bundle, name, data):
-    from UnityPy.streams import EndianBinaryReader
-    reader = EndianBinaryReader(data)
-    reader.flags = bundle.files[name].flags
-    bundle.files[name] = reader
 
 
 def _canonicalize_tree(node):
@@ -544,25 +506,17 @@ def rewrite_dedup_bundle(bundle_path, cab_mappings):
         if not any(key in removed_keys for key, _ in entries):
             continue
         original = env.file.files[stream_name].bytes
-        packed = bytearray()
-        cursor = 0
-        for key, asset in sorted(entries, key=lambda item: item[1].m_StreamData.offset):
-            stream = asset.m_StreamData
-            if cursor != stream.offset:
-                raise ValueError(f'{bundle_path.name}: unaccounted stream bytes at {cursor}')
-            end = cursor + stream.size
-            data = original[cursor:end]
-            cursor = (end + 15) & ~15
-            if key in removed_keys:
+
+        def keep(asset, data):
+            nonlocal bytes_saved
+            reader = asset.object_reader
+            if (reader.assets_file.name.lower(), reader.path_id) in removed_keys:
                 bytes_saved += len(data)
-                continue
-            stream.offset, stream.size = len(packed), len(data)
-            packed.extend(data)
-            packed.extend(bytes(-len(packed) % 16))
-            asset.save()
-            asset.object_reader.assets_file.mark_changed()
-        if cursor != len(original):
-            raise ValueError(f'{bundle_path.name}: unexpected stream length')
+                return None
+            reader.assets_file.mark_changed()
+            return data
+
+        packed = repack_stream(bundle_path, original, (asset for _, asset in entries), keep)
         replace_stream(env.file, stream_name, bytes(packed))
 
     for sf in env.assets:

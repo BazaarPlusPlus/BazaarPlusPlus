@@ -18,88 +18,132 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
-internal sealed class AndroidReplayActions
+internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunReplayActionHost
 {
     private ItemController? _purchase;
     private ItemController? _move;
     private ItemController? _sale;
     private bool _clicked;
-    private bool _fusion;
+    private GameSimEventStateTransitioned? _transition;
+    private readonly List<FullRunReplaySimEvent> _events = new();
     private Il2CppSystem.Action<GameSimEventCardUpgraded>? _upgradeListener;
-    private readonly List<string> _skippedUpgrades = new();
+    private Action<string, bool>? _observe;
 
-    public static async Task<AndroidReplayActions?> BeforeAsync(NetMessageGameSim sim, byte[] bytes)
+    public static async Task<FullRunReplayActionCoordinator?> BeforeAsync(
+        NetMessageGameSim sim,
+        byte[] bytes
+    )
     {
         if (FullRunReplayGuard.LiveStep is not { } step)
             return null;
-        var action = new AndroidReplayActions();
+        var action = new AndroidReplayActions(sim);
         var first = step.Messages.FirstOrDefault(f =>
             f.Metadata.MessageKind == FullRunMessageKind.GameSim
         );
-        if (ReferenceEquals(first?.Bytes, bytes))
-            ReplayMusicSession.TryPlay(() => PlayButton(step.Kind));
-        if (step.Kind == CommitToPedestal && step.TargetInstanceId is { } target)
-            await PlayPedestalAsync(sim, target);
-        var hasUpgrades = false;
+        action.ReadEvents();
+        return await FullRunReplayActionCoordinator.BeginAsync(
+            new(
+                step.Kind,
+                step.TargetInstanceId,
+                ReferenceEquals(first?.Bytes, bytes),
+                step.Kind == CommitToPedestal
+                    && step.TargetInstanceId is { } target
+                    && sim.Data.Cards.ContainsKey(target)
+            ),
+            action._events,
+            action
+        );
+    }
+
+    private void ReadEvents()
+    {
+        _events.Clear();
         foreach (var entry in sim.Data.Events)
         {
             if (entry == null)
                 continue;
             if (entry.TryCast<GameSimEventCardFused>() is { })
-                action._fusion = true;
-            else if (entry.TryCast<GameSimEventCardUpgraded>() is { })
-                hasUpgrades = true;
-            else if (
-                step.Kind == SelectItem
-                && entry.TryCast<GameSimEventCardPurchased>() is { } purchase
-            )
-                action._purchase = Item(purchase.InstanceId);
-            else if (step.Kind == MoveItem && entry.TryCast<GameSimEventCardMoved>() is { } move)
+                _events.Add(new(FullRunReplaySimEventKind.CardFused, null));
+            else if (entry.TryCast<GameSimEventCardUpgraded>() is { } cardUpgraded)
+                _events.Add(new(FullRunReplaySimEventKind.CardUpgraded, cardUpgraded.InstanceId));
+            else if (entry.TryCast<GameSimEventCardPurchased>() is { } cardPurchased)
+                _events.Add(new(FullRunReplaySimEventKind.CardPurchased, cardPurchased.InstanceId));
+            else if (entry.TryCast<GameSimEventCardMoved>() is { } cardMoved)
+                _events.Add(new(FullRunReplaySimEventKind.CardMoved, cardMoved.InstanceId));
+            else if (entry.TryCast<GameSimEventCardSold>() is { } cardSold)
+                _events.Add(new(FullRunReplaySimEventKind.CardSold, cardSold.InstanceId));
+            else if (entry.TryCast<GameSimEventCardDisposed>() is { } cardDisposed)
+                _events.Add(new(FullRunReplaySimEventKind.CardDisposed, cardDisposed.InstanceId));
+            else if (entry.TryCast<GameSimEventCardEnchanted>() is { } cardEnchanted)
+                _events.Add(new(FullRunReplaySimEventKind.CardEnchanted, cardEnchanted.InstanceId));
+            else if (entry.TryCast<GameSimEventStateTransitioned>() is { } stateTransitioned)
             {
-                // A swap can list the displaced item before the dragged item.
-                if (action._move == null || move.InstanceId == step.TargetInstanceId)
-                    action._move = Item(move.InstanceId) ?? action._move;
+                _transition = stateTransitioned;
+                _events.Add(new(FullRunReplaySimEventKind.StateTransitioned, null));
             }
-            else if (step.Kind == SellCard && entry.TryCast<GameSimEventCardSold>() is { } sale)
-                action._sale = Item(sale.InstanceId);
-            else if (
-                step.Kind == SellCard
-                && entry.TryCast<GameSimEventCardDisposed>() is { } removal
-                && action._sale == null
-                && removal.InstanceId == step.TargetInstanceId
-            )
-                action._sale = Item(removal.InstanceId);
         }
-        if (action._purchase != null)
+    }
+
+    public bool TrySelectItem(string instanceId, FullRunReplayItemRole role)
+    {
+        var item = Item(instanceId);
+        switch (role)
         {
-            action._clicked = action._purchase.IsPurchasedFromClick;
-            action._purchase.IsPurchasedFromClick = true;
+            case FullRunReplayItemRole.Move:
+                if (item != null)
+                    _move = item;
+                break;
+            case FullRunReplayItemRole.Sale:
+                _sale = item;
+                break;
+            case FullRunReplayItemRole.Purchase:
+                _purchase = item;
+                if (item != null)
+                {
+                    _clicked = item.IsPurchasedFromClick;
+                    item.IsPurchasedFromClick = true;
+                }
+                break;
         }
-        var item = action._sale ?? action._move ?? action._purchase;
+        return item != null;
+    }
+
+    public void PlayPickup(FullRunReplayItemRole role)
+    {
+        var item = role switch
+        {
+            FullRunReplayItemRole.Move => _move,
+            FullRunReplayItemRole.Sale => _sale,
+            _ => _purchase,
+        };
         if (item != null)
             ReplayMusicSession.TryPlay(() =>
                 item.soundCardHandler?.SoundCardPickup(item.transform.position)
             );
-        if (action._sale != null)
-        {
-            await AnimateAsync(action._sale, true);
-            if (action._sale.CardData?.TryCast<ItemCard>() is { } sold)
-                ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
-        }
-        if (hasUpgrades)
-        {
-            action._upgradeListener =
-                DelegateSupport.ConvertDelegate<Il2CppSystem.Action<GameSimEventCardUpgraded>>(
-                    new Action<GameSimEventCardUpgraded>(action.ObserveUpgrade)
-                );
-            Events.CardUpgradedSimEvent.AddListener(action._upgradeListener, null);
-        }
-        return action;
+    }
+
+    public async Task PlaySaleAsync()
+    {
+        if (_sale == null)
+            return;
+        await AnimateAsync(_sale, true);
+        if (_sale.CardData?.TryCast<ItemCard>() is { } sold)
+            ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
+    }
+
+    public void SubscribeUpgrades(Action<string, bool> onUpgradeObserved)
+    {
+        _observe = onUpgradeObserved;
+        _upgradeListener =
+            DelegateSupport.ConvertDelegate<Il2CppSystem.Action<GameSimEventCardUpgraded>>(
+                new Action<GameSimEventCardUpgraded>(ObserveUpgrade)
+            );
+        Events.CardUpgradedSimEvent.AddListener(_upgradeListener, null);
     }
 
     // Direct GameSim dispatch otherwise changes to Choice and removes the NPC before
     // the upgrade. Mirror PedestalState's observed drop and consume its upgrade once.
-    private static async Task PlayPedestalAsync(NetMessageGameSim sim, string target)
+    public async Task TryPlayPedestalAsync(string target)
     {
         var state = AppState.CurrentState?.TryCast<PedestalState>();
         var board = BoardManager.Instance;
@@ -112,23 +156,8 @@ internal sealed class AndroidReplayActions
                 BoardStatePresentationFeature.PedestalCollection
             )
             || item == null
-            || !sim.Data.Cards.ContainsKey(target)
+            || _transition is not { } transition
         )
-            return;
-
-        GameSimEventStateTransitioned? transition = null;
-        var appliesToTarget = false;
-        foreach (var entry in sim.Data.Events)
-        {
-            if (
-                entry?.TryCast<GameSimEventCardUpgraded>()?.InstanceId == target
-                || entry?.TryCast<GameSimEventCardEnchanted>()?.InstanceId == target
-            )
-                appliesToTarget = true;
-            if ((entry?.TryCast<GameSimEventStateTransitioned>()) is { } change)
-                transition = change;
-        }
-        if (transition == null || !appliesToTarget)
             return;
 
         if (Data.CurrentEncounterController == null)
@@ -166,23 +195,25 @@ internal sealed class AndroidReplayActions
             state.CanHandleCurrentUpgradeMessage = false;
             if (item != null)
                 item.EnableMovement(true);
+            // Native pedestal handlers can consume events before the normal dispatch.
+            ReadEvents();
         }
     }
 
     // GameSim sets NewTier immediately before this event and disposes shop cards
     // later in the same message. Only here does CanFuse see both the right tier and duplicate.
-    private void ObserveUpgrade(GameSimEventCardUpgraded upgrade)
+    private void ObserveUpgrade(GameSimEventCardUpgraded upgrade) =>
+        _observe?.Invoke(upgrade.InstanceId, ShouldDeferUpgrade(upgrade));
+
+    internal static bool ShouldDeferUpgrade(GameSimEventCardUpgraded upgrade)
     {
         var card = AndroidFullRunReplayHost.FindCard(upgrade.InstanceId);
-        if (
-            card != null
+        return card != null
             && (
                 Il2CppTheBazaar.CardExtensions.CanFuse(card)
                 || AppState.CurrentState?.TryCast<PedestalState>()?.CanHandleCurrentUpgradeMessage
                     == true
-            )
-        )
-            _skippedUpgrades.Add(upgrade.InstanceId);
+            );
     }
 
     private static ItemController? Item(string id) =>
@@ -190,11 +221,16 @@ internal sealed class AndroidReplayActions
             .TryResolveCardController(id)
             ?.TryCast<ItemController>();
 
-    public async Task FinishAsync()
+    public async Task FinishPresentationAsync(
+        bool animateMove,
+        bool waitForAnimations,
+        FullRunReplayItemRole? landRole,
+        IReadOnlyList<string> skippedUpgradeIds
+    )
     {
-        if (_move != null)
+        if (animateMove && _move != null)
             await AnimateAsync(_move, false);
-        if (_purchase != null || _fusion || _upgradeListener != null)
+        if (waitForAnimations)
         {
             var board = BoardManager.Instance;
             try
@@ -215,12 +251,15 @@ internal sealed class AndroidReplayActions
                 // A missing native animation callback must not block navigation.
             }
         }
-        var landed = _move ?? _purchase;
+        var landed =
+            landRole == FullRunReplayItemRole.Move ? _move
+            : landRole == FullRunReplayItemRole.Purchase ? _purchase
+            : null;
         if (landed != null && landed.CardData != null)
             ReplayMusicSession.TryPlay(() =>
                 landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
             );
-        foreach (var id in _skippedUpgrades)
+        foreach (var id in skippedUpgradeIds)
         {
             var card = AndroidFullRunReplayHost.FindCard(id);
             if (card == null)
@@ -266,7 +305,10 @@ internal sealed class AndroidReplayActions
         }
     }
 
-    private static void PlayButton(FullRunReplayStepKind kind)
+    public void PlayButton(FullRunReplayStepKind kind) =>
+        ReplayMusicSession.TryPlay(() => PlayNativeButton(kind));
+
+    private static void PlayNativeButton(FullRunReplayStepKind kind)
     {
         var board = BoardManager.Instance;
         if (board == null || board.soundBoardHandler == null)

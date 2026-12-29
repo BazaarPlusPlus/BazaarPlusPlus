@@ -424,7 +424,7 @@ public sealed class VoiceSubtitlesTests
 
     private sealed class BlockingRemoteSource : IRemoteCatalogSource
     {
-        private readonly TaskCompletionSource<string?> _completion = new(
+        private readonly TaskCompletionSource<RemoteCatalogDownloadResult> _completion = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         private readonly TaskCompletionSource<bool> _started = new(
@@ -433,13 +433,17 @@ public sealed class VoiceSubtitlesTests
 
         internal Task Started => _started.Task;
 
-        public ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
+        public ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
+            string? ifNoneMatch,
+            CancellationToken cancellationToken
+        )
         {
             _started.TrySetResult(true);
             return new(_completion.Task);
         }
 
-        internal void Complete(string? document) => _completion.SetResult(document);
+        internal void Complete(string? document) =>
+            _completion.SetResult(RemoteCatalogDownloadResult.Modified(document));
     }
 
     private sealed class MissingEmbeddedSource : IEmbeddedCatalogSource
@@ -453,8 +457,20 @@ public sealed class VoiceSubtitlesTests
         public ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<CatalogCacheDocument?>(null);
 
-        public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask<bool> ExistsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(false);
+
+        public ValueTask TouchAsync(
+            string? eTag,
+            DateTime utcNow,
+            CancellationToken cancellationToken
+        ) => ValueTask.CompletedTask;
+
+        public ValueTask WriteAsync(
+            string document,
+            string? eTag,
+            CancellationToken cancellationToken
+        ) => ValueTask.CompletedTask;
     }
 
     private sealed class FixedClock : ICatalogClock

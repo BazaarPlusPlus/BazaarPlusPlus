@@ -421,7 +421,7 @@
 			<string>/bin/sh</string>
 			<key>shellScript</key>
 			<string>set -eu
-/usr/bin/python3 "$BPP_REPOSITORY_ROOT/tools/package-app.py" "$TARGET_BUILD_DIR/$WRAPPER_NAME" "$BPP_RUNTIME_PLATFORM" --xcode
+/usr/bin/python3 "$BPP_REPOSITORY_ROOT/tools/package-app.py" "$TARGET_BUILD_DIR/$WRAPPER_NAME" "$BPP_RUNTIME_PLATFORM"
 </string>
 		</dict>
 		<key>E59E532974752CDEAB048F68</key>

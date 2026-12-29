@@ -65,7 +65,10 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
             .GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)!;
         var previousProfile = valueProp.GetValue(profileObservable);
 
-        var sessionType = runtime.GetType("TheBazaar.Auth.AccountSessionCoordinator", false);
+        var sessionType = runtime.GetType(
+            "TheBazaar.Auth.AccountSessionCoordinator",
+            throwOnError: true
+        )!;
         var servicesType = runtime.GetType("TheBazaar.AppFramework.Services", throwOnError: true)!;
         var serviceMap =
             (Dictionary<Type, object>)
@@ -73,13 +76,11 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
                     .GetField("_serviceMap", BindingFlags.Static | BindingFlags.Public)!
                     .GetValue(null)!;
 
-        object? existingSession = null;
-        var hadExistingSession =
-            sessionType != null && serviceMap.TryGetValue(sessionType, out existingSession);
+        var hadExistingSession = serviceMap.TryGetValue(sessionType, out var existingSession);
 
         try
         {
-            // 1. Legacy non-empty GUID is preserved verbatim on both runtimes.
+            // 1. A non-empty profile GUID takes precedence over the SDK account ID.
             var legacyGuid = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
             var profile = Activator.CreateInstance(profileType)!;
             profileType.GetField("AccountId")!.SetValue(profile, legacyGuid);
@@ -88,16 +89,10 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
 
             // 2. Guid.Empty is treated as absent.
             profileType.GetField("AccountId")!.SetValue(profile, Guid.Empty);
-            if (sessionType == null)
-            {
-                Assert.Null(BppClientCacheBridge.TryGetProfileAccountId());
-                return;
-            }
-
             serviceMap.Remove(sessionType);
             Assert.Null(BppClientCacheBridge.TryGetProfileAccountId());
 
-            // 3. On Staging, Guid.Empty falls back to AccountSessionCoordinator.AccountId (long?).
+            // 3. Guid.Empty falls back to AccountSessionCoordinator.AccountId (long?).
             var (session, setAccountId, _) = CreateStagingSession(runtime, sessionType);
             serviceMap[sessionType] = session;
 
@@ -113,30 +108,22 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
         finally
         {
             valueProp.SetValue(profileObservable, previousProfile);
-            if (sessionType != null)
-            {
-                if (hadExistingSession && existingSession != null)
-                    serviceMap[sessionType] = existingSession;
-                else
-                    serviceMap.Remove(sessionType);
-            }
+            if (hadExistingSession && existingSession != null)
+                serviceMap[sessionType] = existingSession;
+            else
+                serviceMap.Remove(sessionType);
         }
     }
 
     [Fact]
-    public void BppGameAuthBridge_detects_runtime_and_reads_sdk_access_token_on_staging()
+    public void BppGameAuthBridge_reads_the_sdk_access_token()
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
-        var sessionType = runtime.GetType("TheBazaar.Auth.AccountSessionCoordinator", false);
+        var sessionType = runtime.GetType(
+            "TheBazaar.Auth.AccountSessionCoordinator",
+            throwOnError: true
+        )!;
 
-        if (sessionType == null)
-        {
-            Assert.True(BppGameAuthBridge.HasLegacyAuthRuntime());
-            Assert.False(BppGameAuthBridge.HasSdkAuthRuntime());
-            return;
-        }
-
-        Assert.False(BppGameAuthBridge.HasLegacyAuthRuntime());
         Assert.True(BppGameAuthBridge.HasSdkAuthRuntime());
 
         var servicesType = runtime.GetType("TheBazaar.AppFramework.Services", throwOnError: true)!;
@@ -183,9 +170,10 @@ public sealed class BazaarSdkAccountAuthCompatibilityTests
     public void Ranking_sync_refreshes_live_hero_rating_even_when_peak_object_is_unchanged()
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
-        var sessionType = runtime.GetType("TheBazaar.Auth.AccountSessionCoordinator", false);
-        if (sessionType == null)
-            return; // Legacy ClientCache.Rank builds have no SDK.
+        var sessionType = runtime.GetType(
+            "TheBazaar.Auth.AccountSessionCoordinator",
+            throwOnError: true
+        )!;
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         var services =
             (Dictionary<Type, object>)

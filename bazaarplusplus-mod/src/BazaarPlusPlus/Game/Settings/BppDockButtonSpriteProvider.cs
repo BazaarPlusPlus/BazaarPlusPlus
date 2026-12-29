@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.NativeSkin;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using UnityEngine;
@@ -86,33 +87,17 @@ internal static class BppDockButtonSpriteProvider
             return null;
         }
 
-        using var bytes = new MemoryStream();
-        stream.CopyTo(bytes);
-
-        var texture = new Texture2D(2, 2, TextureFormat.ARGB32, mipChain: false)
+        var sprite = DesktopNativeSkin.DecodeSprite(
+            stream,
+            $"BPP_{spriteName}_Texture",
+            format: TextureFormat.ARGB32
+        );
+        if (sprite == null)
         {
-            name = $"BPP_{spriteName}_Texture",
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-        };
-
-        if (!texture.LoadImage(bytes.ToArray(), markNonReadable: false))
-        {
-            UnityEngine.Object.Destroy(texture);
             ReportDegraded(SettingsLogReasonCode.ResourceDecodeFailed, resourceId);
             return null;
         }
-
-        var sprite = Sprite.Create(
-            texture,
-            new Rect(0f, 0f, texture.width, texture.height),
-            new Vector2(0.5f, 0.5f),
-            100f,
-            extrude: 0u,
-            SpriteMeshType.FullRect
-        );
         sprite.name = $"BPP_{spriteName}_Sprite";
-        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
         return sprite;
     }
 

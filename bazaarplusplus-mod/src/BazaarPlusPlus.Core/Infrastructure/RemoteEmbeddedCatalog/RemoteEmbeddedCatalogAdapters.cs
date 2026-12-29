@@ -5,7 +5,7 @@ using System.Text;
 
 namespace BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 
-public sealed class FileCatalogCache : IETagLocalCatalogCache
+public sealed class FileCatalogCache : ILocalCatalogCache
 {
     private static readonly UTF8Encoding Utf8NoBom = new(false);
     private readonly string _filePath;
@@ -45,9 +45,6 @@ public sealed class FileCatalogCache : IETagLocalCatalogCache
         cancellationToken.ThrowIfCancellationRequested();
         return new ValueTask<bool>(File.Exists(_filePath));
     }
-
-    public ValueTask WriteAsync(string document, CancellationToken cancellationToken) =>
-        WriteAsync(document, eTag: null, cancellationToken);
 
     public ValueTask WriteAsync(
         string document,
@@ -169,7 +166,7 @@ public sealed class AssemblyResourceCatalogSource : IEmbeddedCatalogSource
         );
 }
 
-public sealed class HttpRemoteCatalogSource : IConditionalRemoteCatalogSource
+public sealed class HttpRemoteCatalogSource : IRemoteCatalogSource
 {
     private readonly HttpClient _client;
     private readonly string _url;
@@ -180,13 +177,6 @@ public sealed class HttpRemoteCatalogSource : IConditionalRemoteCatalogSource
         _url = string.IsNullOrWhiteSpace(url)
             ? throw new ArgumentException("A remote URL is required.", nameof(url))
             : url;
-    }
-
-    public async ValueTask<string?> DownloadAsync(CancellationToken cancellationToken)
-    {
-        var result = await DownloadAsync(ifNoneMatch: null, cancellationToken)
-            .ConfigureAwait(false);
-        return result.Document;
     }
 
     public async ValueTask<RemoteCatalogDownloadResult> DownloadAsync(

@@ -6,7 +6,7 @@ import {
   assemblyRefs,
   reachableInteropAssemblies
 } from './pe-assembly-refs.ts';
-import { peFixture } from './pe-fixture.ts';
+import { peFixture } from './test-support/pe-fixture.ts';
 
 test.each([false, true])(
   'reads unique sorted AssemblyRefs (PE32+ %s)',

@@ -301,7 +301,25 @@ public sealed class IosCompositionTests
                         "ProcessQueuedShows"
                     )
             );
-            var graphics = build.Type("BazaarPlusPlus.Host.TouchGraphics").Instructions;
+            var coordinator = build.Type("BazaarPlusPlus.Host.TouchGraphics").Instructions;
+            foreach (
+                var method in new[]
+                {
+                    "ReadFrameInput",
+                    "ApplyFrameRate",
+                    "ApplyQualityAndScale",
+                    "RestoreOnDispose",
+                }
+            )
+                Assert.Contains(
+                    coordinator,
+                    op => op.Targets("BazaarPlusPlus.Host.ITouchGraphicsHost", method)
+                );
+            Assert.DoesNotContain(
+                coordinator,
+                op => op.Targets("UnityEngine.Screen", "SetResolution")
+            );
+            var graphics = build.Type("BazaarPlusPlus.Host.UnityTouchGraphicsHost").Instructions;
             Assert.Contains(
                 graphics,
                 op => op.Targets("UnityEngine.Application", "set_targetFrameRate")
@@ -323,7 +341,7 @@ public sealed class IosCompositionTests
                 op => op.Targets("UnityEngine.Screen", "SetResolution")
             );
             var hasInput = build
-                .Type("BazaarPlusPlus.Host.TouchGraphics")
+                .Type("BazaarPlusPlus.Host.UnityTouchGraphicsHost")
                 .Methods.Single(m => m.Name == "HasInput")
                 .Instructions;
             Assert.True(

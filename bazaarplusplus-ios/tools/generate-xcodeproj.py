@@ -64,7 +64,7 @@ def generate():
                   outputPaths=[], runOnlyForDeploymentPostprocessing=0, shellPath='/bin/sh',
                   shellScript='set -eu\n'
                   '/usr/bin/python3 "$BPP_REPOSITORY_ROOT/tools/package-app.py" '
-                  '"$TARGET_BUILD_DIR/$WRAPPER_NAME" "$BPP_RUNTIME_PLATFORM" --xcode\n')
+                  '"$TARGET_BUILD_DIR/$WRAPPER_NAME" "$BPP_RUNTIME_PLATFORM"\n')
     settings = {
         'PRODUCT_NAME': PRODUCT, 'PRODUCT_BUNDLE_IDENTIFIER': BUNDLE_ID,
         'INFOPLIST_FILE': 'Resources/Info.plist', 'CODE_SIGN_STYLE': 'Automatic',

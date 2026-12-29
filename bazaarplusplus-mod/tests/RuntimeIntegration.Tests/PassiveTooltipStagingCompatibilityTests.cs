@@ -1,14 +1,13 @@
 #nullable enable
 
-using System.Collections;
 using System.Reflection;
 using System.Runtime.Loader;
-using System.Text;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Patches.CollectionPanel;
 using BazaarPlusPlus.Patches.Tooltips;
 using HarmonyLib;
+using TheBazaar.Tooltips;
 using Xunit;
 
 namespace RuntimeIntegration.Tests;
@@ -92,30 +91,15 @@ public sealed class PassiveTooltipStagingCompatibilityTests
             modifiers: null
         );
 
-        if (parameterlessGetPassive != null)
-        {
-            Assert.True(CollectionTierTooltipPreview.HasSegmentPassiveRenderer);
-            Assert.False(CollectionTierTooltipPreview.HasLegacyPassiveRenderer);
-        }
-        else
-        {
-            Assert.True(CollectionTierTooltipPreview.HasLegacyPassiveRenderer);
-            Assert.False(CollectionTierTooltipPreview.HasSegmentPassiveRenderer);
-        }
+        Assert.NotNull(parameterlessGetPassive);
+        Assert.Equal(typeof(List<TooltipSegment>), parameterlessGetPassive.ReturnType);
     }
 
     [Fact]
-    public void ExtractPassiveText_and_HasPassiveText_support_string_and_TooltipSegment_lists()
+    public void ExtractPassiveText_and_HasPassiveText_support_TooltipSegment_lists()
     {
         Assert.Equal(string.Empty, NativePassiveTooltipInterop.ExtractPassiveText(null));
         Assert.False(NativePassiveTooltipInterop.HasPassiveText(null));
-
-        Assert.Equal(
-            "Legacy passive",
-            NativePassiveTooltipInterop.ExtractPassiveText("Legacy passive")
-        );
-        Assert.True(NativePassiveTooltipInterop.HasPassiveText("Legacy passive"));
-        Assert.False(NativePassiveTooltipInterop.HasPassiveText(string.Empty));
 
         var segments = CreateSegmentList(
             ("   ", false, false),
@@ -136,11 +120,7 @@ public sealed class PassiveTooltipStagingCompatibilityTests
     [Fact]
     public void Segment_factory_and_WithText_preserve_metadata_including_staging_flags()
     {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
-        var hasStagingFlags = segmentType.GetField("WorksFromStash") != null;
-
-        var original = CreateSegment(
+        var original = NativePassiveTooltipInterop.CreateSegment(
             "Original text",
             attribute: ECardAttributeType.DamageAmount,
             value: 15f,
@@ -148,59 +128,18 @@ public sealed class PassiveTooltipStagingCompatibilityTests
             shouldDim: true,
             worksFromStash: true
         );
-        var updated = InvokeStatic(
-            typeof(NativePassiveTooltipInterop),
-            "WithText",
-            [original, "Updated text"]
-        )!;
-
-        Assert.Equal("Updated text", ReadField(updated, "Text"));
-        Assert.Equal(ECardAttributeType.DamageAmount, ReadField(updated, "Attribute"));
-        Assert.Equal(15f, ReadField(updated, "Value"));
-        Assert.Equal(4, ReadField(updated, "AttributeCharacterIndex"));
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [updated])!
-        );
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetWorksFromStash", [updated])!
-        );
+        var updated = NativePassiveTooltipInterop.WithText(original, "Updated text");
+        Assert.Equal("Updated text", updated.Text);
+        Assert.Equal(ECardAttributeType.DamageAmount, updated.Attribute);
+        Assert.Equal(15f, updated.Value);
+        Assert.Equal(4, updated.AttributeCharacterIndex);
+        Assert.True(updated.ShouldDim);
+        Assert.True(updated.WorksFromStash);
     }
 
     [Fact]
-    public void PackageMerchantSummary_appends_to_both_legacy_tuple_and_segment_lists_preserving_flags()
+    public void PackageMerchantSummary_appends_to_segment_lists_preserving_flags()
     {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
-        var hasStagingFlags = segmentType.GetField("WorksFromStash") != null;
-
-        // Legacy ValueTuple<StringBuilder, TooltipSegment?> path
-        var nullableSegmentType = typeof(Nullable<>).MakeGenericType(segmentType);
-        var tupleType = typeof(ValueTuple<,>).MakeGenericType(
-            typeof(StringBuilder),
-            nullableSegmentType
-        );
-        var emptyTuple = Activator.CreateInstance(tupleType, new StringBuilder(), null)!;
-        Assert.False(
-            NativePassiveTooltipInterop.TryAppendPackageMerchantSummary(
-                emptyTuple,
-                "Pol: Sells Large items"
-            )
-        );
-
-        var legacyBuilder = new StringBuilder("Get an item from Pol\n");
-        var legacyTuple = Activator.CreateInstance(tupleType, legacyBuilder, null)!;
-        Assert.True(
-            NativePassiveTooltipInterop.TryAppendPackageMerchantSummary(
-                legacyTuple,
-                "Pol: Sells Large items"
-            )
-        );
-        Assert.Contains("Get an item from Pol", legacyBuilder.ToString());
-        Assert.Contains("Pol: Sells Large items", legacyBuilder.ToString());
-
-        // Staging List<TooltipSegment> path
         var emptyList = CreateSegmentList(("   ", false, false));
         Assert.False(
             NativePassiveTooltipInterop.TryAppendPackageMerchantSummary(
@@ -220,35 +159,17 @@ public sealed class PassiveTooltipStagingCompatibilityTests
             )
         );
 
-        var list = (IList)segments;
-        Assert.Equal("Intro line", ReadField(list[0]!, "Text"));
-        var updatedSegment = list[1]!;
-        var updatedText = Assert.IsType<string>(ReadField(updatedSegment, "Text"));
-        Assert.Contains("Get an item from Pol", updatedText);
-        Assert.Contains("Pol: Sells Large items", updatedText);
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)
-                InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [updatedSegment])!
-        );
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)
-                InvokeStatic(
-                    typeof(NativePassiveTooltipInterop),
-                    "GetWorksFromStash",
-                    [updatedSegment]
-                )!
-        );
+        Assert.Equal("Intro line", segments[0].Text);
+        var updated = segments[1];
+        Assert.Contains("Get an item from Pol", updated.Text);
+        Assert.Contains("Pol: Sells Large items", updated.Text);
+        Assert.True(updated.ShouldDim);
+        Assert.True(updated.WorksFromStash);
     }
 
     [Fact]
     public void CollectionTierTooltipPreview_merges_passive_segments_and_preserves_stash_and_dim_flags()
     {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
-        var hasStagingFlags = segmentType.GetField("WorksFromStash") != null;
-
         var originalSegments = CreateSegmentList(("Gain 1 Gold", true, true));
         var tiers = new[] { ETier.Bronze, ETier.Silver };
         var variants = new IReadOnlyList<CollectionTierTooltipPreview.SegmentSnapshot>[]
@@ -264,60 +185,25 @@ public sealed class PassiveTooltipStagingCompatibilityTests
             ],
         };
 
-        var mergeMethod = typeof(CollectionTierTooltipPreview).GetMethod(
-            "MergeCapturedSegments",
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-        )!;
-        mergeMethod.Invoke(null, [tiers, variants, originalSegments]);
-
-        var list = (IList)originalSegments;
-        Assert.Equal(2, list.Count);
-        var firstText = Assert.IsType<string>(ReadField(list[0]!, "Text"));
-        Assert.Contains("1", firstText);
-        Assert.Contains("2", firstText);
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [list[0]!])!
-        );
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)
-                InvokeStatic(typeof(NativePassiveTooltipInterop), "GetWorksFromStash", [list[0]!])!
-        );
-
-        Assert.Equal("Extra silver passive", ReadField(list[1]!, "Text"));
-        Assert.False(
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [list[1]!])!
-        );
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)
-                InvokeStatic(typeof(NativePassiveTooltipInterop), "GetWorksFromStash", [list[1]!])!
-        );
+        CollectionTierTooltipPreview.MergeCapturedSegments(tiers, variants, originalSegments);
+        Assert.Equal(2, originalSegments.Count);
+        Assert.Contains("1", originalSegments[0].Text);
+        Assert.Contains("2", originalSegments[0].Text);
+        Assert.True(originalSegments[0].ShouldDim);
+        Assert.True(originalSegments[0].WorksFromStash);
+        Assert.Equal("Extra silver passive", originalSegments[1].Text);
+        Assert.False(originalSegments[1].ShouldDim);
+        Assert.True(originalSegments[1].WorksFromStash);
     }
 
     [Fact]
     public void CollectionTierTooltipPreview_uses_contributor_flags_when_original_segment_is_blank_and_keeps_nested_list()
     {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
-        var nestedType = runtime.GetType(
-            "TheBazaar.Tooltips.TooltipNestedSegment",
-            throwOnError: true
-        )!;
-        var hasStagingFlags = segmentType.GetField("WorksFromStash") != null;
-
-        var originalNestedList = Activator.CreateInstance(
-            typeof(List<>).MakeGenericType(nestedType)
-        )!;
-        var originalSegment = InvokeStatic(
-            typeof(NativePassiveTooltipInterop),
-            "CreateSegment",
-            [" ", null, null, -1, originalNestedList, false, false]
-        )!;
-        var originalSegments = (IList)
-            Activator.CreateInstance(typeof(List<>).MakeGenericType(segmentType))!;
-        originalSegments.Add(originalSegment);
+        var originalNestedList = new List<TooltipNestedSegment>();
+        var originalSegments = new List<TooltipSegment>
+        {
+            NativePassiveTooltipInterop.CreateSegment(" ", nestedSegments: originalNestedList),
+        };
 
         var tiers = new[] { ETier.Bronze, ETier.Silver };
         var variants = new IReadOnlyList<CollectionTierTooltipPreview.SegmentSnapshot>[]
@@ -326,24 +212,12 @@ public sealed class PassiveTooltipStagingCompatibilityTests
             [new CollectionTierTooltipPreview.SegmentSnapshot("Ability", true, true)],
         };
 
-        var mergeMethod = typeof(CollectionTierTooltipPreview).GetMethod(
-            "MergeCapturedSegments",
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-        )!;
-        mergeMethod.Invoke(null, [tiers, variants, originalSegments]);
-
-        Assert.Single(originalSegments);
-        var merged = originalSegments[0]!;
-        Assert.Equal("Ability", ReadField(merged, "Text"));
-        Assert.Same(originalNestedList, ReadField(merged, "NestedSegements"));
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetShouldDim", [merged])!
-        );
-        Assert.Equal(
-            hasStagingFlags,
-            (bool)InvokeStatic(typeof(NativePassiveTooltipInterop), "GetWorksFromStash", [merged])!
-        );
+        CollectionTierTooltipPreview.MergeCapturedSegments(tiers, variants, originalSegments);
+        var merged = Assert.Single(originalSegments);
+        Assert.Equal("Ability", merged.Text);
+        Assert.Same(originalNestedList, merged.NestedSegements);
+        Assert.True(merged.ShouldDim);
+        Assert.True(merged.WorksFromStash);
     }
 
     private static void VerifyPostfixContract(Type patchType, MethodInfo target)
@@ -397,51 +271,16 @@ public sealed class PassiveTooltipStagingCompatibilityTests
         }
     }
 
-    private static object CreateSegmentList(
+    private static List<TooltipSegment> CreateSegmentList(
         params (string Text, bool ShouldDim, bool WorksFromStash)[] items
-    )
-    {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var segmentType = runtime.GetType("TheBazaar.Tooltips.TooltipSegment", throwOnError: true)!;
-        var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(segmentType))!;
-        foreach (var item in items)
-            list.Add(
-                CreateSegment(
+    ) =>
+        items
+            .Select(item =>
+                NativePassiveTooltipInterop.CreateSegment(
                     item.Text,
                     shouldDim: item.ShouldDim,
                     worksFromStash: item.WorksFromStash
                 )
-            );
-        return list;
-    }
-
-    private static object CreateSegment(
-        string text,
-        ECardAttributeType? attribute = null,
-        float? value = null,
-        int attributeCharacterIndex = -1,
-        bool shouldDim = false,
-        bool worksFromStash = false
-    ) =>
-        InvokeStatic(
-            typeof(NativePassiveTooltipInterop),
-            "CreateSegment",
-            [text, attribute, value, attributeCharacterIndex, null, shouldDim, worksFromStash]
-        )!;
-
-    private static object? InvokeStatic(Type type, string methodName, object?[] args) =>
-        type.GetMethod(
-                    methodName,
-                    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-                )!
-            .Invoke(null, args);
-
-    private static object? ReadField(object instance, string fieldName) =>
-        instance
-            .GetType()
-            .GetField(
-                fieldName,
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-            )!
-            .GetValue(instance);
+            )
+            .ToList();
 }

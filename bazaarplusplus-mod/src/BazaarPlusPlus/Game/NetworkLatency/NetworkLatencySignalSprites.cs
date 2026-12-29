@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.NativeSkin;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.NetworkLatency;
@@ -62,33 +63,9 @@ internal static class NetworkLatencySignalSprites
         if (stream == null)
             return null;
 
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, mipChain: false)
-        {
-            name = "BPP_NetworkLatency_" + spriteName,
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-            hideFlags = HideFlags.DontUnloadUnusedAsset,
-        };
-        if (!texture.LoadImage(buffer.ToArray(), markNonReadable: false))
-        {
-            UnityEngine.Object.Destroy(texture);
-            return null;
-        }
-
-        var sprite = Sprite.Create(
-            texture,
-            new Rect(0f, 0f, texture.width, texture.height),
-            new Vector2(0.5f, 0.5f),
-            100f,
-            0u,
-            SpriteMeshType.FullRect
-        );
-        sprite.name = "BPP_NetworkLatency_" + spriteName + "_Sprite";
-        sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
-        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+        var sprite = DesktopNativeSkin.DecodeSprite(stream, "BPP_NetworkLatency_" + spriteName);
+        if (sprite != null)
+            sprite.name = "BPP_NetworkLatency_" + spriteName + "_Sprite";
         return sprite;
     }
 }

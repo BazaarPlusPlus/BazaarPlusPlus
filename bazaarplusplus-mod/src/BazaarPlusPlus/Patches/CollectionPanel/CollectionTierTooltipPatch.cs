@@ -1,5 +1,4 @@
 #nullable enable
-using System.Text;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
@@ -41,17 +40,14 @@ internal static class CollectionTierPassiveTooltipPatch
 {
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
-    private static void Postfix(CardTooltipData __instance, object? __result)
+    private static void Postfix(CardTooltipData __instance, List<TooltipSegment> __result)
     {
         if (CollectionTierTooltipPreview.IsRenderingVariant)
             return;
 
         try
         {
-            if (__result is List<TooltipSegment> segments)
-                CollectionTierTooltipPreview.MergePassiveSegments(__instance, segments);
-            else if (__result is ValueTuple<StringBuilder, TooltipSegment?> legacyResult)
-                CollectionTierTooltipPreview.MergePassiveLegacy(__instance, legacyResult);
+            CollectionTierTooltipPreview.MergePassiveSegments(__instance, __result);
         }
         catch (Exception ex)
         {

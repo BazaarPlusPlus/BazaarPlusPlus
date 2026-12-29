@@ -1,7 +1,6 @@
 #nullable enable
 #pragma warning disable CS0436
 
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 using BazaarGameShared.Domain.Core.Types;
@@ -13,24 +12,6 @@ namespace BazaarPlusPlus.GameInterop.Tooltips;
 
 internal static class NativePassiveTooltipInterop
 {
-    private delegate TooltipSegment SegmentCreator(
-        string text,
-        ECardAttributeType? attribute,
-        float? value,
-        int attributeCharacterIndex,
-        List<TooltipNestedSegment>? nestedSegments,
-        bool shouldDim,
-        bool worksFromStash
-    );
-
-    private static readonly SegmentCreator CreateSegmentDelegate = BuildSegmentCreator();
-    private static readonly Func<TooltipSegment, bool> ReadShouldDim = BuildBoolFieldReader(
-        "ShouldDim"
-    );
-    private static readonly Func<TooltipSegment, bool> ReadWorksFromStash = BuildBoolFieldReader(
-        "WorksFromStash"
-    );
-
     internal static TooltipSegment CreateSegment(
         string text,
         ECardAttributeType? attribute = null,
@@ -40,7 +21,7 @@ internal static class NativePassiveTooltipInterop
         bool shouldDim = false,
         bool worksFromStash = false
     ) =>
-        CreateSegmentDelegate(
+        new TooltipSegment(
             text,
             attribute,
             value,
@@ -51,7 +32,7 @@ internal static class NativePassiveTooltipInterop
         );
 
     internal static TooltipSegment WithText(TooltipSegment original, string text) =>
-        WithTextAndFlags(original, text, ReadShouldDim(original), ReadWorksFromStash(original));
+        WithTextAndFlags(original, text, original.ShouldDim, original.WorksFromStash);
 
     internal static TooltipSegment WithTextAndFlags(
         TooltipSegment original,
@@ -59,7 +40,7 @@ internal static class NativePassiveTooltipInterop
         bool shouldDim,
         bool worksFromStash
     ) =>
-        CreateSegmentDelegate(
+        new TooltipSegment(
             text,
             original.Attribute,
             original.Value,
@@ -69,16 +50,9 @@ internal static class NativePassiveTooltipInterop
             worksFromStash
         );
 
-    internal static bool GetShouldDim(TooltipSegment segment) => ReadShouldDim(segment);
-
-    internal static bool GetWorksFromStash(TooltipSegment segment) => ReadWorksFromStash(segment);
-
-    internal static string ExtractPassiveText(object? passiveArg)
+    internal static string ExtractPassiveText(IReadOnlyList<TooltipSegment>? segments)
     {
-        if (passiveArg is string text)
-            return text;
-
-        if (passiveArg is not IReadOnlyList<TooltipSegment> segments || segments.Count == 0)
+        if (segments == null || segments.Count == 0)
             return string.Empty;
 
         StringBuilder? builder = null;
@@ -97,12 +71,9 @@ internal static class NativePassiveTooltipInterop
         return builder?.ToString() ?? string.Empty;
     }
 
-    internal static bool HasPassiveText(object? passiveArg)
+    internal static bool HasPassiveText(IReadOnlyList<TooltipSegment>? segments)
     {
-        if (passiveArg is string text)
-            return !string.IsNullOrEmpty(text);
-
-        if (passiveArg is not IReadOnlyList<TooltipSegment> segments)
+        if (segments == null)
             return false;
 
         for (var i = 0; i < segments.Count; i++)
@@ -114,39 +85,23 @@ internal static class NativePassiveTooltipInterop
         return false;
     }
 
-    internal static bool TryAppendPackageMerchantSummary(object? passiveResult, string summary)
+    internal static bool TryAppendPackageMerchantSummary(
+        List<TooltipSegment>? segments,
+        string summary
+    )
     {
-        if (passiveResult is ValueTuple<StringBuilder, TooltipSegment?> legacyResult)
+        if (segments == null)
+            return false;
+        for (var i = segments.Count - 1; i >= 0; i--)
         {
-            if (legacyResult.Item1 == null || legacyResult.Item1.Length == 0)
-                return false;
-
-            PackageMerchantSummaryText.AppendToPassiveBlock(legacyResult.Item1, summary);
-            return true;
-        }
-
-        if (passiveResult is List<TooltipSegment> segments)
-        {
-            var lastIndex = -1;
-            for (var i = segments.Count - 1; i >= 0; i--)
-            {
-                if (!string.IsNullOrWhiteSpace(segments[i].Text))
-                {
-                    lastIndex = i;
-                    break;
-                }
-            }
-
-            if (lastIndex < 0)
-                return false;
-
-            var last = segments[lastIndex];
+            var last = segments[i];
+            if (string.IsNullOrWhiteSpace(last.Text))
+                continue;
             var builder = new StringBuilder(last.Text);
             PackageMerchantSummaryText.AppendToPassiveBlock(builder, summary);
-            segments[lastIndex] = WithText(last, builder.ToString());
+            segments[i] = WithText(last, builder.ToString());
             return true;
         }
-
         return false;
     }
 
@@ -210,103 +165,5 @@ internal static class NativePassiveTooltipInterop
                 [typeof(bool)],
                 modifiers: null
             );
-    }
-
-    private static SegmentCreator BuildSegmentCreator()
-    {
-        var sevenParamCtor = typeof(TooltipSegment).GetConstructor([
-            typeof(string),
-            typeof(ECardAttributeType?),
-            typeof(float?),
-            typeof(int),
-            typeof(List<TooltipNestedSegment>),
-            typeof(bool),
-            typeof(bool),
-        ]);
-        var fiveParamCtor = typeof(TooltipSegment).GetConstructor([
-            typeof(string),
-            typeof(ECardAttributeType?),
-            typeof(float?),
-            typeof(int),
-            typeof(List<TooltipNestedSegment>),
-        ]);
-
-        var textParam = Expression.Parameter(typeof(string), "text");
-        var attrParam = Expression.Parameter(typeof(ECardAttributeType?), "attribute");
-        var valueParam = Expression.Parameter(typeof(float?), "value");
-        var indexParam = Expression.Parameter(typeof(int), "attributeCharacterIndex");
-        var nestedParam = Expression.Parameter(
-            typeof(List<TooltipNestedSegment>),
-            "nestedSegments"
-        );
-        var shouldDimParam = Expression.Parameter(typeof(bool), "shouldDim");
-        var worksFromStashParam = Expression.Parameter(typeof(bool), "worksFromStash");
-
-        if (sevenParamCtor != null)
-        {
-            var body = Expression.New(
-                sevenParamCtor,
-                textParam,
-                attrParam,
-                valueParam,
-                indexParam,
-                nestedParam,
-                shouldDimParam,
-                worksFromStashParam
-            );
-            return Expression
-                .Lambda<SegmentCreator>(
-                    body,
-                    textParam,
-                    attrParam,
-                    valueParam,
-                    indexParam,
-                    nestedParam,
-                    shouldDimParam,
-                    worksFromStashParam
-                )
-                .Compile();
-        }
-
-        if (fiveParamCtor != null)
-        {
-            var body = Expression.New(
-                fiveParamCtor,
-                textParam,
-                attrParam,
-                valueParam,
-                indexParam,
-                nestedParam
-            );
-            return Expression
-                .Lambda<SegmentCreator>(
-                    body,
-                    textParam,
-                    attrParam,
-                    valueParam,
-                    indexParam,
-                    nestedParam,
-                    shouldDimParam,
-                    worksFromStashParam
-                )
-                .Compile();
-        }
-
-        throw new MissingMethodException(typeof(TooltipSegment).FullName, ".ctor");
-    }
-
-    private static Func<TooltipSegment, bool> BuildBoolFieldReader(string fieldName)
-    {
-        var field = typeof(TooltipSegment).GetField(
-            fieldName,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-        );
-        if (field == null || field.FieldType != typeof(bool))
-            return static _ => false;
-
-        var segmentParam = Expression.Parameter(typeof(TooltipSegment), "segment");
-        return Expression
-            .Lambda<Func<TooltipSegment, bool>>(Expression.Field(segmentParam, field), segmentParam)
-            .Compile();
     }
 }

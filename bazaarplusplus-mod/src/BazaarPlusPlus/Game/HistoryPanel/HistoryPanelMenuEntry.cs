@@ -1,5 +1,6 @@
 #nullable enable
 using System.Runtime.CompilerServices;
+using BazaarPlusPlus.GameInterop.NativeSkin;
 using TheBazaar.UI;
 using TheBazaar.UI.Menu;
 using UnityEngine;
@@ -72,20 +73,7 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
         );
         if (stream == null)
             return null;
-        using var bytes = new System.IO.MemoryStream();
-        stream.CopyTo(bytes);
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        if (!texture.LoadImage(bytes.ToArray()))
-        {
-            UnityEngine.Object.Destroy(texture);
-            return null;
-        }
-        _icon = Sprite.Create(
-            texture,
-            new Rect(0, 0, texture.width, texture.height),
-            new Vector2(.5f, .5f)
-        );
-        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+        _icon = DesktopNativeSkin.DecodeSprite(stream, mesh: SpriteMeshType.Tight);
         return _icon;
     }
 

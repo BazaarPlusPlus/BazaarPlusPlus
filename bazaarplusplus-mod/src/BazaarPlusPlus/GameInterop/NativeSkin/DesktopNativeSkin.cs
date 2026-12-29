@@ -277,15 +277,29 @@ internal static class DesktopNativeSkin
         using var stream = typeof(DesktopNativeSkin).Assembly.GetManifestResourceStream(resource);
         if (stream == null)
             return null;
+        return DecodeSprite(stream, name, pixelsPerUnit, border);
+    }
+
+    internal static Sprite? DecodeSprite(
+        Stream stream,
+        string? name = null,
+        float pixelsPerUnit = 100f,
+        float border = 0f,
+        TextureFormat format = TextureFormat.RGBA32,
+        SpriteMeshType mesh = SpriteMeshType.FullRect
+    )
+    {
         using var bytes = new MemoryStream();
         stream.CopyTo(bytes);
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+        var texture = new Texture2D(2, 2, format, false)
         {
-            name = name,
             filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
+            wrapMode =
+                mesh == SpriteMeshType.Tight ? TextureWrapMode.Repeat : TextureWrapMode.Clamp,
             hideFlags = HideFlags.DontUnloadUnusedAsset,
         };
+        if (name != null)
+            texture.name = name;
         if (!texture.LoadImage(bytes.ToArray()))
         {
             UnityEngine.Object.Destroy(texture);
@@ -297,7 +311,7 @@ internal static class DesktopNativeSkin
             new Vector2(.5f, .5f),
             pixelsPerUnit,
             0,
-            SpriteMeshType.FullRect,
+            mesh,
             Vector4.one * border
         );
         sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;

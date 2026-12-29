@@ -16,4 +16,4 @@
 
 - oxlint、oxfmt、类型检查后端（`tsrs`）和 Vitest 的版本由 `vite-plus` 决定，不能在项目里单独升。升 TypeScript 主版本时，要换成支持它的 `vite-plus`。
 - Dependabot 不改 `npm:` 别名，所以只有根目录的 Dependabot 跟踪 `vite-plus`。它开 PR 后，`.github/workflows/vite-plus-sync.yml` 把版本写进各项目和别名，用 deploy key（secret `VITE_PLUS_SYNC_SSH_KEY`）推回 PR 分支，因为 `GITHUB_TOKEN` 的推送不会触发检查。`scripts/vite-plus.test.ts` 拦住任何不一致。手动升级时改根目录版本，再运行 `just vite-plus-sync`。
-- 格式选项在三处：`scripts/web-vite.ts` 的 `webFmt`、根 `vite.config.ts` 的 `fmt` 块，以及 server 和 bot 的 `.oxfmtrc.json`。没有测试比较这三处，改时要一起改。
+- 格式选项在三处：`scripts/web-vite.ts` 的 `webFmt`、根 `vite.config.ts` 的 `fmt` 块，以及 server 和 bot 的 `.oxfmtrc.json`。`scripts/workspace-topology.test.ts` 检查三处的格式选项是否一致。

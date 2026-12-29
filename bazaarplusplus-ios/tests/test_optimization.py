@@ -2,6 +2,7 @@ import importlib.util
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -14,10 +15,12 @@ TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 def load(name):
     spec = importlib.util.spec_from_file_location(name, TOOLS / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
+unity_assets = load('unity_assets')
 astc = load('transcode-astc')
 ipa = load('package-ipa')
 stage = load('stage-bundled-game')
@@ -232,11 +235,11 @@ class OptimizationTests(unittest.TestCase):
     def test_parse_workers(self):
         default = min(os.cpu_count() or 1, 16)
         for raw in ('', '   ', '0', '00', '+0', '-0'):
-            self.assertEqual(astc.parse_workers(raw), default)
-        self.assertEqual(astc.parse_workers('6'), 6)
-        for bad in ('-3', 'abc'):
+            self.assertEqual(unity_assets.parse_workers(raw), default)
+        self.assertEqual(unity_assets.parse_workers('6'), 6)
+        for bad in ('-3', 'abc', '1.5'):
             with self.assertRaises(ValueError):
-                astc.parse_workers(bad)
+                unity_assets.parse_workers(bad)
 
     def test_collect_texture_metadata_scopes_by_serialized_file(self):
         class FakeFile:

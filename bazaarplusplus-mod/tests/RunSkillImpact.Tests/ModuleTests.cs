@@ -124,7 +124,7 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameSim(income);
         Assert.Null(module.TryGetRecord("s"));
         _bus.Publish(new RunInitializedObserved { RunId = "../run:/bad*" });
-        Assert.Equal(3, module.TryGetRecord("s")!.ExtraIncomeGold);
+        Assert.Equal(3, module.TryGetRecord("s")!.Total(RunSkillImpactKind.Income));
         module.ObserveCombatSim(
             new([new([new("Gold", 1, 4)], [Execute("s")])], true, true, "combat")
         );
@@ -135,13 +135,13 @@ public sealed class ModuleTests : Fixture, IDisposable
         module = Start("../run:/bad*");
         Assert.Equal(3, module.TryGetRecord("s")!.Total(Kind.PermanentAttribute));
         module.ObserveGameSim(income);
-        Assert.Equal(3, module.TryGetRecord("s")!.ExtraIncomeGold);
+        Assert.Equal(3, module.TryGetRecord("s")!.Total(RunSkillImpactKind.Income));
         module.ObserveGameSim(income with { MessageId = "next" });
-        Assert.Equal(6, module.TryGetRecord("s")!.ExtraIncomeGold);
+        Assert.Equal(6, module.TryGetRecord("s")!.Total(RunSkillImpactKind.Income));
         module.ObserveGameStateSync(sync);
         module.ObserveGameStateSync(sync);
         module.ObserveGameSim(income with { MessageId = "final" });
-        Assert.Equal(9, module.TryGetRecord("s")!.ExtraIncomeGold);
+        Assert.Equal(9, module.TryGetRecord("s")!.Total(RunSkillImpactKind.Income));
         Exit(RunExitKind.Completed);
         module.Flush();
         Assert.False(
@@ -188,9 +188,7 @@ public sealed class ModuleTests : Fixture, IDisposable
         module.ObserveGameSim(new([Execute("s")], "0"));
         Assert.Equal(256, module.TryGetRecord("s")!.Entries.Count);
         module.Flush();
-        Assert.True(
-            RunSkillImpactStateStore.FromDataRoot(_root.FullName).TryLoad("run", out var state)
-        );
+        Assert.True(new RunSkillImpactStateStore(DirectoryPath).TryLoad("run", out var state));
         Assert.Equal(64, state!.MessageIds.Count);
         module.Stop();
     }

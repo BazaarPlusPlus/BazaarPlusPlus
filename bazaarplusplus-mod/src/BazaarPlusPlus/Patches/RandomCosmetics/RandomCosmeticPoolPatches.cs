@@ -1,8 +1,6 @@
 #nullable enable
 using System.Reflection;
 using BazaarGameShared;
-using BazaarGameShared.Domain.Core.Types;
-using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.Game.RandomCosmetics;
 using BazaarPlusPlus.GameInterop.RandomCosmetics;
 using HarmonyLib;
@@ -12,39 +10,6 @@ namespace BazaarPlusPlus.Patches.RandomCosmetics;
 
 // The pool requires all patches so a missing target cannot leave the loadout showing marks
 // that the player cannot change.
-
-[HarmonyPatch]
-internal static class RandomCosmeticPoolLoadoutPatch
-{
-    [HarmonyPrepare]
-    internal static bool Prepare() => TargetMethod() != null;
-
-    [HarmonyTargetMethod]
-    internal static MethodBase? TargetMethod() =>
-        NativeRandomCosmeticInterop.ResolveLegacyLoadoutTarget();
-
-    [HarmonyPostfix]
-    private static void Postfix(
-        CollectionManager __instance,
-        EHero hero,
-        EquipLoadoutRequest __result
-    )
-    {
-        if (!RandomCosmeticPoolPatchCapabilities.Armed || __result == null)
-            return;
-        try
-        {
-            BppPatchHost.Features.RandomCosmeticPool.ApplyTo(__instance, hero, __result);
-        }
-        catch (Exception ex)
-        {
-            BppPatchHost.Features.RandomCosmeticPool.Report(
-                RandomCosmeticPoolOperation.ApplyLoadout,
-                ex
-            );
-        }
-    }
-}
 
 [HarmonyPatch]
 internal static class RandomCosmeticPoolSdkLoadoutPatch
@@ -258,9 +223,6 @@ internal static class RandomCosmeticPoolListPatch
 [HarmonyPatch(typeof(CosmeticItem), nameof(CosmeticItem.SetData))]
 internal static class RandomCosmeticPoolItemDataPatch
 {
-    [HarmonyPrepare]
-    internal static bool Prepare() => NativeRandomCosmeticInterop.UsesSdkLoadout;
-
     [HarmonyPostfix]
     private static void Postfix(CosmeticItem __instance, bool isEquipped)
     {

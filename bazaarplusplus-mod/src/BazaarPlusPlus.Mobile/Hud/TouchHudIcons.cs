@@ -62,46 +62,19 @@ internal sealed class TouchHudIcons : IDisposable
         }
     }
 
-    private Sprite Load(string resource, float borderPixels = 0f)
-    {
-        using var stream =
-            typeof(TouchHudIcons).Assembly.GetManifestResourceStream(
-                "BazaarPlusPlus.Resources." + resource
-            ) ?? throw new InvalidOperationException("Missing control artwork: " + resource);
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        Own(_owned, texture);
-        if (!ImageConversion.LoadImage(texture, buffer.ToArray()))
-            throw new InvalidOperationException("Cannot decode control artwork: " + resource);
-        return GpuOnlySprite(_owned, texture, borderPixels);
-    }
+    private Sprite Load(string resource, float borderPixels = 0f) =>
+        TouchEmbeddedArtwork.LoadAtlas(_owned, resource, borderPixels: borderPixels)[0];
 
     // Cut the sprite before discarding the CPU pixels because sprite meshing reads them.
-    internal static Sprite GpuOnlySprite(
-        List<UnityEngine.Object> owned,
-        Texture2D texture,
-        float borderPixels = 0f
-    )
+    internal static Sprite GpuOnlySprite(List<UnityEngine.Object> owned, Texture2D texture)
     {
         texture.filterMode = FilterMode.Bilinear;
         texture.wrapMode = TextureWrapMode.Clamp;
-        var sprite =
-            borderPixels > 0f
-                ? Sprite.Create(
-                    texture,
-                    new Rect(0, 0, texture.width, texture.height),
-                    new Vector2(.5f, .5f),
-                    100f,
-                    0,
-                    SpriteMeshType.FullRect,
-                    Vector4.one * borderPixels
-                )
-                : Sprite.Create(
-                    texture,
-                    new Rect(0, 0, texture.width, texture.height),
-                    new Vector2(.5f, .5f)
-                );
+        var sprite = Sprite.Create(
+            texture,
+            new Rect(0, 0, texture.width, texture.height),
+            new Vector2(.5f, .5f)
+        );
         Own(owned, sprite);
         texture.Apply(false, true);
         return sprite;

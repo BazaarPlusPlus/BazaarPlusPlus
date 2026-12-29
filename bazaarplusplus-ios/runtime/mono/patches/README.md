@@ -25,6 +25,6 @@
 
 原实验 checkout 还有若干未用于 native runtime 构建的托管子模块处于不完整/不同 revision 状态。本项目不把它们的 gitlink 漂移当作运行时补丁。仅固定实际依赖的 corefx 和 bdwgc；完整托管类库构建不在当前构建范围内。
 
-更新补丁时同时更新此说明和实验依据。已有的 Mono 本地修改不应通过 reset/checkout 丢弃。
+更新补丁时保留实验依据。已有的 Mono 本地修改不应通过 reset/checkout 丢弃。
 
 已知限制：0008 重新转换内联过原方法的根方法，这条路径还没有测试。iOS host 在 `BeforeSceneLoad` 应用全部补丁，那时游戏代码还没运行，内联的根方法还不存在。

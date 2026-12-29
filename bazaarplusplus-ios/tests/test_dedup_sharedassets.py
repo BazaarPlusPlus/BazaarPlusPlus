@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -13,7 +14,8 @@ ASTC_PYTHON = Path.home() / '.cache/bpp-ios/astc-venv/bin/python'
 def load(name):
     spec = importlib.util.spec_from_file_location(name, TOOLS / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -88,18 +90,6 @@ def _fake_obj(path_id, type_name, *, tree=None, tree_error=None, sf=None):
 
 
 class DedupSharedAssetsTests(unittest.TestCase):
-    def test_parse_workers(self):
-        with patch.object(dedup.os, 'cpu_count', return_value=8):
-            self.assertEqual(dedup.parse_workers(''), 8)
-            self.assertEqual(dedup.parse_workers('0'), 8)
-            self.assertEqual(dedup.parse_workers('00'), 8)
-            self.assertEqual(dedup.parse_workers('+0'), 8)
-            self.assertEqual(dedup.parse_workers('-0'), 8)
-            self.assertEqual(dedup.parse_workers('4'), 4)
-        for bad in ('-1', 'abc', '1.5'):
-            with self.assertRaises(ValueError):
-                dedup.parse_workers(bad)
-
     def test_texture_signature_covers_full_typetree_metadata(self):
         sf = SimpleNamespace(parent=None)
         base = _make_tex_tree()

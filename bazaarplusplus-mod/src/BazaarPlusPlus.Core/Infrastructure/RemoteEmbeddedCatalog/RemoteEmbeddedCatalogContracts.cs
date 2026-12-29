@@ -26,11 +26,6 @@ public interface ILocalCatalogCache
 {
     ValueTask<CatalogCacheDocument?> ReadAsync(CancellationToken cancellationToken);
 
-    ValueTask WriteAsync(string document, CancellationToken cancellationToken);
-}
-
-public interface IETagLocalCatalogCache : ILocalCatalogCache
-{
     ValueTask<bool> ExistsAsync(CancellationToken cancellationToken);
 
     ValueTask WriteAsync(string document, string? eTag, CancellationToken cancellationToken);
@@ -39,11 +34,6 @@ public interface IETagLocalCatalogCache : ILocalCatalogCache
 }
 
 public interface IRemoteCatalogSource
-{
-    ValueTask<string?> DownloadAsync(CancellationToken cancellationToken);
-}
-
-public interface IConditionalRemoteCatalogSource : IRemoteCatalogSource
 {
     ValueTask<RemoteCatalogDownloadResult> DownloadAsync(
         string? ifNoneMatch,

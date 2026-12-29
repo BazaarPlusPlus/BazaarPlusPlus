@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
 import { classifyChanges, SCOPES } from '../.github/scripts/checks-scope.ts';
+import rootConfig from '../vite.config.ts';
 import { runGit } from './git-command.ts';
+import { webFmt } from './web-vite.ts';
 import {
   LOCAL_PROJECTS,
   PROJECTS,
@@ -193,6 +195,18 @@ test('Bun-running projects pin the root Bun and share the worker tool configs', 
     expect(read(`bazaarplusplus-bot/${file}`), file).toBe(
       read(`bazaarplusplus-server/${file}`)
     );
+  const options = (config: object) =>
+    Object.fromEntries(
+      Object.entries(config).filter(
+        ([key]) => key !== '$schema' && key !== 'ignorePatterns'
+      )
+    );
+  const shared = options(webFmt([]));
+  expect(options(rootConfig.fmt ?? {})).toEqual(shared);
+  expect(
+    options(JSON.parse(read('bazaarplusplus-server/.oxfmtrc.json')))
+  ).toEqual(shared);
+
   const bunfigs = [
     ...STANDALONE_BUN.map(({ dir }) => `${dir}/bunfig.toml`),
     ...PROJECTS.filter(({ bun }) => bun === 'root')

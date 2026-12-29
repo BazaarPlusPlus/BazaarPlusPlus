@@ -46,7 +46,7 @@ public sealed class EconomyTests : Fixture
             }
         );
         Frame(new RunSkillPlayerIncomeGainedEvent(paid));
-        Assert.Equal(expected, Record().ExtraIncomeGold);
+        Assert.Equal(expected, Record().Total(RunSkillImpactKind.Income));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class EconomyTests : Fixture
         );
         Assert.Null(Tracker.TryGetRecord(id));
         Frame(new RunSkillCardSoldEvent("sold", paid));
-        Assert.Equal(expected, Tracker.TryGetRecord(id)?.ExtraSellGold ?? 0);
+        Assert.Equal(expected, Tracker.TryGetRecord(id)?.Total(RunSkillImpactKind.Sell) ?? 0);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class EconomyTests : Fixture
         var skill = Skill("s", aura: new Aura.SellPriceAura(Op.Add, new Value.Fixed(2)));
         Tracker.ObserveGameStateSync(new([skill, Item("sold")], Attr("Gold", 0), ActiveAuras: []));
         Frame(Cover("s", "sold", true), new RunSkillCardSoldEvent("sold", 5));
-        Assert.Equal(2, Record().ExtraSellGold);
+        Assert.Equal(2, Record().Total(RunSkillImpactKind.Sell));
         Assert.Empty(Tracker.State.ActiveAuraTargets);
     }
 
@@ -111,7 +111,7 @@ public sealed class EconomyTests : Fixture
         Frame(new RunSkillRerollCostChangedEvent(0));
         Assert.Null(Tracker.TryGetRecord("s"));
         Tracker.ObserveGameSim(new([new RunSkillRerollCostChangedEvent(0)], RerollsRemaining: 3));
-        Assert.Equal(1, Record().SavedRerollGold);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Reroll));
         Tracker.ObserveGameSim(
             new(
                 [new RunSkillRerollCostChangedEvent(1)],
@@ -119,9 +119,9 @@ public sealed class EconomyTests : Fixture
                 RerollsRemaining: 2
             )
         );
-        Assert.Equal(4, Record().SavedRerollGold);
+        Assert.Equal(4, Record().Total(RunSkillImpactKind.Reroll));
         Tracker.ObserveGameSim(new([new RunSkillRerollCostChangedEvent(1)], RerollsRemaining: 1));
-        Assert.Equal(7, Record().SavedRerollGold);
+        Assert.Equal(7, Record().Total(RunSkillImpactKind.Reroll));
     }
 
     [Theory]
@@ -147,7 +147,7 @@ public sealed class EconomyTests : Fixture
         if (!same)
             events.Add(new RunSkillStateTransitionedEvent("Shop", Guid.NewGuid()));
         Frame([.. events]);
-        Assert.Equal(expected, Tracker.TryGetRecord("s")?.SavedRerollGold ?? 0);
+        Assert.Equal(expected, Tracker.TryGetRecord("s")?.Total(RunSkillImpactKind.Reroll) ?? 0);
     }
 
     [Theory]
@@ -170,7 +170,7 @@ public sealed class EconomyTests : Fixture
         );
         Assert.Null(Tracker.TryGetRecord("s"));
         Frame(Buy("shop", paid), Cover("s", "shop", true));
-        Assert.Equal(expected, Tracker.TryGetRecord("s")?.SavedPurchaseGold ?? 0);
+        Assert.Equal(expected, Tracker.TryGetRecord("s")?.Total(RunSkillImpactKind.Purchase) ?? 0);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class EconomyTests : Fixture
         Sync(Skill("s", aura: new Aura.BuyPriceAura(Op.Multiply, new Value.Fixed(0))));
         Frame(new RunSkillCardDealtEvent("shop", Item("shop").TemplateId, CardType.Item));
         Frame(Execute("s", "shop"), Buy("shop"));
-        Assert.Equal(2, Record().SavedPurchaseGold);
+        Assert.Equal(2, Record().Total(RunSkillImpactKind.Purchase));
     }
 
     [Theory]
@@ -201,7 +201,7 @@ public sealed class EconomyTests : Fixture
             }
         );
         Frame(Buy("shop", paid));
-        Assert.Equal(saved, Record().SavedPurchaseGold);
+        Assert.Equal(saved, Record().Total(RunSkillImpactKind.Purchase));
     }
 
     [Theory]
@@ -237,9 +237,12 @@ public sealed class EconomyTests : Fixture
         );
         Assert.Empty(Tracker.State.Ledger);
         Frame(Buy("shop"));
-        Assert.Equal(merchant, Record("merchant").SavedPurchaseGold);
-        Assert.Equal(partner, Tracker.TryGetRecord("partner")?.SavedPurchaseGold ?? 0);
-        Assert.Equal(free, Tracker.TryGetRecord("free")?.SavedPurchaseGold ?? 0);
+        Assert.Equal(merchant, Record("merchant").Total(RunSkillImpactKind.Purchase));
+        Assert.Equal(
+            partner,
+            Tracker.TryGetRecord("partner")?.Total(RunSkillImpactKind.Purchase) ?? 0
+        );
+        Assert.Equal(free, Tracker.TryGetRecord("free")?.Total(RunSkillImpactKind.Purchase) ?? 0);
         Assert.Equal(16, Tracker.State.Ledger.Values.SelectMany(l => l).Sum(e => e.Amount));
     }
 
@@ -255,6 +258,6 @@ public sealed class EconomyTests : Fixture
         );
         Frame(Execute("s", "shop"));
         Frame(Buy("shop", 1));
-        Assert.Equal(1, Record().SavedPurchaseGold);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Purchase));
     }
 }

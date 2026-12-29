@@ -90,7 +90,7 @@ internal sealed class ReflectedSsaoFeature : ISsaoFeatureSurface
 
     private readonly object _feature;
     private readonly Func<bool> _isAlive;
-    private readonly PropertyInfo _isActive;
+    private readonly Func<bool> _isActive;
     private readonly MethodInfo _setActive;
 
     private ReflectedSsaoFeature(
@@ -104,7 +104,8 @@ internal sealed class ReflectedSsaoFeature : ISsaoFeatureSurface
         _feature = feature;
         InstanceId = instanceId;
         _isAlive = isAlive;
-        _isActive = isActive;
+        _isActive =
+            (Func<bool>)isActive.GetGetMethod()!.CreateDelegate(typeof(Func<bool>), feature);
         _setActive = setActive;
     }
 
@@ -119,7 +120,7 @@ internal sealed class ReflectedSsaoFeature : ISsaoFeatureSurface
                 return null;
             try
             {
-                return _isActive.GetValue(_feature) is bool value ? value : null;
+                return _isActive();
             }
             catch (Exception)
             {
@@ -295,11 +296,15 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
 
     private readonly object _asset;
     private readonly Func<bool> _isAlive;
+    private readonly Func<int>? _getMsaaSampleCount;
     private readonly PropertyInfo? _msaaSampleCount;
+    private readonly Func<int>? _getShadowCascadeCount;
     private readonly PropertyInfo? _shadowCascadeCount;
+    private readonly Func<float>? _getShadowDistance;
     private readonly PropertyInfo? _shadowDistance;
+    private readonly Func<int>? _getMainLightShadowmapResolution;
     private readonly PropertyInfo? _mainLightShadowmapResolution;
-    private readonly PropertyInfo? _supportsSoftShadows;
+    private readonly Func<bool>? _getSupportsSoftShadows;
     private readonly MethodInfo? _setSupportsSoftShadows;
     private readonly FieldInfo? _supportsSoftShadowsField;
     private readonly IReadOnlyList<ISsaoFeatureSurface> _ssaoFeatures;
@@ -322,10 +327,21 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         InstanceId = instanceId;
         _isAlive = isAlive;
         _msaaSampleCount = msaaSampleCount;
+        _getMsaaSampleCount = (Func<int>?)
+            msaaSampleCount?.GetGetMethod(true)?.CreateDelegate(typeof(Func<int>), asset);
         _shadowCascadeCount = shadowCascadeCount;
+        _getShadowCascadeCount = (Func<int>?)
+            shadowCascadeCount?.GetGetMethod(true)?.CreateDelegate(typeof(Func<int>), asset);
         _shadowDistance = shadowDistance;
+        _getShadowDistance = (Func<float>?)
+            shadowDistance?.GetGetMethod(true)?.CreateDelegate(typeof(Func<float>), asset);
         _mainLightShadowmapResolution = mainLightShadowmapResolution;
-        _supportsSoftShadows = supportsSoftShadows;
+        _getMainLightShadowmapResolution = (Func<int>?)
+            mainLightShadowmapResolution
+                ?.GetGetMethod(true)
+                ?.CreateDelegate(typeof(Func<int>), asset);
+        _getSupportsSoftShadows = (Func<bool>?)
+            supportsSoftShadows?.GetGetMethod(true)?.CreateDelegate(typeof(Func<bool>), asset);
         _setSupportsSoftShadows = setSupportsSoftShadows;
         _supportsSoftShadowsField = supportsSoftShadowsField;
         _ssaoFeatures = ssaoFeatures;
@@ -337,25 +353,25 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
 
     public int? MsaaSampleCount
     {
-        get => Read<int>(_msaaSampleCount);
+        get => Read(_getMsaaSampleCount);
         set => Write(_msaaSampleCount, value);
     }
 
     public int? ShadowCascadeCount
     {
-        get => Read<int>(_shadowCascadeCount);
+        get => Read(_getShadowCascadeCount);
         set => Write(_shadowCascadeCount, value);
     }
 
     public float? ShadowDistance
     {
-        get => Read<float>(_shadowDistance);
+        get => Read(_getShadowDistance);
         set => Write(_shadowDistance, value);
     }
 
     public int? MainLightShadowmapResolution
     {
-        get => Read<int>(_mainLightShadowmapResolution);
+        get => Read(_getMainLightShadowmapResolution);
         set => Write(_mainLightShadowmapResolution, value);
     }
 
@@ -431,8 +447,8 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
             return null;
         try
         {
-            if (_supportsSoftShadows != null)
-                return _supportsSoftShadows.GetValue(_asset) is bool value ? value : null;
+            if (_getSupportsSoftShadows != null)
+                return _getSupportsSoftShadows();
             if (_supportsSoftShadowsField != null)
                 return _supportsSoftShadowsField.GetValue(_asset) is bool value ? value : null;
             return null;
@@ -457,14 +473,14 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
         catch (Exception) { }
     }
 
-    private T? Read<T>(PropertyInfo? property)
+    private T? Read<T>(Func<T>? property)
         where T : struct
     {
         if (property == null || !IsAlive)
             return null;
         try
         {
-            return property.GetValue(_asset) is T value ? value : null;
+            return property();
         }
         catch (Exception)
         {
@@ -518,10 +534,8 @@ internal sealed class ReflectedUrpQualitySurface : IUrpQualitySurface
 /// </summary>
 internal sealed class IosQualityOverrides : IDisposable
 {
-    internal const int NormalMaxQualityMsaa = 0;
-    internal const int ReducedMaxQualityMsaa = 0;
-    internal const int NormalMaxUrpMsaa = 1;
-    internal const int ReducedMaxUrpMsaa = 1;
+    internal const int MaxQualityMsaa = 0;
+    internal const int MaxUrpMsaa = 1;
     internal const int MaxShadowCascades = 1;
     internal const float MaxShadowDistance = 0f;
     internal const int MaxMainLightShadowmapResolution = 256;
@@ -546,18 +560,36 @@ internal sealed class IosQualityOverrides : IDisposable
     internal static RenderPipelineAsset? ResolveActiveRenderPipeline() =>
         GraphicsSettings.currentRenderPipeline ?? QualitySettings.renderPipeline;
 
-    internal void Apply(bool lowPowerMode, int thermalTier, RenderPipelineAsset? asset) =>
-        Apply(lowPowerMode, thermalTier, ReflectedUrpQualitySurface.TryCreate(asset));
+    private object? _cachedPipelineAsset;
+    private ReflectedUrpQualitySurface? _cachedSurface;
 
-    internal void Apply(bool lowPowerMode, int thermalTier, IUrpQualitySurface? currentUrp)
+    internal void Apply(RenderPipelineAsset? asset) =>
+        Apply(ResolveSurface(asset == null ? null : asset, ReflectedUrpQualitySurface.TryCreate));
+
+    internal ReflectedUrpQualitySurface? ResolveSurface<T>(
+        T? asset,
+        Func<T, ReflectedUrpQualitySurface?> create
+    )
+        where T : class
     {
-        var reduceMsaa = lowPowerMode || thermalTier >= 2;
-        ApplyQualitySettings(reduceMsaa);
-        ApplyUrpAsset(reduceMsaa, currentUrp);
+        if (!ReferenceEquals(_cachedPipelineAsset, asset))
+        {
+            _cachedSurface = asset == null ? null : create(asset);
+            _cachedPipelineAsset = asset;
+        }
+        return _cachedSurface;
+    }
+
+    internal void Apply(IUrpQualitySurface? currentUrp)
+    {
+        ApplyQualitySettings();
+        ApplyUrpAsset(currentUrp);
     }
 
     public void Dispose()
     {
+        _cachedPipelineAsset = null;
+        _cachedSurface = null;
         RestoreUrpAsset();
         try
         {
@@ -576,7 +608,7 @@ internal sealed class IosQualityOverrides : IDisposable
         _originalQualityByLevel.Clear();
     }
 
-    private void ApplyQualitySettings(bool reduceMsaa)
+    private void ApplyQualitySettings()
     {
         try
         {
@@ -594,8 +626,7 @@ internal sealed class IosQualityOverrides : IDisposable
                 _originalQualityByLevel[level] = original;
             }
 
-            var maxAa = reduceMsaa ? ReducedMaxQualityMsaa : NormalMaxQualityMsaa;
-            var desiredAa = Math.Min(original.AntiAliasing, maxAa);
+            var desiredAa = Math.Min(original.AntiAliasing, MaxQualityMsaa);
             if (_quality.AntiAliasing != desiredAa)
                 _quality.AntiAliasing = desiredAa;
 
@@ -628,7 +659,7 @@ internal sealed class IosQualityOverrides : IDisposable
         catch (Exception) { }
     }
 
-    private void ApplyUrpAsset(bool reduceMsaa, IUrpQualitySurface? currentUrp)
+    private void ApplyUrpAsset(IUrpQualitySurface? currentUrp)
     {
         if (currentUrp == null || !currentUrp.IsAlive)
         {
@@ -660,8 +691,7 @@ internal sealed class IosQualityOverrides : IDisposable
 
         if (_originalUrp.MsaaSampleCount is { } originalMsaa)
         {
-            var maxMsaa = reduceMsaa ? ReducedMaxUrpMsaa : NormalMaxUrpMsaa;
-            var desiredMsaa = Math.Min(originalMsaa, maxMsaa);
+            var desiredMsaa = Math.Min(originalMsaa, MaxUrpMsaa);
             if (currentUrp.MsaaSampleCount != desiredMsaa)
                 currentUrp.MsaaSampleCount = desiredMsaa;
         }

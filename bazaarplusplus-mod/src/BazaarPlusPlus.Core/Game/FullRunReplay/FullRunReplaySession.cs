@@ -66,8 +66,6 @@ public sealed record FullRunReplayHudSnapshot(
             ? FullRunReplayTargetHint.From(CurrentStep, chinese)
             : next;
     }
-
-    public string? HighlightInstanceId => UpcomingStep?.TargetInstanceId;
 }
 
 public sealed class FullRunReplaySession(IFullRunReplayHost host)

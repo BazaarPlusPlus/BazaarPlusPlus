@@ -11,7 +11,7 @@ internal sealed record TouchHudData(
     TouchCombatClockData? Clock,
     TouchPreviewSwitches? Previews,
     TouchScreenFill? ScreenFill,
-    TouchNetworkLatencyData? NetworkLatency = null
+    Func<bool>? NetworkLatencyEnabled = null
 );
 
 internal sealed class TouchHud : IDisposable
@@ -34,7 +34,7 @@ internal sealed class TouchHud : IDisposable
         _clock = data.Clock is { } clock
             ? new TouchCombatClock(clock, () => screenFill?.BoardTop)
             : null;
-        _networkLatency = data.NetworkLatency is { } latency
+        _networkLatency = data.NetworkLatencyEnabled is { } latency
             ? new TouchNetworkLatencyBadge(latency, Shortcuts.ActiveAnchor, () => Shortcuts.Icons)
             : null;
         _previews = data.Previews;

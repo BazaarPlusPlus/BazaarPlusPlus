@@ -19,5 +19,4 @@ Silent runtime and build traps that code and compiler checks cannot show.
 
 ## Build and test traps
 
-- Register source-shadow scenario capsules in `BppScenarioRunnerProjects` and run via `ScenarioRunner.Tests`. [`Directory.Build.props`]
 - Architecture-test file sweeps must start at `src/` and `tests/` (avoid `.claude/worktrees/`).

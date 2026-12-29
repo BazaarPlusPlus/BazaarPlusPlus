@@ -16,7 +16,6 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <None Update="Pantry.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="SourceGear.sqlite3" />
@@ -26,14 +25,6 @@
     <Compile
       Include="../../src/BazaarPlusPlus/GameInterop/StaticCards/CompatibleCardMapReader.cs"
       Link="CompatibleCardMapReader.cs"
-    />
-    <Compile
-      Include="../../src/BazaarPlusPlus/GameInterop/StaticCards/CompatibleUniqueCardCount.cs"
-      Link="CompatibleUniqueCardCount.cs"
-    />
-    <Compile
-      Include="../../src/BazaarPlusPlus/GameInterop/StaticCards/CompatibleCardValueConverter.cs"
-      Link="CompatibleCardValueConverter.cs"
     />
   </ItemGroup>
 </Project>

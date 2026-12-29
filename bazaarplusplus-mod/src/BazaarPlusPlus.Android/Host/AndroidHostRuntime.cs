@@ -449,12 +449,7 @@ internal sealed class AndroidHostRuntime
                         AndroidPaths.DataRoot(melonBase),
                         runContext
                     ),
-                    _composition == null
-                        ? null
-                        : new TouchNetworkLatencyData(
-                            _composition.NetworkLatency,
-                            () => shared.ShowNetworkLatencyConfig.Value
-                        )
+                    _composition == null ? null : () => shared.ShowNetworkLatencyConfig.Value
                 );
                 AndroidSettingsDock.Install(
                     shared,

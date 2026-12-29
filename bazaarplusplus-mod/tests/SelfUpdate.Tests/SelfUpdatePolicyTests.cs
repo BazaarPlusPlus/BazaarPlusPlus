@@ -66,6 +66,31 @@ public sealed class SelfUpdatePolicyTests
     }
 
     [Fact]
+    public void Android_can_migrate_history_but_still_requires_the_running_runtime_digest()
+    {
+        Assert.Equal(
+            SelfUpdateDecision.Stage,
+            SelfUpdatePolicy.Decide(
+                Running(),
+                "3.3.0",
+                Release(historyVersion: 2),
+                false,
+                SelfUpdateHost.Android
+            )
+        );
+        Assert.Equal(
+            SelfUpdateDecision.ManualUpdate,
+            SelfUpdatePolicy.Decide(
+                Running(),
+                "3.3.0",
+                Release(historyVersion: 2, digest: new string('f', 64)),
+                false,
+                SelfUpdateHost.Android
+            )
+        );
+    }
+
+    [Fact]
     public void Anything_the_copy_cannot_take_by_itself_falls_back_to_a_manual_update()
     {
         Assert.Equal(
