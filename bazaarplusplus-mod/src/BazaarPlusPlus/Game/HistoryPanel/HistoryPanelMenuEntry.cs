@@ -85,6 +85,7 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
             new Rect(0, 0, texture.width, texture.height),
             new Vector2(.5f, .5f)
         );
+        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
         return _icon;
     }
 
