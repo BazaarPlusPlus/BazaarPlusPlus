@@ -36,11 +36,6 @@ public sealed record RunSkillImpactRecord(IReadOnlyList<RunSkillImpactEntry> Ent
             .Sum(e => e.Amount);
 
     public int UpgradedCount => Total(RunSkillImpactKind.Upgrade);
-    public int SpawnedCount => Total(RunSkillImpactKind.Spawn);
-    public int ExtraIncomeGold => Total(RunSkillImpactKind.Income);
-    public int ExtraSellGold => Total(RunSkillImpactKind.Sell);
-    public int SavedRerollGold => Total(RunSkillImpactKind.Reroll);
-    public int SavedPurchaseGold => Total(RunSkillImpactKind.Purchase);
 }
 
 public sealed record RunSkillAuraTarget(string SourceId, string EffectId, string? TargetId);

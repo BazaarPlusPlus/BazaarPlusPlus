@@ -54,10 +54,10 @@ public sealed class SpawnTests : Fixture
             Created(catalyst),
             Created(catalyst, "extra")
         );
-        Assert.Equal(1, Record().SpawnedCount);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Spawn));
         Frame(Buy("other"), Created(catalyst, "next"));
         Frame(new RunSkillCardFusedEvent("copy", "s", CardTier.Silver), Created(catalyst, "last"));
-        Assert.Equal(3, Record().SpawnedCount);
+        Assert.Equal(3, Record().Total(RunSkillImpactKind.Spawn));
         Assert.All(Record().Entries, e => Assert.Equal(catalyst.TemplateId, e.TemplateId));
     }
 
@@ -74,7 +74,7 @@ public sealed class SpawnTests : Fixture
         Frame(Buy("small"), Created(chocolate));
         Assert.Null(Tracker.TryGetRecord("s"));
         Frame(Buy("medium"), Created(chocolate, "extra"));
-        Assert.Equal(1, Record().SpawnedCount);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Spawn));
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class SpawnTests : Fixture
         Tracker.ObserveGameSim(new([Created(loot)], PlayerAttributes: Attr("Level", 1)));
         Assert.Null(Tracker.TryGetRecord("s"));
         Tracker.ObserveGameSim(new([Created(loot, "second")], PlayerAttributes: Attr("Level", 2)));
-        Assert.Equal(1, Record().SpawnedCount);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Spawn));
     }
 
     [Fact]
@@ -221,7 +221,10 @@ public sealed class SpawnTests : Fixture
             Item("source", Section.Stash, competitor: Spawn(filter))
         );
         Frame([Day, .. Enumerable.Range(0, count).Select(i => Created(item, i.ToString()))]);
-        Assert.Equal(count == 3 ? 2 : 0, Tracker.TryGetRecord("s")?.SpawnedCount ?? 0);
+        Assert.Equal(
+            count == 3 ? 2 : 0,
+            Tracker.TryGetRecord("s")?.Total(RunSkillImpactKind.Spawn) ?? 0
+        );
         Assert.Null(Tracker.TryGetRecord("source"));
     }
 
@@ -230,7 +233,7 @@ public sealed class SpawnTests : Fixture
     {
         Sync(Skill("s", Spawn(Potion)), Item("competitor", competitor: Spawn(new Condition.Any())));
         Frame(Day, Created(Item("potion", tags: [CardTag.Potion])), Created(Item("other")));
-        Assert.Equal(1, Record().SpawnedCount);
+        Assert.Equal(1, Record().Total(RunSkillImpactKind.Spawn));
     }
 
     [Fact]

@@ -312,10 +312,10 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(0, session.Snapshot.CurrentIndex);
             Assert.False(session.Snapshot.CanStepPrev);
             Assert.Contains(session.Snapshot.DaySegments, segment => segment.Day == 2);
-            Assert.Equal("forge", session.Snapshot.HighlightInstanceId);
+            Assert.Equal("forge", session.Snapshot.UpcomingStep?.TargetInstanceId);
             await session.StepNextAsync();
             Assert.Equal(MoveItem, session.Snapshot.UpcomingStep!.Kind);
-            Assert.Equal("tool", session.Snapshot.HighlightInstanceId);
+            Assert.Equal("tool", session.Snapshot.UpcomingStep?.TargetInstanceId);
             await session.JumpToDayAsync(2);
             Assert.Equal(
                 new[]
@@ -854,9 +854,9 @@ public sealed partial class FullRunReplayTests
         {
             Assert.True(await session.StartAsync(Run()));
             await session.JumpToDayAsync(2);
-            Assert.Null(session.Snapshot.HighlightInstanceId);
+            Assert.Null(session.Snapshot.UpcomingStep?.TargetInstanceId);
             await session.JumpToDayAsync(1);
-            Assert.Equal("forge", session.Snapshot.HighlightInstanceId);
+            Assert.Equal("forge", session.Snapshot.UpcomingStep?.TargetInstanceId);
             Assert.False(session.Snapshot.CanStepPrev);
             Assert.True(session.Snapshot.CanStepNext);
         }
@@ -864,7 +864,7 @@ public sealed partial class FullRunReplayTests
         {
             await session.ExitAsync();
         }
-        Assert.Null(session.Snapshot.HighlightInstanceId);
+        Assert.Null(session.Snapshot.UpcomingStep?.TargetInstanceId);
         Assert.Empty(session.Snapshot.DaySegments);
         Assert.False(session.Snapshot.CanStepNext);
     }
@@ -930,7 +930,7 @@ public sealed partial class FullRunReplayTests
 
         // Card not spawned yet: no native highlight, never hides FocusIndicator we don't own.
         Assert.False(coordinator.Update("enc-1"));
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Null(adapter.FocusTarget);
         Assert.Equal(0, adapter.FocusHideCalls);
 
         // Card spawns with encounter VFX + FocusIndicator: both activate once and stay idempotent.
@@ -941,7 +941,7 @@ public sealed partial class FullRunReplayTests
 
         Assert.True(coordinator.Update("enc-1"));
         Assert.True(coordinator.Update("enc-1"));
-        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.True(adapter.IsFocusIndicatorShowing(encCard));
         Assert.True(coordinator.NativeHighlightActive);
         Assert.Equal(1, encVfx.EnterCalls);
         Assert.Equal(0, encVfx.ExitCalls);
@@ -956,7 +956,7 @@ public sealed partial class FullRunReplayTests
         Assert.True(coordinator.Update("item-1"));
         Assert.Equal(1, encVfx.ExitCalls);
         Assert.Equal(1, adapter.FocusHideCalls);
-        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.True(adapter.IsFocusIndicatorShowing(itemCard));
         Assert.Equal(1, hintVfx.PlayCalls);
         Assert.Equal(0, hintVfx.StopCalls);
 
@@ -972,18 +972,18 @@ public sealed partial class FullRunReplayTests
         adapter.Cards["bare-1"] = bareCard;
         Assert.False(coordinator.Update("bare-1"));
         Assert.False(coordinator.NativeHighlightActive);
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Null(adapter.FocusTarget);
         Assert.Equal(2, adapter.FocusHideCalls);
 
         // If FocusIndicator later becomes available while still on the bare card, it attaches.
         adapter.FocusIndicatorAvailable = true;
         Assert.True(coordinator.Update("bare-1"));
-        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.True(adapter.IsFocusIndicatorShowing(bareCard));
         Assert.True(coordinator.NativeHighlightActive);
 
         // Explicit clear (e.g. PvP start, scene change, exit) hides owned FocusIndicator once.
         coordinator.Clear();
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Null(adapter.FocusTarget);
         Assert.False(coordinator.NativeHighlightActive);
         Assert.Equal(3, adapter.FocusHideCalls);
         coordinator.Clear();
@@ -1034,14 +1034,14 @@ public sealed partial class FullRunReplayTests
         adapter.Cards["enc-no-effect"] = new FakeCard { EncounterVfx = brokenEnc };
         Assert.False(coordinator.Update("enc-no-effect"));
         Assert.Equal(0, brokenEnc.EnterCalls);
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Null(adapter.FocusTarget);
         Assert.False(coordinator.NativeHighlightActive);
 
         // Card hint VFX that fails to play + FocusIndicator with null icon: stays false.
         var brokenHint = new FakeCardVfx { CanPlay = false };
         adapter.Cards["item-broken-hint"] = new FakeCard { HintVfx = brokenHint };
         Assert.False(coordinator.Update("item-broken-hint"));
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.Null(adapter.FocusTarget);
         Assert.False(coordinator.NativeHighlightActive);
 
         coordinator.Clear();
@@ -1065,13 +1065,13 @@ public sealed partial class FullRunReplayTests
         adapter.Cards["enc-1"] = targetCard;
 
         Assert.True(coordinator.Update("enc-1"));
-        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.True(adapter.IsFocusIndicatorShowing(targetCard));
         Assert.Equal(1, adapter.FocusShowCalls);
 
         // Native navigation retargets FocusIndicator to an unrelated card while encounter VFX is still playing.
         adapter.FocusTarget = unrelatedCard;
         Assert.True(coordinator.Update("enc-1"));
-        Assert.False(coordinator.OwnsFocusIndicator);
+        Assert.False(adapter.IsFocusIndicatorShowing(targetCard));
         Assert.Equal(0, adapter.FocusHideCalls);
         // Must not steal FocusIndicator back on subsequent ticks.
         Assert.Equal(1, adapter.FocusShowCalls);
@@ -1093,7 +1093,7 @@ public sealed partial class FullRunReplayTests
         var card2 = new FakeCard();
         adapter.Cards["bare-2"] = card2;
         Assert.True(coordinator.Update("bare-2"));
-        Assert.True(coordinator.OwnsFocusIndicator);
+        Assert.True(adapter.IsFocusIndicatorShowing(card2));
         adapter.FocusTarget = unrelatedCard;
         coordinator.Clear();
         Assert.Equal(0, adapter.FocusHideCalls);
