@@ -252,7 +252,10 @@ function fetchRemoteData(
       [
         ...props,
         `-p:RemoteEmbeddedDataDirectory=${stagingDirectory}`,
-        '-p:RemoteEmbeddedDataPrepared=true'
+        '-p:RemoteEmbeddedDataPrepared=true',
+        // Concurrent Release builds must not replace the assembly containing the staged seeds.
+        '-p:UseArtifactsOutput=true',
+        `-p:ArtifactsPath=${path.resolve(stagingDirectory, 'artifacts')}`
       ],
       env
     );

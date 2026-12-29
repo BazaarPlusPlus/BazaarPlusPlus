@@ -2,6 +2,8 @@
   <PropertyGroup>
     <BppEnableWarningGate>true</BppEnableWarningGate>
     <ErrorLog>$(MSBuildProjectDirectory)/obj/$(MSBuildProjectName).sarif,version=2.1</ErrorLog>
+    <ErrorLog Condition="'$(UseArtifactsOutput)' == 'true' and '$(ArtifactsPath)' != ''"
+      >$(ArtifactsPath)/$(MSBuildProjectName).sarif,version=2.1</ErrorLog>
   </PropertyGroup>
 
   <Import Project="../Directory.Build.props" />
