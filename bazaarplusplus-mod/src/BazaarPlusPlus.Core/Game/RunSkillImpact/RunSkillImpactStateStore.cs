@@ -1,16 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
 using BazaarPlusPlus.Infrastructure;
-using BazaarPlusPlus.Storage.Paths;
 using Newtonsoft.Json;
 
 namespace BazaarPlusPlus.Game.RunSkillImpact;
 
 public sealed class RunSkillImpactStateStore(string stateDirectory)
 {
-    public static RunSkillImpactStateStore FromDataRoot(string dataRoot) =>
-        new(PathConstants.RunSkillImpact(dataRoot));
-
     private string FileName(string id)
     {
         using var sha = SHA256.Create();

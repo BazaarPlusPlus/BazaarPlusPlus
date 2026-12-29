@@ -55,7 +55,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 - Android 每次发布有三类产物，都在公开桶里：Android App APK；每个来源一个 interop 包；每个来源一个 Managed Payload。
 - Android App APK 放在版本目录下，由 BPP Android 发布密钥签名（[ADR 0009](0009-android-release-key.md)）。它的 `versionCode` 由产品版本算出。
-- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），同一份快照只上传一次。
+- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），相同的包只上传一次。打包时排除 Android 不读取的 `*.db`，只保留生成清单和从预备好的 Mod、UserLibs、Loader 及其固定依赖沿 `AssemblyRef` 递归可达的 interop DLL。私有快照仍按完整目录校验。
 - Managed Payload 由 minisign 签名，由 Updater 验证（mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。
 - 平台键 `android-aarch64` 是永久线上契约。平台表（`release/release-platforms.ts`）里 Android 是 `kind: 'android'`，没有任何 Tauri 字段。
 - Android 不在 `latest.json` 的 lockstep 集合（`LOCKSTEP_PLATFORM_KEYS`）里，可以跳过版本，只写自己的 Platform Release Manifest。候选构建与按平台提升见 [ADR 0001](0001-product-release-promotion.md)。大陆镜像的规则与桌面相同（[ADR 0002](0002-mainland-mirror-check.md)）。
@@ -89,7 +89,8 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ### 换游戏时重新暂存
 
 - Updater 只在暂存版本高于已装版本时换入（`ManagedPayloadSwap`）。它不知道已装的 Mods 是为哪个游戏编译的。
-- Android App 记录已暂存的 Mods 对应的游戏代码哈希。门禁选中的适配是另一个游戏，或者没有记录时，Android App 先删除已装 Managed Payload Manifest 列出的每个文件，再删除这个清单，然后不比较版本，直接暂存这个适配。
+- Android App 记录已暂存的 Mods 对应的游戏代码哈希。游戏切换、没有游戏记录，或已装清单的 `history-database-user-version` 与发布的 `historyDatabaseUserVersion` 不同时，跳过版本比较。完整 zip 或增量分块校验成功后才删除已装清单列出的 Mods、UserLibs 文件和清单，保留 `MelonLoader/UserData/` 与 `BazaarPlusPlusV6/` 下的用户数据。这样覆盖安装后旧 Updater 也能换入跨库版本的 Mods。
+- Android 只有 mod 打开并迁移历史库。发布时的 `selfUpdatable`、游戏内检查和 Android Updater 都允许跨库版本更新，仍要求运行时摘要一致。桌面安装器也读取历史库，因此桌面仍要求库版本一致。
 - 只删清单不够。清单不在时，Updater 改读 `BazaarPlusPlus.version`，把同版本的暂存当作过期删除，Play 用户就会加载发行商的 Mods。文件都删掉后，Updater 把已装版本看作 0.0.0，就会换入。
 - Updater 仍然拒绝换入时（例如运行时摘要不同），游戏不带 Mods 运行，不会因为别的游戏的 Mods 崩溃。
 
@@ -111,7 +112,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 - LemonLoader 按**游戏**的 `lastUpdateTime` 判断要不要重新部署。在 Android App 里，Android App 更新或只换 interop 时，这个值都不变，LemonLoader 就不会重新部署。
 - Android App 记录上次启动的 App `versionCode` 与 interop 包的 sha256（`LoaderDeployment`）。App 更新时删除部署标记、程序集链接和已部署的 Updater，让 LemonLoader 重新放入新版 Updater。只换 interop 时，仅删除 interop 标记与程序集链接，保留 Updater。
-- 已装的 Mods 与 Data Root 不动。新运行时与已装 Mods 的摘要不同，由 Updater 按启动记录比较解决。
+- 仅运行时变化时，已装的 Mods 与 Data Root 不动。新运行时与已装 Mods 的摘要不同，由 Updater 按启动记录比较解决。
 
 ### Android App 的版本与更新提醒
 

@@ -40,7 +40,7 @@ The `launch/LaunchGate` decision for the Installed Game against the Platform Rel
 The Managed Payload version the App last staged into the Data Root's `Updates/` (`files/managed-staged.txt`). If the installed Mods are still older and `Updates/<version>/` is gone, the Updater rejected it and the launcher reports that the last plugin install failed.
 
 **Staged Game**:
-The Game Code Hash of the Game Adaptation whose Managed Payload the App last staged (`files/managed-staged-game.txt`). When the selected adaptation's game differs or none is recorded, launch removes every file listed in the installed Managed Payload Manifest plus the manifest itself and stages the adaptation's Managed Payload regardless of version, because the Updater compares versions only.
+The Game Code Hash of the last staged Game Adaptation (`files/managed-staged-game.txt`). A missing or different hash, or a change in `historyDatabaseUserVersion`, triggers replacement regardless of version. With a matching `nonManagedPayloadDigest`, the App verifies and stages the download before removing the installed Mods and manifest so older Updaters accept it. Desktop requires both fields to match.
 
 ## Development overrides
 

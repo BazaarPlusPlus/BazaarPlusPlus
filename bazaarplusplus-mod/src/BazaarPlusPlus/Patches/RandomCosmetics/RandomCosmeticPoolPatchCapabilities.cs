@@ -54,11 +54,7 @@ internal static class RandomCosmeticPoolPatchCapabilities
             != null
         && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "EquipItem") != null
         && AccessTools.DeclaredMethod(typeof(CosmeticsListManager), "FetchCosmetics") != null
-        && (
-            !NativeRandomCosmeticInterop.UsesSdkLoadout
-            || AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetData))
-                != null
-        )
+        && AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetData)) != null
         && AccessTools.DeclaredMethod(typeof(CosmeticItem), nameof(CosmeticItem.SetEquipState))
             != null
         && AccessTools.DeclaredMethod(typeof(CosmeticButtonBase), "HandleButtonHovered") != null
@@ -133,15 +129,12 @@ internal static class RandomCosmeticPoolPatchCapabilities
             typeof(RandomCosmeticPoolListPatch),
             info => info.Postfixes
         )
-        && (
-            !NativeRandomCosmeticInterop.UsesSdkLoadout
-            || Installed(
-                getPatchInfo,
-                typeof(CosmeticItem),
-                nameof(CosmeticItem.SetData),
-                typeof(RandomCosmeticPoolItemDataPatch),
-                info => info.Postfixes
-            )
+        && Installed(
+            getPatchInfo,
+            typeof(CosmeticItem),
+            nameof(CosmeticItem.SetData),
+            typeof(RandomCosmeticPoolItemDataPatch),
+            info => info.Postfixes
         )
         && Installed(
             getPatchInfo,
@@ -161,22 +154,11 @@ internal static class RandomCosmeticPoolPatchCapabilities
         && canReadCollection;
 
     private static bool HasLoadoutTargetAndAdapter() =>
-        RandomCosmeticPoolLoadoutPatch.TargetMethod() != null
-        || (
-            RandomCosmeticPoolSdkLoadoutPatch.TargetMethod() != null
-            && NativeRandomCosmeticInterop.CanApplySdkLoadout
-        );
+        RandomCosmeticPoolSdkLoadoutPatch.TargetMethod() != null
+        && NativeRandomCosmeticInterop.CanApplySdkLoadout;
 
     private static bool HasInstalledLoadoutPatch(Func<MethodBase, HarmonyLib.Patches?> getPatchInfo)
     {
-        if (RandomCosmeticPoolLoadoutPatch.TargetMethod() is { } legacyTarget)
-            return Installed(
-                getPatchInfo,
-                legacyTarget,
-                typeof(RandomCosmeticPoolLoadoutPatch),
-                info => info.Postfixes
-            );
-
         if (
             RandomCosmeticPoolSdkLoadoutPatch.TargetMethod() is { } sdkTarget
             && NativeRandomCosmeticInterop.CanApplySdkLoadout

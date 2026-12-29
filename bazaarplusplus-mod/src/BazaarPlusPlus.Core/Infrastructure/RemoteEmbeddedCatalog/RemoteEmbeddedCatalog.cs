@@ -606,7 +606,8 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
         RemoteCatalogDownloadResult download;
         try
         {
-            download = await DownloadRemoteAsync(ifNoneMatch, cancellationToken)
+            download = await _remote
+                .DownloadAsync(ifNoneMatch, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -636,7 +637,8 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
             // unconditional full fetch to repopulate the cache cleanly.
             try
             {
-                download = await DownloadRemoteAsync(ifNoneMatch: null, cancellationToken)
+                download = await _remote
+                    .DownloadAsync(ifNoneMatch: null, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -691,16 +693,9 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
             CatalogIssue? cacheIssue = null;
             try
             {
-                if (_cache is IETagLocalCatalogCache etagCache)
-                {
-                    await etagCache
-                        .WriteAsync(document!, download.ETag, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    await _cache.WriteAsync(document!, cancellationToken).ConfigureAwait(false);
-                }
+                await _cache
+                    .WriteAsync(document!, download.ETag, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -773,13 +768,19 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
                 candidate = _cachedETag;
         }
 
-        if (candidate == null || _cache is not IETagLocalCatalogCache etagCache)
-            return candidate;
+        if (candidate == null)
+            return null;
+        return await HasPersistedCacheAsync(cancellationToken).ConfigureAwait(false)
+            ? candidate
+            : null;
+    }
 
+    private async ValueTask<bool> HasPersistedCacheAsync(CancellationToken cancellationToken)
+    {
         bool exists;
         try
         {
-            exists = await etagCache.ExistsAsync(cancellationToken).ConfigureAwait(false);
+            exists = await _cache.ExistsAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -791,28 +792,14 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
         }
 
         if (exists)
-            return candidate;
+            return true;
 
         lock (_sync)
         {
             _hasPersistedCache = false;
             _cachedETag = null;
         }
-        return null;
-    }
-
-    private async ValueTask<RemoteCatalogDownloadResult> DownloadRemoteAsync(
-        string? ifNoneMatch,
-        CancellationToken cancellationToken
-    )
-    {
-        if (_remote is IConditionalRemoteCatalogSource conditionalRemote)
-            return await conditionalRemote
-                .DownloadAsync(ifNoneMatch, cancellationToken)
-                .ConfigureAwait(false);
-
-        var raw = await _remote.DownloadAsync(cancellationToken).ConfigureAwait(false);
-        return RemoteCatalogDownloadResult.Modified(raw);
+        return false;
     }
 
     private async Task<CatalogRefreshResult<TSnapshot>?> TryCompleteNotModifiedAsync(
@@ -845,44 +832,20 @@ public sealed class RemoteEmbeddedCatalog<TSnapshot> : IRemoteEmbeddedCatalog<TS
 
             var now = _clock.UtcNow;
             CatalogIssue? cacheIssue = null;
-            if (_cache is IETagLocalCatalogCache etagCache)
+            if (!await HasPersistedCacheAsync(cancellationToken).ConfigureAwait(false))
+                return null;
+
+            try
             {
-                bool exists;
-                try
-                {
-                    exists = await etagCache.ExistsAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    exists = false;
-                }
-
-                if (!exists)
-                {
-                    lock (_sync)
-                    {
-                        _hasPersistedCache = false;
-                        _cachedETag = null;
-                    }
-                    return null;
-                }
-
-                try
-                {
-                    await etagCache.TouchAsync(eTag, now, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    cacheIssue = new CatalogIssue(CatalogIssueKind.CacheWriteFailed, ex);
-                }
+                await _cache.TouchAsync(eTag, now, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                cacheIssue = new CatalogIssue(CatalogIssueKind.CacheWriteFailed, ex);
             }
 
             lock (_sync)

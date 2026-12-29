@@ -4,7 +4,6 @@ using BazaarGameShared.Domain.Spawning;
 using BazaarGameShared.Infra.Serialization;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.GameInterop.Cards;
-using BazaarPlusPlus.GameInterop.StaticCards;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -15,11 +14,8 @@ internal static class EncounterStructuredParser
 {
     // Built once: the game's converter reflects over every discriminated type when constructed.
     private static readonly Lazy<JsonSerializer> GameSerializer = new(() =>
-    {
-        var serializer = JsonSerializer.Create(new BazaarJsonSerializerSettings());
-        CompatibleCardValueConverter.Install(serializer);
-        return serializer;
-    });
+        JsonSerializer.Create(new BazaarJsonSerializerSettings())
+    );
 
     public static readonly EncounterPreviewCardReader Reader = new(NormalizeChoiceEnum, Hero);
 

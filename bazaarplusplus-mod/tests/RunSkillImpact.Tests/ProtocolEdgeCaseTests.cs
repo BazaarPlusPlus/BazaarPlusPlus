@@ -28,7 +28,7 @@ public sealed class ProtocolEdgeCaseTests : Fixture
                 PlayerAttributes: Attr("Level", 2)
             )
         );
-        Assert.Equal(1, Record("scav").SpawnedCount);
+        Assert.Equal(1, Record("scav").Total(RunSkillImpactKind.Spawn));
         Assert.Equal(RunSkillSpawnCategory.SmallItem, Record("scav").Entries[0].Category);
     }
 
@@ -102,7 +102,7 @@ public sealed class ProtocolEdgeCaseTests : Fixture
                 Section.Hand
             )
         );
-        Assert.Equal(1, Record("cat-skl").SpawnedCount);
+        Assert.Equal(1, Record("cat-skl").Total(RunSkillImpactKind.Spawn));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class ProtocolEdgeCaseTests : Fixture
                 DisplayedRerollCost: 4
             )
         );
-        Assert.Equal(2, Record("arb").SavedRerollGold);
+        Assert.Equal(2, Record("arb").Total(RunSkillImpactKind.Reroll));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class ProtocolEdgeCaseTests : Fixture
                 "thieves"
             )
         );
-        Assert.Equal(12, Record("thieves").SavedPurchaseGold);
+        Assert.Equal(12, Record("thieves").Total(RunSkillImpactKind.Purchase));
     }
 
     [Fact]

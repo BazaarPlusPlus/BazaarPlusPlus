@@ -98,7 +98,7 @@ public sealed class ProjectionTests : Fixture
             Spawn("p2", two),
             Spawn("p3", two)
         );
-        Assert.Equal(3, Record().SpawnedCount);
+        Assert.Equal(3, Record().Total(RunSkillImpactKind.Spawn));
         Assert.Equal(1, Record().Entries.Count(e => e.Category == RunSkillSpawnCategory.Loot));
     }
 

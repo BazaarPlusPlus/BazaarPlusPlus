@@ -54,7 +54,7 @@ public class BppLaunchTest {
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
     static final String ASSEMBLY = "assets/LemonLoader/runtime/interop/Assembly-CSharp.dll";
-    static final String RELEASE = "6.1.0";
+    static final String RELEASE = "6.9.0";
     static final GameCodeHash GAME = LaunchGateTest.ADAPTED;
     static final String GAME_VERSION_NAME = "1.0.12825-production-android-d9601ded";
     static final long GAME_VERSION_CODE = 12825;
@@ -65,7 +65,7 @@ public class BppLaunchTest {
             "MelonLoader/Mods/BazaarPlusPlus.version", "MelonLoader/UserLibs/Microsoft.Data.Sqlite.dll");
     static final String USER_DATA = "MelonLoader/UserData/BazaarPlusPlus.cfg";
     static final String SNAPSHOT = "5".repeat(64);
-    static final LaunchRecord.App APP = new LaunchRecord.App("com.bazaarplusplus.android", RELEASE, 6001000,
+    static final LaunchRecord.App APP = new LaunchRecord.App("com.bazaarplusplus.android", RELEASE, 6009000,
             "6".repeat(64));
     static final long PID = 4242;
     static final KeyPair KEY = generate();
@@ -150,7 +150,7 @@ public class BppLaunchTest {
 
     byte[] payloadZip(String core) throws Exception {
         Map<String, String> entries = new LinkedHashMap<>();
-        entries.put("manifest.txt", "bpp-managed-payload-manifest 1\nversion " + RELEASE + "\nplatform android-aarch64\n");
+        entries.put("manifest.txt", "bpp-managed-payload-manifest 1\nversion " + RELEASE + "\nplatform android-aarch64\nhistory-database-user-version 2\n");
         entries.put("manifest.txt.minisig", "untrusted comment: x\nRW...\n");
         entries.put("files/MelonLoader/Mods/BazaarPlusPlus.Core.dll", core);
         return read(TestZips.write(tmp.newFile(), entries));
@@ -187,7 +187,7 @@ public class BppLaunchTest {
                 .put("adaptations", new JSONObject().put("publisher", publisher).put("play", play))
                 .put("loader", new JSONObject().put("tag", "v0.7.4-android.4").put("sha256", "8".repeat(64)))
                 .put("selfUpdatable", true)
-                .put("historyDatabaseUserVersion", 1)
+                .put("historyDatabaseUserVersion", 2)
                 .put("nonManagedPayloadDigest", "7".repeat(64));
         JSONObject root = new JSONObject().put("version", RELEASE).put("gitCommit", "c".repeat(40))
                 .put("downloads", new JSONObject().put("android-aarch64", record));
@@ -355,9 +355,13 @@ public class BppLaunchTest {
     }
 
     void installMods(String version) throws Exception {
+        installMods(version, 2);
+    }
+
+    void installMods(String version, int history) throws Exception {
         File external = dirs().external;
         StringBuilder manifest = new StringBuilder("bpp-managed-payload-manifest 1\nversion " + version
-                + "\nplatform android-aarch64\nhistory-database-user-version 1\nnon-managed-payload-digest "
+                + "\nplatform android-aarch64\nhistory-database-user-version " + history + "\nnon-managed-payload-digest "
                 + "7".repeat(64) + "\n");
         for (String path : INSTALLED_MODS) {
             write(new File(external, path), "installed " + path);
@@ -445,6 +449,37 @@ public class BppLaunchTest {
         assertEquals("the same game keeps its record", GAME + "\n", text(dirs().stagedGame));
         assertEquals("the same game keeps its Mods", MODS_KEPT, installedMods());
         assertTrue(record().isFile());
+    }
+
+    File historyFile() {
+        return new File(dirs().external, "BazaarPlusPlusV6/bazaarplusplus.db");
+    }
+
+    void installPreviousSchema() throws Exception {
+        installMods("6.6.7", 1);
+        write(historyFile(), "history");
+        ManagedPayloadStaging.remember(dirs().stagedGame, GAME.toString());
+    }
+
+    void assertUserFilesKept() throws Exception {
+        assertEquals("history", text(historyFile()));
+        assertEquals("settings", text(new File(dirs().external, USER_DATA)));
+    }
+
+    @Test
+    public void sameGameWithNewHistorySchemaReplacesInstalledModsAfterZipVerification() throws Exception {
+        installPreviousSchema();
+        FakeHost host = new FakeHost(new Release());
+        host.corrupt = Set.of("managed");
+        assertThrows(IOException.class, () -> prepare(host, inputs(host, "6.6.7")));
+        assertEquals(MODS_KEPT, installedMods());
+        assertUserFilesKept();
+
+        host.corrupt = Set.of();
+        prepare(host, inputs(host, "6.6.7"));
+        assertEquals(MODS_REMOVED, installedMods());
+        assertEquals("core", text(new File(dirs().updates, RELEASE + "/files/" + INSTALLED_MODS.get(0))));
+        assertUserFilesKept();
     }
 
     @Test
@@ -698,6 +733,7 @@ public class BppLaunchTest {
 
     @Test
     public void launchStagesIncrementallyWhenChunkIndexExistsAndFallsBackWhenChunksFail() throws Exception {
+        installPreviousSchema();
         byte[] shared = new byte[32 * 1024];
         for (int i = 0; i < shared.length; i++) shared[i] = (byte) ((i * 73 + 17) & 0xff);
         byte[] modOld = new byte[24 * 1024];
@@ -713,7 +749,7 @@ public class BppLaunchTest {
         ManagedPayloadStaging.remember(dirs().stagedGame, GAME.toString());
 
         String manifestTxt = "bpp-managed-payload-manifest 1\nversion " + RELEASE
-                + "\nplatform android-aarch64\nhistory-database-user-version 1\nnon-managed-payload-digest "
+                + "\nplatform android-aarch64\nhistory-database-user-version 2\nnon-managed-payload-digest "
                 + "e".repeat(64) + "\n"
                 + "file " + sha256(modNew) + " " + modNew.length + " MelonLoader/Mods/BazaarPlusPlus.Core.dll\n"
                 + "file " + sha256(shared) + " " + shared.length + " MelonLoader/UserLibs/Shared.dll\n";
@@ -808,6 +844,7 @@ public class BppLaunchTest {
 
         List<String> fetchedUrls = new ArrayList<>();
         boolean[] failChunks = {false};
+        boolean[] corruptZip = {false};
         LaunchHost incHost = new LaunchHost() {
             @Override public boolean gamePrepared() { return false; }
             @Override public Download.Source source(PlatformManifest.Artifact file) {
@@ -815,7 +852,7 @@ public class BppLaunchTest {
                 if (file == m.adaptations.get("publisher").interop.file) {
                     return () -> new ByteArrayInputStream(interop);
                 }
-                return () -> new ByteArrayInputStream(fullZip);
+                return () -> new ByteArrayInputStream(corruptZip[0] ? new byte[0] : fullZip);
             }
             @Override public Download.Source urlSource(String url, boolean identityEncoding) {
                 fetchedUrls.add("url:" + url);
@@ -833,10 +870,12 @@ public class BppLaunchTest {
         };
 
         LaunchInputs launchIn = new LaunchInputs(LauncherScreenTest.decision(Tier.NORMAL, false), true, GAME,
-                GAME_VERSION_NAME, GAME_VERSION_CODE, m, m.adaptations.get("publisher"), "6.0.0",
+                GAME_VERSION_NAME, GAME_VERSION_CODE, m, m.adaptations.get("publisher"), "6.6.7",
                 List.of(KEY.getPublic()), null);
         new BppLaunch(incHost, dirs()).prepare(launchIn, SILENT);
 
+        assertEquals(MODS_REMOVED, installedMods());
+        assertUserFilesKept();
         assertFalse("full managed.zip must not be fetched when incremental succeeds",
                 fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
         assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
@@ -844,8 +883,18 @@ public class BppLaunchTest {
 
         com.bazaarplusplus.android.io.AtomicFiles.deleteTree(dirs().updates);
         fetchedUrls.clear();
+        installPreviousSchema();
         failChunks[0] = true;
+        corruptZip[0] = true;
+        assertThrows(IOException.class, () -> new BppLaunch(incHost, dirs()).prepare(launchIn, SILENT));
+        assertEquals(MODS_KEPT, installedMods());
+        assertUserFilesKept();
+
+        corruptZip[0] = false;
+        fetchedUrls.clear();
         new BppLaunch(incHost, dirs()).prepare(launchIn, SILENT);
+        assertEquals(MODS_REMOVED, installedMods());
+        assertUserFilesKept();
         assertTrue("fallback must fetch full managed.zip",
                 fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
         assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));

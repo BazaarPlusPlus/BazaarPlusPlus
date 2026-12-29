@@ -48,7 +48,7 @@ internal sealed class AndroidTouchUi
         TouchPreviewSwitches? previews,
         TouchScreenFill? screenFill,
         AndroidVoiceSubtitles subtitles,
-        TouchNetworkLatencyData? networkLatency = null
+        Func<bool>? networkLatency = null
     )
     {
         _subtitles = subtitles;

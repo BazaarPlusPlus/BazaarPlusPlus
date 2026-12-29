@@ -93,7 +93,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     {
         AssertAsyncOrder(
             typeof(DesktopReplayActions),
-            "PlayPedestalAsync",
+            "TryPlayPedestalAsync",
             "CardController.ShowCard",
             "PedestalState.HandleCardUpgradedEvent",
             "PedestalState.HandleCardEnchantmentEvent",
@@ -191,8 +191,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             Owner = player,
             TemplateId = Guid.NewGuid(),
         };
-        var action = new DesktopReplayActions();
-        var observe = AccessTools.DeclaredMethod(typeof(DesktopReplayActions), "ObserveUpgrade");
         try
         {
             run.SetValue(null, new BazaarGameClient.Domain.Models.Run { Player = player });
@@ -209,21 +207,17 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             Assert.False(TheBazaar.CardExtensions.CanFuse(card));
             card.Tier = ETier.Gold;
             var upgrade = new GameSimEventCardUpgraded("owned", ETier.Gold);
-            observe.Invoke(action, [upgrade]);
+            Assert.Contains(
+                Members(AccessTools.DeclaredMethod(typeof(DesktopReplayActions), "ObserveUpgrade")),
+                m => m.Name == nameof(DesktopReplayActions.ShouldDeferUpgrade)
+            );
+            Assert.True(DesktopReplayActions.ShouldDeferUpgrade(upgrade));
             Data.Entities.Remove(duplicate);
             Assert.False(TheBazaar.CardExtensions.CanFuse(card));
-            observe.Invoke(action, [upgrade]);
-            Assert.Equal(
-                ["owned"],
-                Assert.IsType<List<string>>(
-                    AccessTools
-                        .Field(typeof(DesktopReplayActions), "_skippedUpgrades")
-                        .GetValue(action)
-                )
-            );
+            Assert.False(DesktopReplayActions.ShouldDeferUpgrade(upgrade));
             AssertAsyncOrder(
                 typeof(DesktopReplayActions),
-                "FinishAsync",
+                "FinishPresentationAsync",
                 "CardController.get_VFXController",
                 "ItemController.UpdateCard",
                 "SkillController.UpdateCard"

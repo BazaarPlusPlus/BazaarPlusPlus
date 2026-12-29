@@ -4,16 +4,13 @@ using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine;
-using UnityEngine.Networking;
 using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Mobile.Hud;
 
-internal sealed record TouchNetworkLatencyData(NetworkLatencyService Service, Func<bool> Enabled);
-
 internal sealed class TouchNetworkLatencyBadge : IDisposable
 {
-    private readonly TouchNetworkLatencyData _data;
+    private readonly Func<bool> _enabled;
     private readonly NetworkLatencyPingScheduler _scheduler;
     private readonly Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> _readAnchor;
     private readonly Func<TouchHudIcons> _readIcons;
@@ -62,26 +59,20 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
     private bool _popoverOpen;
     private float _popoverAutoHideAt;
 
-    private int _renderedRevision = -1;
-    private string? _renderedLanguage;
-    private BppChineseLocaleMode _renderedChineseMode;
-    private bool _renderedStale;
-
     private float? _cachedCurrencyLeft;
     private string? _cachedCurrencyScreen;
     private float _currencyRetryAt;
 
     public TouchNetworkLatencyBadge(
-        TouchNetworkLatencyData data,
+        Func<bool> enabled,
         Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> readAnchor,
         Func<TouchHudIcons> readIcons
     )
     {
-        _data = data ?? throw new ArgumentNullException(nameof(data));
+        _enabled = enabled ?? throw new ArgumentNullException(nameof(enabled));
         _readAnchor = readAnchor ?? throw new ArgumentNullException(nameof(readAnchor));
         _readIcons = readIcons ?? throw new ArgumentNullException(nameof(readIcons));
         _scheduler = new NetworkLatencyPingScheduler(
-            _data.Service,
             NetworkLatencyPolicy.MobilePingInterval,
             UnityWebRequestPingHandle.Start
         );
@@ -89,7 +80,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
 
     public void Tick(bool panelOpen, TouchRect? avoid = null)
     {
-        var enabled = _data.Enabled();
+        var enabled = _enabled();
         if (!enabled)
         {
             Hide();
@@ -165,30 +156,13 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             nowUnscaled,
             active: true,
             focused: Application.isFocused,
-            reachability: ReadNetworkReachability()
+            reachability: UnityWebRequestPingHandle.ReadNetworkReachability()
         );
 
-        var snapshot = _data.Service.Snapshot;
-        var nowUtc = DateTimeOffset.UtcNow;
-        var stale =
-            snapshot.LastSampleAtUtc is { } at
-            && nowUtc - at >= NetworkLatencyPolicy.StaleSampleAge;
         var lang = L.CurrentLanguageCode;
         var mode = L.CurrentMode;
-
-        if (
-            snapshot.Revision != _renderedRevision
-            || !string.Equals(lang, _renderedLanguage, StringComparison.Ordinal)
-            || mode != _renderedChineseMode
-            || stale != _renderedStale
-        )
-        {
-            _renderedRevision = snapshot.Revision;
-            _renderedLanguage = lang;
-            _renderedChineseMode = mode;
-            _renderedStale = stale;
-            RenderContent(snapshot, nowUtc, lang, mode);
-        }
+        if (_scheduler.ShouldRender(lang, mode, out var nowUtc))
+            RenderContent(_scheduler.Snapshot, nowUtc, lang, mode);
     }
 
     public void NotifySuspended() => _scheduler.NotifySuspended();
@@ -211,14 +185,6 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         _currencyRetryAt = 0f;
         SetPopoverOpen(false);
     }
-
-    private static NetworkReachabilityKind ReadNetworkReachability() =>
-        Application.internetReachability switch
-        {
-            NetworkReachability.ReachableViaCarrierDataNetwork => NetworkReachabilityKind.Carrier,
-            NetworkReachability.ReachableViaLocalAreaNetwork => NetworkReachabilityKind.LocalArea,
-            _ => NetworkReachabilityKind.Offline,
-        };
 
     private float? ReadCurrencyLeft(string screen)
     {
@@ -316,7 +282,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         BuildPopover(font, MobilePlatform.Port.HeadingFont() ?? font, icons);
         _root.SetActive(false);
         _shown = false;
-        _renderedRevision = -1;
+        _scheduler.InvalidateDisplay();
     }
 
     private void BuildPopover(TMP_FontAsset font, TMP_FontAsset headingFont, TouchHudIcons icons)
@@ -512,7 +478,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             _popoverAutoHideAt =
                 Time.unscaledTime
                 + (float)NetworkLatencyPolicy.MobilePopoverAutoHideDelay.TotalSeconds;
-            _renderedRevision = -1;
+            _scheduler.InvalidateDisplay();
         }
     }
 
@@ -763,58 +729,5 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         _layoutKey = null;
         _shown = false;
         _popoverOpen = false;
-    }
-
-    private sealed class UnityWebRequestPingHandle : INetworkLatencyPingHandle
-    {
-        private readonly UnityWebRequest _request;
-        private readonly UnityWebRequestAsyncOperation _operation;
-
-        private UnityWebRequestPingHandle(
-            UnityWebRequest request,
-            UnityWebRequestAsyncOperation operation
-        )
-        {
-            _request = request;
-            _operation = operation;
-        }
-
-        public static INetworkLatencyPingHandle? Start()
-        {
-            UnityWebRequest? req = null;
-            try
-            {
-                req = UnityWebRequest.Get(PlayTheBazaarEndpoint.PingUrl);
-                if (req == null)
-                    return null;
-                req.timeout = NetworkLatencyPolicy.PingTimeoutSeconds;
-                var op = req.SendWebRequest();
-                if (op == null)
-                {
-                    req.Dispose();
-                    return null;
-                }
-                return new UnityWebRequestPingHandle(req, op);
-            }
-            catch
-            {
-                try
-                {
-                    req?.Dispose();
-                }
-                catch { }
-                return null;
-            }
-        }
-
-        public bool IsDone => ((AsyncOperation)_operation).isDone;
-        public int UnityResult => (int)_request.result;
-        public long ResponseCode => _request.responseCode;
-        public string? Error => _request.error;
-        public string? CfRay => _request.GetResponseHeader("cf-ray");
-
-        public void Abort() => _request.Abort();
-
-        public void Dispose() => _request.Dispose();
     }
 }

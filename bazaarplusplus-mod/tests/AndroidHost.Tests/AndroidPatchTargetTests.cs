@@ -125,7 +125,19 @@ public sealed class AndroidPatchTargetTests
             Calls("AndroidReplayMusic", "StartCombat")
                 .Where(m => m is "get_PlayerLoadout" or "StartCombatMusic")
         );
-        Assert.Contains("CanFuse", Calls("AndroidReplayActions", "ObserveUpgrade"));
+        Assert.Contains("ShouldDeferUpgrade", Calls("AndroidReplayActions", "ObserveUpgrade"));
+        Assert.Contains("CanFuse", Calls("AndroidReplayActions", "ShouldDeferUpgrade"));
+        var finish = host.GetTypes()
+            .Single(t => t.Name == "AndroidReplayActions")
+            .NestedTypes.Single(t => t.Name.StartsWith("<FinishPresentationAsync>"));
+        string[] upgradeCalls =
+        [
+            "get_VFXController",
+            "PlayCardUpgradeVFX",
+            "UpdateCard",
+            "UpdateCard",
+        ];
+        Assert.Equal(upgradeCalls, Calls(finish.Name, "MoveNext").Where(upgradeCalls.Contains));
         Assert.Contains("FitOpponentFrame", Calls("AndroidReplayPlaybackUi", "ShowHeroPortrait"));
         Assert.Contains("AboveBar", Calls("AndroidReplayPlaybackUi", "FitOpponentFrame"));
         Assert.Contains("Kill", Calls("AndroidFullRunDividerPatch", "Postfix"));

@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Reflection;
 using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
-using HarmonyLib;
 using TheBazaar;
 using TheBazaar.AppFramework;
 
@@ -12,36 +11,9 @@ namespace BazaarPlusPlus.GameInterop.RandomCosmetics;
 
 internal static class NativeRandomCosmeticInterop
 {
-    private const string DisplayItemsMethodName = "GetCollectionDisplayItems";
-    private const string LegacyRandomizeMethodName = "GetRandomizedLoadout";
     private const string SdkRandomiseMethodName = "RandomiseLoadout";
     private const string AccountSessionTypeName = "TheBazaar.Auth.AccountSessionCoordinator";
     private const string SdkTypeQualifiedName = "Bazaar.BazaarSdk, Bazaar.Sdk";
-
-    private static readonly FieldInfo? SaleItemHeroesField = typeof(BazaarSaleItem).GetField(
-        "Heroes",
-        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-    );
-
-    private static readonly MethodInfo? LegacyRandomizeMethod = AccessTools.DeclaredMethod(
-        typeof(CollectionManager),
-        LegacyRandomizeMethodName,
-        [typeof(EHero)]
-    );
-
-    private static readonly Func<
-        CollectionManager,
-        BazaarInventoryTypes.ECollectionType,
-        bool,
-        EHero,
-        BazaarSaleItem[]
-    >? LegacyDisplayItems = BindLegacyDisplayItems();
-
-    private static readonly Func<
-        CollectionManager,
-        bool,
-        List<BazaarSaleItem>
-    >? StagingDisplayItems = BindStagingDisplayItems();
 
     private static readonly Type? AccountSessionType = typeof(CollectionManager).Assembly.GetType(
         AccountSessionTypeName,
@@ -156,13 +128,7 @@ internal static class NativeRandomCosmeticInterop
         LoadoutChangedLoadoutProperty?.PropertyType
     );
 
-    internal static bool UsesSdkLoadout =>
-        LegacyRandomizeMethod == null && SdkRandomiseLoadoutMethod != null;
-
     internal static bool CanReadCollection =>
-        LegacyDisplayItems != null || CanReadSdkCollection || StagingDisplayItems != null;
-
-    internal static bool CanReadSdkCollection =>
         AccountSessionType != null
         && AccountSessionAccountIdProperty != null
         && AccountSessionListLoadoutCollectiblesMethod != null
@@ -182,8 +148,6 @@ internal static class NativeRandomCosmeticInterop
         && CollectionLoadoutTypeMethod != null
         && LoadoutSlotProperties.Count == 7;
 
-    internal static MethodBase? ResolveLegacyLoadoutTarget() => LegacyRandomizeMethod;
-
     internal static MethodBase? ResolveSdkRandomiseLoadoutTarget() => SdkRandomiseLoadoutMethod;
 
     internal static IReadOnlyList<string> ReadOwnedCosmeticIds(
@@ -195,29 +159,9 @@ internal static class NativeRandomCosmeticInterop
         if (ReferenceEquals(collection, null))
             throw new ArgumentNullException(nameof(collection));
 
-        if (LegacyDisplayItems != null)
-        {
-            if (collection == null)
-                throw new ArgumentNullException(nameof(collection));
-
-            return LegacyDisplayItems(collection, category, false, hero)
-                .Where(item => !item.IsDefault && !string.IsNullOrWhiteSpace(item.CollectionItemID))
-                .Select(item => item.CollectionItemID)
-                .ToArray();
-        }
-
-        if (CanReadSdkCollection)
-            return ReadSdkOwnedCosmeticIds(category, hero);
-
-        if (StagingDisplayItems != null)
-        {
-            if (collection == null)
-                throw new ArgumentNullException(nameof(collection));
-
-            return FilterDisplayItems(StagingDisplayItems(collection, false), category, hero);
-        }
-
-        throw new MissingMethodException(nameof(CollectionManager), DisplayItemsMethodName);
+        if (!CanReadCollection)
+            throw new MissingMethodException(AccountSessionTypeName, "ListLoadoutCollectibles");
+        return ReadSdkOwnedCosmeticIds(category, hero);
     }
 
     internal static string? TryReadSdkAccountId()
@@ -254,30 +198,6 @@ internal static class NativeRandomCosmeticInterop
             return null;
 
         return ListRefreshRequestField.GetValue(list) is int request ? request : null;
-    }
-
-    internal static IReadOnlyList<string> FilterDisplayItems(
-        IEnumerable<BazaarSaleItem>? items,
-        BazaarInventoryTypes.ECollectionType category,
-        EHero hero
-    )
-    {
-        if (items == null)
-            return Array.Empty<string>();
-
-        var result = new List<string>();
-        foreach (var item in items)
-        {
-            if (
-                item.IsDefault
-                || item.CollectionType != category
-                || string.IsNullOrWhiteSpace(item.CollectionItemID)
-                || !MatchesHero(item, hero)
-            )
-                continue;
-            result.Add(item.CollectionItemID);
-        }
-        return result;
     }
 
     internal static bool IsLoadoutChanged(object? loadoutResult) =>
@@ -448,72 +368,6 @@ internal static class NativeRandomCosmeticInterop
 
     private static bool IsUnknownCollectibleType(object value) =>
         string.Equals(value.ToString(), "Unknown", StringComparison.Ordinal);
-
-    private static bool MatchesHero(BazaarSaleItem item, EHero hero)
-    {
-        if (hero == EHero.Common)
-            return true;
-
-        var heroes = SaleItemHeroesField?.GetValue(item) as EHero[];
-        if (heroes is { Length: > 0 })
-        {
-            foreach (var candidate in heroes)
-            {
-                if (candidate == hero || candidate == EHero.Common)
-                    return true;
-            }
-            return false;
-        }
-
-        if (
-            item.CollectionType == BazaarInventoryTypes.ECollectionType.HeroSkins
-            && item.AssetData
-                is TheBazaar.Assets.Scripts.ScriptableObjectsScripts.SkinAssetDataSO skin
-        )
-            return skin.hero == hero || skin.hero == EHero.Common;
-
-        return true;
-    }
-
-    private static Func<
-        CollectionManager,
-        BazaarInventoryTypes.ECollectionType,
-        bool,
-        EHero,
-        BazaarSaleItem[]
-    >? BindLegacyDisplayItems()
-    {
-        var method = AccessTools.DeclaredMethod(
-            typeof(CollectionManager),
-            DisplayItemsMethodName,
-            [typeof(BazaarInventoryTypes.ECollectionType), typeof(bool), typeof(EHero)]
-        );
-        return method?.ReturnType == typeof(BazaarSaleItem[])
-            ? AccessTools.MethodDelegate<
-                Func<
-                    CollectionManager,
-                    BazaarInventoryTypes.ECollectionType,
-                    bool,
-                    EHero,
-                    BazaarSaleItem[]
-                >
-            >(method)
-            : null;
-    }
-
-    private static Func<CollectionManager, bool, List<BazaarSaleItem>>? BindStagingDisplayItems()
-    {
-        var method = AccessTools.DeclaredMethod(
-            typeof(CollectionManager),
-            DisplayItemsMethodName,
-            [typeof(bool)]
-        );
-        return method?.ReturnType == typeof(List<BazaarSaleItem>)
-            ? AccessTools.MethodDelegate<Func<CollectionManager, bool, List<BazaarSaleItem>>>(
-                method
-            )
-            : null;
-    }
 
     private static MethodInfo? ResolveSdkMethod(Type? sdkType, string name, int parameterCount)
     {

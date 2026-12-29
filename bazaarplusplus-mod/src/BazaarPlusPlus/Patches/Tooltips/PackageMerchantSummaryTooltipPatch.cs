@@ -18,7 +18,7 @@ internal static class PackageMerchantSummaryTooltipPatch
 {
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Normal)]
-    private static void Postfix(CardTooltipData __instance, object? __result)
+    private static void Postfix(CardTooltipData __instance, List<TooltipSegment> __result)
     {
         try
         {

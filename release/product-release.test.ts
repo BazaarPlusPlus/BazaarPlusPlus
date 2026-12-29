@@ -170,7 +170,8 @@ async function upload(
   data: ReleaseFixture,
   store: MemoryStore,
   platform: TauriBuildPlatform,
-  commit = 'a'
+  commit = 'a',
+  historyDatabaseUserVersion = 1
 ) {
   data.commits[commit] ??= commitFixture(data, commit);
   runFixtureGit(['checkout', '-q', '--detach', data.commits[commit]], {
@@ -186,7 +187,7 @@ async function upload(
     rootDir: data.rootDir,
     platform,
     version: data.version,
-    managedPayload: managed
+    managedPayload: { ...managed, historyDatabaseUserVersion }
   });
   return uploadPlatform({
     workspaceRoot: data.workspaceRoot,
@@ -1225,6 +1226,40 @@ test('Android and desktop can upload and promote the same product version from i
   expect(win.platform.gitCommit).toBe(data.commits.a);
   const android = await promoteAndroid(data, store);
   expect(android.platform.gitCommit).toBe('b'.repeat(40));
+});
+
+test('only Android can self-update across a history schema upgrade with the same runtime', async () => {
+  const store = new MemoryStore();
+  const publish = async (
+    version: ProductVersion,
+    historyDatabaseUserVersion: number
+  ) => {
+    const data = fixture(version);
+    await uploadAndroid(store, {
+      version,
+      gitCommit: data.commits.a,
+      baseUrl,
+      historyDatabaseUserVersion
+    });
+    await upload(data, store, 'windows', 'a', historyDatabaseUserVersion);
+    await record(data, store, 'windows');
+    const android = await promoteAndroid(data, store);
+    const windows = await promoteOne(data, store, 'windows');
+    return {
+      android: android.platform.downloads[ANDROID],
+      windows: windows.platform.downloads['windows-x86_64']
+    };
+  };
+  const previous = await publish('6.6.7', 1);
+  const next = await publish('6.9.0', 2);
+  for (const platform of ['android', 'windows'] as const) {
+    expect(next[platform].nonManagedPayloadDigest).toBe(
+      previous[platform].nonManagedPayloadDigest
+    );
+    expect(next[platform].historyDatabaseUserVersion).toBe(2);
+  }
+  expect(next.android.selfUpdatable).toBe(true);
+  expect(next.windows.selfUpdatable).toBe(false);
 });
 
 test('an Android release refuses rollback and changed facts at a published version', async () => {

@@ -23,6 +23,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
     private readonly HistoryTouchLayout _l;
     private readonly GameObject _root;
     private readonly TouchHistoryBadges? _badges;
+    private readonly TouchPlates? _plates;
     private readonly List<ScrollTracker> _trackers = new();
     private HistoryPanelViewModel? _model;
     private bool _visible;
@@ -81,6 +82,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         var screen = TouchScreen.Key();
         _l = HistoryTouchLayout.For(TouchScreen.Read());
         _badges = TouchHistoryBadges.TryLoad();
+        _plates = TouchPlates.TryLoad();
         _root = UiKit.CreateOverlayCanvas("BPP.HistoryPanel", SortingOrder);
         try
         {
@@ -94,8 +96,8 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             );
             TouchHistoryUi.RefreshSkin();
             TouchHistoryUi.UseArtwork(
-                _badges?.HeaderNormal,
-                _badges?.HeaderSelected,
+                _plates?.HeaderNormal,
+                _plates?.HeaderSelected,
                 HeaderPixelsPerUnit
             );
             Build();
@@ -105,6 +107,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         {
             UnityEngine.Object.Destroy(_root);
             _badges?.Dispose();
+            _plates?.Dispose();
             throw;
         }
         var dp = _l.Metrics.UnitsPerDp;
@@ -214,6 +217,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _disposed = true;
         UnityEngine.Object.Destroy(_root);
         _badges?.Dispose();
+        _plates?.Dispose();
     }
 
     // Cover only the margins to avoid drawing a second opaque layer over every sheet pixel.
@@ -282,7 +286,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
                 tab,
                 () => SelectSection(HistorySectionMode.Runs)
             )
-            .WithHeaderArt(_badges?.HeaderNormal, _badges?.HeaderSelected, HeaderPixelsPerUnit)
+            .WithHeaderArt(_plates?.HeaderNormal, _plates?.HeaderSelected, HeaderPixelsPerUnit)
             .As(HistoryButtonStyle.Tab);
         _ghostTab = TouchHistoryUi
             .Button(
@@ -293,7 +297,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
                 tab,
                 () => SelectSection(HistorySectionMode.Ghost)
             )
-            .WithHeaderArt(_badges?.HeaderNormal, _badges?.HeaderSelected, HeaderPixelsPerUnit)
+            .WithHeaderArt(_plates?.HeaderNormal, _plates?.HeaderSelected, HeaderPixelsPerUnit)
             .As(HistoryButtonStyle.Tab);
         _favoritesTab = TouchHistoryUi
             .Button(
@@ -304,7 +308,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
                 tab,
                 () => SelectSection(HistorySectionMode.Favorites)
             )
-            .WithHeaderArt(_badges?.HeaderNormal, _badges?.HeaderSelected, HeaderPixelsPerUnit)
+            .WithHeaderArt(_plates?.HeaderNormal, _plates?.HeaderSelected, HeaderPixelsPerUnit)
             .As(HistoryButtonStyle.Tab);
         BuildSupporter();
         _filter = HeaderButton("filters", _l.ArchiveFilter, () => _filters.Open());
@@ -313,7 +317,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
         _more.Set(HistoryPanelText.More());
         TouchHistoryUi
             .Button(Surface, _font, "close", _l.Close, _l.TitleFont, () => _actions.Close())
-            .WithHeaderArt(_badges?.HeaderNormal, _badges?.HeaderSelected, HeaderPixelsPerUnit)
+            .WithHeaderArt(_plates?.HeaderNormal, _plates?.HeaderSelected, HeaderPixelsPerUnit)
             .Set(UiKit.CloseGlyph);
 
         _archive = BuildArchive();
@@ -477,7 +481,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
     private HistoryButton HeaderButton(string name, TouchRect area, Action action) =>
         TouchHistoryUi
             .Button(Surface, _font, name, area, _l.ButtonFont, action)
-            .WithHeaderArt(_badges?.HeaderNormal, _badges?.HeaderSelected, HeaderPixelsPerUnit);
+            .WithHeaderArt(_plates?.HeaderNormal, _plates?.HeaderSelected, HeaderPixelsPerUnit);
 
     private PageList BuildArchive()
     {

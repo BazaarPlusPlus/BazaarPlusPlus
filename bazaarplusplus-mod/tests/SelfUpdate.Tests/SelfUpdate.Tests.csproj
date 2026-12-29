@@ -37,6 +37,10 @@
       Include="../../src/BazaarPlusPlus.Updater/UpdaterLog.cs"
       Link="Updater/UpdaterLog.cs"
     />
+    <Compile
+      Include="../../src/BazaarPlusPlus.Updater/UpdaterRun.cs"
+      Link="Updater/UpdaterRun.cs"
+    />
     <Compile Include="../Updater.Tests/TestSigner.cs" Link="TestSigner.cs" />
   </ItemGroup>
 

@@ -66,7 +66,7 @@ internal sealed partial class TouchHistoryPanelView
         );
         var plate = action.gameObject.AddComponent<Image>();
         plate.raycastTarget = false;
-        plate.sprite = _badges?.HeaderSelected;
+        plate.sprite = _plates?.HeaderSelected;
         plate.type = Image.Type.Sliced;
         plate.pixelsPerUnitMultiplier = HeaderPixelsPerUnit * 1.5f;
         plate.color = plate.sprite != null ? Color.white : Color.clear;

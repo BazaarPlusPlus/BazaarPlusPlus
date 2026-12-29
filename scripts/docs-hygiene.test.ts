@@ -64,6 +64,36 @@ function headingAnchors(filePath: string): Set<string> {
 }
 
 describe('repo-wide documentation hygiene', () => {
+  test('the iOS Mono patch series is ordered, tracked and documented', () => {
+    const dir = 'bazaarplusplus-ios/runtime/mono/patches';
+    const read = (name: string) =>
+      fs.readFileSync(path.join(root, dir, name), 'utf8');
+    const series = read('series').split(/\r?\n/).filter(Boolean);
+    const rows = new Set(
+      Array.from(
+        read('README.md').matchAll(/^\| (\d{4}) \|/gm),
+        (row) => row[1]
+      )
+    );
+    let previous = -1;
+    for (const patch of series) {
+      expect(patch).toMatch(/^\d{4}-[a-z0-9-]+\.patch$/);
+      const number = patch.slice(0, 4);
+      expect(Number(number), patch).toBeGreaterThan(previous);
+      expect(
+        rows.has(number),
+        `Missing Mono patch README row | ${number} |`
+      ).toBe(true);
+      previous = Number(number);
+    }
+    const patches = tracked
+      .filter(
+        (file) => path.posix.dirname(file) === dir && file.endsWith('.patch')
+      )
+      .map((file) => path.posix.basename(file));
+    expect(series).toEqual(patches.sort());
+  });
+
   test('every relative markdown link resolves to a tracked or existing path', () => {
     const broken: string[] = [];
     for (const file of markdownFiles) {

@@ -125,6 +125,27 @@ public final class ManagedPayloadStaging {
         return null;
     }
 
+    static Long manifestHistoryDatabaseUserVersion(String manifest) {
+        if (manifest == null) return null;
+        String prefix = "history-database-user-version ";
+        for (String line : manifest.split("\n")) {
+            if (!line.startsWith(prefix)) continue;
+            String value = line.substring(prefix.length()).trim();
+            if (!value.matches("[0-9]+")) return null;
+            try {
+                long version = Long.parseLong(value);
+                return version > 0 ? version : null;
+            } catch (NumberFormatException invalid) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public static Long installedHistoryDatabaseUserVersion(File externalFiles) {
+        return manifestHistoryDatabaseUserVersion(AtomicFiles.readUtf8(new File(externalFiles, INSTALLED_MANIFEST)));
+    }
+
     public static String installedVersion(File externalFiles) {
         return manifestVersion(AtomicFiles.readUtf8(new File(externalFiles, INSTALLED_MANIFEST)));
     }

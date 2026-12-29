@@ -26,6 +26,21 @@ import java.util.Set;
 public class ManagedPayloadStagingTest {
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
+    @Test
+    public void installedHistoryRequiresAPositiveInteger() throws Exception {
+        File root = tmp.getRoot();
+        assertNull(ManagedPayloadStaging.installedHistoryDatabaseUserVersion(root));
+        assertNull(ManagedPayloadStaging.manifestHistoryDatabaseUserVersion(MANIFEST));
+        String prefix = MANIFEST + "history-database-user-version ";
+        for (String value : List.of("", "0", "-1", "+2", "1.5", "1 extra", "9223372036854775808")) {
+            assertNull(value, ManagedPayloadStaging.manifestHistoryDatabaseUserVersion(prefix + value));
+        }
+        File installed = new File(root, ManagedPayloadStaging.INSTALLED_MANIFEST);
+        Files.createDirectories(installed.getParentFile().toPath());
+        Files.write(installed.toPath(), (prefix + "12\r\nfile other\n").getBytes(StandardCharsets.UTF_8));
+        assertEquals(Long.valueOf(12), ManagedPayloadStaging.installedHistoryDatabaseUserVersion(root));
+    }
+
     static final String MANIFEST = "bpp-managed-payload-manifest 1\nversion 6.1.0\nplatform android-aarch64\n";
 
     Map<String, String> payload() {

@@ -448,7 +448,8 @@ export function prepareInteropCommand({
       '--cpp2il',
       cpp2ilBinary,
       '--il2cppinterop-cli',
-      path.join(tools, 'Tools/Il2CppInterop/Il2CppInterop.CLI.dll')
+      path.join(tools, 'Tools/Il2CppInterop/Il2CppInterop.CLI.dll'),
+      '--offline'
     ]
   };
 }

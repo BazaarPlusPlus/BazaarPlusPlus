@@ -701,6 +701,7 @@ test('a recapture reuses the pinned toolchain from the store and generates inter
     generate: (options) => {
       calls.push(options);
       const { args } = prepareInteropCommand(options);
+      expect(args).toContain('--offline');
       const unityLibraries = path.join(options.workDirectory, 'unity-libs');
       expect(args).toContain('--unity-libraries');
       expect(args[args.indexOf('--unity-libraries') + 1]).toBe(unityLibraries);
