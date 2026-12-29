@@ -1,6 +1,5 @@
 #nullable enable
 using HarmonyLib;
-using TheBazaar;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -14,15 +13,19 @@ internal static class AnimatedSkillIconPatch
     private static void Postfix(
         SkillIconUpdater __instance,
         Material ____instancedSkillIconMaterial,
+        MeshRenderer ____skillIconMeshRenderer,
+        int ____skillIconMaterialIndex,
         bool __result
     )
     {
         if (!__result || !BppPatchHost.TryGetFeatures(out var features))
             return;
-        Behaviour? tierSource = __instance.GetComponentInParent<SkillProxyRenderer>(true);
-        if (!tierSource)
-            tierSource = __instance.GetComponentInParent<SkillController>(true);
-        features!.SkillAnimation?.Track(__instance, tierSource, ____instancedSkillIconMaterial);
+        features!.SkillAnimation?.Track(
+            __instance,
+            ____instancedSkillIconMaterial,
+            ____skillIconMeshRenderer,
+            ____skillIconMaterialIndex
+        );
     }
 }
 
@@ -30,9 +33,9 @@ internal static class AnimatedSkillIconPatch
 internal static class AnimatedSkillDetailPatch
 {
     [HarmonyPostfix]
-    private static void Postfix(RawImage ____iconImage, SkillProxyRenderer skillProxy)
+    private static void Postfix(RawImage ____iconImage)
     {
         if (BppPatchHost.TryGetFeatures(out var features))
-            features!.SkillAnimation?.Track(____iconImage, skillProxy);
+            features!.SkillAnimation?.Track(____iconImage);
     }
 }

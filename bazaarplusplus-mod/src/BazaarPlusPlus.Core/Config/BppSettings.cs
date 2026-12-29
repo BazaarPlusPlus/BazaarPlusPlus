@@ -201,7 +201,7 @@ public sealed class BppSettings
                 "AnimatedSkills",
                 "Enabled",
                 true,
-                "Animate Gold, Diamond and Legendary skill icons on the board and in skill details."
+                "Animate all skill icons on the board and in skill details."
             );
             EnableClassicHeroSelectionConfig = config.Bind(
                 "ClassicHeroSelection",
