@@ -1,6 +1,7 @@
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Game.Upload;
@@ -11,6 +12,7 @@ using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Mobile.Ui;
 using BazaarPlusPlus.Patches.ScreenFill;
 using BazaarPlusPlus.TestSupport;
 using UnityEngine;
@@ -1485,5 +1487,102 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(UrpUpscalingFilter.Linear, TouchGraphics.ResolveIosUpscalingFilter(0.67f));
         Assert.Equal(UrpUpscalingFilter.Linear, TouchGraphics.ResolveIosUpscalingFilter(0.80f));
         Assert.Null(TouchGraphics.ResolveIosUpscalingFilter(1.00f));
+    }
+
+    [Fact]
+    public void Effective_dpi_preserves_physical_dp_size_when_backbuffer_scale_is_capped()
+    {
+        const float nativeDpi = 460f;
+        const float ratio = 1907f / 2670f;
+        var nativeMetrics = TouchMetrics.From(2670f, 1878f, nativeDpi, 1080f, 0f, 0f, 2670f, 1878f);
+        var cappedDpi = TouchScreen.EffectiveDpi(nativeDpi, ratio);
+        var cappedMetrics = TouchMetrics.From(1907f, 1342f, cappedDpi, 1080f, 0f, 0f, 1907f, 1342f);
+
+        Assert.Equal(nativeMetrics.MinTarget, cappedMetrics.MinTarget, precision: 0);
+        Assert.Equal(nativeMetrics.BodyText, cappedMetrics.BodyText, precision: 0);
+        Assert.Equal(
+            TouchMetrics.FallbackDpi * ratio,
+            TouchScreen.EffectiveDpi(0f, ratio),
+            precision: 3
+        );
+        Assert.Equal(nativeDpi, TouchScreen.EffectiveDpi(nativeDpi, 1f), precision: 3);
+        Assert.Equal(nativeDpi, TouchScreen.EffectiveDpi(nativeDpi, 0f), precision: 3);
+        Assert.Equal(nativeDpi, TouchScreen.EffectiveDpi(nativeDpi, float.NaN), precision: 3);
+        Assert.Equal(nativeDpi, TouchScreen.EffectiveDpi(nativeDpi, 1.5f), precision: 3);
+    }
+
+    [Fact]
+    public void Ios_backbuffer_scale_override_sanitizes_and_default_render_scale_pairs_only_when_capped()
+    {
+        try
+        {
+            IosBackbufferScale.RatioOverride = () => 0.714f;
+            Assert.Equal(0.714f, IosBackbufferScale.GetScaleRatio(), precision: 4);
+            IosBackbufferScale.RatioOverride = () => 0f;
+            Assert.Equal(1f, IosBackbufferScale.GetScaleRatio(), precision: 4);
+            IosBackbufferScale.RatioOverride = () => float.NaN;
+            Assert.Equal(1f, IosBackbufferScale.GetScaleRatio(), precision: 4);
+        }
+        finally
+        {
+            IosBackbufferScale.RatioOverride = null;
+        }
+
+        // Uncapped iPhones stay at exact 0.67
+        Assert.Equal(
+            0.67f,
+            TouchGraphics.ResolvePairedIosRenderScale(0.67f, isDefaultIosScale: true, 1.0f)!.Value,
+            precision: 4
+        );
+        // Slightly capped iPhone (ratio 0.92) lifts default proportionally to preserve 3D pixel count
+        Assert.Equal(
+            0.67f / 0.92f,
+            TouchGraphics.ResolvePairedIosRenderScale(0.67f, isDefaultIosScale: true, 0.92f)!.Value,
+            precision: 4
+        );
+        // Strongly capped Duo/iPad (ratio 0.714) clamps automatic default lift at 0.75
+        Assert.Equal(
+            0.75f,
+            TouchGraphics
+                .ResolvePairedIosRenderScale(0.67f, isDefaultIosScale: true, 0.714f)!
+                .Value,
+            precision: 4
+        );
+        // Manual selections (50%, 80%, 100%) are never overridden
+        Assert.Equal(
+            0.50f,
+            TouchGraphics
+                .ResolvePairedIosRenderScale(0.50f, isDefaultIosScale: false, 0.714f)!
+                .Value,
+            precision: 4
+        );
+        Assert.Equal(
+            0.80f,
+            TouchGraphics
+                .ResolvePairedIosRenderScale(0.80f, isDefaultIosScale: false, 0.714f)!
+                .Value,
+            precision: 4
+        );
+        Assert.Null(
+            TouchGraphics.ResolvePairedIosRenderScale(null, isDefaultIosScale: false, 0.714f)
+        );
+        // Thermal & LPM caps still strictly override the paired default
+        var paired = TouchGraphics.ResolvePairedIosRenderScale(
+            0.67f,
+            isDefaultIosScale: true,
+            0.714f
+        );
+        Assert.Equal(
+            0.60f,
+            TouchPowerGovernor.ResolveRenderScale(paired, thermalTier: 2)!.Value,
+            4
+        );
+        Assert.Equal(
+            0.50f,
+            TouchPowerGovernor
+                .ResolveRenderScale(paired, thermalTier: 0, lowPowerMode: true)!
+                .Value,
+            4
+        );
     }
 }

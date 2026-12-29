@@ -21,6 +21,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using TouchScreen = BazaarPlusPlus.Mobile.Ui.TouchScreen;
 using UiKit = BazaarPlusPlus.Mobile.Ui.UiKit;
 
 namespace BazaarPlusPlus.Game.LegendaryPosition;
@@ -504,9 +505,10 @@ internal sealed class MainMenuRankPlaqueController : MonoBehaviour
             if (bounds.Height > 0f)
             {
                 var scale = bounds.Height / PlaqueHeight;
+                var dpi = TouchScreen.EffectiveDpi();
                 _tapTarget.sizeDelta = new Vector2(
-                    TouchMetrics.MissingTargetPixels(bounds.Width, Screen.dpi) / scale,
-                    TouchMetrics.MissingTargetPixels(bounds.Height, Screen.dpi) / scale
+                    TouchMetrics.MissingTargetPixels(bounds.Width, dpi) / scale,
+                    TouchMetrics.MissingTargetPixels(bounds.Height, dpi) / scale
                 );
             }
         }

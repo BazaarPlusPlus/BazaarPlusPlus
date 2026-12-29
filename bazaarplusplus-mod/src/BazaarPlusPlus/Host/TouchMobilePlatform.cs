@@ -8,6 +8,7 @@ using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
 using BazaarPlusPlus.GameInterop.LiveCards;
 using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Mobile;
 using UnityEngine;
 using UnityEngine.Events;
@@ -184,6 +185,8 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);
+
+    public float BackbufferScaleRatio => IosBackbufferScale.GetScaleRatio();
 
     private sealed class EmptyScope : IDisposable
     {

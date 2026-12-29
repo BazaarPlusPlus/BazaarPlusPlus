@@ -2,6 +2,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#include <atomic>
 #import <cmath>
 
 #import "UnityAppController.h"
@@ -62,8 +63,17 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
     return (int)llround(atan2((double)transform.b, (double)transform.a) / M_PI_2);
 }
 
+static std::atomic<float> gBppBackbufferScaleRatio{1.0f};
+
+extern "C" __attribute__((visibility("default"), used))
+float bpp_ios_backbuffer_scale_ratio(void) {
+    float r = gBppBackbufferScaleRatio.load(std::memory_order_relaxed);
+    return (r > 0.0f && r <= 1.0f && std::isfinite(r)) ? r : 1.0f;
+}
+
 @interface BPPLandscapeUnityView : UnityView
 @property (nonatomic, assign) UIInterfaceOrientation preferredLandscapeOrientation;
+- (BOOL)bppApplyBackbufferScaleForNativeScale:(CGFloat)nativeScale;
 @end
 
 @implementation BPPLandscapeUnityView
@@ -75,6 +85,44 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
                        fromOrientation:UIInterfaceOrientationUnknown];
     }
     return self;
+}
+
+- (BOOL)bppApplyBackbufferScaleForNativeScale:(CGFloat)nativeScale {
+    CGSize size = self.bounds.size;
+    if (size.width <= 0.0 || size.height <= 0.0 || nativeScale <= 0.0 || !std::isfinite(nativeScale)) {
+        return NO;
+    }
+    double capped = bpp::computeBackbufferScale(size.width, size.height, nativeScale);
+    bpp::PixelSize currentPx = bpp::computeBackbufferPixelSize(size.width, size.height, self.contentScaleFactor);
+    bpp::PixelSize targetPx = bpp::computeBackbufferPixelSize(size.width, size.height, capped);
+    BOOL needsUpdate = fabs(self.contentScaleFactor - (CGFloat)capped) > 0.0005
+        || fabs(currentPx.width - targetPx.width) > 0.5
+        || fabs(currentPx.height - targetPx.height) > 0.5
+        || (currentPx.width * currentPx.height > bpp::kMaxBackbufferPixels);
+    if (needsUpdate) {
+        [super setContentScaleFactor:(CGFloat)capped];
+    }
+    double ratio = bpp::computeBackbufferScaleRatio(self.contentScaleFactor, nativeScale);
+    gBppBackbufferScaleRatio.store((float)ratio, std::memory_order_relaxed);
+    return needsUpdate;
+}
+
+- (void)setContentScaleFactor:(CGFloat)contentScaleFactor {
+    CGSize size = self.bounds.size;
+    if (size.width <= 0.0 || size.height <= 0.0) {
+        if (contentScaleFactor > 0.0 && std::isfinite(contentScaleFactor)) {
+            [super setContentScaleFactor:contentScaleFactor];
+        }
+        return;
+    }
+    UIScreen *screen = self.window.windowScene.screen ?: [UIScreen mainScreen];
+    CGFloat screenScale = UnityScreenScaleFactor(screen);
+    CGFloat nativeScale = (screenScale > 0.0 && std::isfinite(screenScale)) ? screenScale : contentScaleFactor;
+    CGFloat requested = (contentScaleFactor > 0.0 && std::isfinite(contentScaleFactor)) ? contentScaleFactor : nativeScale;
+    double capped = bpp::computeBackbufferScale(size.width, size.height, requested);
+    [super setContentScaleFactor:(CGFloat)capped];
+    double ratio = bpp::computeBackbufferScaleRatio(self.contentScaleFactor, nativeScale);
+    gBppBackbufferScaleRatio.store((float)ratio, std::memory_order_relaxed);
 }
 
 - (void)willRotateToOrientation:(UIInterfaceOrientation)toOrientation
@@ -113,7 +161,9 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
     NSUInteger _flipGeneration;
     BOOL _observingDeviceOrientation;
     BOOL _lastPrefersLocked;
+    CGSize _lastNotifiedPixelSize;
     CGSize _lastLoggedContainerSize;
+    CGFloat _lastLoggedScale;
     int _lastLoggedSide;
     int _lastLoggedTurn;
     int _lastLoggedWide;
@@ -130,6 +180,8 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
         _deviceToSceneOffset = -1;
         _calibratedLongEdge = 0.0;
         _flipTargetSide = -1;
+        _lastNotifiedPixelSize = CGSizeZero;
+        _lastLoggedScale = -1.0;
         _lastLoggedSide = -2;
         _lastLoggedTurn = -2;
         _lastLoggedWide = -2;
@@ -249,13 +301,6 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
         return;
     }
 
-    UIScreen *screen = self.window.windowScene.screen ?: [UIScreen mainScreen];
-    CGFloat desiredScale = UnityScreenScaleFactor(screen);
-    BOOL scaleChanged = fabs(_unityView.contentScaleFactor - desiredScale) > 0.001;
-    if (scaleChanged) {
-        _unityView.contentScaleFactor = desiredScale;
-    }
-
     BOOL isSystemLocked = NO;
     CGSize effSize = CGSizeZero;
     if (@available(iOS 26.0, *)) {
@@ -293,6 +338,19 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
         _unityView.transform = targetTransform;
     }
 
+    UIScreen *screen = self.window.windowScene.screen ?: [UIScreen mainScreen];
+    CGFloat nativeScale = UnityScreenScaleFactor(screen);
+    BOOL scaleChanged = [_unityView bppApplyBackbufferScaleForNativeScale:nativeScale];
+    CGFloat effectiveScale = _unityView.contentScaleFactor;
+    bpp::PixelSize targetPx = bpp::computeBackbufferPixelSize(
+        _unityView.bounds.size.width,
+        _unityView.bounds.size.height,
+        effectiveScale
+    );
+    CGSize targetPixelSize = CGSizeMake((CGFloat)targetPx.width, (CGFloat)targetPx.height);
+    BOOL pixelSizeChanged = fabs(_lastNotifiedPixelSize.width - targetPixelSize.width) > 0.5
+        || fabs(_lastNotifiedPixelSize.height - targetPixelSize.height) > 0.5;
+
     UIInterfaceOrientation targetOrient = bppInterfaceOrientationForWideSide(_lastWideSide);
     _unityView.preferredLandscapeOrientation = targetOrient;
 
@@ -310,9 +368,11 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
             ScreenOrientation expectedUnityOrient = ConvertToUnityScreenOrientation(targetOrient);
             if (_unityView.contentOrientation != expectedUnityOrient) {
                 [controller updateAppOrientation:targetOrient];
-            } else if (boundsChanged || scaleChanged) {
+                _lastNotifiedPixelSize = targetPixelSize;
+            } else if (boundsChanged || scaleChanged || pixelSizeChanged) {
                 [_unityView updateLayerDrawableSizeFromBounds];
                 [_unityView updateUnityBackbufferSize];
+                _lastNotifiedPixelSize = targetPixelSize;
             }
         }
     }
@@ -320,22 +380,25 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
     int isLocked = isSystemLocked ? 1 : 0;
     if (fabs(_lastLoggedContainerSize.width - size.width) > 0.5
         || fabs(_lastLoggedContainerSize.height - size.height) > 0.5
+        || fabs(_lastLoggedScale - effectiveScale) > 0.002
         || _lastLoggedSide != sceneSide
         || _lastLoggedTurn != layout.quarterTurn
         || _lastLoggedWide != _lastWideSide
         || _lastLoggedLocked != isLocked
         || _lastLoggedOffset != _deviceToSceneOffset) {
         _lastLoggedContainerSize = size;
+        _lastLoggedScale = effectiveScale;
         _lastLoggedSide = sceneSide;
         _lastLoggedTurn = layout.quarterTurn;
         _lastLoggedWide = _lastWideSide;
         _lastLoggedLocked = isLocked;
         _lastLoggedOffset = _deviceToSceneOffset;
-        NSLog(@"[BppOrient] container=%.0fx%.0f eff=%.0fx%.0f side=%d dev=%ld off=%d locked=%d prefLock=%d flip=%d canvas=%.0fx%.0f turn=%d wide=%d",
+        NSLog(@"[BppOrient] container=%.0fx%.0f eff=%.0fx%.0f side=%d dev=%ld off=%d locked=%d prefLock=%d flip=%d canvas=%.0fx%.0f scale=%.3f/%.1f px=%.0fx%.0f turn=%d wide=%d",
               size.width, size.height, effSize.width, effSize.height,
               sceneSide, (long)UIDevice.currentDevice.orientation, _deviceToSceneOffset,
               isLocked, self.shouldLockOrientation ? 1 : 0, _unlockForFlip ? 1 : 0,
               layout.canvasWidth, layout.canvasHeight,
+              effectiveScale, nativeScale, targetPixelSize.width, targetPixelSize.height,
               layout.quarterTurn, _lastWideSide);
     }
 }
@@ -464,8 +527,10 @@ static int bppQuarterDeltaFromTransform(CGAffineTransform transform) {
     }
     CGFloat maxDim = MAX(size.width, size.height);
     CGFloat minDim = MIN(size.width, size.height);
+    CGFloat nativeScale = UnityScreenScaleFactor(screen);
+    CGFloat scale = (CGFloat)bpp::computeBackbufferScale(maxDim, minDim, nativeScale);
     return [[BPPLandscapeUnityView alloc] initWithFrame:CGRectMake(0.0, 0.0, maxDim, minDim)
-                                            scaleFactor:UnityScreenScaleFactor(screen)];
+                                            scaleFactor:scale];
 }
 
 - (UIViewController *)createUnityViewControllerDefault {

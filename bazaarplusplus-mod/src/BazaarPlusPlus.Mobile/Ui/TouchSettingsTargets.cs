@@ -42,7 +42,7 @@ internal sealed class TouchSettingsTargets
                 shortest = Math.Min(shortest, row.rect.height);
         var missing = TouchMetrics.MissingTargetPixels(
             (shortest + original.Value) * scale,
-            Screen.dpi
+            TouchScreen.EffectiveDpi()
         );
         var spacing = original.Value + missing / scale;
         if (Math.Abs(spacing - group.spacing) <= 0.5f)
@@ -107,7 +107,8 @@ internal sealed class TouchSettingsTargets
         item.sizeDelta = native.ItemSize;
         item.anchoredPosition = native.ItemPosition;
         var height = item.rect.height;
-        var missing = TouchMetrics.MissingTargetPixels(height * scale, Screen.dpi) / scale;
+        var missing =
+            TouchMetrics.MissingTargetPixels(height * scale, TouchScreen.EffectiveDpi()) / scale;
         if (missing > 0.5f)
         {
             content.sizeDelta = new Vector2(content.sizeDelta.x, content.sizeDelta.y + missing);

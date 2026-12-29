@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.CollectionPanel.Tooltips;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Mobile.Previews;
@@ -114,7 +115,7 @@ internal sealed class TouchEnchantPreview<TTooltip>
         if (lines == null)
             return null;
         var fontPixels = RenderedFontPixels(label);
-        var dpi = UnityEngine.Screen.dpi;
+        var dpi = TouchScreen.EffectiveDpi();
         var effect = TouchMetrics.ReadablePercent(EffectSizePercent, fontPixels, dpi);
         var prefix = Math.Max(PrefixSizePercent, effect);
         // A short blank first line keeps the list off the block's top divider.
