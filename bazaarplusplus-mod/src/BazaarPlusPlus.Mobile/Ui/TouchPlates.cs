@@ -50,36 +50,11 @@ internal sealed class TouchPlates : IDisposable
         HeaderNormal = HeaderSelected = null;
     }
 
-    private Sprite Load(string name)
-    {
-        using var stream =
-            typeof(TouchPlates).Assembly.GetManifestResourceStream(
-                $"BazaarPlusPlus.Resources.HistoryPanel.{name}"
-            ) ?? throw new InvalidOperationException($"History artwork is missing: {name}");
-        using var bytes = new MemoryStream();
-        stream.CopyTo(bytes);
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
-        {
-            name = name,
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-            hideFlags = HideFlags.DontUnloadUnusedAsset,
-        };
-        _owned.Add(texture);
-        if (!ImageConversion.LoadImage(texture, bytes.ToArray()))
-            throw new InvalidOperationException($"History artwork could not be decoded: {name}");
-        var sprite = Sprite.Create(
-            texture,
-            new Rect(0, 0, texture.width, texture.height),
-            new Vector2(.5f, .5f),
-            HistoryHeaderArtwork.PixelsPerUnit,
-            0,
-            SpriteMeshType.FullRect,
-            Vector4.one * HistoryHeaderArtwork.BorderPixels
-        );
-        sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
-        _owned.Add(sprite);
-        texture.Apply(false, true);
-        return sprite;
-    }
+    private Sprite Load(string name) =>
+        TouchEmbeddedArtwork.LoadAtlas(
+            _owned,
+            "HistoryPanel." + name,
+            borderPixels: HistoryHeaderArtwork.BorderPixels,
+            pixelsPerUnit: HistoryHeaderArtwork.PixelsPerUnit
+        )[0];
 }

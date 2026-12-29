@@ -56,17 +56,29 @@ public sealed class EmbeddedArtworkArchitectureTests
         );
     }
 
-    [Theory]
-    [InlineData("BazaarPlusPlus.Game.HistoryPanel.HistoryPanelMenuEntry", "LoadIcon")]
-    [InlineData("BazaarPlusPlus.Game.Settings.BppDockButtonSpriteProvider", "LoadSprite")]
-    [InlineData("BazaarPlusPlus.Game.NetworkLatency.NetworkLatencySignalSprites", "LoadSprite")]
-    public void Decoded_icon_textures_drop_cpu_pixels_after_sprite_creation(
-        string typeName,
-        string methodName
-    )
+    [Fact]
+    public void Decoded_icon_textures_drop_cpu_pixels_after_sprite_creation()
     {
+        const string typeName = "BazaarPlusPlus.GameInterop.NativeSkin.DesktopNativeSkin";
+        const string methodName = "DecodeSprite";
         foreach (var build in CompiledArtifacts.Builds)
         {
+            var loaders = build
+                .Types.SelectMany(type => type.Methods)
+                .Where(method => method.Instructions.Any(op => op.TargetMember == "LoadImage"))
+                .Select(method => (method.DeclaringType, method.Name))
+                .ToArray();
+            Assert.Contains((typeName, methodName), loaders);
+            Assert.All(
+                loaders,
+                loader =>
+                    Assert.True(
+                        loader == (typeName, methodName)
+                            || loader
+                                == ("BazaarPlusPlus.Mobile.Ui.TouchEmbeddedArtwork", "LoadAtlas"),
+                        loader.ToString()
+                    )
+            );
             var ops = DecodeMethodIl(
                 Path.Combine(build.Directory, CompiledArtifacts.MainAssembly + ".dll"),
                 typeName,
