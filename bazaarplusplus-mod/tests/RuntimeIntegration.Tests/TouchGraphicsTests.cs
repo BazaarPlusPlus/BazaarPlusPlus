@@ -1600,4 +1600,68 @@ public sealed class TouchGraphicsTests : IDisposable
             4
         );
     }
+
+    [Fact]
+    public void Touch_graphics_signal_cache_throttles_refresh_rate_and_download_probes_to_one_hz()
+    {
+        var cache = new TouchGraphicsSignalCache();
+        var refreshReads = 0;
+        var currentRefresh = 120;
+        int ReadRefresh()
+        {
+            refreshReads++;
+            return currentRefresh;
+        }
+
+        Assert.Equal(120, cache.ReadRefreshRate(10f, 1907, 1342, false, ReadRefresh));
+        Assert.Equal(1, refreshReads);
+
+        currentRefresh = 60;
+        Assert.Equal(120, cache.ReadRefreshRate(10.5f, 1907, 1342, false, ReadRefresh));
+        Assert.Equal(1, refreshReads);
+
+        // Screen resize refreshes immediately
+        Assert.Equal(60, cache.ReadRefreshRate(10.6f, 2556, 1179, false, ReadRefresh));
+        Assert.Equal(2, refreshReads);
+
+        // Preference change refreshes immediately
+        currentRefresh = 120;
+        Assert.Equal(120, cache.ReadRefreshRate(10.7f, 2556, 1179, true, ReadRefresh));
+        Assert.Equal(3, refreshReads);
+
+        // 1 Hz elapsed refreshes
+        currentRefresh = 90;
+        Assert.Equal(90, cache.ReadRefreshRate(11.8f, 2556, 1179, false, ReadRefresh));
+        Assert.Equal(4, refreshReads);
+
+        var downloadReads = 0;
+        var downloading = false;
+        bool ReadDownloading()
+        {
+            downloadReads++;
+            return downloading;
+        }
+
+        Assert.False(cache.ReadIsDownloading(10f, ReadDownloading));
+        downloading = true;
+        Assert.False(cache.ReadIsDownloading(10.5f, ReadDownloading));
+        Assert.Equal(1, downloadReads);
+        Assert.True(cache.ReadIsDownloading(11.1f, ReadDownloading));
+        Assert.Equal(2, downloadReads);
+    }
+
+    [Fact]
+    public void Touch_frame_snapshot_caches_within_frame_and_invalidates_on_any_key_change()
+    {
+        var snapshot = new TouchFrameSnapshot<int>();
+        var reads = 0;
+        int Capture() => ++reads;
+
+        Assert.Equal(1, snapshot.Read(10, 1, null, true, Capture));
+        Assert.Equal(1, snapshot.Read(10, 1, null, true, Capture));
+        Assert.Equal(2, snapshot.Read(10, 1, null, false, Capture));
+        Assert.Equal(3, snapshot.Read(10, 1, "history", false, Capture));
+        Assert.Equal(4, snapshot.Read(10, 2, "history", false, Capture));
+        Assert.Equal(5, snapshot.Read(11, 2, "history", false, Capture));
+    }
 }

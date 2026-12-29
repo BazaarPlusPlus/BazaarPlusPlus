@@ -167,7 +167,19 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
         );
     }
 
+    private readonly TouchFrameSnapshot<NativeHudState> _hud = new();
+    private readonly TouchFrameSnapshot<TouchPlayState> _play = new();
+
     public NativeHudState ReadNativeHud() =>
+        _hud.Read(
+            Time.frameCount,
+            TouchNativeHud.Scene,
+            OpenPanelId,
+            TouchShortcutSuppression.Shown(),
+            CaptureHud
+        );
+
+    private static NativeHudState CaptureHud() =>
         new(
             TouchNativeHud.HasPopup || !TouchShortcutSuppression.Shown(),
             TouchNativeHud.IsInspectingCard,
@@ -177,6 +189,9 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
         );
 
     public TouchPlayState PlayState() =>
+        _play.Read(Time.frameCount, TouchNativeHud.Scene, OpenPanelId, extra: false, CapturePlay);
+
+    private static TouchPlayState CapturePlay() =>
         new(
             TheBazaar.Data.IsInCombat,
             TheBazaar.AppState.CurrentState is TheBazaar.ReplayState,
@@ -193,5 +208,23 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
         public static readonly EmptyScope Instance = new();
 
         public void Dispose() { }
+    }
+}
+
+internal sealed class TouchFrameSnapshot<T>
+    where T : unmanaged
+{
+    private (int Frame, int Scene, string? Panel, bool Extra)? _key;
+    private T _value;
+
+    public T Read(int frame, int scene, string? panel, bool extra, Func<T> capture)
+    {
+        var key = (frame, scene, panel, extra);
+        if (_key != key)
+        {
+            _value = capture();
+            _key = key;
+        }
+        return _value;
     }
 }
