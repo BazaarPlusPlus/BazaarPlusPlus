@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "bppinstaller"
-version = "6.9.0"
+version = "6.9.1"
 dependencies = [
  "anyhow",
  "axum",
