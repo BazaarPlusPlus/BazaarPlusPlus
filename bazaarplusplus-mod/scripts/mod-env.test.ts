@@ -7,11 +7,37 @@ import type { TestContext } from 'vite-plus/test';
 import {
   collectProps,
   desktopDataRoot,
+  hostPlatform,
   locateAppmanifest,
   parseAcfBuildId,
   parseAcfSteamBranch,
-  propValue
+  propValue,
+  snapshotPlatform
 } from './mod-env.ts';
+
+test('snapshot defaults follow ManagedPath.props without treating Linux as a Mac host', () => {
+  assert.equal(snapshotPlatform({}, 'darwin'), 'macos');
+  assert.equal(snapshotPlatform({}, 'win32'), 'windows');
+  assert.equal(snapshotPlatform({}, 'linux'), 'macos');
+  assert.equal(snapshotPlatform({ BPP_CI_PLATFORM: '' }, 'win32'), 'windows');
+  assert.throws(() => hostPlatform('linux'), /Unsupported platform: linux/);
+  assert.throws(() => snapshotPlatform({}, 'freebsd'), /freebsd/);
+});
+
+test('BPP_CI_PLATFORM selects the snapshot independently of the host', () => {
+  assert.equal(
+    snapshotPlatform({ BPP_CI_PLATFORM: 'macos' }, 'win32'),
+    'macos'
+  );
+  assert.equal(
+    snapshotPlatform({ BPP_CI_PLATFORM: 'windows' }, 'linux'),
+    'windows'
+  );
+  assert.throws(
+    () => snapshotPlatform({ BPP_CI_PLATFORM: 'android' }, 'linux'),
+    /BPP_CI_PLATFORM.*android/
+  );
+});
 
 function tempDir(t: TestContext): string {
   const dir = fs.realpathSync(

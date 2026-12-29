@@ -25,6 +25,7 @@ import {
   propValue,
   resolveLockManagedPath,
   runDotnet,
+  snapshotPlatform,
   step
 } from './mod-env.ts';
 
@@ -121,7 +122,7 @@ async function cmdMatrix(
     channel: SnapshotChannel;
   }> = [];
   if (args.length > 0) {
-    const platform = hostPlatform();
+    const platform = snapshotPlatform(env);
     for (const channel of args) {
       if (channel !== 'online' && channel !== 'staging' && channel !== 'ptr') {
         throw new Error(

@@ -165,7 +165,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.capture.outputs.verify_platforms) }}
-    runs-on: ${{ matrix.platform == 'macos' && 'macos-26' || 'windows-latest' }}
+    runs-on: ${{ matrix.platform == 'windows' && inputs.channel == 'online' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
     defaults:
       run:
