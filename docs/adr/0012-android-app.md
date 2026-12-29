@@ -55,7 +55,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 - Android 每次发布有三类产物，都在公开桶里：Android App APK；每个来源一个 interop 包；每个来源一个 Managed Payload。
 - Android App APK 放在版本目录下，由 BPP Android 发布密钥签名（[ADR 0009](0009-android-release-key.md)）。它的 `versionCode` 由产品版本算出。
-- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），同一份快照只上传一次。
+- interop 包是一个确定性 zip，只含 `assets/LemonLoader/runtime/interop/` 下的文件。它按 zip 的 sha256 内容寻址（`android/interop/<sha256>.zip`），相同的包只上传一次。打包时排除 Android 不读取的 `*.db`，只保留生成清单和从预备好的 Mod、UserLibs、Loader 及其固定依赖沿 `AssemblyRef` 递归可达的 interop DLL。私有快照仍按完整目录校验。
 - Managed Payload 由 minisign 签名，由 Updater 验证（mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。
 - 平台键 `android-aarch64` 是永久线上契约。平台表（`release/release-platforms.ts`）里 Android 是 `kind: 'android'`，没有任何 Tauri 字段。
 - Android 不在 `latest.json` 的 lockstep 集合（`LOCKSTEP_PLATFORM_KEYS`）里，可以跳过版本，只写自己的 Platform Release Manifest。候选构建与按平台提升见 [ADR 0001](0001-product-release-promotion.md)。大陆镜像的规则与桌面相同（[ADR 0002](0002-mainland-mirror-check.md)）。

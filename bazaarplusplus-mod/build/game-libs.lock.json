@@ -55,13 +55,13 @@
       "unityVersion": "6000.3.27f2",
       "interopSha256": "e6192d8e8d118f650184b95e752db1b733e8a5915d967ed73239ea02a0ea1376",
       "loader": {
-        "tag": "v0.7.5-bpp.1",
-        "sha256": "c02d03226d55820f788d2526b701c8396f9c96bbf5f3b32bbb7b413d0bd53b6d",
+        "tag": "v0.7.6-bpp.1",
+        "sha256": "13bf5dae280221d585946778abc6ae4798a74316f1bcfbba83eb374ca6d7869b",
         "managedRuntimeVersion": "11.0.0"
       },
       "patcher": {
-        "tag": "v2.1.0-bpp.1",
-        "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
+        "tag": "v2.1.1-bpp.1",
+        "sha256": "bed52b4e753c4950ecd232240289051f1d2b8fb67cb9057779b743ff8e354a5b"
       },
       "unityDeps": {
         "version": "6000.3.27",
@@ -92,13 +92,13 @@
       "unityVersion": "6000.3.27f2",
       "interopSha256": "08e8a02e5aa375975d221e0517086912500f89576c40b5fabdef068411236465",
       "loader": {
-        "tag": "v0.7.5-bpp.1",
-        "sha256": "c02d03226d55820f788d2526b701c8396f9c96bbf5f3b32bbb7b413d0bd53b6d",
+        "tag": "v0.7.6-bpp.1",
+        "sha256": "13bf5dae280221d585946778abc6ae4798a74316f1bcfbba83eb374ca6d7869b",
         "managedRuntimeVersion": "11.0.0"
       },
       "patcher": {
-        "tag": "v2.1.0-bpp.1",
-        "sha256": "45597771ed45b5f0ce8381e8c03c31ff3bcb3c8dfafd513117007aca07b0b93b"
+        "tag": "v2.1.1-bpp.1",
+        "sha256": "bed52b4e753c4950ecd232240289051f1d2b8fb67cb9057779b743ff8e354a5b"
       },
       "unityDeps": {
         "version": "6000.3.27",
