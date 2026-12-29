@@ -11,6 +11,7 @@ import {
   test,
   vi
 } from 'vite-plus/test';
+import { peFixture } from './pe-fixture.ts';
 import {
   adaptationPaths,
   androidPaths,
@@ -251,17 +252,22 @@ function fixture() {
   for (const source of ANDROID_SOURCES) {
     write(
       path.join(interopPaths[source], 'Assembly-CSharp.dll'),
-      `interop assembly ${source}`
+      peFixture([source])
     );
-    write(
-      path.join(interopPaths[source], 'Il2Cppmscorlib.dll'),
-      'interop corlib'
-    );
+    write(path.join(interopPaths[source], 'Il2Cppmscorlib.dll'), peFixture([]));
   }
   const loaderPath = path.join(tools, 'loader');
   write(
     path.join(loaderPath, LOADER_MANAGED_DIRECTORY, 'MelonLoader.dll'),
     'loader'
+  );
+  write(
+    path.join(
+      loaderPath,
+      LOADER_MANAGED_DIRECTORY,
+      '../Dependencies/SupportModules/Il2Cpp.dll'
+    ),
+    peFixture([])
   );
   write(path.join(loaderPath, 'assets/LemonLoader/payload.json'), '{}');
   write(path.join(loaderPath, 'lib/arm64-v8a/libmain.so'), 'bootstrap');
@@ -381,7 +387,9 @@ function stageHostBuild(
               'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json'
             )
           )
-        : `bytes of ${entry.path}`;
+        : entry.producer === 'managed' && entry.path.endsWith('.dll')
+          ? peFixture(['Assembly-CSharp'])
+          : `bytes of ${entry.path}`;
     write(path.join(payloadRoot, entry.path), bytes);
   }
 }

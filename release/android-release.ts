@@ -43,6 +43,8 @@ import {
   CARRIED_RELEASE_FILE,
   RUNTIME_FACTS,
   buildInteropPackage,
+  loaderInteropRoots,
+  payloadInteropRoots,
   stageAndroidAppRuntime,
   stageCarriedRelease
 } from './android-app.ts';
@@ -249,6 +251,7 @@ export interface SignAndroidAppOptions {
 }
 
 interface PackInteropOptions {
+  rootAssemblies: string[];
   root: string;
   interopPath: string;
   entry: InteropLockEntry;
@@ -990,6 +993,7 @@ function assertAppRuntime(
 
 // The App verifies the Interop Package with the same certificate used to sign the APK.
 function packInterop({
+  rootAssemblies,
   root,
   interopPath,
   entry,
@@ -998,7 +1002,7 @@ function packInterop({
   releaseKey,
   signerSha256
 }: PackInteropOptions): InteropPackageRecord {
-  const zip = buildInteropPackage(interopPath);
+  const zip = buildInteropPackage(interopPath, { rootAssemblies });
   const zipSha256 = sha256(zip);
   const zipPath = path.join(root, `${zipSha256}.zip`);
   fs.writeFileSync(zipPath, zip);
@@ -1102,6 +1106,10 @@ async function buildUnlocked({
       `Signed ${path.basename(zipPath)} and ${path.basename(chunkIndexPath)}`
     );
     const interop = packInterop({
+      rootAssemblies: [
+        ...payloadInteropRoots(payload),
+        ...loaderInteropRoots(record.loaderPath)
+      ],
       root: paths.root,
       interopPath: record.interopPath,
       entry,

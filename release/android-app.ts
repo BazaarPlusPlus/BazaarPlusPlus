@@ -5,10 +5,12 @@ import process from 'node:process';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { reachableInteropAssemblies } from './pe-assembly-refs.ts';
 import { buildZipBuffer } from './payload-zip.ts';
 import { interopStatement, signInteropStatement } from './android-interop.ts';
 import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
 import {
+  LOADER_MANAGED_DIRECTORY,
   fetchInteropSnapshot,
   interopDirectoryRecords
 } from './interop-snapshot.ts';
@@ -61,7 +63,7 @@ export interface StageCarriedReleaseOptions {
 }
 
 interface BuildUpdaterOptions {
-  workspaceRoot: string;
+  modRoot: string;
   loaderPath: string;
 }
 
@@ -92,16 +94,59 @@ function filesUnder(root: string): string[] {
 
 const zipEntry = (name: string, data: Buffer) => ({ name, data, mode: 0o644 });
 
-export function buildInteropPackage(interopPath: string): Buffer {
-  return buildZipBuffer(
-    interopDirectoryRecords(interopPath).map(({ path: record }) => {
-      const name = path.posix.basename(record);
-      return zipEntry(
+export function loaderInteropRoots(loaderPath: string): string[] {
+  const net = path.join(loaderPath, LOADER_MANAGED_DIRECTORY);
+  return [
+    path.join(net, '../Dependencies/SupportModules/Il2Cpp.dll'),
+    ...fs
+      .readdirSync(net)
+      .filter((name) => /^Il2CppInterop\..+\.dll$/.test(name))
+      .map((name) => path.join(net, name))
+  ];
+}
+
+export function payloadInteropRoots(payload: string): string[] {
+  return ['Mods', 'UserLibs']
+    .flatMap((dir) => filesUnder(path.join(payload, 'MelonLoader', dir)))
+    .filter((file) => file.endsWith('.dll'));
+}
+
+function interopPackage(interopPath: string, roots?: readonly string[]) {
+  const names = interopDirectoryRecords(interopPath).map((record) =>
+    path.posix.basename(record.path)
+  );
+  const reachable = roots?.length
+    ? reachableInteropAssemblies(interopPath, roots)
+    : undefined;
+  if (reachable && !reachable.has('Il2Cppmscorlib'))
+    throw new Error('Pruned Interop Package lacks Il2Cppmscorlib.dll');
+  const dll = (name: string) => name.endsWith('.dll');
+  const included = names.filter((name) =>
+    reachable
+      ? name === 'interop-manifest.json' ||
+        (dll(name) && reachable.has(name.slice(0, -4)))
+      : !name.endsWith('.db')
+  );
+  const zip = buildZipBuffer(
+    included.map((name) =>
+      zipEntry(
         `${INTEROP_ASSET_ROOT}/${name}`,
         fs.readFileSync(path.join(interopPath, name))
-      );
-    })
+      )
+    )
   );
+  return {
+    zip,
+    packed: included.filter(dll).length,
+    total: names.filter(dll).length
+  };
+}
+
+export function buildInteropPackage(
+  interopPath: string,
+  options?: { rootAssemblies?: readonly string[] }
+): Buffer {
+  return interopPackage(interopPath, options?.rootAssemblies).zip;
 }
 
 export function buildRuntimeZip({
@@ -172,11 +217,7 @@ export function stageCarriedRelease({
   );
 }
 
-function buildUpdater({
-  workspaceRoot,
-  loaderPath
-}: BuildUpdaterOptions): string {
-  const modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod');
+function buildUpdater({ modRoot, loaderPath }: BuildUpdaterOptions): string {
   const project = 'src/BazaarPlusPlus.Updater/BazaarPlusPlus.Updater.csproj';
   execFileSync(
     'dotnet',
@@ -253,7 +294,13 @@ async function main(argv: string[]): Promise<void> {
   }
   const { values } = parseArgs({
     args: rest,
-    options: { out: { type: 'string' }, source: { type: 'string' } }
+    options: {
+      out: { type: 'string' },
+      source: { type: 'string' },
+      'root-dll': { type: 'string', multiple: true },
+      'payload-dir': { type: 'string' },
+      'no-prune': { type: 'boolean' }
+    }
   });
   // The App carries one runtime for both sources (ADR 0012), so stage-runtime
   // reads the publisher entry.
@@ -265,7 +312,7 @@ async function main(argv: string[]): Promise<void> {
     source === undefined
   )
     throw new Error(
-      'Usage: bun release/android-app.ts stage-runtime|interop-package|dev-sign-interop [--source publisher|play] [--out <path>]'
+      'Usage: bun release/android-app.ts stage-runtime|interop-package|dev-sign-interop [--source publisher|play] [--out <path>] [--root-dll <file> ...] [--payload-dir <dir>] [--no-prune]'
     );
   const workspaceRoot = WORKSPACE_ROOT;
   const entry = lockedInteropEntry(workspaceRoot, source);
@@ -275,6 +322,7 @@ async function main(argv: string[]): Promise<void> {
     storeFactory: gameLibsStoreFromEnvironment,
     log: (line: string) => console.error(line)
   });
+  const modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod');
   const appRoot = path.join(workspaceRoot, 'bazaarplusplus-android');
   if (command === 'stage-runtime') {
     const { resolveNativeLib } = await import('./android-release.ts');
@@ -288,7 +336,7 @@ async function main(argv: string[]): Promise<void> {
     const facts = stageAndroidAppRuntime({
       loaderPath,
       loader: entry.loader,
-      updaterDll: buildUpdater({ workspaceRoot, loaderPath }),
+      updaterDll: buildUpdater({ modRoot, loaderPath }),
       nativeLibs,
       outDir
     });
@@ -299,10 +347,24 @@ async function main(argv: string[]): Promise<void> {
     const out = path.resolve(
       values.out ?? path.join(appRoot, `build/interop-${source}.zip`)
     );
-    const zip = buildInteropPackage(interopPath);
+    const roots = [...(values['root-dll'] ?? [])];
+    if (values['payload-dir'])
+      roots.push(...payloadInteropRoots(values['payload-dir']));
+    const mod = path.join(
+      modRoot,
+      'src/BazaarPlusPlus.Android/bin/Release/net10.0/BazaarPlusPlus.Android.dll'
+    );
+    if (!roots.length && fs.existsSync(mod)) roots.push(mod);
+    const prune = !values['no-prune'] && roots.length > 0;
+    const { zip, packed, total } = interopPackage(
+      interopPath,
+      prune ? [...roots, ...loaderInteropRoots(loaderPath)] : undefined
+    );
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, zip);
-    console.log(`${out} ${zip.length} bytes sha256 ${sha256(zip)}`);
+    console.log(
+      `${out} ${packed}/${total} DLLs ${zip.length} bytes sha256 ${sha256(zip)}`
+    );
   }
 }
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
+import { peFixture } from './pe-fixture.ts';
 
 import {
   RUNTIME_FACTS,
@@ -10,9 +11,13 @@ import {
   UPDATER_ASSET,
   buildInteropPackage,
   buildRuntimeZip,
+  loaderInteropRoots,
+  payloadInteropRoots,
   devSignInterop,
   stageAndroidAppRuntime
 } from './android-app.ts';
+import { adaptationPaths, type AndroidBuildRecord } from './android-release.ts';
+import { WORKSPACE_ROOT } from './product.ts';
 import { interopStatement } from './android-interop.ts';
 import { platformInventory } from './payload-inventory.ts';
 import { readZipEntries } from './payload-zip.ts';
@@ -49,6 +54,8 @@ function loaderFixture() {
 
 test('the Interop Package holds only top-level interop files under LemonLoader’s asset root', () => {
   const interop = interopFixture();
+  write(interop, 'MethodAddressToToken.db', 'dead');
+  write(interop, 'MethodXrefScanCache.db', 'dead');
   const zip = buildInteropPackage(interop);
   expect(names(zip)).toEqual([
     'assets/LemonLoader/runtime/interop/Assembly-CSharp.dll',
@@ -181,3 +188,55 @@ test('devSignInterop signs the interop statement offline with a development RSA 
     )
   ).toBe(true);
 });
+
+test('prunes to transitive DLLs and the manifest and requires the loader corlib', () => {
+  const dir = interopFixture();
+  const root = path.join(dir, 'Mod.dll');
+  fs.writeFileSync(root, peFixture(['Assembly-CSharp']));
+  fs.writeFileSync(path.join(dir, 'Assembly-CSharp.dll'), peFixture(['Proxy']));
+  fs.writeFileSync(path.join(dir, 'Proxy.dll'), peFixture([]));
+  fs.writeFileSync(path.join(dir, 'Il2Cppmscorlib.dll'), peFixture([]));
+  write(dir, 'Unused.dll', 'unused');
+  write(dir, 'cache.db', 'unused');
+  write(dir, 'extra.txt', 'unused');
+  write(dir, 'interop-manifest.json', '{}');
+  const pack = () => buildInteropPackage(dir, { rootAssemblies: [root] });
+  expect(names(pack()).map((name) => path.posix.basename(name))).toEqual([
+    'Assembly-CSharp.dll',
+    'Il2Cppmscorlib.dll',
+    'interop-manifest.json',
+    'Proxy.dll'
+  ]);
+  fs.unlinkSync(path.join(dir, 'Il2Cppmscorlib.dll'));
+  expect(pack).toThrow(/Il2Cppmscorlib/);
+});
+
+// Exercise the real PE tables when the corresponding private snapshots and
+// production payloads are available after release::prepare android.
+for (const [source, versionCode, count] of [
+  ['publisher', 13659, 90],
+  ['play', 13670, 92]
+] as const) {
+  const { payload, buildRecord } = adaptationPaths(WORKSPACE_ROOT, source);
+  const record = fs.existsSync(buildRecord)
+    ? (JSON.parse(fs.readFileSync(buildRecord, 'utf8')) as AndroidBuildRecord)
+    : undefined;
+  if (!record || record.lockEntry.versionCode !== versionCode) continue;
+  const { interopPath: interop, loaderPath: loader } = record;
+  test(`packs the staged ${source} adaptation for ${versionCode}`, () => {
+    const rootAssemblies = [
+      ...payloadInteropRoots(payload),
+      ...loaderInteropRoots(loader)
+    ];
+    const zip = buildInteropPackage(interop, { rootAssemblies });
+    const entries = names(zip);
+    expect(
+      fs.readdirSync(interop).filter((name) => name.endsWith('.dll'))
+    ).toHaveLength(181);
+    expect(entries.filter((name) => name.endsWith('.dll'))).toHaveLength(count);
+    expect(entries.filter((name) => !name.endsWith('.dll'))).toEqual([
+      'assets/LemonLoader/runtime/interop/interop-manifest.json'
+    ]);
+    expect(zip.length).toBeLessThan(15_000_000);
+  });
+}
