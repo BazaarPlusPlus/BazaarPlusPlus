@@ -56,6 +56,20 @@ export function hostPlatform(
   throw new Error(`Unsupported platform: ${platform}`);
 }
 
+export function snapshotPlatform(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): ManagedPlatform {
+  const target = env.BPP_CI_PLATFORM;
+  if (target) {
+    if (target === 'macos' || target === 'windows') return target;
+    throw new Error(
+      `Invalid BPP_CI_PLATFORM '${target}': expected macos or windows`
+    );
+  }
+  return platform === 'linux' ? 'macos' : hostPlatform(platform);
+}
+
 export function collectProps(args: readonly string[]): string[] {
   const props: string[] = [];
   for (const arg of args) {

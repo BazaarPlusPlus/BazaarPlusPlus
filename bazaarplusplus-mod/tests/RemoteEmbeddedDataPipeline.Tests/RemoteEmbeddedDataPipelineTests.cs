@@ -413,7 +413,7 @@ public sealed class RemoteEmbeddedDataPipelineTests
                 );
                 True(
                     result.ExitCode != 0,
-                    "A real feature parser must reject a bad staged schema."
+                    "A real feature parser must reject a bad staged schema. " + result.Output
                 );
                 // The child has exited, so no later request can complete this server.
                 Equal(

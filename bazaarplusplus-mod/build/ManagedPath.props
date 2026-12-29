@@ -3,7 +3,7 @@
     Game assemblies are a locked build input (docs/adr/0004-snapshot-lock.md,
     the Snapshot Lock in the root GLOSSARY.md). ManagedPath resolves in this order and nowhere else:
       1. an explicit -p:ManagedPath (scripts forward BPP_MANAGED_PATH this way);
-      2. the lock entry game-libs.lock.json names for this host platform and $(BppSnapshotChannel),
+      2. the lock entry game-libs.lock.json names for the selected snapshot platform and $(BppSnapshotChannel),
          default online: the fetched snapshot under game-libs/<platform>-<channel>-<gameVersion>/,
          or the local Steam install when the game version in its globalgamemanagers equals the
          entry's. The sha256 half of the check is `just mod::fetch` and `just mod::check`;
@@ -19,6 +19,9 @@
     <BppGameLibsRoot Condition="'$(BppGameLibsRoot)' == ''"
       >$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'game-libs'))</BppGameLibsRoot>
     <_BppGitFile>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '.git'))</_BppGitFile>
+    <BppSnapshotPlatform
+      Condition="'$(BppSnapshotPlatform)' == '' and ('$(BPP_CI_PLATFORM)' == 'macos' or '$(BPP_CI_PLATFORM)' == 'windows')"
+      >$(BPP_CI_PLATFORM)</BppSnapshotPlatform>
     <BppSnapshotPlatform
       Condition="'$(BppSnapshotPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))"
       >macos</BppSnapshotPlatform>

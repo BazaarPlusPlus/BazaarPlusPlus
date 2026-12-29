@@ -9,7 +9,6 @@ import {
   collectProps,
   dotnetEnv,
   err,
-  hostPlatform,
   locateAppmanifest,
   managedPath,
   parseAcfBuildId,
@@ -17,6 +16,7 @@ import {
   propValue,
   resolveLockManagedPath,
   runDotnet,
+  snapshotPlatform,
   steamManagedPath,
   step
 } from './mod-env.ts';
@@ -83,7 +83,7 @@ async function cmdDecompile(
     );
   }
 
-  const managed = await resolveLockManagedPath(hostPlatform(), channel, {
+  const managed = await resolveLockManagedPath(snapshotPlatform(env), channel, {
     allowUnlocked: true,
     env
   });
@@ -270,7 +270,7 @@ async function cmdManagedPath(
   const props = collectProps(args);
   const pinned =
     propValue('ManagedPath', props) ||
-    (await resolveLockManagedPath(hostPlatform(), 'online', { env }));
+    (await resolveLockManagedPath(snapshotPlatform(env), 'online', { env }));
   const real = fs.realpathSync(pinned).split(path.sep).join('/');
   process.stdout.write(`${real}\n`);
   return 0;

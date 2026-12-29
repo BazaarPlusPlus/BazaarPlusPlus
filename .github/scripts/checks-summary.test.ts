@@ -192,7 +192,7 @@ test('workflow wiring summarizes every optional job and isolates every manual ru
     'Installer (frontend)',
     'Installer (macos-26)',
     'Installer (windows-latest)',
-    'Mod (macos-26)',
+    'Mod (macos, ubuntu-latest)',
     'Mod (windows-latest)'
   ])
     assert.ok(workflow.includes(`    name: ${name}\n`));

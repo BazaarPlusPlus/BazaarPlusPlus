@@ -339,11 +339,11 @@ jobs:
       - run: just analyzer::check analyzer::test
 
   mod-macos:
-    name: Mod (macos-26)
+    name: Mod (macos, ubuntu-latest)
     needs: classify
     # Fork PRs have no private snapshots; summary records the explicit exception.
     if: needs.classify.outputs.mod-macos == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
       run:
