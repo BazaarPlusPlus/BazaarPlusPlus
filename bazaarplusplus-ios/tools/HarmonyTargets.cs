@@ -82,7 +82,7 @@ class HarmonyTargets
             try { Resolve(type); }
             catch (Exception ex)
             {
-                // Some game versions have the SDK loadout API instead of the legacy one.
+                // Only skip an unavailable optional target when Prepare also declines it.
                 var prepare = methods.SingleOrDefault(m => m.IsDefined(typeof(HarmonyPrepare), false)
                     && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool));
                 var target = methods.SingleOrDefault(m => m.IsDefined(typeof(HarmonyTargetMethod), false)

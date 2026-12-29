@@ -1,7 +1,6 @@
 #nullable enable
 using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
-using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.RandomCosmetics;
 using BazaarPlusPlus.Infrastructure;
@@ -25,8 +24,7 @@ internal enum RandomCosmeticPoolOperation
 // The game's per-hero Randomize preference is authoritative because the category UI can reset the toggle.
 internal sealed class RandomCosmeticPoolService
 {
-    // The categories CollectionManager.GetRandomizedLoadout and BazaarSdk.RandomiseLoadout draw.
-    // Neither sets a toy, and the loadout has no toy category.
+    // BazaarSdk.RandomiseLoadout draws these categories. The loadout has no toy slot.
     private static readonly BazaarInventoryTypes.ECollectionType[] PoolCategories =
     [
         BazaarInventoryTypes.ECollectionType.HeroSkins,
@@ -196,11 +194,11 @@ internal sealed class RandomCosmeticPoolService
         }
     }
 
-    // Staging FetchCosmetics awaits GetLoadoutChoices asynchronously, so items are populated via
+    // FetchCosmetics awaits GetLoadoutChoices asynchronously, so items are populated via
     // CosmeticItem.SetData after FetchCosmetics's Harmony postfix has already run.
     internal void RefreshItem(CosmeticItem? item, bool isEquipped)
     {
-        if (!NativeRandomCosmeticInterop.UsesSdkLoadout || item == null || !IsLoadoutList(item))
+        if (item == null || !IsLoadoutList(item))
             return;
 
         var cosmetic = item._equipableItem;
@@ -380,23 +378,6 @@ internal sealed class RandomCosmeticPoolService
         return true;
     }
 
-    internal void ApplyTo(CollectionManager collection, EHero hero, EquipLoadoutRequest request)
-    {
-        foreach (var category in PoolCategories)
-        {
-            try
-            {
-                var pick = Resolve(collection, category, hero).Pick(_nextRandom);
-                if (pick != null)
-                    Assign(request, category, pick);
-            }
-            catch (Exception ex)
-            {
-                Report(RandomCosmeticPoolOperation.ApplyLoadout, ex);
-            }
-        }
-    }
-
     internal bool ApplyToSdk(object? sdk, object? sdkHero, object? loadoutResult) =>
         NativeRandomCosmeticInterop.ApplySdkLoadout(
             sdk,
@@ -468,36 +449,4 @@ internal sealed class RandomCosmeticPoolService
         string? AccountScope,
         HashSet<string> Members
     );
-
-    private static void Assign(
-        EquipLoadoutRequest request,
-        BazaarInventoryTypes.ECollectionType category,
-        string cosmeticId
-    )
-    {
-        switch (category)
-        {
-            case BazaarInventoryTypes.ECollectionType.HeroSkins:
-                request.heroSkinId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.Boards:
-                request.boardId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.Carpets:
-                request.carpetId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.CardBacks:
-                request.cardBackId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.Album:
-                request.albumId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.Stash:
-                request.stashId = cosmeticId;
-                break;
-            case BazaarInventoryTypes.ECollectionType.Bank:
-                request.bankId = cosmeticId;
-                break;
-        }
-    }
 }
