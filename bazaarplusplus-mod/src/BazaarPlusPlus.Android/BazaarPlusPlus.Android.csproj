@@ -30,10 +30,22 @@
   <PropertyGroup>
     <BppPayloadHost>melonloader</BppPayloadHost>
     <HistoryDatabaseContractFile>$(MSBuildThisFileDirectory)../BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json</HistoryDatabaseContractFile>
-    <BppUpdaterFile>$(MSBuildThisFileDirectory)../BazaarPlusPlus.Updater/bin/$(Configuration)/net10.0/BazaarPlusPlus.Updater.dll</BppUpdaterFile>
+    <BppUpdaterFile Condition="'$(UseArtifactsOutput)' == 'true' and '$(ArtifactsPath)' != ''"
+      >$(ArtifactsPath)/bin/BazaarPlusPlus.Updater/$(Configuration.ToLowerInvariant())_net10.0/BazaarPlusPlus.Updater.dll</BppUpdaterFile>
+    <BppUpdaterFile Condition="'$(BppUpdaterFile)' == ''"
+      >$(MSBuildThisFileDirectory)../BazaarPlusPlus.Updater/bin/$(Configuration)/net10.0/BazaarPlusPlus.Updater.dll</BppUpdaterFile>
     <BuildProductionPackage Condition="'$(BuildProductionPackage)' == ''"
       >false</BuildProductionPackage>
   </PropertyGroup>
+  <Target Name="ResolveBppUpdaterFile" BeforeTargets="CollectPayloadFiles">
+    <MSBuild
+      Projects="../BazaarPlusPlus.Updater/BazaarPlusPlus.Updater.csproj"
+      Targets="GetTargetPath"
+      Properties="Configuration=$(Configuration);TargetFramework=net10.0"
+    >
+      <Output TaskParameter="TargetOutputs" PropertyName="BppUpdaterFile" />
+    </MSBuild>
+  </Target>
   <Import Project="$(MSBuildThisFileDirectory)../../../release/generated/Payload.targets" />
 
   <ItemGroup>

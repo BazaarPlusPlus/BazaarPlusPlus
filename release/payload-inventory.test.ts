@@ -276,6 +276,51 @@ test.each<[string, string[], BuildPlatform]>([
   30000
 );
 
+test.each([
+  ['BazaarPlusPlus', 'netstandard2.1', 'macos'],
+  ['BazaarPlusPlus.Android', 'net10.0', 'android']
+])(
+  '%s collects the Updater from the staged artifacts directory',
+  (project, framework, platform) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-updater-'));
+    try {
+      const evaluated = JSON.parse(
+        execFileSync(
+          'dotnet',
+          [
+            'msbuild',
+            `src/${project}/${project}.csproj`,
+            '-p:Configuration=Release',
+            `-p:BppReleasePlatform=${platform}`,
+            `-p:ArtifactsPath=${root}`,
+            '-t:CollectPayloadFiles',
+            '-getProperty:BppUpdaterFile',
+            '-getItem:BppPayloadFile'
+          ],
+          {
+            cwd: path.join(WORKSPACE_ROOT, 'bazaarplusplus-mod'),
+            encoding: 'utf8'
+          }
+        )
+      );
+      const expected = path.join(
+        root,
+        'bin',
+        'BazaarPlusPlus.Updater',
+        `release_${framework}`,
+        'BazaarPlusPlus.Updater.dll'
+      );
+      expect(evaluated.Properties.BppUpdaterFile).toBe(expected);
+      expect(evaluated.Items.BppPayloadFile).toContainEqual(
+        expect.objectContaining({ Identity: expected })
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+  30000
+);
+
 test('directory and descendant ownership cannot overlap', () => {
   const inventory = structuredClone(readInventory());
   inventory.files.push({
