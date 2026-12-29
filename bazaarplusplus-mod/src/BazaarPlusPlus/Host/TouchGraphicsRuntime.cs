@@ -150,10 +150,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
     private readonly TouchDownloadProbe _downloadProbe = new();
     private readonly TouchGraphicsSignalCache _signalCache = new();
     private Func<bool>? _readIsDownloading;
-    private UrpUpscalingAdapter.UrpAssetSurface? _asset;
-    private float _originalScale;
-    private UrpUpscalingFilter _originalFilter;
-    private bool _upscalingModified;
+    private UrpAssetScaleSession? _scaleSession;
     private readonly TouchRenderSchedule _schedule = new();
     private float _lastTickTime;
     private bool _hasLastTickTime;
@@ -315,11 +312,7 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             _initialQualityLog ??= IosQualityProbe.FormatQuality();
             if (_initialUrpLog == null && current != null)
                 _initialUrpLog = IosQualityProbe.FormatUrp(current);
-            _qualityOverrides.Apply(
-                _powerGovernor.LowPowerMode,
-                _powerGovernor.ThermalTier,
-                current
-            );
+            _qualityOverrides.Apply(current);
             if (!IosQualityProbe.Logged && _scene.isLoaded)
                 IosQualityProbe.TryLog(current, _initialQualityLog, _initialUrpLog);
         }
@@ -342,35 +335,20 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
             return;
         }
         if (
-            _asset == null
-            || !_asset.IsAlive
+            _scaleSession?.Asset is not { IsAlive: true } asset
             || current == null
-            || _asset.InstanceId != current.GetInstanceID()
+            || asset.InstanceId != current.GetInstanceID()
         )
         {
             RestoreScale();
-            _asset = UrpUpscalingAdapter.UrpAssetSurface.TryCreate(current);
-            if (_asset == null)
+            if (UrpAssetSurface.TryCreate(current) is not { } next)
                 return;
-            _originalScale = _asset.RenderScale;
-            _originalFilter = _asset.Filter;
-            _upscalingModified = false;
+            asset = next;
+            _scaleSession = new UrpAssetScaleSession(asset);
         }
-        if (!Mathf.Approximately(_asset.RenderScale, target))
-            _asset.RenderScale = target;
-        if (_powerGovernor != null && ResolveIosUpscalingFilter(target) is { } iosFilter)
-        {
-            if (_asset.Filter != iosFilter)
-            {
-                _asset.Filter = iosFilter;
-                _upscalingModified = true;
-            }
-        }
-        else if (_upscalingModified)
-        {
-            _asset.Filter = _originalFilter;
-            _upscalingModified = false;
-        }
+        if (!Mathf.Approximately(asset.RenderScale, target))
+            asset.RenderScale = target;
+        _scaleSession.SetFilter(_powerGovernor != null ? ResolveIosUpscalingFilter(target) : null);
     }
 
     internal const float MaxPairedIosDefaultRenderScale = 0.75f;
@@ -481,14 +459,8 @@ internal sealed class TouchGraphics(TouchGraphicsSettings settings) : IDisposabl
 
     private void RestoreScale()
     {
-        if (_asset is { IsAlive: true })
-        {
-            _asset.RenderScale = _originalScale;
-            if (_upscalingModified)
-                _asset.Filter = _originalFilter;
-        }
-        _asset = null;
-        _upscalingModified = false;
+        _scaleSession?.Dispose();
+        _scaleSession = null;
     }
 
     public void Dispose()

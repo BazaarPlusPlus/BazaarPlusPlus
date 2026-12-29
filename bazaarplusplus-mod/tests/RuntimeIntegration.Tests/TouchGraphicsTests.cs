@@ -643,6 +643,23 @@ public sealed class TouchGraphicsTests : IDisposable
     }
 
     [Fact]
+    public void Ios_quality_surface_is_reused_until_pipeline_changes_or_is_cleared()
+    {
+        var overrides = new IosQualityOverrides(new FakeQualitySettings());
+        var asset = new FakeUrpAsset();
+        static ReflectedUrpQualitySurface? Create(FakeUrpAsset source) =>
+            ReflectedUrpQualitySurface.TryCreateUnchecked(source, 1, () => true);
+        var first = overrides.ResolveSurface(asset, Create);
+        Assert.NotNull(first);
+        Assert.Same(first, overrides.ResolveSurface(asset, Create));
+        Assert.NotSame(first, overrides.ResolveSurface(new FakeUrpAsset(), Create));
+        Assert.Null(overrides.ResolveSurface<FakeUrpAsset>(null, Create));
+        var next = overrides.ResolveSurface(asset, Create);
+        overrides.Dispose();
+        Assert.NotSame(next, overrides.ResolveSurface(asset, Create));
+    }
+
+    [Fact]
     public void Ios_quality_overrides_cap_msaa_and_shadows_preserve_opaque_depth_and_restore_on_dispose()
     {
         var quality = new FakeQualitySettings();
@@ -654,7 +671,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var overrides = new IosQualityOverrides(quality);
 
         // Normal iOS mode disables MSAA and shadows and raises mipmap limit while preserving opaque/depth textures
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(1, quality.ShadowCascades);
@@ -669,27 +686,8 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.True(urp1.supportsCameraOpaqueTexture);
         Assert.True(urp1.supportsCameraDepthTexture);
 
-        // Low Power Mode keeps MSAA disabled (QualitySettings=0, URP=1)
-        overrides.Apply(lowPowerMode: true, thermalTier: 0, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-        Assert.False(urp1.supportsSoftShadows);
-        Assert.True(urp1.supportsCameraOpaqueTexture);
-        Assert.True(urp1.supportsCameraDepthTexture);
-
-        // Exiting LPM keeps MSAA and soft shadows disabled
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-        Assert.False(urp1.supportsSoftShadows);
-
-        // Thermal tier >= Serious (2) keeps MSAA disabled
-        overrides.Apply(lowPowerMode: false, thermalTier: 2, surface1);
-        Assert.Equal(0, quality.AntiAliasing);
-        Assert.Equal(1, urp1.msaaSampleCount);
-
         // Switching URP asset restores the previous asset (including supportsSoftShadows) and applies overrides to the new asset
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
         Assert.Equal(4, urp1.msaaSampleCount);
         Assert.Equal(2, urp1.shadowCascadeCount);
         Assert.Equal(40f, urp1.shadowDistance);
@@ -739,7 +737,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(urp, 1, () => true)!;
         using var overrides = new IosQualityOverrides(quality);
 
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        overrides.Apply(surface);
         Assert.Equal(0, quality.AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Shadows);
         Assert.Equal(0, quality.ShadowCascades);
@@ -781,7 +779,7 @@ public sealed class TouchGraphicsTests : IDisposable
         var overrides = new IosQualityOverrides(quality);
 
         // Apply on PC High (level 2): disables MSAA and shadows
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        overrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(2).AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Level(2).Shadows);
         Assert.Equal(1, quality.Level(2).ShadowCascades);
@@ -790,7 +788,7 @@ public sealed class TouchGraphicsTests : IDisposable
 
         // Switch to PC Low (level 0, 0 MSAA): Apply must NOT raise MSAA or shadows from High's baseline
         quality.QualityLevel = 0;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        overrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(0).AntiAliasing);
         Assert.Equal(ShadowQuality.Disable, quality.Level(0).Shadows);
         Assert.Equal(0, quality.Level(0).ShadowCascades);
@@ -809,7 +807,7 @@ public sealed class TouchGraphicsTests : IDisposable
         quality.QualityLevel = 2;
         quality.Level(2).AntiAliasing = 4;
         var secondOverrides = new IosQualityOverrides(quality);
-        secondOverrides.Apply(lowPowerMode: false, thermalTier: 0, currentUrp: null);
+        secondOverrides.Apply(currentUrp: null);
         Assert.Equal(0, quality.Level(2).AntiAliasing);
         quality.QualityLevel = 0;
         secondOverrides.Dispose();
@@ -836,7 +834,7 @@ public sealed class TouchGraphicsTests : IDisposable
         );
 
         var overrides = new IosQualityOverrides(quality);
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface);
+        overrides.Apply(surface);
         Assert.False(fieldOnlyUrp.supportsSoftShadows);
 
         overrides.Dispose();
@@ -1244,7 +1242,7 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(3, surface1.SsaoFeatures.Count);
 
         var overrides = new IosQualityOverrides(new FakeQualitySettings());
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
 
         Assert.False(ssaoShared.isActive);
         Assert.False(ssaoOverlay.isActive);
@@ -1257,7 +1255,7 @@ public sealed class TouchGraphicsTests : IDisposable
         // renderer features still restore cleanly.
         asset1Alive = false;
         var sharedCallsBeforeSwitch = ssaoShared.SetActiveCalls;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
 
         Assert.True(ssaoOverlay.isActive);
         Assert.False(ssaoOriginallyOff.isActive);
@@ -1321,13 +1319,13 @@ public sealed class TouchGraphicsTests : IDisposable
         )!;
 
         var overrides = new IosQualityOverrides(new FakeQualitySettings());
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface1);
+        overrides.Apply(surface1);
         Assert.Equal(0, brokenFeature.SetActiveCalls);
         Assert.False(oldFeature.isActive);
 
         // Old feature dies and a new live feature reuses ID 42: must re-snapshot and restore it!
         oldFeature.Alive = false;
-        overrides.Apply(lowPowerMode: false, thermalTier: 0, surface2);
+        overrides.Apply(surface2);
         Assert.False(newFeature.isActive);
 
         overrides.Dispose();
