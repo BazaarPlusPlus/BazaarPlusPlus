@@ -1,5 +1,5 @@
 // Resolve metadata using the same HarmonyX build that ships in Managed.
-// Never install patches. Only consult Prepare for absent optional targets.
+// Never install patches. Resolve only patches enabled by Prepare on iOS.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -71,6 +71,9 @@ class HarmonyTargets
         var platform = mod.GetType("BazaarPlusPlus.Host.HostPlatformKey");
         if (platform != null)
             platform.GetMethod("UseIos", All).Invoke(null, null);
+        // Unity's platform API is unavailable in the standalone Mono process.
+        mod.GetType("BazaarPlusPlus.GameInterop.Touch.TouchPlatform")
+            ?.GetField("_isMobile", All)?.SetValue(null, (bool?)true);
         int count = 0;
         foreach (var type in mod.GetTypes())
         {
@@ -79,18 +82,21 @@ class HarmonyTargets
                 !methods.Any(m => m.IsDefined(typeof(HarmonyPatch), false) ||
                                   m.IsDefined(typeof(HarmonyTargetMethod), false) ||
                                   m.IsDefined(typeof(HarmonyTargetMethods), false))) continue;
-            try { Resolve(type); }
+            try
+            {
+                var prepare = methods.SingleOrDefault(m => m.IsStatic && m.ReturnType == typeof(bool)
+                    && m.GetParameters().Length == 0
+                    && (m.IsDefined(typeof(HarmonyPrepare), false) || m.Name == "Prepare"));
+                if (prepare != null && !(bool)prepare.Invoke(null, null))
+                {
+                    Console.Error.WriteLine("Skipped inactive target: " + type.FullName);
+                    continue;
+                }
+                Resolve(type);
+            }
             catch (Exception ex)
             {
-                // Only skip an unavailable optional target when Prepare also declines it.
-                var prepare = methods.SingleOrDefault(m => m.IsDefined(typeof(HarmonyPrepare), false)
-                    && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool));
-                var target = methods.SingleOrDefault(m => m.IsDefined(typeof(HarmonyTargetMethod), false)
-                    && m.GetParameters().Length == 0);
-                if (prepare == null || target == null || target.Invoke(null, null) != null
-                    || (bool)prepare.Invoke(null, null))
-                    throw new Exception(type.FullName, ex);
-                Console.Error.WriteLine("Unavailable optional target: " + type.FullName);
+                throw new Exception(type.FullName, ex);
             }
             count++;
         }

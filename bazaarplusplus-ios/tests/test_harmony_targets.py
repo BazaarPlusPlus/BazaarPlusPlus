@@ -91,10 +91,50 @@ class Patch { static void Prefix() {} }
         with patch.object(mono_aot, 'COMPILER_EXCLUDES', compiler):
             self.assertEqual(mono_aot.exclusions(self.managed, harmony), b'Game:06000006\nGame:06000008\n')
 
+    def test_prepare_filters_existing_targets_for_ios(self):
+        self.compile('BazaarPlusPlus', """
+using HarmonyLib;
+using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Host;
+using T = Outer.Nested<int>;
+namespace BazaarPlusPlus.GameInterop.Touch {
+    static class TouchPlatform {
+        private static bool? _isMobile = null;
+        public static bool IsMobile => _isMobile ?? false;
+    }
+}
+namespace BazaarPlusPlus.Host {
+    static class HostPlatformKey {
+        public static bool IsIos;
+        public static void UseIos() { IsIos = true; }
+    }
+}
+[HarmonyPatch(typeof(T), "Other")] class Desktop {
+    [HarmonyPrepare] static bool Prepare() => !TouchPlatform.IsMobile;
+    static void Prefix() {}
+}
+[HarmonyPatch(typeof(T), "Value", MethodType.Getter)] class DesktopByConvention {
+    static bool Prepare() => !TouchPlatform.IsMobile;
+    static void Prefix() {}
+}
+[HarmonyPatch(typeof(T), "Run", typeof(int))] class Touch {
+    [HarmonyPrepare] static bool Prepare() => TouchPlatform.IsMobile;
+    static void Prefix() {}
+}
+[HarmonyPatch(typeof(T), "Run", typeof(string))] class Ios {
+    [HarmonyPrepare] static bool Prepare() => HostPlatformKey.IsIos;
+    static void Prefix() {}
+}
+""")
+        self.assertEqual(mono_aot.harmony_exclusions(self.managed), b'Game:06000006\nGame:06000007\n')
+
     def test_unresolved_patch_fails_build(self):
         self.compile('BazaarPlusPlus', '''
 using HarmonyLib;
-[HarmonyPatch(typeof(Outer), "Missing")] class Broken { static void Prefix() {} }
+[HarmonyPatch(typeof(Outer), "Missing")] class Broken {
+    [HarmonyPrepare] static bool Prepare() => true;
+    static void Prefix() {}
+}
 ''')
         with self.assertRaises(subprocess.CalledProcessError):
             mono_aot.exclusions(self.managed)
