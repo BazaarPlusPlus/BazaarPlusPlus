@@ -1,7 +1,8 @@
 //! The Addressables binary catalog (`StreamingAssets/aa/catalog.bin`): asset key → internal path.
 
 use anyhow::{bail, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 const NONE: u32 = 0xFFFF_FFFF;
 
@@ -70,8 +71,42 @@ impl Catalog<'_> {
     }
 }
 
+#[derive(Default)]
+pub struct Locations {
+    paths: HashMap<String, String>,
+    dependencies: HashMap<String, HashSet<String>>,
+}
+
+impl Locations {
+    pub fn get(&self, key: &str) -> Option<&String> {
+        self.paths.get(key)
+    }
+
+    /// Restrict a partial pass to the bundles named by the requested locations.
+    /// Direct paths and stale encounter GUIDs still need the original container lookup.
+    pub fn select<'a>(
+        &self,
+        paths: &mut Vec<PathBuf>,
+        keys: impl Iterator<Item = &'a str>,
+        extra: Option<&str>,
+    ) {
+        let mut needed: HashSet<_> = extra.into_iter().collect();
+        for key in keys {
+            let Some(names) = self.dependencies.get(key) else {
+                return;
+            };
+            needed.extend(names.iter().map(String::as_str));
+        }
+        paths.retain(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| needed.contains(name))
+        });
+    }
+}
+
 /// Each string key's first location, as the path the asset bundles' containers use.
-pub fn paths(bytes: &[u8]) -> Result<HashMap<String, String>> {
+pub fn paths(bytes: &[u8], requested: &HashSet<&str>) -> Result<Locations> {
     let head = |i: usize| {
         bytes
             .get(i..i + 4)
@@ -84,7 +119,7 @@ pub fn paths(bytes: &[u8]) -> Result<HashMap<String, String>> {
         bail!("not an Addressables binary catalog");
     }
     let catalog = Catalog { b: bytes, version };
-    let mut out = HashMap::new();
+    let mut out = Locations::default();
     let offsets = catalog.offsets(keys).unwrap_or_default();
     for pair in offsets.as_chunks::<2>().0 {
         let Some(key) = catalog.key(pair[0]) else {
@@ -99,7 +134,22 @@ pub fn paths(bytes: &[u8]) -> Result<HashMap<String, String>> {
         else {
             continue;
         };
-        out.entry(key).or_insert(path);
+        if requested.contains(key.as_str()) && !out.paths.contains_key(&key) {
+            // ResourceLocation stores the array of dependency locations at byte 12.
+            let names: HashSet<_> = catalog
+                .u32(first + 12)
+                .and_then(|offset| catalog.offsets(offset))
+                .into_iter()
+                .flatten()
+                .filter_map(|loc| catalog.string(catalog.u32(loc + 4)?, Some('/')))
+                .filter(|path| path.ends_with(".bundle"))
+                .map(|path| path.rsplit('/').next().unwrap_or_default().to_owned())
+                .collect();
+            if !names.is_empty() {
+                out.dependencies.insert(key.clone(), names);
+            }
+        }
+        out.paths.entry(key).or_insert(path);
     }
     Ok(out)
 }

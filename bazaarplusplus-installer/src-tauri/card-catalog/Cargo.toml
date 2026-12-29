@@ -11,7 +11,7 @@ anyhow.workspace = true
 libwebp-sys = "0.14.4"
 md-5 = "0.11"
 rusqlite = { workspace = true, features = ["bundled"] }
-serde.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 tempfile.workspace = true

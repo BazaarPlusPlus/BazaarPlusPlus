@@ -188,6 +188,7 @@ pub struct Material {
     pub keywords: Vec<String>,
 }
 
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct Described {
     pub file: String,
     pub size: String,

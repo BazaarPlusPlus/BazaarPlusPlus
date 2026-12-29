@@ -11,5 +11,5 @@ mod texture;
 mod unity;
 mod webp;
 
-pub use extract::{extract, Inputs, Summary};
+pub use extract::{extract, ArtCacheOptions, Inputs, Summary, ART_CACHE_FILE};
 pub use files::catalog_mime;

@@ -1297,6 +1297,7 @@ pub(crate) fn write_card_text(
     translations: &Path,
     previous: Option<&Previous<'_>>,
     output: &Path,
+    parallel: bool,
 ) -> Result<BTreeMap<String, String>> {
     let zh = Connection::open_with_flags(translations, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| translations.display().to_string())?;
@@ -1313,8 +1314,7 @@ pub(crate) fn write_card_text(
     let definitions = &game_cards.definitions;
     let socket_definitions = &game_cards.socket_effects;
     let current = &game_cards.current;
-    let mut files = BTreeMap::new();
-    for locale in LOCALES {
+    let write_locale = |locale: &'static str| -> Result<_> {
         let mut language = Language::new(
             locale,
             &keywords,
@@ -1430,9 +1430,22 @@ pub(crate) fn write_card_text(
         }
         let data = canonical(&payload);
         let filename = Asset::Text(locale).write(output, data.as_bytes())?;
-        files.insert(locale.to_owned(), filename);
+        Ok((locale.to_owned(), filename))
+    };
+    if parallel {
+        // The two locales share immutable card definitions and write distinct files.
+        let [en, zh] = LOCALES;
+        std::thread::scope(|scope| {
+            let english = scope.spawn(|| write_locale(en));
+            let chinese = write_locale(zh)?;
+            let english = english
+                .join()
+                .map_err(|_| anyhow!("English card text worker stopped"))??;
+            Ok(BTreeMap::from([english, chinese]))
+        })
+    } else {
+        LOCALES.into_iter().map(write_locale).collect()
     }
-    Ok(files)
 }
 
 #[expect(
@@ -1880,7 +1893,15 @@ mod tests {
                 text,
             });
             let game_cards = read_game_cards(&db).unwrap();
-            write_card_text(&db, &game_cards, &zh_path, previous.as_ref(), out.path()).unwrap()
+            write_card_text(
+                &db,
+                &game_cards,
+                &zh_path,
+                previous.as_ref(),
+                out.path(),
+                false,
+            )
+            .unwrap()
         };
         let files = write(None);
         let as_map = |files: &BTreeMap<String, String>| {
@@ -1975,7 +1996,7 @@ mod tests {
         assert_eq!(game_cards.cards[0].2.as_deref(), Some("art-aila"));
         assert_eq!(game_cards.cards[1].2, None);
 
-        let files = write_card_text(&db, &game_cards, &zh_path, None, out.path()).unwrap();
+        let files = write_card_text(&db, &game_cards, &zh_path, None, out.path(), true).unwrap();
         let en: Value =
             serde_json::from_slice(&std::fs::read(out.path().join(&files["en"])).unwrap()).unwrap();
         let zh: Value =
@@ -1997,6 +2018,7 @@ mod tests {
                 text: &prev_map,
             }),
             out.path(),
+            true,
         )
         .unwrap();
         let zh_next: Value =

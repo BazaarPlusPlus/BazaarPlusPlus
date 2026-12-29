@@ -53,6 +53,7 @@ fn main() -> Result<()> {
         gamedata_etag,
         zh_etag: Some(zh_etag),
         publication: true,
+        art_cache: None,
         require_fx,
         progress: None,
         threads: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),

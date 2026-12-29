@@ -1,3 +1,4 @@
+mod cache;
 use crate::addressables;
 use crate::encounters::{write_encounters, PreviousEncounters};
 use crate::files::{Asset, INDEX_VERSION};
@@ -12,6 +13,8 @@ use crate::texture::{
 use crate::unity::{Env, Serialized};
 use crate::webp;
 use anyhow::{anyhow, bail, Context, Result};
+use cache::ArtCache;
+pub use cache::{ArtCacheOptions, ART_CACHE_FILE};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -396,6 +399,7 @@ pub struct Inputs<'a> {
     pub zh_etag: Option<String>,
     /// Publication refuses a set that resolved too few cards.
     pub publication: bool,
+    pub art_cache: Option<ArtCacheOptions<'a>>,
     pub require_fx: bool,
     /// Called with (steps done, total steps) across card art, Enchantment FX and hero export.
     pub progress: Option<&'a dyn Fn(usize, usize)>,
@@ -464,7 +468,7 @@ impl Bucket {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 struct HeroIcons {
     portrait: Option<String>,
     emblem: Option<String>,
@@ -1014,7 +1018,7 @@ fn fit_square_rgba(image: &Image, size: usize) -> Vec<u8> {
     canvas
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 struct EncounterArt {
     background: String,
     portrait: String,
@@ -1216,15 +1220,6 @@ fn load_previous_index(path: &Path) -> Result<Json> {
 }
 
 pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
-    let catalog_bin = inputs.data_dir.join("StreamingAssets/aa/catalog.bin");
-    let catalog_bytes = std::fs::read(&catalog_bin)
-        .with_context(|| format!("cannot read Addressables catalog {}", catalog_bin.display()))?;
-    let paths = addressables::paths(&catalog_bytes).with_context(|| {
-        format!(
-            "cannot parse Addressables catalog {}",
-            catalog_bin.display()
-        )
-    })?;
     std::fs::create_dir_all(inputs.out_dir).with_context(|| {
         format!(
             "cannot create catalog output directory {}",
@@ -1261,6 +1256,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             inputs.translations,
             prior.as_ref(),
             inputs.out_dir,
+            !inputs.publication && inputs.art_cache.is_some() && inputs.threads > 1,
         )?
     };
     let encounter_files = {
@@ -1302,9 +1298,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     };
 
-    let mut files_by_art: HashMap<(Bucket, String), String> = HashMap::new();
-    let mut fx_by_art: HashMap<String, String> = HashMap::new();
-    let mut described_by_file: HashMap<String, Described> = HashMap::new();
+    let mut cache = ArtCache::load(inputs);
+    let static_needed = cache.heroes.is_empty();
+    let mut pending = HashSet::new();
     let mut card_arts: Vec<(&String, Bucket, &String)> = Vec::new();
     let (mut items, mut skills, mut encounters, mut steps_count) = (
         (0usize, 0usize),
@@ -1324,11 +1320,62 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             Bucket::Encounter => encounters.1 += 1,
             Bucket::Step => steps_count.1 += 1,
         }
+        if cache.needs_work(bucket, art_key) {
+            pending.insert((bucket, art_key.clone()));
+        }
         card_arts.push((template_id, bucket, art_key));
     }
 
+    let full = cache.cards_by_art.is_empty() && static_needed;
+    let needs_bundles = static_needed || !pending.is_empty();
+    let paths = if needs_bundles {
+        let catalog_bin = inputs.data_dir.join("StreamingAssets/aa/catalog.bin");
+        let catalog_bytes = std::fs::read(&catalog_bin).with_context(|| {
+            format!("cannot read Addressables catalog {}", catalog_bin.display())
+        })?;
+        let requested = pending
+            .iter()
+            .filter(|_| !full)
+            .map(|(_, key)| key.as_str())
+            .collect();
+        addressables::paths(&catalog_bytes, &requested).with_context(|| {
+            format!(
+                "cannot parse Addressables catalog {}",
+                catalog_bin.display()
+            )
+        })?
+    } else {
+        addressables::Locations::default()
+    };
+    let ArtCache {
+        cards_by_art: files_by_art,
+        fx_by_art,
+        layers_by_art,
+        heroes,
+        icons,
+        card_chrome,
+        ..
+    } = &mut cache;
+    if full
+        || pending
+            .iter()
+            .any(|(bucket, _)| *bucket != Bucket::Encounter)
     {
-        let bundle_paths = bundles(inputs.data_dir)?;
+        let mut bundle_paths = bundles(inputs.data_dir)?;
+        let bundle_dir = bundle_paths[0]
+            .parent()
+            .context("missing bundle directory")?
+            .to_owned();
+        if !full {
+            paths.select(
+                &mut bundle_paths,
+                pending
+                    .iter()
+                    .filter(|(bucket, _)| *bucket != Bucket::Encounter)
+                    .map(|(_, art)| art.as_str()),
+                None,
+            );
+        }
         let mut env = Env::new();
         let mut files = Vec::new();
         for path in &bundle_paths {
@@ -1336,25 +1383,30 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
         let mut objects = HashMap::new();
         containers(&env, &files, &mut objects)?;
-        let exporter = (|| -> Result<MaterialExporter> {
-            let mut extra = Vec::new();
-            for name in ["shaders_cards", "textures_fx"] {
-                let bundle = bundle_paths[0].with_file_name(format!("{name}_assets_all.bundle"));
-                if !bundle.is_file() {
-                    bail!("{name}_assets_all.bundle not found");
+        let needs_fx = full || pending.iter().any(|(bucket, _)| *bucket == Bucket::Item);
+        let exporter = needs_fx
+            .then(|| -> Result<MaterialExporter> {
+                let mut extra = Vec::new();
+                for name in ["shaders_cards", "textures_fx"] {
+                    let bundle = bundle_dir.join(format!("{name}_assets_all.bundle"));
+                    if !bundle.is_file() {
+                        bail!("{name}_assets_all.bundle not found");
+                    }
+                    extra.extend(env.add(&bundle)?);
                 }
-                extra.extend(env.add(&bundle)?);
-            }
-            containers(&env, &extra, &mut objects)?;
-            let (file, id, _) = objects
-                .iter()
-                .find(|(p, _)| p.ends_with("/PremiumCard.shader"))
-                .map(|(_, o)| o.clone())
-                .ok_or_else(|| anyhow!("PremiumCard.shader not found"))?;
-            MaterialExporter::new(&file, id, out_dir)
-        })()
-        .map_err(|error| eprintln!("Enchantment FX unavailable: {error:#}"))
-        .ok();
+                containers(&env, &extra, &mut objects)?;
+                let (file, id, _) = objects
+                    .iter()
+                    .find(|(p, _)| p.ends_with("/PremiumCard.shader"))
+                    .map(|(_, o)| o.clone())
+                    .ok_or_else(|| anyhow!("PremiumCard.shader not found"))?;
+                MaterialExporter::new(&file, id, out_dir)
+            })
+            .and_then(|result| {
+                result
+                    .map_err(|error| eprintln!("Enchantment FX unavailable: {error:#}"))
+                    .ok()
+            });
 
         let asset = |key: &str| {
             paths
@@ -1390,7 +1442,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                         continue;
                     };
                     let dedup = (bucket, art_key.clone());
-                    if queued.contains(&dedup) {
+                    if !pending.contains(&dedup) || queued.contains(&dedup) {
                         continue;
                     }
                     let attempt = (|| -> Result<Option<Job>> {
@@ -1483,7 +1535,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         for (key, result) in art_results {
             match result {
                 Ok(name) => {
-                    files_by_art.insert(key, name);
+                    files_by_art.insert(key.0.key(&key.1), name);
                 }
                 Err(error) => eprintln!("skip art {}: {error:#}", key.1),
             }
@@ -1499,7 +1551,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                     let mut dispatched = HashSet::new();
                     for (art_key, material_file, material_id, material) in &materials_by_art {
                         tick(1);
-                        let Some(art) = files_by_art.get(&(Bucket::Item, art_key.clone())) else {
+                        let Some(art) = files_by_art.get(&Bucket::Item.key(art_key)) else {
                             continue;
                         };
                         let identity = (material_file.name.clone(), *material_id);
@@ -1533,21 +1585,30 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             }
             for (art_key, identity) in identities {
                 if let Some(described) = fx_by_material.get(&identity) {
-                    fx_by_art.insert(art_key, described.file.clone());
+                    fx_by_art.insert(art_key, described.clone());
                 }
-            }
-            for described in fx_by_material.into_values() {
-                described_by_file
-                    .entry(described.file.clone())
-                    .or_insert(described);
             }
         }
     }
 
-    let mut card_chrome = BTreeMap::new();
-    let mut layers_by_art = HashMap::new();
-    {
-        let enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
+    // Steps first try the card bundles, then the encounter containers.
+    let encounter_keys: Vec<_> = pending
+        .iter()
+        .filter(|(bucket, art)| {
+            *bucket == Bucket::Encounter
+                || (*bucket == Bucket::Step && !files_by_art.contains_key(&bucket.key(art)))
+        })
+        .map(|(_, key)| key.as_str())
+        .collect();
+    if static_needed || !encounter_keys.is_empty() {
+        let mut enc_bundle_paths = encounter_bundles(inputs.data_dir)?;
+        if !full {
+            paths.select(
+                &mut enc_bundle_paths,
+                encounter_keys.into_iter(),
+                static_needed.then_some(REWARD_BUNDLE),
+            );
+        }
         if !enc_bundle_paths.is_empty() {
             let mut env = Env::new();
             let mut files = Vec::new();
@@ -1559,8 +1620,10 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                     })? {
                         env.add(&fx)?;
                     }
-                    if let Err(error) = reward_chrome(&env, &added, out_dir, &mut card_chrome) {
-                        eprintln!("skip reward chrome: {error:#}");
+                    if static_needed {
+                        if let Err(error) = reward_chrome(&env, &added, out_dir, card_chrome) {
+                            eprintln!("skip reward chrome: {error:#}");
+                        }
                     }
                 }
                 files.extend(added);
@@ -1606,7 +1669,11 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                             continue;
                         };
                         let dedup = (bucket, art_key.clone());
-                        if files_by_art.contains_key(&dedup) || queued.contains(&dedup) {
+                        if !pending.contains(&dedup)
+                            || (bucket == Bucket::Step
+                                && files_by_art.contains_key(&bucket.key(art_key)))
+                            || queued.contains(&dedup)
+                        {
                             continue;
                         }
                         let attempt = (|| -> Result<Option<EncJob>> {
@@ -1709,7 +1776,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
                         if let Some(layers) = layers {
                             layers_by_art.insert(key.1.clone(), layers);
                         }
-                        files_by_art.insert(key, name);
+                        files_by_art.insert(key.0.key(&key.1), name);
                     }
                     Err(error) => eprintln!("skip encounter art {}: {error:#}", key.1),
                 }
@@ -1717,9 +1784,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    let mut heroes: BTreeMap<String, HeroIcons> = BTreeMap::new();
-    let mut icons: BTreeMap<String, String> = BTreeMap::new();
-    {
+    if static_needed {
         let h_bundles = hero_bundles(inputs.data_dir)?;
         if !h_bundles.is_empty() {
             let mut env = Env::new();
@@ -1939,7 +2004,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         }
     }
 
-    {
+    if static_needed {
         let chrome_bundles = card_chrome_bundles(inputs.data_dir)?;
         if !chrome_bundles.is_empty() {
             let mut env = Env::new();
@@ -2046,7 +2111,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     let mut cards: BTreeMap<String, String> = BTreeMap::new();
     let mut encounter_art = BTreeMap::new();
     for (template_id, bucket, art_key) in card_arts {
-        if let Some(name) = files_by_art.get(&(bucket, art_key.clone())) {
+        if let Some(name) = files_by_art.get(&bucket.key(art_key)) {
             cards.insert(template_id.clone(), name.clone());
             match bucket {
                 Bucket::Item => items.0 += 1,
@@ -2070,7 +2135,7 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
         .cards
         .iter()
         .filter(|(_, kind, _)| kind == "TCardItem")
-        .filter_map(|(id, _, art)| Some((id.clone(), fx_by_art.get(art.as_deref()?)?.clone())))
+        .filter_map(|(id, _, art)| Some((id.clone(), fx_by_art.get(art.as_deref()?)?.file.clone())))
         .collect();
 
     let mut all_files: HashSet<&str> = cards.values().map(String::as_str).collect();
@@ -2115,6 +2180,10 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     for (_, file) in &fx {
         *materials.entry(file).or_default() += 1;
     }
+    let described_by_file: HashMap<_, _> = fx_by_art
+        .values()
+        .map(|fx| (fx.file.as_str(), fx))
+        .collect();
     let mut textures = HashSet::new();
     for (file, count) in &materials {
         let Some(described) = described_by_file.get(*file) else {
@@ -2152,9 +2221,9 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
     let index = card_index(
         &ExtractedArt {
             cards: &cards,
-            heroes: &heroes,
-            icons: &icons,
-            card_chrome: &card_chrome,
+            heroes,
+            icons,
+            card_chrome,
             encounters: &encounter_art,
         },
         &rows,
@@ -2176,6 +2245,12 @@ pub fn extract(inputs: &Inputs<'_>) -> Result<Summary> {
             "too few Enchantment FX masks for publication: {}",
             summary.json()
         );
+    }
+    if !inputs.publication && inputs.art_cache.is_some() && needs_bundles {
+        for (bucket, art) in pending {
+            cache.record_misses(bucket, &art);
+        }
+        cache.save(out_dir)?;
     }
     Ok(summary)
 }
@@ -2910,9 +2985,7 @@ mod tests {
         bundle
     }
 
-    #[test]
-    fn corrupt_previous_index_falls_back_to_full_rebuild() {
-        let root = tempfile::tempdir().unwrap();
+    fn minimal_game(root: &tempfile::TempDir) -> (PathBuf, PathBuf, PathBuf) {
         let data_dir = root.path().join("TheBazaar_Data");
         let aa_dir = data_dir.join("StreamingAssets/aa");
         let bundle_dir = aa_dir.join("StandaloneWindows64");
@@ -2934,7 +3007,7 @@ mod tests {
             .unwrap();
             let item = json!({
                 "$type": "TCardItem",
-                "ArtKey": "",
+                "ArtKey": "draft",
                 "Size": "Small",
                 "StartingTier": "Bronze",
                 "Localization": { "Title": { "Text": "Mantis Shrimp" } },
@@ -2966,6 +3039,13 @@ mod tests {
                 .unwrap();
         }
 
+        (data_dir, game_data_path, translations_path)
+    }
+
+    #[test]
+    fn corrupt_previous_index_falls_back_to_full_rebuild() {
+        let root = tempfile::tempdir().unwrap();
+        let (data_dir, game_data_path, translations_path) = minimal_game(&root);
         let out_dir = root.path().join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
         let corrupt_index = out_dir.join("index.json");
@@ -2981,6 +3061,7 @@ mod tests {
             gamedata_etag: None,
             zh_etag: None,
             publication: false,
+            art_cache: None,
             require_fx: false,
             progress: None,
             threads: 1,
@@ -2991,5 +3072,84 @@ mod tests {
         let rebuilt: Json =
             serde_json::from_str(&std::fs::read_to_string(&corrupt_index).unwrap()).unwrap();
         assert_eq!(rebuilt["names"]["aaaa"], "Mantis Shrimp");
+    }
+
+    #[test]
+    fn hotfix_skips_unresolved_art_but_rebuilds_for_new_or_invalid_inputs() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (data, db, zh) = minimal_game(&root);
+        let out = root.path().join("out");
+        let cache_path = out.join(ART_CACHE_FILE);
+        let absent = root.path().join("absent");
+        let progress = std::cell::Cell::new((0, 1));
+        let mut inputs = Inputs {
+            data_dir: &data,
+            game_data: &db,
+            translations: &zh,
+            previous: None,
+            out_dir: &out,
+            buildid: None,
+            gamedata_etag: None,
+            zh_etag: None,
+            publication: false,
+            require_fx: false,
+            threads: 1,
+            progress: Some(&|n, total| progress.set((n, total))),
+            art_cache: Some(ArtCacheOptions {
+                export_format: "7",
+                catalog_hash: "build",
+                use_existing_cache: true,
+            }),
+        };
+        extract(&inputs)?;
+        // Empty UnityFS has no static sprites. Supply a complete static set so
+        // this fixture can exercise the same hit path as an installed game.
+        let mut cache = ArtCache::load(&inputs);
+        assert!(!cache.needs_work(Bucket::Item, "draft"));
+        let file = Asset::Art.write(&out, b"static")?;
+        for (hero, _) in HERO_CODES {
+            cache.heroes.insert(
+                hero.into(),
+                HeroIcons {
+                    portrait: Some(file.clone()),
+                    emblem: Some(file.clone()),
+                },
+            );
+        }
+        cache.icons.insert("ammo".into(), file.clone());
+        cache.card_chrome.insert("frame".into(), file);
+        cache.save(&out)?;
+        let valid = std::fs::read(&cache_path)?;
+        inputs.data_dir = &absent;
+        inputs.zh_etag = Some("changed".into());
+        Connection::open(&db)?.execute(
+            "UPDATE cards SET Data = replace(Data, 'Mantis Shrimp', 'Updated')",
+            [],
+        )?;
+        progress.set((0, 1));
+        extract(&inputs)?;
+        assert_eq!(progress.get().0, progress.get().1);
+        let index: Json = serde_json::from_slice(&std::fs::read(out.join("index.json"))?)?;
+        assert_eq!(index["names"]["aaaa"], "Updated");
+        inputs.publication = true;
+        assert!(extract(&inputs)
+            .unwrap_err()
+            .to_string()
+            .contains("catalog.bin"));
+        assert_eq!(std::fs::read(&cache_path)?, valid);
+        inputs.publication = false;
+        inputs.art_cache.as_mut().unwrap().catalog_hash = "new";
+        assert!(extract(&inputs).is_err());
+        inputs.art_cache.as_mut().unwrap().catalog_hash = "build";
+        inputs.art_cache.as_mut().unwrap().use_existing_cache = false;
+        assert!(extract(&inputs).is_err());
+        inputs.data_dir = &data;
+        extract(&inputs)?;
+        assert_ne!(std::fs::read(&cache_path)?, valid);
+        inputs.art_cache.as_mut().unwrap().use_existing_cache = true;
+        std::fs::write(&cache_path, "{broken")?;
+        extract(&inputs)?;
+        assert!(!ArtCache::load(&inputs).needs_work(Bucket::Item, "draft"));
+        Ok(())
     }
 }

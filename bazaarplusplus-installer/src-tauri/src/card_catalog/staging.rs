@@ -421,7 +421,8 @@ mod tests {
         assert_eq!(inputs.game_data, cache_dir.join("GameData.db"));
 
         let out_dir = root.path().join("catalog");
-        let staged = stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs)).unwrap();
+        let staged =
+            stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs, false)).unwrap();
         let conn = rusqlite::Connection::open_with_flags(
             &staged.game_data,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -450,7 +451,8 @@ mod tests {
         std::fs::write(stale_one.join("GameData.db"), "leftover").unwrap();
         std::fs::write(stale_two.join("zh-CN.bytes"), "leftover").unwrap();
 
-        let staged = stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs)).unwrap();
+        let staged =
+            stage_export_inputs(&ExportArgs::from_inputs(&out_dir, &inputs, false)).unwrap();
         assert!(!stale_one.exists());
         assert!(!stale_two.exists());
         assert!(out_dir.join("index.json").is_file());
