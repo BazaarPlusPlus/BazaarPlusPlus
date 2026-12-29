@@ -136,7 +136,7 @@ class AppMetadataTests(unittest.TestCase):
             info.write_bytes(plistlib.dumps({}))
             os.environ.update(BPP_IOS_SHORT_VERSION='7.2', BPP_IOS_BUILD_NUMBER='41')
             for flags, short, number in [([], '7.2', '41'), (['--short-version', '8', '--build-number', '42'], '8', '42')]:
-                package_app.main([str(app), 'device', '--xcode', *flags])
+                package_app.main([str(app), 'device', *flags])
                 self.assertEqual(plistlib.loads(info.read_bytes()), {
                     'CFBundleShortVersionString': short, 'CFBundleVersion': number, 'BPPGameVersion': '1.0.13639-prod',
                 })

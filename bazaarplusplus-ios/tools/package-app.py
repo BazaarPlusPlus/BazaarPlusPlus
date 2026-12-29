@@ -15,7 +15,6 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('app', type=Path)
     parser.add_argument('target', choices=['simulator', 'device'])
-    parser.add_argument('--xcode', action='store_true', help='invoked from the Xcode build phase')
     app_metadata.add_version_arguments(parser)
     return parser.parse_args(argv)
 
