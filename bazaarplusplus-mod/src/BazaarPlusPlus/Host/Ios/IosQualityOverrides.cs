@@ -13,6 +13,7 @@ internal interface IQualitySettingsSurface
     int ShadowCascades { get; set; }
     float ShadowDistance { get; set; }
     int GlobalTextureMipmapLimit { get; set; }
+    int AsyncUploadBufferSize { get; set; }
 }
 
 internal interface ISsaoFeatureSurface
@@ -69,6 +70,12 @@ internal sealed class UnityQualitySettingsSurface : IQualitySettingsSurface
     {
         get => QualitySettings.globalTextureMipmapLimit;
         set => QualitySettings.globalTextureMipmapLimit = value;
+    }
+
+    public int AsyncUploadBufferSize
+    {
+        get => QualitySettings.asyncUploadBufferSize;
+        set => QualitySettings.asyncUploadBufferSize = value;
     }
 }
 
@@ -519,6 +526,7 @@ internal sealed class IosQualityOverrides : IDisposable
     internal const float MaxShadowDistance = 0f;
     internal const int MaxMainLightShadowmapResolution = 256;
     internal const int MinTextureMipmapLimit = 1;
+    internal const int MaxAsyncUploadBufferSize = 8;
 
     private readonly IQualitySettingsSurface _quality;
     private readonly Dictionary<int, QualitySnapshot> _originalQualityByLevel = new();
@@ -561,6 +569,7 @@ internal sealed class IosQualityOverrides : IDisposable
                 _quality.ShadowCascades = original.ShadowCascades;
                 _quality.ShadowDistance = original.ShadowDistance;
                 _quality.GlobalTextureMipmapLimit = original.GlobalTextureMipmapLimit;
+                _quality.AsyncUploadBufferSize = original.AsyncUploadBufferSize;
             }
         }
         catch (Exception) { }
@@ -579,7 +588,8 @@ internal sealed class IosQualityOverrides : IDisposable
                     _quality.Shadows,
                     _quality.ShadowCascades,
                     _quality.ShadowDistance,
-                    _quality.GlobalTextureMipmapLimit
+                    _quality.GlobalTextureMipmapLimit,
+                    _quality.AsyncUploadBufferSize
                 );
                 _originalQualityByLevel[level] = original;
             }
@@ -607,6 +617,13 @@ internal sealed class IosQualityOverrides : IDisposable
             );
             if (_quality.GlobalTextureMipmapLimit < desiredMipmapLimit)
                 _quality.GlobalTextureMipmapLimit = desiredMipmapLimit;
+
+            var desiredAsyncUploadBuffer = Math.Min(
+                original.AsyncUploadBufferSize,
+                MaxAsyncUploadBufferSize
+            );
+            if (_quality.AsyncUploadBufferSize > desiredAsyncUploadBuffer)
+                _quality.AsyncUploadBufferSize = desiredAsyncUploadBuffer;
         }
         catch (Exception) { }
     }
@@ -769,7 +786,8 @@ internal sealed class IosQualityOverrides : IDisposable
         ShadowQuality Shadows,
         int ShadowCascades,
         float ShadowDistance,
-        int GlobalTextureMipmapLimit
+        int GlobalTextureMipmapLimit,
+        int AsyncUploadBufferSize
     );
 
     private readonly record struct UrpSnapshot(
