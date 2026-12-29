@@ -23,16 +23,12 @@ const selected = (plan: ChecksPlan) =>
   Object.keys(plan)
     .filter((key) => plan[key].length)
     .sort();
-const nativeInstaller = [
-  'installer-frontend',
-  'installer-macos',
-  'installer-windows'
-];
+const nativeInstaller = ['installer-frontend', 'installer-windows'];
 const expand = (scopes: string[]) =>
   scopes
     .flatMap((scope) =>
       scope === 'installer'
-        ? ['installer-frontend', 'installer-macos']
+        ? nativeInstaller
         : scope === 'mod'
           ? ['mod-macos', 'mod-android']
           : [scope]
@@ -76,11 +72,11 @@ test('root documents, each project and global inputs select their daily gates', 
   );
   expectScopes(
     ['bazaarplusplus-installer/rust-toolchain.toml'],
-    ['installer', 'installer-windows', 'card-catalog']
+    ['installer', 'card-catalog']
   );
   expectScopes(
     ['bazaarplusplus-installer/src-tauri/.cargo/config.toml'],
-    ['installer', 'installer-windows', 'card-catalog']
+    ['installer', 'card-catalog']
   );
   expectScopes(
     ['bazaarplusplus-installer/package.json'],
@@ -290,23 +286,20 @@ test('shared inputs select owners and every contract consumer', () => {
     ],
     [
       'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
-      ['installer', 'installer-windows', 'mod', 'release']
+      ['installer', 'mod', 'release']
     ],
     [
       'bazaarplusplus-installer/static/support/wechat-pay.svg',
       ['installer-frontend', 'site']
     ],
-    [
-      'bazaarplusplus-installer/scripts/headless.ts',
-      ['installer', 'installer-windows', 'mod']
-    ],
+    ['bazaarplusplus-installer/scripts/headless.ts', ['installer', 'mod']],
     [
       'bazaarplusplus-installer/src-tauri/icons/source/AppIcon.icon/icon.json',
-      ['installer', 'installer-windows', 'macos-icon']
+      ['installer']
     ],
     [
       'bazaarplusplus-installer/scripts/release/compile-macos-icon.ts',
-      ['installer', 'installer-windows', 'macos-icon']
+      ['installer']
     ]
   ] satisfies [string, string[]][])
     expectScopes([file], consumers);
@@ -335,9 +328,10 @@ test('Card Catalog gates follow the contract, standalone CLI and embedded export
   expectScopes(['packages/ui/src/catalog/contract.json'], catalog);
   for (const path of ['src/main.rs', 'tests/fixtures/card-text.json'])
     expectScopes([crate + path], catalog);
-  for (const path of ['src/extract.rs', 'src/encounters.rs', 'src/files.rs'])
-    expectScopes([crate + path], [...catalog, 'installer-macos']);
   for (const path of [
+    'src/extract.rs',
+    'src/encounters.rs',
+    'src/files.rs',
     'src/webp.rs',
     'src/fx.rs',
     'src/lib.rs',
@@ -346,18 +340,15 @@ test('Card Catalog gates follow the contract, standalone CLI and embedded export
     'build.rs',
     'unknown'
   ])
-    expectScopes(
-      [crate + path],
-      [...catalog, 'installer-macos', 'installer-windows']
-    );
+    expectScopes([crate + path], [...catalog, 'installer-windows']);
   for (const file of ['Cargo.lock', 'Cargo.toml'])
     expectScopes(
       ['bazaarplusplus-installer/src-tauri/' + file],
-      ['installer', 'installer-windows', 'release', 'card-catalog']
+      ['installer', 'release', 'card-catalog']
     );
   expectScopes(
     [crate + 'src/main.rs', 'bazaarplusplus-installer/src-tauri/Cargo.lock'],
-    [...catalog, 'installer-macos', 'installer-windows']
+    [...catalog, 'installer-windows']
   );
   expectScopes(
     [crate + 'src/premium-card-v1.json'],
@@ -652,32 +643,26 @@ test('release, workspace scripts and agent configs select only their real consum
 
   expectScopes(
     ['release/payload.json'],
-    ['release', 'mod', 'mod-windows', 'installer', 'installer-windows']
+    ['release', 'mod', 'mod-windows', 'installer']
   );
   expectScopes(
     ['release/downloads.ts'],
-    ['release', 'bot', 'site', 'installer', 'installer-windows', 'mod']
+    ['release', 'bot', 'site', 'installer', 'mod']
   );
-  expectScopes(
-    ['release/manifest.ts'],
-    ['release', 'android', 'installer', 'installer-windows']
-  );
+  expectScopes(['release/manifest.ts'], ['release', 'android', 'installer']);
   expectScopes(
     ['release/fixtures/latest/android-aarch64.json'],
     ['release', 'android', 'mod', 'site']
   );
   expectScopes(
     ['release/fixtures/managed-payload/manifest.txt'],
-    ['release', 'android', 'installer', 'installer-windows', 'mod']
+    ['release', 'android', 'installer', 'mod']
   );
   expectScopes(['release/game-libs.ts'], ['release', 'mod']);
-  expectScopes(
-    ['release/projections.ts'],
-    ['release', 'installer', 'installer-windows']
-  );
+  expectScopes(['release/projections.ts'], ['release', 'installer']);
   expectScopes(
     ['scripts/test-support/git-fixture.ts'],
-    ['release', 'installer', 'installer-windows']
+    ['release', 'installer']
   );
   expectScopes(['scripts/verify.ts'], ['release', 'mod', 'mod-windows']);
 });
@@ -698,7 +683,7 @@ test('every executable or data reference from projects into shared tooling and t
       return file.startsWith('bazaarplusplus-installer/src/') &&
         !file.startsWith('bazaarplusplus-installer/src/types/generated/')
         ? ['installer-frontend']
-        : ['installer-frontend', 'installer-macos'];
+        : nativeInstaller;
     }
     if (project === 'mod') return ['mod-macos', 'mod-android'];
     return [project];
@@ -811,9 +796,10 @@ test('every executable or data reference from projects into shared tooling and t
   assert.deepEqual([...new Set(missing)].sort(), []);
 });
 
-test('Installer build inputs request Windows while ordinary source uses macOS', () => {
+test('Installer native inputs require Windows while frontend inputs skip native checks', () => {
   for (const file of [
     'src/App.tsx',
+    'src/windows.ts',
     'src/styles/app.css',
     'src/test.test.ts',
     'docs/architecture.md',
@@ -842,10 +828,7 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
     'src/types/generated/commands.ts',
     'unknown-input'
   ]) {
-    expectScopes(
-      [`bazaarplusplus-installer/${file}`],
-      ['installer', 'installer-windows']
-    );
+    expectScopes([`bazaarplusplus-installer/${file}`], ['installer']);
   }
   expectScopes(
     ['bazaarplusplus-installer/package.json'],
@@ -853,11 +836,11 @@ test('Installer build inputs request Windows while ordinary source uses macOS', 
   );
   expectScopes(
     ['bazaarplusplus-installer/bunfig.toml'],
-    ['installer', 'installer-windows', 'release']
+    ['installer', 'release']
   );
   expectScopes(
     ['bazaarplusplus-installer/installer.just'],
-    ['installer', 'installer-windows', 'release', 'card-catalog']
+    ['installer', 'release', 'card-catalog']
   );
   assert.deepEqual(
     selected(
@@ -881,8 +864,6 @@ test('manual scopes select exactly the requested native platforms and their sour
       'bot',
       'card-catalog',
       'installer-frontend',
-      'installer-macos',
-      'macos-icon',
       'mod-macos',
       'release',
       'server',
@@ -919,16 +900,9 @@ test('manual scopes select exactly the requested native platforms and their sour
     'installer/all': [
       'card-catalog',
       'installer-frontend',
-      'installer-macos',
-      'installer-windows',
-      'macos-icon'
+      'installer-windows'
     ],
-    'installer/macos': [
-      'card-catalog',
-      'installer-frontend',
-      'installer-macos',
-      'macos-icon'
-    ],
+    'installer/macos': ['card-catalog', 'installer-frontend'],
     'installer/windows': [
       'card-catalog',
       'installer-frontend',
@@ -1010,7 +984,7 @@ test('ordinary Mod source skips Windows; build and snapshot inputs retain it', (
   );
   expectScopes(
     ['bazaarplusplus-installer/src-tauri/src/windows.rs'],
-    ['installer', 'installer-windows']
+    ['installer']
   );
 });
 

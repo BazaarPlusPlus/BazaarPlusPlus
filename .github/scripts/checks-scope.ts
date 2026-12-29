@@ -63,15 +63,14 @@ export interface PlanRunResult {
 const LOCAL_VERIFIERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const PROJECT_SCOPES: Partial<Record<string, string[]>> = {
-  installer: ['installer-frontend', 'installer-macos', 'installer-windows'],
+  installer: ['installer-frontend', 'installer-windows'],
   mod: ['mod-macos', 'mod-windows', 'mod-android']
 };
 export const SCOPES: string[] = [
   'release',
   'ui',
   'card-catalog',
-  ...PRODUCTS.flatMap(({ name }) => PROJECT_SCOPES[name] ?? [name]),
-  'macos-icon'
+  ...PRODUCTS.flatMap(({ name }) => PROJECT_SCOPES[name] ?? [name])
 ];
 
 // Only known frontend inputs may avoid native verification. New build inputs
@@ -95,13 +94,11 @@ function installerFrontendOnly(file: string): boolean {
   );
 }
 
-// Daily checks cover one desktop OS and both Mod hosts. Windows-specific
-// runtime regressions in shared source may be found only by release validation.
 function dailyScopes(project: string): string[] {
-  const scopes = PROJECT_SCOPES[project];
-  return scopes
-    ? scopes.filter((scope) => !scope.endsWith('-windows'))
-    : [project];
+  const scopes = PROJECT_SCOPES[project] ?? [project];
+  return project === 'mod'
+    ? scopes.filter((scope) => scope !== 'mod-windows')
+    : scopes;
 }
 
 const CATALOG_CRATE = 'bazaarplusplus-installer/src-tauri/card-catalog/';
@@ -112,9 +109,6 @@ const UI_CONSUMERS = ['ui', ...WEB_SCOPES];
 const ROOT_WORKSPACE_SCOPES = [...UI_CONSUMERS, 'release'];
 const CATALOG_CONSUMERS = [...UI_CONSUMERS, 'bot', 'release'];
 
-// The CLI and test data never enter bppinstaller. For embedded Rust, use the
-// ordinary desktop source policy only for known portable modules. Keep Windows
-// for the crate root, libwebp FFI, Cargo/build inputs and unclassified paths.
 function standaloneCatalogInput(file: string): boolean {
   return (
     file === `${CATALOG_CRATE}src/main.rs` ||
@@ -130,42 +124,15 @@ function catalogLinuxOnlyInput(file: string): boolean {
   );
 }
 
-const PORTABLE_CATALOG_SOURCES = new Set(
-  [
-    'addressables.rs',
-    'common_strings.rs',
-    'encounters.rs',
-    'extract.rs',
-    'files.rs',
-    'json.rs',
-    'resample.rs',
-    'text.rs',
-    'texture.rs',
-    'unity.rs'
-  ].map((name) => `${CATALOG_CRATE}src/${name}`)
-);
-
-function windowsBuildInput(project: string, file: string): boolean {
-  if (!['mod', 'installer'].includes(project)) return false;
-  const relative = file.slice(`bazaarplusplus-${project}/`.length);
-  if (/windows/i.test(relative)) return true;
-  if (standaloneCatalogInput(file) || PORTABLE_CATALOG_SOURCES.has(file))
-    return false;
-  if (project === 'mod') {
-    return (
-      /\.(csproj|props|targets|slnx)$/.test(relative) ||
-      relative.endsWith('packages.lock.json') ||
-      relative === 'global.json' ||
-      relative.endsWith('.just') ||
-      ['build/', 'scripts/', 'native/', '.config/'].some((prefix) =>
-        relative.startsWith(prefix)
-      )
-    );
-  }
+function modWindowsBuildInput(file: string): boolean {
+  const relative = file.slice('bazaarplusplus-mod/'.length);
   return (
-    project === 'installer' &&
-    !installerFrontendOnly(file) &&
-    !['src-tauri/src/', 'src-tauri/tests/'].some((prefix) =>
+    /windows/i.test(relative) ||
+    /\.(csproj|props|targets|slnx)$/.test(relative) ||
+    relative.endsWith('packages.lock.json') ||
+    relative === 'global.json' ||
+    relative.endsWith('.just') ||
+    ['build/', 'scripts/', 'native/', '.config/'].some((prefix) =>
       relative.startsWith(prefix)
     )
   );
@@ -191,16 +158,10 @@ export function manualScope(inputs?: ManualInputs): ChecksPlan {
         scope === 'full' ||
         lane === scope ||
         lane.startsWith(`${scope}-`) ||
-        (scope === 'installer' &&
-          ['macos-icon', 'card-catalog'].includes(lane));
-      const native =
-        lane === 'macos-icon'
-          ? 'macos'
-          : lane === 'android'
-            ? 'android'
-            : ['macos', 'windows', 'android'].find((name) =>
-                lane.endsWith(`-${name}`)
-              );
+        (scope === 'installer' && lane === 'card-catalog');
+      const native = ['macos', 'windows', 'android'].find(
+        (name) => lane === name || lane.endsWith(`-${name}`)
+      );
       const inPlatform = platform === 'all' || !native || native === platform;
       return [
         lane,
@@ -323,15 +284,9 @@ function requiresContractVerification(file: string): boolean {
 const RELEASE_INPUTS: [string, string[]][] = [
   ['release/cf-purge.ts', ['release']],
   ['release/test-support/', ['release']],
-  [
-    'release/payload.json',
-    ['release', 'mod', 'mod-windows', 'installer', 'installer-windows']
-  ],
+  ['release/payload.json', ['release', 'mod', 'mod-windows', 'installer']],
   ['release/generated/Payload.targets', ['release', 'mod', 'mod-windows']],
-  [
-    'release/downloads.ts',
-    ['release', 'bot', 'site', 'installer', 'installer-windows', 'mod']
-  ],
+  ['release/downloads.ts', ['release', 'bot', 'site', 'installer', 'mod']],
   ...[
     'release/manifest.ts',
     'release/manifest-core.ts',
@@ -339,7 +294,7 @@ const RELEASE_INPUTS: [string, string[]][] = [
     'release/android-manifest.ts'
   ].map((file): [string, string[]] => [
     file,
-    ['release', 'android', 'installer', 'installer-windows']
+    ['release', 'android', 'installer']
   ]),
   ['release/fixtures/latest.json', ['release', 'mod']],
   ['release/fixtures/latest/', ['release', 'android', 'mod', 'site']],
@@ -349,58 +304,31 @@ const RELEASE_INPUTS: [string, string[]][] = [
   ['release/fixtures/android-interop/', ['release', 'android']],
   [
     'release/fixtures/managed-payload/manifest.txt',
-    ['release', 'android', 'installer', 'installer-windows', 'mod']
+    ['release', 'android', 'installer', 'mod']
   ],
   ['release/fixtures/managed-payload/', ['release', 'android', 'mod']],
-  ['release/product.ts', ['release', 'mod', 'installer', 'installer-windows']],
-  [
-    'release/game-assembly-snapshot.ts',
-    ['release', 'mod', 'installer', 'installer-windows']
-  ],
-  [
-    'release/snapshot-lock.ts',
-    ['release', 'mod', 'installer', 'installer-windows']
-  ],
-  ['release/r2-store.ts', ['release', 'mod', 'installer', 'installer-windows']],
-  [
-    'release/snapshot-files.ts',
-    ['release', 'mod', 'installer', 'installer-windows']
-  ],
+  ['release/product.ts', ['release', 'mod', 'installer']],
+  ['release/game-assembly-snapshot.ts', ['release', 'mod', 'installer']],
+  ['release/snapshot-lock.ts', ['release', 'mod', 'installer']],
+  ['release/r2-store.ts', ['release', 'mod', 'installer']],
+  ['release/snapshot-files.ts', ['release', 'mod', 'installer']],
   ['release/game-libs.ts', ['release', 'mod']],
   ['release/android-adaptation.ts', ['release', 'mod']],
   ['release/game-status.ts', ['release', 'mod']],
   ['release/android-apk.ts', ['release', 'mod']],
   ['release/interop-snapshot.ts', ['release', 'mod']],
   ['release/official-apk.ts', ['release', 'mod']],
-  [
-    'release/release-platforms.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
-  ['release/projections.ts', ['release', 'installer', 'installer-windows']],
-  ['release/payload.ts', ['release', 'installer', 'installer-windows']],
-  ['release/payload-zip.ts', ['release', 'installer', 'installer-windows']],
-  [
-    'release/history-database.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
-  ['release/version-sync.ts', ['release', 'installer', 'installer-windows']],
-  [
-    'release/payload-inventory.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
-  [
-    'release/native-recorder-input.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
-  [
-    'release/artifact-manifest.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
-  ['release/managed-payload.ts', ['release', 'installer', 'installer-windows']],
-  [
-    'release/managed-payload-chunks.ts',
-    ['release', 'installer', 'installer-windows']
-  ],
+  ['release/release-platforms.ts', ['release', 'installer']],
+  ['release/projections.ts', ['release', 'installer']],
+  ['release/payload.ts', ['release', 'installer']],
+  ['release/payload-zip.ts', ['release', 'installer']],
+  ['release/history-database.ts', ['release', 'installer']],
+  ['release/version-sync.ts', ['release', 'installer']],
+  ['release/payload-inventory.ts', ['release', 'installer']],
+  ['release/native-recorder-input.ts', ['release', 'installer']],
+  ['release/artifact-manifest.ts', ['release', 'installer']],
+  ['release/managed-payload.ts', ['release', 'installer']],
+  ['release/managed-payload-chunks.ts', ['release', 'installer']],
   ['release/android-app.ts', ['release']],
   ['release/android-interop.ts', ['release']],
   ['release/android-release.ts', ['release']],
@@ -418,7 +346,7 @@ const RELEASE_INPUTS: [string, string[]][] = [
 ];
 
 const SCRIPT_INPUTS: [string, string[]][] = [
-  ['scripts/test-support/', ['release', 'installer', 'installer-windows']],
+  ['scripts/test-support/', ['release', 'installer']],
   ['scripts/mod-validation.ts', ['release', 'mod', 'mod-windows']],
   ['scripts/verify.ts', ['release', 'mod', 'mod-windows']],
   ['scripts/dev/', ['release']],
@@ -515,8 +443,8 @@ export function classifyChanges(
         for (const scope of ['card-catalog', ...CATALOG_CONSUMERS])
           select(scope, `Catalog exporter: ${file}`);
       }
-      if (!catalogLinuxOnlyInput(file) && windowsBuildInput(project, file))
-        select(`${project}-windows`, `Windows build input: ${file}`);
+      if (project === 'mod' && modWindowsBuildInput(file))
+        select('mod-windows', `Windows build input: ${file}`);
       if (
         file.endsWith('.just') ||
         file.startsWith('bazaarplusplus-mod/scripts/')

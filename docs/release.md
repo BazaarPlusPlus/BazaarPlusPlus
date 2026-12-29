@@ -4,7 +4,9 @@ mod 与 installer 是同一个 Product Release 的两个产物。每个桌面发
 
 ## 入口
 
-`prepare`、`build`、`upload` 默认由 [GitHub Actions 发版工作流](#github-actions-发版)在两个托管 runner 上执行；在本机执行时每个平台仍要在自己的原生宿主上，游戏程序集由快照锁解析而不是本机 Steam 探测，所以装了游戏不再是发布机的条件。just 的安装与 Windows 约定见[开发命令](development.md)。参数以 `bun release/cli.ts --help` 为准。
+macOS 默认在本机 Mac 上验证和发布。提交前运行 `just installer::check` 和 `just installer::compile-macos-icon`，后者需要支持 Icon Composer 的 Xcode。PR 和推送检查在 Ubuntu 验证安装器前端和 macOS 目标的 Mod，在 Windows 验证安装器原生代码。Windows 和 Android 通过 [GitHub Actions 发版工作流](#github-actions-发版)发布。
+
+游戏程序集由快照锁解析而不是本机 Steam 探测，所以装了游戏不再是发布机的条件。just 的安装与 Windows 约定见[开发命令](development.md)。参数以 `bun release/cli.ts --help` 为准。
 
 ```bash
 just release::sync
@@ -18,7 +20,7 @@ just release::promote
 just release::promote --platform macos
 ```
 
-Windows 将 `macos` 换成 `windows`。`release::prepare` 和 `release::build` 默认对照本平台的 online 锁条目编译（`bazaarplusplus-mod/scripts/game.ts managed-path` 只解析这一个条目），可在平台后追加 `"-p:ManagedPath=<absolute-path>"` 换一种取包方式，但该目录仍必须哈希到某个锁条目，否则 `prepare` 在落任何文件之前拒绝；不接受编译器、版本、目标或输出目录覆盖。`build` 包含 `prepare`，但不会自动上传；`upload` 不修改 latest；`mirror` 让大陆镜像从 R2 拉取一个平台的产物，核对字节后记录地址，默认由工作流在上传后执行；`verify-mirror` 只读复核，不需要凭据；`promote` 发布双平台版本，`promote --platform` 只发布一个平台，见[按平台发布](#按平台发布)。`bazaarplusplus-installer/scripts/bundle.ts` 只在 `release::build` 持有的构建锁内运行。
+Windows 将 `macos` 换成 `windows`。`release::prepare` 和 `release::build` 默认对照本平台的 online 锁条目编译（`bazaarplusplus-mod/scripts/game.ts managed-path` 只解析这一个条目），可在平台后追加 `"-p:ManagedPath=<absolute-path>"` 换一种取包方式，但该目录仍必须哈希到某个锁条目，否则 `prepare` 在落任何文件之前拒绝；不接受编译器、版本、目标或输出目录覆盖。`build` 包含 `prepare`，但不会自动上传；`upload` 不修改 latest；`mirror` 让大陆镜像从 R2 拉取一个平台的产物，核对字节后记录地址，使用 Actions 时由工作流在上传后执行；`verify-mirror` 只读复核，不需要凭据；`promote` 发布双平台版本，`promote --platform` 只发布一个平台，见[按平台发布](#按平台发布)。`bazaarplusplus-installer/scripts/bundle.ts` 只在 `release::build` 持有的构建锁内运行。
 
 `release/projections.ts` 的 `checkProductProjections` 是共享源码对齐入口：根 `check` 与 installer 预检查均调用它，验证版本、Payload 投影、两份 README badge、平台配置、updater endpoint 和快照锁 `bazaarplusplus-mod/build/game-libs.lock.json` 的格式（八个键齐全，条目为空或过期只告警，见 [ADR 0004](adr/0004-snapshot-lock.md)）。发布 origin 和 updater endpoint 列表由 `release/downloads.ts` 的 `RELEASE_BASE_URL` 与 `UPDATER_ENDPOINTS` 定义；Tauri 配置必须与后者逐项相等。`sync` 更新版本和 badge，不改写发布 origin。
 
@@ -41,11 +43,18 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 各平台 `promote` 之后，用 `/qq-announce <更新说明>`（各平台版本由它的 dry run 从线上清单读出）把更新公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表、公告模板和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
 
-第 2 到第 5 步默认由 [GitHub Actions 发版工作流](#github-actions-发版)执行：两个托管 runner 各跑一遍 `prepare`、`build`、`upload`，输入与本机相同，之后 `mainland-mirror` job 逐平台执行 `mirror`；本机执行是 runner 不可用或要调试打包时的备用路径。第 6 步只在本机手动执行。
+第 2 到第 5 步，macOS 在同一台 Mac 上依次执行 `prepare`、`build`、`upload`、`mirror`，Windows 由工作流执行。第 6 步只在本机手动执行。
 
 ## GitHub Actions 发版
 
-`.github/workflows/release.yml` 在原生 macOS 与 Windows runner 上依次执行 `just release::check`、`just mod::fetch <platform> online`、所选平台的 Mod 验证（正式构建）、`just release::prepare`、`just release::build`、`just release::upload`。build 与 upload 在同一个 job 里，满足"同机"要求。正式构建在 Payload 准备、签名与上传之前补齐所选平台的 Mod 验证：桌面执行 online 检查、功能测试、墙钟性能测试及 staging/ptr 兼容编译，Android 执行宿主编译和 Core 测试。任一步失败即停止发布；Installer 的完整原生验证由 `release::build` 调用 `bazaarplusplus-installer/scripts/bundle.ts` 的 `runReleasePrechecks` 执行。`build_only` 同样执行这些验证，`dry_run` 保留仅准备 Payload 的行为。macOS runner 必须支持 Icon Composer 源文件；工作流在准备 Payload 前运行 `bazaarplusplus-installer/scripts/release/compile-macos-icon.ts` 的 `compileMacOSIcon`，提前发现图标工具链不兼容，PR 检查也执行相同的真实图标编译。
+手动触发和推送 `v<VERSION>` 标签默认只构建 Windows（`windows-latest`）。Android（`ubuntu-latest`）按游戏更新节奏单独触发。只有显式选择 `macos` 或 `both` 才会使用 GitHub 托管的 macOS runner。
+
+```bash
+gh workflow run release.yml -f platform=windows -f version="$(cat VERSION)"
+gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
+```
+
+`.github/workflows/release.yml` 在桌面平台依次执行 `just release::check`、`just mod::fetch <platform> online`、所选平台的 Mod 验证（正式构建）、`just release::prepare`、`just release::build`、`just release::upload`。build 与 upload 在同一个 job 里，满足"同机"要求。正式构建在 Payload 准备、签名与上传之前补齐所选平台的 Mod 验证：桌面执行 online 检查、功能测试、墙钟性能测试及 staging/ptr 兼容编译，Android 执行宿主编译和 Core 测试。任一步失败即停止发布；Installer 的完整原生验证由 `release::build` 调用 `bazaarplusplus-installer/scripts/bundle.ts` 的 `runReleasePrechecks` 执行。`build_only` 同样执行这些验证，`dry_run` 保留仅准备 Payload 的行为。
 
 触发方式两种：`workflow_dispatch` 填 `version`（必须等于所选 ref 上的 `VERSION`，否则在装任何工具链之前失败），或推送 `v<VERSION>` 标签。手动触发时可选 `platform`，只重建需要验证的平台。`dry_run` 在 `prepare` 之后停止，只验证取包与 Payload 准备；需要验证完整签名和打包时用 `build_only`，它保留 Actions 安装包产物而不向 R2 上传。两者同时开启时，仍在 `prepare` 后停止。`skip_preview_channels` 只跳过本次运行的 staging/ptr 兼容编译并留下警告，online 的检查和测试照常执行；用于预览通道编译失败、又不应阻塞 online 发布的情况。预览通道的 Steam buildid 低于同平台 online 时，`mod::matrix` 自动跳过它并给出警告，因为它没有 online 以外的游戏改动；这种情况不需要这个开关。
 
@@ -202,7 +211,7 @@ just release::promote --platform android
 5. `mirror android`：让大陆镜像拉取 Android App APK，核对字节并记录地址。
 6. `promote --platform android`。
 
-`.github/workflows/release.yml` 的 `platform: android` 在 `ubuntu-latest` 上跑第 1 到 4 步，`mainland-mirror` job 再跑第 5 步；构建前先按工具链锁装 JDK 与 SDK 包，标签推送只构建桌面两平台。`dry_run` 只跑到 `prepare`。构建回执和产物（Android App APK，每个来源的 Interop Package 及其声明与签名、Managed Payload zip 及其签名）都留作 Actions 产物；`build_only` 不上传 R2，用于在干净的 AVD 上验收。
+`.github/workflows/release.yml` 的 `platform: android` 在 `ubuntu-latest` 上跑第 1 到 4 步，`mainland-mirror` job 再跑第 5 步；构建前先按工具链锁装 JDK 与 SDK 包，标签推送只构建 Windows。`dry_run` 只跑到 `prepare`。构建回执和产物（Android App APK，每个来源的 Interop Package 及其声明与签名、Managed Payload zip 及其签名）都留作 Actions 产物；`build_only` 不上传 R2，用于在干净的 AVD 上验收。
 
 ## 中国大陆镜像
 

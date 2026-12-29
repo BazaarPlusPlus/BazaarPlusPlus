@@ -12,10 +12,10 @@ on:
         type: boolean
         default: false
       platform:
-        description: Platform to build; both is the desktop pair, android ships on the game's APK cadence
+        description: Windows by default; macos and both explicitly opt into hosted macOS
         type: choice
         options: [both, macos, windows, android]
-        default: both
+        default: windows
       build_only:
         description: Build signed installers (android; the Android App, Interop Package and Managed Payload) as Actions artifacts without uploading immutable release artifacts to R2
         type: boolean
@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.platform == 'macos' && '["macos"]' || inputs.platform == 'windows' && '["windows"]' || inputs.platform == 'android' && '["android"]' || '["macos","windows"]') }}
+        platform: &release-platforms ${{ fromJSON(inputs.platform == 'both' && '["macos","windows"]' || inputs.platform == 'macos' && '["macos"]' || inputs.platform == 'android' && '["android"]' || '["windows"]') }}
     defaults:
       run:
         shell: bash
@@ -307,7 +307,7 @@ jobs:
       # Pulls can run concurrently, but full HTTPS readbacks share 4 Mbit/s.
       max-parallel: 1
       matrix:
-        platform: ${{ fromJSON(inputs.platform == 'macos' && '["macos"]' || inputs.platform == 'windows' && '["windows"]' || inputs.platform == 'android' && '["android"]' || '["macos","windows"]') }}
+        platform: *release-platforms
     defaults:
       run:
         shell: bash
