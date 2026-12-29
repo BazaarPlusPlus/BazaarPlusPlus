@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const HELP: &str = "Usage:\n  bppinstaller repair --game <directory> [--stub <file>] [--manifest <file>]\n  bppinstaller card-catalog --data <directory> --game-data <file> --translations <file> --out <directory> --revision <id> [--gamedata-etag <etag>] [--zh-etag <etag>]\n\nrepair: Repair the macOS launch trampoline of an existing BepInEx installation.\nKeeps the installed Payload and user data. With --manifest, writes a sorted\npath/sha256 manifest outside the game directory. Packaged apps use their bundled\nstub; source checkouts must supply --stub.\n\ncard-catalog: Export the card catalog History shows from the installed game.\nThe desktop app runs it as a child process and stops it by closing stdin.\n\nWithout arguments, starts the desktop app.";
+const HELP: &str = "Usage:\n  bppinstaller repair --game <directory> [--stub <file>] [--manifest <file>]\n  bppinstaller card-catalog --data <directory> --game-data <file> --translations <file> --out <directory> --revision <id> [--gamedata-etag <etag>] [--zh-etag <etag>] [--catalog-hash <hex>] [--no-art-cache]\n\nrepair: Repair the macOS launch trampoline of an existing BepInEx installation.\nKeeps the installed Payload and user data. With --manifest, writes a sorted\npath/sha256 manifest outside the game directory. Packaged apps use their bundled\nstub; source checkouts must supply --stub.\n\ncard-catalog: Export the card catalog History shows from the installed game.\nWith --catalog-hash, cache art locally. --no-art-cache rebuilds it from bundles.\nThe desktop app runs it as a child process and stops it by closing stdin.\n\nWithout arguments, starts the desktop app.";
 
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let mut args = arguments.into_iter();
@@ -43,6 +43,10 @@ fn options<const N: usize>(
         };
         if values[index].is_some() {
             bail!("Duplicate option: {}", option.to_string_lossy());
+        }
+        if option == "--no-art-cache" {
+            values[index] = Some(option);
+            continue;
         }
         values[index] = Some(
             args.next()
@@ -130,4 +134,49 @@ fn card_catalog(args: impl Iterator<Item = OsString>) -> anyhow::Result<()> {
     )?;
     let export_args = crate::card_catalog::ExportArgs::from_cli_values(values)?;
     crate::card_catalog::export(&export_args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::card_catalog::ExportArgs;
+
+    #[test]
+    fn catalog_cache_options_round_trip_with_a_valueless_rebuild_flag() {
+        let parse = |args: Vec<OsString>| {
+            let values = options("card-catalog", ExportArgs::CLI_OPTIONS, args.into_iter())?;
+            ExportArgs::from_cli_values(values)
+        };
+        let args = parse(
+            [
+                "--data",
+                "Data",
+                "--game-data",
+                "db",
+                "--translations",
+                "zh",
+                "--out",
+                "out",
+                "--no-art-cache",
+                "--revision",
+                "rev",
+                "--catalog-hash",
+                "abc",
+            ]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+        )
+        .unwrap();
+        let mut cli = args.to_cli_args();
+        cli.remove(0);
+        let parsed = parse(cli.clone()).unwrap();
+        assert_eq!(parsed.catalog_hash.as_deref(), Some("abc"));
+        assert!(parsed.no_art_cache);
+        cli.push("--no-art-cache".into());
+        assert!(parse(cli).is_err());
+        for option in ExportArgs::CLI_OPTIONS {
+            assert!(HELP.contains(option));
+        }
+    }
 }

@@ -317,10 +317,10 @@ impl CardCatalogState {
             let failed = running.failed.as_deref() == Some(inputs.revision.as_str());
             if (rebuild || !current) && !failed {
                 let generation = running.bump_generation();
-                let export_args = ExportArgs::from_inputs(dir, &inputs);
+                let export_args = ExportArgs::from_inputs(dir, &inputs, rebuild);
                 match exe
                     .as_deref()
-                    .map(|exe| spawn(exe, dir, &inputs, generation))
+                    .map(|exe| spawn(exe, &export_args, generation))
                 {
                     Some(Ok(export)) => running.child = Some(export),
                     Some(Err(error)) => {
@@ -361,9 +361,8 @@ impl CardCatalogState {
     }
 }
 
-fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs, generation: u64) -> anyhow::Result<Export> {
-    std::fs::create_dir_all(dir)?;
-    let export_args = ExportArgs::from_inputs(dir, inputs);
+fn spawn(exe: &Path, export_args: &ExportArgs, generation: u64) -> anyhow::Result<Export> {
+    std::fs::create_dir_all(&export_args.out_dir)?;
     let cli_args = export_args.to_cli_args();
     let mut command = Command::new(exe);
     // The export ends when its stdin closes, so it never outlives the installer.
@@ -416,8 +415,8 @@ fn spawn(exe: &Path, dir: &Path, inputs: &GameInputs, generation: u64) -> anyhow
     });
     Ok(Export {
         generation,
-        revision: inputs.revision.clone(),
-        args: export_args,
+        revision: export_args.revision.clone(),
+        args: export_args.clone(),
         child,
         progress,
         stderr,
@@ -528,6 +527,20 @@ mod tests {
             let before = status(false);
             std::fs::write(dir.join(format!("before-{exit}")), "a").unwrap();
             let started = status(true);
+            let cli = state
+                .0
+                .lock()
+                .unwrap()
+                .child
+                .as_ref()
+                .unwrap()
+                .args
+                .to_cli_args();
+            assert!(cli.iter().any(|arg| arg == "--no-art-cache"));
+            assert!(cli
+                .windows(2)
+                .any(|pair| pair[0] == "--catalog-hash"
+                    && pair[1] == inputs.catalog_hash_hex.as_str()));
             assert!(started.progress.is_some());
             assert_eq!(started.bytes, before.bytes + 1);
             std::fs::write(dir.join(format!("during-{exit}")), "more").unwrap();
@@ -591,7 +604,7 @@ mod tests {
         let inputs = game_inputs(&game_dir, &cache_dir).unwrap();
         let dir = root.path().join("catalog");
         std::fs::create_dir_all(&dir).unwrap();
-        let args = ExportArgs::from_inputs(&dir, &inputs);
+        let args = ExportArgs::from_inputs(&dir, &inputs, false);
 
         // Newer failure on the same revision advanced `generation` from 1 to 2.
         let mut running = Running {

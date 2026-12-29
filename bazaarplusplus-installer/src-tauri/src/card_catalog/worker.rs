@@ -4,18 +4,21 @@ use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub(crate) struct ExportArgs {
     pub data_dir: PathBuf,
     pub game_data: PathBuf,
     pub translations: PathBuf,
     pub out_dir: PathBuf,
     pub revision: String,
+    pub catalog_hash: Option<String>,
+    pub no_art_cache: bool,
     pub gamedata_etag: Option<String>,
     pub zh_etag: Option<String>,
 }
 
 impl ExportArgs {
-    pub(crate) const CLI_OPTIONS: [&str; 7] = [
+    pub(crate) const CLI_OPTIONS: [&str; 9] = [
         "--data",
         "--game-data",
         "--translations",
@@ -23,21 +26,25 @@ impl ExportArgs {
         "--revision",
         "--gamedata-etag",
         "--zh-etag",
+        "--catalog-hash",
+        "--no-art-cache",
     ];
 
-    pub(super) fn from_inputs(dir: &Path, inputs: &GameInputs) -> Self {
+    pub(super) fn from_inputs(dir: &Path, inputs: &GameInputs, rebuild: bool) -> Self {
         Self {
             data_dir: inputs.data_dir.clone(),
             game_data: inputs.game_data.clone(),
             translations: inputs.translations.clone(),
             out_dir: dir.to_path_buf(),
             revision: inputs.revision.clone(),
+            catalog_hash: Some(inputs.catalog_hash_hex.clone()),
+            no_art_cache: rebuild,
             gamedata_etag: inputs.gamedata_etag.clone(),
             zh_etag: inputs.zh_etag.clone(),
         }
     }
 
-    pub(super) fn to_cli_args(&self) -> Vec<OsString> {
+    pub(crate) fn to_cli_args(&self) -> Vec<OsString> {
         let mut args: Vec<OsString> = vec![
             "card-catalog".into(),
             Self::CLI_OPTIONS[0].into(),
@@ -54,16 +61,21 @@ impl ExportArgs {
         for (option, value) in [
             (Self::CLI_OPTIONS[5], &self.gamedata_etag),
             (Self::CLI_OPTIONS[6], &self.zh_etag),
+            (Self::CLI_OPTIONS[7], &self.catalog_hash),
         ] {
             if let Some(value) = value {
                 args.extend([option.into(), value.into()]);
             }
         }
+        if self.no_art_cache {
+            args.push(Self::CLI_OPTIONS[8].into());
+        }
         args
     }
 
-    pub(crate) fn from_cli_values(values: [Option<OsString>; 7]) -> anyhow::Result<Self> {
-        let [data, game_data, translations, out, revision, gamedata_etag, zh_etag] = values;
+    pub(crate) fn from_cli_values(values: [Option<OsString>; 9]) -> anyhow::Result<Self> {
+        let [data, game_data, translations, out, revision, gamedata_etag, zh_etag, catalog_hash, no_art_cache] =
+            values;
         let path = |value: Option<OsString>, option: &str| {
             value
                 .map(PathBuf::from)
@@ -79,6 +91,8 @@ impl ExportArgs {
                 .with_context(|| format!("card-catalog requires {}", Self::CLI_OPTIONS[4]))?,
             gamedata_etag: text(gamedata_etag),
             zh_etag: text(zh_etag),
+            catalog_hash: text(catalog_hash),
+            no_art_cache: no_art_cache.is_some(),
         })
     }
 }
@@ -117,6 +131,14 @@ pub(crate) fn export(args: &ExportArgs) -> anyhow::Result<()> {
         gamedata_etag: args.gamedata_etag.clone(),
         zh_etag: args.zh_etag.clone(),
         publication: false,
+        art_cache: args
+            .catalog_hash
+            .as_deref()
+            .map(|catalog_hash| card_catalog::ArtCacheOptions {
+                export_format: super::EXPORT_FORMAT,
+                catalog_hash,
+                use_existing_cache: !args.no_art_cache,
+            }),
         require_fx: false,
         progress: Some(&report),
         threads: std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4)),
@@ -158,6 +180,8 @@ mod tests {
             Some("rev".into()),
             None,
             Some("translation".into()),
+            None,
+            None,
         ])
         .unwrap();
         assert_eq!(

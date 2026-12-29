@@ -54,6 +54,7 @@ struct GameInputs {
     gamedata_etag: Option<String>,
     zh_etag: Option<String>,
     revision: String,
+    catalog_hash_hex: String,
 }
 
 fn etag(manifest: &Path, entry: &str) -> Option<String> {
@@ -99,6 +100,10 @@ fn game_inputs(game: &Path, cache: &Path) -> Option<GameInputs> {
         gamedata_etag,
         zh_etag,
         revision,
+        catalog_hash_hex: Sha256::digest(&catalog_hash)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
     })
 }
 
@@ -121,7 +126,11 @@ fn usage(dir: &Path, stamp: Option<RevisionStamp>) -> (u32, u64, Option<i64>) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name == LAST_ERROR_FILE || name.starts_with(STAGING_PREFIX) || name.starts_with(".tmp") {
+        if name == LAST_ERROR_FILE
+            || name == card_catalog::ART_CACHE_FILE
+            || name.starts_with(STAGING_PREFIX)
+            || name.starts_with(".tmp")
+        {
             continue;
         }
         if let Ok(metadata) = entry.metadata() {
@@ -200,6 +209,7 @@ mod tests {
             "fx-0123456789abcdef0123.json",
             "text-zh-0123456789abcdef0123.json",
             "revision",
+            ".art-cache.json",
         ] {
             std::fs::write(dir.path().join(name), name).unwrap();
         }
@@ -219,6 +229,7 @@ mod tests {
         }
         for path in [
             "/revision",
+            "/.art-cache.json",
             "/../index.json",
             "/sub/index.json",
             "/missing0.webp",
@@ -262,6 +273,10 @@ mod tests {
         assert_eq!(first.gamedata_etag.as_deref(), Some("data-1"));
         assert_eq!(first.zh_etag.as_deref(), Some("zh"));
         assert_eq!(first.revision.len(), 16);
+        assert_eq!(
+            first.catalog_hash_hex,
+            "e844adc60c72d254b27e713b88e72a8338fbb13944b1499c212495e376cd3d11"
+        );
         assert_eq!(game_inputs(&game, &cache).unwrap().revision, first.revision);
         // HTTP ETags often carry surrounding quotes; strip them consistently with release/card-art.ts.
         std::fs::write(
@@ -284,6 +299,7 @@ mod tests {
         std::fs::write(dir.path().join("index.json"), "{}").unwrap();
         std::fs::write(dir.path().join(REVISION_FILE), "0123456789abcdef").unwrap();
         std::fs::write(dir.path().join(LAST_ERROR_FILE), "stderr: boom\n").unwrap();
+        std::fs::write(dir.path().join(".art-cache.json"), "{}").unwrap();
         let staging = dir.path().join(".staging-abc123");
         std::fs::create_dir_all(&staging).unwrap();
         std::fs::write(staging.join("GameData.db"), "temporary").unwrap();
