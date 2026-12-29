@@ -75,7 +75,7 @@ test('unaffected jobs show why they are skipped', () => {
   );
   assert.equal(result.ok, true);
   assert.equal(
-    result.rows.find(({ job }) => job === 'installer-macos')!.status,
+    result.rows.find(({ job }) => job === 'installer-windows')!.status,
     '不受影响'
   );
   assert.match(
@@ -168,6 +168,7 @@ test('workflow wiring summarizes every optional job and isolates every manual ru
     workflow.indexOf('\n  summary:\n'),
     workflow.indexOf('\n  bot-mod-boundary:\n')
   );
+  assert.doesNotMatch(workflow, /runs-on:.*macos-/i);
   assert.match(summary, /if: always\(\)/);
   assert.match(
     summary,
@@ -190,7 +191,6 @@ test('workflow wiring summarizes every optional job and isolates every manual ru
     'ui-docs (full check and test)',
     'server (full check and test)',
     'Installer (frontend)',
-    'Installer (macos-26)',
     'Installer (windows-latest)',
     'Mod (macos, ubuntu-latest)',
     'Mod (windows-latest)'
@@ -209,13 +209,13 @@ test('workflow wiring summarizes every optional job and isolates every manual ru
   );
 });
 
-test('manual installer/windows requires frontend and Windows but not macOS or Mod', () => {
+test('manual installer/windows requires frontend and Windows but not Mod', () => {
   const inputs = { scope: 'installer', platform: 'windows' };
   const f = fixture(manualScope(inputs));
   f.eventName = 'workflow_dispatch';
   f.event.inputs = inputs;
   assert.equal(summarize(f).ok, true);
-  assert.equal(f.needs['installer-macos'].result, 'skipped');
+  assert.equal(f.needs['mod-macos'].result, 'skipped');
   for (const job of ['installer-frontend', 'installer-windows']) {
     const broken = structuredClone(f);
     broken.needs[job].result = 'skipped';

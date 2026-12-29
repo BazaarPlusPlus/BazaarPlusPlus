@@ -169,12 +169,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
   ].map((file): [string, string[]] => [
     `bazaarplusplus-installer/${file}`,
     ['release']
-  ]),
-  ['bazaarplusplus-installer/src-tauri/icons/source/', ['macos-icon']],
-  [
-    'bazaarplusplus-installer/scripts/release/compile-macos-icon.ts',
-    ['macos-icon']
-  ]
+  ])
 ];
 
 export function covers(input: string, file: string): boolean {
