@@ -62,7 +62,7 @@ internal sealed class SkillDistortionComposer : IDisposable
             var shader = Shader.Find("Shader Graphs/BasicMasked_MSG");
             if (!shader || !shader.isSupported)
                 throw new NotSupportedException("BasicMasked unavailable");
-            _mask = new Material(shader);
+            _mask = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset };
             _mask.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             _mask.SetFloat("_Cull", (float)CullMode.Off);
             _mask.SetFloat("_ZTest", (float)CompareFunction.Always);
@@ -79,6 +79,8 @@ internal sealed class SkillDistortionComposer : IDisposable
                 new Rect(0, 0, 2, 2),
                 2
             );
+            if (_disposed)
+                return false;
             if (!SkillMotion.MatchesDistortionProbe(captured.Rgba, rgb, alpha))
                 throw new InvalidOperationException("BasicMasked output mismatch");
             BppLog.InfoEvent(
@@ -89,13 +91,13 @@ internal sealed class SkillDistortionComposer : IDisposable
         }
         catch (Exception ex)
         {
-            ReportFallback(ex.Message);
+            if (!_disposed)
+                ReportFallback(ex.Message);
             return false;
         }
         finally
         {
-            if (result)
-                Object.Destroy(result);
+            PremiumSkillMaterial.DestroyTexture(result);
             if (art)
                 Object.Destroy(art);
         }
@@ -122,6 +124,7 @@ internal sealed class SkillDistortionComposer : IDisposable
             RenderTextureReadWrite.sRGB
         )
         {
+            hideFlags = HideFlags.DontUnloadUnusedAsset,
             name = "BPP_masked_" + art.name,
             wrapMode = TextureWrapMode.Clamp,
             filterMode = FilterMode.Bilinear,
@@ -136,7 +139,7 @@ internal sealed class SkillDistortionComposer : IDisposable
         }
         catch
         {
-            Object.Destroy(target);
+            PremiumSkillMaterial.DestroyTexture(target);
             throw;
         }
         finally

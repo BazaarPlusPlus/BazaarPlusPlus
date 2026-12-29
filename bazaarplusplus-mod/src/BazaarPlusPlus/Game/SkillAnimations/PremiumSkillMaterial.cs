@@ -80,6 +80,15 @@ internal sealed class PremiumSkillMaterial : IDisposable
         return cached;
     }
 
+    internal static void DestroyTexture(Texture? texture)
+    {
+        if (!texture)
+            return;
+        if (texture is RenderTexture target)
+            target.Release();
+        Object.Destroy(texture);
+    }
+
     internal static Texture2D Upload(
         int width,
         int height,
@@ -89,7 +98,10 @@ internal sealed class PremiumSkillMaterial : IDisposable
         TextureWrapMode wrap = TextureWrapMode.Clamp
     )
     {
-        var texture = new Texture2D(width, height, format, false, linear);
+        var texture = new Texture2D(width, height, format, false, linear)
+        {
+            hideFlags = HideFlags.DontUnloadUnusedAsset,
+        };
         try
         {
             texture.wrapMode = wrap;

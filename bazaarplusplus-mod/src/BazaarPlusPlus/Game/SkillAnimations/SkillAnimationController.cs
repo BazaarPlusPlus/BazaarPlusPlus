@@ -79,7 +79,7 @@ internal sealed class SkillAnimationController : MonoBehaviour
                 playback = new Playback(source, shader!, detail, _factory);
                 _active.Add(source, playback);
             }
-            if (playback.Art is RenderTexture target && !target.IsCreated())
+            if (playback.IsLost)
             {
                 slot.Restore();
                 continue;
@@ -95,11 +95,7 @@ internal sealed class SkillAnimationController : MonoBehaviour
             // Avoid rebuilding textures while scrolling past a mask boundary.
             if (
                 !pair.Value.Used
-                && (
-                    !enabled
-                    || now - pair.Value.LastUsed >= 1f
-                    || pair.Value.Art is RenderTexture target && !target.IsCreated()
-                )
+                && (!enabled || now - pair.Value.LastUsed >= 1f || pair.Value.IsLost)
             )
             {
                 pair.Value.Dispose();
@@ -215,6 +211,12 @@ internal sealed class SkillAnimationController : MonoBehaviour
         internal Texture? Art;
         internal bool Used;
         internal float LastUsed;
+        internal bool IsLost =>
+            (Art is RenderTexture target && !target.IsCreated())
+            || (_prepared && !Material && !Detail)
+            || _owned.Any(texture => !texture);
+
+        private bool _prepared;
         private bool _cloneFailed;
         private readonly List<Texture> _owned = new();
         private bool _disposed;
@@ -240,13 +242,17 @@ internal sealed class SkillAnimationController : MonoBehaviour
                     var packed = await factory.Composer.ComposeAsync(Source, motion);
                     if (_disposed)
                     {
-                        UnityEngine.Object.Destroy(packed);
+                        PremiumSkillMaterial.DestroyTexture(packed);
                         return;
                     }
                     Art = packed;
                     _owned.Add(packed);
                 }
-                var instance = new Material(shader) { name = "BPP_" + _name };
+                var instance = new Material(shader)
+                {
+                    name = "BPP_" + _name,
+                    hideFlags = HideFlags.DontUnloadUnusedAsset,
+                };
                 try
                 {
                     factory.Configure(instance, Library.Value, motion, Art, _owned);
@@ -254,6 +260,7 @@ internal sealed class SkillAnimationController : MonoBehaviour
                         Detail = instance;
                     else
                         Material = instance;
+                    _prepared = true;
                 }
                 catch
                 {
@@ -277,7 +284,11 @@ internal sealed class SkillAnimationController : MonoBehaviour
             {
                 try
                 {
-                    result = new Material(other) { shader = shader };
+                    result = new Material(other)
+                    {
+                        shader = shader,
+                        hideFlags = HideFlags.DontUnloadUnusedAsset,
+                    };
                     PremiumSkillMaterial.EnableAnimation(result);
                 }
                 catch (Exception ex)
@@ -311,7 +322,7 @@ internal sealed class SkillAnimationController : MonoBehaviour
             if (Material)
                 UnityEngine.Object.Destroy(Material);
             foreach (var texture in _owned)
-                UnityEngine.Object.Destroy(texture);
+                PremiumSkillMaterial.DestroyTexture(texture);
         }
     }
 }

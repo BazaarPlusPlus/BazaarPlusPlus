@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.GameInterop.Touch;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,6 +10,9 @@ namespace BazaarPlusPlus.Patches;
 [HarmonyPatch(typeof(SkillIconUpdater), nameof(SkillIconUpdater.UpdateSkillIconMaterial))]
 internal static class AnimatedSkillIconPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(
         SkillIconUpdater __instance,
@@ -18,9 +22,13 @@ internal static class AnimatedSkillIconPatch
         bool __result
     )
     {
-        if (!__result || !BppPatchHost.TryGetFeatures(out var features))
+        if (
+            !__result
+            || !BppPatchHost.TryGetFeatures(out var features)
+            || features!.SkillAnimation == null
+        )
             return;
-        features!.SkillAnimation?.Track(
+        features.SkillAnimation.Track(
             __instance,
             ____instancedSkillIconMaterial,
             ____skillIconMeshRenderer,
@@ -32,10 +40,13 @@ internal static class AnimatedSkillIconPatch
 [HarmonyPatch(typeof(MobileSkillOverlayEntryView), nameof(MobileSkillOverlayEntryView.Bind))]
 internal static class AnimatedSkillDetailPatch
 {
+    [HarmonyPrepare]
+    private static bool Prepare() => !TouchPlatform.IsMobile;
+
     [HarmonyPostfix]
     private static void Postfix(RawImage ____iconImage)
     {
-        if (BppPatchHost.TryGetFeatures(out var features))
-            features!.SkillAnimation?.Track(____iconImage);
+        if (BppPatchHost.TryGetFeatures(out var features) && features!.SkillAnimation != null)
+            features.SkillAnimation.Track(____iconImage);
     }
 }
