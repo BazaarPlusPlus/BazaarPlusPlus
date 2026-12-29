@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Reflection;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.TempoNet.Enums;
-using BazaarGameShared.TempoNet.Models;
 using BazaarPlusPlus.Core.GameState;
 using HarmonyLib;
 using TheBazaar;
@@ -19,8 +18,6 @@ internal static class BppClientCacheBridge
         (Type Type, string MemberName, BindingFlags Flags),
         MemberAccessor
     > MemberAccessors = new();
-    private static readonly Observable<PlayerRankResponse>? LegacyRank =
-        ReadStaticMember(typeof(ClientCache), "Rank") as Observable<PlayerRankResponse>;
     private static readonly Type? AccountSessionType = typeof(ClientCache).Assembly.GetType(
         "TheBazaar.Auth.AccountSessionCoordinator"
     );
@@ -130,27 +127,13 @@ internal static class BppClientCacheBridge
         out ERank? rankEnum
     )
     {
-        rank = null;
-        rating = null;
         rankEnum = null;
 
-        if (LegacyRank != null)
-        {
-            if (!LegacyRank.HasData)
-                return false;
-
-            var response = LegacyRank.Value;
-            rankEnum = response.Rank;
-            rating = response.Rating;
-        }
-        else
-        {
-            var session = GetAccountSession();
-            var standing = ReadMember(session, "RankStanding");
-            if (Enum.TryParse(ReadMember(standing, "Rank")?.ToString(), out ERank parsedRank))
-                rankEnum = parsedRank;
-            rating = ReadNullableIntMember(ReadMember(session, "RatingRanking"), "Score");
-        }
+        var session = GetAccountSession();
+        var standing = ReadMember(session, "RankStanding");
+        if (Enum.TryParse(ReadMember(standing, "Rank")?.ToString(), out ERank parsedRank))
+            rankEnum = parsedRank;
+        rating = ReadNullableIntMember(ReadMember(session, "RatingRanking"), "Score");
         rank = rankEnum?.ToString();
         return rankEnum.HasValue || rating.HasValue;
     }
@@ -168,11 +151,10 @@ internal static class BppClientCacheBridge
         try
         {
             TryGetPlayerRankSnapshot(out rank, out rating, out _);
-            peakRating = LegacyRank == null ? rating : null;
+            peakRating = rating;
             var name = RankSnapshot.SdkHeroName(hero);
             if (
-                LegacyRank == null
-                && name != null
+                name != null
                 && SdkHero != null
                 && GetAccountSession() is { } session
                 && Sdk?.GetValue(session) is { } sdk
@@ -223,13 +205,6 @@ internal static class BppClientCacheBridge
 
     public static IDisposable SubscribeRankRefreshed(Action onRefreshed)
     {
-        if (LegacyRank != null)
-        {
-            Action<PlayerRankResponse> listener = _ => onRefreshed();
-            LegacyRank.Subscribe(listener);
-            return new RankSubscription(() => LegacyRank.Unsubscribe(listener));
-        }
-
         // A loss can replace only the rankings list. Ignore profile-only notifications.
         var previous = ReadRankingCache();
         Action<PlayerProfile> profileUpdated = _ =>
@@ -257,22 +232,10 @@ internal static class BppClientCacheBridge
 
     public static bool TryGetPlayerLeaderboardPosition(out int? position)
     {
-        if (LegacyRank == null)
-        {
-            position = ReadNullableIntMember(
-                ReadMember(GetAccountSession(), "RatingRanking"),
-                "Position"
-            );
-            return position.HasValue;
-        }
-
-        position = null;
-
-        if (!TryGetObservableValue("Leaderboard", out var hasData, out var value) || !hasData)
-            return false;
-
-        position =
-            ReadNullableIntMember(value, "position") ?? ReadNullableIntMember(value, "Position");
+        position = ReadNullableIntMember(
+            ReadMember(GetAccountSession(), "RatingRanking"),
+            "Position"
+        );
         return position.HasValue;
     }
 
@@ -289,94 +252,77 @@ internal static class BppClientCacheBridge
         try
         {
             string? rank = null;
-            var division = 0;
-            int? overallPosition = null;
-            int? overallPeak = null;
             var heroes = new List<HeroRankingRecord>();
             HeroRankingRecord? selectedHero = null;
             var normalizedSelected = RankSnapshot.SdkHeroName(selectedHeroId);
 
-            if (LegacyRank != null)
+            var session = GetAccountSession();
+            if (session == null)
+                return false;
+
+            var standing = ReadMember(session, "RankStanding");
+            var rankName = ReadMember(standing, "Rank")?.ToString();
+            if (
+                !string.IsNullOrWhiteSpace(rankName)
+                && !string.Equals(rankName, "Unknown", StringComparison.OrdinalIgnoreCase)
+            )
+                rank = rankName;
+            var division = ReadNullableIntMember(ReadMember(standing, "Progress"), "Division") ?? 0;
+
+            var ratingRanking = ReadMember(session, "RatingRanking");
+            var overallPeak = ReadNullableIntMember(ratingRanking, "Score");
+            var overallPosition = ReadNullableIntMember(ratingRanking, "Position");
+
+            var sdk = Sdk?.GetValue(session);
+            if (sdk != null && ListRankings?.Invoke(sdk, null) is IEnumerable rankingItems)
             {
-                if (LegacyRank.HasData)
+                foreach (var item in rankingItems)
                 {
-                    var response = LegacyRank.Value;
-                    rank = response.Rank.ToString();
-                    division = ReadNullableIntMember(response, "Division") ?? 0;
-                    overallPeak = response.Rating;
-                }
-                TryGetPlayerLeaderboardPosition(out overallPosition);
-            }
-            else
-            {
-                var session = GetAccountSession();
-                if (session == null)
-                    return false;
-
-                var standing = ReadMember(session, "RankStanding");
-                var rankName = ReadMember(standing, "Rank")?.ToString();
-                if (
-                    !string.IsNullOrWhiteSpace(rankName)
-                    && !string.Equals(rankName, "Unknown", StringComparison.OrdinalIgnoreCase)
-                )
-                    rank = rankName;
-                division = ReadNullableIntMember(ReadMember(standing, "Progress"), "Division") ?? 0;
-
-                var ratingRanking = ReadMember(session, "RatingRanking");
-                overallPeak = ReadNullableIntMember(ratingRanking, "Score");
-                overallPosition = ReadNullableIntMember(ratingRanking, "Position");
-
-                var sdk = Sdk?.GetValue(session);
-                if (sdk != null && ListRankings?.Invoke(sdk, null) is IEnumerable rankingItems)
-                {
-                    foreach (var item in rankingItems)
-                    {
-                        var heroValue = ReadMember(item, "Hero");
-                        if (heroValue == null)
-                            continue;
-                        var rawHero = heroValue.ToString();
-                        var canonicalHero = RankSnapshot.SdkHeroName(rawHero);
-                        if (string.IsNullOrWhiteSpace(canonicalHero))
-                            continue;
-                        var score = ReadNullableIntMember(item, "Score") ?? 0;
-                        var position = ReadNullableIntMember(item, "Position");
-                        var record = new HeroRankingRecord(canonicalHero!, score, position);
-                        heroes.Add(record);
-                        if (
-                            !isRandomHero
-                            && normalizedSelected != null
-                            && string.Equals(
-                                canonicalHero,
-                                normalizedSelected,
-                                StringComparison.OrdinalIgnoreCase
-                            )
+                    var heroValue = ReadMember(item, "Hero");
+                    if (heroValue == null)
+                        continue;
+                    var rawHero = heroValue.ToString();
+                    var canonicalHero = RankSnapshot.SdkHeroName(rawHero);
+                    if (string.IsNullOrWhiteSpace(canonicalHero))
+                        continue;
+                    var score = ReadNullableIntMember(item, "Score") ?? 0;
+                    var position = ReadNullableIntMember(item, "Position");
+                    var record = new HeroRankingRecord(canonicalHero!, score, position);
+                    heroes.Add(record);
+                    if (
+                        !isRandomHero
+                        && normalizedSelected != null
+                        && string.Equals(
+                            canonicalHero,
+                            normalizedSelected,
+                            StringComparison.OrdinalIgnoreCase
                         )
-                            selectedHero = record;
-                    }
+                    )
+                        selectedHero = record;
                 }
+            }
 
-                if (
-                    !isRandomHero
-                    && selectedHero == null
-                    && normalizedSelected != null
-                    && sdk != null
-                    && SdkHero != null
-                    && GetHeroRanking != null
-                    && Enum.IsDefined(SdkHero, normalizedSelected)
-                )
+            if (
+                !isRandomHero
+                && selectedHero == null
+                && normalizedSelected != null
+                && sdk != null
+                && SdkHero != null
+                && GetHeroRanking != null
+                && Enum.IsDefined(SdkHero, normalizedSelected)
+            )
+            {
+                var ranking = GetHeroRanking.Invoke(
+                    sdk,
+                    new[] { Enum.Parse(SdkHero, normalizedSelected) }
+                );
+                if (ranking != null)
                 {
-                    var ranking = GetHeroRanking.Invoke(
-                        sdk,
-                        new[] { Enum.Parse(SdkHero, normalizedSelected) }
-                    );
-                    if (ranking != null)
-                    {
-                        var score = ReadNullableIntMember(ranking, "Score") ?? 0;
-                        var position = ReadNullableIntMember(ranking, "Position");
-                        selectedHero = new HeroRankingRecord(normalizedSelected, score, position);
-                        if (score > 0)
-                            heroes.Add(selectedHero);
-                    }
+                    var score = ReadNullableIntMember(ranking, "Score") ?? 0;
+                    var position = ReadNullableIntMember(ranking, "Position");
+                    selectedHero = new HeroRankingRecord(normalizedSelected, score, position);
+                    if (score > 0)
+                        heroes.Add(selectedHero);
                 }
             }
 
