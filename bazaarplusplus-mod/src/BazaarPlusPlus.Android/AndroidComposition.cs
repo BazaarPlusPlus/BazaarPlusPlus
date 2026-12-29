@@ -18,6 +18,7 @@ using BazaarPlusPlus.Game.HistoryPanel.Favorites;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Game.LiveBuildPanel.Recommendations;
+using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Game.RunLifecycle;
@@ -73,6 +74,7 @@ internal sealed class AndroidComposition
         var paths = AndroidPaths.Provider(dataRoot);
         DatabasePath = PathConstants.RunLogDatabase(dataRoot);
         RunLifecycleSource = new AndroidRunLifecycleSource();
+        NetworkLatency = new NetworkLatencyService();
         _core = new CoreComposition(
             settings,
             paths,
@@ -255,6 +257,8 @@ internal sealed class AndroidComposition
     public IRunContext RunContext => _core.Services.RunContext;
 
     public AndroidRunLifecycleSource RunLifecycleSource { get; }
+
+    public NetworkLatencyService NetworkLatency { get; }
 
     public AndroidPvpBattleCapture BattleCapture { get; }
 

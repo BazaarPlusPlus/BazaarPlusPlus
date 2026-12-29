@@ -3,6 +3,7 @@ using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Android.Settings;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Previews;
@@ -47,6 +48,7 @@ public sealed class AndroidSettingsDockTests
                 "RunSkillImpact",
                 "KeepScreenAwake",
                 "FrameRateMode",
+                "ShowNetworkLatency",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -77,6 +79,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Toggle,
             },
             dock.Rows.Select(row => row.ControlKind)
         );
@@ -108,6 +111,7 @@ public sealed class AndroidSettingsDockTests
                 "ChineseTranslationImprovements",
                 "RunSkillImpact",
                 "KeepScreenAwake",
+                "ShowNetworkLatency",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "LegendaryPositionDisplay",
@@ -341,6 +345,32 @@ public sealed class AndroidSettingsDockTests
         Assert.False(dock.Shared.EnableCombatStatusBarConfig.Value);
         row.WriteToggle(true);
         Assert.True(dock.Shared.EnableCombatStatusBarConfig.Value);
+        Assert.Empty(dock.Calls);
+    }
+
+    [Fact]
+    public void Network_latency_defaults_on_and_writes_the_shared_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("ShowNetworkLatency");
+        Assert.Equal("Network Latency", row.ResolveLabel("en"));
+        Assert.Equal(
+            NetworkLatencySettingsDockEntry.Labels.Resolve("zh-Hans", L.CurrentMode),
+            row.ResolveLabel("zh-Hans")
+        );
+        Assert.Equal(
+            "网络延迟",
+            NetworkLatencySettingsDockEntry.Labels.Resolve("zh-Hans", BppChineseLocaleMode.Mainland)
+        );
+        Assert.Equal(
+            "網路延遲",
+            NetworkLatencySettingsDockEntry.Labels.Resolve("zh-Hant", BppChineseLocaleMode.Taiwan)
+        );
+        Assert.True(row.ReadToggle!());
+        row.WriteToggle!(false);
+        Assert.False(dock.Shared.ShowNetworkLatencyConfig.Value);
+        row.WriteToggle(true);
+        Assert.True(dock.Shared.ShowNetworkLatencyConfig.Value);
         Assert.Empty(dock.Calls);
     }
 

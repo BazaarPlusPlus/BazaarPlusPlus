@@ -51,6 +51,8 @@ public sealed class BppSettings
 
     public ISetting<bool> ShowTenWinBuildsButtonConfig { get; }
 
+    public ISetting<bool> ShowNetworkLatencyConfig { get; }
+
     public ISetting<bool> EnableCombatStatusBarConfig { get; }
 
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
@@ -177,6 +179,12 @@ public sealed class BppSettings
             "ShowTenWinBuilds",
             true,
             "Whether to show the Ten-Win Builds button beside the in-run settings button. Hotkeys remain available."
+        );
+        ShowNetworkLatencyConfig = config.Bind(
+            "NetworkLatency",
+            "ShowBadge",
+            true,
+            "Whether to show the top-right network signal indicator."
         );
         EnableAnimatedHeroPortraitsConfig = config.BindWithMigration(
             "AnimatedHeroPortraits",

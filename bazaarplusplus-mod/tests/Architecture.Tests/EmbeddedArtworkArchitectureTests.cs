@@ -36,6 +36,7 @@ public sealed class EmbeddedArtworkArchitectureTests
             var (width, height) = ValidatePngAndReadDimensions(path);
             var maxSide =
                 relative.StartsWith("DockButtons/", StringComparison.Ordinal)
+                || relative.StartsWith("NetworkLatency/", StringComparison.Ordinal)
                 || string.Equals(
                     relative,
                     "HistoryPanel/history-menu.png",
@@ -58,6 +59,7 @@ public sealed class EmbeddedArtworkArchitectureTests
     [Theory]
     [InlineData("BazaarPlusPlus.Game.HistoryPanel.HistoryPanelMenuEntry", "LoadIcon")]
     [InlineData("BazaarPlusPlus.Game.Settings.BppDockButtonSpriteProvider", "LoadSprite")]
+    [InlineData("BazaarPlusPlus.Game.NetworkLatency.NetworkLatencySignalSprites", "LoadSprite")]
     public void Decoded_icon_textures_drop_cpu_pixels_after_sprite_creation(
         string typeName,
         string methodName

@@ -39,6 +39,10 @@
       Include="Resources\HistoryPanel\history-menu.png"
       LogicalName="BazaarPlusPlus.Resources.HistoryPanel.history-menu.png"
     />
+    <EmbeddedResource
+      Include="Resources\NetworkLatency\signal-*.png"
+      LogicalName="BazaarPlusPlus.Resources.NetworkLatency.%(Filename)%(Extension)"
+    />
   </ItemGroup>
 
   <ItemGroup>
@@ -212,6 +216,9 @@
     </Reference>
     <Reference Include="Unity.TextMeshPro">
       <HintPath>$(ManagedPath)\Unity.TextMeshPro.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule">
+      <HintPath>$(ManagedPath)\UnityEngine.UnityWebRequestModule.dll</HintPath>
     </Reference>
     <Reference Include="FMODUnity">
       <HintPath>$(ManagedPath)\FMODUnity.dll</HintPath>

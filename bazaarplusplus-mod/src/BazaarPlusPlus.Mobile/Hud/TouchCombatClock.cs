@@ -56,7 +56,9 @@ internal sealed class TouchCombatClock : IDisposable
     private bool _builtWithoutArt;
 
     private TouchRect _panel;
+    private TouchRect _footprint;
     public TouchRect? VisiblePanel => _shown ? _panel : null;
+    public TouchRect? VisibleFootprint => _shown ? _footprint : null;
 
     private bool _shown;
     private string? _shownTime;
@@ -262,6 +264,7 @@ internal sealed class TouchCombatClock : IDisposable
             ? TouchHudLayout.FullRunClock(chrome.Metrics)
             : TouchHudLayout.Playback(chrome.Metrics, _vault, _boardTop);
         _panel = layout.Panel;
+        _footprint = Union(Union(layout.Panel, layout.Speed), layout.Pause);
         var plaque = TouchScreen.Child("ClockPlaque", _root.transform, layout.Panel);
         var background = UiKit.Fill(plaque, UiKit.ButtonColor, false);
         if (!_skinScanned && (_skin == null || _skin.NeedsRefresh))
@@ -370,6 +373,15 @@ internal sealed class TouchCombatClock : IDisposable
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         UiActions.OnTap(button, control, action);
         return button;
+    }
+
+    private static TouchRect Union(TouchRect a, TouchRect b)
+    {
+        var left = MathF.Min(a.Left, b.Left);
+        var top = MathF.Min(a.Top, b.Top);
+        var right = MathF.Max(a.Right, b.Right);
+        var bottom = MathF.Max(a.Bottom, b.Bottom);
+        return new TouchRect(left, top, MathF.Max(0f, right - left), MathF.Max(0f, bottom - top));
     }
 
     public void Dispose()

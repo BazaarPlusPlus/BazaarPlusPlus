@@ -23,6 +23,7 @@ using BazaarPlusPlus.Game.LiveBuildPanel.Recommendations;
 using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.Game.MusicNotes;
 using BazaarPlusPlus.Game.NameOverride;
+using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.PostCombatImpact;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
@@ -82,6 +83,8 @@ internal sealed class DesktopComposition : IDisposable
     private readonly EncounterPreviewPlanPublisher _encounterPreviewPlans;
     private readonly INativeCardPreviewHost _nativeCardPreviewHost;
     private readonly EndOfRunCaptureWorkflow _endOfRunCaptureWorkflow;
+    private readonly NetworkLatencyService _networkLatencyService;
+    private readonly TouchHudMount? _touchHudMount;
     private readonly BppPatchFeatures _patchFeatures;
     private readonly VoiceSubtitlesModule _voiceSubtitlesModule;
     private readonly VoiceSubtitlesInteropModule _voiceSubtitlesInteropModule;
@@ -184,6 +187,7 @@ internal sealed class DesktopComposition : IDisposable
             TryResolveEncounterPreviewSeedPath()
         );
         _endOfRunCaptureWorkflow = new EndOfRunCaptureWorkflow(_services);
+        _networkLatencyService = new NetworkLatencyService();
         _patchFeatures = new BppPatchFeatures(
             new EncounterPreviewModule(_services.Config, _encounterPreviewPlans.Reads),
             _endOfRunCaptureWorkflow,
@@ -256,6 +260,7 @@ internal sealed class DesktopComposition : IDisposable
         _settingsDockRegistry.Register(BilingualItemNamesSettingsDockEntry.Create());
         _settingsDockRegistry.Register(CosmeticNamesSettingsDockEntry.Create());
         PanelButtonSettingsDockEntries.RegisterAll(_settingsDockRegistry);
+        _settingsDockRegistry.Register(NetworkLatencySettingsDockEntry.Create());
         _settingsDockRegistry.Register(
             CombatStatusBarSettingsDockEntry.Create(
                 CombatStatusBar.State.OnVisibilitySettingChanged
@@ -447,8 +452,25 @@ internal sealed class DesktopComposition : IDisposable
             )
         );
         if (graphics != null)
+        {
+            _touchHudMount = new TouchHudMount(
+                graphics,
+                _voiceSubtitlesModule,
+                _networkLatencyService,
+                heroBundlePreloader
+            );
+            _mountables.Register(_touchHudMount);
+        }
+        else
             _mountables.Register(
-                new TouchHudMount(graphics, _voiceSubtitlesModule, heroBundlePreloader)
+                new ComponentMount<DesktopNetworkLatencyHud>(
+                    (hud, services) =>
+                        hud.Initialize(
+                            services,
+                            _networkLatencyService,
+                            () => overlayPanelHostMount.Host
+                        )
+                )
             );
         _mountables.Register(
             new ComponentMount<CosmeticNameOverlayObserver>(
@@ -487,9 +509,16 @@ internal sealed class DesktopComposition : IDisposable
             return;
         }
 
+        _touchHudMount?.OnAppSuspended();
         _runLoggingModule.FlushPendingWrites(TimeSpan.FromMilliseconds(500));
         _runSkillImpactModule.Flush();
         _bundleSealCoordinator.Pause();
+    }
+
+    public void OnApplicationFocus(bool focused)
+    {
+        if (!focused)
+            _touchHudMount?.OnAppSuspended();
     }
 
     private static string? TryResolveEncounterPreviewSeedPath()

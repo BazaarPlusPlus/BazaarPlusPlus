@@ -39,6 +39,20 @@ internal sealed class TouchShortcuts : IDisposable
     public TouchRect? GearFor(string screen) =>
         _inRun && _laidOutScreen == screen ? _laidOutAnchor : null;
 
+    public (TouchRect Gear, bool InRun, int ShortcutCount)? ActiveAnchor(string screen)
+    {
+        if (
+            _laidOutAnchor is not { } gear
+            || !string.Equals(_laidOutScreen, screen, StringComparison.Ordinal)
+            || !MobilePlatform.Port.IsAlive(_anchor)
+        )
+            return null;
+        if (!_inRun && !_anchor.gameObject.activeInHierarchy)
+            return null;
+        var count = _inRun ? (_openLiveBuild != null ? 2 : 1) : 1;
+        return (gear, _inRun, count);
+    }
+
     public long Relayouts { get; private set; }
 
     public TouchHudIcons Icons => _icons ??= new TouchHudIcons();

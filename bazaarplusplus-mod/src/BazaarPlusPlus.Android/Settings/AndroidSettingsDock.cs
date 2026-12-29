@@ -9,6 +9,7 @@ using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.NameOverride;
+using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Settings;
@@ -174,6 +175,11 @@ internal static class AndroidSettingsDock
         registry.Register(
             CombatStatusBarSettingsDockEntry.Create(enabled =>
                 LogChanged("CombatStatusBar", "Enabled", enabled)
+            )
+        );
+        registry.Register(
+            NetworkLatencySettingsDockEntry.Create(enabled =>
+                LogChanged("NetworkLatency", "ShowBadge", enabled)
             )
         );
         registry.Register(

@@ -12,8 +12,10 @@ namespace BazaarPlusPlus.GameInterop.Touch;
 internal static class TouchNativeHud
 {
     private static TheBazaar.PopupManager? _popup;
+    private static TheBazaar.UI.GemHUDViewComponent? _gemHud;
     private static readonly SceneProbe PopupProbe = new(0.5f, 0.5f);
     private static readonly SceneProbe SettingsProbe = new(0.5f, 2f);
+    private static readonly SceneProbe CurrencyProbe = new(0.5f, 2f);
 
     // One buffer for every read: main thread only, and GetWorldCorners overwrites all four.
     private static readonly Vector3[] Corners = new Vector3[4];
@@ -125,6 +127,59 @@ internal static class TouchNativeHud
                 return heroSelect;
         }
         return null;
+    }
+
+    public static bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left) =>
+        TryReadMainMenuCurrencyAnchor(referenceHeight, out left, out _);
+
+    public static bool TryReadMainMenuCurrencyAnchor(
+        float referenceHeight,
+        out float left,
+        out float? textCenterY
+    )
+    {
+        left = 0f;
+        textCenterY = null;
+        if (_gemHud == null || !_gemHud.gameObject.activeInHierarchy)
+        {
+            if (!CurrencyProbe.TryStart(Scene, Time.unscaledTime))
+                return false;
+            _gemHud = UnityEngine.Object.FindFirstObjectByType<TheBazaar.UI.GemHUDViewComponent>();
+            if (_gemHud != null)
+                CurrencyProbe.Reset();
+        }
+
+        if (_gemHud == null || !_gemHud.gameObject.activeInHierarchy)
+            return false;
+
+        var rect = _gemHud.GetComponent<RectTransform>();
+        var rootCanvas = rect != null ? rect.GetComponentInParent<Canvas>()?.rootCanvas : null;
+        if (rect == null || rootCanvas == null)
+            return false;
+
+        var minLeft = ScreenBounds(rect, rootCanvas, referenceHeight).Left;
+        var graphics = _gemHud.GetComponentsInChildren<Graphic>(includeInactive: false);
+        for (var i = 0; i < graphics.Length; i++)
+        {
+            var graphic = graphics[i];
+            if (graphic == null || !graphic.isActiveAndEnabled)
+                continue;
+            var bounds = ScreenBounds(graphic.rectTransform, rootCanvas, referenceHeight);
+            if (bounds.Width > 0.5f && bounds.Height > 0.5f && bounds.Left < minLeft)
+                minLeft = bounds.Left;
+            if (
+                textCenterY == null
+                && graphic is TMP_Text
+                && bounds.Height > 0.5f
+                && float.IsFinite(bounds.CenterY)
+            )
+                textCenterY = bounds.CenterY;
+        }
+
+        if (!float.IsFinite(minLeft))
+            return false;
+        left = minLeft;
+        return true;
     }
 
     private static bool Active(Button? button) =>

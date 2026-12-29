@@ -53,6 +53,8 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
 
     public TMP_FontAsset? GameFont() => AndroidGameFont.Font;
 
+    public TMP_FontAsset? HeadingFont() => AndroidGameFont.Font;
+
     public void CoverText(TMP_Text label) => AndroidGameFont.Cover(label);
 
     public string HeroName(CardHero hero) => AndroidHeroNames.Display(hero);
@@ -177,6 +179,12 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);
+
+    public bool TryReadMainMenuCurrencyLeft(float referenceHeight, out float left)
+    {
+        left = 0f;
+        return false;
+    }
 
     public float BackbufferScaleRatio => 1f;
 }
