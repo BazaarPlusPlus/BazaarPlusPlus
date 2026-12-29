@@ -60,6 +60,15 @@ class AppMetadataTests(unittest.TestCase):
                     resource_paths.add(objects[file_ref_id]['path'])
         self.assertIn('Resources/PrivacyInfo.xcprivacy', resource_paths)
 
+    def test_scene_orientation_and_recovery_hooks(self):
+        src = (ROOT / 'app/Host/main.mm').read_text()
+        self.assertIn('[BPPSplashViewController new]', src)
+        self.assertIn('supportedInterfaceOrientationsForWindow:', src)
+        self.assertIn('root.supportedInterfaceOrientations', src)
+        self.assertIn('[controller bppHandleDidEnterBackground]', src)
+        self.assertIn('syncLandscapeLayoutForScene:windowScene resetRecovery:NO', src)
+        self.assertEqual(src.count('syncLandscapeLayoutForScene:scene resetRecovery:YES'), 2)
+
     def test_info_plist_app_store_metadata(self):
         info = plistlib.loads((ROOT / 'app/Resources/Info.plist').read_bytes())
         self.assertIs(info['ITSAppUsesNonExemptEncryption'], False)

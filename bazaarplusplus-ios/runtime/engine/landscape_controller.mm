@@ -6,6 +6,8 @@
 #import <cmath>
 
 #import "UnityAppController.h"
+#import "UnityAppController+Rendering.h"
+#import "Unity/UnityInterface.h"
 #import "UI/UnityAppController+ViewHandling.h"
 #import "UI/UnityView.h"
 #import "UI/UnityViewControllerBase.h"
@@ -72,11 +74,22 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 }
 
 @interface BPPLandscapeUnityView : UnityView
+@property (nonatomic, assign) BOOL needsSurfaceRecreateOnActive;
 @property (nonatomic, assign) UIInterfaceOrientation preferredLandscapeOrientation;
 - (BOOL)bppApplyBackbufferScaleForNativeScale:(CGFloat)nativeScale;
 @end
 
 @implementation BPPLandscapeUnityView
+
+- (void)recreateRenderingSurface {
+    UnityAppController *controller = GetAppController();
+    if (bpp::shouldDeferUnitySurfaceWork(controller.unityUsesMetalDisplayLink, controller.didResignActive)) {
+        _needsSurfaceRecreateOnActive = YES;
+        return;
+    }
+    _needsSurfaceRecreateOnActive = NO;
+    [super recreateRenderingSurface];
+}
 
 - (id)initWithFrame:(CGRect)frame scaleFactor:(CGFloat)scale {
     _preferredLandscapeOrientation = UIInterfaceOrientationLandscapeRight;
@@ -145,6 +158,8 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 - (void)beginTransitionToSize:(CGSize)size transform:(CGAffineTransform)transform;
 - (void)applyTransitionLayout;
 - (void)endTransitionAndSync;
+- (void)resetPortraitRecoveryBudget;
+- (void)bppHandleDidEnterBackground;
 @end
 
 @implementation BPPLandscapeContainerView {
@@ -154,6 +169,9 @@ float bpp_ios_backbuffer_scale_ratio(void) {
     int _deviceToSceneOffset;
     double _calibratedLongEdge;
     BOOL _inTransition;
+    BOOL _portraitRecoveryInFlight;
+    int _portraitRecoveryAttempts;
+    NSUInteger _portraitRecoveryGeneration;
     CGSize _transitionSize;
     int _transitionSceneSide;
     BOOL _unlockForFlip;
@@ -219,7 +237,9 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 
 - (BOOL)shouldLockOrientation {
     CGSize size = self.bounds.size;
-    int liveSide = bppSideForWindowScene(self.window.windowScene);
+    UIWindowScene *scene = self.window.windowScene;
+    if (scene.activationState != UISceneActivationStateForegroundActive) return NO;
+    int liveSide = bppSideForWindowScene(scene);
     int effectiveSide = liveSide >= 0 ? liveSide : _lastSceneSide;
     return bpp::shouldLockSceneOrientation(size.width, size.height, effectiveSide, _unlockForFlip);
 }
@@ -296,6 +316,53 @@ float bpp_ios_backbuffer_scale_ratio(void) {
     }
 }
 
+- (void)resetPortraitRecoveryBudget {
+    _portraitRecoveryInFlight = NO;
+    _portraitRecoveryAttempts = 0;
+    ++_portraitRecoveryGeneration;
+}
+
+- (void)bppHandleDidEnterBackground {
+    [self resetPortraitRecoveryBudget];
+    ++_flipGeneration;
+    _unlockForFlip = NO;
+    _flipTargetSide = -1;
+    [self refreshOrientationLockPreferenceIfNeeded];
+}
+
+- (void)maybeRequestLandscapeGeometryForScene:(UIWindowScene *)scene {
+    int side = bppSideForWindowScene(scene);
+    if (!bpp::shouldRequestLandscapeSceneGeometry(
+            side, scene.activationState == UISceneActivationStateForegroundActive,
+            _inTransition, _portraitRecoveryInFlight, _portraitRecoveryAttempts)) return;
+
+    if (@available(iOS 16.0, *)) {
+        _portraitRecoveryInFlight = YES;
+        ++_portraitRecoveryAttempts;
+        NSUInteger gen = ++_portraitRecoveryGeneration;
+        [self refreshOrientationLockPreferenceIfNeeded];
+        [self.ownerViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        NSLog(@"[BppOrient] requestGeometry side=%d attempt=%d", side, _portraitRecoveryAttempts);
+        __weak BPPLandscapeContainerView *weakSelf = self;
+        UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
+            initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+        [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+            BPPLandscapeContainerView *container = weakSelf;
+            if (!container || container->_portraitRecoveryGeneration != gen) return;
+            container->_portraitRecoveryInFlight = NO;
+            NSLog(@"[BppOrient] requestGeometry failed: %@", error);
+        }];
+
+        // UIKit has no success callback. Recheck the live scene once the rotation has had time to start.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+            BPPLandscapeContainerView *container = weakSelf;
+            if (!container || container->_portraitRecoveryGeneration != gen) return;
+            container->_portraitRecoveryInFlight = NO;
+            [container maybeRequestLandscapeGeometryForScene:container.window.windowScene];
+        });
+    }
+}
+
 - (void)applyLayoutForSize:(CGSize)size sceneSide:(int)sceneSide notifyUnity:(BOOL)notifyUnity {
     if (size.width <= 0.0 || size.height <= 0.0 || !_unityView) {
         return;
@@ -360,11 +427,18 @@ float bpp_ios_backbuffer_scale_ratio(void) {
             _flipTargetSide = -1;
         }
         [self refreshOrientationLockPreferenceIfNeeded];
+        if (size.width >= size.height && (sceneSide == 1 || sceneSide == 3)) {
+            [self resetPortraitRecoveryBudget];
+        } else {
+            [self maybeRequestLandscapeGeometryForScene:self.window.windowScene];
+        }
     }
 
     if (notifyUnity) {
         UnityAppController *controller = GetAppController();
-        if (controller && controller.engineLoadState >= kUnityEngineLoadStateAppReady) {
+        if (bpp::shouldDeferUnitySurfaceWork(controller.unityUsesMetalDisplayLink, controller.didResignActive)) {
+            _lastNotifiedPixelSize = CGSizeZero;
+        } else if (controller && controller.engineLoadState >= kUnityEngineLoadStateAppReady) {
             ScreenOrientation expectedUnityOrient = ConvertToUnityScreenOrientation(targetOrient);
             if (_unityView.contentOrientation != expectedUnityOrient) {
                 [controller updateAppOrientation:targetOrient];
@@ -514,10 +588,45 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 @end
 
 @interface BPPUnityAppController : UnityAppController
-- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene;
+- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:(BOOL)resetRecovery;
 @end
 
 @implementation BPPUnityAppController
+
+- (void)applicationWillResignActive:(UIApplication *)application {
+    if (!self.unityUsesMetalDisplayLink) {
+        [self pauseDisplayLink];
+        NSLog(@"[BppOrient] applicationWillResignActive paused CADisplayLink");
+        if (self.engineLoadState >= kUnityEngineLoadStateAppReady) UnityFinishRendering();
+    }
+    [super applicationWillResignActive:application];
+}
+
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    [super applicationDidBecomeActive:application];
+    if ([_unityView isKindOfClass:[BPPLandscapeUnityView class]]
+            && ((BPPLandscapeUnityView *)_unityView).needsSurfaceRecreateOnActive) {
+        [_unityView recreateRenderingSurfaceIfNeeded];
+    }
+    // Dismissing Notification Center skips applicationWillEnterForeground.
+    if (!self.unityUsesMetalDisplayLink && self.engineLoadState >= kUnityEngineLoadStateAppReady) {
+        [self unpauseDisplayLink];
+        NSLog(@"[BppOrient] applicationDidBecomeActive resumed CADisplayLink");
+    }
+}
+
+- (void)repaint {
+    if (bpp::shouldSkipCadisplayLinkRepaint(self.unityUsesMetalDisplayLink, self.didResignActive, UnityIsPaused())) {
+        return;
+    }
+    [super repaint];
+}
+
+- (void)bppHandleDidEnterBackground {
+    if ([_rootView isKindOfClass:[BPPLandscapeContainerView class]]) {
+        [(BPPLandscapeContainerView *)_rootView bppHandleDidEnterBackground];
+    }
+}
 
 - (UnityView *)createUnityView {
     UIScreen *screen = self.window.windowScene.screen ?: [UIScreen mainScreen];
@@ -557,9 +666,11 @@ float bpp_ios_backbuffer_scale_ratio(void) {
     [container syncWithWindowScene:self.window.windowScene notifyUnity:NO];
 }
 
-- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene {
+- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:(BOOL)resetRecovery {
     if ([_rootView isKindOfClass:[BPPLandscapeContainerView class]]) {
-        [(BPPLandscapeContainerView *)_rootView syncWithWindowScene:scene notifyUnity:YES];
+        BPPLandscapeContainerView *container = (BPPLandscapeContainerView *)_rootView;
+        if (resetRecovery) [container resetPortraitRecoveryBudget];
+        [container syncWithWindowScene:scene notifyUnity:YES];
     }
     if (@available(iOS 26.0, *)) {
         [self.rootViewController setNeedsUpdateOfPrefersInterfaceOrientationLocked];

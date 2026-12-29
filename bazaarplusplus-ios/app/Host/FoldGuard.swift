@@ -43,6 +43,8 @@ public final class FoldGuard: NSObject {
             repeatPause = Timer.scheduledTimer(timeInterval: 0.5, target: self, selector: #selector(pauseAgain), userInfo: nil, repeats: true)
         } else {
             prompt?.isHidden = true
+            prompt?.rootViewController = nil
+            prompt?.windowScene = nil
             prompt = nil
             pause(false)
         }
