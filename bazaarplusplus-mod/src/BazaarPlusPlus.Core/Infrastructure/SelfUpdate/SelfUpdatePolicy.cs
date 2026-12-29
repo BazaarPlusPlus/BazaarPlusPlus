@@ -23,7 +23,7 @@ public static class SelfUpdatePolicy
         string latestVersion,
         ManagedPayloadRelease? release,
         bool staged,
-        bool enforceHistoryDatabaseVersion = true
+        SelfUpdateHost host = SelfUpdateHost.Desktop
     )
     {
         if (running == null)
@@ -35,12 +35,13 @@ public static class SelfUpdatePolicy
         )
             return SelfUpdateDecision.UpToDate;
 
+        var enforceHistorySchema = host != SelfUpdateHost.Android;
         if (
             release == null
             || release.Version != latestVersion
             || running.NonManagedPayloadDigest == null
             || (
-                enforceHistoryDatabaseVersion
+                enforceHistorySchema
                 && release.HistoryDatabaseUserVersion != running.HistoryDatabaseUserVersion
             )
             || !string.Equals(
