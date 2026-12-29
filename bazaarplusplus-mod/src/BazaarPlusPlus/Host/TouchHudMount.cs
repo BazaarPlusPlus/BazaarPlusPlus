@@ -11,7 +11,6 @@ using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using BazaarPlusPlus.Mobile.Previews;
-using BazaarPlusPlus.Patches.ScreenFill;
 using UnityEngine;
 using CombatClock = BazaarPlusPlus.Game.CombatStatusBar.CombatStatusBar;
 
@@ -36,6 +35,7 @@ internal sealed class TouchHudMount(
     private TouchGraphics? _graphics;
     private TouchVoicePlayback? _subtitles;
     private TouchMemoryPressureHandler? _memoryPressure;
+    private TouchScreenFillCameraListener? _cameraListener;
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -73,7 +73,7 @@ internal sealed class TouchHudMount(
                 _subtitles.Tick(hud);
             },
         };
-        TouchScreenFillCameraPatch.ScreenFill = screenFill;
+        _cameraListener = new TouchScreenFillCameraListener(screenFill);
         // An end-of-run screenshot hides the HUD in the frame it begins in.
         TouchShortcutSuppression.Hide = _hud.Hide;
     }
@@ -81,7 +81,8 @@ internal sealed class TouchHudMount(
     public void Unmount(GameObject host)
     {
         TouchShortcutSuppression.Hide = null;
-        TouchScreenFillCameraPatch.ScreenFill = null;
+        _cameraListener?.Dispose();
+        _cameraListener = null;
         _hud?.Dispose();
         _hud = null;
         _subtitles?.Dispose();

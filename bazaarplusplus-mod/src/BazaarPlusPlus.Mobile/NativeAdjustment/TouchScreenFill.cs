@@ -20,8 +20,11 @@ internal sealed class TouchScreenFill
 
     private readonly Dictionary<int, float> _widened = new();
     private readonly Dictionary<int, float> _gameFieldOfView = new();
+    private readonly Dictionary<int, (float Aspect, bool Above)> _widenedShape = new();
     private readonly Dictionary<int, Vector3> _raised = new();
     private readonly Dictionary<int, Vector3> _lift = new();
+    private readonly Dictionary<int, (int Width, int Height, float SafeBottom)> _raisedViewport =
+        new();
 
     private int _frame;
     private bool _logged;
@@ -94,18 +97,60 @@ internal sealed class TouchScreenFill
         if (camera.orthographic || camera.usePhysicalProperties)
             return false;
         var aspect = camera.aspect;
-        if (!ScreenFill.Fills(aspect))
-            return false;
         var key = camera.GetInstanceID();
+        if (!ScreenFill.Fills(aspect))
+        {
+            RestoreCameraIfUnmodified(camera, key);
+            return false;
+        }
         var fieldOfView = camera.fieldOfView;
         var above = ScreenFill.GathersHudAbove(aspect);
+        if (!above)
+            RestoreLiftIfUnmodified(camera, key);
         if (_widened.TryGetValue(key, out var written) && written == fieldOfView)
-            return above;
+        {
+            if (
+                _widenedShape.TryGetValue(key, out var cachedShape)
+                && cachedShape.Above == above
+                && Math.Abs(cachedShape.Aspect - aspect) <= 0.001f
+            )
+                return above;
+            if (_gameFieldOfView.TryGetValue(key, out var originalFov))
+                fieldOfView = originalFov;
+        }
         camera.fieldOfView = ScreenFill.WidenedFieldOfView(fieldOfView, aspect);
         // Read back: the camera clamps the value it stores.
         _widened[key] = camera.fieldOfView;
         _gameFieldOfView[key] = fieldOfView;
+        _widenedShape[key] = (aspect, above);
         return above;
+    }
+
+    private void RestoreCameraIfUnmodified(Camera camera, int key)
+    {
+        if (
+            _widened.TryGetValue(key, out var writtenFov)
+            && writtenFov == camera.fieldOfView
+            && _gameFieldOfView.TryGetValue(key, out var originalFov)
+        )
+            camera.fieldOfView = originalFov;
+        _widened.Remove(key);
+        _gameFieldOfView.Remove(key);
+        _widenedShape.Remove(key);
+        RestoreLiftIfUnmodified(camera, key);
+    }
+
+    private void RestoreLiftIfUnmodified(Camera camera, int key)
+    {
+        if (
+            _raised.TryGetValue(key, out var writtenPosition)
+            && writtenPosition == camera.transform.position
+            && _lift.TryGetValue(key, out var previousLift)
+        )
+            camera.transform.position -= previousLift;
+        _raised.Remove(key);
+        _lift.Remove(key);
+        _raisedViewport.Remove(key);
     }
 
     private float Stretch(Camera camera)
@@ -134,15 +179,25 @@ internal sealed class TouchScreenFill
     private bool TryLowerBoard(Camera camera, out Vector2 topLeft)
     {
         topLeft = default;
+        var transform = camera.transform;
+        var key = camera.GetInstanceID();
+        var viewport = (Screen.width, Screen.height, Screen.safeArea.yMin);
+        var hasCachedRaise =
+            _raised.TryGetValue(key, out var written) && written == transform.position;
+        var viewportChanged =
+            !_raisedViewport.TryGetValue(key, out var cachedViewport) || cachedViewport != viewport;
+        if (hasCachedRaise && viewportChanged)
+        {
+            RestoreLiftIfUnmodified(camera, key);
+            hasCachedRaise = false;
+        }
         var port = MobilePlatform.Port;
         var center = _host.BoardCenter();
         if (
             !MobilePlatform.Port.IsAlive(center) || !port.TryReadVault(Screen.height, out var vault)
         )
             return false;
-        var transform = camera.transform;
-        var key = camera.GetInstanceID();
-        if (!_raised.TryGetValue(key, out var written) || written != transform.position)
+        if (!hasCachedRaise || viewportChanged)
         {
             var depth = camera.WorldToScreenPoint(center.position).z;
             if (depth <= 0f)
@@ -161,6 +216,7 @@ internal sealed class TouchScreenFill
             }
             _raised[key] = transform.position;
             _lift[key] = lift;
+            _raisedViewport[key] = viewport;
             if (drop > 0f && !port.TryReadVault(Screen.height, out vault))
                 return false;
         }

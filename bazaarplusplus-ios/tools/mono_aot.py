@@ -30,6 +30,7 @@ TheBazaarRuntime BazaarGameClient Bazaar.Sdk Bazaar.Sdk.Unity Unity.Cinemachine
 UnityEngine.UI Unity.TextMeshPro Unity.InputSystem Unity.RenderPipelines.Core.Runtime
 Unity.RenderPipelines.Universal.Runtime Unity.Addressables Unity.ResourceManager FMODUnity DOTween
 UnityEngine.AnimationModule UnityEngine.PhysicsModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule
+UnityEngine.InputLegacyModule
 Unity.2D.Animation.Runtime Unity.2D.Common.Runtime
 spine-csharp spine-unity spine-timeline
 UnityEngine.ParticleSystemModule UnityEngine.DirectorModule Unity.Timeline
