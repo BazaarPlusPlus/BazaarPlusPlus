@@ -74,6 +74,10 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
         typeof(IosFmodSoundManagerPatches),
         typeof(IosSoundBankLoaderAsyncPatch),
         typeof(IosSoundMenuMusicSweepPatch),
+        typeof(IosHapticsButtonPatch),
+        typeof(IosHapticsTogglePatch),
+        typeof(IosHapticsCardFocusPatch),
+        typeof(IosHapticsQuickConfirmPatch),
     ];
 
     [Theory]

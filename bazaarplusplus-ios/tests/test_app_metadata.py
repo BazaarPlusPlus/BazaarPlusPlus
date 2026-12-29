@@ -72,6 +72,8 @@ class AppMetadataTests(unittest.TestCase):
     def test_info_plist_app_store_metadata(self):
         info = plistlib.loads((ROOT / 'app/Resources/Info.plist').read_bytes())
         self.assertIs(info['ITSAppUsesNonExemptEncryption'], False)
+        self.assertEqual(info['LSApplicationCategoryType'], 'public.app-category.games')
+        self.assertIs(info['LSSupportsGameMode'], True)
         self.assertIs(info['LSRequiresIPhoneOS'], True)
         self.assertNotIn('UIRequiresFullScreen', info)
         self.assertEqual(info['UIRequiredDeviceCapabilities'], ['arm64', 'metal'])

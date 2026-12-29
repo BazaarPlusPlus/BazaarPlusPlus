@@ -3,6 +3,7 @@ using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Android.Settings;
 using BazaarPlusPlus.Core.Config;
+using BazaarPlusPlus.Game.Haptics;
 using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Localization;
@@ -49,6 +50,7 @@ public sealed class AndroidSettingsDockTests
                 "KeepScreenAwake",
                 "FrameRateMode",
                 "ShowNetworkLatency",
+                "HapticFeedback",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -79,6 +81,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
             },
             dock.Rows.Select(row => row.ControlKind)
@@ -112,6 +115,7 @@ public sealed class AndroidSettingsDockTests
                 "RunSkillImpact",
                 "KeepScreenAwake",
                 "ShowNetworkLatency",
+                "HapticFeedback",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "LegendaryPositionDisplay",
@@ -371,6 +375,32 @@ public sealed class AndroidSettingsDockTests
         Assert.False(dock.Shared.ShowNetworkLatencyConfig.Value);
         row.WriteToggle(true);
         Assert.True(dock.Shared.ShowNetworkLatencyConfig.Value);
+        Assert.Empty(dock.Calls);
+    }
+
+    [Fact]
+    public void Haptic_feedback_defaults_on_and_writes_the_shared_mobile_setting()
+    {
+        var dock = new Dock();
+        var row = dock.Row("HapticFeedback");
+        Assert.Equal("Haptic Feedback", row.ResolveLabel("en"));
+        Assert.Equal(
+            HapticFeedbackSettingsDockEntry.Labels.Resolve("zh-Hans", L.CurrentMode),
+            row.ResolveLabel("zh-Hans")
+        );
+        Assert.Equal(
+            "触觉震动",
+            HapticFeedbackSettingsDockEntry.Labels.Resolve("zh-Hans", BppChineseLocaleMode.Mainland)
+        );
+        Assert.Equal(
+            "觸覺震動",
+            HapticFeedbackSettingsDockEntry.Labels.Resolve("zh-Hant", BppChineseLocaleMode.Taiwan)
+        );
+        Assert.True(row.ReadToggle!());
+        row.WriteToggle!(false);
+        Assert.False(dock.Shared.EnableHapticFeedbackConfig!.Value);
+        row.WriteToggle(true);
+        Assert.True(dock.Shared.EnableHapticFeedbackConfig.Value);
         Assert.Empty(dock.Calls);
     }
 

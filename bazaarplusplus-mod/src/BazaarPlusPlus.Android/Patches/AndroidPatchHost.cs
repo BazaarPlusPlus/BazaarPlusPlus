@@ -39,6 +39,21 @@ internal static class AndroidPatchHost
 
     public static AndroidOverlayPanels? OverlayPanels { get; set; }
 
+    internal static long CurrentHapticDomainSequence() =>
+        Game.Haptics.AndroidHapticsObserver.CurrentDomainSequence();
+
+    internal static void NotifyHapticUiButtonClicked() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyUiButtonClicked();
+
+    internal static void NotifyHapticCardFocused() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCardFocused();
+
+    internal static void NotifyHapticQuickConfirmArmed() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyQuickConfirmArmed();
+
+    internal static void NotifyHapticQuickConfirmEnded() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyQuickConfirmEnded();
+
     public static void Install(
         HarmonyLib.Harmony harmony,
         AndroidPatchMode mode,

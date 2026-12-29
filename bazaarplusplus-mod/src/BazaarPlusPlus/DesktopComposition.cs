@@ -13,6 +13,7 @@ using BazaarPlusPlus.Game.CosmeticNames;
 using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.EncounterPreview;
 using BazaarPlusPlus.Game.GraphicsUpscaling;
+using BazaarPlusPlus.Game.Haptics;
 using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.Input;
@@ -85,6 +86,7 @@ internal sealed class DesktopComposition : IDisposable
     private readonly INativeCardPreviewHost _nativeCardPreviewHost;
     private readonly EndOfRunCaptureWorkflow _endOfRunCaptureWorkflow;
     private readonly TouchHudMount? _touchHudMount;
+    private MobileHapticsObserver? _mobileHaptics;
     private readonly BppPatchFeatures _patchFeatures;
     private readonly VoiceSubtitlesModule _voiceSubtitlesModule;
     private readonly VoiceSubtitlesInteropModule _voiceSubtitlesInteropModule;
@@ -296,6 +298,12 @@ internal sealed class DesktopComposition : IDisposable
                 HistoryPanelHotkeyDockEntry.Create(resolveHotkeyDisplay: null)
             );
             _settingsDockRegistry.Register(TouchUpgradePreviewSetting.DockEntry(upgradePreview));
+            _settingsDockRegistry.Register(
+                HapticFeedbackSettingsDockEntry.Create(
+                    enabled => _mobileHaptics?.OnSettingsToggled(enabled),
+                    () => _mobileHaptics == null || _mobileHaptics.IsAvailable
+                )
+            );
         }
         else
         {
@@ -470,6 +478,15 @@ internal sealed class DesktopComposition : IDisposable
                 heroBundlePreloader
             );
             _mountables.Register(_touchHudMount);
+            _mountables.Register(
+                new ComponentMount<MobileHapticsObserver>(
+                    (observer, services) =>
+                    {
+                        observer.Initialize(services.Config, new IosHapticsSink());
+                        _mobileHaptics = observer;
+                    }
+                )
+            );
         }
         else
             _mountables.Register(
@@ -515,6 +532,7 @@ internal sealed class DesktopComposition : IDisposable
         }
 
         _touchHudMount?.OnAppSuspended();
+        _mobileHaptics?.OnAppSuspended();
         _runLoggingModule.FlushPendingWrites(TimeSpan.FromMilliseconds(500));
         _runSkillImpactModule.Flush();
         _bundleSealCoordinator.Pause();
@@ -523,7 +541,10 @@ internal sealed class DesktopComposition : IDisposable
     public void OnApplicationFocus(bool focused)
     {
         if (!focused)
+        {
             _touchHudMount?.OnAppSuspended();
+            _mobileHaptics?.OnAppSuspended();
+        }
     }
 
     private static string? TryResolveEncounterPreviewSeedPath()

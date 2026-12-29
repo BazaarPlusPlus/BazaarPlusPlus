@@ -45,10 +45,12 @@ internal sealed class AndroidHostRuntime
     private bool _summaryForced;
     private BppLogField[]? _lastSummary;
     private readonly Action _tickTouchUi;
+    private readonly Action _flushHaptics;
     private readonly AndroidInteractionLifecycle _interaction;
     private AndroidComposition? _composition;
     private AndroidTouchUi? _touchUi;
     private Game.AndroidCombatStatus? _combatStatus;
+    private Game.Haptics.AndroidHapticsObserver? _haptics;
     private AndroidVersionCheck? _versionCheck;
     private AndroidUpdatePrompt? _updatePrompt;
     private AndroidFullRunReplayRuntime? _fullRunReplay;
@@ -70,9 +72,11 @@ internal sealed class AndroidHostRuntime
     public AndroidHostRuntime()
     {
         // Cached once: a lambda over this would allocate a delegate every frame.
+        _flushHaptics = () => _haptics?.FlushFrame();
         _tickTouchUi = () =>
         {
             _touchUi?.Tick(ShouldDeferBackgroundWork);
+            Guarded("haptics_flush", _flushHaptics);
             // The game re-docks the card column on every layout pass; this keeps it where the
             // player asked for when the native detours are not the last writer of the frame.
             TooltipPositionPatch.Tick();
@@ -128,11 +132,16 @@ internal sealed class AndroidHostRuntime
                 ResetCombat = () =>
                 {
                     _combatStatus?.Reset();
+                    _haptics?.OnContextInterrupted();
                     AndroidPatchHost.Features?.QuestPreview.Dispose();
                 },
                 ScenePanels = () => _overlayPanels?.SceneLoaded(),
                 BeginVersion = () => _versionCheck?.Begin(),
-                PauseTouch = () => _touchUi?.OnAppPaused(),
+                PauseTouch = () =>
+                {
+                    _touchUi?.OnAppPaused();
+                    _haptics?.OnAppSuspended();
+                },
                 PauseRecord = () => _composition?.Pause(),
                 ResumeRecord = () => _composition?.Resume(),
                 RetireFeatures = RetireInteractionFeatures,
@@ -283,7 +292,10 @@ internal sealed class AndroidHostRuntime
     private void OnFocusChanged(bool focused)
     {
         if (!focused)
+        {
             _touchUi?.OnAppFocusLost();
+            _haptics?.OnAppSuspended();
+        }
     }
 
     public void Stop() => _interaction.Stop();
@@ -305,6 +317,8 @@ internal sealed class AndroidHostRuntime
         _endOfRunCapture = null;
         _combatStatus?.Dispose();
         _combatStatus = null;
+        _haptics?.Dispose();
+        _haptics = null;
         _updatePrompt = null;
         _versionCheck?.Dispose();
         _versionCheck = null;
@@ -383,6 +397,18 @@ internal sealed class AndroidHostRuntime
                 var combatStatus = new Game.AndroidCombatStatus(shared);
                 rankDisplay = new Game.AndroidRankDisplay(shared);
                 _combatStatus = combatStatus;
+                Guarded(
+                    "haptics_start",
+                    () =>
+                        _haptics = new Game.Haptics.AndroidHapticsObserver(
+                            shared,
+                            new AndroidHapticsSink(),
+                            () =>
+                                _replayRuntime?.SavedReplays
+                                    is { IsReplayStartInProgress: true }
+                                        or { IsSavedReplayPlaybackActive: true }
+                        )
+                );
                 L.Install(
                     ReadGameLanguageCode,
                     () => ChineseScriptConverter.NormalizeMode(shared.ChineseLocaleModeConfig.Value)
@@ -491,7 +517,10 @@ internal sealed class AndroidHostRuntime
                                     _historyPanel?.RefreshLocalization();
                                     AndroidPatchHost.Features?.CollectionOwnership.Localize();
                                 }
-                            )
+                            ),
+                        HapticFeedbackChanged: enabled =>
+                            Guarded("haptics_toggle", () => _haptics?.OnSettingsToggled(enabled)),
+                        HapticFeedbackAvailable: () => _haptics?.IsAvailable == true
                     )
                 );
                 panels.SetTooltipPreview(previewSwitches.Collapse);
@@ -544,6 +573,8 @@ internal sealed class AndroidHostRuntime
                 _endOfRunCapture = null;
                 _combatStatus?.Dispose();
                 _combatStatus = null;
+                _haptics?.Dispose();
+                _haptics = null;
                 _versionCheck?.Dispose();
                 _versionCheck = null;
                 _updatePrompt = null;

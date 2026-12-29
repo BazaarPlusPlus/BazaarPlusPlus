@@ -375,4 +375,42 @@ public sealed class IosCompositionTests
             );
         }
     }
+
+    [Fact]
+    public void Mobile_haptics_mounts_with_touch_hud_and_suspends_on_pause_and_focus_loss()
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+        {
+            var composition = build.Type("BazaarPlusPlus.DesktopComposition");
+            Assert.Contains(
+                composition.Instructions,
+                op =>
+                    op.Targets(
+                        "BazaarPlusPlus.Game.Haptics.HapticFeedbackSettingsDockEntry",
+                        "Create"
+                    )
+            );
+            Assert.Contains(
+                composition.Methods.Single(m => m.Name == "OnApplicationPause").Instructions,
+                op =>
+                    op.Targets(
+                        "BazaarPlusPlus.Game.Haptics.MobileHapticsObserver",
+                        "OnAppSuspended"
+                    )
+            );
+            Assert.Contains(
+                composition.Methods.Single(m => m.Name == "OnApplicationFocus").Instructions,
+                op =>
+                    op.Targets(
+                        "BazaarPlusPlus.Game.Haptics.MobileHapticsObserver",
+                        "OnAppSuspended"
+                    )
+            );
+            var observer = build.Type("BazaarPlusPlus.Game.Haptics.MobileHapticsObserver");
+            Assert.Contains(
+                observer.Methods.Single(m => m.Name == "OnDestroy").Instructions,
+                op => op.Targets("BazaarPlusPlus.Game.Haptics.MobileHapticsObserver", "Unsubscribe")
+            );
+        }
+    }
 }
