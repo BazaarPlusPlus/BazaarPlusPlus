@@ -139,8 +139,9 @@ function selfUpdatableAgainstPromoted(
   if (existing?.version === version)
     return existing.downloads[platform].selfUpdatable;
   return (
-    promoted?.historyDatabaseUserVersion === facts.historyDatabaseUserVersion &&
-    promoted?.nonManagedPayloadDigest === facts.nonManagedPayloadDigest
+    promoted?.nonManagedPayloadDigest === facts.nonManagedPayloadDigest &&
+    (platform === releasePlatform('android').key ||
+      promoted.historyDatabaseUserVersion === facts.historyDatabaseUserVersion)
   );
 }
 

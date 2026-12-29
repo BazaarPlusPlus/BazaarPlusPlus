@@ -33,6 +33,7 @@ export interface UploadAndroidOptions {
   managedPayload?: string;
   signature?: string;
   signerSha256?: string;
+  historyDatabaseUserVersion?: number;
 }
 
 export interface UploadedAndroid {
@@ -57,6 +58,7 @@ export async function uploadAndroid(
     interop = 'android interop package 1.0.12825\n',
     managedPayload = `android managed payload ${version}\n`,
     signature = `android-managed-signature-${version}`,
+    historyDatabaseUserVersion = 1,
     signerSha256 = ANDROID_RELEASE_SIGNER_SHA256
   }: UploadAndroidOptions
 ): Promise<UploadedAndroid> {
@@ -122,7 +124,7 @@ export async function uploadAndroid(
     },
     loader: { tag: 'v0.7.4-android.4', sha256: '8'.repeat(64) },
     selfUpdatable: false,
-    historyDatabaseUserVersion: 1,
+    historyDatabaseUserVersion,
     nonManagedPayloadDigest: '6'.repeat(64)
   });
   const finalFragment = finalizeCandidateFragment(fragment, {

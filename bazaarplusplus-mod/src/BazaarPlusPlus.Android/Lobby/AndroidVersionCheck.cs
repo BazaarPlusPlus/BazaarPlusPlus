@@ -77,7 +77,9 @@ internal sealed class AndroidVersionCheck : IDisposable
             SelfUpdateHost.Android,
             RunLogSchema.LocalDatabaseSchemaVersion,
             downloadClient: null,
-            runtimeDigest
+            runtimeDigest,
+            // Only the Android mod opens and migrates history. No separate installer shares it.
+            enforceHistoryDatabaseVersion: false
         );
 
     // Device tests reach a manifest server on the developer's machine through adb reverse.

@@ -76,27 +76,28 @@ final class BppLaunch {
         String release = manifest.version;
         File updates = dirs.updates;
         String staged = null;
-        // Mods built for another game's interop can crash it. The Updater compares versions only (ADR 0012).
+        // Another game needs different interop. Older Updaters also reject history schema changes (ADR 0012).
         String game = adaptation.game.hash.toString();
         boolean switched = !game.equals(ManagedPayloadStaging.remembered(dirs.stagedGame));
-        if (switched || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0) {
+        Long installedHistory = ManagedPayloadStaging.installedHistoryDatabaseUserVersion(external);
+        boolean historySchemaChanged = installedHistory != null && installedHistory != manifest.historyDatabaseUserVersion;
+        boolean replaceInstalled = switched || historySchemaChanged;
+        if (replaceInstalled || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0) {
             File payloadDir = dirs.managedPayloadCache;
             PlatformManifest.Artifact payload = adaptation.managedPayload.file;
             File cachedPayloadZip = new File(payloadDir, payload.sha256 + ".zip");
+            List<String> removed = List.of();
             boolean stagedIncrementally = false;
             if (adaptation.managedPayload.chunkIndex != null
                     && !Download.matches(cachedPayloadZip, payload.size, payload.sha256)
                     && !host.hasCarried(payload)) {
                 ManagedPayloadIncremental.Outcome incremental = ManagedPayloadIncremental.tryStage(
-                        adaptation.managedPayload, release, external, updates, switched, host::urlSource,
+                        adaptation.managedPayload, release, external, updates, replaceInstalled, host::urlSource,
                         (received, total) -> progress.downloading(false, received, total));
                 if (incremental.staged) {
                     keepOnly(payloadDir, null);
                     progress.preparing();
-                    if (switched) {
-                        AppLog.i(TAG, "the installed Mods are not staged for game " + game + ": deleted "
-                                + incremental.removedInstalled);
-                    }
+                    removed = incremental.removedInstalled;
                     stagedIncrementally = true;
                     staged = release;
                     ManagedPayloadStaging.remember(dirs.stagedGame, game);
@@ -114,15 +115,16 @@ final class BppLaunch {
                         cachedPayloadZip, (received, total) -> progress.downloading(false, received, total));
                 keepOnly(payloadDir, payloadZip.getName());
                 progress.preparing();
-                if (switched) {
-                    List<String> removed = ManagedPayloadStaging.removeInstalled(external);
-                    AppLog.i(TAG, "the installed Mods are not staged for game " + game + ": deleted " + removed);
-                }
                 ManagedPayloadStaging.stage(payloadZip, updates, release);
+                if (replaceInstalled) removed = ManagedPayloadStaging.removeInstalled(external);
                 staged = release;
                 ManagedPayloadStaging.remember(dirs.stagedGame, game);
                 AppLog.i(TAG, "staged the " + adaptation.source + " Managed Payload " + release + " over installed "
                         + in.installedModsVersion);
+            }
+            if (replaceInstalled) {
+                AppLog.i(TAG, "removed installed Mods (game switched=" + switched + ", history schema changed="
+                        + historySchemaChanged + "): " + removed);
             }
         }
         ManagedPayloadStaging.remember(dirs.stagedVersion, staged);
