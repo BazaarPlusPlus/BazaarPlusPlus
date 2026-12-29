@@ -90,6 +90,32 @@ int main() {{
     auto tiltFromLL = bpp::computeLandscapeLayout(669.0, 951.0, 0, ll.lastWideSide, ll.quarterTurn);
     assert(tiltFromLL.quarterTurn == -1 && tiltFromLL.lastWideSide == 3);
 
+    static_assert(bpp::kMaxPortraitRecoveryAttempts == 2);
+    // Scene side, not column width, decides whether a geometry request is appropriate.
+    for (int side = -1; side <= 4; ++side) {{
+        for (int attempts = 0; attempts <= 3; ++attempts) {{
+            for (bool active : {{false, true}}) {{
+                for (bool transitioning : {{false, true}}) {{
+                    for (bool pending : {{false, true}}) {{
+                        bool expected = (side == 0 || side == 2) && attempts < 2
+                            && active && !transitioning && !pending;
+                        assert(bpp::shouldRequestLandscapeSceneGeometry(
+                            side, active, transitioning, pending, attempts) == expected);
+                    }}
+                }}
+            }}
+        }}
+    }}
+    for (bool metal : {{false, true}}) {{
+        for (bool resigned : {{false, true}}) {{
+            assert(bpp::shouldDeferUnitySurfaceWork(metal, resigned) == (!metal && resigned));
+            for (bool paused : {{false, true}}) {{
+                assert(bpp::shouldSkipCadisplayLinkRepaint(metal, resigned, paused)
+                    == (!metal && (resigned || paused)));
+            }}
+        }}
+    }}
+
     // Narrow iPad Split View column in landscape orientation still yields wide canvas.
     auto split = bpp::computeLandscapeLayout(320.0, 1024.0, 1, 1, 0);
     assert(split.canvasWidth == 1024.0 && split.canvasHeight == 320.0);
@@ -181,6 +207,19 @@ int main() {{
             cpp.write_text(source)
             subprocess.run(['xcrun', 'clang++', '-std=c++17', str(cpp), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+    def test_controller_lifecycle_order(self):
+        src = CONTROLLER.read_text()
+        lock = src.split('- (BOOL)shouldLockOrientation {')[1].split('\n}')[0]
+        self.assertIn('scene.activationState != UISceneActivationStateForegroundActive', lock)
+        resign = src.split('- (void)applicationWillResignActive:')[1].split('\n}')[0]
+        self.assertLess(resign.index('[self pauseDisplayLink]'), resign.index('UnityFinishRendering()'))
+        self.assertLess(resign.index('UnityFinishRendering()'), resign.index('[super applicationWillResignActive:'))
+        active = src.split('- (void)applicationDidBecomeActive:')[1].split('\n}')[0]
+        self.assertLess(active.index('[super applicationDidBecomeActive:'), active.index('recreateRenderingSurfaceIfNeeded'))
+        self.assertLess(active.index('recreateRenderingSurfaceIfNeeded'), active.index('[self unpauseDisplayLink]'))
+        self.assertIn('requestGeometryUpdateWithPreferences:', src)
+        self.assertIn('setNeedsUpdateOfSupportedInterfaceOrientations', src)
 
     def test_controller_source_registers_unity_subclass(self):
         src = CONTROLLER.read_text()

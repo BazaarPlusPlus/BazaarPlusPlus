@@ -12,7 +12,26 @@ static UnityFramework *engine;
 
 @protocol BPPLandscapeSyncing <NSObject>
 @optional
-- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene;
+- (void)bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:(BOOL)resetRecovery;
+- (void)bppHandleDidEnterBackground;
+@end
+
+static UIInterfaceOrientationMask defaultOrientations(void) {
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
+        ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+}
+
+@interface BPPSplashViewController : UIViewController
+@end
+
+@implementation BPPSplashViewController
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return defaultOrientations();
+}
+
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+    return UIInterfaceOrientationLandscapeRight;
+}
 @end
 
 @interface GameScene : UIResponder <UIWindowSceneDelegate>
@@ -24,7 +43,7 @@ static UnityFramework *engine;
 @implementation GameScene
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    UIViewController *splash = [UIViewController new];
+    UIViewController *splash = [BPPSplashViewController new];
     splash.view.backgroundColor = UIColor.blackColor;
     self.loading = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     self.loading.center = splash.view.center;
@@ -37,22 +56,22 @@ static UnityFramework *engine;
     [self.window makeKeyAndVisible];
 }
 
-- (void)syncLandscapeLayoutForScene:(UIScene *)scene {
+- (void)syncLandscapeLayoutForScene:(UIScene *)scene resetRecovery:(BOOL)resetRecovery {
     if (!engine || ![scene isKindOfClass:[UIWindowScene class]]) return;
     id<BPPLandscapeSyncing> controller = (id<BPPLandscapeSyncing>)engine.appController;
-    if ([controller respondsToSelector:@selector(bppSyncLandscapeLayoutForScene:)]) {
-        [controller bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene];
+    if ([controller respondsToSelector:@selector(bppSyncLandscapeLayoutForScene:resetRecovery:)]) {
+        [controller bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:resetRecovery];
     }
 }
 
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
-    [self syncLandscapeLayoutForScene:windowScene];
+    [self syncLandscapeLayoutForScene:windowScene resetRecovery:NO];
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     if (engine) {
         [(id)engine.appController applicationDidBecomeActive:UIApplication.sharedApplication];
-        [self syncLandscapeLayoutForScene:scene];
+        [self syncLandscapeLayoutForScene:scene resetRecovery:YES];
         return;
     }
     // Allow UIKit to present the spinner before Unity loads its first scene synchronously.
@@ -91,12 +110,18 @@ static UnityFramework *engine;
     self.foldGuard = [(id<BPPFoldGuarding>)[NSClassFromString(@"BPPFoldGuard") alloc]
         initWithScene:self.window.windowScene hingeView:hingeView
         pause:^(BOOL paused) { [engine pause:paused]; }];
-    [self syncLandscapeLayoutForScene:self.window.windowScene];
+    [self syncLandscapeLayoutForScene:self.window.windowScene resetRecovery:NO];
 }
-- (void)sceneDidEnterBackground:(UIScene *)scene { [(id)engine.appController applicationDidEnterBackground:UIApplication.sharedApplication]; }
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+    id<BPPLandscapeSyncing> controller = (id<BPPLandscapeSyncing>)engine.appController;
+    if ([controller respondsToSelector:@selector(bppHandleDidEnterBackground)]) {
+        [controller bppHandleDidEnterBackground];
+    }
+    [(id)engine.appController applicationDidEnterBackground:UIApplication.sharedApplication];
+}
 - (void)sceneWillEnterForeground:(UIScene *)scene {
     [(id)engine.appController applicationWillEnterForeground:UIApplication.sharedApplication];
-    [self syncLandscapeLayoutForScene:scene];
+    [self syncLandscapeLayoutForScene:scene resetRecovery:YES];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [(id)engine.appController applicationWillResignActive:UIApplication.sharedApplication]; }
 @end
@@ -104,6 +129,11 @@ static UnityFramework *engine;
 @interface GameDelegate : UIResponder <UIApplicationDelegate>
 @end
 @implementation GameDelegate
+- (UIInterfaceOrientationMask)application:(UIApplication *)application
+        supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+    UIViewController *root = window.rootViewController;
+    return root ? root.supportedInterfaceOrientations : defaultOrientations();
+}
 @end
 
 int main(int argc, char **argv) {

@@ -7,6 +7,24 @@ namespace bpp {
 
 constexpr double kMaxBackbufferPixels = 2560000.0;
 
+constexpr int kMaxPortraitRecoveryAttempts = 2;
+
+constexpr bool shouldRequestLandscapeSceneGeometry(
+    int sceneSide, bool isForegroundActive, bool inTransition, bool requestInFlight,
+    int attemptsInCurrentPortraitEpisode
+) {
+    return (sceneSide == 0 || sceneSide == 2) && isForegroundActive && !inTransition
+        && !requestInFlight && attemptsInCurrentPortraitEpisode < kMaxPortraitRecoveryAttempts;
+}
+
+constexpr bool shouldSkipCadisplayLinkRepaint(bool usesMetalDisplayLink, bool didResignActive, bool unityPaused) {
+    return !usesMetalDisplayLink && (didResignActive || unityPaused);
+}
+
+constexpr bool shouldDeferUnitySurfaceWork(bool usesMetalDisplayLink, bool didResignActive) {
+    return !usesMetalDisplayLink && didResignActive;
+}
+
 struct LandscapeLayout {
     double canvasWidth;
     double canvasHeight;
