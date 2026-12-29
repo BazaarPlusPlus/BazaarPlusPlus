@@ -8,13 +8,8 @@ internal static class IosBackbufferScale
 {
     private static bool _nativeUnavailable;
 
-    internal static Func<float>? RatioOverride { get; set; }
-
     internal static float GetScaleRatio()
     {
-        if (RatioOverride is { } overrideReader)
-            return Sanitize(overrideReader());
-
         if (_nativeUnavailable || !HostPlatformKey.IsIos)
             return 1f;
 

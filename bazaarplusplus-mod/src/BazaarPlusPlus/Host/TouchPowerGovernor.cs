@@ -155,33 +155,3 @@ internal sealed class TouchPowerGovernor
         bool lowPower
     ) => MobilePowerPolicy.ShouldKeepAwake(sinceInput, keepAwake, playing, downloading, lowPower);
 }
-
-internal sealed class TouchRenderSchedule
-{
-    private float _nextCheck;
-    private int _lastDesiredFps;
-
-    // The interval is reconciled every frame, even when the quality check isn't due.
-    internal (int? IntervalToApply, bool CheckQuality) Tick(
-        float now,
-        bool policyChanged,
-        int desired,
-        int actual
-    )
-    {
-        var checkQuality = policyChanged || now >= _nextCheck;
-        if (checkQuality)
-            _nextCheck = now + 1f;
-        return (desired != actual ? desired : null, checkQuality);
-    }
-
-    // Immediate FPS transitions (such as Auto mode touch boost/drop) bypass the 1 Hz quality gate.
-    internal bool ShouldApplyFrameRateNow(int desiredFps, bool qualityCheckDue)
-    {
-        var changed = desiredFps != _lastDesiredFps;
-        if (!changed && !qualityCheckDue)
-            return false;
-        _lastDesiredFps = desiredFps;
-        return true;
-    }
-}
