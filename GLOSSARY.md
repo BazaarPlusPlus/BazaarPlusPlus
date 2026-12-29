@@ -43,7 +43,7 @@ The files a **Host** loads: on desktop, what the installer installs into the gam
 The one shared list of **Payload** files, with each file's host, platforms, owner, and producer, and the retired files. User data and third-party plugins are not in it.
 
 **Managed Payload** (托管 Payload):
-The part of a **Payload** that the mod build produces and that the mod can update by itself, published per platform as a signed zip. The **Updater** applies it only when the rest of the Payload and the history database schema match its release; otherwise the installer or a new **Android App** must update first.
+The mod-built part of a **Payload**, published per platform as a signed zip. Desktop requires matching `historyDatabaseUserVersion` and `nonManagedPayloadDigest`. Android permits schema upgrades with a matching digest. On a game or schema change the **Android App** verifies the download before replacing installed Mods so older versions of the **Updater** accept it.
 _Avoid_: Android Mod Payload, Mods zip
 
 **Managed Payload Manifest** (托管 Payload 清单):
