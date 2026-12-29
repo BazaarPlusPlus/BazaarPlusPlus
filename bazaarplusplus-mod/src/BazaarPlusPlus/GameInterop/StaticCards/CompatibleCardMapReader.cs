@@ -37,7 +37,6 @@ internal static class CompatibleCardMapReader
     {
         var cards = new Dictionary<Guid, ITCard>();
         var serializer = JsonSerializer.Create(new BazaarJsonSerializerSettings());
-        CompatibleCardValueConverter.Install(serializer);
         unsupportedCount = 0;
         foreach (var json in rows)
         {
