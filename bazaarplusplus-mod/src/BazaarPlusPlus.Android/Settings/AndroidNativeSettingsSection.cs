@@ -572,7 +572,10 @@ internal sealed class AndroidNativeSettingsSection
             ("spacing", Math.Round(gap, 1)),
             ("min_hit_px", Math.Round(minHitPx == float.MaxValue ? 0f : minHitPx)),
             ("min_option_px", Math.Round(minOptionPx == float.MaxValue ? 0f : minOptionPx)),
-            ("target_px", Math.Round(TouchMetrics.MissingTargetPixels(0f, Screen.dpi))),
+            (
+                "target_px",
+                Math.Round(TouchMetrics.MissingTargetPixels(0f, TouchScreen.EffectiveDpi()))
+            ),
             ("hit_overlaps", overlaps)
         );
     }
