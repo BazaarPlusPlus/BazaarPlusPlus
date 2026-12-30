@@ -61,6 +61,13 @@ impl<'a> Cursor<'a> {
     pub fn i32(&mut self) -> Result<i32> {
         Ok(self.u32()? as i32)
     }
+    fn count(&mut self, min_bytes: usize) -> Result<usize> {
+        let count = usize::try_from(self.i32()?).context("negative element count")?;
+        if count > (self.b.len() - self.p) / min_bytes {
+            bail!("element count exceeds remaining bytes");
+        }
+        Ok(count)
+    }
     pub fn i64(&mut self) -> Result<i64> {
         Ok(self.u64()? as i64)
     }
@@ -170,17 +177,21 @@ impl Bundle {
         }
         let header_end = c.p as u64;
         let len = f.metadata()?.len();
-        let mut info = vec![0u8; comp_info];
-        if flags & 0x80 != 0 {
-            f.seek(SeekFrom::Start(len - comp_info as u64))?;
+        let tail = len
+            .checked_sub(comp_info as u64)
+            .filter(|&offset| offset >= header_end)
+            .context("truncated bundle block info")?;
+        f.seek(SeekFrom::Start(if flags & 0x80 != 0 {
+            tail
         } else {
-            f.seek(SeekFrom::Start(header_end))?;
-        }
+            header_end
+        }))?;
+        let mut info = vec![0u8; comp_info];
         f.read_exact(&mut info)?;
         let info = decompress(&info, unc_info, flags)?;
         let mut c = Cursor::new(&info, true);
         c.bytes(16)?;
-        let count = c.i32()? as usize;
+        let count = c.count(10)?;
         let mut data_start = if flags & 0x80 != 0 {
             header_end
         } else {
@@ -205,7 +216,7 @@ impl Bundle {
             unc_off += unc_size as u64;
             comp_off += comp_size as u64;
         }
-        let nodes_count = c.i32()? as usize;
+        let nodes_count = c.count(21)?;
         let mut nodes = Vec::with_capacity(nodes_count);
         for _ in 0..nodes_count {
             let offset = c.i64()? as u64;
@@ -283,8 +294,11 @@ fn parse_tree(c: &mut Cursor<'_>, version: u32) -> Result<TypeNode> {
         }
         c.i32()?;
     }
-    let count = c.i32()? as usize;
-    let strings_len = c.i32()? as usize;
+    let count = c.count(if version >= 19 { 32 } else { 24 })?;
+    let strings_len = c.count(1)?;
+    if count == 0 {
+        bail!("empty type tree");
+    }
     let mut raw = Vec::with_capacity(count);
     for _ in 0..count {
         let _version = c.u16()?;
@@ -410,7 +424,7 @@ fn read_value(node: &TypeNode, c: &mut Cursor<'_>) -> Result<Value> {
         "float" => Value::Float(f32::from_bits(c.u32()?) as f64),
         "double" => Value::Float(f64::from_bits(c.u64()?)),
         "string" => {
-            let n = c.i32()? as usize;
+            let n = c.count(1)?;
             let s = String::from_utf8_lossy(c.bytes(n)?).into_owned();
             if node.children.first().is_some_and(|a| a.meta & 0x4000 != 0) {
                 align = true;
@@ -418,7 +432,7 @@ fn read_value(node: &TypeNode, c: &mut Cursor<'_>) -> Result<Value> {
             Value::Str(s)
         }
         "TypelessData" => {
-            let n = c.i32()? as usize;
+            let n = c.count(1)?;
             Value::Bytes(c.bytes(n)?.to_vec())
         }
         _ if node.children.first().is_some_and(|a| a.flags & 1 != 0) => {
@@ -426,8 +440,11 @@ fn read_value(node: &TypeNode, c: &mut Cursor<'_>) -> Result<Value> {
             if array.meta & 0x4000 != 0 {
                 align = true;
             }
-            let n = c.i32()? as usize;
-            let elem = &array.children[1];
+            let n = c.count(1)?;
+            let elem = array
+                .children
+                .get(1)
+                .context("missing array element type")?;
             if matches!(elem.ty.as_str(), "UInt8" | "SInt8" | "char") && elem.children.is_empty() {
                 Value::Bytes(c.bytes(n)?.to_vec())
             } else {
@@ -491,7 +508,7 @@ impl Serialized {
         let _unity = c.cstr()?;
         let _platform = c.i32()?;
         let tree = c.u8()? != 0;
-        let type_count = c.i32()? as usize;
+        let type_count = c.count(23)?;
         let mut types = Vec::with_capacity(type_count);
         for _ in 0..type_count {
             let class_id = c.i32()?;
@@ -512,13 +529,13 @@ impl Serialized {
                     node = Some(parse_tree(&mut c, version)?);
                 }
                 if version >= 21 {
-                    let n = c.i32()? as usize;
+                    let n = c.count(4)?;
                     c.bytes(4 * n)?;
                 }
             }
             types.push((class_id, node));
         }
-        let count = c.i32()? as usize;
+        let count = c.count(24)?;
         let mut objects = HashMap::with_capacity(count);
         for _ in 0..count {
             c.align(4);
@@ -535,13 +552,13 @@ impl Serialized {
                 },
             );
         }
-        let scripts = c.i32()? as usize;
+        let scripts = c.count(12)?;
         for _ in 0..scripts {
             c.i32()?;
             c.align(4);
             c.i64()?;
         }
-        let ext = c.i32()? as usize;
+        let ext = c.count(22)?;
         let mut externals = Vec::with_capacity(ext);
         for _ in 0..ext {
             c.cstr()?;
@@ -724,4 +741,60 @@ mod tests {
         assert_eq!(env.cache.borrow().order, [(1, 0), (0, 0)]);
         assert_eq!(Bundle::open(&a).unwrap().read(0, 6).unwrap(), b"onetwo");
     }
+
+    #[test]
+    fn tail_info_cannot_start_before_the_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tail");
+        write_bundle(&path, &[]);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[30..34].copy_from_slice(&0x80u32.to_be_bytes());
+        bytes[22..26].copy_from_slice(&100u32.to_be_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        assert!(Bundle::open(&path).is_err());
+    }
+
+    #[test]
+    fn invalid_directory_counts_are_rejected_before_allocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad");
+        write_bundle(&path, &[]);
+        let bytes = std::fs::read(&path).unwrap();
+        for offset in [54, 50] {
+            // Node count, then block count.
+            for count in [-1i32, i32::MAX] {
+                let mut bad = bytes.clone();
+                bad[offset..offset + 4].copy_from_slice(&count.to_be_bytes());
+                std::fs::write(&path, bad).unwrap();
+                assert!(Bundle::open(&path).is_err());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/fixtures/unity.rs"]
+mod fixture;
+
+#[test]
+fn tail_bundle_reads_aligned_v22_container_and_external_v23_texture() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("skills.bundle");
+    std::fs::write(&path, fixture::bundle())?;
+    let mut env = Env::new();
+    assert_eq!(env.add(&path)?, ["main", "texture"]);
+    let main = env.file("main")?;
+    let container = main.read(142)?;
+    let pair = &container.at("m_Container")?.list()?[0];
+    assert_eq!(pair.at("first")?.str()?, "assets/星.png");
+    let (texture, id) = env.deref(&main, pair.at("second.asset")?)?;
+    assert_eq!(texture.name, "texture");
+    assert_eq!(texture.class_id(id), Some(28));
+    let value = texture.read(id)?;
+    assert_eq!(value.at("m_Height")?.int()?, 2);
+    assert_eq!(
+        value.at("image data")?.bytes()?,
+        &[0, 0, 0, 255, 255, 255, 255, 128]
+    );
+    Ok(())
 }
