@@ -397,7 +397,11 @@ internal static class IosHapticsCardDealPatch
     {
         try
         {
-            if (controller == null || controller is EncounterController)
+            if (
+                controller is not ItemController
+                || controller.boardSection
+                    != BazaarBattleService.Models.BazaarBoard.ESections.Opponent
+            )
                 return;
             var card = controller.CardData;
             if (card == null)

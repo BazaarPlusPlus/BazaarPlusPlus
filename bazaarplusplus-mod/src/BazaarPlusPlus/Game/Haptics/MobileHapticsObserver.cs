@@ -828,7 +828,11 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     private void OnEffectTriggered(EffectTriggeredEvent? evt)
     {
-        if (_controller == null || !_controller.IsEnabled)
+        if (
+            _controller == null
+            || !_controller.IsEnabled
+            || GameInterop.Touch.TouchNativeHud.IsChangingScene
+        )
             return;
         try
         {
@@ -849,7 +853,11 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     private void OnPlayerHealthChanged(PlayerHealthChangedEvent? evt)
     {
-        if (_controller == null || !_controller.IsEnabled)
+        if (
+            _controller == null
+            || !_controller.IsEnabled
+            || GameInterop.Touch.TouchNativeHud.IsChangingScene
+        )
             return;
         try
         {
@@ -869,7 +877,11 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     private void OnSandstormCountdownStarted(CombatSimEventSandstormCountdownStarted? _)
     {
-        if (_controller == null || !_controller.IsEnabled)
+        if (
+            _controller == null
+            || !_controller.IsEnabled
+            || GameInterop.Touch.TouchNativeHud.IsChangingScene
+        )
             return;
         try
         {
@@ -880,7 +892,11 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     private void OnSandstormStarted(CombatSimEventSandstormStarted? _)
     {
-        if (_controller == null || !_controller.IsEnabled)
+        if (
+            _controller == null
+            || !_controller.IsEnabled
+            || GameInterop.Touch.TouchNativeHud.IsChangingScene
+        )
             return;
         try
         {

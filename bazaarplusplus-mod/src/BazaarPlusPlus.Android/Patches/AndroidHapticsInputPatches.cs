@@ -437,7 +437,11 @@ internal static class AndroidHapticsCardDealPatch
         {
             if (controller is not { WasCollected: false } || controller == null)
                 return;
-            if (controller.TryCast<EncounterController>() != null)
+            if (
+                controller.TryCast<ItemController>() == null
+                || controller.boardSection
+                    != Il2CppBazaarBattleService.Models.BazaarBoard.ESections.Opponent
+            )
                 return;
             var card = controller.CardData;
             if (card is not { WasCollected: false })

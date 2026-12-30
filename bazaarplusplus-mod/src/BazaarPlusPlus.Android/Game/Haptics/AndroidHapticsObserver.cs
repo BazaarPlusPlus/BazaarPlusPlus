@@ -865,7 +865,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private void OnEffectTriggered(EffectTriggeredEvent? evt)
     {
-        if (_disposed || !_controller.IsEnabled)
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
             return;
         try
         {
@@ -897,7 +897,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private void OnPlayerHealthChanged(PlayerHealthChangedEvent? evt)
     {
-        if (_disposed || !_controller.IsEnabled)
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
             return;
         try
         {
@@ -919,7 +919,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private void OnSandstormCountdownStarted(CombatSimEventSandstormCountdownStarted? _)
     {
-        if (_disposed || !_controller.IsEnabled)
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
             return;
         try
         {
@@ -930,7 +930,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private void OnSandstormStarted(CombatSimEventSandstormStarted? _)
     {
-        if (_disposed || !_controller.IsEnabled)
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
             return;
         try
         {
