@@ -515,7 +515,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
             if (!_controller.HasPendingFrameWork)
             {
-                _controller.TickIdleFrame();
+                _controller.TickIdleFrame(Time.frameCount);
                 return;
             }
 

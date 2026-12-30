@@ -30,7 +30,9 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
             )
                 return true;
             var spectator = Services.TryGet<TournamentSpectatorService>(out _);
-            return spectator is { WasCollected: false } && spectator.IsSpectating;
+            return spectator is { WasCollected: false }
+                && spectator != null
+                && spectator.IsSpectating;
         }
         catch
         {

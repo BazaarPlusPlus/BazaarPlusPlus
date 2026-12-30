@@ -235,11 +235,16 @@ internal sealed class TouchDayClock
                 return false;
             var current = renderer.bounds;
             var saved = snapshot[index++];
-            if (current.center != saved.center || current.extents != saved.extents)
+            if (
+                !SameVector(current.center, saved.center)
+                || !SameVector(current.extents, saved.extents)
+            )
                 return false;
         }
         return index == expectedCount;
     }
+
+    private static bool SameVector(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
     private void Restore()
     {

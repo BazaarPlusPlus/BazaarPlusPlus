@@ -36,7 +36,7 @@ internal sealed class TouchDayChangeOverlay
                 Restore();
             return;
         }
-        if (overlay != _overlay)
+        if (overlay != _overlay || !_adjusted)
         {
             _overlay = overlay;
             _originalPosition = _writtenPosition = overlay.localPosition;

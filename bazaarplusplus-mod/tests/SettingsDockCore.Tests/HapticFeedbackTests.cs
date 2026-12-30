@@ -1159,6 +1159,60 @@ public sealed class HapticFeedbackTests
         Assert.False(controller.HasPendingBannerWork);
     }
 
+    [Fact]
+    public void Unmatched_board_suppression_expires_on_next_frame_while_fusion_suppression_persists()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-board",
+            suppressedByBoardAnim: true,
+            currentFrame: 10
+        );
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 10);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 11);
+        Assert.False(controller.HasCancellableWork);
+
+        controller.OnSkillPurchaseFlyStarted(
+            skillTier: 2,
+            liveNonCombatAllowed: true,
+            slamDelayMs: 120,
+            isFusion: true,
+            skillTemplateId: "skill-fusion",
+            currentFrame: 12
+        );
+        clock.Advance(130);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 130,
+            isCombatActive: false,
+            currentFrame: 13
+        );
+        Assert.Single(sink.Triggered, HapticCue.SkillSlam);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 14);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-fusion",
+            suppressedByBoardAnim: false,
+            currentFrame: 15
+        );
+        Assert.Single(sink.Triggered);
+        Assert.False(controller.HasCancellableWork);
+    }
+
     private sealed class FakeClock(long startMs)
     {
         private long _now = startMs;

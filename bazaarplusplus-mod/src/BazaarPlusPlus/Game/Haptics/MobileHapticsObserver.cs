@@ -445,7 +445,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
             if (!_controller.HasPendingFrameWork)
             {
-                _controller.TickIdleFrame();
+                _controller.TickIdleFrame(Time.frameCount);
                 return;
             }
 

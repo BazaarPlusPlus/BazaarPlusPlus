@@ -132,10 +132,24 @@ public sealed class MobileHapticController
         || _suppressedFusionSkillTemplateId != null
         || _lastBoardSuppressedSkillTemplateId != null;
 
-    public void TickIdleFrame()
+    public void TickIdleFrame(int currentFrame = -1)
     {
         _lastFlushAtMs = _nowMs();
         _wasGamePaused = false;
+        ExpireBoardSuppression(currentFrame);
+    }
+
+    private void ExpireBoardSuppression(int currentFrame)
+    {
+        if (
+            _lastBoardSuppressedSkillTemplateId != null
+            && currentFrame >= 0
+            && currentFrame > _lastBoardSuppressedSkillFrame
+        )
+        {
+            _lastBoardSuppressedSkillTemplateId = null;
+            _lastBoardSuppressedSkillFrame = -1;
+        }
     }
 
     private bool IsReady => _isEnabled() && _sink.IsAvailable;
@@ -719,6 +733,7 @@ public sealed class MobileHapticController
         var now = _nowMs();
         var deltaMs = _lastFlushAtMs == long.MinValue ? 0L : Math.Max(0L, now - _lastFlushAtMs);
         _lastFlushAtMs = now;
+        ExpireBoardSuppression(currentFrame);
         var wasGamePaused = _wasGamePaused;
         _wasGamePaused = isGamePaused;
 
