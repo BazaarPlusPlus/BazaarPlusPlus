@@ -7,7 +7,7 @@ pub(crate) fn launch_options_empty_in_content(vdf_content: &str) -> anyhow::Resu
         bail!("Malformed VDF: could not locate Steam/apps object");
     };
     let Some((app_open, app_close)) =
-        find_named_block(&lines, apps_open..=apps_close, THE_BAZAAR_APP_ID)
+        find_named_block(&lines, apps_open + 1..apps_close, THE_BAZAAR_APP_ID)
     else {
         return Ok(None);
     };
@@ -26,8 +26,9 @@ pub(crate) fn launch_options_empty_in_content(vdf_content: &str) -> anyhow::Resu
             _ => {}
         }
         if nested_depth == 0
-            && parse_line_pair(line)
-                .is_some_and(|(key, value)| key == LAUNCH_OPTIONS_KEY && !value.is_empty())
+            && parse_line_pair(line).is_some_and(|(key, value)| {
+                key.eq_ignore_ascii_case(LAUNCH_OPTIONS_KEY) && !value.is_empty()
+            })
         {
             return Ok(Some(false));
         }
@@ -49,54 +50,46 @@ fn parse_line_pair(line: &str) -> Option<(&str, &str)> {
 }
 
 fn find_apps_block(lines: &[&str]) -> Option<(usize, usize)> {
-    let start = lines
-        .iter()
-        .position(|line| line.trim().eq_ignore_ascii_case("\"apps\""))?;
-    let open = (start + 1..lines.len()).find(|&idx| lines[idx].trim() == "{")?;
-    let mut depth = 0usize;
-
-    for (idx, line) in lines.iter().enumerate().skip(open) {
-        match line.trim() {
-            "{" => depth += 1,
-            "}" => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some((open, idx));
-                }
-            }
-            _ => {}
-        }
+    let mut range = 0..lines.len();
+    for key in ["UserLocalConfigStore", "Software", "Valve", "Steam"] {
+        let (open, close) = find_named_block(lines, range, key)?;
+        range = open + 1..close;
     }
-
-    None
+    find_named_block(lines, range, "apps")
 }
 
+/// Search only direct children of the enclosing object's interior.
 fn find_named_block(
     lines: &[&str],
-    range: std::ops::RangeInclusive<usize>,
+    range: std::ops::Range<usize>,
     key: &str,
 ) -> Option<(usize, usize)> {
     let needle = format!("\"{key}\"");
-    let mut idx = *range.start();
-    while idx <= *range.end() {
-        if lines[idx].trim() == needle {
-            let open = (idx + 1..=*range.end()).find(|&line_idx| lines[line_idx].trim() == "{")?;
-            let mut depth = 0usize;
-            for (offset, line) in lines[open..=*range.end()].iter().enumerate() {
-                let line_idx = open + offset;
-                match line.trim() {
-                    "{" => depth += 1,
-                    "}" => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            return Some((open, line_idx));
-                        }
+    let mut depth = 0usize;
+    let mut named = false;
+    let mut open = None;
+    for idx in range {
+        match lines[idx].trim() {
+            "" => {}
+            line if line.starts_with("//") => {}
+            "{" => {
+                if depth == 0 && named {
+                    open = Some(idx);
+                }
+                depth += 1;
+                named = false;
+            }
+            "}" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    if let Some(start) = open {
+                        return Some((start, idx));
                     }
-                    _ => {}
                 }
             }
+            line if depth == 0 => named = line.eq_ignore_ascii_case(&needle),
+            _ => {}
         }
-        idx += 1;
     }
     None
 }
@@ -107,7 +100,7 @@ pub fn clear_launch_options(vdf_content: &str) -> anyhow::Result<Option<String>>
         bail!("Malformed VDF: could not locate Steam/apps object");
     };
     let Some((app_open, app_close)) =
-        find_named_block(&lines, apps_open..=apps_close, THE_BAZAAR_APP_ID)
+        find_named_block(&lines, apps_open + 1..apps_close, THE_BAZAAR_APP_ID)
     else {
         return Ok(None);
     };
@@ -127,7 +120,8 @@ pub fn clear_launch_options(vdf_content: &str) -> anyhow::Result<Option<String>>
             _ => {}
         }
         if nested_depth == 0
-            && parse_line_pair(line).is_some_and(|(key, _value)| key == LAUNCH_OPTIONS_KEY)
+            && parse_line_pair(line)
+                .is_some_and(|(key, _value)| key.eq_ignore_ascii_case(LAUNCH_OPTIONS_KEY))
         {
             launch_option_lines.push(idx);
         }
@@ -213,7 +207,9 @@ pub(crate) fn parse_library_folders(mut input: &str, app_id: &str) -> Option<Vec
         }
         let (value, rest) = parse_quoted(rest)?;
         match blocks.as_slice() {
-            [_, _] if key == "path" => path = Some(value.to_owned()),
+            [_, _] if key == "path" => {
+                path = Some(value.replace(r"\\", r"\").replace(r#"\""#, "\""))
+            }
             [_, _, "apps"] if key == app_id => installed = true,
             _ => {}
         }
@@ -230,10 +226,21 @@ fn libraries_ignore_comments_and_unrelated_nested_keys() {
     } }"#;
     assert_eq!(
         parse_library_folders(input, "42"),
-        Some(vec![(r"D:\\Games".into(), false)])
+        Some(vec![(r"D:\Games".into(), false)])
     );
     assert_eq!(
         parse_library_folders(input.trim_end_matches('}'), "42"),
         None
+    );
+}
+
+#[test]
+fn path_unescapes_quotes_without_consuming_windows_separators() {
+    assert_eq!(
+        parse_library_folders(
+            r#""libraryfolders" { "0" { "path" "C:\Steam\"Beta\"" } }"#,
+            "42"
+        ),
+        Some(vec![(r#"C:\Steam"Beta""#.into(), false)])
     );
 }

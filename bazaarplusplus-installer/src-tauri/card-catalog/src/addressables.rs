@@ -1,6 +1,6 @@
 //! The Addressables binary catalog (`StreamingAssets/aa/catalog.bin`): asset key → internal path.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -20,16 +20,28 @@ impl Catalog<'_> {
         if o == NONE {
             return Some(vec![]);
         }
-        let n = self.u32(o.checked_sub(4)?)? / 4;
+        let len = self.u32(o.checked_sub(4)?)?;
+        self.b.get(o as usize..o.checked_add(len)? as usize)?;
+        let n = len / 4;
         (0..n).map(|i| self.u32(o + 4 * i)).collect()
     }
-    fn string(&self, encoded: u32, sep: Option<char>) -> Option<String> {
+    fn string(&self, encoded: u32, sep: char) -> Option<String> {
+        // Share the step budget across nested parts, including repeated subchains.
+        self.expand(encoded, sep, 32, &mut 4096)
+    }
+    fn expand(
+        &self,
+        encoded: u32,
+        sep: char,
+        depth: usize,
+        remaining: &mut usize,
+    ) -> Option<String> {
         if encoded == NONE {
             return None;
         }
         let unicode = encoded & 0x8000_0000 != 0;
         let mut offset = encoded & 0x3FFF_FFFF;
-        let Some(sep) = sep.filter(|_| encoded & 0x4000_0000 != 0) else {
+        if encoded & 0x4000_0000 == 0 {
             let len = self.u32(offset.checked_sub(4)?)? as usize;
             let raw = self.b.get(offset as usize..offset as usize + len)?;
             return Some(if unicode {
@@ -43,12 +55,14 @@ impl Catalog<'_> {
             } else {
                 String::from_utf8_lossy(raw).into_owned()
             });
-        };
+        }
+        let depth = depth.checked_sub(1)?;
         let mut parts = Vec::new();
         loop {
+            *remaining = remaining.checked_sub(1)?;
             let part = self.u32(offset)?;
-            let following = self.u32(offset + 4)?;
-            parts.push(self.string(part, Some(sep)).unwrap_or_default());
+            let following = self.u32(offset.checked_add(4)?)?;
+            parts.push(self.expand(part, sep, depth, remaining)?);
             if following == NONE {
                 break;
             }
@@ -59,15 +73,23 @@ impl Catalog<'_> {
         }
         Some(parts.join(&sep.to_string()))
     }
-    fn key(&self, o: u32) -> Option<String> {
-        let type_offset = self.u32(o)?;
-        let object_offset = self.u32(o + 4)?;
-        if self.string(self.u32(type_offset + 4)?, Some('.'))? != "System.String" {
-            return None;
+    fn key(&self, o: u32) -> Result<Option<String>> {
+        let ty = self
+            .u32(o)
+            .and_then(|p| self.u32(p.checked_add(4)?))
+            .context("missing key type")?;
+        if self.string(ty, '.').context("invalid key type")? != "System.String" {
+            return Ok(None);
         }
-        let encoded = self.u32(object_offset)?;
-        let sep = char::from_u32(self.u32(object_offset + 4)?)?;
-        self.string(encoded, Some(sep))
+        let obj = self.u32(o + 4).context("missing key object")?;
+        let encoded = self.u32(obj).context("missing key")?;
+        let sep = self
+            .u32(obj + 4)
+            .and_then(char::from_u32)
+            .context("invalid separator")?;
+        Ok(Some(
+            self.string(encoded, sep).context("invalid key string")?,
+        ))
     }
 }
 
@@ -122,29 +144,34 @@ pub fn paths(bytes: &[u8], requested: &HashSet<&str>) -> Result<Locations> {
     let mut out = Locations::default();
     let offsets = catalog.offsets(keys).unwrap_or_default();
     for pair in offsets.as_chunks::<2>().0 {
-        let Some(key) = catalog.key(pair[0]) else {
+        let Some(key) = catalog.key(pair[0])? else {
             continue;
         };
         let Some(&first) = catalog.offsets(pair[1]).as_deref().and_then(<[u32]>::first) else {
             continue;
         };
-        let Some(path) = catalog
-            .u32(first + 4)
-            .and_then(|internal| catalog.string(internal, Some('/')))
-        else {
-            continue;
-        };
+        let path = first
+            .checked_add(4)
+            .and_then(|o| catalog.u32(o))
+            .and_then(|internal| catalog.string(internal, '/'))
+            .context("invalid internal path")?;
         if requested.contains(key.as_str()) && !out.paths.contains_key(&key) {
             // ResourceLocation stores the array of dependency locations at byte 12.
-            let names: HashSet<_> = catalog
+            let mut names = HashSet::new();
+            for loc in catalog
                 .u32(first + 12)
-                .and_then(|offset| catalog.offsets(offset))
-                .into_iter()
-                .flatten()
-                .filter_map(|loc| catalog.string(catalog.u32(loc + 4)?, Some('/')))
-                .filter(|path| path.ends_with(".bundle"))
-                .map(|path| path.rsplit('/').next().unwrap_or_default().to_owned())
-                .collect();
+                .and_then(|o| catalog.offsets(o))
+                .unwrap_or_default()
+            {
+                let dependency = loc
+                    .checked_add(4)
+                    .and_then(|o| catalog.u32(o))
+                    .and_then(|o| catalog.string(o, '/'))
+                    .context("invalid dependency path")?;
+                if dependency.ends_with(".bundle") {
+                    names.insert(dependency.rsplit('/').next().unwrap_or_default().to_owned());
+                }
+            }
             if !names.is_empty() {
                 out.dependencies.insert(key.clone(), names);
             }
@@ -152,4 +179,51 @@ pub fn paths(bytes: &[u8], requested: &HashSet<&str>) -> Result<Locations> {
         out.paths.entry(key).or_insert(path);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+#[path = "../tests/fixtures/catalog.rs"]
+mod fixture;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_versions_resolve_unicode_paths_and_prune_only_known_dependencies() {
+        for version in [1, 2] {
+            let (bytes, _) = fixture::catalog(version);
+            let locations = paths(&bytes, &HashSet::from(["draft"])).unwrap();
+            assert_eq!(locations.get("draft").unwrap(), "assets/星.png");
+            let mut bundles = vec![
+                PathBuf::from("aa/skills_assets_all.bundle"),
+                PathBuf::from("aa/other.bundle"),
+            ];
+            locations.select(&mut bundles, ["draft", "unknown"].into_iter(), None);
+            assert_eq!(bundles.len(), 2);
+            locations.select(&mut bundles, ["draft"].into_iter(), None);
+            assert_eq!(bundles, [PathBuf::from("aa/skills_assets_all.bundle")]);
+        }
+    }
+
+    #[test]
+    fn invalid_following_offset_is_an_error() {
+        let (mut bytes, node) = fixture::catalog(1);
+        bytes[node + 4..node + 8].copy_from_slice(&99999u32.to_le_bytes());
+        assert!(paths(&bytes, &HashSet::new()).is_err());
+    }
+
+    #[test]
+    fn cyclic_following_is_an_error() {
+        let (mut bytes, node) = fixture::catalog(1);
+        bytes[node + 4..node + 8].copy_from_slice(&(node as u32).to_le_bytes());
+        assert!(paths(&bytes, &HashSet::new()).is_err());
+    }
+
+    #[test]
+    fn recursive_part_is_an_error() {
+        let (mut bytes, node) = fixture::catalog(2);
+        bytes[node..node + 4].copy_from_slice(&(node as u32 | 0x4000_0000).to_le_bytes());
+        assert!(paths(&bytes, &HashSet::new()).is_err());
+    }
 }

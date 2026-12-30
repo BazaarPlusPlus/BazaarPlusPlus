@@ -410,6 +410,79 @@ mod tests {
     }
 
     #[test]
+    fn invalid_crops_and_codes_cannot_replace_saved_settings() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("overlay.json");
+        let store = OverlaySettingsStore::new(path.clone());
+        store.save(sample_crop()).unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        let mut codes = vec![String::new(), "%%%".into(), super::STANDARD.encode("{")];
+        for version in [3, 5] {
+            let mut doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+            doc["v"] = version.into();
+            codes.push(super::STANDARD.encode(doc.to_string()));
+        }
+        for crop in [
+            OverlayCropSettings {
+                left: 0.6,
+                width: 0.5,
+                ..sample_crop()
+            },
+            OverlayCropSettings {
+                top: 0.8,
+                height: 0.3,
+                ..sample_crop()
+            },
+            OverlayCropSettings {
+                left: f64::NAN,
+                ..sample_crop()
+            },
+            OverlayCropSettings {
+                height: f64::INFINITY,
+                ..sample_crop()
+            },
+        ] {
+            assert!(super::validate_crop_settings(crop).is_err());
+            codes.push(encode_crop_code(crop));
+        }
+        for code in codes {
+            assert!(decode_crop_code(&code).is_err(), "{code}");
+            assert!(store.import_code(&code).is_err(), "{code}");
+            assert_eq!(std::fs::read(&path).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn invalid_disk_documents_fall_back_to_all_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("overlay.json");
+        let document = |v: u8, left: f64, top: f64| {
+            serde_json::json!({
+                "v":v,"display_mode":"hero",
+                "crop":{"left":left,"top":top,"width":0.5,"height":0.3}
+            })
+            .to_string()
+        };
+        for raw in [
+            String::new(),
+            "{".into(),
+            document(3, 0.1, 0.1),
+            document(5, 0.1, 0.1),
+            document(4, 0.6, 0.1),
+            document(4, 0.1, 0.8),
+        ] {
+            std::fs::write(&path, &raw).unwrap();
+            let store = OverlaySettingsStore::new(path.clone());
+            assert_eq!(
+                store.load().unwrap(),
+                super::OverlaySettings::default(),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
     fn store_returns_default_when_file_is_missing() {
         let dir = tempfile::tempdir().unwrap();
         let store = OverlaySettingsStore::new(dir.path().join("missing.json"));

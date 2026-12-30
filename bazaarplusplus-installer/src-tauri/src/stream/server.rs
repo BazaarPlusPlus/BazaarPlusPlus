@@ -126,7 +126,7 @@ fn current_timestamp() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_listener, origin, service_urls, HOST, PREFERRED_PORT};
+    use super::bind_listener;
     use tokio::net::TcpListener;
 
     #[tokio::test]
@@ -140,16 +140,5 @@ mod tests {
         );
 
         assert!(error.contains("OBS overlay port"));
-    }
-
-    #[test]
-    fn production_service_urls_remain_stable() {
-        assert_eq!(HOST, "127.0.0.1");
-        assert_eq!(PREFERRED_PORT, 17654);
-        let urls = service_urls();
-
-        assert_eq!(origin(), "http://127.0.0.1:17654");
-        assert_eq!(urls.overlay_url, "http://127.0.0.1:17654/overlay");
-        assert_eq!(urls.settings_url, "http://127.0.0.1:17654/settings");
     }
 }

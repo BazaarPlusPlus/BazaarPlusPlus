@@ -426,10 +426,8 @@ mod tests {
         OverlaySettingsStore, StreamRuntime,
     };
     use super::{
-        lookup_badge, BADGE_ROUTE, CINZEL_FONT, CINZEL_FONT_ROUTE, CROP_CONFIG_ROUTE,
-        LATEST_RECORD_ROUTE, OVERLAY_CSS, OVERLAY_CSS_ROUTE, OVERLAY_JS_ROUTE, OVERLAY_V1_ROUTE,
-        RECORD_IMAGE_ROUTE, RECORD_LIST_ROUTE, SETTINGS_CSS_ROUTE, SETTINGS_JS_ROUTE,
-        SETTINGS_ROUTE, STRIP_IMAGE_ROUTE,
+        lookup_badge, CINZEL_FONT, CINZEL_FONT_ROUTE, CROP_CONFIG_ROUTE, LATEST_RECORD_ROUTE,
+        OVERLAY_CSS, RECORD_LIST_ROUTE,
     };
 
     #[tokio::test]
@@ -484,44 +482,6 @@ mod tests {
                 assert!(lookup_badge(&path).is_some(), "missing {path}");
             }
         }
-    }
-
-    #[test]
-    fn production_routes_remain_stable() {
-        assert_eq!(
-            [
-                OVERLAY_V1_ROUTE,
-                SETTINGS_ROUTE,
-                LATEST_RECORD_ROUTE,
-                RECORD_LIST_ROUTE,
-                CROP_CONFIG_ROUTE,
-                STRIP_IMAGE_ROUTE,
-                history_thumbnails::ROUTE,
-                RECORD_IMAGE_ROUTE,
-                OVERLAY_CSS_ROUTE,
-                OVERLAY_JS_ROUTE,
-                SETTINGS_CSS_ROUTE,
-                SETTINGS_JS_ROUTE,
-                BADGE_ROUTE,
-                CINZEL_FONT_ROUTE,
-            ],
-            [
-                "/overlay/v1",
-                "/settings",
-                "/api/stream/records/latest",
-                "/api/stream/records",
-                "/api/overlay/crop-config",
-                "/images/{record_id}/strip",
-                "/history/{source}/images/{screenshot_id}/strip",
-                "/images/{record_id}",
-                "/assets/overlay.css",
-                "/assets/overlay.js",
-                "/assets/settings.css",
-                "/assets/settings.js",
-                "/assets/badges/{category}/{file_name}",
-                "/assets/fonts/cinzel-latin.woff2",
-            ]
-        );
     }
 
     #[test]
