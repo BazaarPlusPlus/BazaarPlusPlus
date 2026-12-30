@@ -28,6 +28,25 @@ internal sealed class TouchScreenFill
     private bool _hasBoardTopCache;
     private BoardTopCacheKey _boardTopKey;
     private Vector2 _cachedBoardTop;
+    private bool _hasLiftCache;
+    private LiftCacheKey _liftKey;
+    private Vector3 _cachedLift;
+    private float _cachedDrop;
+
+    private readonly record struct LiftCacheKey(
+        int CameraId,
+        Matrix4x4 WorldToCameraMatrix,
+        Matrix4x4 ProjectionMatrix,
+        Rect PixelRect,
+        int Width,
+        int Height,
+        float SafeBottom,
+        float FieldOfView,
+        Vector3 CameraUp,
+        int CenterId,
+        Vector3 CenterPosition,
+        TouchRect Vault
+    );
 
     private readonly record struct BoardTopCacheKey(
         int CameraId,
@@ -216,22 +235,56 @@ internal sealed class TouchScreenFill
         if (!MobilePlatform.Port.IsAlive(center) || !port.TryReadVault(height, out var vault))
         {
             _hasBoardTopCache = false;
+            _hasLiftCache = false;
             return false;
         }
         var centerPosition = center!.position;
         if (!hasCachedRaise || viewportChanged)
         {
-            _hasBoardTopCache = false;
-            var depth = camera.WorldToScreenPoint(centerPosition).z;
-            if (depth <= 0f)
-                return false;
-            var drop = ScreenFill.BoardDrop(height, safeBottom, vault.Bottom);
-            var lift = Vector3.zero;
+            var fov = camera.fieldOfView;
+            var camUp = transform.up;
+            var liftKey = new LiftCacheKey(
+                key,
+                camera.worldToCameraMatrix,
+                camera.projectionMatrix,
+                camera.pixelRect,
+                width,
+                height,
+                safeBottom,
+                fov,
+                camUp,
+                center.GetInstanceID(),
+                centerPosition,
+                vault
+            );
+            float drop;
+            Vector3 lift;
+            if (_hasLiftCache && liftKey == _liftKey)
+            {
+                drop = _cachedDrop;
+                lift = _cachedLift;
+            }
+            else
+            {
+                var depth = camera.WorldToScreenPoint(centerPosition).z;
+                if (depth <= 0f)
+                {
+                    _hasBoardTopCache = false;
+                    _hasLiftCache = false;
+                    return false;
+                }
+                drop = ScreenFill.BoardDrop(height, safeBottom, vault.Bottom);
+                lift =
+                    drop > 0f
+                        ? camUp * (drop * ScreenFill.WorldUnitsPerPixel(depth, fov, height))
+                        : Vector3.zero;
+                _liftKey = liftKey;
+                _cachedDrop = drop;
+                _cachedLift = lift;
+                _hasLiftCache = true;
+            }
             if (drop > 0f)
             {
-                lift =
-                    transform.up
-                    * (drop * ScreenFill.WorldUnitsPerPixel(depth, camera.fieldOfView, height));
                 transform.position += lift;
                 camPosition = transform.position;
             }
@@ -239,7 +292,10 @@ internal sealed class TouchScreenFill
             _lift[key] = lift;
             _raisedViewport[key] = viewport;
             if (drop > 0f && !port.TryReadVault(height, out vault))
+            {
+                _hasBoardTopCache = false;
                 return false;
+            }
         }
 
         var topKey = new BoardTopCacheKey(

@@ -10,9 +10,13 @@ internal sealed class AndroidVaultBounds
     private Transform? _anchor;
     private BankToyController? _bank;
     private Renderer? _platform;
-    private bool _hasCache;
-    private VaultCacheKey _cacheKey;
-    private TouchRect _cachedVault;
+    private bool _hasCache0;
+    private VaultCacheKey _cacheKey0;
+    private TouchRect _cachedVault0;
+    private bool _hasCache1;
+    private VaultCacheKey _cacheKey1;
+    private TouchRect _cachedVault1;
+    private int _nextCacheSlot;
 
     private readonly record struct VaultCacheKey(
         int CameraId,
@@ -32,13 +36,13 @@ internal sealed class AndroidVaultBounds
         var anchor = Il2Cpp.BoardManager.Instance?.playerBankAnchor;
         if (anchor == null || !anchor.gameObject.activeInHierarchy)
         {
-            _hasCache = false;
+            ClearCache();
             return false;
         }
         var camera = Camera.main;
         if (camera == null)
         {
-            _hasCache = false;
+            ClearCache();
             return false;
         }
         if (_anchor != anchor || _bank == null)
@@ -46,7 +50,7 @@ internal sealed class AndroidVaultBounds
             _anchor = anchor;
             _bank = anchor.GetComponentInChildren<BankToyController>();
             _platform = null;
-            _hasCache = false;
+            ClearCache();
             if (_bank != null)
                 foreach (var renderer in _bank.GetComponentsInChildren<MeshRenderer>(true))
                 {
@@ -64,7 +68,7 @@ internal sealed class AndroidVaultBounds
         var bank = _bank;
         if (bank == null || !bank.gameObject.activeInHierarchy)
         {
-            _hasCache = false;
+            ClearCache();
             return false;
         }
         var screenHeight = Screen.height;
@@ -87,15 +91,20 @@ internal sealed class AndroidVaultBounds
                 platformBounds.center,
                 platformBounds.extents
             );
-            if (_hasCache && key == _cacheKey)
+            if (_hasCache0 && key == _cacheKey0)
             {
-                vault = _cachedVault;
+                vault = _cachedVault0;
+                return true;
+            }
+            if (_hasCache1 && key == _cacheKey1)
+            {
+                vault = _cachedVault1;
                 return true;
             }
         }
         else
         {
-            _hasCache = false;
+            ClearCache();
         }
 
         var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
@@ -104,7 +113,7 @@ internal sealed class AndroidVaultBounds
         {
             if (!Add(platformBounds.center, platformBounds.extents, null, camera, ref min, ref max))
             {
-                _hasCache = false;
+                ClearCache();
                 return false;
             }
         }
@@ -116,7 +125,7 @@ internal sealed class AndroidVaultBounds
             return false;
         if (!float.IsFinite(min.x) || max.x <= min.x || max.y <= min.y)
         {
-            _hasCache = false;
+            ClearCache();
             return false;
         }
         // Screen pixels run up from the bottom; the canvas runs down from the top.
@@ -129,11 +138,28 @@ internal sealed class AndroidVaultBounds
         );
         if (usePlatform)
         {
-            _cacheKey = key;
-            _cachedVault = vault;
-            _hasCache = true;
+            if (_nextCacheSlot == 0)
+            {
+                _cacheKey0 = key;
+                _cachedVault0 = vault;
+                _hasCache0 = true;
+            }
+            else
+            {
+                _cacheKey1 = key;
+                _cachedVault1 = vault;
+                _hasCache1 = true;
+            }
+            _nextCacheSlot ^= 1;
         }
         return true;
+    }
+
+    private void ClearCache()
+    {
+        _hasCache0 = false;
+        _hasCache1 = false;
+        _nextCacheSlot = 0;
     }
 
     // Collider.bounds is empty while the collider is disabled, so project its local corners
