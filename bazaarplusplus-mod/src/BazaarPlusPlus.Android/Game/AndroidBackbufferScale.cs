@@ -5,6 +5,26 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Android.Game;
 
+internal readonly record struct PixelSize(int Width, int Height)
+{
+    public static PixelSize Invalid => default;
+
+    public bool IsValid => Width > 0 && Height > 0;
+
+    public long Area => (long)Width * Height;
+
+    public PixelSize Transposed => new(Height, Width);
+
+    public bool SameOrientation(PixelSize other) =>
+        (Width >= Height) == (other.Width >= other.Height);
+
+    public bool MatchesApprox(PixelSize other) =>
+        IsValid
+        && other.IsValid
+        && Math.Abs(Width - other.Width) <= AndroidBackbufferPolicy.DimensionTolerancePx
+        && Math.Abs(Height - other.Height) <= AndroidBackbufferPolicy.DimensionTolerancePx;
+}
+
 internal readonly record struct AndroidBackbufferDecision(
     bool ShouldApply,
     int TargetWidth,
@@ -76,31 +96,25 @@ internal static class AndroidBackbufferPolicy
         return Math.Clamp(aligned, min, max);
     }
 
-    public static (int Width, int Height) AlignSystemSize(
-        int systemWidth,
-        int systemHeight,
-        int currentWidth,
-        int currentHeight
-    )
+    public static PixelSize AlignSystemSize(PixelSize system, PixelSize current)
     {
-        if (systemWidth <= 0 || systemHeight <= 0)
-            return (currentWidth, currentHeight);
-        return currentWidth >= currentHeight
-            ? (Math.Max(systemWidth, systemHeight), Math.Min(systemWidth, systemHeight))
-            : (Math.Min(systemWidth, systemHeight), Math.Max(systemWidth, systemHeight));
+        if (!system.IsValid)
+            return PixelSize.Invalid;
+        return current.Width >= current.Height
+            ? new(Math.Max(system.Width, system.Height), Math.Min(system.Width, system.Height))
+            : new(Math.Min(system.Width, system.Height), Math.Max(system.Width, system.Height));
     }
 
-    public static bool Matches(int widthA, int heightA, int widthB, int heightB) =>
-        Math.Abs(widthA - widthB) <= DimensionTolerancePx
-        && Math.Abs(heightA - heightB) <= DimensionTolerancePx;
-
-    public static float ComputeScaleRatio(int width, int height, int nativeWidth, int nativeHeight)
+    public static float ComputeScaleRatio(PixelSize current, PixelSize native)
     {
-        if (width <= 0 || height <= 0 || nativeWidth <= 0 || nativeHeight <= 0)
+        if (!current.IsValid || !native.IsValid)
             return 1f;
-        if (width == nativeWidth && height == nativeHeight)
+        if (current == native)
             return 1f;
-        var ratio = Math.Min((float)width / nativeWidth, (float)height / nativeHeight);
+        var ratio = Math.Min(
+            (float)current.Width / native.Width,
+            (float)current.Height / native.Height
+        );
         if (!float.IsFinite(ratio) || ratio <= 0f)
             return 1f;
         return Math.Clamp(ratio, MinScaleRatio, 1f);
@@ -111,24 +125,24 @@ internal sealed class AndroidBackbufferState(
     long maxPixels = AndroidBackbufferPolicy.DefaultMaxBackbufferPixels
 )
 {
+    private const int SupersededRequestWindowTicks = 3;
+
     private readonly long _maxPixels =
         maxPixels > 0 ? maxPixels : AndroidBackbufferPolicy.DefaultMaxBackbufferPixels;
-    private int _nativeWidth;
-    private int _nativeHeight;
-    private int _nativeSystemWidth;
-    private int _nativeSystemHeight;
-    private int _lastAppliedWidth;
-    private int _lastAppliedHeight;
-    private int _priorAppliedWidth;
-    private int _priorAppliedHeight;
+    private PixelSize _native;
+    private PixelSize _display;
+    private PixelSize _requested;
+    private PixelSize _observed;
+    private PixelSize _priorSurface;
+    private PixelSize _supersededRequest;
+    private int _supersededTicksLeft;
     private bool _hasFixedSurface;
-    private bool _observedApplied;
     private int _attemptsForNative;
     private float _scaleRatio = 1f;
 
     public float ScaleRatio => _scaleRatio;
 
-    public bool IsAwaitingConfirmation => _lastAppliedWidth > 0 && !_observedApplied;
+    public bool IsAwaitingConfirmation => _requested.IsValid && !_observed.IsValid;
 
     public AndroidBackbufferDecision Evaluate(
         int currentWidth,
@@ -137,219 +151,187 @@ internal sealed class AndroidBackbufferState(
         int systemHeight
     )
     {
-        if (currentWidth <= 0 || currentHeight <= 0)
-            return new(false, 0, 0, _nativeWidth, _nativeHeight, _scaleRatio);
+        var current = new PixelSize(currentWidth, currentHeight);
+        if (!current.IsValid)
+            return new(false, 0, 0, _native.Width, _native.Height, _scaleRatio);
 
-        var hasValidSystem = systemWidth > 0 && systemHeight > 0;
-        var (sysAlignedW, sysAlignedH) = hasValidSystem
-            ? AndroidBackbufferPolicy.AlignSystemSize(
-                systemWidth,
-                systemHeight,
-                currentWidth,
-                currentHeight
-            )
-            : (_nativeSystemWidth, _nativeSystemHeight);
-
-        var matchesApplied =
-            _lastAppliedWidth > 0
-            && AndroidBackbufferPolicy.Matches(
-                currentWidth,
-                currentHeight,
-                _lastAppliedWidth,
-                _lastAppliedHeight
-            );
-        var matchesAppliedRotated =
-            _lastAppliedWidth > 0
-            && AndroidBackbufferPolicy.Matches(
-                currentWidth,
-                currentHeight,
-                _lastAppliedHeight,
-                _lastAppliedWidth
-            );
-        var matchesPriorApplied =
-            _priorAppliedWidth > 0
-            && AndroidBackbufferPolicy.Matches(
-                currentWidth,
-                currentHeight,
-                _priorAppliedWidth,
-                _priorAppliedHeight
-            );
-
-        if (_nativeWidth <= 0 || _nativeHeight <= 0)
+        var alignedDisplay = AndroidBackbufferPolicy.AlignSystemSize(
+            new(systemWidth, systemHeight),
+            current
+        );
+        // Never mutate geometry baselines or issue SetResolution while Display is unavailable.
+        if (!alignedDisplay.IsValid)
         {
-            AdoptFreshNative(
-                currentWidth,
-                currentHeight,
-                sysAlignedW,
-                sysAlignedH,
-                clearFixed: true
-            );
+            _scaleRatio = _native.IsValid
+                ? AndroidBackbufferPolicy.ComputeScaleRatio(current, _native)
+                : 1f;
+            return new(false, 0, 0, _native.Width, _native.Height, _scaleRatio);
         }
-        else if (
-            hasValidSystem
-            && _nativeSystemWidth > 0
-            && _nativeSystemHeight > 0
-            && (sysAlignedW != _nativeSystemWidth || sysAlignedH != _nativeSystemHeight)
-        )
+
+        if (_supersededTicksLeft > 0)
         {
-            var isPureRotation =
-                sysAlignedW == _nativeSystemHeight && sysAlignedH == _nativeSystemWidth;
-            if (isPureRotation && matchesAppliedRotated)
+            _supersededTicksLeft--;
+            if (_supersededTicksLeft == 0)
+                _supersededRequest = PixelSize.Invalid;
+        }
+
+        var matchesRequested = _requested.IsValid && current.MatchesApprox(_requested);
+        var matchesRequestedRotated =
+            _requested.IsValid && current.MatchesApprox(_requested.Transposed);
+        var matchesPrior = _priorSurface.IsValid && current.MatchesApprox(_priorSurface);
+        var matchesSuperseded =
+            _supersededRequest.IsValid && current.MatchesApprox(_supersededRequest);
+
+        var supersededHit = false;
+
+        if (!_native.IsValid)
+        {
+            AdoptFreshNative(current, alignedDisplay, clearFixed: true);
+        }
+        else if (alignedDisplay != _display)
+        {
+            var isPureRotation = alignedDisplay == _display.Transposed;
+            if (isPureRotation && matchesRequestedRotated)
             {
                 // Preserve exact windowed/inset aspect ratio across 90-degree rotation.
-                (_nativeWidth, _nativeHeight) = (_nativeHeight, _nativeWidth);
-                _nativeSystemWidth = sysAlignedW;
-                _nativeSystemHeight = sysAlignedH;
-                _priorAppliedWidth = 0;
-                _priorAppliedHeight = 0;
-                _lastAppliedWidth = currentWidth;
-                _lastAppliedHeight = currentHeight;
+                _native = _native.Transposed;
+                _display = alignedDisplay;
+                _requested = _requested.Transposed;
+                _observed = current;
+                _priorSurface = PixelSize.Invalid;
+                _supersededRequest = PixelSize.Invalid;
+                _supersededTicksLeft = 0;
                 _hasFixedSurface = true;
-                _observedApplied = true;
                 _attemptsForNative = 0;
             }
             else if (
-                _hasFixedSurface && (matchesApplied || matchesAppliedRotated || matchesPriorApplied)
+                _hasFixedSurface && (matchesRequested || matchesRequestedRotated || matchesPrior)
             )
             {
                 // Physical display changed (fold/unfold) while SurfaceHolder remained pinned to our fixed size.
-                var pinnedW = matchesApplied ? _lastAppliedWidth : currentWidth;
-                var pinnedH = matchesApplied ? _lastAppliedHeight : currentHeight;
-                _nativeWidth = sysAlignedW;
-                _nativeHeight = sysAlignedH;
-                _nativeSystemWidth = sysAlignedW;
-                _nativeSystemHeight = sysAlignedH;
-                _priorAppliedWidth = pinnedW;
-                _priorAppliedHeight = pinnedH;
-                _lastAppliedWidth = 0;
-                _lastAppliedHeight = 0;
-                _observedApplied = false;
+                var unconfirmedRequest =
+                    _requested.IsValid && !_observed.IsValid ? _requested : PixelSize.Invalid;
+                _native = alignedDisplay;
+                _display = alignedDisplay;
+                _priorSurface = current;
+                _requested = PixelSize.Invalid;
+                _observed = PixelSize.Invalid;
                 _attemptsForNative = 0;
+                if (unconfirmedRequest.IsValid)
+                {
+                    _supersededRequest = unconfirmedRequest;
+                    _supersededTicksLeft = SupersededRequestWindowTicks;
+                }
             }
             else
             {
-                // Platform resized the window to the new display geometry.
-                AdoptFreshNative(
-                    currentWidth,
-                    currentHeight,
-                    sysAlignedW,
-                    sysAlignedH,
-                    clearFixed: true
-                );
+                AdoptFreshNative(current, alignedDisplay, clearFixed: true);
             }
         }
-        else
+        else if (matchesRequested)
         {
-            if (hasValidSystem && (_nativeSystemWidth <= 0 || _nativeSystemHeight <= 0))
-            {
-                _nativeSystemWidth = sysAlignedW;
-                _nativeSystemHeight = sysAlignedH;
-            }
-
-            if (matchesApplied)
-            {
-                _observedApplied = true;
-                _hasFixedSurface = true;
-                _priorAppliedWidth = 0;
-                _priorAppliedHeight = 0;
-            }
-            else if (
-                !AndroidBackbufferPolicy.Matches(
-                    currentWidth,
-                    currentHeight,
-                    _nativeWidth,
-                    _nativeHeight
-                ) && !matchesPriorApplied
-            )
-            {
-                // Window resized externally on the same display (split-screen, freeform, inset change).
-                AdoptFreshNative(
-                    currentWidth,
-                    currentHeight,
-                    _nativeSystemWidth,
-                    _nativeSystemHeight,
-                    clearFixed: true
-                );
-            }
+            _observed = current;
+            _hasFixedSurface = true;
+            _priorSurface = PixelSize.Invalid;
+        }
+        else if (matchesSuperseded)
+        {
+            // A late readback from a superseded display-switch request arrived; discard it and re-converge on _native.
+            _supersededRequest = PixelSize.Invalid;
+            _supersededTicksLeft = 0;
+            _observed = PixelSize.Invalid;
+            _priorSurface = current;
+            supersededHit = true;
+        }
+        else if (!_hasFixedSurface)
+        {
+            if (current != _native)
+                AdoptFreshNative(current, alignedDisplay, clearFixed: true);
+        }
+        else if (!matchesPrior && current != _native && !current.MatchesApprox(_native))
+        {
+            // Window resized externally on the same display (split-screen, freeform, inset change).
+            AdoptFreshNative(current, alignedDisplay, clearFixed: true);
         }
 
         var (targetW, targetH) = AndroidBackbufferPolicy.ComputeTargetSize(
-            _nativeWidth,
-            _nativeHeight,
+            _native.Width,
+            _native.Height,
             _maxPixels
         );
-        var targetNeedsScaling = targetW != _nativeWidth || targetH != _nativeHeight;
-        var withinBudget = !targetNeedsScaling || (long)currentWidth * currentHeight <= _maxPixels;
+        var target = new PixelSize(targetW, targetH);
+        var targetNeedsScaling = target != _native;
+        var withinBudget = !targetNeedsScaling || current.Area <= _maxPixels;
         var alreadyAtTarget =
-            (currentWidth == targetW && currentHeight == targetH)
-            || (
-                matchesApplied
-                && AndroidBackbufferPolicy.Matches(currentWidth, currentHeight, targetW, targetH)
-                && withinBudget
-            );
+            current == target
+            || (matchesRequested && current.MatchesApprox(target) && withinBudget);
 
         if (alreadyAtTarget)
         {
-            if (targetNeedsScaling || matchesApplied)
+            if (targetNeedsScaling || matchesRequested)
             {
-                _lastAppliedWidth = currentWidth;
-                _lastAppliedHeight = currentHeight;
-                _observedApplied = true;
-                _priorAppliedWidth = 0;
-                _priorAppliedHeight = 0;
+                _requested = target;
+                _observed = current;
+                _hasFixedSurface = true;
+                _priorSurface = PixelSize.Invalid;
             }
-            _scaleRatio = AndroidBackbufferPolicy.ComputeScaleRatio(
-                currentWidth,
-                currentHeight,
-                _nativeWidth,
-                _nativeHeight
+            else if (
+                _hasFixedSurface
+                && _priorSurface.IsValid
+                && current == target
+                && !_requested.IsValid
+            )
+            {
+                // Returning to a display whose target already matches our still-pinned surface (e.g. T/N -> T/C -> T/N).
+                _requested = target;
+                _observed = current;
+                _priorSurface = PixelSize.Invalid;
+            }
+            _scaleRatio = AndroidBackbufferPolicy.ComputeScaleRatio(current, _native);
+            return new(
+                false,
+                target.Width,
+                target.Height,
+                _native.Width,
+                _native.Height,
+                _scaleRatio
             );
-            return new(false, targetW, targetH, _nativeWidth, _nativeHeight, _scaleRatio);
         }
 
         var canAttempt =
-            _lastAppliedWidth != targetW
-            || _lastAppliedHeight != targetH
-            || (
-                _observedApplied && _attemptsForNative < AndroidBackbufferPolicy.MaxReapplyAttempts
-            );
+            _attemptsForNative < AndroidBackbufferPolicy.MaxReapplyAttempts
+            && (supersededHit || _requested != target || _observed.IsValid);
 
         // Always report the actual live ratio until Screen.width/height reflects SetResolution.
-        _scaleRatio = AndroidBackbufferPolicy.ComputeScaleRatio(
-            currentWidth,
-            currentHeight,
-            _nativeWidth,
-            _nativeHeight
-        );
+        _scaleRatio = AndroidBackbufferPolicy.ComputeScaleRatio(current, _native);
 
         if (!canAttempt)
-            return new(false, targetW, targetH, _nativeWidth, _nativeHeight, _scaleRatio);
+            return new(
+                false,
+                target.Width,
+                target.Height,
+                _native.Width,
+                _native.Height,
+                _scaleRatio
+            );
 
-        _lastAppliedWidth = targetW;
-        _lastAppliedHeight = targetH;
-        _observedApplied = false;
+        _priorSurface = current;
+        _requested = target;
+        _observed = PixelSize.Invalid;
         _hasFixedSurface = true;
         _attemptsForNative++;
-        return new(true, targetW, targetH, _nativeWidth, _nativeHeight, _scaleRatio);
+        return new(true, target.Width, target.Height, _native.Width, _native.Height, _scaleRatio);
     }
 
-    private void AdoptFreshNative(
-        int width,
-        int height,
-        int sysWidth,
-        int sysHeight,
-        bool clearFixed
-    )
+    private void AdoptFreshNative(PixelSize size, PixelSize display, bool clearFixed)
     {
-        _nativeWidth = width;
-        _nativeHeight = height;
-        _nativeSystemWidth = sysWidth;
-        _nativeSystemHeight = sysHeight;
-        _lastAppliedWidth = 0;
-        _lastAppliedHeight = 0;
-        _priorAppliedWidth = 0;
-        _priorAppliedHeight = 0;
-        _observedApplied = false;
+        _native = size;
+        _display = display;
+        _requested = PixelSize.Invalid;
+        _observed = PixelSize.Invalid;
+        _priorSurface = PixelSize.Invalid;
+        _supersededRequest = PixelSize.Invalid;
+        _supersededTicksLeft = 0;
         _attemptsForNative = 0;
         if (clearFixed)
             _hasFixedSurface = false;
@@ -357,14 +339,12 @@ internal sealed class AndroidBackbufferState(
 
     public void MarkApplyFailed(int currentWidth, int currentHeight)
     {
-        _observedApplied = false;
-        _hasFixedSurface = _priorAppliedWidth > 0;
-        _scaleRatio = AndroidBackbufferPolicy.ComputeScaleRatio(
-            currentWidth,
-            currentHeight,
-            _nativeWidth,
-            _nativeHeight
-        );
+        var current = new PixelSize(currentWidth, currentHeight);
+        _observed = PixelSize.Invalid;
+        _hasFixedSurface = _priorSurface.IsValid && _priorSurface != _native;
+        _scaleRatio = _native.IsValid
+            ? AndroidBackbufferPolicy.ComputeScaleRatio(current, _native)
+            : 1f;
     }
 
     public bool TryGetRestoreSize(
@@ -378,45 +358,34 @@ internal sealed class AndroidBackbufferState(
     {
         restoreWidth = 0;
         restoreHeight = 0;
+        var current = new PixelSize(currentWidth, currentHeight);
         if (
             !_hasFixedSurface
-            || currentWidth <= 0
-            || currentHeight <= 0
-            || _nativeWidth <= 0
-            || _nativeHeight <= 0
-            || _lastAppliedWidth <= 0
+            || !current.IsValid
+            || !_native.IsValid
+            || !_display.IsValid
+            || !_requested.IsValid
         )
             return false;
 
-        if ((currentWidth >= currentHeight) != (_nativeWidth >= _nativeHeight))
+        if (!current.SameOrientation(_native) || current == _native)
             return false;
 
-        if (
-            !AndroidBackbufferPolicy.Matches(
-                currentWidth,
-                currentHeight,
-                _lastAppliedWidth,
-                _lastAppliedHeight
-            ) || (currentWidth == _nativeWidth && currentHeight == _nativeHeight)
-        )
+        var matchesOurs =
+            (_observed.IsValid && current.MatchesApprox(_observed))
+            || current.MatchesApprox(_requested);
+        if (!matchesOurs)
             return false;
 
-        if (_nativeSystemWidth > 0 && _nativeSystemHeight > 0)
-        {
-            if (systemWidth <= 0 || systemHeight <= 0)
-                return false;
-            var (sysAlignedW, sysAlignedH) = AndroidBackbufferPolicy.AlignSystemSize(
-                systemWidth,
-                systemHeight,
-                currentWidth,
-                currentHeight
-            );
-            if (sysAlignedW != _nativeSystemWidth || sysAlignedH != _nativeSystemHeight)
-                return false;
-        }
+        var alignedDisplay = AndroidBackbufferPolicy.AlignSystemSize(
+            new(systemWidth, systemHeight),
+            current
+        );
+        if (!alignedDisplay.IsValid || alignedDisplay != _display)
+            return false;
 
-        restoreWidth = _nativeWidth;
-        restoreHeight = _nativeHeight;
+        restoreWidth = _native.Width;
+        restoreHeight = _native.Height;
         return true;
     }
 }
@@ -445,7 +414,7 @@ internal sealed class AndroidBackbufferScale : IDisposable
 
     public void Tick(float now)
     {
-        if (_disposed)
+        if (_disposed || !ReferenceEquals(_active, this))
             return;
         if (_rapidConfirmRemaining <= 0 && _hasTicked && now < _nextTick && now >= _lastTick)
             return;
@@ -555,26 +524,29 @@ internal sealed class AndroidBackbufferScale : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        try
+        var wasActive = ReferenceEquals(Interlocked.CompareExchange(ref _active, null, this), this);
+        if (wasActive)
         {
-            var display = Display.main;
-            var hasDisplay = display is { WasCollected: false } && display != null;
-            var sysW = hasDisplay ? display!.systemWidth : 0;
-            var sysH = hasDisplay ? display!.systemHeight : 0;
-            if (
-                _state.TryGetRestoreSize(
-                    Screen.width,
-                    Screen.height,
-                    sysW,
-                    sysH,
-                    out var restoreW,
-                    out var restoreH
+            try
+            {
+                var display = Display.main;
+                var hasDisplay = display is { WasCollected: false } && display != null;
+                var sysW = hasDisplay ? display!.systemWidth : 0;
+                var sysH = hasDisplay ? display!.systemHeight : 0;
+                if (
+                    _state.TryGetRestoreSize(
+                        Screen.width,
+                        Screen.height,
+                        sysW,
+                        sysH,
+                        out var restoreW,
+                        out var restoreH
+                    )
                 )
-            )
-                Screen.SetResolution(restoreW, restoreH, Screen.fullScreenMode);
+                    Screen.SetResolution(restoreW, restoreH, Screen.fullScreenMode);
+            }
+            catch (Exception) { }
         }
-        catch (Exception) { }
         _scaleRatio = 1f;
-        Interlocked.CompareExchange(ref _active, null, this);
     }
 }

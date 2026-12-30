@@ -47,6 +47,7 @@ internal sealed class AndroidHostRuntime
     private BppLogField[]? _lastSummary;
     private readonly Action _tickTouchUi;
     private readonly Action _flushHaptics;
+    private readonly Action _tickBackbufferScale;
     private Action? _tickFrameStats;
     private AndroidFrameStats? _frameStats;
     private readonly AndroidInteractionLifecycle _interaction;
@@ -77,6 +78,7 @@ internal sealed class AndroidHostRuntime
     {
         // Cached once: a lambda over this would allocate a delegate every frame.
         _flushHaptics = () => _haptics?.FlushFrame();
+        _tickBackbufferScale = () => _backbufferScale?.Tick(Time.unscaledTime);
         _tickTouchUi = () =>
         {
             _touchUi?.Tick();
@@ -138,7 +140,7 @@ internal sealed class AndroidHostRuntime
                 FrameRate = () => _frameRate?.Tick(Time.unscaledTime),
                 RenderScale = () =>
                 {
-                    Guarded("backbuffer_scale", () => _backbufferScale?.Tick(Time.unscaledTime));
+                    Guarded("backbuffer_scale", _tickBackbufferScale);
                     _renderScale?.Tick(Time.unscaledTime);
                 },
                 Font = AndroidGameFont.Tick,
