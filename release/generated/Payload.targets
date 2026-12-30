@@ -2,7 +2,7 @@
   <!-- Generated from release/payload.json by bun release/cli.ts sync. -->
   <Target Name="ValidatePayloadInventoryProjection" BeforeTargets="PrepareForBuild;CollectPayloadFiles">
     <GetFileHash Files="$(MSBuildThisFileDirectory)../payload.json" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_PayloadInventoryHash" /></GetFileHash>
-    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != '57D82536C8658562BA68E67197B1FDED31D3A0E1A7F965AD345854641363CD75'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
+    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != 'D3747CD641DF7CE07B1ABAC268EBD81D35AEE1A2A23CDE95AFBB3FE4417ED33B'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
   </Target>
   <Target Name="CollectPayloadFiles" DependsOnTargets="ValidatePayloadInventoryProjection">
     <PropertyGroup>
@@ -24,7 +24,6 @@
       <BppPayloadFile Include="$(TargetDir)SQLitePCLRaw.batteries_v2.dll"><PayloadPath>BepInEx/plugins/SQLitePCLRaw.batteries_v2.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(TargetDir)SQLitePCLRaw.core.dll"><PayloadPath>BepInEx/plugins/SQLitePCLRaw.core.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(TargetDir)SQLitePCLRaw.provider.e_sqlite3.dll"><PayloadPath>BepInEx/plugins/SQLitePCLRaw.provider.e_sqlite3.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
-      <BppPayloadFile Include="$(TargetDir)System.Memory.dll" Condition="Exists('$(TargetDir)System.Memory.dll')"><PayloadPath>BepInEx/plugins/System.Memory.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(FixedMacSqliteNativeFile)" Condition="'$(BppPayloadPlatform)' == 'macos'"><PayloadPath>BepInEx/plugins/libe_sqlite3.dylib</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(FixedWindowsSqliteNativeFile)" Condition="'$(BppPayloadPlatform)' == 'windows'"><PayloadPath>BepInEx/plugins/e_sqlite3.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
     </ItemGroup>

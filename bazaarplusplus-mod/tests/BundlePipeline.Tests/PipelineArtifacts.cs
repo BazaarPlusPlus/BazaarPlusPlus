@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.TestSupport;
-using Json.Schema;
 using Microsoft.Data.Sqlite;
 
 // Normalize IDs and times that vary by run. Gzip and JPEG bytes vary by runtime, so goldens pin decompressed bytes and decoded pixels.
@@ -25,7 +24,7 @@ internal sealed class PipelineArtifacts
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly JsonSchema ManifestSchema = BuildManifestSchema();
+    private static readonly TestJsonSchemaValidator ManifestSchema = BuildManifestSchema();
 
     private readonly string _directory;
     private readonly JsonObject _manifests = new();
@@ -49,22 +48,17 @@ internal sealed class PipelineArtifacts
     internal static void ValidateManifestSchema(string name, byte[] manifestBytes)
     {
         using var manifest = JsonDocument.Parse(manifestBytes);
-        var validation = ManifestSchema.Evaluate(
-            manifest.RootElement,
-            new EvaluationOptions { OutputFormat = OutputFormat.List }
-        );
+        var error = ManifestSchema.Validate(manifest.RootElement);
         Check.That(
-            validation.IsValid,
-            $"{name}: sealed manifest violates the server manifest.schema.json: "
-                + JsonSerializer.Serialize(validation)
+            error is null,
+            $"{name}: sealed manifest violates the server manifest.schema.json: " + error
         );
     }
 
-    private static JsonSchema BuildManifestSchema()
+    private static TestJsonSchemaValidator BuildManifestSchema()
     {
-        // The built schema keeps reading its source elements, so it gets a detached copy.
         using var schema = JsonDocument.Parse(Resource("manifest.schema.json"));
-        return JsonSchema.Build(schema.RootElement.Clone());
+        return new TestJsonSchemaValidator(schema.RootElement);
     }
 
     internal OpenedBundleV6 RecordBundle(string name, byte[] bytes)

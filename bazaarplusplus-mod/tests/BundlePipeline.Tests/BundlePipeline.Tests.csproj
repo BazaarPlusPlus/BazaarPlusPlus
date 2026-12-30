@@ -17,7 +17,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="JsonSchema.Net" />
+    <Compile Include="../Shared/TestJsonSchemaValidator.cs" Link="TestJsonSchemaValidator.cs" />
     <ProjectReference Include="../../src/BazaarPlusPlus/BazaarPlusPlus.csproj" />
     <Compile Include="../Shared/BaselineJpegReader.cs" Link="BaselineJpegReader.cs" />
     <Compile Include="../Shared/SharedTargetPin.cs" Link="SharedTargetPin.cs" />

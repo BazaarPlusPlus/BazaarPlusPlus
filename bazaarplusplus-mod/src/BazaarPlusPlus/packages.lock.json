@@ -18,12 +18,6 @@
           "HarmonyX": "2.7.0"
         }
       },
-      "BepInEx.PluginInfoProps": {
-        "type": "Direct",
-        "requested": "[2.1.0, )",
-        "resolved": "2.1.0",
-        "contentHash": "VCG3QRiqNdW9ku2FEcNsbK+HKxrZmW0VxwMNyLNO7h0xGorU+C6vBHN8Qq4eAL5fU11Uks5x2uoYdqEoKD3P8A=="
-      },
       "Krafs.Publicizer": {
         "type": "Direct",
         "requested": "[2.3.2, )",
@@ -41,26 +35,11 @@
           "SQLitePCLRaw.core": "2.1.12"
         }
       },
-      "NETStandard.Library": {
-        "type": "Direct",
-        "requested": "[2.0.3, )",
-        "resolved": "2.0.3",
-        "contentHash": "st47PosZSHrjECdjeIzZQbzivYBJFv6P2nv4cj2ypdI204DO+vZ7l5raGMiX4eXMJ53RfOIg+/s4DHVZ54Nu2A==",
-        "dependencies": {
-          "Microsoft.NETCore.Platforms": "1.1.0"
-        }
-      },
       "SourceGear.sqlite3": {
         "type": "Direct",
         "requested": "[3.53.4, )",
         "resolved": "3.53.4",
         "contentHash": "aXPX39R0Vgivhi95Z82TRenG56bSOs+Hnt8h1GV0nmfuRaANObd3LC44eoZwszmQqALjaV3ZnBQRej8m5E0L4Q=="
-      },
-      "System.Runtime.CompilerServices.Unsafe": {
-        "type": "Direct",
-        "requested": "[6.0.0, )",
-        "resolved": "6.0.0",
-        "contentHash": "/iUeP3tq1S0XdNNoMz5C9twLSrM/TH+qElHkXWaPvuNOt+99G75NrV0OS2EqHx5wMN7popYjpc8oTjC1y16DLg=="
       },
       "UnityEngine.Modules": {
         "type": "Direct",
@@ -450,21 +429,16 @@
         "type": "Project",
         "dependencies": {
           "BazaarPlusPlus.ModApi": "[6.9.1, )",
-          "BazaarPlusPlus.Storage": "[6.9.1, )",
-          "NETStandard.Library": "[2.0.3, )"
+          "BazaarPlusPlus.Storage": "[6.9.1, )"
         }
       },
       "bazaarplusplus.modapi": {
-        "type": "Project",
-        "dependencies": {
-          "NETStandard.Library": "[2.0.3, )"
-        }
+        "type": "Project"
       },
       "bazaarplusplus.storage": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "NETStandard.Library": "[2.0.3, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.5, )",
           "SourceGear.sqlite3": "[3.53.4, )"
         }

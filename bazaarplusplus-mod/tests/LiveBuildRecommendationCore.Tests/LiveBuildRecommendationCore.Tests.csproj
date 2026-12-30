@@ -36,7 +36,7 @@
       SetTargetFramework="TargetFramework=net10.0"
     />
     <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="JsonSchema.Net" />
+    <Compile Include="../Shared/TestJsonSchemaValidator.cs" Link="TestJsonSchemaValidator.cs" />
     <Compile Include="../Shared/LocalizationTestBootstrap.cs" Link="LocalizationTestBootstrap.cs" />
   </ItemGroup>
 
