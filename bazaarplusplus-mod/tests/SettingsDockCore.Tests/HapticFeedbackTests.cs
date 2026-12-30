@@ -923,12 +923,12 @@ public sealed class HapticFeedbackTests
         controller.OnHeavyBoardSlam(cardSize: 3, liveNonCombatAllowed: true);
         Assert.Equal(new[] { HapticCue.UpgradeSpark, HapticCue.BoardSlam }, sink.Triggered);
 
-        // 3 encounter portraits arriving one-by-one emit 3 fading CardLand taps, capped at 3 per wave.
+        // 3 encounter portraits arriving at real 133ms game stagger emit all 3 fading CardLand taps, capped at 3 per wave.
         clock.Advance(1600);
         for (var i = 0; i < 4; i++)
         {
             controller.OnPortraitAppeared(liveNonCombatAllowed: true);
-            clock.Advance(200);
+            clock.Advance(133);
         }
         Assert.Equal(5, sink.Triggered.Count);
         Assert.Equal(HapticCue.CardLand, sink.Triggered[^1]);
