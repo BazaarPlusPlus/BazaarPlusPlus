@@ -16,7 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    app_metadata.add_version_arguments(parser)
+    parser.add_argument('--short-version', type=app_metadata.validate_short_version,
+                        help=f'override BPP_IOS_SHORT_VERSION (default {app_metadata.TESTFLIGHT_SHORT_VERSION})')
+    parser.add_argument('--allow-short-version-change', action='store_true',
+                        help=f'allow changing the pinned {app_metadata.TESTFLIGHT_SHORT_VERSION} version '
+                             'even though it triggers External Beta re-review')
+    parser.add_argument('--build-number', type=app_metadata.validate_testflight_build_number,
+                        help='override BPP_IOS_BUILD_NUMBER (default <gameBuild>.<modCode>)')
+    parser.add_argument('--revision', type=int,
+                        help='hotfix number >= 1 for <gameBuild>.<modCode>.<revision>')
     parser.add_argument('--mod-dir', type=Path)
     parser.add_argument('--game-app', type=Path)
     parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=True)
@@ -25,6 +33,11 @@ def parse_args(argv=None):
     parser.add_argument('--team-id', help='defaults to DEVELOPMENT_TEAM in app/Signing.local.xcconfig')
     parser.add_argument('--out-dir', type=Path, default=ROOT / 'build/testflight')
     args = parser.parse_args(argv)
+    if args.revision is not None:
+        if args.revision < 1:
+            parser.error('--revision must be >= 1')
+        if args.build_number is not None:
+            parser.error('--revision cannot be combined with --build-number')
     if args.skip_build and (args.mod_dir or args.game_app):
         parser.error('--skip-build reuses staged content and cannot take --mod-dir or --game-app')
     return args
@@ -81,8 +94,9 @@ def verify_archive(archive, short_version, build_number):
 
 def main(argv=None):
     args = parse_args(argv)
+    short_version = app_metadata.resolve_testflight_short_version(
+        args.short_version, allow_change=args.allow_short_version_change)
     team = args.team_id or signing_team(ROOT / 'app/Signing.local.xcconfig')
-    short_version = app_metadata.resolve_short_version(ROOT.parent / 'VERSION', args.short_version)
     device = ROOT / 'build/ios/device'
     if not args.skip_build:
         command = [sys.executable, str(ROOT / 'tools/build.py'), 'device', '--unsigned',
@@ -101,7 +115,8 @@ def main(argv=None):
         if not path.exists():
             raise ValueError(f'Missing {path}. Run a full device build first.')
     game_version = json.loads((device / 'source.json').read_text())['version']
-    build_number = app_metadata.resolve_build_number(game_version, args.build_number)
+    build_number = app_metadata.resolve_testflight_build_number(
+        game_version, ROOT.parent / 'VERSION', args.build_number, revision=args.revision)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     archive = out / 'BazaarPlusPlus.xcarchive'

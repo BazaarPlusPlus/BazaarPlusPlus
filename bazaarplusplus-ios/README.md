@@ -34,11 +34,17 @@ python3 tools/build.py device
 
 `just ios::ipa` 把已签名的真机包压成侧载用的 IPA，保留现有签名。`just ios::testflight` 会构建并签名归档，校验通过后默认上传到 App Store Connect。只想检查归档时加 `--archive-only`。请只上传有权分发的内容。
 
+TestFlight 的短版本（`CFBundleShortVersionString`）固定为 `6.8.0`，内嵌模组仍跟随仓库根目录的 `VERSION`。更改短版本会触发 Apple 外部测试复审，因此通过 `--short-version` 或 `BPP_IOS_SHORT_VERSION` 指定其他版本时，必须同时传入 `--allow-short-version-change`。
+
+构建号（`CFBundleVersion`）默认为 `<gameBuild>.<modCode>[.<revision>]`。游戏版本 `1.0.13639-prod` 取末段 `13639`，模组版本 `6.9.2` 按 `主版本 × 10000 + 次版本 × 100 + 补丁号` 编为 `60902`，得到 `13639.60902`。主版本从 1 起，次版本和补丁号各为 0–99。同一游戏和模组版本再次上传时，从 `--revision 1` 开始递增，首次修订为 `13639.60902.1`。
+
 ```sh
-just ios::testflight --archive-only --short-version 6.8.2 --build-number 13639.1
+just ios::testflight --archive-only
+just ios::testflight --revision 1
+just ios::testflight --archive-only --short-version 10.0.0 --allow-short-version-change
 ```
 
-短版本依次取 `--short-version`、`BPP_IOS_SHORT_VERSION`、仓库根目录的 `VERSION`。构建号依次取 `--build-number`、`BPP_IOS_BUILD_NUMBER`、游戏版本最后一段数字（如 `1.0.13639-prod` 取 `13639`）。两者都接受一至三段用点分隔的数字。再次上传同一版本时请指定新的构建号。
+手动指定构建号可用 `--build-number` 或 `BPP_IOS_BUILD_NUMBER`，两者都不能与 `--revision` 同用。TestFlight 构建号限一至三段非负整数，各段不能有前导零，含点最多 18 个字符。两个版本字段均以命令行参数优先，其次是环境变量。普通本地构建的短版本和构建号仍分别默认取根目录的 `VERSION` 和游戏构建号。
 
 默认从 `app/Signing.local.xcconfig` 读取团队 ID，用 `--team-id` 覆盖。归档默认写到 `build/testflight/`，用 `--out-dir` 改路径。仅改版本或签名时可加 `--skip-build`，沿用上次真机构建的 UnityFramework、dSYM 和 GameData。要更换游戏、模组或 AOT 模式，请去掉该选项后完整构建。
 
