@@ -27,7 +27,7 @@ bench = false
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
-tauri = { version = "2.11.5", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.11.5", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2.7.3"
 tauri-plugin-process = "2"
@@ -35,7 +35,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 base64 = "0.23.1"
 dirs = "7"
-keyvalues-parser = "0.2"
 zip = { workspace = true, features = ["deflate"] }
 anyhow.workspace = true
 axum = { version = "0.8", default-features = false, features = [
@@ -44,7 +43,6 @@ axum = { version = "0.8", default-features = false, features = [
   "query",
   "tokio"
 ] }
-tower-http = { version = "0.7", features = ["cors"] }
 tokio = { version = "1.53.1", features = [
   "rt-multi-thread",
   "macros",
@@ -52,16 +50,8 @@ tokio = { version = "1.53.1", features = [
   "net"
 ] }
 rusqlite = { workspace = true, features = ["bundled", "backup"] }
-chrono = { version = "0.4", default-features = false, features = [
-  "clock",
-  "std"
-] }
-image = { version = "0.25", default-features = false, features = [
-  "jpeg",
-  "png",
-  "webp"
-] }
-include_dir = "0.7"
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
+png = "0.18"
 specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "=0.0.12"
 card-catalog = { path = "card-catalog" }
@@ -70,11 +60,11 @@ tempfile.workspace = true
 sha2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.56"
-windows = { version = "0.101", features = [
+windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Registry",
   "Win32_System_Threading"
 ] }
 
@@ -159,9 +149,6 @@ opt-level = 3
 [profile.release.package.libsqlite3-sys]
 opt-level = 3
 
-[profile.release.package.image]
-opt-level = 3
-
 [profile.release.package.png]
 opt-level = 3
 
@@ -169,12 +156,6 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.miniz_oxide]
-opt-level = 3
-
-[profile.release.package.zune-jpeg]
-opt-level = 3
-
-[profile.release.package.image-webp]
 opt-level = 3
 
 [profile.release.package.sha2]

@@ -1,13 +1,22 @@
 use anyhow::{anyhow, bail, Context as _};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use time::{Date, OffsetDateTime, UtcOffset};
 
 use crate::history::files::{resolve_stored_path, StoredPathReferences, StoredRelativePath};
-use crate::history::instant::local_day_start;
+use crate::history::instant::{local_day_start, local_days_ago, millis};
 use crate::history::queries::{open_cleanup_connection, open_connection};
+
+fn parse_folder_date(name: &str) -> Result<Date, time::error::Parse> {
+    static FORMAT: LazyLock<Vec<time::format_description::BorrowedFormatItem<'static>>> =
+        LazyLock::new(|| {
+            time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
+                .expect("valid folder format")
+        });
+    Date::parse(name, &*FORMAT)
+}
 
 /// Wire strings are a stable contract with the frontend preset buttons.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -22,32 +31,28 @@ pub enum StorageCleanupPreset {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CleanupCutoff {
-    pub utc: DateTime<Utc>,
-    pub local_date: NaiveDate,
+    pub utc: OffsetDateTime,
+    pub local_date: Date,
 }
 
 impl CleanupCutoff {
-    pub fn for_preset<Tz: TimeZone>(
-        preset: StorageCleanupPreset,
-        now: DateTime<Tz>,
-    ) -> Option<CleanupCutoff> {
+    pub fn for_preset(preset: StorageCleanupPreset, now: OffsetDateTime) -> Option<CleanupCutoff> {
         let instant = match preset {
             StorageCleanupPreset::All => return None,
-            StorageCleanupPreset::OlderThan7Days => now.clone() - Duration::days(7),
+            StorageCleanupPreset::OlderThan7Days => local_days_ago(now, 7),
             StorageCleanupPreset::BeforeThisMonth => {
                 let first_of_month = now
-                    .date_naive()
-                    .with_day(1)
+                    .date()
+                    .replace_day(1)
                     .expect("day 1 is always a valid day");
                 // `None` is the wire meaning of preset `All` (delete everything),
                 // so a bounded preset always yields a real cutoff.
-                local_day_start(&now, first_of_month)
-                    .unwrap_or_else(|| now.clone() - Duration::days(31))
+                local_day_start(now, first_of_month).unwrap_or_else(|| local_days_ago(now, 31))
             }
         };
         Some(CleanupCutoff {
-            utc: instant.with_timezone(&Utc),
-            local_date: instant.date_naive(),
+            utc: instant.to_offset(UtcOffset::UTC),
+            local_date: instant.date(),
         })
     }
 }
@@ -130,14 +135,14 @@ pub fn plan_screenshot_cleanup(
     database_path: &Path,
     data_root: &Path,
     cutoff: Option<&CleanupCutoff>,
-    today_local_date: NaiveDate,
+    today_local_date: Date,
 ) -> anyhow::Result<ScreenshotCleanupPlan> {
     if !database_path.exists() {
         return Ok(ScreenshotCleanupPlan::empty());
     }
 
     let conn = open_connection(database_path)?;
-    let cutoff_ms = cutoff.map(|value| value.utc.timestamp_millis());
+    let cutoff_ms = cutoff.map(|value| millis(value.utc));
     let screenshots_dir = crate::services::paths::screenshots_dir_in(data_root);
     let items = eligible_screenshots(&conn, cutoff_ms)?;
     let path_sets = screenshot_relative_path_sets(&conn, &items)?;
@@ -436,7 +441,7 @@ pub fn plan_run_data_cleanup(
     }
 
     let conn = open_connection(database_path)?;
-    let cutoff_ms = cutoff.map(|value| value.utc.timestamp_millis());
+    let cutoff_ms = cutoff.map(|value| millis(value.utc));
     let eligible_runs = eligible_runs(&conn, cutoff_ms)?;
     let run_ids = eligible_runs
         .iter()
@@ -1009,8 +1014,8 @@ fn estimate_video_bytes<'a>(
 fn scan_orphan_screenshot_files(
     screenshots_dir: &Path,
     referenced_paths: &StoredPathReferences,
-    cutoff_local_date: Option<NaiveDate>,
-    today_local_date: NaiveDate,
+    cutoff_local_date: Option<Date>,
+    today_local_date: Date,
 ) -> Vec<PathBuf> {
     if !screenshots_dir.exists() {
         return Vec::new();
@@ -1041,7 +1046,7 @@ fn scan_orphan_screenshot_files(
         let Some(folder_name) = folder_name.to_str() else {
             continue;
         };
-        let Ok(folder_date) = NaiveDate::parse_from_str(folder_name, "%Y-%m-%d") else {
+        let Ok(folder_date) = parse_folder_date(folder_name) else {
             continue;
         };
         if folder_date >= protect_from {
@@ -1169,7 +1174,7 @@ fn remove_empty_dated_directories(screenshots_dir: &Path) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if NaiveDate::parse_from_str(&name, "%Y-%m-%d").is_err() {
+        if parse_folder_date(&name).is_err() {
             continue;
         }
         let is_empty = std::fs::read_dir(&path)
@@ -1185,12 +1190,12 @@ fn remove_empty_dated_directories(screenshots_dir: &Path) {
 mod tests {
     use super::{plan_screenshot_cleanup, CleanupCutoff, StorageCleanupPreset};
     use crate::history::mod_schema::create_mod_schema;
-    use chrono::{DateTime, FixedOffset, NaiveDate, SecondsFormat, TimeZone, Utc};
     use rusqlite::Connection;
     use std::collections::HashSet;
     use std::fs;
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
+    use time::{format_description::well_known::Rfc3339, Date, OffsetDateTime, UtcOffset};
 
     struct CleanupFixture {
         #[expect(
@@ -1227,14 +1232,14 @@ mod tests {
         path
     }
 
-    fn cutoff(utc: &str, local_date_tuple: (i32, u32, u32)) -> CleanupCutoff {
+    fn cutoff(utc: &str, local_date_tuple: (i32, u8, u8)) -> CleanupCutoff {
         CleanupCutoff {
-            utc: DateTime::parse_from_rfc3339(utc)
+            utc: OffsetDateTime::parse(utc, &Rfc3339)
                 .unwrap()
-                .with_timezone(&Utc),
-            local_date: NaiveDate::from_ymd_opt(
+                .to_offset(UtcOffset::UTC),
+            local_date: Date::from_calendar_date(
                 local_date_tuple.0,
-                local_date_tuple.1,
+                local_date_tuple.1.try_into().unwrap(),
                 local_date_tuple.2,
             )
             .unwrap(),
@@ -1242,15 +1247,15 @@ mod tests {
     }
 
     /// Keep today later than every fixture folder so the current-day guard does not mask orphan sweeps.
-    fn test_today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 7, 15).unwrap()
+    fn test_today() -> Date {
+        Date::from_calendar_date(2026, time::Month::July, 15).unwrap()
     }
 
     fn execute_screenshot_cleanup(
         database_path: &Path,
         data_root: &Path,
         cutoff: Option<&CleanupCutoff>,
-        today_local_date: NaiveDate,
+        today_local_date: Date,
     ) -> anyhow::Result<super::ScreenshotCleanupResult> {
         let plan = plan_screenshot_cleanup(database_path, data_root, cutoff, today_local_date)?;
         super::execute_screenshot_cleanup_plan(database_path, data_root, &plan, &|| Ok(false))
@@ -1266,9 +1271,7 @@ mod tests {
     }
 
     fn ms(rfc3339: &str) -> i64 {
-        DateTime::parse_from_rfc3339(rfc3339)
-            .unwrap()
-            .timestamp_millis()
+        crate::history::instant::parse_millis(rfc3339).unwrap()
     }
 
     fn insert_run(
@@ -1812,38 +1815,29 @@ mod tests {
 
     #[test]
     fn cutoff_for_all_preset_is_none() {
-        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
-        let now = tz.with_ymd_and_hms(2026, 7, 15, 10, 0, 0).unwrap();
+        let now = OffsetDateTime::parse("2026-07-15T10:00:00+08:00", &Rfc3339).unwrap();
         assert!(CleanupCutoff::for_preset(StorageCleanupPreset::All, now).is_none());
     }
 
     #[test]
     fn cutoff_older_than_7_days_subtracts_from_now() {
-        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
-        let now = tz.with_ymd_and_hms(2026, 7, 15, 10, 0, 0).unwrap();
+        let now = OffsetDateTime::parse("2026-07-15T10:00:00+08:00", &Rfc3339).unwrap();
         let cutoff = CleanupCutoff::for_preset(StorageCleanupPreset::OlderThan7Days, now).unwrap();
-        assert_eq!(
-            cutoff.utc.to_rfc3339_opts(SecondsFormat::Secs, true),
-            "2026-07-08T02:00:00Z"
-        );
+        assert_eq!(cutoff.utc.format(&Rfc3339).unwrap(), "2026-07-08T02:00:00Z");
         assert_eq!(
             cutoff.local_date,
-            NaiveDate::from_ymd_opt(2026, 7, 8).unwrap()
+            Date::from_calendar_date(2026, time::Month::July, 8).unwrap()
         );
     }
 
     #[test]
     fn cutoff_before_this_month_is_local_month_start_in_utc() {
-        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
-        let now = tz.with_ymd_and_hms(2026, 7, 15, 10, 0, 0).unwrap();
+        let now = OffsetDateTime::parse("2026-07-15T10:00:00+08:00", &Rfc3339).unwrap();
         let cutoff = CleanupCutoff::for_preset(StorageCleanupPreset::BeforeThisMonth, now).unwrap();
-        assert_eq!(
-            cutoff.utc.to_rfc3339_opts(SecondsFormat::Secs, true),
-            "2026-06-30T16:00:00Z"
-        );
+        assert_eq!(cutoff.utc.format(&Rfc3339).unwrap(), "2026-06-30T16:00:00Z");
         assert_eq!(
             cutoff.local_date,
-            NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()
+            Date::from_calendar_date(2026, time::Month::July, 1).unwrap()
         );
     }
 
@@ -2164,7 +2158,7 @@ mod tests {
     #[test]
     fn plan_all_preset_skips_todays_and_future_local_folders() {
         let fixture = create_fixture();
-        let today = NaiveDate::from_ymd_opt(2026, 7, 3).unwrap();
+        let today = Date::from_calendar_date(2026, time::Month::July, 3).unwrap();
 
         let past_orphan =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-15/past.png", b"stale");
@@ -2196,7 +2190,7 @@ mod tests {
     #[test]
     fn execute_all_preset_keeps_todays_inflight_files() {
         let fixture = create_fixture();
-        let today = NaiveDate::from_ymd_opt(2026, 7, 3).unwrap();
+        let today = Date::from_calendar_date(2026, time::Month::July, 3).unwrap();
 
         let past_orphan =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-15/past.png", b"stale");

@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Duration, TimeZone};
 use rusqlite::types::Value;
+use time::{Duration, OffsetDateTime};
 
 use crate::history::hero::canonical_hero_id;
-use crate::history::instant::local_day_start;
+use crate::history::instant::{local_day_start, millis};
 
 pub(crate) const RUN_LIST_TIME: &str = "coalesce(ended_at_ms, last_seen_at_ms, started_at_ms)";
 
@@ -59,20 +59,12 @@ pub struct HistoryRunFilter {
 }
 
 impl HistoryRunFilter {
-    pub(crate) fn query_at<Tz: TimeZone>(&self, now: DateTime<Tz>) -> RunQuery {
+    pub(crate) fn query_at(&self, now: OffsetDateTime) -> RunQuery {
         let since_ms = match self.period {
             HistoryPeriod::All => None,
-            HistoryPeriod::Today => Some(
-                local_day_start(&now, now.date_naive())
-                    .unwrap_or_else(|| now.clone())
-                    .timestamp_millis(),
-            ),
-            HistoryPeriod::Last7Days => Some(floor_minute_ms(
-                (now - Duration::days(7)).timestamp_millis(),
-            )),
-            HistoryPeriod::Last30Days => Some(floor_minute_ms(
-                (now - Duration::days(30)).timestamp_millis(),
-            )),
+            HistoryPeriod::Today => Some(millis(local_day_start(now, now.date()).unwrap_or(now))),
+            HistoryPeriod::Last7Days => Some(floor_minute_ms(millis(now - Duration::days(7)))),
+            HistoryPeriod::Last30Days => Some(floor_minute_ms(millis(now - Duration::days(30)))),
         };
         RunQuery {
             hero: self.hero.clone(),
@@ -314,9 +306,11 @@ mod tests {
 
     #[test]
     fn relative_periods_floor_since_ms_to_the_minute_boundary() {
-        use chrono::Utc;
-
-        let exact = Utc.with_ymd_and_hms(2026, 2, 10, 12, 34, 0).unwrap();
+        let exact = OffsetDateTime::parse(
+            "2026-02-10T12:34:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
         let early = exact + Duration::milliseconds(1);
         let late = exact + Duration::milliseconds(59_999);
         let next_minute = exact + Duration::minutes(1);
@@ -329,7 +323,7 @@ mod tests {
                 period,
                 ..HistoryRunFilter::default()
             };
-            let expected = (exact - Duration::days(days)).timestamp_millis();
+            let expected = millis(exact - Duration::days(days));
             assert_eq!(filter.query_at(exact).since_ms, Some(expected));
             assert_eq!(filter.query_at(early), filter.query_at(late));
             assert_eq!(filter.query_at(early).since_ms, Some(expected));

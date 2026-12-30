@@ -156,7 +156,7 @@ fn write_last_error_log(
     stderr_lines: &[String],
 ) {
     let _ = std::fs::create_dir_all(dir);
-    let timestamp = chrono::Utc::now().to_rfc3339();
+    let timestamp = crate::history::instant::timestamp(time::OffsetDateTime::now_utc(), false);
     let mut report = format!(
         "timestamp: {timestamp}\nrevision: {}\nstatus: {exit_summary}\n--data: {}\n--game-data: {}\n--translations: {}\n--out: {}\n",
         args.revision,

@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use chrono::{FixedOffset, TimeZone as _};
-
 use crate::goldens::{assert_golden, json};
 use crate::history::card_names::GameCardNames;
 use crate::history::filter::{HistoryPeriod, HistoryResultFilter, HistoryRunFilter, RunQuery};
@@ -312,10 +310,11 @@ fn list_history_runs() {
     );
 
     // 2026-01-03 12:00 at UTC+8: "today" starts at 2026-01-02 16:00 UTC.
-    let now = FixedOffset::east_opt(8 * 3600)
-        .unwrap()
-        .with_ymd_and_hms(2026, 1, 3, 12, 0, 0)
-        .unwrap();
+    let now = time::OffsetDateTime::parse(
+        "2026-01-03T12:00:00+08:00",
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
     let filtered = |filter: HistoryRunFilter| {
         history
             .list_runs_for_page(

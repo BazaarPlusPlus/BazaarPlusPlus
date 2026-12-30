@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use super::registry::read_string;
 use anyhow::Context as _;
-use winreg::enums::{
+use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
 };
-use winreg::RegKey;
 
 const LAUNCHER_NAME: &str = "Tempo Launcher - Beta";
 
@@ -26,10 +26,7 @@ fn launcher_path() -> Option<PathBuf> {
     let exe = format!("{LAUNCHER_NAME}.exe");
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
         for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-            let Ok(key) = RegKey::predef(hive).open_subkey_with_flags(KEY, KEY_READ | view) else {
-                continue;
-            };
-            if let Ok(icon) = key.get_value::<String, _>("DisplayIcon") {
+            if let Some(icon) = read_string(hive, KEY, "DisplayIcon", KEY_READ | view) {
                 if let Some(dir) = Path::new(icon.trim_matches('"')).parent() {
                     let launcher = dir.join(&exe);
                     if launcher.is_absolute() && launcher.is_file() {

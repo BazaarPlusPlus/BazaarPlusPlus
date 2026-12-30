@@ -1,4 +1,4 @@
-//! An `image` crate upgrade can change PNG bytes and require regenerating the strip-hash golden.
+//! A `png` crate upgrade can change PNG bytes and require regenerating the strip-hash golden.
 
 use super::history_thumbnails::{self, HistoryThumbnails};
 use super::http::router;

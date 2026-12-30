@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn main() {
+    generate_badges().expect("generate embedded badge lookup");
     compile_macos_trampoline_stub();
     tauri_build::build();
 }
@@ -88,4 +89,41 @@ fn has_required_macos_deployment_target(output: &str) -> bool {
         &String::from_utf8_lossy(&otool_output.stdout),
         build_support::MACOS_TRAMPOLINE_DEPLOYMENT_TARGET,
     )
+}
+
+fn generate_badges() -> std::io::Result<()> {
+    fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                collect(&path, files)?;
+            } else {
+                files.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    let root = Path::new("resources/stream/badges");
+    let mut files = Vec::new();
+    collect(root, &mut files)?;
+    files.sort();
+    let mut code =
+        String::from("fn lookup_badge(path: &str) -> Option<&'static [u8]> { match path {\n");
+    for file in files {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let key = file
+            .strip_prefix(root)
+            .expect("badge under root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        code.push_str(&format!(
+            "{key:?} => Some(include_bytes!({:?})),\n",
+            std::env::current_dir()?.join(file)
+        ));
+    }
+    code.push_str("_ => None, } }");
+    let out = std::env::var_os("OUT_DIR").expect("Cargo build directory");
+    std::fs::write(Path::new(&out).join("badges.rs"), code)
 }

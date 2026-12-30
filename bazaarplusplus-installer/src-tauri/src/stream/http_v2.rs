@@ -1,11 +1,11 @@
-use super::http::{is_allowed_cors_origin, run_record_task, FrontendAssets};
+use super::http::{run_record_task, Cors, FrontendAssets};
 use super::http_v1::overlay_page;
 use super::overlay_settings::{OverlaySettingsStore, StreamOverlayVersion};
 use super::runtime::StreamRuntime;
 use crate::services::game_process::{GameProcessProbe, SystemGameProcessProbe};
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Router,
@@ -13,7 +13,6 @@ use axum::{
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tower_http::cors::{AllowOrigin, CorsLayer};
 
 const OVERLAY_ROUTE: &str = "/overlay";
 const OVERLAY_V2_ROUTE: &str = "/overlay/v2";
@@ -58,13 +57,7 @@ pub(super) fn v2_router(
     overlay_settings: OverlaySettingsStore,
     assets: FrontendAssets,
 ) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(|origin, _| {
-            is_allowed_cors_origin(origin)
-        }))
-        .allow_methods([Method::GET])
-        .allow_headers([header::IF_NONE_MATCH])
-        .expose_headers([header::ETAG]);
+    let cors = axum::middleware::from_fn(|req, next| Cors::V2.handle(req, next));
     Router::new()
         .route("/api/overlay/v2/state", get(v2_state).layer(cors))
         .route("/card-catalog/{*path}", get(catalog_asset))
@@ -125,7 +118,7 @@ async fn v2_state(State(state): State<V2HttpState>, headers: axum::http::HeaderM
                 settings,
                 game_running,
             },
-            chrono::Utc::now().timestamp_millis(),
+            crate::history::instant::now_millis(),
         )
     })
     .await;
@@ -256,7 +249,7 @@ mod tests {
             .clone()
             .oneshot(
                 Request::builder()
-                    .method(Method::OPTIONS)
+                    .method(axum::http::Method::OPTIONS)
                     .uri(uri)
                     .header(header::ORIGIN, "http://localhost:14207")
                     .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
@@ -277,6 +270,10 @@ mod tests {
         assert_eq!(
             first.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
             "http://localhost:14207"
+        );
+        assert_eq!(
+            first.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS],
+            "etag"
         );
         let tag = first.headers()[header::ETAG].to_str().unwrap().to_owned();
         assert_eq!(tag.len(), 66);

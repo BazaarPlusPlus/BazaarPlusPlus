@@ -33,7 +33,7 @@ pub async fn list_history_runs(
             History::selected(&app)?.list_runs_for_page(
                 limit,
                 offset,
-                &filter.query_at(chrono::Local::now()),
+                &filter.query_at(crate::history::instant::local_now()),
                 &app.state::<HistoryThumbnails>(),
                 &GameCardNames::installed(),
             )

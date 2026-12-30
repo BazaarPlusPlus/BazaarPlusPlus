@@ -5,7 +5,7 @@ use super::overlay_settings::{OverlayCropSettings, OverlaySettingsStore};
 use super::records::OverlayRecordRepository;
 use crate::services::paths;
 use anyhow::{anyhow, bail, Context as _};
-use image::{DynamicImage, ImageFormat};
+use png::{ColorType, Transformations};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -366,23 +366,19 @@ fn sweep(cache_root: &Path, now: SystemTime, limits: &CacheLimits) {
 }
 
 fn crop_strip_image(source_bytes: &[u8], crop: OverlayCropSettings) -> anyhow::Result<Vec<u8>> {
-    let image =
-        image::load_from_memory(source_bytes).context("Failed to decode overlay source image")?;
-    // The game's framebuffer alpha can be translucent over cards even where the display is opaque.
-    let cropped = DynamicImage::ImageRgb8(crop_dynamic_image(image, crop)?.to_rgb8());
-    let mut output = Cursor::new(Vec::new());
-    cropped
-        .write_to(&mut output, ImageFormat::Png)
-        .context("Failed to encode overlay strip image")?;
-    Ok(output.into_inner())
-}
-
-fn crop_dynamic_image(
-    image: DynamicImage,
-    crop: OverlayCropSettings,
-) -> anyhow::Result<DynamicImage> {
-    let width = image.width();
-    let height = image.height();
+    let mut decoder = png::Decoder::new(Cursor::new(source_bytes));
+    decoder.set_transformations(Transformations::EXPAND | Transformations::STRIP_16);
+    let mut reader = decoder
+        .read_info()
+        .context("Failed to decode overlay source image")?;
+    let size = reader
+        .output_buffer_size()
+        .context("Overlay PNG is too large")?;
+    let mut pixels = vec![0; size];
+    let frame = reader
+        .next_frame(&mut pixels)
+        .context("Failed to decode overlay PNG pixels")?;
+    let (width, height) = (frame.width, frame.height);
     if width == 0 || height == 0 {
         bail!("Overlay source image is empty.");
     }
@@ -408,7 +404,38 @@ fn crop_dynamic_image(
             .clamp(1.0, f64::from(height - top)),
     );
 
-    Ok(image.crop_imm(left, top, crop_width, crop_height))
+    // Keep the framebuffer colours even when its alpha is zero.
+    let channels = frame.color_type.samples();
+    let start = left as usize * channels;
+    let end = start + crop_width as usize * channels;
+    let mut rgb = Vec::with_capacity(crop_width as usize * crop_height as usize * 3);
+    for row in pixels
+        .chunks_exact(frame.line_size)
+        .skip(top as usize)
+        .take(crop_height as usize)
+    {
+        for pixel in row[start..end].chunks_exact(channels) {
+            match frame.color_type {
+                ColorType::Rgb | ColorType::Rgba => rgb.extend_from_slice(&pixel[..3]),
+                ColorType::Grayscale | ColorType::GrayscaleAlpha => {
+                    rgb.extend_from_slice(&[pixel[0]; 3])
+                }
+                ColorType::Indexed => bail!("Unexpanded overlay PNG palette"),
+            }
+        }
+    }
+    let mut output = Vec::new();
+    let mut encoder = png::Encoder::new(&mut output, crop_width, crop_height);
+    encoder.set_color(ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    // Preserve the strip bytes used by existing caches and HTTP goldens.
+    encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::Filter::Adaptive);
+    encoder
+        .write_header()?
+        .write_image_data(&rgb)
+        .context("Failed to encode overlay strip image")?;
+    Ok(output)
 }
 
 /// `clamp` preserves NaN, and Rust's saturating float cast maps it to zero.
@@ -433,14 +460,12 @@ fn basis_points(fraction: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        basis_points, cache_namespace, cached_strip, crop_cache_path, crop_dynamic_image,
-        crop_strip_image, sweep, CacheLimits, HISTORY_THUMBNAIL_CACHE, OBS_STRIP_CACHE,
-        TEMP_SUFFIX,
+        basis_points, cache_namespace, cached_strip, crop_cache_path, crop_strip_image, sweep,
+        CacheLimits, HISTORY_THUMBNAIL_CACHE, OBS_STRIP_CACHE, TEMP_SUFFIX,
     };
     use crate::stream::overlay_settings::OverlayCropSettings;
-    use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
+
     use std::{
-        io::Cursor,
         path::{Path, PathBuf},
         time::{Duration, SystemTime},
     };
@@ -542,9 +567,7 @@ mod tests {
             fresh_for: Duration::from_secs(10),
         };
         let source = root.join("source.png");
-        RgbaImage::from_pixel(64, 32, image::Rgba([1, 2, 3, 255]))
-            .save(&source)
-            .unwrap();
+        crate::test_support::write_test_png(&source, [1, 2, 3, 255]);
         let obs = cache_namespace(root, OBS_STRIP_CACHE, Path::new("/Games/A"));
         let crop = OverlayCropSettings::default();
         cached_strip(&obs, "shot-1", &source, crop).unwrap();
@@ -573,8 +596,8 @@ mod tests {
     }
 
     #[test]
-    fn crop_dynamic_image_returns_expected_dimensions() {
-        let image = DynamicImage::ImageRgba8(RgbaImage::new(1000, 500));
+    fn crop_returns_expected_dimensions() {
+        let image = crate::test_support::rgba_png(1000, 500, &vec![0; 1000 * 500 * 4]);
         let crop = OverlayCropSettings {
             left: 0.25,
             top: 0.2,
@@ -582,17 +605,17 @@ mod tests {
             height: 0.3,
         };
 
-        let cropped = crop_dynamic_image(image, crop).unwrap();
+        let (cropped, _) =
+            crate::test_support::decode_png(&crop_strip_image(&image, crop).unwrap());
 
-        assert_eq!(cropped.dimensions(), (500, 150));
+        assert_eq!((cropped.width, cropped.height), (500, 150));
     }
 
     #[test]
     fn strip_drops_the_framebuffer_alpha_and_keeps_its_colours() {
-        let mut source = RgbaImage::from_pixel(4, 2, image::Rgba([200, 100, 50, 64]));
-        source.put_pixel(1, 0, image::Rgba([10, 20, 30, 0]));
-        let mut bytes = Cursor::new(Vec::new());
-        source.write_to(&mut bytes, ImageFormat::Png).unwrap();
+        let mut source = [200, 100, 50, 64].repeat(8);
+        source[4..8].copy_from_slice(&[10, 20, 30, 0]);
+        let bytes = crate::test_support::rgba_png(4, 2, &source);
         let crop = OverlayCropSettings {
             left: 0.0,
             top: 0.0,
@@ -600,13 +623,39 @@ mod tests {
             height: 1.0,
         };
 
-        let strip =
-            image::load_from_memory(&crop_strip_image(bytes.get_ref(), crop).unwrap()).unwrap();
+        let (info, strip) =
+            crate::test_support::decode_png(&crop_strip_image(&bytes, crop).unwrap());
+        assert_eq!(info.color_type, png::ColorType::Rgb);
+        assert_eq!(&strip[..6], &[200, 100, 50, 10, 20, 30]);
+    }
 
-        assert!(!strip.color().has_alpha());
-        let strip = strip.to_rgba8();
-        assert_eq!(*strip.get_pixel(0, 0), image::Rgba([200, 100, 50, 255]));
-        assert_eq!(*strip.get_pixel(1, 0), image::Rgba([10, 20, 30, 255]));
+    #[test]
+    fn strip_expands_grayscale_and_strips_16_bit_samples() {
+        use png::{BitDepth, ColorType};
+        for (color, depth, samples) in [
+            (ColorType::Grayscale, BitDepth::Eight, &[42][..]),
+            (ColorType::GrayscaleAlpha, BitDepth::Eight, &[42, 0]),
+            (ColorType::Rgb, BitDepth::Sixteen, &[42, 1, 42, 2, 42, 3]),
+        ] {
+            let mut source = Vec::new();
+            let mut encoder = png::Encoder::new(&mut source, 1, 1);
+            encoder.set_color(color);
+            encoder.set_depth(depth);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(samples)
+                .unwrap();
+            let strip = crop_strip_image(&source, OverlayCropSettings::default()).unwrap();
+            assert_eq!(crate::test_support::png_pixel(&strip), [42, 42, 42, 255]);
+        }
+    }
+
+    #[test]
+    fn invalid_png_is_rejected() {
+        for bytes in [b"".as_slice(), b"corrupt"] {
+            assert!(crop_strip_image(bytes, OverlayCropSettings::default()).is_err());
+        }
     }
 
     #[test]
@@ -615,9 +664,7 @@ mod tests {
         let source_path = temp_dir.path().join("source.png");
         let cache_directory = temp_dir.path().join("cache");
         let crop = OverlayCropSettings::default();
-        RgbaImage::from_pixel(64, 32, image::Rgba([1, 2, 3, 255]))
-            .save(&source_path)
-            .unwrap();
+        crate::test_support::write_test_png(&source_path, [1, 2, 3, 255]);
 
         let bytes = cached_strip(&cache_directory, "shot-1", &source_path, crop).unwrap();
 

@@ -1,5 +1,4 @@
-use crate::services::vdf::THE_BAZAAR_APP_ID;
-use keyvalues_parser::{Obj, Parser, Value};
+use crate::services::vdf::{parse_library_folders, THE_BAZAAR_APP_ID};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -14,50 +13,6 @@ fn debug_paths_label(paths: &[PathBuf]) -> Vec<String> {
         .iter()
         .map(|path| path.display().to_string())
         .collect()
-}
-
-fn first_obj<'a, 'text>(values: &'a [Value<'text>]) -> Option<&'a Obj<'text>>
-where
-    'a: 'text,
-{
-    values.first()?.get_obj()
-}
-
-fn first_str<'a, 'text>(values: &'a [Value<'text>]) -> Option<&'a str>
-where
-    'a: 'text,
-{
-    values.first()?.get_str()
-}
-
-fn library_has_app(folder: &Obj<'_>, app_id: &str) -> bool {
-    folder
-        .get("apps")
-        .and_then(|values| first_obj(values))
-        .map(|apps| apps.contains_key(app_id))
-        .unwrap_or(false)
-}
-
-fn parse_library_folders(vdf_content: &str, app_id: &str) -> Option<Vec<(String, bool)>> {
-    let parsed = Parser::new()
-        .literal_special_chars(true)
-        .parse(vdf_content)
-        .ok()?;
-    let libraries = parsed.value.get_obj()?;
-    let mut folders = Vec::new();
-
-    for values in libraries.values() {
-        let Some(folder) = first_obj(values) else {
-            continue;
-        };
-        let Some(library_path) = folder.get("path").and_then(|values| first_str(values)) else {
-            continue;
-        };
-
-        folders.push((library_path.to_string(), library_has_app(folder, app_id)));
-    }
-
-    (!folders.is_empty()).then_some(folders)
 }
 
 fn candidate_steam_paths() -> Vec<PathBuf> {
@@ -80,9 +35,9 @@ fn candidate_steam_paths() -> Vec<PathBuf> {
 
     #[cfg(target_os = "windows")]
     {
+        use crate::services::registry::read_string;
         use std::collections::HashSet;
-        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-        use winreg::RegKey;
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 
         let mut seen = HashSet::new();
         let registry_candidates = [
@@ -103,13 +58,10 @@ fn candidate_steam_paths() -> Vec<PathBuf> {
         ];
 
         for (root, key_path, value_name) in registry_candidates {
-            let root_key = RegKey::predef(root);
-            if let Ok(key) = root_key.open_subkey(key_path) {
-                if let Ok(path) = key.get_value::<String, _>(value_name) {
-                    let path = PathBuf::from(path.trim());
-                    if path.exists() && seen.insert(path.clone()) {
-                        candidates.push(path);
-                    }
+            if let Some(path) = read_string(root, key_path, value_name, KEY_READ) {
+                let path = PathBuf::from(path.trim());
+                if path.exists() && seen.insert(path.clone()) {
+                    candidates.push(path);
                 }
             }
         }
