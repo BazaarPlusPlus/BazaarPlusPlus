@@ -15,6 +15,13 @@ namespace BazaarPlusPlus.Mobile.LiveBuild;
 // Rented card canvases bypass RectMask2D, so opaque bands hide cards past the scroll edges.
 internal sealed class TouchLiveBuildView
 {
+    private static readonly BppItemBoardId[] SelectableBoards =
+    [
+        BppItemBoardId.LiveBoard,
+        BppItemBoardId.LiveStash,
+        BppItemBoardId.LiveShop,
+    ];
+
     private readonly NativeSkin _skin = new();
     private readonly TouchPlates? _artwork;
     private readonly GameObject _root;
@@ -31,7 +38,8 @@ internal sealed class TouchLiveBuildView
     private readonly Button _refresh;
     private readonly TextMeshProUGUI _corpus;
     private readonly TextMeshProUGUI? _hero;
-    private readonly TextMeshProUGUI _boardSelector;
+    private readonly (BppItemBoardId Id, Image Background, TextMeshProUGUI Label)[] _boardTabs =
+        new (BppItemBoardId, Image, TextMeshProUGUI)[SelectableBoards.Length];
     private readonly TextMeshProUGUI _sponsorLabel;
     private readonly GameObject _metrics;
     private readonly (TextMeshProUGUI Label, TextMeshProUGUI Value)[] _metricCells;
@@ -117,16 +125,30 @@ internal sealed class TouchLiveBuildView
             );
 
             var scrolled = layout.Stacked ? _content : root;
-            var boardSelector = _skin.Button(
-                TouchScreen.Child("BoardSelector", scrolled, layout.BoardSelector),
-                font,
-                "",
-                layout.TitleFont,
-                layout.LabelInset,
-                () => UiActions.Run("live_build.switch_board", commands.CycleBoard)
-            );
-            ApplyHeaderArt(boardSelector.Background);
-            _boardSelector = boardSelector.Label;
+            for (var index = 0; index < SelectableBoards.Length; index++)
+            {
+                var id = SelectableBoards[index];
+                var tab = _skin.Button(
+                    TouchScreen.Child($"BoardTab_{id}", scrolled, layout.BoardTab(index)),
+                    font,
+                    "",
+                    layout.ButtonFont,
+                    layout.LabelInset,
+                    () =>
+                        UiActions.Run(
+                            $"live_build.select_board.{id}",
+                            () => commands.SelectBoard(id)
+                        )
+                );
+                var label = tab.Label;
+                MobilePlatform.Port.SetWordWrapping(label, false);
+                label.enableAutoSizing = true;
+                label.fontSizeMin = layout.BodyFont;
+                label.fontSizeMax = layout.ButtonFont;
+                label.overflowMode = TextOverflowModes.Ellipsis;
+                ApplyHeaderArt(tab.Background, selected: false);
+                _boardTabs[index] = (id, tab.Background, label);
+            }
             _rows[BppItemBoardId.FinalBuild] = CreateRow(
                 root,
                 scrolled,
@@ -425,6 +447,19 @@ internal sealed class TouchLiveBuildView
         for (var cell = 0; cell < snapshot.Metrics.Count; cell++)
             SetMetric(cell, snapshot.Metrics[cell].Label, snapshot.Metrics[cell].Value);
         ShowInfo();
+        foreach (var tab in _boardTabs)
+        {
+            var count = tab.Id switch
+            {
+                BppItemBoardId.LiveStash => snapshot.Stash.Cards.Count,
+                BppItemBoardId.LiveShop => snapshot.Shop.Cards.Count,
+                _ => snapshot.Board.Cards.Count,
+            };
+            tab.Label.text = LiveBuildPanelText.TouchBoardTab(tab.Id, count);
+            var selected = tab.Id == selectedBoard;
+            ApplyHeaderArt(tab.Background, selected: selected);
+            tab.Label.color = selected || count > 0 ? UiKit.TextColor : UiKit.MutedTextColor;
+        }
         foreach (var model in snapshot.Rows)
         {
             if (!_rows.TryGetValue(model.Board.Id, out var row))
@@ -437,8 +472,6 @@ internal sealed class TouchLiveBuildView
                 row.Board.ReturnAll();
                 continue;
             }
-            if (model.Board.Id == selectedBoard)
-                _boardSelector.text = $"{BoardLabel(selectedBoard)} ({model.Board.Cards.Count})  >";
             row.Title.text =
                 model.Board.Id == BppItemBoardId.FinalBuild
                 && !_layout.Stacked
@@ -481,14 +514,6 @@ internal sealed class TouchLiveBuildView
 
     private static string T(string english, string chinese) =>
         L.Resolve(new LocalizedTextSet(english, chinese));
-
-    private static string BoardLabel(BppItemBoardId id) =>
-        id switch
-        {
-            BppItemBoardId.LiveStash => T("Stash", "箱子"),
-            BppItemBoardId.LiveShop => T("Shop", "商店"),
-            _ => T("Board", "场上"),
-        };
 
     private void ToggleCorpusDetail()
     {

@@ -1,5 +1,6 @@
 #nullable enable
 
+using BazaarPlusPlus.Core.Cards.ItemBoards;
 using BazaarPlusPlus.Localization;
 
 namespace BazaarPlusPlus.Game.LiveBuildPanel;
@@ -32,6 +33,19 @@ public static partial class LiveBuildPanelText
         "箱子物品"
     );
     private static readonly LocalizedTextSet CloseText = new("Close", "关闭", "關閉");
+
+    public static string TouchBoardTab(BppItemBoardId board, int count)
+    {
+        var label = L.Resolve(
+            board switch
+            {
+                BppItemBoardId.LiveStash => new LocalizedTextSet("Stash", "箱子", "箱子"),
+                BppItemBoardId.LiveShop => new LocalizedTextSet("Shop", "商店", "商店"),
+                _ => new LocalizedTextSet("Board", "场上", "場上"),
+            }
+        );
+        return $"{label} ({Math.Max(0, count)})";
+    }
 
     public static string SelectionHint() =>
         L.Resolve(

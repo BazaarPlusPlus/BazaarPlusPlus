@@ -1,4 +1,5 @@
 using BazaarPlusPlus.Core.Cards;
+using BazaarPlusPlus.Core.Cards.ItemBoards;
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel.Ui;
@@ -127,6 +128,56 @@ public sealed class LiveBuildTouchLayoutTests
         Assert.True(layout.PinnedTitleText.Right + layout.Gap <= layout.IncludeTiny.Left + 0.01f);
     }
 
+    [Fact]
+    public void NarrowSidebarStacksTheBoardTabs()
+    {
+        var metrics = Screen(340f, 640f, 160f);
+        var chrome = TouchChrome.For(metrics);
+        Assert.True(chrome.Body.Width * 0.45f < 3 * metrics.MinTarget + 2 * chrome.Gap);
+        var layout = LiveBuildTouchLayout.For(metrics);
+        Assert.True(layout.Stacked);
+        Near(
+            layout.Scroll.Width,
+            layout.BoardSelector.Width,
+            "The tab row fills the narrow content."
+        );
+        Assert.True(layout.ScrollRowTitle(0).Contains(layout.BoardSelector));
+    }
+
+    [Theory]
+    [InlineData("en", BppChineseLocaleMode.Mainland)]
+    [InlineData("zh-Hans", BppChineseLocaleMode.Mainland)]
+    [InlineData("zh-Hant", BppChineseLocaleMode.Taiwan)]
+    public void DoubleDigitBoardLabelsFitAtBodyFont(string language, BppChineseLocaleMode mode)
+    {
+        L.Install(() => language, () => mode);
+        BppItemBoardId[] ids =
+        [
+            BppItemBoardId.LiveBoard,
+            BppItemBoardId.LiveStash,
+            BppItemBoardId.LiveShop,
+        ];
+        foreach (var (name, metrics) in Screens())
+        {
+            var layout = LiveBuildTouchLayout.For(metrics);
+            for (var index = 0; index < ids.Length; index++)
+            {
+                var label = LiveBuildPanelText.TouchBoardTab(ids[index], 10);
+                // Estimate advances in em without Unity: full-width Han, proportional Latin and punctuation.
+                var em = label.Sum(c =>
+                    c switch
+                    {
+                        > '\u007f' => 1f,
+                        ' ' or '(' or ')' => 0.33f,
+                        _ => 0.6f,
+                    }
+                );
+                var available = layout.BoardTab(index).Width - 2f * layout.LabelInset;
+                Assert.True(em * layout.BodyFont <= available, $"{name}: {label} exceeds the tab.");
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ScreenNames))]
     public void LayoutFits(string name)
@@ -145,6 +196,26 @@ public sealed class LiveBuildTouchLayoutTests
         );
 
         var content = new TouchRect(0f, 0f, layout.Scroll.Width, layout.ScrollContentHeight);
+        Assert.Equal(3, LiveBuildTouchLayout.BoardTabCount);
+        var selector = layout.BoardSelector;
+        var spaceForTabs = layout.Stacked ? content : sheet;
+        Near(selector.Left, layout.BoardTab(0).Left, $"{name}: first tab starts the row.");
+        Near(selector.Right, layout.BoardTab(2).Right, $"{name}: last tab ends the row.");
+        Assert.Equal(layout.BoardTab(0), layout.BoardTab(-1));
+        Assert.Equal(layout.BoardTab(2), layout.BoardTab(3));
+        for (var index = 0; index < LiveBuildTouchLayout.BoardTabCount; index++)
+        {
+            var tab = layout.BoardTab(index);
+            Assert.True(tab.Width >= metrics.MinTarget - 0.01f);
+            Assert.True(tab.Height >= metrics.MinTarget - 0.01f);
+            Assert.True(selector.Contains(tab) && spaceForTabs.Contains(tab));
+            if (index == 0)
+                continue;
+            var previous = layout.BoardTab(index - 1);
+            Assert.False(previous.Overlaps(tab));
+            Near(previous.Right + layout.Gap, tab.Left, $"{name}: gap before tab {index}.");
+        }
+
         (string Name, TouchRect Rect)[] overview =
         [
             ("refresh", layout.Refresh),

@@ -52,7 +52,7 @@ internal sealed class TouchLiveBuildPanel
             () => Browse(-1),
             () => Browse(+1),
             ToggleCandidate,
-            CycleBoard,
+            SelectBoard,
             ToggleIncludeTiny
         );
         _state.BeginCorpusLoad();
@@ -64,7 +64,7 @@ internal sealed class TouchLiveBuildPanel
         Action Previous,
         Action Next,
         Action<Guid> Toggle,
-        Action CycleBoard,
+        Action<BppItemBoardId> SelectBoard,
         Action ToggleIncludeTiny
     );
 
@@ -243,14 +243,19 @@ internal sealed class TouchLiveBuildPanel
         return true;
     }
 
-    private void CycleBoard()
+    private void SelectBoard(BppItemBoardId board)
     {
-        _selectedBoard = _selectedBoard switch
-        {
-            BppItemBoardId.LiveBoard => BppItemBoardId.LiveStash,
-            BppItemBoardId.LiveStash => BppItemBoardId.LiveShop,
-            _ => BppItemBoardId.LiveBoard,
-        };
+        if (
+            _selectedBoard == board
+            || board
+                is not (
+                    BppItemBoardId.LiveBoard
+                    or BppItemBoardId.LiveStash
+                    or BppItemBoardId.LiveShop
+                )
+        )
+            return;
+        _selectedBoard = board;
         _slot.View?.Refresh(_state.BuildSnapshot(), boards: true, _selectedBoard);
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Touch, "touch.live_build.board_selected"),
