@@ -411,6 +411,18 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
                 return;
             }
 
+            var hasFrameWork = _controller.HasPendingFrameWork;
+            var needsEdgeChecks =
+                _controller.HasCancellableWork
+                || _wasAnyCardDragging
+                || _wasSocketConnectionLost
+                || _wasSyncingRun;
+            if (!hasFrameWork && !needsEdgeChecks)
+            {
+                _controller.TickIdleFrame();
+                return;
+            }
+
             var board = Singleton<BoardManager>.Instance;
             var socketLost = board != null && board.SocketConnectionLost;
             if (socketLost && !_wasSocketConnectionLost)
@@ -431,10 +443,16 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
                 _controller.OnDragEnded();
             _wasAnyCardDragging = dragging;
 
+            if (!_controller.HasPendingFrameWork)
+            {
+                _controller.TickIdleFrame();
+                return;
+            }
+
             var deltaGameMs = Math.Clamp((double)Time.deltaTime * 1000.0, 0.0, 500.0);
             _controller.FlushFrame(
                 IsLiveGameplayAllowed(),
-                IsEndBattleBannerAnimating(),
+                _controller.HasPendingBannerWork && IsEndBattleBannerAnimating(),
                 IsGamePaused(),
                 deltaGameMs,
                 AppState.CurrentState is CombatState,

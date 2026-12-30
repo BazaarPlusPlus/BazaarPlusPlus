@@ -25,6 +25,23 @@ internal sealed class TouchScreenFill
     private readonly Dictionary<int, Vector3> _lift = new();
     private readonly Dictionary<int, (int Width, int Height, float SafeBottom)> _raisedViewport =
         new();
+    private bool _hasBoardTopCache;
+    private BoardTopCacheKey _boardTopKey;
+    private Vector2 _cachedBoardTop;
+
+    private readonly record struct BoardTopCacheKey(
+        int CameraId,
+        Vector3 CameraPosition,
+        Quaternion CameraRotation,
+        float FieldOfView,
+        float Aspect,
+        int Width,
+        int Height,
+        float SafeBottom,
+        int CenterId,
+        Vector3 CenterPosition,
+        TouchRect Vault
+    );
 
     private int _frame;
     private bool _logged;
@@ -181,55 +198,86 @@ internal sealed class TouchScreenFill
         topLeft = default;
         var transform = camera.transform;
         var key = camera.GetInstanceID();
-        var viewport = (Screen.width, Screen.height, Screen.safeArea.yMin);
-        var hasCachedRaise =
-            _raised.TryGetValue(key, out var written) && written == transform.position;
+        var width = Screen.width;
+        var height = Screen.height;
+        var safeBottom = Screen.safeArea.yMin;
+        var viewport = (width, height, safeBottom);
+        var camPosition = transform.position;
+        var hasCachedRaise = _raised.TryGetValue(key, out var written) && written == camPosition;
         var viewportChanged =
             !_raisedViewport.TryGetValue(key, out var cachedViewport) || cachedViewport != viewport;
         if (hasCachedRaise && viewportChanged)
         {
             RestoreLiftIfUnmodified(camera, key);
+            camPosition = transform.position;
             hasCachedRaise = false;
         }
         var port = MobilePlatform.Port;
         var center = _host.BoardCenter();
-        if (
-            !MobilePlatform.Port.IsAlive(center) || !port.TryReadVault(Screen.height, out var vault)
-        )
+        if (!MobilePlatform.Port.IsAlive(center) || !port.TryReadVault(height, out var vault))
+        {
+            _hasBoardTopCache = false;
             return false;
+        }
+        var centerPosition = center!.position;
         if (!hasCachedRaise || viewportChanged)
         {
-            var depth = camera.WorldToScreenPoint(center.position).z;
+            _hasBoardTopCache = false;
+            var depth = camera.WorldToScreenPoint(centerPosition).z;
             if (depth <= 0f)
                 return false;
-            var drop = ScreenFill.BoardDrop(Screen.height, Screen.safeArea.yMin, vault.Bottom);
+            var drop = ScreenFill.BoardDrop(height, safeBottom, vault.Bottom);
             var lift = Vector3.zero;
             if (drop > 0f)
             {
                 lift =
                     transform.up
-                    * (
-                        drop
-                        * ScreenFill.WorldUnitsPerPixel(depth, camera.fieldOfView, Screen.height)
-                    );
+                    * (drop * ScreenFill.WorldUnitsPerPixel(depth, camera.fieldOfView, height));
                 transform.position += lift;
+                camPosition = transform.position;
             }
-            _raised[key] = transform.position;
+            _raised[key] = camPosition;
             _lift[key] = lift;
             _raisedViewport[key] = viewport;
-            if (drop > 0f && !port.TryReadVault(Screen.height, out vault))
+            if (drop > 0f && !port.TryReadVault(height, out vault))
                 return false;
         }
-        var middle = camera.WorldToScreenPoint(center.position);
+
+        var topKey = new BoardTopCacheKey(
+            key,
+            camPosition,
+            transform.rotation,
+            camera.fieldOfView,
+            camera.aspect,
+            width,
+            height,
+            safeBottom,
+            center.GetInstanceID(),
+            centerPosition,
+            vault
+        );
+        if (_hasBoardTopCache && topKey == _boardTopKey)
+        {
+            topLeft = _cachedBoardTop;
+            return true;
+        }
+
+        var middle = camera.WorldToScreenPoint(centerPosition);
         if (middle.z <= 0f)
+        {
+            _hasBoardTopCache = false;
             return false;
+        }
         var (x, y) = ScreenFill.BoardTopLeft(
             middle.x,
-            Screen.height - middle.y,
+            height - middle.y,
             vault.Right,
             vault.Bottom
         );
         topLeft = new Vector2(x, y);
+        _boardTopKey = topKey;
+        _cachedBoardTop = topLeft;
+        _hasBoardTopCache = true;
         return true;
     }
 }

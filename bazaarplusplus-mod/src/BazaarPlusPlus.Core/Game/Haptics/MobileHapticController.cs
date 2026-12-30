@@ -112,6 +112,32 @@ public sealed class MobileHapticController
 
     public bool IsEnabled => IsReady;
 
+    public bool HasPendingFrameWork =>
+        _anyDeathInFrame
+        || _combatDeadInFrame != 0
+        || _pendingBannerCue.HasValue
+        || _wasBannerAnimating
+        || _scheduledCount > 0;
+
+    public bool HasPendingBannerWork =>
+        _anyDeathInFrame
+        || _combatDeadInFrame != 0
+        || _pendingBannerCue.HasValue
+        || _wasBannerAnimating;
+
+    public bool HasCancellableWork =>
+        _scheduledCount > 0
+        || _activeDrag.HasValue
+        || _draggingCardId != null
+        || _suppressedFusionSkillTemplateId != null
+        || _lastBoardSuppressedSkillTemplateId != null;
+
+    public void TickIdleFrame()
+    {
+        _lastFlushAtMs = _nowMs();
+        _wasGamePaused = false;
+    }
+
     private bool IsReady => _isEnabled() && _sink.IsAvailable;
 
     public void OnPointerPressed(bool uiTapAllowed)

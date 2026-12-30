@@ -224,8 +224,9 @@
   even for identical names. Match _heroName.text to profile username, mask
   or Anonymous. All UpdatePlayer overloads call SetHeroName. Skip the struct
   overload and take only name and ID in the other prefixes (nullable position).
-- `AndroidTouchUi` warms catalogs and ticks menu entries. Panels have
-  no hotkey or switch. Clone a lobby MENU tile after native tiles and a fight
+- `AndroidTouchUi` warms Ten-Win Builds and ticks menu entries, while deferring
+  closed-panel Collection catalog warmup until Collection opens (matching iOS #1558).
+  Panels have no hotkey or switch. Clone a lobby MENU tile after native tiles and a fight
   row after Resume, tightening spacing. Strip native behaviours, close menu
   before opening History. Dim in combat and the fight row also during replay.
 - `AndroidNativeHud` finds lobby, hero-select or fight gear every 0.5 s only

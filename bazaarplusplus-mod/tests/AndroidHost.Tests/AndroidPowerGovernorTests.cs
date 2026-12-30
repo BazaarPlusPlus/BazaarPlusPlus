@@ -255,16 +255,18 @@ public sealed class AndroidPowerGovernorTests
     }
 
     [Fact]
-    public void Warmup_accepts_normal_frames_and_suppression_survives_until_open()
+    public void Warmup_defers_closed_collection_catalog_on_android()
     {
         Assert.Equal(0.02f, AndroidCollectionCatalog.SlowFrameSeconds(120));
         Assert.Equal(1.25f / 30, AndroidCollectionCatalog.SlowFrameSeconds(30));
         Assert.True(1f / 30 < AndroidCollectionCatalog.SlowFrameSeconds(-1));
         var suppressed = true;
         Assert.False(AndroidTouchUi.CanWarm(false, false, ref suppressed));
+        Assert.True(suppressed);
         Assert.False(AndroidTouchUi.CanWarm(true, true, ref suppressed));
+        Assert.False(suppressed);
         Assert.False(AndroidTouchUi.CanWarm(false, true, ref suppressed));
-        Assert.True(AndroidTouchUi.CanWarm(false, false, ref suppressed));
+        Assert.False(AndroidTouchUi.CanWarm(false, false, ref suppressed));
     }
 
     [Theory]

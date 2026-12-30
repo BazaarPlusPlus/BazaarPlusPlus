@@ -1034,6 +1034,114 @@ public sealed class HapticFeedbackTests
         Assert.Equal(2, sink.Triggered.Count);
     }
 
+    [Fact]
+    public void Idle_frame_fast_path_tracks_pending_and_cancellable_work_without_dropping_edges()
+    {
+        var clock = new FakeClock(1_000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+        Assert.False(controller.HasCancellableWork);
+
+        clock.Advance(16);
+        controller.TickIdleFrame();
+        Assert.Empty(sink.Triggered);
+
+        controller.OnCardDragStarted(
+            new HapticCardSlot("c1", IsPlayerOwned: true, Section: 0, LeftSocketId: 1),
+            liveInteractive: true
+        );
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.True(controller.HasCancellableWork);
+        controller.OnDragEnded();
+        Assert.False(controller.HasCancellableWork);
+
+        controller.OnEncounterClickPresentationStarted(
+            liveGameplayAllowed: true,
+            slamDelayMs: 60,
+            currentFrame: 10
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+        Assert.True(controller.HasCancellableWork);
+
+        clock.Advance(60);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 60,
+            isCombatActive: false,
+            currentFrame: 11
+        );
+        Assert.Single(sink.Triggered);
+        // Rebound settle impact is still scheduled (+83ms after primary slam).
+        Assert.True(controller.HasPendingFrameWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 12
+        );
+        Assert.Equal(2, sink.Triggered.Count);
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasCancellableWork);
+
+        // Banner window keeps HasPendingFrameWork and HasPendingBannerWork active after death until triggered or expired.
+        clock.Advance(500);
+        controller.TickIdleFrame();
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
+            liveCombatAllowed: true
+        );
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 16,
+            isCombatActive: true,
+            currentFrame: 20
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: true,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 21
+        );
+        Assert.Contains(HapticCue.VictoryBanner, sink.Triggered);
+        // _wasBannerAnimating stays true until banner stops animating.
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 22
+        );
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+    }
+
     private sealed class FakeClock(long startMs)
     {
         private long _now = startMs;

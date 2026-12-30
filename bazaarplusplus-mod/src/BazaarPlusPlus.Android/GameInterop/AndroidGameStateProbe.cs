@@ -8,30 +8,43 @@ namespace BazaarPlusPlus.Android.GameInterop;
 // IL2CPP proxies require TryCast for game type tests.
 internal sealed class AndroidGameStateProbe : IGameStateProbe
 {
-    public static bool IsSpectating()
+    private static TournamentSpectatorService? _spectator;
+
+    public static bool IsSpectating() => IsSpectating(AppState.CurrentState);
+
+    internal static bool IsSpectating(AppState? current)
     {
         try
         {
-            if (AppState.CurrentState?.TryCast<StartTournamentSpectateAppState>() != null)
+            if (
+                current is { WasCollected: false }
+                && current.TryCast<StartTournamentSpectateAppState>() != null
+            )
                 return true;
-            var spectator = Services.TryGet<TournamentSpectatorService>(out _);
-            return spectator != null && spectator.IsSpectating;
+            var spectator = _spectator;
+            if (spectator == null || spectator.WasCollected)
+            {
+                spectator = Services.TryGet<TournamentSpectatorService>(out _);
+                _spectator = spectator is { WasCollected: false } ? spectator : null;
+            }
+            return spectator is { WasCollected: false } && spectator.IsSpectating;
         }
         catch
         {
+            _spectator = null;
             return false;
         }
     }
 
     public bool ComputeIsInGameRun()
     {
-        if (IsSpectating())
+        var current = AppState.CurrentState;
+        if (IsSpectating(current))
             return false;
         if (Data.IsInCombat)
             return true;
 
-        var current = AppState.CurrentState;
-        if (current == null)
+        if (current == null || current.WasCollected)
             return false;
         if (current.TryCast<RunAppState>() != null)
             return !DataExtensions.IsEndOfRunState(current);

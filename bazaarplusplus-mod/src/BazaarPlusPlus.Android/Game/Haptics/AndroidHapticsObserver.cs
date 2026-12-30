@@ -480,9 +480,21 @@ internal sealed class AndroidHapticsObserver : IDisposable
         }
         try
         {
+            var hasFrameWork = _controller.HasPendingFrameWork;
+            var needsEdgeChecks =
+                _controller.HasCancellableWork
+                || _wasAnyCardDragging
+                || _wasSocketConnectionLost
+                || _wasSyncingRun;
+            if (!hasFrameWork && !needsEdgeChecks)
+            {
+                _controller.TickIdleFrame();
+                return;
+            }
+
             var board = BoardManager.Instance;
-            var socketLost =
-                board is { WasCollected: false } && board != null && board.SocketConnectionLost;
+            var boardAlive = board is { WasCollected: false } && board != null;
+            var socketLost = boardAlive && board!.SocketConnectionLost;
             if (socketLost && !_wasSocketConnectionLost)
             {
                 _wasAnyCardDragging = false;
@@ -501,13 +513,27 @@ internal sealed class AndroidHapticsObserver : IDisposable
                 _controller.OnDragEnded();
             _wasAnyCardDragging = dragging;
 
+            if (!_controller.HasPendingFrameWork)
+            {
+                _controller.TickIdleFrame();
+                return;
+            }
+
             var deltaGameMs = Math.Clamp((double)Time.deltaTime * 1000.0, 0.0, 500.0);
             var state = AppState.CurrentState;
-            var isCombatActive =
-                state is { WasCollected: false } && state.TryCast<CombatState>() != null;
+            var stateAlive = state is { WasCollected: false } && state != null;
+            var isCombatActive = stateAlive && state!.TryCast<CombatState>() != null;
+            var canEmit = IsLiveGameplayAllowed(
+                boardAlive ? board : null,
+                socketLost,
+                syncingRun,
+                stateAlive ? state : null
+            );
+            var isBannerAnimating =
+                _controller.HasPendingBannerWork && IsEndBattleBannerAnimating();
             _controller.FlushFrame(
-                IsLiveGameplayAllowed(),
-                IsEndBattleBannerAnimating(),
+                canEmit,
+                isBannerAnimating,
                 IsGamePaused(),
                 deltaGameMs,
                 isCombatActive,
@@ -764,7 +790,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
         var state = AppState.CurrentState;
         if (state is { WasCollected: false } && state.TryCast<ReplayState>() != null)
             return false;
-        if (AndroidGameStateProbe.IsSpectating())
+        if (AndroidGameStateProbe.IsSpectating(state))
             return false;
         if (BoardManager.IsObservedBoardSyncActive())
             return false;
@@ -774,6 +800,30 @@ internal sealed class AndroidHapticsObserver : IDisposable
             && board != null
             && (board.IsRecapViewOpen || board.SocketConnectionLost)
         )
+            return false;
+        return true;
+    }
+
+    private bool IsLiveGameplayAllowed(
+        BoardManager? board,
+        bool socketLost,
+        bool syncingRun,
+        AppState? state
+    )
+    {
+        if (!IsUiTapAllowed())
+            return false;
+        if (FullRunReplayGuard.IsActive || AndroidReplayGuard.IsActive || _isSavedReplayActive())
+            return false;
+        if (syncingRun || socketLost)
+            return false;
+        if (state != null && state.TryCast<ReplayState>() != null)
+            return false;
+        if (AndroidGameStateProbe.IsSpectating(state))
+            return false;
+        if (BoardManager.IsObservedBoardSyncActive())
+            return false;
+        if (board != null && board.IsRecapViewOpen)
             return false;
         return true;
     }

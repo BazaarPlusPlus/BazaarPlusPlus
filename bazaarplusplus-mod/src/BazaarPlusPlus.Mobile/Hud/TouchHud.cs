@@ -85,10 +85,10 @@ internal sealed class TouchHud : IDisposable
         var panelOpen = MobilePlatform.Port.OpenPanelId != null;
         _clock?.Tick(panelOpen);
         var avoid = _clock?.VisibleFootprint;
-        var wallClock =
-            _networkLatencyEnabled?.Invoke() == true ? ReadWallClock(TouchScreen.Key()) : null;
-        Shortcuts.Tick(panelOpen, wallClock, avoid);
-        _networkLatency?.Tick(panelOpen, avoid, wallClock);
+        var screen = TouchScreen.ReadSnapshot();
+        var wallClock = _networkLatencyEnabled?.Invoke() == true ? ReadWallClock(screen.Key) : null;
+        Shortcuts.Tick(panelOpen, wallClock, avoid, screen);
+        _networkLatency?.Tick(panelOpen, avoid, wallClock, screen.Key);
         AfterTick?.Invoke(this);
     }
 
