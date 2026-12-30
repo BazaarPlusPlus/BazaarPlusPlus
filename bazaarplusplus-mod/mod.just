@@ -5,7 +5,7 @@ set positional-arguments
 export DOTNET_SYSTEM_NET_DISABLEIPV6 := env('DOTNET_SYSTEM_NET_DISABLEIPV6', '1')
 
 # The published assemblies; each keeps a committed NuGet lock file.
-published_projects := "src/BazaarPlusPlus.Core/BazaarPlusPlus.Core.csproj src/BazaarPlusPlus.Updater/BazaarPlusPlus.Updater.csproj src/BazaarPlusPlus.ModApi/BazaarPlusPlus.ModApi.csproj src/BazaarPlusPlus.Storage/BazaarPlusPlus.Storage.csproj src/BazaarPlusPlus/BazaarPlusPlus.csproj"
+published_projects := "src/BazaarPlusPlus.Android/BazaarPlusPlus.Android.csproj src/BazaarPlusPlus.Core/BazaarPlusPlus.Core.csproj src/BazaarPlusPlus.Updater/BazaarPlusPlus.Updater.csproj src/BazaarPlusPlus.ModApi/BazaarPlusPlus.ModApi.csproj src/BazaarPlusPlus.Storage/BazaarPlusPlus.Storage.csproj src/BazaarPlusPlus/BazaarPlusPlus.csproj"
 # Runs with the Steam login in its environment, so it keeps a lock file too.
 steam_tool := "tools/SteamSnapshot/SteamSnapshot.csproj"
 # Development only; it holds the bundle_sync token, so its package graph stays locked too.

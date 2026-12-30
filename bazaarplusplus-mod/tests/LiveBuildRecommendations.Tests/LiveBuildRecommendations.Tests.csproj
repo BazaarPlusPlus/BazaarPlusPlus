@@ -7,7 +7,6 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <AssemblyName>LiveBuildRecommendations.Tests</AssemblyName>
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <BppReferenceGameLibraries>true</BppReferenceGameLibraries>
   </PropertyGroup>
 

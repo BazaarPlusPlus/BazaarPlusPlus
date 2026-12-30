@@ -87,15 +87,13 @@
       "path": "BepInEx/plugins/SixLabors.ImageSharp.dll",
       "host": "bepinex",
       "ownership": "dependency",
-      "producer": "managed",
-      "optional": true
+      "producer": "retired"
     },
     {
       "path": "BepInEx/plugins/System.Buffers.dll",
       "host": "bepinex",
       "ownership": "dependency",
-      "producer": "managed",
-      "optional": true
+      "producer": "retired"
     },
     {
       "path": "BepInEx/plugins/System.Memory.dll",
@@ -108,15 +106,13 @@
       "path": "BepInEx/plugins/System.Numerics.Vectors.dll",
       "host": "bepinex",
       "ownership": "dependency",
-      "producer": "managed",
-      "optional": true
+      "producer": "retired"
     },
     {
       "path": "BepInEx/plugins/System.Text.Encoding.CodePages.dll",
       "host": "bepinex",
       "ownership": "dependency",
-      "producer": "managed",
-      "optional": true
+      "producer": "retired"
     },
     {
       "path": "BepInEx/plugins/libe_sqlite3.dylib",
@@ -356,7 +352,7 @@
       "path": "MelonLoader/UserLibs/SixLabors.ImageSharp.dll",
       "host": "melonloader",
       "ownership": "dependency",
-      "producer": "managed"
+      "producer": "retired"
     },
     {
       "path": "MelonLoader/UserData/BazaarPlusPlus.launch.json",

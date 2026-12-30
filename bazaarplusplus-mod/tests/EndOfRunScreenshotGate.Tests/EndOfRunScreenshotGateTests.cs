@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.Screenshots;
+using BazaarPlusPlus.TestSupport;
 using Xunit;
 
 public sealed class EndOfRunScreenshotGateTests
@@ -292,11 +293,10 @@ public sealed class EndOfRunScreenshotGateTests
                 height: 1
             );
 
-            using var image =
-                SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(path);
+            var image = ScreenshotPng.Read(path);
             Assert(
-                image[0, 0] == new SixLabors.ImageSharp.PixelFormats.Rgba32(200, 100, 50, 255)
-                    && image[1, 0] == new SixLabors.ImageSharp.PixelFormats.Rgba32(10, 20, 30, 255),
+                TestInputs.ScratchBytes(path)[25] == 2
+                    && image.Pixels.SequenceEqual(new byte[] { 200, 100, 50, 10, 20, 30 }),
                 "A screenshot must keep the framebuffer colours and drop its alpha."
             );
         }

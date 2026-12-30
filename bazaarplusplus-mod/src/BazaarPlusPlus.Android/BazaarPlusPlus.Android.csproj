@@ -13,6 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>$(BppVersion)</Version>
     <Deterministic>true</Deterministic>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- No deps.json: the loader supplies the game, interop, and loader assemblies, and BPP's own
          ships beside the host per the Payload Inventory (release/payload.json). -->
     <GenerateDependencyFile>false</GenerateDependencyFile>

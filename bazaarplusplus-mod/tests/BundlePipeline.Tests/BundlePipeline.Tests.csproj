@@ -19,6 +19,7 @@
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" />
     <ProjectReference Include="../../src/BazaarPlusPlus/BazaarPlusPlus.csproj" />
+    <Compile Include="../Shared/BaselineJpegReader.cs" Link="BaselineJpegReader.cs" />
     <Compile Include="../Shared/SharedTargetPin.cs" Link="SharedTargetPin.cs" />
     <Reference Include="BazaarGameShared">
       <HintPath>$(ManagedPath)/BazaarGameShared.dll</HintPath>
