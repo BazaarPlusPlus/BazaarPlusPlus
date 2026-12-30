@@ -7,6 +7,8 @@ namespace BazaarPlusPlus.Game.LiveBuildPanel.Ui;
 // Dense screens scroll both boards so that sockets still meet the 48dp touch target floor.
 public sealed class LiveBuildTouchLayout
 {
+    public const int BoardTabCount = 3;
+
     public const int SocketCount = 10;
 
     public const int ScrollRowCount = 1;
@@ -148,7 +150,15 @@ public sealed class LiveBuildTouchLayout
         }
 
         BoardSelector = Stacked
-            ? new TouchRect(0f, _listTop, metrics.Target(160f), target)
+            ? new TouchRect(
+                0f,
+                _listTop,
+                Math.Min(
+                    body.Width,
+                    metrics.Target(112f) * BoardTabCount + Gap * (BoardTabCount - 1)
+                ),
+                target
+            )
             : new TouchRect(Sidebar.Left, Next.Bottom + Gap, Sidebar.Width, Next.Height);
 
         var titleRight = Stacked ? Previous.Left - Gap : PinnedTitle.Right;
@@ -273,7 +283,8 @@ public sealed class LiveBuildTouchLayout
         var columns = TouchMetrics.ColumnCount(width, metrics.Dp(110f), Gap, 2);
         var rows = (MetricCount + columns - 1) / columns;
         var info = rows * metrics.Dp(44f) + Gap * (rows - 1);
-        return height >= target * 4f + Gap * 4f + info - 0.01f;
+        return width >= metrics.MinTarget * BoardTabCount + Gap * (BoardTabCount - 1) - 0.01f
+            && height >= target * 4f + Gap * 4f + info - 0.01f;
     }
 
     private readonly TouchInspectLayout _inspect;
@@ -349,6 +360,18 @@ public sealed class LiveBuildTouchLayout
 
     // Coordinates are relative to the sheet, or to list content when stacked.
     public TouchRect BoardSelector { get; }
+
+    public TouchRect BoardTab(int index)
+    {
+        var clamped = Math.Clamp(index, 0, BoardTabCount - 1);
+        var width = (BoardSelector.Width - Gap * (BoardTabCount - 1)) / BoardTabCount;
+        return new TouchRect(
+            BoardSelector.Left + clamped * (width + Gap),
+            BoardSelector.Top,
+            width,
+            BoardSelector.Height
+        );
+    }
 
     public TouchRect Refresh { get; private set; }
 

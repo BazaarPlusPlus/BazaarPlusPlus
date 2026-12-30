@@ -23,6 +23,36 @@ public sealed class LiveBuildPanelRowsTests
         Assert.Equal(partial, LiveBuildPanelText.BoardPartial(3));
     }
 
+    [Theory]
+    [InlineData("en", BppChineseLocaleMode.Mainland, "Board", "Stash", "Shop")]
+    [InlineData("zh-Hans", BppChineseLocaleMode.Mainland, "场上", "箱子", "商店")]
+    [InlineData("zh-Hant", BppChineseLocaleMode.Taiwan, "場上", "箱子", "商店")]
+    public void TouchBoardTabsShowLiveCounts(
+        string language,
+        BppChineseLocaleMode mode,
+        string board,
+        string stash,
+        string shop
+    )
+    {
+        L.Install(() => language, () => mode);
+        Assert.Equal($"{board} (7)", LiveBuildPanelText.TouchBoardTab(BppItemBoardId.LiveBoard, 7));
+        Assert.Equal(
+            $"{stash} (10)",
+            LiveBuildPanelText.TouchBoardTab(BppItemBoardId.LiveStash, 10)
+        );
+        Assert.Equal($"{shop} (3)", LiveBuildPanelText.TouchBoardTab(BppItemBoardId.LiveShop, 3));
+        Assert.Equal($"{shop} (0)", LiveBuildPanelText.TouchBoardTab(BppItemBoardId.LiveShop, 0));
+        Assert.Equal(
+            $"{stash} (0)",
+            LiveBuildPanelText.TouchBoardTab(BppItemBoardId.LiveStash, -4)
+        );
+        Assert.Equal(
+            $"{board} (0)",
+            LiveBuildPanelText.TouchBoardTab(BppItemBoardId.FinalBuild, 0)
+        );
+    }
+
     [Fact]
     public void TestCandidateToggleUsesTemplateId()
     {
