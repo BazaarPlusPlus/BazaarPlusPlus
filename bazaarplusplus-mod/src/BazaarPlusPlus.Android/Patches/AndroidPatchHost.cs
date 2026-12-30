@@ -64,6 +64,21 @@ internal static class AndroidPatchHost
         string? cardInstanceId = null
     ) => Game.Haptics.AndroidHapticsObserver.NotifyCardLanded(cardSize, cardTier, cardInstanceId);
 
+    internal static void NotifyHapticCardDealt(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.AndroidHapticsObserver.NotifyCardDealt(cardSize, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticSkillRevealCard(
+        int index,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.AndroidHapticsObserver.NotifySkillRevealCard(index, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticRewardAppeared() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyRewardAppeared();
+
     internal static void NotifyHapticPortraitAppeared() =>
         Game.Haptics.AndroidHapticsObserver.NotifyPortraitAppeared();
 

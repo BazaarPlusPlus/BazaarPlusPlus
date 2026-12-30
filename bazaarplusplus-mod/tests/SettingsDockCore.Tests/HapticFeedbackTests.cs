@@ -456,7 +456,7 @@ public sealed class HapticFeedbackTests
         var sink = new RecordingSink();
         var controller = new MobileHapticController(() => true, clock.Now, sink);
 
-        // 10-card seen batch staggered by 133ms thins by 150ms spacing and caps at 3 gently fading taps per 1.5s wave.
+        // 10-card seen batch staggered by 133ms fires up to 6 gently fading taps per 1.5s wave (covering full 3-6 item shops).
         for (var i = 0; i < 10; i++)
         {
             controller.OnCardLanded(
@@ -467,11 +467,12 @@ public sealed class HapticFeedbackTests
             );
             clock.Advance(133);
         }
-        Assert.Equal(3, sink.Triggered.Count);
+        Assert.Equal(6, sink.Triggered.Count);
         Assert.All(sink.Triggered, cue => Assert.Equal(HapticCue.CardLand, cue));
         Assert.True(
             sink.TriggeredCalls[0].Scale > sink.TriggeredCalls[1].Scale
                 && sink.TriggeredCalls[1].Scale > sink.TriggeredCalls[2].Scale
+                && sink.TriggeredCalls[2].Scale > sink.TriggeredCalls[5].Scale
         );
 
         // Next wave after 1500ms fires cleanly again.
@@ -482,7 +483,7 @@ public sealed class HapticFeedbackTests
             cardTier: 0,
             cardInstanceId: "next-wave"
         );
-        Assert.Equal(4, sink.Triggered.Count);
+        Assert.Equal(7, sink.Triggered.Count);
 
         // Non-combat gate keeps combat silent.
         clock.Advance(200);
@@ -492,7 +493,7 @@ public sealed class HapticFeedbackTests
             cardTier: 0,
             cardInstanceId: "combat-card"
         );
-        Assert.Equal(4, sink.Triggered.Count);
+        Assert.Equal(7, sink.Triggered.Count);
 
         // Manual drag-drop suppresses THAT card both during drag (MoveSequence == null) and for 650ms after drop.
         clock.Advance(1600);
@@ -945,11 +946,11 @@ public sealed class HapticFeedbackTests
         controller.OnPortraitAppeared(liveNonCombatAllowed: true);
         Assert.Equal(beforePortraitBoundary + 2, sink.Triggered.Count);
 
-        // Exact card-land cooldown boundary stays 150ms: 149ms suppressed, 150ms allowed (10-card shop wave).
+        // Exact card-land cooldown boundary is 85ms: 84ms suppressed, 85ms allowed (staggered merchant/reward cascade).
         clock.Advance(1600);
         var beforeCardBoundary = sink.Triggered.Count;
         controller.OnCardLanded(liveNonCombatAllowed: true);
-        clock.Advance(149);
+        clock.Advance(84);
         controller.OnCardLanded(liveNonCombatAllowed: true);
         Assert.Equal(beforeCardBoundary + 1, sink.Triggered.Count);
         clock.Advance(1);
@@ -966,6 +967,215 @@ public sealed class HapticFeedbackTests
         controller.FlushFrame(canEmit: true, deltaGameMs: 1417, isCombatActive: false);
         Assert.Equal(beforeLevelUp + 1, sink.Triggered.Count);
         Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+    }
+
+    [Fact]
+    public void Merchant_deal_skill_reveal_and_reward_cascades_fire_crisp_deduped_waves()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        // 5 merchant items dealing in at 105ms stagger emit all 5 tapering taps; immediate Impact <260ms is deduped.
+        for (var i = 0; i < 5; i++)
+        {
+            controller.OnCardDealt(
+                liveNonCombatAllowed: true,
+                cardSize: 2,
+                cardTier: 1,
+                cardInstanceId: $"shop-{i}"
+            );
+            clock.Advance(105);
+        }
+        Assert.Equal(5, sink.Triggered.Count);
+        Assert.True(sink.TriggeredCalls[0].Scale > sink.TriggeredCalls[4].Scale);
+
+        // Immediate Impact for shop-4 (only 105ms after deal) is deduped; delayed Impact (>=260ms) fires.
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 1,
+            cardInstanceId: "shop-4"
+        );
+        Assert.Equal(5, sink.Triggered.Count);
+        clock.Advance(160);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 1,
+            cardInstanceId: "shop-4"
+        );
+        Assert.Equal(6, sink.Triggered.Count);
+
+        // 3 skill reveal cards fire on staggered schedule; if Impact already landed for skill-1, its fallback skips.
+        clock.Advance(1600);
+        var beforeSkills = sink.Triggered.Count;
+        for (var i = 0; i < 3; i++)
+            controller.OnSkillRevealCard(
+                index: i,
+                cardTier: 2,
+                liveNonCombatAllowed: true,
+                cardInstanceId: $"skill-{i}",
+                currentFrame: 10
+            );
+        clock.Advance(120);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 120,
+            isCombatActive: false,
+            currentFrame: 11
+        );
+        Assert.Equal(beforeSkills + 1, sink.Triggered.Count);
+
+        // Impact arrives early for skill-1 -> emits once, and scheduled fallback at +140ms skips cleanly.
+        clock.Advance(90);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 2,
+            cardInstanceId: "skill-1"
+        );
+        Assert.Equal(beforeSkills + 2, sink.Triggered.Count);
+        clock.Advance(50);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 140,
+            isCombatActive: false,
+            currentFrame: 12
+        );
+        Assert.Equal(beforeSkills + 2, sink.Triggered.Count);
+
+        // skill-2 fires on schedule at +140ms.
+        clock.Advance(140);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 140,
+            isCombatActive: false,
+            currentFrame: 13
+        );
+        Assert.Equal(beforeSkills + 3, sink.Triggered.Count);
+
+        // 4 monster rewards staggered by 110ms emit all 4 celebratory CardLand taps.
+        clock.Advance(1600);
+        var beforeRewards = sink.Triggered.Count;
+        for (var i = 0; i < 4; i++)
+        {
+            controller.OnRewardAppeared(liveNonCombatAllowed: true);
+            clock.Advance(110);
+        }
+        Assert.Equal(beforeRewards + 4, sink.Triggered.Count);
+    }
+
+    [Fact]
+    public void Combat_rhythm_throttles_triggers_prioritizes_crits_and_handles_sandstorm_lifecycle()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
+            liveCombatAllowed: true
+        );
+
+        // Item triggers respect 190ms normal cooldown (300ms fast-forward) and differentiate player vs opponent intensity.
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: true,
+            cardSize: 3,
+            isFastForward: false,
+            liveCombatAllowed: true
+        );
+        clock.Advance(189);
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: true,
+            cardSize: 2,
+            isFastForward: false,
+            liveCombatAllowed: true
+        );
+        Assert.Single(sink.Triggered);
+        Assert.Equal(HapticCue.SoftTick, sink.Triggered[0]);
+
+        clock.Advance(1);
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: false,
+            cardSize: 2,
+            isFastForward: false,
+            liveCombatAllowed: true
+        );
+        Assert.Equal(2, sink.Triggered.Count);
+        Assert.True(sink.TriggeredCalls[0].Scale > sink.TriggeredCalls[1].Scale);
+
+        // Fast-forward raises cooldown to 300ms.
+        clock.Advance(250);
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: true,
+            cardSize: 2,
+            isFastForward: true,
+            liveCombatAllowed: true
+        );
+        Assert.Equal(2, sink.Triggered.Count);
+        clock.Advance(50);
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: true,
+            cardSize: 2,
+            isFastForward: true,
+            liveCombatAllowed: true
+        );
+        Assert.Equal(3, sink.Triggered.Count);
+
+        // Critical hit cuts through SoftTick hold (priority 3 > 1) and enforces 220ms crit cooldown.
+        clock.Advance(10);
+        controller.OnCombatCriticalHit(isPlayerDealt: true, liveCombatAllowed: true);
+        Assert.Equal(4, sink.Triggered.Count);
+        Assert.Equal(HapticCue.CardDrop, sink.Triggered[^1]);
+        clock.Advance(219);
+        controller.OnCombatCriticalHit(isPlayerDealt: true, liveCombatAllowed: true);
+        Assert.Equal(4, sink.Triggered.Count);
+        clock.Advance(1);
+        controller.OnCombatCriticalHit(isPlayerDealt: false, liveCombatAllowed: true);
+        Assert.Equal(5, sink.Triggered.Count);
+        Assert.True(sink.TriggeredCalls[3].Scale > sink.TriggeredCalls[4].Scale);
+
+        // Sandstorm countdown & start each fire once per combat; sandstorm ticks throttle to 450ms.
+        clock.Advance(300);
+        controller.OnSandstormCountdownStarted(liveCombatAllowed: true);
+        clock.Advance(200);
+        controller.OnSandstormCountdownStarted(liveCombatAllowed: true);
+        Assert.Equal(6, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SoftReject, sink.Triggered[^1]);
+
+        clock.Advance(300);
+        controller.OnSandstormStarted(liveCombatAllowed: true);
+        clock.Advance(300);
+        controller.OnSandstormStarted(liveCombatAllowed: true);
+        Assert.Equal(7, sink.Triggered.Count);
+        Assert.Equal(HapticCue.BoardSlam, sink.Triggered[^1]);
+
+        clock.Advance(200);
+        controller.OnSandstormTick(liveCombatAllowed: true);
+        clock.Advance(449);
+        controller.OnSandstormTick(liveCombatAllowed: true);
+        Assert.Equal(8, sink.Triggered.Count);
+        Assert.Equal(HapticCue.CardLand, sink.Triggered[^1]);
+        clock.Advance(1);
+        controller.OnSandstormTick(liveCombatAllowed: true);
+        Assert.Equal(9, sink.Triggered.Count);
+
+        // Combatant death immediately silences all further triggers, crits, and sandstorm ticks.
+        clock.Advance(500);
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 16, isCombatActive: true);
+        var countAtDeath = sink.Triggered.Count;
+        clock.Advance(500);
+        controller.OnCombatItemTriggered(
+            isPlayerOwned: true,
+            cardSize: 2,
+            isFastForward: false,
+            liveCombatAllowed: true
+        );
+        controller.OnCombatCriticalHit(isPlayerDealt: true, liveCombatAllowed: true);
+        controller.OnSandstormTick(liveCombatAllowed: true);
+        Assert.Equal(countAtDeath, sink.Triggered.Count);
     }
 
     [Fact]

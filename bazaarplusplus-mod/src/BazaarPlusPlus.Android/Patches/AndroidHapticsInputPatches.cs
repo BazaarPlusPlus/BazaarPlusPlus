@@ -422,6 +422,67 @@ internal static class AndroidHapticsPortraitAppearPatch
     private static void Postfix() => AndroidPatchHost.NotifyHapticPortraitAppeared();
 }
 
+[HarmonyPatch(typeof(SoundRewardHandler), "PlayRewardAppear")]
+internal static class AndroidHapticsRewardAppearPatch
+{
+    private static void Postfix() => AndroidPatchHost.NotifyHapticRewardAppeared();
+}
+
+[HarmonyPatch(typeof(BaseCardBoardAnimationController), "PlayCardDealVFX")]
+internal static class AndroidHapticsCardDealPatch
+{
+    private static void Prefix(CardController? controller)
+    {
+        try
+        {
+            if (controller is not { WasCollected: false } || controller == null)
+                return;
+            if (controller.TryCast<EncounterController>() != null)
+                return;
+            var card = controller.CardData;
+            if (card is not { WasCollected: false })
+                return;
+
+            AndroidPatchHost.NotifyHapticCardDealt(
+                (int)card.Size,
+                (int)card.Tier,
+                card.InstanceId?.Value
+            );
+        }
+        catch (Exception) { }
+    }
+}
+
+[HarmonyPatch(typeof(BaseCardRevealAnimationDriver), "Play")]
+internal static class AndroidHapticsSkillRevealPatch
+{
+    private static void Postfix(Il2CppSystem.Collections.Generic.List<CardController>? __0)
+    {
+        try
+        {
+            if (__0 is not { WasCollected: false } || __0 == null || __0.Count == 0)
+                return;
+
+            var skillIndex = 0;
+            for (var i = 0; i < __0.Count; i++)
+            {
+                var controller = __0[i];
+                if (
+                    controller is not { WasCollected: false }
+                    || controller == null
+                    || controller.TryCast<SkillController>() == null
+                )
+                    continue;
+                var card = controller.CardData;
+                var tier = card is { WasCollected: false } ? (int)card.Tier : 0;
+                var id = card is { WasCollected: false } ? card.InstanceId?.Value : null;
+                AndroidPatchHost.NotifyHapticSkillRevealCard(skillIndex++, tier, id);
+            }
+        }
+        catch (Exception) { }
+    }
+}
+
 [HarmonyPatch(typeof(HitStunAVFXMod), "StartHitStunFX")]
 internal static class AndroidHapticsCombatHitStunPatch
 {

@@ -39,6 +39,21 @@ internal static class BppPatchHost
         string? cardInstanceId = null
     ) => Game.Haptics.MobileHapticsObserver.NotifyCardLanded(cardSize, cardTier, cardInstanceId);
 
+    internal static void NotifyHapticCardDealt(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.MobileHapticsObserver.NotifyCardDealt(cardSize, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticSkillRevealCard(
+        int index,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.MobileHapticsObserver.NotifySkillRevealCard(index, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticRewardAppeared() =>
+        Game.Haptics.MobileHapticsObserver.NotifyRewardAppeared();
+
     internal static void NotifyHapticPortraitAppeared() =>
         Game.Haptics.MobileHapticsObserver.NotifyPortraitAppeared();
 

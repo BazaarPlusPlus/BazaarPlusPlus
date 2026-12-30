@@ -109,6 +109,67 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         catch (Exception) { }
     }
 
+    internal static void NotifyCardDealt(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardDealt(
+                current.IsLiveNonCombatAllowed(),
+                cardSize,
+                cardTier,
+                cardInstanceId
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillRevealCard(
+        int index,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillRevealCard(
+                index,
+                cardTier,
+                current.IsLiveNonCombatAllowed(),
+                cardInstanceId,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyRewardAppeared()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnRewardAppeared(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
     internal static void NotifyPortraitAppeared()
     {
         var current = _current;
@@ -502,6 +563,10 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             Events.CombatSimReceived.AddListener(OnCombatSimReceived, this);
             Events.CombatantDied.AddListener(OnCombatantDied, this);
             Events.CombatEnded.AddListener(OnCombatEnded, this);
+            Events.EffectTriggered.AddListener(OnEffectTriggered, this);
+            Events.PlayerHealthChanged.AddListener(OnPlayerHealthChanged, this);
+            Events.SandstormCountdownStarted.AddListener(OnSandstormCountdownStarted, this);
+            Events.SandstormStarted.AddListener(OnSandstormStarted, this);
             Events.ReplayStarted.AddListener(OnContextInterruptedEvent, this);
             Events.RecapStarted.AddListener(OnContextInterruptedEvent, this);
             Events.RunEnded.AddListener(OnContextInterruptedEvent, this);
@@ -537,6 +602,12 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         SafeUnsubscribe(() => Events.RunEnded.RemoveListener(OnContextInterruptedEvent));
         SafeUnsubscribe(() => Events.RecapStarted.RemoveListener(OnContextInterruptedEvent));
         SafeUnsubscribe(() => Events.ReplayStarted.RemoveListener(OnContextInterruptedEvent));
+        SafeUnsubscribe(() => Events.SandstormStarted.RemoveListener(OnSandstormStarted));
+        SafeUnsubscribe(() =>
+            Events.SandstormCountdownStarted.RemoveListener(OnSandstormCountdownStarted)
+        );
+        SafeUnsubscribe(() => Events.PlayerHealthChanged.RemoveListener(OnPlayerHealthChanged));
+        SafeUnsubscribe(() => Events.EffectTriggered.RemoveListener(OnEffectTriggered));
         SafeUnsubscribe(() => Events.CombatEnded.RemoveListener(OnCombatEnded));
         SafeUnsubscribe(() => Events.CombatantDied.RemoveListener(OnCombatantDied));
         SafeUnsubscribe(() => Events.CombatSimReceived.RemoveListener(OnCombatSimReceived));
@@ -751,6 +822,69 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         try
         {
             _controller?.OnCombatEnded();
+        }
+        catch (Exception) { }
+    }
+
+    private void OnEffectTriggered(EffectTriggeredEvent? evt)
+    {
+        if (_controller == null || !_controller.IsEnabled)
+            return;
+        try
+        {
+            var sourceCard = evt?.Data?.SourceCard;
+            if (sourceCard is not ItemCard)
+                return;
+            var player = Data.Run?.Player;
+            var isPlayerOwned = player != null && ReferenceEquals(sourceCard.Owner, player);
+            _controller.OnCombatItemTriggered(
+                isPlayerOwned,
+                (int)sourceCard.Size,
+                CombatSimHandler.SpeedMultiplier > 1.5f,
+                IsLiveCombatAllowed()
+            );
+        }
+        catch (Exception) { }
+    }
+
+    private void OnPlayerHealthChanged(PlayerHealthChangedEvent? evt)
+    {
+        if (_controller == null || !_controller.IsEnabled)
+            return;
+        try
+        {
+            var update = evt?.Update;
+            if (update == null || update.Amount == 0)
+                return;
+            if (update.IsCrit && update.DamageType == EDamageType.Damage)
+                _controller.OnCombatCriticalHit(
+                    evt!.CombatantId == ECombatantId.Opponent,
+                    IsLiveCombatAllowed()
+                );
+            else if (update.DamageType == EDamageType.Sandstorm)
+                _controller.OnSandstormTick(IsLiveCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    private void OnSandstormCountdownStarted(CombatSimEventSandstormCountdownStarted? _)
+    {
+        if (_controller == null || !_controller.IsEnabled)
+            return;
+        try
+        {
+            _controller.OnSandstormCountdownStarted(IsLiveCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    private void OnSandstormStarted(CombatSimEventSandstormStarted? _)
+    {
+        if (_controller == null || !_controller.IsEnabled)
+            return;
+        try
+        {
+            _controller.OnSandstormStarted(IsLiveCombatAllowed());
         }
         catch (Exception) { }
     }

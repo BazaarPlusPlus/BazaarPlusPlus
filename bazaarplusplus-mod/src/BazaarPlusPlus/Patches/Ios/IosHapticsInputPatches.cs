@@ -376,6 +376,72 @@ internal static class IosHapticsPortraitAppearPatch
     private static void Postfix() => BppPatchHost.NotifyHapticPortraitAppeared();
 }
 
+[HarmonyPatch(typeof(SoundRewardHandler), "PlayRewardAppear")]
+internal static class IosHapticsRewardAppearPatch
+{
+    [HarmonyPrepare]
+    private static bool Prepare() => HostPlatformKey.IsIos;
+
+    [HarmonyPostfix]
+    private static void Postfix() => BppPatchHost.NotifyHapticRewardAppeared();
+}
+
+[HarmonyPatch(typeof(BaseCardBoardAnimationController), "PlayCardDealVFX")]
+internal static class IosHapticsCardDealPatch
+{
+    [HarmonyPrepare]
+    private static bool Prepare() => HostPlatformKey.IsIos;
+
+    [HarmonyPrefix]
+    private static void Prefix(CardController? controller)
+    {
+        try
+        {
+            if (controller == null || controller is EncounterController)
+                return;
+            var card = controller.CardData;
+            if (card == null)
+                return;
+
+            BppPatchHost.NotifyHapticCardDealt(
+                (int)card.Size,
+                (int)card.Tier,
+                card.InstanceId.ToString()
+            );
+        }
+        catch (Exception) { }
+    }
+}
+
+[HarmonyPatch(typeof(BaseCardRevealAnimationDriver), "Play")]
+internal static class IosHapticsSkillRevealPatch
+{
+    [HarmonyPrepare]
+    private static bool Prepare() => HostPlatformKey.IsIos;
+
+    [HarmonyPostfix]
+    private static void Postfix(List<CardController>? __0)
+    {
+        try
+        {
+            if (__0 == null || __0.Count == 0)
+                return;
+
+            var skillIndex = 0;
+            for (var i = 0; i < __0.Count; i++)
+            {
+                if (__0[i] is not SkillController skill)
+                    continue;
+                var card = skill.CardData;
+                var tier = card != null ? (int)card.Tier : 0;
+                var id = card != null ? card.InstanceId.ToString() : null;
+                BppPatchHost.NotifyHapticSkillRevealCard(skillIndex++, tier, id);
+            }
+        }
+        catch (Exception) { }
+    }
+}
+
 [HarmonyPatch(typeof(HitStunAVFXMod), "StartHitStunFX")]
 internal static class IosHapticsCombatHitStunPatch
 {

@@ -87,6 +87,9 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
         typeof(IosHapticsCardCarpetPurchasePatch),
         typeof(IosHapticsCardStashPurchasePatch),
         typeof(IosHapticsPortraitAppearPatch),
+        typeof(IosHapticsRewardAppearPatch),
+        typeof(IosHapticsCardDealPatch),
+        typeof(IosHapticsSkillRevealPatch),
         typeof(IosHapticsCombatHitStunPatch),
         typeof(IosHapticsLevelUpPatch),
     ];

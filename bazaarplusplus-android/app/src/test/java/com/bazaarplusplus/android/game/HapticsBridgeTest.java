@@ -533,8 +533,8 @@ public final class HapticsBridgeTest {
         HapticsBridge.WaveformSpec stashDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.76f, 0.18f);
         HapticsBridge.WaveformSpec medDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.84f, 0.10f);
         HapticsBridge.WaveformSpec largeDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 1.00f, 0.00f);
-        assertEquals(10L, smallDrop.timingsMs[0]);
-        assertEquals(10L, stashDrop.timingsMs[0]);
+        assertEquals(12L, smallDrop.timingsMs[0]);
+        assertEquals(12L, stashDrop.timingsMs[0]);
         assertEquals(18L, medDrop.timingsMs[0]);
         assertEquals(52L, largeDrop.timingsMs[0]);
         assertTrue(smallDrop.amplitudes[0] < medDrop.amplitudes[0] && medDrop.amplitudes[0] < largeDrop.amplitudes[0]);
@@ -542,18 +542,18 @@ public final class HapticsBridgeTest {
         HapticsBridge.WaveformSpec smallLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.64f, 0.24f);
         HapticsBridge.WaveformSpec medLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.78f, 0.12f);
         HapticsBridge.WaveformSpec largeLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.90f, 0.02f);
-        assertEquals(10L, smallLand.timingsMs[0]);
+        assertEquals(12L, smallLand.timingsMs[0]);
         assertEquals(14L, medLand.timingsMs[0]);
         assertEquals(24L, largeLand.timingsMs[0]);
         assertTrue(smallLand.amplitudes[0] < medLand.amplitudes[0] && medLand.amplitudes[0] < largeLand.amplitudes[0]);
 
-        // Linear amplitude curve over [75, 255] keeps crisp ticks audible while preserving full headroom.
-        assertEquals(84, HapticsBridge.toWaveformAmplitude(0.0f));
-        assertEquals(84, HapticsBridge.toWaveformAmplitude(0.05f));
-        assertEquals(84, HapticsBridge.toWaveformAmplitude(Float.NaN));
-        assertEquals(165, HapticsBridge.toWaveformAmplitude(0.5f));
+        // Linear amplitude curve over [110, 255] gives foldable LRA motors crisp taps with full headroom.
+        assertEquals(117, HapticsBridge.toWaveformAmplitude(0.0f));
+        assertEquals(117, HapticsBridge.toWaveformAmplitude(0.05f));
+        assertEquals(117, HapticsBridge.toWaveformAmplitude(Float.NaN));
+        assertEquals(183, HapticsBridge.toWaveformAmplitude(0.5f));
         assertTrue(HapticsBridge.toWaveformAmplitude(0.58f) < HapticsBridge.toWaveformAmplitude(0.72f));
-        assertEquals(205, HapticsBridge.toWaveformAmplitude(0.72f));
+        assertEquals(214, HapticsBridge.toWaveformAmplitude(0.72f));
         assertEquals(255, HapticsBridge.toWaveformAmplitude(1.0f));
 
         HapticsBridge.WaveformSpec winDefault = HapticsBridge.resolveWaveform(HapticsBridge.CUE_COMBAT_IMPACT_WIN, 1.0f, 0.0f);
