@@ -12,8 +12,10 @@
          game-libs/loader-<loader.tag>/, both put there by `just mod::fetch android <source>`,
          which also checks their sha256 against the entry;
       3. nothing: BppValidateInteropPath fails the build naming the entry to capture or fetch.
-    LemonLoaderManagedPath is where the Loader Release keeps MelonLoader.dll, 0Harmony.dll and
-    Il2CppInterop.Runtime.dll (release/interop-snapshot.ts LOADER_MANAGED_DIRECTORY).
+    LemonLoaderManagedPath is where the Loader Release keeps the IL copies of MelonLoader.dll,
+    0Harmony.dll and Il2CppInterop.Runtime.dll (release/interop-snapshot.ts
+    LOADER_REFERENCE_DIRECTORY). The copies under assets/ are precompiled for ARM64, and tests
+    on other hosts cannot load them.
   -->
   <PropertyGroup>
     <BppGameLibsLock Condition="'$(BppGameLibsLock)' == ''"
@@ -36,11 +38,11 @@
   <PropertyGroup Condition="'$(InteropPath)' == '' and '$(BppInteropVersionCode)' != '' and Exists('$(BppGameLibsRoot)$(_BppInteropKey)-$(BppInteropVersionCode)/interop/Assembly-CSharp.dll')">
     <InteropPath>$(BppGameLibsRoot)$(_BppInteropKey)-$(BppInteropVersionCode)/interop/</InteropPath>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(LemonLoaderPath)' == '' and '$(BppLoaderTag)' != '' and Exists('$(BppGameLibsRoot)loader-$(BppLoaderTag)/assets/LemonLoader/runtime/loader/net6/MelonLoader.dll')">
+  <PropertyGroup Condition="'$(LemonLoaderPath)' == '' and '$(BppLoaderTag)' != '' and Exists('$(BppGameLibsRoot)loader-$(BppLoaderTag)/reference/net6/MelonLoader.dll')">
     <LemonLoaderPath>$(BppGameLibsRoot)loader-$(BppLoaderTag)/</LemonLoaderPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(LemonLoaderPath)' != ''">
-    <LemonLoaderManagedPath>$([MSBuild]::EnsureTrailingSlash('$(LemonLoaderPath)'))assets/LemonLoader/runtime/loader/net6/</LemonLoaderManagedPath>
+    <LemonLoaderManagedPath>$([MSBuild]::EnsureTrailingSlash('$(LemonLoaderPath)'))reference/net6/</LemonLoaderManagedPath>
   </PropertyGroup>
 
   <!-- A target, not an evaluation-time error, as BppValidateManagedPath. -->
