@@ -642,19 +642,33 @@ test('a release builds and signs its Android App and Interop Package, then strea
   expect(carriedRecord.adaptations.play.interop.sha256).toBe(
     play.interop.sha256
   );
-  for (const [digest, file] of [publisher, play].flatMap(
+  const asset = (name: string): Buffer =>
+    execFileSync('unzip', ['-p', appPath, `assets/bpp-release/${name}`], {
+      maxBuffer: 1 << 28
+    });
+  const { archives } = JSON.parse(String(asset('packages.json')));
+  for (const [archive, digest, file] of [publisher, play].flatMap(
     ({ interop, managedPayload }) => [
-      [interop.sha256, interop.path],
-      [managedPayload.sha256, managedPayload.path]
+      ['interop.zip.xz', interop.sha256, interop.path],
+      ['managed.zip.xz', managedPayload.sha256, managedPayload.path]
     ]
-  ))
+  )) {
+    const held = new Map(
+      readZipEntries(
+        execFileSync('xz', ['-dc'], { input: asset(archive!) })
+      ).map(({ name, data }) => [name, data.toString('hex')])
+    );
+    const files = readZipEntries(fs.readFileSync(path.join(paths.root, file!)));
+    expect(files.length).toBeGreaterThan(1);
     expect(
-      execFileSync(
-        'unzip',
-        ['-p', appPath, `assets/bpp-release/${digest}.zip`],
-        { maxBuffer: 1 << 28 }
-      ).equals(fs.readFileSync(path.join(paths.root, file)))
-    ).toBe(true);
+      archives[archive!][digest!].map((name: string) => [name, held.get(name)])
+    ).toEqual(
+      files.map(({ name, data }) => [
+        `${name}/${sha(data)}`,
+        data.toString('hex')
+      ])
+    );
+  }
 
   const interopZip = fs.readFileSync(
     path.join(paths.root, publisher.interop.path)
@@ -776,6 +790,34 @@ test('a release builds and signs its Android App and Interop Package, then strea
   const writes = store.writes.length;
   await upload(f, store);
   expect(store.writes.length).toBe(writes);
+});
+
+test('a build refuses an App that does not carry every package', async () => {
+  const f = fixture();
+  const index = 'assets/bpp-release/packages.json';
+  const without =
+    (archive: string, source: 0 | 1) =>
+    (entries: ApkEntry[]): ApkEntry[] =>
+      entries.map((entry) => {
+        if (entry.name !== index) return entry;
+        const packages = JSON.parse(String(entry.data));
+        const digest = Object.keys(packages.archives[archive])[source]!;
+        delete packages.archives[archive][digest];
+        return { ...entry, data: Buffer.from(JSON.stringify(packages)) };
+      });
+  for (const [archive, edit] of [
+    ['interop.zip.xz', without('interop.zip.xz', 0)],
+    ['interop.zip.xz', without('interop.zip.xz', 1)],
+    ['managed.zip.xz', without('managed.zip.xz', 0)],
+    [
+      'managed.zip.xz',
+      (entries: ApkEntry[]) =>
+        entries.filter(({ name }) => !name.endsWith('managed.zip.xz'))
+    ]
+  ] as const)
+    await expect(
+      buildAndroidRelease({ ...f.options, assemble: fakeGradle([], edit) })
+    ).rejects.toThrow(`bpp-release/${archive} lacks the package`);
 });
 
 const nextVersion = (workspaceRoot: string, step: number = 1): string => {

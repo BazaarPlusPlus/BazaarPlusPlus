@@ -5,6 +5,7 @@ import android.content.res.AssetFileDescriptor;
 import android.util.Log;
 
 import com.bazaarplusplus.android.io.AtomicFiles;
+import com.bazaarplusplus.android.release.CarriedPackage;
 import com.bazaarplusplus.android.release.Download;
 import com.bazaarplusplus.android.release.SafeNames;
 
@@ -20,6 +21,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Enumeration;
+import java.util.function.LongConsumer;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
@@ -36,6 +38,8 @@ public final class RuntimeFiles {
     // Early Apps kept the runtime zip itself in no_backup.
     private static final String LEGACY_RUNTIME_SUFFIX = "-lemon-runtime.zip";
     private static final String RUNTIME_PREFIX = "assets/LemonLoader/";
+    private static final String LOADER_TREES = "loader";
+    private static final String INTEROP_TREES = "interop-trees";
     private static final String INTEROP_PREFIX = RUNTIME_PREFIX + "runtime/interop/";
 
     private RuntimeFiles() {}
@@ -61,19 +65,44 @@ public final class RuntimeFiles {
         return extract(context, BRIDGE_ASSET, new File(context.getCodeCacheDir(), appVersionCode + "-" + BRIDGE_ASSET));
     }
 
-    public static File runtimeDir(Context context, String runtimeZipSha256) throws IOException {
-        return runtimeDir(context.getNoBackupFilesDir(), runtimeZipSha256, () -> context.getAssets().open(RUNTIME_ASSET));
+    /** The archive bytes {@link #runtimeDir} will read, or 0 when the runtime is already unpacked. */
+    public static long runtimeUnpackSize(Context context, String runtimeZipSha256) throws IOException {
+        if (new File(new File(context.getNoBackupFilesDir(), LOADER_TREES), runtimeZipSha256).isDirectory()) return 0;
+        try (AssetFileDescriptor fd = context.getAssets().openFd(RUNTIME_ASSET)) {
+            return fd.getLength();
+        }
+    }
+
+    public static File runtimeDir(Context context, String runtimeZipSha256, LongConsumer read) throws IOException {
+        return runtimeDir(context.getNoBackupFilesDir(), runtimeZipSha256,
+                Download.counting(() -> context.getAssets().open(RUNTIME_ASSET), read));
     }
 
     static File runtimeDir(File root, String sha256, Download.Source asset) throws IOException {
-        File tree = install(new File(root, "loader"), sha256, tmp -> unpackRuntime(asset, tmp));
+        File tree = install(new File(root, LOADER_TREES), sha256, tmp -> unpackRuntime(asset, tmp));
         File[] legacy = root.listFiles(file -> file.isFile() && file.getName().endsWith(LEGACY_RUNTIME_SUFFIX));
         if (legacy != null) for (File file : legacy) file.delete();
         return tree;
     }
 
     public static File interopDir(File noBackup, File zip, String sha256) throws IOException {
-        return install(new File(noBackup, "interop-trees"), sha256, tmp -> unpackInterop(zip, tmp));
+        return install(new File(noBackup, INTEROP_TREES), sha256, tmp -> unpackInterop(zip, tmp));
+    }
+
+    public static File interopDir(File noBackup, CarriedPackage carried, String sha256, LongConsumer read)
+            throws IOException {
+        return install(new File(noBackup, INTEROP_TREES), sha256,
+                tmp -> carried.unpack((name, in) -> Files.copy(in, interopFile(tmp, name).toPath()), read));
+    }
+
+    public static boolean hasInterop(File noBackup, String sha256) {
+        return new File(new File(noBackup, INTEROP_TREES), sha256).isDirectory();
+    }
+
+    private static File interopFile(File tree, String name) throws ZipException {
+        String relative = name.startsWith(INTEROP_PREFIX) ? name.substring(INTEROP_PREFIX.length()) : "";
+        if (!SafeNames.isFileName(relative)) throw new ZipException("The Interop Package holds " + name);
+        return new File(tree, relative);
     }
 
     private interface Archive {
@@ -110,9 +139,7 @@ public final class RuntimeFiles {
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
-                String relative = name.startsWith(INTEROP_PREFIX) ? name.substring(INTEROP_PREFIX.length()) : "";
-                if (!SafeNames.isFileName(relative)) throw new ZipException("The Interop Package holds " + name);
-                File file = new File(tmp, relative);
+                File file = interopFile(tmp, name);
                 try (CheckedInputStream in = new CheckedInputStream(archive.getInputStream(entry), new CRC32())) {
                     long size = Files.copy(in, file.toPath());
                     if (size != entry.getSize() || in.getChecksum().getValue() != entry.getCrc()) {

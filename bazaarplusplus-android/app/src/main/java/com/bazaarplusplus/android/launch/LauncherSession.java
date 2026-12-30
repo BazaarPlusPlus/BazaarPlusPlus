@@ -134,13 +134,23 @@ final class LauncherSession {
                 launch.prepare(current.inputs(), new BppLaunch.Progress() {
                     @Override
                     public void preparing() {
-                        post(() -> show(LauncherScreen.launching(currentFacts, null)));
+                        post(() -> LauncherSession.this.show(LauncherScreen.launching(currentFacts, null)));
                     }
 
                     @Override
                     public void downloading(boolean interop, long received, long total) {
-                        post(() -> show(LauncherScreen.launching(currentFacts,
-                                new LauncherScreen.Progress(interop, received, total))));
+                        show(interop ? LauncherScreen.Progress.Kind.INTEROP : LauncherScreen.Progress.Kind.PLUGIN,
+                                received, total);
+                    }
+
+                    @Override
+                    public void unpacking(int percent) {
+                        show(LauncherScreen.Progress.Kind.UNPACK, percent, 100);
+                    }
+
+                    private void show(LauncherScreen.Progress.Kind kind, long received, long total) {
+                        post(() -> LauncherSession.this.show(LauncherScreen.launching(currentFacts,
+                                new LauncherScreen.Progress(kind, received, total))));
                     }
                 });
                 post(() -> {

@@ -7,11 +7,14 @@ import com.bazaarplusplus.android.game.GameSession;
 import com.bazaarplusplus.android.game.InstalledGame;
 import com.bazaarplusplus.android.loader.RuntimeFacts;
 import com.bazaarplusplus.android.loader.RuntimeFiles;
+import com.bazaarplusplus.android.release.CarriedPackage;
 import com.bazaarplusplus.android.release.CarriedRelease;
 import com.bazaarplusplus.android.release.Download;
 import com.bazaarplusplus.android.release.PlatformManifest;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.function.LongConsumer;
 
 final class AndroidLaunchHost implements LaunchHost {
     private final Context context;
@@ -31,12 +34,17 @@ final class AndroidLaunchHost implements LaunchHost {
 
     @Override
     public Download.Source source(PlatformManifest.Artifact file) {
-        return CarriedRelease.source(context.getAssets(), file);
+        return Download.http(file.url);
     }
 
     @Override
-    public boolean hasCarried(PlatformManifest.Artifact file) {
-        return CarriedRelease.hasAsset(context.getAssets(), file);
+    public CarriedPackage carried(PlatformManifest.Artifact file) throws IOException {
+        return CarriedRelease.find(context.getAssets(), file);
+    }
+
+    @Override
+    public long runtimeUnpackSize() throws IOException {
+        return RuntimeFiles.runtimeUnpackSize(context, runtime.runtimeZipSha256);
     }
 
     @Override
@@ -56,10 +64,10 @@ final class AndroidLaunchHost implements LaunchHost {
     }
 
     @Override
-    public void prepareGame(File interopDir) throws Exception {
+    public void prepareGame(File interopDir, LongConsumer runtimeRead) throws Exception {
         long appVersionCode = BuildConfigFacts.versionCode(context);
         GameSession.prepare(context, game, new GameSession.Inputs(RuntimeFiles.bridgeDex(context, appVersionCode),
-                RuntimeFiles.runtimeDir(context, runtime.runtimeZipSha256), interopDir));
+                RuntimeFiles.runtimeDir(context, runtime.runtimeZipSha256, runtimeRead), interopDir));
     }
 
     @Override

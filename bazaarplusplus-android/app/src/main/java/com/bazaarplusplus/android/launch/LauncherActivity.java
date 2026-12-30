@@ -276,7 +276,11 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         bar.setVisibility(View.VISIBLE);
         bar.setProgress(progress.percent());
         meta.setVisibility(View.VISIBLE);
-        meta.setText(getString(progress.interop ? R.string.progress_interop : R.string.progress_plugin,
+        if (progress.kind == LauncherScreen.Progress.Kind.UNPACK) {
+            meta.setText(R.string.progress_unpack);
+            return;
+        }
+        meta.setText(getString(progress.kind == LauncherScreen.Progress.Kind.INTEROP ? R.string.progress_interop : R.string.progress_plugin,
                 getString(R.string.size_mb, progress.received / 1e6), getString(R.string.size_mb, progress.total / 1e6)));
     }
 
@@ -448,6 +452,8 @@ public final class LauncherActivity extends Activity implements LauncherSession.
                 return R.string.status_preparing;
             case DOWNLOADING:
                 return R.string.status_downloading;
+            case UNPACKING:
+                return R.string.status_unpacking;
             case READY:
                 return R.string.status_ready;
             case WAITING:

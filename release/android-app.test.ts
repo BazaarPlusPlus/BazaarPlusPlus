@@ -12,17 +12,19 @@ import {
   UPDATER_ASSET,
   buildInteropPackage,
   buildRuntimeZip,
-  compressRuntimeZip,
+  compressZip,
   loaderInteropRoots,
   payloadInteropRoots,
   devSignInterop,
-  stageAndroidAppRuntime
+  stageAndroidAppRuntime,
+  stageCarriedRelease
 } from './android-app.ts';
 import { adaptationPaths, type AndroidBuildRecord } from './android-release.ts';
 import { WORKSPACE_ROOT } from './product.ts';
 import { interopStatement } from './android-interop.ts';
 import { platformInventory } from './payload-inventory.ts';
-import { readZipEntries } from './payload-zip.ts';
+import { buildZipBuffer, readZipEntries } from './payload-zip.ts';
+import type { AndroidCarriedRelease } from './manifest.ts';
 
 const sha256 = (bytes: string | NodeJS.ArrayBufferView): string =>
   crypto.createHash('sha256').update(bytes).digest('hex');
@@ -152,7 +154,7 @@ test('the runtime archive compresses across files', () => {
     'BazaarPlusPlus.Updater.dll',
     'u'
   );
-  const archive = compressRuntimeZip(
+  const archive = compressZip(
     buildRuntimeZip({ loaderPath: loader, updaterDll })
   );
   expect(archive.length).toBeGreaterThan(100_000);
@@ -161,19 +163,129 @@ test('the runtime archive compresses across files', () => {
 
 test('compressing the runtime ignores the xz settings of the shell and names a missing xz', () => {
   const zip = Buffer.from('runtime bytes '.repeat(500));
-  const expected = compressRuntimeZip(zip);
+  const expected = compressZip(zip);
   vi.stubEnv('XZ_DEFAULTS', '--check=none');
   vi.stubEnv('XZ_OPT', '--format=lzma');
   try {
-    expect(compressRuntimeZip(zip).equals(expected)).toBe(true);
+    expect(compressZip(zip).equals(expected)).toBe(true);
   } finally {
     vi.unstubAllEnvs();
   }
   expect(unxz(expected).equals(zip)).toBe(true);
   expect(() =>
-    compressRuntimeZip(zip, path.join(tempDir('no-xz'), 'xz'))
+    compressZip(zip, { xz: path.join(tempDir('no-xz'), 'xz') })
   ).toThrow(/needs the xz command/);
 });
+
+const CARRIED_FIXTURE = path.join(
+  WORKSPACE_ROOT,
+  'release/fixtures/android-carried-packages'
+);
+
+function carriedZips(packages: Record<string, string>[]) {
+  const dir = tempDir('packages');
+  return packages.map((files, index) => {
+    const file = path.join(dir, `${index}.zip`);
+    fs.writeFileSync(
+      file,
+      buildZipBuffer(
+        Object.entries(files).map(([name, text]) => ({
+          name,
+          data: Buffer.from(text)
+        }))
+      )
+    );
+    return { file, sha256: sha256(fs.readFileSync(file)) };
+  });
+}
+
+test('the carried archives hold every package and store a shared file once', () => {
+  const interop = 'assets/LemonLoader/runtime/interop';
+  const outDir = tempDir('carried');
+  const release = { version: '1.2.3' } as unknown as AndroidCarriedRelease;
+  stageCarriedRelease({
+    outDir,
+    release,
+    interop: carriedZips([
+      {
+        [`${interop}/Assembly-CSharp.dll`]: 'publisher proxies',
+        [`${interop}/Il2Cppmscorlib.dll`]: 'shared corlib'
+      },
+      {
+        [`${interop}/Assembly-CSharp.dll`]: 'play proxies',
+        [`${interop}/Il2Cppmscorlib.dll`]: 'shared corlib'
+      }
+    ]),
+    managed: carriedZips([
+      {
+        'manifest.txt': 'version 1',
+        'files/MelonLoader/Mods/Core.dll': 'core'
+      },
+      { 'manifest.txt': 'version 2', 'files/MelonLoader/Mods/Core.dll': 'core' }
+    ])
+  });
+  const dir = path.join(outDir, 'assets/bpp-release');
+  expect(fs.readdirSync(dir).sort()).toEqual([
+    'interop.zip.xz',
+    'managed.zip.xz',
+    'packages.json',
+    'release.json'
+  ]);
+  const interopEntries = readZipEntries(
+    unxz(fs.readFileSync(path.join(dir, 'interop.zip.xz')))
+  );
+  expect(
+    interopEntries.map(({ name, data }) => [name, String(data)]).sort()
+  ).toEqual(
+    [
+      ['Assembly-CSharp.dll', 'publisher proxies'],
+      ['Assembly-CSharp.dll', 'play proxies'],
+      ['Il2Cppmscorlib.dll', 'shared corlib']
+    ]
+      .map(([name, text]) => [`${interop}/${name}/${sha256(text!)}`, text])
+      .sort()
+  );
+  // CarriedPackageTest reads the same fixture. Another xz version may write other archive bytes.
+  if (process.env.BPP_UPDATE_GOLDENS === '1')
+    for (const name of ['interop.zip.xz', 'managed.zip.xz', 'packages.json']) {
+      fs.mkdirSync(CARRIED_FIXTURE, { recursive: true });
+      fs.copyFileSync(path.join(dir, name), path.join(CARRIED_FIXTURE, name));
+    }
+  const read = (root: string, name: string) =>
+    fs.readFileSync(path.join(root, name));
+  expect(String(read(dir, 'packages.json'))).toBe(
+    String(read(CARRIED_FIXTURE, 'packages.json'))
+  );
+  for (const name of ['interop.zip.xz', 'managed.zip.xz'])
+    expect(
+      unxz(read(dir, name)).equals(unxz(read(CARRIED_FIXTURE, name)))
+    ).toBe(true);
+});
+
+test('the carried archives match versions of a file 10 MB apart and refuse a mislabelled package', () => {
+  // Entropy with a different start, as two builds of one interop assembly have.
+  const noise = crypto.randomBytes(5_000_000).toString('hex');
+  const packages = carriedZips([
+    { 'large.dll': `publisher ${noise}` },
+    { 'large.dll': `play ${noise}` }
+  ]);
+  const outDir = tempDir('carried-large');
+  const release = {} as AndroidCarriedRelease;
+  stageCarriedRelease({ outDir, release, interop: packages, managed: [] });
+  const size = fs.statSync(
+    path.join(outDir, 'assets/bpp-release/interop.zip.xz')
+  ).size;
+  expect(size).toBeGreaterThan(5_000_000);
+  expect(size).toBeLessThan(6_500_000);
+  expect(() =>
+    stageCarriedRelease({
+      outDir,
+      release,
+      interop: [],
+      managed: [{ file: packages[0]!.file, sha256: packages[1]!.sha256 }]
+    })
+  ).toThrow(/is not the package/);
+}, 60_000);
 
 test('the Payload Inventory names the APK paths of what staging writes', () => {
   const outDir = path.join(tempDir('inventory'), 'runtime');
