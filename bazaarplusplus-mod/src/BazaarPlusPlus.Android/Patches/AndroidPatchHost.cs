@@ -54,6 +54,75 @@ internal static class AndroidPatchHost
     internal static void NotifyHapticQuickConfirmEnded() =>
         Game.Haptics.AndroidHapticsObserver.NotifyQuickConfirmEnded();
 
+    internal static void NotifyHapticCardLanded(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.AndroidHapticsObserver.NotifyCardLanded(cardSize, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticPortraitAppeared() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyPortraitAppeared();
+
+    internal static void NotifyHapticEncounterClickSlam(
+        long slamDelayMs,
+        Func<bool>? isValid = null
+    ) => Game.Haptics.AndroidHapticsObserver.NotifyEncounterClickSlam(slamDelayMs, isValid);
+
+    internal static void NotifyHapticSkillPurchaseFly(
+        int skillTier,
+        Func<bool>? isValid = null,
+        bool isFusion = false,
+        string? skillTemplateId = null
+    ) =>
+        Game.Haptics.AndroidHapticsObserver.NotifySkillPurchaseFly(
+            skillTier,
+            isValid,
+            isFusion,
+            skillTemplateId
+        );
+
+    internal static void NotifyHapticSkillUpgraded(
+        string? skillTemplateId = null,
+        bool suppressedByBoardAnim = false
+    ) =>
+        Game.Haptics.AndroidHapticsObserver.NotifySkillUpgraded(
+            skillTemplateId,
+            suppressedByBoardAnim
+        );
+
+    internal static void NotifyHapticCardCarpetPurchaseFly(
+        int cardSize,
+        Func<bool>? isValid = null
+    ) => Game.Haptics.AndroidHapticsObserver.NotifyCardCarpetPurchaseFly(cardSize, isValid);
+
+    internal static void NotifyHapticCardStashPurchaseFly(Func<bool>? isValid = null) =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCardStashPurchaseFly(isValid);
+
+    internal static void NotifyHapticCardStashFlash() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCardStashFlash();
+
+    internal static void NotifyHapticFusionBurst() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyFusionBurst();
+
+    internal static void NotifyHapticHeavyBoardSlam(int cardSize) =>
+        Game.Haptics.AndroidHapticsObserver.NotifyHeavyBoardSlam(cardSize);
+
+    internal static void NotifyHapticCardUpgraded() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCardUpgraded();
+
+    internal static void NotifyHapticCardEnchanted() =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCardEnchanted();
+
+    internal static void NotifyHapticCombatHitStun(
+        float travelTimeSec,
+        float pctHpLost,
+        bool isLethal
+    ) =>
+        Game.Haptics.AndroidHapticsObserver.NotifyCombatHitStun(travelTimeSec, pctHpLost, isLethal);
+
+    internal static void NotifyHapticLevelUpStarted(Func<bool>? isValid = null) =>
+        Game.Haptics.AndroidHapticsObserver.NotifyLevelUpStarted(isValid);
+
     public static void Install(
         HarmonyLib.Harmony harmony,
         AndroidPatchMode mode,

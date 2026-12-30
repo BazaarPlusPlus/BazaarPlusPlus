@@ -32,6 +32,12 @@ public final class HapticsBridge {
     static final int CUE_COMBAT_IMPACT_LOSS = 9;
     static final int CUE_VICTORY_BANNER = 10;
     static final int CUE_DEFEAT_BANNER = 11;
+    static final int CUE_STORAGE_OPEN = 12;
+    static final int CUE_STORAGE_CLOSE = 13;
+    static final int CUE_CARD_LAND = 14;
+    static final int CUE_BOARD_SLAM = 15;
+    static final int CUE_SKILL_SLAM = 16;
+    static final int CUE_COMBAT_HEAVY_HIT = 17;
     static final long MAX_DISPATCH_AGE_MS = 150L;
 
     private static final Object LOCK = new Object();
@@ -169,6 +175,26 @@ public final class HapticsBridge {
                 return sdkInt >= Build.VERSION_CODES.R
                         ? HapticFeedbackConstants.REJECT
                         : HapticFeedbackConstants.LONG_PRESS;
+            case CUE_STORAGE_OPEN:
+                return sdkInt >= Build.VERSION_CODES.R
+                        ? HapticFeedbackConstants.GESTURE_START
+                        : HapticFeedbackConstants.VIRTUAL_KEY;
+            case CUE_STORAGE_CLOSE:
+                return sdkInt >= Build.VERSION_CODES.R
+                        ? HapticFeedbackConstants.GESTURE_END
+                        : HapticFeedbackConstants.VIRTUAL_KEY;
+            case CUE_CARD_LAND:
+                return sdkInt >= Build.VERSION_CODES.R
+                        ? HapticFeedbackConstants.GESTURE_END
+                        : HapticFeedbackConstants.KEYBOARD_TAP;
+            case CUE_BOARD_SLAM:
+                return HapticFeedbackConstants.LONG_PRESS;
+            case CUE_SKILL_SLAM:
+                return sdkInt >= Build.VERSION_CODES.R
+                        ? HapticFeedbackConstants.CONFIRM
+                        : HapticFeedbackConstants.VIRTUAL_KEY;
+            case CUE_COMBAT_HEAVY_HIT:
+                return HapticFeedbackConstants.LONG_PRESS;
             default:
                 return -1;
         }

@@ -16,6 +16,8 @@ internal sealed class AndroidHapticsSink : IHapticFeedbackSink
     private bool _probed;
     private bool _available;
     private bool _loggedUnavailable;
+    private IntPtr _triggerMethodId;
+    private Il2CppStructArray<jvalue>? _args;
 
     public bool IsAvailable
     {
@@ -28,9 +30,11 @@ internal sealed class AndroidHapticsSink : IHapticFeedbackSink
 
     public void Prepare(HapticCue cue) { }
 
-    public void Trigger(HapticCue cue)
+    public void Trigger(HapticCue cue, float intensityScale = 1f, float sharpnessBias = 0f)
     {
-        if (!IsAvailable)
+        _ = intensityScale;
+        _ = sharpnessBias;
+        if (!IsAvailable || _triggerMethodId == IntPtr.Zero)
             return;
 
         var bridge = IntPtr.Zero;
@@ -42,19 +46,9 @@ internal sealed class AndroidHapticsSink : IHapticFeedbackSink
                 MarkUnavailable("class_missing");
                 return;
             }
-            var method = AndroidJNISafe.GetStaticMethodID(
-                bridge,
-                TriggerMethodName,
-                TriggerMethodSignature
-            );
-            if (method == IntPtr.Zero)
-            {
-                MarkUnavailable("method_missing");
-                return;
-            }
-            var args = new Il2CppStructArray<jvalue>(1L);
-            args[0] = new jvalue { i = (int)cue };
-            _ = AndroidJNISafe.CallStaticBooleanMethod(bridge, method, args);
+            _args ??= new Il2CppStructArray<jvalue>(1L);
+            _args[0] = new jvalue { i = (int)cue };
+            _ = AndroidJNISafe.CallStaticBooleanMethod(bridge, _triggerMethodId, _args);
         }
         catch (Exception)
         {
@@ -92,6 +86,7 @@ internal sealed class AndroidHapticsSink : IHapticFeedbackSink
                 MarkUnavailable("method_missing");
                 return;
             }
+            _triggerMethodId = method;
             _available = true;
         }
         catch (Exception)

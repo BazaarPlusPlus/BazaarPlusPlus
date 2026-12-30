@@ -83,6 +83,12 @@ public final class HapticsBridgeTest {
         assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, HapticsBridge.resolveEffect(HapticsBridge.CUE_COMBAT_IMPACT_LOSS, Build.VERSION_CODES.R));
         assertEquals(HapticFeedbackConstants.CONFIRM, HapticsBridge.resolveEffect(HapticsBridge.CUE_VICTORY_BANNER, Build.VERSION_CODES.R));
         assertEquals(HapticFeedbackConstants.REJECT, HapticsBridge.resolveEffect(HapticsBridge.CUE_DEFEAT_BANNER, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.GESTURE_START, HapticsBridge.resolveEffect(HapticsBridge.CUE_STORAGE_OPEN, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.GESTURE_END, HapticsBridge.resolveEffect(HapticsBridge.CUE_STORAGE_CLOSE, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.GESTURE_END, HapticsBridge.resolveEffect(HapticsBridge.CUE_CARD_LAND, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_BOARD_SLAM, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.CONFIRM, HapticsBridge.resolveEffect(HapticsBridge.CUE_SKILL_SLAM, Build.VERSION_CODES.R));
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_COMBAT_HEAVY_HIT, Build.VERSION_CODES.R));
     }
 
     @Test
@@ -93,7 +99,14 @@ public final class HapticsBridgeTest {
         assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_SOFT_REJECT, Build.VERSION_CODES.Q));
         assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, HapticsBridge.resolveEffect(HapticsBridge.CUE_VICTORY_BANNER, Build.VERSION_CODES.Q));
         assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_DEFEAT_BANNER, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, HapticsBridge.resolveEffect(HapticsBridge.CUE_STORAGE_OPEN, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, HapticsBridge.resolveEffect(HapticsBridge.CUE_STORAGE_CLOSE, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, HapticsBridge.resolveEffect(HapticsBridge.CUE_CARD_LAND, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_BOARD_SLAM, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, HapticsBridge.resolveEffect(HapticsBridge.CUE_SKILL_SLAM, Build.VERSION_CODES.Q));
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, HapticsBridge.resolveEffect(HapticsBridge.CUE_COMBAT_HEAVY_HIT, Build.VERSION_CODES.Q));
         assertEquals(-1, HapticsBridge.resolveEffect(-1, Build.VERSION_CODES.R));
+        assertEquals(-1, HapticsBridge.resolveEffect(18, Build.VERSION_CODES.R));
         assertEquals(-1, HapticsBridge.resolveEffect(99, Build.VERSION_CODES.R));
     }
 
