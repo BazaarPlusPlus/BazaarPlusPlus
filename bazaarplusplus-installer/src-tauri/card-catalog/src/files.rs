@@ -54,16 +54,14 @@ impl Asset<'_> {
             &hex(&Sha256::digest(data))[..DIGEST_LEN]
         );
         let path = output.join(&filename);
-        if path.exists() {
+        if std::fs::read(&path).is_ok_and(|existing| existing == data) {
             return Ok(filename);
         }
         let mut tmp = tempfile::NamedTempFile::new_in(output)?;
         tmp.write_all(data)?;
-        match tmp.persist_noclobber(&path) {
-            Ok(_) => Ok(filename),
-            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(filename),
-            Err(err) => Err(err.error.into()),
-        }
+        // A corrupt file can already occupy the correct content address.
+        tmp.persist(&path)?;
+        Ok(filename)
     }
 }
 

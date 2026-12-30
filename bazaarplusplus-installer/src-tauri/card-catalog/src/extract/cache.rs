@@ -1,6 +1,8 @@
 use super::{Asset, Bucket, Described, EncounterArt, HeroIcons, Inputs};
+use crate::json::hex;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
@@ -72,8 +74,32 @@ impl ArtCache {
     }
 
     fn verify(&mut self, dir: &Path) {
-        let exists =
-            |kind: Asset<'_>, file: &str| kind.digest(file).is_some() && dir.join(file).is_file();
+        // Avoid re-reading the whole art directory on every hotfix. Files
+        // written since the manifest must still match their content address.
+        let saved = dir
+            .join(ART_CACHE_FILE)
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok();
+        let exists = |kind: Asset<'_>, file: &str| {
+            let Some(digest) = kind.digest(file) else {
+                return false;
+            };
+            let path = dir.join(file);
+            let Ok(meta) = path.metadata() else {
+                return false;
+            };
+            if !meta.is_file() {
+                return false;
+            }
+            if saved
+                .zip(meta.modified().ok())
+                .is_some_and(|(saved, modified)| modified < saved)
+            {
+                return true;
+            }
+            std::fs::read(path).is_ok_and(|data| hex(&Sha256::digest(data)).starts_with(digest))
+        };
         let art = |file: &String| exists(Asset::Art, file);
         self.cards_by_art.retain(|_, file| art(file));
         self.fx_by_art.retain(|key, fx| {
