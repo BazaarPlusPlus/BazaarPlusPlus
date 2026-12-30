@@ -1,13 +1,101 @@
 #nullable enable
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.ChineseTranslations;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Settings;
+using BazaarPlusPlus.Localization;
 using Xunit;
 
 namespace SettingsDockCore.Tests;
 
 public sealed class SettingsSectionRulesTests
 {
+    [Theory]
+    [InlineData(GhostPushUiState.Unavailable, false, false, false, "", "", "")]
+    [InlineData(GhostPushUiState.Disabled, true, false, true, "", "", "")]
+    [InlineData(GhostPushUiState.Enabled, true, true, true, "", "", "")]
+    [InlineData(
+        GhostPushUiState.Enabling,
+        true,
+        true,
+        false,
+        " (Enabling...)",
+        "（开启中…）",
+        "（開啟中…）"
+    )]
+    [InlineData(
+        GhostPushUiState.Disabling,
+        true,
+        false,
+        false,
+        " (Disabling...)",
+        "（关闭中…）",
+        "（關閉中…）"
+    )]
+    [InlineData(
+        GhostPushUiState.SignInRequired,
+        true,
+        false,
+        false,
+        " (Sign in to enable)",
+        "（请先登录游戏）",
+        "（請先登入遊戲）"
+    )]
+    [InlineData(
+        GhostPushUiState.PermissionDenied,
+        true,
+        false,
+        true,
+        " (Allow notifications in iOS Settings)",
+        "（请在系统设置中允许通知）",
+        "（請在系統設定中允許通知）"
+    )]
+    [InlineData(
+        GhostPushUiState.ConflictOtherDevice,
+        true,
+        false,
+        true,
+        " (Active on another device — toggle to switch)",
+        "（已在其他设备开启，开启将切换至本机）",
+        "（已在其他裝置開啟，開啟將切換至本機）"
+    )]
+    public void GhostPushRow(
+        GhostPushUiState state,
+        bool visible,
+        bool on,
+        bool interactive,
+        string en,
+        string hans,
+        string hant
+    )
+    {
+        bool? written = null;
+        var entry = new GhostPushSettingsDockEntry(() => state, value => written = value);
+        var row = entry.Build(new BppSettings(new MemoryStore(), SettingsPlatform.Mobile));
+        var resolved = BppSettingsSectionRules.Resolve(row, "en");
+        Assert.Equal(36, entry.Order);
+        Assert.Equal("GhostPushNotifications", resolved.Key);
+        Assert.Equal(visible, resolved.Visible);
+        Assert.Equal(on, resolved.ToggleOn);
+        Assert.Equal(interactive, resolved.Interactable);
+        Assert.Equal("Ghost Battle Push" + en, resolved.Label);
+        Assert.Equal("幽灵战报推送" + hans, BppSettingsSectionRules.Resolve(row, "zh-Hans").Label);
+        try
+        {
+            L.Install(() => "zh-Hant", () => BppChineseLocaleMode.Taiwan);
+            Assert.Equal(
+                "幽靈戰報推播" + hant,
+                BppSettingsSectionRules.Resolve(row, "zh-Hant").Label
+            );
+        }
+        finally
+        {
+            L.Install(() => string.Empty, () => BppChineseLocaleMode.Mainland);
+        }
+        row.WriteToggle!(!on);
+        Assert.Equal(!on, written);
+    }
+
     [Fact]
     public void Rows_are_ordered_by_control_kind_and_keep_catalog_order_inside_a_kind()
     {

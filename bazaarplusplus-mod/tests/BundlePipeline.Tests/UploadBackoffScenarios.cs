@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using BazaarPlusPlus.Core.Events;
+using BazaarPlusPlus.Core.GameAuth;
 using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.ModApi.Clients;
@@ -25,6 +26,116 @@ public sealed class UploadBackoffScenarios : IDisposable
     {
         SqliteConnection.ClearAllPools();
         Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public async Task UploadAuthReusesOnlyFreshMatchingSessions()
+    {
+        string account = "104";
+        using var h = new Harness(
+            _root,
+            ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"],
+            Accepted,
+            () => new(account, BppGameAuthSnapshot.ForSdk("game-token"))
+        );
+        await h.AttemptAsync();
+        h.Advance(TimeSpan.FromSeconds(299));
+        await h.AttemptAsync();
+        h.Advance(TimeSpan.FromSeconds(1));
+        await h.AttemptAsync();
+        account = "207";
+        await h.AttemptAsync();
+        Assert.Equal(new[] { "104", "104", "207" }, h.Handler.Exchanges);
+        Assert.Equal(
+            new[]
+            {
+                "Bearer bppg1.1",
+                "Bearer bppg1.1",
+                "Bearer bppg1.1",
+                "Bearer bppg1.1",
+                "Bearer bppg1.1",
+                "Bearer bppg1.1",
+                "Bearer bppg1.2",
+                "Bearer bppg1.2",
+                "Bearer bppg1.2",
+                "Bearer bppg1.3",
+            },
+            h.Handler.Bearers
+        );
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("timeout")]
+    [InlineData("mismatch")]
+    public async Task UploadAuthFailureStillUploadsAndBacksOff(string failure)
+    {
+        using var h = new Harness(
+            _root,
+            ["a", "b", "c", "d", "e", "f", "g"],
+            Accepted,
+            () => new("781", BppGameAuthSnapshot.ForSdk("game-token"))
+        );
+        h.Handler.Failure = failure;
+        await h.AttemptAsync();
+        h.Handler.Failure = null;
+        h.Advance(TimeSpan.FromSeconds(59));
+        await h.AttemptAsync();
+        Assert.Equal(6, h.Handler.Bearers.Count);
+        Assert.All(h.Handler.Bearers, Assert.Null);
+        Assert.Single(h.Handler.Exchanges);
+        h.Advance(TimeSpan.FromSeconds(1));
+        await h.AttemptAsync();
+        Assert.Equal("Bearer bppg1.2", h.Handler.Bearers.Last());
+    }
+
+    [Theory]
+    [InlineData(null, "valid")]
+    [InlineData("  ", "valid")]
+    [InlineData("00000000-0000-0000-0000-000000000000", "valid")]
+    [InlineData("128", "  ")]
+    public async Task UploadAuthMissingSkipsExchange(string? account, string token)
+    {
+        using var h = new Harness(
+            _root,
+            ["k"],
+            Accepted,
+            () => UploadAuthSnapshot.Create(account, BppGameAuthSnapshot.ForSdk(token))
+        );
+        await h.AttemptAsync();
+        Assert.Empty(h.Handler.Exchanges);
+        Assert.Null(Assert.Single(h.Handler.Bearers));
+    }
+
+    [Fact]
+    public void UploadAuthReaderRunsOnlyOnStartingTick()
+    {
+        var reads = new List<int>();
+        using var h = new Harness(
+            _root,
+            ["r"],
+            Accepted,
+            () =>
+            {
+                reads.Add(Environment.CurrentManagedThreadId);
+                throw new InvalidOperationException();
+            }
+        );
+        var runner = new StartupUploadAttemptRunner(
+            new UploadFeedLogState(),
+            h.Session.CaptureUploadAuth
+        );
+        var gate = new StartupUploadAttemptGate(7);
+        void Tick(float now, bool live, bool defer) =>
+            runner.Tick(gate, now, live, h.Session.RunAttemptAsync, CancellationToken.None, defer);
+        Tick(4, false, false);
+        Tick(8, true, false);
+        Tick(9, false, true);
+        Assert.Empty(reads);
+        Tick(10, false, false);
+        Assert.Equal(Environment.CurrentManagedThreadId, Assert.Single(reads));
+        Assert.True(runner.TryDrainPendingTaskOnShutdown(TimeSpan.FromSeconds(5)));
+        Assert.Null(Assert.Single(h.Handler.Bearers));
     }
 
     [Fact]
@@ -295,7 +406,15 @@ public sealed class UploadBackoffScenarios : IDisposable
         private readonly BundleUploadFeed.Session _session;
         private readonly IDisposable? _armSubscription;
 
-        internal Harness(string root, string[] bundleIds, Func<string, object> answer)
+        internal BundleUploadFeed.Session Session => _session;
+        internal ScriptedHandler Handler => _handler;
+
+        internal Harness(
+            string root,
+            string[] bundleIds,
+            Func<string, object> answer,
+            Func<UploadAuthSnapshot?>? readUploadAuth = null
+        )
         {
             Directory.CreateDirectory(root);
             _database = Path.Combine(root, "queue.db");
@@ -328,11 +447,14 @@ public sealed class UploadBackoffScenarios : IDisposable
                 }
             }
             _files = new CountingFiles(files);
-            _handler = new ScriptedHandler(bundleId =>
-            {
-                Now += RequestDuration;
-                return answer(bundleId);
-            });
+            _handler = new ScriptedHandler(
+                () => Now,
+                bundleId =>
+                {
+                    Now += RequestDuration;
+                    return answer(bundleId);
+                }
+            );
             _services = new TestServices(new TestPaths(root));
             _session = new BundleUploadFeed.Session(
                 _services,
@@ -348,7 +470,8 @@ public sealed class UploadBackoffScenarios : IDisposable
                 store,
                 _files,
                 () => Now,
-                () => 0.5
+                () => 0.5,
+                readUploadAuth
             );
             _armSubscription = _session.SubscribeArmSignals();
         }
@@ -364,8 +487,11 @@ public sealed class UploadBackoffScenarios : IDisposable
         internal void Publish<TEvent>(TEvent eventData)
             where TEvent : class => _services.EventBus.Publish(eventData);
 
-        internal Task<UploadAttemptResult> AttemptAsync() =>
-            _session.RunAttemptAsync(CancellationToken.None);
+        internal Task<UploadAttemptResult> AttemptAsync()
+        {
+            _session.CaptureUploadAuth();
+            return _session.RunAttemptAsync(CancellationToken.None);
+        }
 
         internal void ExpectDeferred(UploadAttemptResult result, int requests, int reads)
         {
@@ -418,8 +544,12 @@ public sealed class UploadBackoffScenarios : IDisposable
         }
     }
 
-    private sealed class ScriptedHandler(Func<string, object> answer) : HttpMessageHandler
+    private sealed class ScriptedHandler(Func<DateTimeOffset> clock, Func<string, object> answer)
+        : HttpMessageHandler
     {
+        internal List<string?> Bearers { get; } = new();
+        internal List<string> Exchanges { get; } = new();
+        internal string? Failure { get; set; }
         internal List<string> Requests { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -427,6 +557,34 @@ public sealed class UploadBackoffScenarios : IDisposable
             CancellationToken cancellationToken
         )
         {
+            if (request.RequestUri!.AbsolutePath == "/ghost-battles/session")
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(
+                    await request.Content!.ReadAsStringAsync(cancellationToken)
+                );
+                var account = json.RootElement.GetProperty("game_account_id").GetString()!;
+                Exchanges.Add(account);
+                if (Failure == "http")
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                if (Failure == "timeout")
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        System.Text.Json.JsonSerializer.Serialize(
+                            new
+                            {
+                                session_token = "bppg1." + Exchanges.Count,
+                                account_id = Failure == "mismatch" ? "other" : account,
+                                expires_at_ms = clock().AddMinutes(10).ToUnixTimeMilliseconds(),
+                            }
+                        ),
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                };
+            }
+            Bearers.Add(request.Headers.Authorization?.ToString());
             var bundleId = Encoding.UTF8.GetString(
                 await request.Content!.ReadAsByteArrayAsync(cancellationToken)
             );

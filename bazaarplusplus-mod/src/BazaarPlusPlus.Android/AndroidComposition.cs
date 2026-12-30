@@ -269,7 +269,12 @@ internal sealed class AndroidComposition
             _core.Services,
             ReleaseManifestEndpoints.AndroidPlatformKey,
             nowSeconds,
-            DatabaseOptions
+            DatabaseOptions,
+            readUploadAuth: () =>
+                UploadAuthSnapshot.Create(
+                    AndroidHistoryPorts.ProfileAccountId(),
+                    AndroidHistoryPorts.ReadGameAuthSnapshot()
+                )
         );
     }
 

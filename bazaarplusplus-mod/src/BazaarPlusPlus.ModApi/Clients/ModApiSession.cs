@@ -53,13 +53,33 @@ public sealed class ModApiSession : IDisposable
         string expectedRunId,
         CancellationToken cancellationToken
     ) =>
+        UploadBundleAsync(
+            sealedFile,
+            contentLength,
+            contentDigest,
+            expectedBundleId,
+            expectedRunId,
+            cancellationToken,
+            null
+        );
+
+    public Task<BundleUploadResponse> UploadBundleAsync(
+        Stream sealedFile,
+        long contentLength,
+        string contentDigest,
+        string expectedBundleId,
+        string expectedRunId,
+        CancellationToken cancellationToken,
+        string? authorizationBearer = null
+    ) =>
         _bundleUpload.UploadAsync(
             sealedFile,
             contentLength,
             contentDigest,
             expectedBundleId,
             expectedRunId,
-            cancellationToken
+            cancellationToken,
+            authorizationBearer
         );
 
     public Task<GhostSessionResult> CreateGhostSessionAsync(

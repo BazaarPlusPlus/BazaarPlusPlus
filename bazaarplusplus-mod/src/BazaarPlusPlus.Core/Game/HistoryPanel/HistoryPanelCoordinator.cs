@@ -27,6 +27,7 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     private readonly Action _requestPreviewRefresh;
     private readonly HistoryPanelReplayReturnPort _replayReturn;
     private readonly HistoryPanelSessionScope _session = new();
+    private string? _importedGhostBattle;
     private bool _replayReturnPending;
     private bool _launchingRun;
     private readonly Func<string, Task<bool>>? _launchFullRunReplay;
@@ -100,6 +101,10 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         return true;
     }
 
+    // A push is about to launch a replay. Defer archive reads until History has a live session.
+    public void TrackImportedGhostBattle(string localBattleId) =>
+        _importedGhostBattle = localBattleId;
+
     /// <summary>True signals a replay return so the Host can resume the previous selection, filters, and pages.</summary>
     public bool OnPanelShown()
     {
@@ -119,7 +124,12 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _state.ReplayActionBattleId = null;
         _state.ReplayFailureMessage = null;
         _state.FavoriteActionInProgress = false;
-        if (resumeSelection)
+        if (_importedGhostBattle is { } imported)
+        {
+            _importedGhostBattle = null;
+            OpenGhostBattleWithoutFullSync(imported);
+        }
+        else if (resumeSelection)
         {
             ClearTransientStatus();
             LoadArchive(

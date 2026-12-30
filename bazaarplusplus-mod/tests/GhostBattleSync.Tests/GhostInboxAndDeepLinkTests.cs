@@ -13,6 +13,7 @@ using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.PvpBattles;
+using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.ModApi.Clients;
 using Microsoft.Data.Sqlite;
@@ -718,7 +719,9 @@ public sealed class GhostInboxAndDeepLinkTests
             new HistoryPanelReplayReturnPort(() => { }, () => { }, () => null, () => true)
         );
 
-        coordinator.OpenGhostBattleWithoutFullSync(localId);
+        coordinator.TrackImportedGhostBattle(localId);
+        Assert.Equal(HistorySectionMode.Runs, state.SectionMode);
+        Assert.False(coordinator.OnPanelShown());
 
         Assert.Equal(HistorySectionMode.Ghost, state.SectionMode);
         Assert.Equal(GhostBattleFilter.All, state.GhostBattleFilter);
@@ -1205,6 +1208,74 @@ public sealed class GhostInboxAndDeepLinkTests
         }
     }
 
+    [Fact]
+    public void UploadAuthCacheDiscardsOldAccountResultsAndBackoff()
+    {
+        var cache = new UploadGhostSessionCache();
+        cache.ObserveAccount("alpha");
+        cache.Store("alpha", "bppg1.alpha", 800_000);
+        Assert.False(cache.ShouldExchange("alpha", 499_999, out var token));
+        Assert.Equal("bppg1.alpha", token);
+        Assert.True(cache.ShouldExchange("alpha", 500_000, out var expired));
+        Assert.Null(expired);
+        cache.Fail("alpha", 501_001);
+        Assert.False(cache.ShouldExchange("alpha", 561_000, out var failed));
+        Assert.Null(failed);
+        Assert.True(cache.ShouldExchange("alpha", 561_001, out _));
+        cache.ObserveAccount("beta");
+        cache.Store("alpha", "bppg1.stale", 999_000);
+        cache.Fail("alpha", 570_000);
+        Assert.True(cache.ShouldExchange("beta", 570_002, out var other));
+        Assert.Null(other);
+        cache.ObserveAccount("alpha");
+        Assert.True(cache.ShouldExchange("alpha", 570_003, out _));
+    }
+
+    [Fact]
+    public async Task PushToggleReplacesOnlyAfterAnAccountConflict()
+    {
+        using var push = new PushFixture();
+        var scheduler = push.Scheduler;
+        GhostPushUiState State() => scheduler.ReadUiState("100001");
+        push.Bridge.IsAvailable = false;
+        Assert.Equal(GhostPushUiState.Unavailable, State());
+        push.Bridge.IsAvailable = true;
+        Assert.Equal(GhostPushUiState.SignInRequired, scheduler.ReadUiState(null));
+        Assert.Equal(GhostPushUiState.Disabled, State());
+        push.Bridge.Permission = GhostPushPermissionState.Denied;
+        Assert.Equal(GhostPushUiState.PermissionDenied, State());
+        push.Bridge.Permission = GhostPushPermissionState.Authorized;
+        push.Response = Task.FromResult(PushFixture.Conflict());
+        Assert.True(scheduler.Toggle(true, "100001"));
+        Assert.Equal(GhostPushUiState.Enabling, State());
+        await push.Tick();
+        Assert.False(push.Requests.Single().Replace);
+        Assert.Equal(GhostPushUiState.ConflictOtherDevice, State());
+        Assert.Equal(GhostPushUiState.Disabled, scheduler.ReadUiState("100099"));
+        push.Response = Task.FromResult(PushFixture.Success());
+        Assert.True(scheduler.Toggle(true, "100001"));
+        await push.Tick();
+        Assert.True(push.Requests.Last().Replace);
+        Assert.Equal(GhostPushUiState.Enabled, State());
+        Assert.Equal(GhostPushUiState.Disabled, scheduler.ReadUiState("100099"));
+        var grant = push.Bridge.Stored!;
+        push.Bridge.Stored = grant with { ExpiresAtMs = 1780000000000 };
+        Assert.Equal(GhostPushUiState.Disabled, State());
+        push.Bridge.Stored = grant;
+        var revoked = new TaskCompletionSource<HttpResponseMessage>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        push.RevokeResponse = revoked.Task;
+        Assert.True(scheduler.Toggle(false, "100001"));
+        Assert.Equal(GhostPushUiState.Disabling, State());
+        var disabling = push.Tick();
+        Assert.False(disabling.IsCompleted);
+        Assert.Equal(GhostPushUiState.Disabling, State());
+        revoked.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        await disabling;
+        Assert.Equal(GhostPushUiState.Disabled, State());
+    }
+
     private sealed class PushFixture : IDisposable
     {
         public readonly FakeGhostPushBridge Bridge = new()
@@ -1217,6 +1288,7 @@ public sealed class GhostInboxAndDeepLinkTests
         public readonly TaskCompletionSource Started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
+        public Task<HttpResponseMessage>? RevokeResponse;
         public Task<HttpResponseMessage> Response = Task.FromResult(Success());
         public float Now;
         private readonly ModApiSession _session;
@@ -1238,7 +1310,9 @@ public sealed class GhostInboxAndDeepLinkTests
                     );
                     Started.TrySetResult();
                     return req.Method == HttpMethod.Delete
-                        ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                        ? RevokeResponse == null
+                            ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                            : await RevokeResponse
                         : await Response;
                 })
             );

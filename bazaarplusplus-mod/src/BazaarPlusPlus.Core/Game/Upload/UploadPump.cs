@@ -34,7 +34,8 @@ public sealed class UploadPump : IDisposable
         IBppServices services,
         string? platformKey,
         float nowSeconds,
-        SqliteOpenOptions databaseOptions
+        SqliteOpenOptions databaseOptions,
+        Func<UploadAuthSnapshot?>? readUploadAuth = null
     )
     {
         if (services == null)
@@ -48,7 +49,8 @@ public sealed class UploadPump : IDisposable
             services,
             cadence,
             platformKey,
-            databaseOptions
+            databaseOptions,
+            readUploadAuth
         );
         if (session == null)
             return pump;
@@ -60,7 +62,10 @@ public sealed class UploadPump : IDisposable
             nowSeconds + cadence.StartupDelaySeconds,
             cadence.RetryIntervalSeconds
         );
-        pump._startupRunner = new StartupUploadAttemptRunner(new UploadFeedLogState());
+        pump._startupRunner = new StartupUploadAttemptRunner(
+            new UploadFeedLogState(),
+            session.CaptureUploadAuth
+        );
         // The bus invokes subscribers in order on the publisher's thread. Subscribe the feed first so
         // its backoff clears before the pump can arm a main-thread attempt.
         pump._feedArmSubscription = session.SubscribeArmSignals();
