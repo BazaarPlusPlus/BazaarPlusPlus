@@ -185,7 +185,7 @@ export const ROUTES = [
       tags: ['Ingest'],
       summary: 'Upload one sealed Bundle',
       description:
-        'Public and unauthenticated: `run.player_account_id` is a caller assertion. Per-client ' +
+        'Public upload. Only a valid Ghost session matching `run.player_account_id` permits notifications. Missing or invalid credentials never block storage. Per-client ' +
         'rate limited before any header or body is read. The body ' +
         'is the Bundle V6 binary (prefix, manifest, Run, optional Screenshot), streamed into R2 ' +
         'while length and digests are validated. Stable `invalid_bundle.details.reason` values ' +

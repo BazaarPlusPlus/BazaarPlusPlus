@@ -228,6 +228,10 @@ export const RequiredGhostAuthHeaders = z.object({
 });
 
 export const IngestHeaders = z.object({
+  Authorization: z.string().optional().meta({
+    description:
+      'Bearer bppg1 session matching the uploader for Ghost notifications'
+  }),
   'Content-Length': z.int().min(1).max(MAX_BUNDLE_BYTES).meta({
     description: 'Exact Bundle byte length'
   }),

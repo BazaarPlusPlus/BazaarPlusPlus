@@ -6,6 +6,8 @@ import worker from '../src/index';
 import { sha256Hex } from '../src/modules/account-crypto';
 import { dispatchDueGhostNotifications } from '../src/modules/apns-dispatcher';
 import { pruneExpiredPushState } from '../src/modules/d1-retention';
+import { enqueueApprovedBundleNotifications } from '../src/modules/ghost-push-gate';
+import { bundleData } from './fixtures/bundle';
 import { signGhostSessionToken } from '../src/modules/ghost-session';
 import { handleWebApiRequest } from '../src/modules/web-account-api';
 import { seedBundleBacklog } from './fixtures/backlog';
@@ -56,6 +58,31 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('schema query plans', () => {
+  test('pair cooldown searches the receiver index without scanning', async () => {
+    const { descriptor } = await bundleData({
+      opponentAccountId: 'receiver-23',
+      battleId: 'battle-77'
+    });
+    const queries = recordD1(env.DB, { includeFirst: true });
+    await enqueueApprovedBundleNotifications(
+      env.DB,
+      descriptor,
+      ['battle-77'],
+      NOW
+    );
+    const lookup = query(queries, /SELECT 1 FROM ghost_inbox/);
+    expect(lookup.bindings).toEqual([
+      'receiver-23',
+      'account-uploader',
+      NOW - 21_600_000
+    ]);
+    const detail = await plan(lookup);
+    expect(detail).toContain(
+      'SEARCH ghost_inbox USING INDEX idx_ghost_inbox_receiver_seq'
+    );
+    expect(detail).not.toMatch(/\bSCAN\b/);
+  });
+
   test('Bundle deletion looks up Ghost children through their foreign-key index', async () => {
     const detail = await plan({
       sql: 'DELETE FROM bundles WHERE bundle_id = ?1',

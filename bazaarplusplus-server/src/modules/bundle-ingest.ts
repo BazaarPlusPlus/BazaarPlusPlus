@@ -13,6 +13,10 @@ import {
   conflictError,
   inspectExistingBundle
 } from './bundle-commit';
+import {
+  enqueueApprovedBundleNotifications,
+  verifyOptionalUploadSession
+} from './ghost-push-gate';
 
 function parseContentDigest(value: string | null): string {
   const match = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(value ?? '');
@@ -301,6 +305,41 @@ export async function ingestBundle(
     throw conflictError(outcome.reason);
   }
 
+  if (outcome.insertedBattleIds.length > 0) {
+    const fields = { request_id: requestId, bundle_id: descriptor.bundleId };
+    try {
+      const session = await verifyOptionalUploadSession(
+        request,
+        env,
+        descriptor.uploaderAccountId,
+        committedAt
+      );
+      if (session.verified) {
+        const { cooledDown, ...counts } =
+          await enqueueApprovedBundleNotifications(
+            env.DB,
+            descriptor,
+            outcome.insertedBattleIds,
+            committedAt
+          );
+        logEvent('ghost.push.gate', {
+          ...fields,
+          verified: true,
+          ...counts,
+          cooled_down: cooledDown
+        });
+      } else {
+        logEvent('ghost.push.gate', {
+          ...fields,
+          verified: false,
+          reason: session.reason
+        });
+      }
+    } catch {
+      logError('ghost.push.enqueue_failed', fields);
+    }
+  }
+
   logEvent('bundle.ingest', {
     request_id: requestId,
     bundle_id: descriptor.bundleId,
@@ -320,7 +359,7 @@ export async function ingestBundle(
         : objectWrite.bodyReceivedAtMs - inspectedAt,
     store_ms: now - inspectedAt,
     commit_ms: committedAt - now,
-    total_ms: committedAt - startedAt
+    total_ms: Date.now() - startedAt
   });
   return { status: 201, receipt: outcome.receipt };
 }

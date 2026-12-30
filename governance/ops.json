@@ -219,7 +219,13 @@
       "slo": "99.9% for production workers",
       "pairedWith": ["workflow-deploy"],
       "expiresAt": null,
-      "cron": ["*/15 * * * *", "0 1 * * *", "50 1 * * *", "0 12 * * *"]
+      "cron": [
+        "* * * * *",
+        "*/15 * * * *",
+        "0 1 * * *",
+        "50 1 * * *",
+        "0 12 * * *"
+      ]
     },
     {
       "id": "bot-webhook",
