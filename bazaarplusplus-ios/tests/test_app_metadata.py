@@ -373,7 +373,15 @@ class TestFlightTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'ios'
         (self.root.parent / 'VERSION').write_text('6.9.1')
         self.enterContext(patch.object(testflight, 'ROOT', self.root))
-        self.enterContext(patch.dict(os.environ, {'BPP_IOS_SHORT_VERSION': '', 'BPP_IOS_BUILD_NUMBER': ''}))
+        self.home = self.root.parent / 'config'
+        self.home.mkdir()
+        self.staged = self.root.parent / 'staged'
+        self.staged.mkdir()
+        self.enterContext(patch.dict(os.environ, {
+            'BPP_IOS_SHORT_VERSION': '', 'BPP_IOS_BUILD_NUMBER': '',
+            'BPP_CONFIG_HOME': str(self.home), 'BPP_SIGNING_SECRETS_DIR': '',
+            'APPLE_API_KEY': '', 'APPLE_API_ISSUER': '', 'APPLE_API_KEY_PATH': '',
+        }))
         self.run_command = self.enterContext(patch.object(testflight.subprocess, 'run'))
         self.output = self.enterContext(patch.object(testflight.subprocess, 'check_output'))
         self.archive = self.root / 'build/testflight/BazaarPlusPlus.xcarchive'
@@ -415,6 +423,109 @@ class TestFlightTests(unittest.TestCase):
                      ['--revision', '0'], ['--revision', '-2'], ['--revision', '2', '--build-number', '42']]:
             with self.subTest(args=args), patch('sys.stderr', new_callable=io.StringIO), self.assertRaises(SystemExit):
                 testflight.parse_args(args)
+
+    def assert_auth(self, argv, expected=None):
+        self.run_command.reset_mock()
+        with patch.object(testflight, 'verify_archive'):
+            testflight.main(['--skip-build', *argv])
+        commands = [call.args[0] for call in self.run_command.call_args_list]
+        actions = ['archive'] if '--archive-only' in argv else ['archive', '-exportArchive']
+        self.assertEqual([cmd[:2] for cmd in commands], [['xcodebuild', action] for action in actions])
+        for cmd in commands:
+            flags = [(arg, cmd[i + 1]) for i, arg in enumerate(cmd) if arg.startswith('-authenticationKey')]
+            if expected is None:
+                self.assertEqual(flags, [])
+            else:
+                key, issuer, path = expected
+                self.assertEqual(flags, [('-authenticationKeyPath', str(path)), ('-authenticationKeyID', key),
+                                         ('-authenticationKeyIssuerID', issuer)])
+
+    def test_auth_sources_in_priority_order_and_account_override(self):
+        self.assert_auth([])
+        local = self.home / 'keys/AuthKey_LOCAL7.p8'
+        local.parent.mkdir()
+        local.touch()
+        config = self.home / 'config.toml'
+        config.write_text('[signing]\nAPPLE_API_KEY="LOCAL7"\nAPPLE_API_ISSUER="a1-23"\n')
+        self.assert_auth([], ('LOCAL7', 'a1-23', local))
+        custom = self.home / 'custom.p8'
+        custom.touch()
+        config.write_text(config.read_text() + 'APPLE_API_KEY_PATH="custom.p8"\n')
+        self.assert_auth([], ('LOCAL7', 'a1-23', custom))
+
+        os.environ['BPP_SIGNING_SECRETS_DIR'] = str(self.staged)
+        self.assert_auth([], ('LOCAL7', 'a1-23', custom))
+        (self.staged / 'apple-api-key').write_text(' CI8\n')
+        (self.staged / 'apple-api-issuer').write_text(' b4-56\n')
+        ci = self.staged / 'AuthKey_CI8.p8'
+        ci.touch()
+        self.assert_auth([], ('CI8', 'b4-56', ci))
+        staged = self.staged / 'alternate.p8'
+        staged.touch()
+        (self.staged / 'apple-api-key-path').write_text(' alternate.p8\n')
+        self.assert_auth([], ('CI8', 'b4-56', staged))
+
+        direct = self.root / 'direct.p8'
+        direct.touch()
+        os.environ.update(APPLE_API_KEY='ENV9', APPLE_API_ISSUER='c7-89', APPLE_API_KEY_PATH=str(direct))
+        self.assert_auth([], ('ENV9', 'c7-89', direct))
+        cli = self.root / 'explicit.p8'
+        cli.touch()
+        argv = ['--auth-key-id', 'CLI42', '--auth-key-issuer-id', 'D0-13', '--auth-key-path', str(cli)]
+        self.assert_auth(argv, ('CLI42', 'D0-13', cli))
+        self.assert_auth([*argv, '--archive-only'], ('CLI42', 'D0-13', cli))
+        self.assert_auth(['--use-xcode-account'])
+
+    def test_account_rejects_each_explicit_auth_option(self):
+        for option in ['--auth-key-id', '--auth-key-issuer-id', '--auth-key-path']:
+            with self.subTest(option=option), patch('sys.stderr', new_callable=io.StringIO), \
+                    self.assertRaises(SystemExit) as error:
+                testflight.main(['--use-xcode-account', option, 'abc'])
+            self.assertEqual(error.exception.code, 2)
+        self.run_command.assert_not_called()
+
+    def assert_auth_error(self, argv, message):
+        with self.assertRaisesRegex(ValueError, message) as error:
+            testflight.main(argv)
+        self.run_command.assert_not_called()
+        return str(error.exception)
+
+    def test_partial_auth_never_borrows_lower_priority_fields(self):
+        config = self.home / 'config.toml'
+        config.write_text('[signing]\nAPPLE_API_KEY="LOCAL5"\n')
+        self.assert_auth_error([], 'together')
+        (self.home / 'local.p8').touch()
+        config.write_text(config.read_text() + 'APPLE_API_ISSUER="be-59"\nAPPLE_API_KEY_PATH="local.p8"\n')
+        os.environ['BPP_SIGNING_SECRETS_DIR'] = str(self.staged)
+        (self.staged / 'apple-api-issuer').write_text('ca-62')
+        self.assert_auth_error([], 'together')
+        (self.staged / 'apple-api-key').write_text('CI3')
+        (self.staged / 'AuthKey_CI3.p8').touch()
+        os.environ.update(APPLE_API_KEY='ENV1', APPLE_API_ISSUER='e9-42')
+        self.assert_auth_error([], 'together')
+        os.environ['APPLE_API_KEY_PATH'] = str(self.home / 'local.p8')
+        self.assert_auth_error(['--auth-key-path', str(self.home / 'local.p8')], 'together')
+
+    def test_invalid_auth_stops_before_build_without_disclosing_values(self):
+        key = self.root / 'secret.p8'
+        key.write_text('PRIVATE_CONTENT')
+        for key_id, issuer, path, message in [
+                ('../BAD', 'ab-37', key, 'key ID'), ('KEY4', 'bc 45', key, 'issuer ID'),
+                ('KEY5', 'ef-67\n', key, 'issuer ID'), ('KEY6', '7f-81', self.root, 'regular file'),
+                ('KEY7', 'af-98', self.root / 'missing.p8', 'regular file')]:
+            with self.subTest(key=key_id):
+                error = self.assert_auth_error(['--auth-key-id', key_id, '--auth-key-issuer-id', issuer,
+                                                '--auth-key-path', str(path)], message)
+                for value in [key_id, issuer.strip(), str(path), 'PRIVATE_CONTENT']:
+                    self.assertNotIn(value, error)
+
+    def test_malformed_config_reports_only_path(self):
+        config = self.home / 'config.toml'
+        config.write_text('[signing]\nAPPLE_API_KEY = "FAKE_SECRET')
+        error = self.assert_auth_error([], 'Invalid TOML')
+        self.assertEqual(error, f'Invalid TOML in {config}')
+        self.assertNotIn('FAKE_SECRET', error)
+        self.assert_auth(['--use-xcode-account'])
 
     def test_skip_build_archives_and_verifies_without_upload(self):
         testflight.main(['--skip-build', '--archive-only'])
