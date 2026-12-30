@@ -259,7 +259,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
             return;
         try
         {
-            if (AndroidNativeHud.IsChangingScene)
+            if (AndroidNativeHud.IsChangingScene || IsGamePaused())
                 return;
             current._controller.OnCardDealt(
                 current.IsLiveNonCombatAllowed(),
@@ -302,7 +302,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
             return;
         try
         {
-            if (AndroidNativeHud.IsChangingScene)
+            if (AndroidNativeHud.IsChangingScene || IsGamePaused())
                 return;
             current._controller.OnRewardAppeared(current.IsLiveNonCombatAllowed());
         }
@@ -595,6 +595,17 @@ internal sealed class AndroidHapticsObserver : IDisposable
                 _controller.OnDragEnded();
             _wasAnyCardDragging = dragging;
 
+            if (AndroidNativeHud.IsChangingScene)
+            {
+                if (_controller.HasCancellableWork)
+                    _controller.OnAnimationQueueCancelled();
+                if (!_controller.HasPendingFrameWork)
+                {
+                    _controller.TickIdleFrame(Time.frameCount);
+                    return;
+                }
+            }
+
             if (!_controller.HasPendingFrameWork)
             {
                 _controller.TickIdleFrame(Time.frameCount);
@@ -605,12 +616,14 @@ internal sealed class AndroidHapticsObserver : IDisposable
             var state = AppState.CurrentState;
             var stateAlive = state is { WasCollected: false } && state != null;
             var isCombatActive = stateAlive && state!.TryCast<CombatState>() != null;
-            var canEmit = IsLiveGameplayAllowed(
-                boardAlive ? board : null,
-                socketLost,
-                syncingRun,
-                stateAlive ? state : null
-            );
+            var canEmit =
+                !AndroidNativeHud.IsChangingScene
+                && IsLiveGameplayAllowed(
+                    boardAlive ? board : null,
+                    socketLost,
+                    syncingRun,
+                    stateAlive ? state : null
+                );
             var isBannerAnimating =
                 _controller.HasPendingBannerWork && IsEndBattleBannerAnimating();
             _controller.FlushFrame(

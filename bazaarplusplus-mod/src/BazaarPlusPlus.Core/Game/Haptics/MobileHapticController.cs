@@ -400,7 +400,10 @@ public sealed class MobileHapticController
                 isReward: false
             ) && !string.IsNullOrEmpty(cardInstanceId)
         )
+        {
             RecordCardTimestamp(_recentCardLandAtByCard, cardInstanceId!, now);
+            CancelScheduledCardLand(cardInstanceId!);
+        }
     }
 
     public void OnCardDealt(
@@ -1631,6 +1634,23 @@ public sealed class MobileHapticController
         {
             if (_scheduled[read].Cue != cue)
                 _scheduled[write++] = _scheduled[read];
+        }
+        if (write < _scheduledCount)
+            Array.Clear(_scheduled, write, _scheduledCount - write);
+        _scheduledCount = write;
+    }
+
+    private void CancelScheduledCardLand(string cardInstanceId)
+    {
+        var write = 0;
+        for (var read = 0; read < _scheduledCount; read++)
+        {
+            var item = _scheduled[read];
+            if (
+                item.Cue != HapticCue.CardLand
+                || !string.Equals(item.CardInstanceId, cardInstanceId, StringComparison.Ordinal)
+            )
+                _scheduled[write++] = item;
         }
         if (write < _scheduledCount)
             Array.Clear(_scheduled, write, _scheduledCount - write);

@@ -120,7 +120,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             return;
         try
         {
-            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene || IsGamePaused())
                 return;
             current._controller.OnCardDealt(
                 current.IsLiveNonCombatAllowed(),
@@ -163,7 +163,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             return;
         try
         {
-            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene || IsGamePaused())
                 return;
             current._controller.OnRewardAppeared(current.IsLiveNonCombatAllowed());
         }
@@ -504,6 +504,10 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
                 _controller.OnDragEnded();
             _wasAnyCardDragging = dragging;
 
+            var changingScene = GameInterop.Touch.TouchNativeHud.IsChangingScene;
+            if (changingScene && _controller.HasCancellableWork)
+                _controller.OnAnimationQueueCancelled();
+
             if (!_controller.HasPendingFrameWork)
             {
                 _controller.TickIdleFrame(Time.frameCount);
@@ -512,7 +516,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
             var deltaGameMs = Math.Clamp((double)Time.deltaTime * 1000.0, 0.0, 500.0);
             _controller.FlushFrame(
-                IsLiveGameplayAllowed(),
+                !changingScene && IsLiveGameplayAllowed(),
                 _controller.HasPendingBannerWork && IsEndBattleBannerAnimating(),
                 IsGamePaused(),
                 deltaGameMs,
