@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using BazaarPlusPlus.Core.GameAuth;
@@ -721,13 +722,56 @@ public sealed class GhostInboxAndDeepLinkTests
 
         coordinator.TrackImportedGhostBattle(localId);
         Assert.Equal(HistorySectionMode.Runs, state.SectionMode);
-        Assert.False(coordinator.OnPanelShown());
+        var previous = SynchronizationContext.Current;
+        var context = new HistoryReadContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            var shown = coordinator.OnPanelShown();
+            context.Drain(coordinator);
+            Assert.False(shown);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
 
         Assert.Equal(HistorySectionMode.Ghost, state.SectionMode);
+        Assert.Equal(localId, state.GetSelectedGhostBattle(state.GhostBattles)?.BattleId);
         Assert.Equal(GhostBattleFilter.All, state.GhostBattleFilter);
         Assert.False(state.GhostDayMin10);
         Assert.Equal(GhostSyncPhase.NotStarted, state.GhostSync);
         Assert.Equal(0, fixture.Handler.Count);
+    }
+
+    private sealed class HistoryReadContext : SynchronizationContext
+    {
+        private readonly BlockingCollection<Action> _callbacks = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            _callbacks.Add(() => callback(state));
+
+        public void Drain(HistoryPanelCoordinator coordinator)
+        {
+            // Maintenance can finish after the archive and schedule another page read.
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var reads = typeof(HistoryPanelCoordinator)
+                .GetFields(flags)
+                .Where(field =>
+                    field.FieldType.IsGenericType
+                    && field.FieldType.GetGenericTypeDefinition() == typeof(LatestHistoryRead<>)
+                )
+                .Select(field => field.GetValue(coordinator)!)
+                .ToArray();
+            while (
+                reads.Any(read => (bool)read.GetType().GetField("_running", flags)!.GetValue(read)!)
+            )
+            {
+                if (!_callbacks.TryTake(out var callback, TimeSpan.FromSeconds(10)))
+                    throw new TimeoutException("History read did not finish.");
+                callback();
+            }
+        }
     }
 
     [Fact]
