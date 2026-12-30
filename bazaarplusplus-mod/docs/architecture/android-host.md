@@ -266,23 +266,29 @@
   and 60 request those targets. Auto requests 30 and boosts to 60 for
   300 ms after input unless hot (thermal state ≥ 2). Battery Saver caps at
   30. Use the tightest available thermal cap. FrameRatePriority defaults
-  off. For priority, explicit modes or saver, hold DynamicFrameCapping
+  on (matching iOS) so single-frame spikes and idle transitions do not
+  trigger native DynamicFrameCapping while thermal caps still enforce
+  limits. For priority, explicit modes or saver, hold DynamicFrameCapping
   off when the controller permits it, restoring held presets on release.
   Under Adaptive Performance only the target can be controlled.
 - OnDemandRendering keeps interval 1 during boot/intro (`AppState.CurrentState == null`),
   combat, pause, active board animations (`PerformanceController.IsBoardUpdating()`,
-  polled only once idle approaches 1.5 s, backing off conservatively on transient errors),
+  polled only as idle approaches — 14 s in smooth gameplay, 4 s on static/panel,
+  or 1.5 s in battery modes — backing off conservatively on transient errors),
   and replay, including all ReplayState recap playback. Static End-of-Run gets 20 s
-  at interval 1 to cover the 8 s capture reveal deadline. Otherwise idle
-  starts at 2.5 s with interval 2 (3 in saver). At 20 s use 3 for targets
-  up to 30 FPS or aim for 15 rendered FPS above that. An open panel stays
-  at 1 except after 5 s idle above 30 FPS, when it uses 2. Input or wake
-  restores BPP-owned intervals to their pre-takeover baseline immediately in Update;
-  idle intervals apply in LateUpdate (after `PerformanceController.Update` and after
-  re-checking live activity) using `max(foreign, desired)` so gameplay board idle
-  pacing survives native per-frame resets, steps down cleanly, and releases ownership
-  whenever an external pacer writes a different value. Log `android.power.idle_pacer_detected`
-  once when a foreign interval above 1 is observed.
+  at interval 1 to cover the 8 s capture reveal deadline. Under normal power,
+  Game and 60 modes match iOS (`TouchIdleFrameInterval`): wait 15 s in a run
+  or 5 s on static screens/panels before reducing to a 30 FPS floor
+  (`max(1, fps / 30)`). In 30/Auto modes or Battery Saver, idle starts at 2.5 s
+  with interval 2 (3 in saver) and steps at 20 s to 3 (≤ 30 FPS) or ~15 rendered
+  FPS above 30. Input checks all active `Touchscreen.current.touches`, `Pointer.current`,
+  and `Keyboard.current`. Input or wake restores BPP-owned intervals to their
+  pre-takeover baseline immediately in Update; idle intervals apply in LateUpdate
+  (after `PerformanceController.Update` and after re-checking live activity) using
+  `max(foreign, desired)` so gameplay board idle pacing survives native per-frame
+  resets, steps down cleanly, and releases ownership whenever an external pacer
+  writes a different value. Log `android.power.idle_pacer_detected` once when a
+  foreign interval above 1 is observed.
 - Wake, input and playback renew the 150 s screen-awake grace (60 s in
   saver). State changes alone reset render activity. After grace allow
   system sleep unless downloading or KeepScreenAwake is enabled.

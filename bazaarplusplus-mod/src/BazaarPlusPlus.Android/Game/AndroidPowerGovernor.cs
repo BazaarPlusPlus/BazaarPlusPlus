@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Core.Performance;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -16,6 +17,8 @@ namespace BazaarPlusPlus.Android.Game;
 internal sealed class AndroidPowerPolicy
 {
     public const float BoardUpdatingCheckLeadSeconds = 1.5f;
+    public const float SmoothBoardUpdatingCheckLeadSeconds = 14f;
+    public const float SmoothStaticBoardUpdatingCheckLeadSeconds = 4f;
 
     private float _lastActivity;
     private float _awakeSince;
@@ -38,8 +41,23 @@ internal sealed class AndroidPowerPolicy
 
     public bool Boost(float now) => MobilePowerPolicy.IsTouchBoostActive(now - _lastInput);
 
-    public bool ShouldCheckBoardUpdating(float now) =>
-        now - _lastActivity >= BoardUpdatingCheckLeadSeconds;
+    public bool ShouldCheckBoardUpdating(
+        float now,
+        bool preserveSmoothness = false,
+        bool saver = false,
+        bool staticScreen = false
+    )
+    {
+        var lead =
+            preserveSmoothness && !saver
+                ? (
+                    staticScreen
+                        ? SmoothStaticBoardUpdatingCheckLeadSeconds
+                        : SmoothBoardUpdatingCheckLeadSeconds
+                )
+                : BoardUpdatingCheckLeadSeconds;
+        return now - _lastActivity >= lead;
+    }
 
     public bool StayAwake(float now, bool saver, bool playback, Func<bool> downloading, bool always)
     {
@@ -60,7 +78,9 @@ internal sealed class AndroidPowerPolicy
         bool saver,
         bool active,
         bool staticResult = false,
-        bool panel = false
+        bool panel = false,
+        bool preserveSmoothness = false,
+        bool staticScreen = false
     )
     {
         if (staticResult && !_wasResult)
@@ -71,6 +91,14 @@ internal sealed class AndroidPowerPolicy
         _panelOpen = panel;
         if (active || (staticResult && now < _resultUntil))
             return 1;
+        if (preserveSmoothness && !saver)
+            return MobilePowerPolicy.TouchIdleFrameInterval(
+                now - _lastActivity,
+                fps,
+                lowPowerMode: false,
+                preserveSmoothness: true,
+                staticScreen: staticScreen || staticResult || panel
+            );
         return MobilePowerPolicy.ScaledIdleFrameInterval(now - _lastActivity, fps, saver, panel);
     }
 
@@ -162,8 +190,11 @@ internal sealed class AndroidPowerPolicy
     }
 }
 
-internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseCatalog)
-    : IDisposable
+internal sealed class AndroidPowerGovernor(
+    Func<bool> keepAwake,
+    Action releaseCatalog,
+    Func<string>? frameRateMode = null
+) : IDisposable
 {
     private const float BoardUpdatingRetryDelaySeconds = 2f;
 
@@ -171,6 +202,8 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
     private static int _lowMemory;
     private readonly AndroidPowerPolicy _policy = new();
     private IntPtr _state;
+    private bool _isStaticScreen;
+    private bool _staticScreenChecked;
     private IntPtr _powerSaveMethod;
     private bool _probeFailed;
     private bool _boardUpdatingUnavailable;
@@ -206,6 +239,7 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         _policy.Wake(Time.unscaledTime);
         _nextProbe = 0;
         _boardUpdatingRetryAt = 0;
+        _staticScreenChecked = false;
         _desiredInterval = 1;
         _hasTickPlan = false;
         ApplyWakeInterval(1);
@@ -223,16 +257,30 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         var end = state != null && DataExtensions.IsEndOfRunState(state);
         if (HasInput())
             _policy.Input(now);
-        if (_state != (state?.Pointer ?? IntPtr.Zero))
+        var statePtr = state?.Pointer ?? IntPtr.Zero;
+        if (_state != statePtr || !_staticScreenChecked)
         {
-            _state = state?.Pointer ?? IntPtr.Zero;
-            _policy.StateChanged(now);
+            var changed = _state != statePtr;
+            _state = statePtr;
+            _isStaticScreen = state != null && AndroidLobbyScene.IsActive();
+            _staticScreenChecked = true;
+            if (changed)
+                _policy.StateChanged(now);
         }
+        var preserveSmoothness = AndroidFramePolicy.PreservesSmoothness(
+            frameRateMode?.Invoke() ?? "Game"
+        );
         var boardUpdating =
             !playback
             && state != null
             && !end
-            && _policy.ShouldCheckBoardUpdating(now)
+            && !_isStaticScreen
+            && _policy.ShouldCheckBoardUpdating(
+                now,
+                preserveSmoothness,
+                BatterySaver,
+                staticScreen: panel
+            )
             && ReadBoardUpdating(now);
         if (boardUpdating)
             _policy.StateChanged(now);
@@ -255,7 +303,9 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
             BatterySaver,
             playback || state == null || boardUpdating,
             end,
-            panel
+            panel,
+            preserveSmoothness,
+            _isStaticScreen
         );
         _lastPanelOpen = panel;
         var currentInterval = OnDemandRendering.renderFrameInterval;
@@ -310,10 +360,16 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
                 || state.Pointer != _state
                 || state.TryCast<ReplayState>() != null
                 || (panel && !_lastPanelOpen)
-                || (!end && ReadBoardUpdating(now));
+                || (!end && !_isStaticScreen && ReadBoardUpdating(now));
             if (activeNow)
             {
-                _state = state?.Pointer ?? IntPtr.Zero;
+                var statePtr = state?.Pointer ?? IntPtr.Zero;
+                if (statePtr != _state)
+                {
+                    _state = statePtr;
+                    _isStaticScreen = state != null && AndroidLobbyScene.IsActive();
+                    _staticScreenChecked = true;
+                }
                 if (!hasInput)
                     _policy.StateChanged(now);
                 desired = 1;
@@ -330,6 +386,17 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
 
     private static bool HasInput()
     {
+        var touchscreen = Touchscreen.current;
+        if (touchscreen != null)
+        {
+            var touches = touchscreen.touches;
+            for (var i = 0; i < touches.Count; i++)
+            {
+                var press = touches[i].press;
+                if (press.isPressed || press.wasPressedThisFrame)
+                    return true;
+            }
+        }
         var pointer = Pointer.current;
         var keyboard = Keyboard.current;
         return pointer != null

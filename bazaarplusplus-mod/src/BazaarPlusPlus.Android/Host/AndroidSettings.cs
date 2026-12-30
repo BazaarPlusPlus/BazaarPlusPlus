@@ -17,8 +17,8 @@ internal sealed class AndroidSettings
         FrameRatePriority = store.Bind(
             "Graphics",
             "FrameRatePriority",
-            false,
-            "Keep the game at its own frame-rate setting under load. The game then lowers only the render resolution, as it does without BazaarPlusPlus. Off leaves the game's own frame-rate scaling on."
+            true,
+            "Keep the game at its own frame-rate setting under load. The game then lowers only the render resolution, as it does without BazaarPlusPlus. On by default to avoid single-frame spikes triggering native dynamic frame capping; turn off to restore the game's own frame-rate scaling."
         );
         FrameRateMode = store.Bind(
             "Graphics",

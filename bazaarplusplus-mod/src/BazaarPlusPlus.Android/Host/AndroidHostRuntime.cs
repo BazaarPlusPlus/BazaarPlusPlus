@@ -427,7 +427,8 @@ internal sealed class AndroidHostRuntime
                 var tooltipPosition = TouchTooltipPosition.Bind(settings);
                 var power = new Game.AndroidPowerGovernor(
                     () => android.KeepScreenAwake.Value,
-                    () => _touchUi?.LowMemory()
+                    () => _touchUi?.LowMemory(),
+                    () => android.FrameRateMode.Value
                 );
                 _power = power;
                 Guarded("power_start", power.Start);

@@ -29,6 +29,52 @@ public sealed class AndroidPowerGovernorTests
         Assert.False(p.Boost(40.31f));
     }
 
+    [Theory]
+    [InlineData(60, 2)]
+    [InlineData(90, 3)]
+    [InlineData(120, 4)]
+    [InlineData(30, 1)]
+    [InlineData(20, 1)]
+    public void Smooth_modes_match_ios_15s_run_and_5s_static_30fps_floor(int fps, int expectedIdle)
+    {
+        var p = new AndroidPowerPolicy();
+
+        Assert.True(AndroidFramePolicy.PreservesSmoothness("Game"));
+        Assert.True(AndroidFramePolicy.PreservesSmoothness("60"));
+        Assert.False(AndroidFramePolicy.PreservesSmoothness("Auto"));
+        Assert.False(AndroidFramePolicy.PreservesSmoothness("30"));
+
+        // Active run: stays full rate through 14.99s, then caps to 30 FPS floor even past 20s.
+        Assert.Equal(1, p.Interval(14.99f, fps, false, false, preserveSmoothness: true));
+        Assert.Equal(expectedIdle, p.Interval(15f, fps, false, false, preserveSmoothness: true));
+        Assert.Equal(expectedIdle, p.Interval(60f, fps, false, false, preserveSmoothness: true));
+
+        // Board updating probe waits until 14s in smooth gameplay, 4s on static/panel.
+        Assert.False(p.ShouldCheckBoardUpdating(13.99f, preserveSmoothness: true));
+        Assert.True(p.ShouldCheckBoardUpdating(14f, preserveSmoothness: true));
+        Assert.False(
+            p.ShouldCheckBoardUpdating(3.99f, preserveSmoothness: true, staticScreen: true)
+        );
+        Assert.True(p.ShouldCheckBoardUpdating(4f, preserveSmoothness: true, staticScreen: true));
+
+        // Static screens (Lobby) and open panels wait 5s then keep the 30 FPS floor.
+        p.Wake(100);
+        Assert.Equal(
+            1,
+            p.Interval(104.99f, fps, false, false, preserveSmoothness: true, staticScreen: true)
+        );
+        Assert.Equal(
+            expectedIdle,
+            p.Interval(105f, fps, false, false, preserveSmoothness: true, staticScreen: true)
+        );
+
+        // Battery Saver overrides smooth mode back to aggressive power-saving pacing.
+        Assert.Equal(
+            3,
+            p.Interval(103f, fps, saver: true, active: false, preserveSmoothness: true)
+        );
+    }
+
     [Fact]
     public void Cooperative_idle_pacer_drops_ownership_on_external_takeover_and_restores_baseline()
     {
