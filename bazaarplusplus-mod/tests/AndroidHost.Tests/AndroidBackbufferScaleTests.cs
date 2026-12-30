@@ -48,133 +48,173 @@ public sealed class AndroidBackbufferScaleTests
     }
 
     [Fact]
-    public void Guard_cases_handle_zero_negative_and_tiny_budgets_without_throwing()
+    public void Guard_cases_handle_zero_negative_narrow_and_tiny_budgets_without_throwing()
     {
         Assert.Equal((0, 0), AndroidBackbufferPolicy.ComputeTargetSize(0, 0));
         Assert.Equal((0, 1080), AndroidBackbufferPolicy.ComputeTargetSize(-10, 1080));
         Assert.Equal((2480, 2248), AndroidBackbufferPolicy.ComputeTargetSize(2480, 2248, 0));
-        var (tinyW, tinyH) = AndroidBackbufferPolicy.ComputeTargetSize(4000, 1000, 4);
-        Assert.Equal((2, 2), (tinyW, tinyH));
+        Assert.Equal((2, 2), AndroidBackbufferPolicy.ComputeTargetSize(4000, 1000, 4));
+        Assert.Equal((1, 4), AndroidBackbufferPolicy.ComputeTargetSize(1, 8, 4));
+        Assert.Equal((2, 2), AndroidBackbufferPolicy.ComputeTargetSize(100, 100, 1));
         Assert.Equal(1f, AndroidBackbufferPolicy.ComputeScaleRatio(0, 0, 2480, 2248));
         Assert.Equal(1f, AndroidBackbufferPolicy.ComputeScaleRatio(2480, 2248, 2480, 2248));
         Assert.Equal(0.8f, AndroidBackbufferPolicy.ComputeScaleRatio(1984, 1798, 2480, 2248), 2);
     }
 
     [Fact]
-    public void Unfolded_foldable_scales_once_settles_and_restores_native_on_fold_and_dispose()
+    public void Slightly_over_budget_display_is_not_skipped_by_readback_tolerance()
     {
         var state = new AndroidBackbufferState();
-
-        // First tick on unfolded N6: apply 80% (1984x1798).
-        var first = state.Evaluate(2480, 2248, 2480, 2248);
-        Assert.True(first.ShouldApply);
-        Assert.Equal((1984, 1798), (first.TargetWidth, first.TargetHeight));
-        Assert.Equal(0.8f, first.ScaleRatio, 2);
-
-        // Next tick after SetResolution settles: no-op, ratio stays 0.80.
-        var settled = state.Evaluate(1984, 1798, 2480, 2248);
-        Assert.False(settled.ShouldApply);
-        Assert.Equal(0.8f, settled.ScaleRatio, 2);
-        Assert.True(state.TryGetRestoreSize(1984, 1798, out var rw, out var rh));
-        Assert.Equal((2480, 2248), (rw, rh));
-
-        // Fold to cover screen (2480x1116 <= 3.57M) while surface is still pinned to 1984x1798:
-        // policy restores native cover screen resolution cleanly.
-        var folded = state.Evaluate(1984, 1798, 2480, 1116);
-        Assert.True(folded.ShouldApply);
-        Assert.Equal((2480, 1116), (folded.TargetWidth, folded.TargetHeight));
-        Assert.Equal(1f, folded.ScaleRatio);
-
-        // Cover screen settles at native; Dispose does not touch SetResolution.
-        var coverSettled = state.Evaluate(2480, 1116, 2480, 1116);
-        Assert.False(coverSettled.ShouldApply);
-        Assert.Equal(1f, coverSettled.ScaleRatio);
-        Assert.False(state.TryGetRestoreSize(2480, 1116, out _, out _));
-
-        // Unfold back to 2480x2248: scales back to 1984x1798.
-        var unfoldedAgain = state.Evaluate(2480, 2248, 2480, 2248);
-        Assert.True(unfoldedAgain.ShouldApply);
-        Assert.Equal((1984, 1798), (unfoldedAgain.TargetWidth, unfoldedAgain.TargetHeight));
+        // 1986 * 1798 = 3,570,828 > 3,570,000 even though target 1984x1796 is within 2px per axis.
+        var decision = state.Evaluate(1986, 1798, 1986, 1798);
+        Assert.True(decision.ShouldApply);
+        Assert.True(
+            (long)decision.TargetWidth * decision.TargetHeight
+                <= AndroidBackbufferPolicy.DefaultMaxBackbufferPixels
+        );
     }
 
     [Fact]
-    public void Rotation_preserves_scaled_ratio_without_redundant_resize()
+    public void Unfolded_foldable_scales_restores_cover_and_rescales_even_when_reunfold_keeps_cover_size()
+    {
+        var state = new AndroidBackbufferState();
+
+        // N/N -> request T; ratio stays 1.0 until Screen actually reads back T.
+        var first = state.Evaluate(2480, 2248, 2480, 2248);
+        Assert.True(first.ShouldApply);
+        Assert.Equal((1984, 1798), (first.TargetWidth, first.TargetHeight));
+        Assert.Equal(1f, first.ScaleRatio);
+        Assert.True(state.IsAwaitingConfirmation);
+
+        // T/N -> settles at 0.80 and Dispose restores N.
+        var settled = state.Evaluate(1984, 1798, 2480, 2248);
+        Assert.False(settled.ShouldApply);
+        Assert.Equal(0.8f, settled.ScaleRatio, 2);
+        Assert.False(state.IsAwaitingConfirmation);
+        Assert.True(state.TryGetRestoreSize(1984, 1798, 2480, 2248, out var rw, out var rh));
+        Assert.Equal((2480, 2248), (rw, rh));
+
+        // T/C -> fold to cover while pinned to T: restores native cover C.
+        var folded = state.Evaluate(1984, 1798, 2480, 1116);
+        Assert.True(folded.ShouldApply);
+        Assert.Equal((2480, 1116), (folded.TargetWidth, folded.TargetHeight));
+
+        // C/C -> settles on cover at ratio 1.0; Dispose does not touch cover.
+        var coverSettled = state.Evaluate(2480, 1116, 2480, 1116);
+        Assert.False(coverSettled.ShouldApply);
+        Assert.Equal(1f, coverSettled.ScaleRatio);
+        Assert.False(state.TryGetRestoreSize(2480, 1116, 2480, 1116, out _, out _));
+
+        // C/N -> unfold back to N while Unity still holds our fixed cover size C: MUST re-apply T!
+        var reunfoldPinned = state.Evaluate(2480, 1116, 2480, 2248);
+        Assert.True(reunfoldPinned.ShouldApply);
+        Assert.Equal((1984, 1798), (reunfoldPinned.TargetWidth, reunfoldPinned.TargetHeight));
+        Assert.Equal((2480, 2248), (reunfoldPinned.NativeWidth, reunfoldPinned.NativeHeight));
+    }
+
+    [Fact]
+    public void Ignored_cover_restore_keeps_cover_native_and_accepts_late_cover_readback()
     {
         var state = new AndroidBackbufferState();
         Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
         Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
 
-        // 90-degree rotation rotates our 1984x1798 buffer to 1798x1984 on 2248x2480 display.
-        var rotated = state.Evaluate(1798, 1984, 2248, 2480);
-        Assert.False(rotated.ShouldApply);
-        Assert.Equal(0.8f, rotated.ScaleRatio, 2);
-        Assert.True(state.TryGetRestoreSize(1798, 1984, out var rw, out var rh));
-        Assert.Equal((2248, 2480), (rw, rh));
+        // Fold T/C -> requests C.
+        var fold1 = state.Evaluate(1984, 1798, 2480, 1116);
+        Assert.True(fold1.ShouldApply);
+        Assert.Equal((2480, 1116), (fold1.TargetWidth, fold1.TargetHeight));
+
+        // Second T/C while cover restore has not applied yet -> does NOT treat T as cover native or spam.
+        var fold2 = state.Evaluate(1984, 1798, 2480, 1116);
+        Assert.False(fold2.ShouldApply);
+        Assert.Equal((2480, 1116), (fold2.NativeWidth, fold2.NativeHeight));
+
+        // Late C/C readback settles cleanly at ratio 1.0.
+        var fold3 = state.Evaluate(2480, 1116, 2480, 1116);
+        Assert.False(fold3.ShouldApply);
+        Assert.Equal(1f, fold3.ScaleRatio);
     }
 
     [Fact]
-    public void Split_screen_and_insets_preserve_window_aspect_and_never_upscale()
+    public void Late_set_resolution_readback_claims_ratio_restore_and_preserves_attempt_budget()
     {
         var state = new AndroidBackbufferState();
 
-        // Split-screen half of N6 (1240x2248 = 2.79M <= 3.57M) stays untouched.
+        // Tick 1: N/N requests T (attempt 1), live ratio remains 1.0.
+        var t1 = state.Evaluate(2480, 2248, 2480, 2248);
+        Assert.True(t1.ShouldApply);
+        Assert.Equal(1f, t1.ScaleRatio);
+
+        // Tick 2: still N/N before async resize finishes -> pauses retries, keeps ratio 1.0.
+        var t2 = state.Evaluate(2480, 2248, 2480, 2248);
+        Assert.False(t2.ShouldApply);
+        Assert.Equal(1f, t2.ScaleRatio);
+
+        // Tick 3: T/N finally arrives -> claims T with ratio 0.80 and Dispose restore to N.
+        var t3 = state.Evaluate(1984, 1798, 2480, 2248);
+        Assert.False(t3.ShouldApply);
+        Assert.Equal(0.8f, t3.ScaleRatio, 2);
+        Assert.True(state.TryGetRestoreSize(1984, 1798, 2480, 2248, out var rw, out var rh));
+        Assert.Equal((2480, 2248), (rw, rh));
+
+        // Missing Display.main for one tick does not lose native baseline or ratio.
+        var missingDisplay = state.Evaluate(1984, 1798, 0, 0);
+        Assert.False(missingDisplay.ShouldApply);
+        Assert.Equal(0.8f, missingDisplay.ScaleRatio, 2);
+        Assert.Equal((2480, 2248), (missingDisplay.NativeWidth, missingDisplay.NativeHeight));
+
+        // External resets still honor MaxReapplyAttempts=3 (attempt 1 already spent above).
+        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply); // attempt 2
+        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
+        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply); // attempt 3
+        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
+        Assert.False(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply); // capped!
+    }
+
+    [Fact]
+    public void Windowed_rotation_preserves_window_aspect_and_dispose_checks_current_display()
+    {
+        var state = new AndroidBackbufferState();
+
+        // Inset/windowed 2400x1600 (3.84M > 3.57M) on 2480x2248 display -> scales to 2314x1542.
+        var w1 = state.Evaluate(2400, 1600, 2480, 2248);
+        Assert.True(w1.ShouldApply);
+        Assert.Equal((2314, 1542), (w1.TargetWidth, w1.TargetHeight));
+        Assert.False(state.Evaluate(2314, 1542, 2480, 2248).ShouldApply);
+
+        // Rotate 90 deg -> surface is 1542x2314 on 2248x2480 display: keeps 1600x2400 native, NOT 2248x2480!
+        var rot = state.Evaluate(1542, 2314, 2248, 2480);
+        Assert.False(rot.ShouldApply);
+        Assert.Equal((1600, 2400), (rot.NativeWidth, rot.NativeHeight));
+        Assert.True(state.TryGetRestoreSize(1542, 2314, 2248, 2480, out var rw, out var rh));
+        Assert.Equal((1600, 2400), (rw, rh));
+
+        // If phone folds (2480x1116) or Display is unavailable right before Dispose, refuse stale restore.
+        Assert.False(state.TryGetRestoreSize(1542, 2314, 2480, 1116, out _, out _));
+        Assert.False(state.TryGetRestoreSize(1542, 2314, 0, 0, out _, out _));
+    }
+
+    [Fact]
+    public void Split_screen_preserves_window_and_never_upscales()
+    {
+        var state = new AndroidBackbufferState();
         var split = state.Evaluate(1240, 2248, 2480, 2248);
         Assert.False(split.ShouldApply);
         Assert.Equal((1240, 2248), (split.TargetWidth, split.TargetHeight));
         Assert.Equal(1f, split.ScaleRatio);
-        Assert.False(state.TryGetRestoreSize(1240, 2248, out _, out _));
-
-        // Window with cutout/bar inset (2400x2200 on 2480x2248 display) preserves exact 2400:2200 window aspect.
-        var insetState = new AndroidBackbufferState();
-        var inset = insetState.Evaluate(2400, 2200, 2480, 2248);
-        Assert.True(inset.ShouldApply);
-        Assert.Equal((2400, 2200), (inset.NativeWidth, inset.NativeHeight));
-        Assert.True(
-            (long)inset.TargetWidth * inset.TargetHeight
-                <= AndroidBackbufferPolicy.DefaultMaxBackbufferPixels
-        );
-        Assert.True(
-            Math.Abs((double)inset.TargetWidth / inset.TargetHeight - 2400.0 / 2200.0) < 0.01
-        );
+        Assert.False(state.TryGetRestoreSize(1240, 2248, 2480, 2248, out _, out _));
     }
 
     [Fact]
-    public void Ignored_set_resolution_self_heals_ratio_without_retrying_forever()
+    public void Permanently_ignored_set_resolution_stays_quiet_at_ratio_one()
     {
         var state = new AndroidBackbufferState();
-        var first = state.Evaluate(2480, 2248, 2480, 2248);
-        Assert.True(first.ShouldApply);
-        Assert.Equal(0.8f, first.ScaleRatio, 2);
-
-        // ROM ignored SetResolution: next tick still reports native 2480x2248.
+        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
         var ignored = state.Evaluate(2480, 2248, 2480, 2248);
         Assert.False(ignored.ShouldApply);
         Assert.Equal(1f, ignored.ScaleRatio);
-
-        // Subsequent ticks also stay quiet without retry spam.
         var third = state.Evaluate(2480, 2248, 2480, 2248);
         Assert.False(third.ShouldApply);
         Assert.Equal(1f, third.ScaleRatio);
-    }
-
-    [Fact]
-    public void External_reset_after_successful_apply_reapplies_up_to_cap()
-    {
-        var state = new AndroidBackbufferState();
-        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
-        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
-
-        // External reset #1 after resume -> reapplies cleanly (attempt 2).
-        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
-        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
-
-        // External reset #2 -> reapplies cleanly (attempt 3 == MaxReapplyAttempts).
-        Assert.True(state.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
-        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
-
-        // External reset #3 hits retry cap -> yields gracefully at ratio 1.0 instead of ping-ponging.
-        var capped = state.Evaluate(2480, 2248, 2480, 2248);
-        Assert.False(capped.ShouldApply);
-        Assert.Equal(1f, capped.ScaleRatio);
     }
 }

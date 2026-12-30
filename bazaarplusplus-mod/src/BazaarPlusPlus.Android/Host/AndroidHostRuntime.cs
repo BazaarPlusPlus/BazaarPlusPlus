@@ -138,7 +138,7 @@ internal sealed class AndroidHostRuntime
                 FrameRate = () => _frameRate?.Tick(Time.unscaledTime),
                 RenderScale = () =>
                 {
-                    _backbufferScale?.Tick(Time.unscaledTime);
+                    Guarded("backbuffer_scale", () => _backbufferScale?.Tick(Time.unscaledTime));
                     _renderScale?.Tick(Time.unscaledTime);
                 },
                 Font = AndroidGameFont.Tick,
@@ -441,7 +441,7 @@ internal sealed class AndroidHostRuntime
                 _power = power;
                 Guarded("power_start", power.Start);
                 _frameRate = new Game.AndroidFrameRatePriority(android, power);
-                _backbufferScale = new Game.AndroidBackbufferScale();
+                _backbufferScale ??= new Game.AndroidBackbufferScale();
                 _renderScale = new Game.AndroidRenderScale(
                     () => android.RenderScale.Value,
                     () => power.BatterySaver,
