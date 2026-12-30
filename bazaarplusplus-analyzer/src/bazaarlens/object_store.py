@@ -1,14 +1,15 @@
 import hashlib
+import hmac
 import re
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import PurePosixPath
 from typing import Protocol
+from urllib.parse import quote
 
-import boto3
 import httpx
-from botocore.config import Config as BotoConfig
-from botocore.exceptions import BotoCoreError, ClientError
 
 METRICS_BUCKET = "bazaarplusplus-public"
 METRICS_PREFIX = "metrics/v6"
@@ -131,45 +132,60 @@ class R2ObjectStore:
             raise ValueError("Invalid R2 bucket")
         if prefix:
             _safe_key(prefix)
-        access_key_id, secret_access_key = derive_s3_credentials(
+        self._credentials = derive_s3_credentials(
             api_token, account_id=account_id, client=http_client
         )
         self.bucket = bucket
         self._prefix = f"{prefix}/" if prefix else ""
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=f"https://{account_id.lower()}.r2.cloudflarestorage.com",
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            region_name="auto",
-            config=BotoConfig(signature_version="s3v4"),
-        )
+        self._host = f"{account_id.lower()}.r2.cloudflarestorage.com"
+        self._client = http_client or httpx.Client()
+
+    def _request(self, method: str, key: str, body: bytes = b"", **metadata: str) -> httpx.Response:
+        _safe_key(key)
+        path = quote(f"/{self.bucket}/{self._prefix}{key}")
+        digest = hashlib.sha256(body).hexdigest()
+        headers = {"host": self._host, "x-amz-content-sha256": digest, **metadata}
+        if method == "PUT":
+            headers["x-amz-meta-sha256"] = digest
+        for attempt in range(3):
+            headers["x-amz-date"] = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            authorization = _authorization(method, path, headers, *self._credentials)
+            try:
+                response = self._client.request(
+                    method,
+                    f"https://{self._host}{path}",
+                    content=body,
+                    headers={
+                        **headers,
+                        "authorization": authorization,
+                        "accept-encoding": "identity",
+                    },
+                    timeout=60.0,
+                )
+                if response.status_code == 404 and method != "PUT":
+                    return response
+                response.raise_for_status()
+                return response
+            except httpx.HTTPError as error:
+                if attempt == 2 or (
+                    isinstance(error, httpx.HTTPStatusError)
+                    and error.response.status_code not in {429, 500, 502, 503, 504}
+                ):
+                    operation = "stat" if method == "HEAD" else method.lower()
+                    raise ObjectStoreError(f"R2 {operation} failed: {key}") from error
+                time.sleep(2**attempt)
+        raise AssertionError("unreachable")
 
     def stat(self, key: str) -> ObjectStat | None:
-        _safe_key(key)
-        try:
-            response = self._client.head_object(Bucket=self.bucket, Key=self._prefix + key)
-        except ClientError as error:
-            if _is_not_found(error):
-                return None
-            raise ObjectStoreError(f"R2 stat failed: {key}") from error
-        except BotoCoreError as error:
-            raise ObjectStoreError(f"R2 stat failed: {key}") from error
-        return _r2_stat(key, response)
+        response = self._request("HEAD", key)
+        return None if response.status_code == 404 else _r2_stat(key, response.headers)
 
     def get(self, key: str) -> StoredObject | None:
-        _safe_key(key)
-        try:
-            response = self._client.get_object(Bucket=self.bucket, Key=self._prefix + key)
-            body = response["Body"].read()
-        except ClientError as error:
-            if _is_not_found(error):
-                return None
-            raise ObjectStoreError(f"R2 get failed: {key}") from error
-        except (BotoCoreError, KeyError, OSError) as error:
-            raise ObjectStoreError(f"R2 get failed: {key}") from error
-        stat = _r2_stat(key, response, body=body)
-        return StoredObject(body, stat)
+        response = self._request("GET", key)
+        if response.status_code == 404:
+            return None
+        body = response.content
+        return StoredObject(body, _r2_stat(key, response.headers, body=body))
 
     def put(
         self,
@@ -179,37 +195,47 @@ class R2ObjectStore:
         cache_control: str,
         content_type: str = "application/octet-stream",
     ) -> None:
-        _safe_key(key)
-        digest = hashlib.sha256(body).hexdigest()
-        try:
-            self._client.put_object(
-                Bucket=self.bucket,
-                Key=self._prefix + key,
-                Body=body,
-                CacheControl=cache_control,
-                ContentType=content_type,
-                Metadata={"sha256": digest},
-            )
-        except (BotoCoreError, ClientError) as error:
-            raise ObjectStoreError(f"R2 put failed: {key}") from error
+        self._request(
+            "PUT", key, body, **{"cache-control": cache_control, "content-type": content_type}
+        )
 
 
-def _r2_stat(key: str, response: dict, *, body: bytes | None = None) -> ObjectStat:
+def _canonical_request(method: str, path: str, headers: dict[str, str]) -> tuple[str, str]:
+    # S3 signs the already escaped path verbatim. These operations have no query string.
+    names = sorted(headers)
+    signed = ";".join(names)
+    fields = "".join(f"{name}:{' '.join(headers[name].split())}\n" for name in names)
+    return f"{method}\n{path}\n\n{fields}\n{signed}\n{headers['x-amz-content-sha256']}", signed
+
+
+def _authorization(
+    method: str, path: str, headers: dict[str, str], access: str, secret: str, region: str = "auto"
+) -> str:
+    canonical, signed = _canonical_request(method, path, headers)
+    timestamp = headers["x-amz-date"]
+    scope = (timestamp[:8], region, "s3", "aws4_request")
+    credential_scope = "/".join(scope)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    message = f"AWS4-HMAC-SHA256\n{timestamp}\n{credential_scope}\n{digest}"
+    key = f"AWS4{secret}".encode()
+    for part in scope:
+        key = hmac.digest(key, part.encode(), "sha256")
+    signature = hmac.digest(key, message.encode(), "sha256").hex()
+    return (
+        f"AWS4-HMAC-SHA256 Credential={access}/{credential_scope}, "
+        f"SignedHeaders={signed}, Signature={signature}"
+    )
+
+
+def _r2_stat(key: str, headers: httpx.Headers, *, body: bytes | None = None) -> ObjectStat:
     try:
-        size = int(response["ContentLength"])
-        cache_control = response["CacheControl"]
-        content_type = response["ContentType"]
-        modified = response["LastModified"]
-        metadata = response.get("Metadata", {})
-    except (KeyError, TypeError, ValueError) as error:
+        size = int(headers["content-length"])
+        cache_control = headers["cache-control"]
+        content_type = headers["content-type"]
+        modified = parsedate_to_datetime(headers["last-modified"])
+    except (KeyError, ValueError) as error:
         raise ObjectStoreError(f"R2 metadata is incomplete: {key}") from error
-    if (
-        not isinstance(cache_control, str)
-        or not isinstance(content_type, str)
-        or not isinstance(modified, datetime)
-    ):
-        raise ObjectStoreError(f"R2 metadata is incomplete: {key}")
-    digest = metadata.get("sha256")
+    digest = headers.get("x-amz-meta-sha256")
     if body is not None:
         actual = hashlib.sha256(body).hexdigest()
         if size != len(body) or (digest is not None and digest != actual):
@@ -220,11 +246,6 @@ def _r2_stat(key: str, response: dict, *, body: bytes | None = None) -> ObjectSt
     if modified.tzinfo is None:
         modified = modified.replace(tzinfo=UTC)
     return ObjectStat(key, digest, size, cache_control, content_type, modified.astimezone(UTC))
-
-
-def _is_not_found(error: ClientError) -> bool:
-    code = str(error.response.get("Error", {}).get("Code", ""))
-    return code in {"404", "NoSuchKey", "NotFound"}
 
 
 def _safe_key(key: str) -> PurePosixPath:

@@ -1,11 +1,9 @@
 import hashlib
 import uuid
 from datetime import UTC, datetime
-from io import BytesIO
 
 import httpx
 import pytest
-from botocore.exceptions import BotoCoreError, ClientError
 
 import bazaarlens.object_store as object_store_module
 from bazaarlens.object_store import (
@@ -17,42 +15,6 @@ from bazaarlens.object_store import (
 
 ACCOUNT = "a" * 32
 TOKEN_ID = "b" * 32
-
-
-class _FakeR2Client:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-        self.body = b'{"ok":true}\n'
-        self.requests: list[tuple[str, dict]] = []
-        self.failure: BaseException | None = None
-        self.metadata: dict[str, object] = {
-            "ContentLength": len(self.body),
-            "CacheControl": "public,max-age=60,must-revalidate",
-            "ContentType": "application/json",
-            "LastModified": now.replace(tzinfo=None),
-            "Metadata": {"sha256": hashlib.sha256(self.body).hexdigest()},
-        }
-
-    def head_object(self, **kwargs):
-        self.requests.append(("head", kwargs))
-        if self.failure is not None:
-            raise self.failure
-        return dict(self.metadata)
-
-    def get_object(self, **kwargs):
-        self.requests.append(("get", kwargs))
-        if self.failure is not None:
-            raise self.failure
-        return {**self.metadata, "Body": BytesIO(self.body)}
-
-    def put_object(self, **kwargs):
-        self.requests.append(("put", kwargs))
-        if self.failure is not None:
-            raise self.failure
-
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code}}, "fixture")
 
 
 class _Verify:
@@ -115,132 +77,154 @@ def test_a_malformed_account_id_fails_before_deriving_credentials() -> None:
         derive_s3_credentials(_token(), account_id="not-an-account")
 
 
-def test_r2_adapter_derives_its_pair_once_and_uses_exact_json_metadata(monkeypatch) -> None:
-    now = datetime(2026, 8, 11, tzinfo=UTC)
-    client = _FakeR2Client(now)
-    created: list[dict] = []
+def test_aws_s3_get_object_signature_vector() -> None:
+    # https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
+    headers = {
+        "host": "examplebucket.s3.amazonaws.com",
+        "range": "bytes=0-9",
+        "x-amz-date": "20130524T000000Z",
+        "x-amz-content-sha256": hashlib.sha256(b"").hexdigest(),
+    }
+    canonical, _ = object_store_module._canonical_request("GET", "/test.txt", headers)
+    assert hashlib.sha256(canonical.encode()).hexdigest() == (
+        "7344ae5b7ee6c3e7e6b0fe0640412a37625d1fbfff95c48bbb2dc43964946972"
+    )
+    assert object_store_module._authorization(
+        "GET",
+        "/test.txt",
+        headers,
+        "AKIAIOSFODNN7EXAMPLE",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "us-east-1",
+    ) == (
+        "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
+        "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
+        "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
+    )
 
-    def fake_client(*_args, **kwargs):
-        created.append(kwargs)
-        return client
 
-    monkeypatch.setattr(object_store_module.boto3, "client", fake_client)
-    token = _token()
-    verify = _Verify(_verified())
+_BODY = b'{"ok":true}\n'
+_HEADERS = {
+    "content-length": str(len(_BODY)),
+    "cache-control": "public,max-age=60,must-revalidate",
+    "content-type": "application/json",
+    "last-modified": "Tue, 11 Aug 2026 00:00:00 GMT",
+}
+
+
+def _store(http: httpx.Client) -> R2ObjectStore:
+    return R2ObjectStore(
+        account_id=ACCOUNT.upper(),
+        bucket="bucket",
+        api_token=_token(),
+        prefix="metrics/v6",
+        http_client=http,
+    )
+
+
+@pytest.mark.parametrize("metadata", [True, False])
+def test_r2_signed_requests_and_optional_digest(metadata) -> None:
+    digest = hashlib.sha256(_BODY).hexdigest()
+    headers = dict(_HEADERS)
+    if metadata:
+        headers["x-amz-meta-sha256"] = digest
+    verify = _Verify(
+        _verified(),
+        httpx.Response(200, headers=headers),
+        httpx.Response(200, headers=headers, content=_BODY),
+        httpx.Response(200),
+    )
+    key = "heroes/空 +%?#.json"
     with verify.client() as http:
-        store = R2ObjectStore(
-            account_id=ACCOUNT.upper(), bucket="bucket", api_token=token, http_client=http
+        store = _store(http)
+        stat = store.stat(key)
+        observed = store.get(key)
+        store.put(
+            key, _BODY, cache_control=headers["cache-control"], content_type="application/json"
         )
-        R2ObjectStore(account_id=ACCOUNT, bucket="bucket", api_token=token, http_client=http)
-    assert len(verify.requests) == 1
-    assert created[0]["aws_access_key_id"] == TOKEN_ID
-    assert created[0]["aws_secret_access_key"] == hashlib.sha256(token.encode()).hexdigest()
-    assert created[0]["endpoint_url"] == f"https://{ACCOUNT}.r2.cloudflarestorage.com"
+        with pytest.raises(ValueError, match="invalid"):
+            store.get("../escape")
+    assert stat is not None and stat.key == key and stat.bytes == len(_BODY)
+    assert stat.last_modified == datetime(2026, 8, 11, tzinfo=UTC)
+    assert stat.sha256 == (digest if metadata else None)
+    assert observed is not None and observed.body == _BODY and observed.stat.sha256 == digest
+    _, head, get, put = verify.requests
+    assert [head.method, get.method, put.method] == ["HEAD", "GET", "PUT"]
+    for request in (head, get, put):
+        assert request.url.host == f"{ACCOUNT}.r2.cloudflarestorage.com"
+        assert request.url.raw_path == b"/bucket/metrics/v6/heroes/%E7%A9%BA%20%2B%25%3F%23.json"
+        assert (
+            request.headers["x-amz-content-sha256"] == hashlib.sha256(request.content).hexdigest()
+        )
+        day = request.headers["x-amz-date"][:8]
+        assert request.headers["authorization"].startswith(
+            f"AWS4-HMAC-SHA256 Credential={TOKEN_ID}/{day}/auto/s3/aws4_request, "
+        )
+        assert request.extensions["timeout"]["read"] == 60
+    assert put.content == _BODY
+    assert put.headers["content-type"] == "application/json"
+    assert put.headers["cache-control"] == headers["cache-control"]
+    assert put.headers["x-amz-meta-sha256"] == digest
 
-    stat = store.stat("heroes/latest.json")
-    observed = store.get("heroes/latest.json")
-    store.put(
-        "builds/latest.json",
-        client.body,
-        cache_control="public,max-age=60,must-revalidate",
-        content_type="application/json",
+
+def test_only_read_404_means_missing() -> None:
+    verify = _Verify(_verified(), *(httpx.Response(status) for status in (404, 404, 404, 403, 403)))
+    with verify.client() as http:
+        store = _store(http)
+        assert store.stat("missing") is None
+        assert store.get("missing") is None
+        with pytest.raises(ObjectStoreError, match="put failed"):
+            store.put("missing", b"", cache_control="cache")
+        with pytest.raises(ObjectStoreError, match="stat failed"):
+            store.stat("denied")
+        with pytest.raises(ObjectStoreError, match="get failed"):
+            store.get("denied")
+
+
+def test_transient_failures_retry_with_a_limit(monkeypatch) -> None:
+    delays = []
+    monkeypatch.setattr(object_store_module.time, "sleep", delays.append)
+    verify = _Verify(_verified(), httpx.Response(503), httpx.Response(200))
+    with verify.client() as http:
+        store = _store(http)
+        store.put("key", _BODY, cache_control="cache")
+        assert verify.requests[1].content == verify.requests[2].content == _BODY
+        with pytest.raises(ObjectStoreError, match="get failed") as failure:
+            store.get("key")
+    assert isinstance(failure.value.__cause__, httpx.ConnectError)
+    assert delays == [1, 1, 2]
+
+
+def test_r2_rejects_inconsistent_metadata() -> None:
+    verify = _Verify(
+        _verified(),
+        httpx.Response(200, headers={**_HEADERS, "x-amz-meta-sha256": "short"}),
+        httpx.Response(200),
+        httpx.Response(200, headers=_HEADERS, content=b"wrong"),
     )
-
-    assert stat is not None and stat.last_modified == now
-    assert observed is not None and observed.body == client.body
-    put = client.requests[-1][1]
-    assert put["ContentType"] == "application/json"
-    assert put["Metadata"] == {"sha256": hashlib.sha256(client.body).hexdigest()}
-
-
-def test_r2_adapter_maps_not_found_errors_and_rejects_bad_metadata(monkeypatch) -> None:
-    client = _FakeR2Client(datetime(2026, 8, 11, tzinfo=UTC))
-    monkeypatch.setattr(object_store_module.boto3, "client", lambda *_args, **_kwargs: client)
-    with _Verify(_verified()).client() as http:
-        store = R2ObjectStore(
-            account_id=ACCOUNT, bucket="bucket", api_token=_token(), http_client=http
-        )
-    client.failure = _client_error("NoSuchKey")
-    assert store.stat("missing.json") is None
-    assert store.get("missing.json") is None
-
-    client.failure = _client_error("AccessDenied")
-    with pytest.raises(ObjectStoreError, match="stat failed"):
-        store.stat("denied.json")
-    with pytest.raises(ObjectStoreError, match="get failed"):
-        store.get("denied.json")
-    with pytest.raises(ObjectStoreError, match="put failed"):
-        store.put("denied.json", b"{}", cache_control="cache")
-
-    client.failure = BotoCoreError()
-    with pytest.raises(ObjectStoreError, match="stat failed"):
-        store.stat("failed.json")
-    client.failure = None
-    client.metadata["Metadata"] = {"sha256": "short"}
-    with pytest.raises(ObjectStoreError, match="sha256 metadata is malformed"):
-        store.stat("bad.json")
-    client.metadata["Metadata"] = {"sha256": hashlib.sha256(client.body).hexdigest()}
-    client.metadata.pop("ContentType")
-    with pytest.raises(ObjectStoreError, match="metadata is incomplete"):
-        store.stat("bad.json")
+    with verify.client() as http:
+        store = _store(http)
+        with pytest.raises(ObjectStoreError, match="sha256 metadata is malformed"):
+            store.stat("bad")
+        with pytest.raises(ObjectStoreError, match="metadata is incomplete"):
+            store.stat("bad")
+        with pytest.raises(ObjectStoreError, match="differs from bytes"):
+            store.get("bad")
 
 
-def test_r2_adapter_reads_objects_written_without_sha256_metadata(monkeypatch) -> None:
-    # Wrangler uploads lack the sha256 metadata this adapter records.
-    client = _FakeR2Client(datetime(2026, 10, 11, tzinfo=UTC))
-    client.metadata["Metadata"] = {}
-    monkeypatch.setattr(object_store_module.boto3, "client", lambda *_args, **_kwargs: client)
-    with _Verify(_verified()).client() as http:
-        store = R2ObjectStore(
-            account_id=ACCOUNT, bucket="bucket", api_token=_token(), http_client=http
-        )
-    stat = store.stat("builds/latest.json")
-    assert stat is not None and stat.sha256 is None
-    stored = store.get("builds/latest.json")
-    assert stored is not None
-    assert stored.stat.sha256 == hashlib.sha256(client.body).hexdigest()
-
-
-def test_r2_adapter_keeps_keys_relative_to_its_prefix(monkeypatch) -> None:
-    client = _FakeR2Client(datetime(2026, 10, 22, tzinfo=UTC))
-    monkeypatch.setattr(object_store_module.boto3, "client", lambda *_args, **_kwargs: client)
-    with _Verify(_verified()).client() as http:
-        store = R2ObjectStore(
-            account_id=ACCOUNT,
-            bucket="bazaarplusplus-public",
-            api_token=_token(),
-            prefix="metrics/v6",
-            http_client=http,
-        )
-    stat = store.stat("heroes/latest.json")
-    store.get("heroes/latest.json")
-    store.put("builds/latest.json", b"{}", cache_control="cache")
-
-    assert stat is not None and stat.key == "heroes/latest.json"
-    assert [request["Key"] for _name, request in client.requests] == [
-        "metrics/v6/heroes/latest.json",
-        "metrics/v6/heroes/latest.json",
-        "metrics/v6/builds/latest.json",
-    ]
-    with _Verify(_verified()).client() as http, pytest.raises(ValueError, match="invalid"):
-        R2ObjectStore(
-            account_id=ACCOUNT,
-            bucket="bucket",
-            api_token=_token(),
-            prefix="../escape",
-            http_client=http,
-        )
-
-
-def test_r2_configuration_is_validated_before_any_request(monkeypatch) -> None:
-    monkeypatch.setattr(
-        object_store_module.boto3,
-        "client",
-        lambda *_args, **_kwargs: pytest.fail("invalid configuration must not create a client"),
-    )
+def test_r2_configuration_is_validated_before_any_request() -> None:
     verify = _Verify()
     with verify.client() as http:
         for kwargs, message in (
+            (
+                {
+                    "account_id": ACCOUNT,
+                    "bucket": "bucket",
+                    "api_token": "t",
+                    "prefix": "../escape",
+                },
+                "invalid",
+            ),
             ({"account_id": "", "bucket": "bucket", "api_token": "t"}, "Complete R2"),
             ({"account_id": ACCOUNT, "bucket": "bucket", "api_token": ""}, "Complete R2"),
             (
@@ -274,13 +258,8 @@ def test_r2_configuration_is_validated_before_any_request(monkeypatch) -> None:
     ),
 )
 def test_a_rejected_malformed_or_failed_verification_fails_and_is_retried(
-    monkeypatch, response, message
+    response, message
 ) -> None:
-    monkeypatch.setattr(
-        object_store_module.boto3,
-        "client",
-        lambda *_args, **_kwargs: _FakeR2Client(datetime(2026, 8, 11, tzinfo=UTC)),
-    )
     token = _token()
     first = [] if response is None else [response]
     verify = _Verify() if response is None else _Verify(*first, _verified())
