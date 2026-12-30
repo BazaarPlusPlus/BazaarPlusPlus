@@ -74,6 +74,7 @@ public sealed class GhostDeepLinkReplayController
     private readonly GhostBattleSyncService _syncService;
     private readonly Func<ISavedReplayRuntime?> _replayRuntimeAccessor;
     private readonly string _replayDirectoryPath;
+    private readonly Action? _beforeReplay;
     private readonly Func<GhostDeepLinkReadiness> _readinessProbe;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Action<string>? _onBattleImported;
@@ -90,7 +91,8 @@ public sealed class GhostDeepLinkReplayController
         string replayDirectoryPath,
         Func<GhostDeepLinkReadiness> readinessProbe,
         Func<DateTimeOffset>? utcNow = null,
-        Action<string>? onBattleImported = null
+        Action<string>? onBattleImported = null,
+        Action? beforeReplay = null
     )
     {
         _syncService = syncService ?? throw new ArgumentNullException(nameof(syncService));
@@ -100,6 +102,7 @@ public sealed class GhostDeepLinkReplayController
         _readinessProbe = readinessProbe ?? throw new ArgumentNullException(nameof(readinessProbe));
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _onBattleImported = onBattleImported;
+        _beforeReplay = beforeReplay;
     }
 
     public bool HasPendingLocator
@@ -256,6 +259,8 @@ public sealed class GhostDeepLinkReplayController
             }
 
             var commitRuntime = _replayRuntimeAccessor();
+            if (commitRuntime != null)
+                _beforeReplay?.Invoke();
             if (
                 commitRuntime == null
                 || !commitRuntime.ReplayLoadedBattle(

@@ -11,6 +11,7 @@ public enum GhostPushRegistrationOutcome
 {
     PlatformUnavailable,
     PermissionDenied,
+    AwaitingPermission,
     TokenUnavailable,
     AlreadyUpToDate,
     Registered,
@@ -60,6 +61,25 @@ public sealed class GhostPushRegistrationController
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _pendingCredentialClear;
+    private (string Account, string TokenHash)? _conflict;
+    private string? _lastToken;
+    private string? _lastHash;
+
+    private string TokenHash(string token)
+    {
+        if (token != _lastToken)
+        {
+            _lastHash = Sha256LowerHex(token.ToLowerInvariant());
+            _lastToken = token;
+        }
+        return _lastHash!;
+    }
+
+    public void ObserveAccount(string? account)
+    {
+        if (_conflict?.Account != account)
+            _conflict = null;
+    }
 
     public GhostPushRegistrationController(
         ModApiSession modApiSession,
@@ -102,7 +122,10 @@ public sealed class GhostPushRegistrationController
         var rawToken = _bridge.TryGetApnsTokenHex()?.Trim();
         if (string.IsNullOrEmpty(rawToken) || !IsValidApnsTokenHex(rawToken!))
             return false;
-        var tokenHash = Sha256LowerHex(rawToken!.ToLowerInvariant());
+        var tokenHash = TokenHash(rawToken!);
+        if (_conflict == (stored.AccountId, tokenHash))
+            return false;
+        _conflict = null;
         if (!string.Equals(stored.ApnsTokenHash, tokenHash, StringComparison.Ordinal))
             return true;
         return stored.ExpiresAtMs <= _utcNow().Add(RenewalWindow).ToUnixTimeMilliseconds();
@@ -137,8 +160,10 @@ public sealed class GhostPushRegistrationController
                 return GhostPushRegistrationResult.Of(
                     GhostPushRegistrationOutcome.PermissionDenied
                 );
-            if (permission == GhostPushPermissionState.Unknown)
-                _bridge.RequestPermissionAndRegister();
+            if (permission != GhostPushPermissionState.Authorized)
+                return GhostPushRegistrationResult.Of(
+                    GhostPushRegistrationOutcome.AwaitingPermission
+                );
 
             var rawToken = _bridge.TryGetApnsTokenHex()?.Trim();
             if (string.IsNullOrEmpty(rawToken) || !IsValidApnsTokenHex(rawToken!))
@@ -147,8 +172,13 @@ public sealed class GhostPushRegistrationController
                 );
 
             var normalizedToken = rawToken!.ToLowerInvariant();
-            var tokenHash = Sha256LowerHex(normalizedToken);
+            var tokenHash = TokenHash(normalizedToken);
             var normalizedAccountId = gameAccountId.Trim();
+            if (!replaceExisting && _conflict == (normalizedAccountId, tokenHash))
+                return GhostPushRegistrationResult.Of(
+                    GhostPushRegistrationOutcome.ConflictRequiresReplace
+                );
+            _conflict = null;
             var stored = _bridge.LoadStoredCredentials();
             var now = _utcNow();
 
@@ -224,6 +254,8 @@ public sealed class GhostPushRegistrationController
                     )
                         ? GhostPushRegistrationOutcome.ConflictRequiresReplace
                         : GhostPushRegistrationOutcome.Failed;
+                if (outcome == GhostPushRegistrationOutcome.ConflictRequiresReplace)
+                    _conflict = (normalizedAccountId, tokenHash);
                 return GhostPushRegistrationResult.Of(
                     outcome,
                     registered.ErrorCode,

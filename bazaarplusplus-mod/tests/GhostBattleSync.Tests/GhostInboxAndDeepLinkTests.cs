@@ -11,6 +11,7 @@ using BazaarPlusPlus.Game.HistoryPanel.AccountLink;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
+using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.ModApi.Clients;
@@ -181,13 +182,27 @@ public sealed class GhostInboxAndDeepLinkTests
             );
             var now = new DateTimeOffset(2026, 8, 2, 12, 0, 0, TimeSpan.Zero);
             var importedLocalIds = new List<string>();
+            var panels = new OverlayPanelHost(() => false);
+            using var history = panels.Register(
+                new OverlayPanelRegistration(
+                    "history",
+                    () => true,
+                    _ => runtime.Events.Add("close"),
+                    (_, _) => { }
+                )
+                {
+                    SceneChangeClose = SceneChangeClosePolicy.OnlyWhenInCombat,
+                }
+            );
+            Assert.Equal(OverlayRequestOutcome.Executed, history.RequestOpen());
             var controller = new GhostDeepLinkReplayController(
                 syncService,
                 () => runtime,
                 replaysDir,
                 () => readiness,
                 () => now,
-                importedLocalIds.Add
+                importedLocalIds.Add,
+                panels.CloseOpenPanel
             );
 
             Assert.False(controller.EnqueueLocator("too-short"));
@@ -196,6 +211,7 @@ public sealed class GhostInboxAndDeepLinkTests
             var deferred = await controller.TryProcessPendingAsync(CancellationToken.None);
             Assert.Equal(GhostDeepLinkOutcome.Deferred, deferred.Outcome);
             Assert.True(controller.HasPendingLocator);
+            Assert.True(history.IsVisible);
             Assert.Equal(0, r2Downloads);
             Assert.Empty(runtime.LaunchedBattleIds);
 
@@ -209,6 +225,8 @@ public sealed class GhostInboxAndDeepLinkTests
             Assert.Equal(GhostDeepLinkOutcome.Launched, launched.Outcome);
             Assert.False(controller.HasPendingLocator);
             Assert.Equal(1, r2Downloads);
+            Assert.False(history.IsVisible);
+            Assert.Equal(["close", "launch"], runtime.Events);
             Assert.Single(runtime.LaunchedBattleIds);
             Assert.Single(importedLocalIds);
             Assert.Equal(importedLocalIds[0], launched.LocalBattleId);
@@ -1011,6 +1029,8 @@ public sealed class GhostInboxAndDeepLinkTests
             Func<bool>? canCommit = null
         ) => Task.FromResult(false);
 
+        public List<string> Events { get; } = new();
+
         public bool ReplayLoadedBattle(
             PvpBattleManifest battleManifest,
             PvpReplayPayload payload,
@@ -1018,6 +1038,7 @@ public sealed class GhostInboxAndDeepLinkTests
             CombatReplayPlaybackSource source
         )
         {
+            Events.Add("launch");
             LaunchedBattleIds.Add(payload.BattleId);
             LastSource = source;
             return true;
@@ -1044,6 +1065,222 @@ public sealed class GhostInboxAndDeepLinkTests
         }
     }
 
+    [Theory]
+    [InlineData("replace")]
+    [InlineData("token")]
+    [InlineData("account")]
+    public async Task BackgroundConflictWaitsForReplacementOrIdentityChange(string change)
+    {
+        using var push = new PushFixture();
+        push.Bridge.Stored = new(
+            "install_1234567890123456",
+            "gen_000000000000000001",
+            "old-secret",
+            "100001",
+            "previous-hash",
+            123456789,
+            7
+        );
+        push.Response = Task.FromResult(PushFixture.Conflict());
+        Assert.Equal(
+            GhostPushRegistrationOutcome.ConflictRequiresReplace,
+            (await push.Tick())?.Outcome
+        );
+        push.Now = 65;
+        Assert.Null(await push.Tick());
+        push.Now = 302;
+        Assert.Null(await push.Tick());
+        Assert.Single(push.Requests);
+        Assert.NotNull(push.Bridge.Stored);
+
+        if (change == "replace")
+            Assert.True(push.Scheduler.RequestEnable(true));
+        else if (change == "token")
+            push.Bridge.ApnsTokenHex = new string('b', 64);
+        else
+        {
+            push.Controller.ObserveAccount("100002");
+            push.Controller.ObserveAccount("100001");
+        }
+        push.Response = Task.FromResult(PushFixture.Success());
+        Assert.Equal(GhostPushRegistrationOutcome.Registered, (await push.Tick())?.Outcome);
+        Assert.Equal(2, push.Requests.Count);
+        Assert.Equal(change == "replace", push.Requests[1].Replace);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InFlightEnablePreservesLaterReplaceOrDisable(bool replace)
+    {
+        using var push = new PushFixture();
+        var response = new TaskCompletionSource<HttpResponseMessage>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        push.Response = response.Task;
+        Assert.True(push.Scheduler.RequestEnable(false));
+        var first = push.Tick();
+        await push.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(replace ? push.Scheduler.RequestEnable(true) : push.Scheduler.RequestDisable());
+        Assert.Null(await push.Tick());
+        response.SetResult(replace ? PushFixture.Conflict() : PushFixture.Success());
+        await first;
+        push.Response = Task.FromResult(PushFixture.Success());
+        var second = await push.Tick();
+        Assert.Equal(
+            replace
+                ? GhostPushRegistrationOutcome.Registered
+                : GhostPushRegistrationOutcome.Revoked,
+            second?.Outcome
+        );
+        Assert.Equal((HttpMethod.Post, false), push.Requests[0]);
+        Assert.Equal((replace ? HttpMethod.Post : HttpMethod.Delete, replace), push.Requests[1]);
+        Assert.Equal(replace, push.Bridge.Stored != null);
+        Assert.Null(await push.Tick());
+        Assert.Equal(2, push.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PermissionAndTokenWaitIsPassiveAndBounded(bool timeout, bool missingToken)
+    {
+        using var push = new PushFixture();
+        push.Bridge.Permission = GhostPushPermissionState.Unknown;
+        Assert.True(push.Scheduler.RequestEnable(false));
+        for (var i = 0; i < 29; i++)
+        {
+            push.Now = i * 2;
+            if (missingToken && i == 4)
+            {
+                push.Bridge.Permission = GhostPushPermissionState.Authorized;
+                push.Bridge.ApnsTokenHex = null;
+            }
+            Assert.Equal(
+                missingToken && i >= 4
+                    ? GhostPushRegistrationOutcome.TokenUnavailable
+                    : GhostPushRegistrationOutcome.AwaitingPermission,
+                (await push.Tick())?.Outcome
+            );
+        }
+        Assert.Empty(push.Requests);
+        Assert.Equal(1, push.Bridge.Prompts);
+        if (!missingToken)
+            Assert.Equal(0, push.Bridge.TokenReads);
+        push.Bridge.Permission = GhostPushPermissionState.Authorized;
+        push.Bridge.ApnsTokenHex = new string('c', 64);
+        push.Now = timeout ? 75 : 59;
+        if (timeout)
+        {
+            Assert.Null(await push.Tick());
+            Assert.Empty(push.Requests);
+            Assert.True(push.Scheduler.RequestEnable(false));
+        }
+
+        Assert.Equal(GhostPushRegistrationOutcome.Registered, (await push.Tick())?.Outcome);
+        Assert.Single(push.Requests);
+        Assert.Equal(1, push.Bridge.Prompts);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(4097)]
+    [InlineData(0)]
+    public void KeychainCachesOnlyDefinitiveReads(int written)
+    {
+        var cache = new BazaarPlusPlus.Host.Ios.IosPushCredentialCache();
+        var bytes = new byte[4096];
+        Assert.Null(cache.ApplyRead(bytes, written));
+        Assert.Equal(written == 0, cache.Loaded);
+        if (!cache.Loaded)
+        {
+            var count = Encoding.UTF8.GetBytes(
+                """{"installation_id":"install-77","generation":"generation-3","revoke_secret":"secret-42","account_id":"100009","apns_token_hash":"hash-12","expires_at_ms":1788999999123,"registration_version":17}""",
+                bytes
+            );
+            Assert.Equal("100009", cache.ApplyRead(bytes, count)?.AccountId);
+            Assert.True(cache.Loaded);
+            Assert.Equal("secret-42", cache.Value?.RevokeSecret);
+        }
+    }
+
+    private sealed class PushFixture : IDisposable
+    {
+        public readonly FakeGhostPushBridge Bridge = new()
+        {
+            IsAvailable = true,
+            Permission = GhostPushPermissionState.Authorized,
+            ApnsTokenHex = new string('d', 64),
+        };
+        public readonly List<(HttpMethod Method, bool Replace)> Requests = new();
+        public readonly TaskCompletionSource Started = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        public Task<HttpResponseMessage> Response = Task.FromResult(Success());
+        public float Now;
+        private readonly ModApiSession _session;
+        public readonly GhostPushRegistrationController Controller;
+        public readonly GhostPushRegistrationScheduler Scheduler;
+
+        public PushFixture()
+        {
+            _session = TestModApiSessionFactory.Create(
+                new RecordingAsyncHandler(async req =>
+                {
+                    using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+                    Requests.Add(
+                        (
+                            req.Method,
+                            doc.RootElement.TryGetProperty("replace", out var value)
+                                && value.GetBoolean()
+                        )
+                    );
+                    Started.TrySetResult();
+                    return req.Method == HttpMethod.Delete
+                        ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                        : await Response;
+                })
+            );
+            Controller = new(
+                _session,
+                Bridge,
+                () => DateTimeOffset.FromUnixTimeMilliseconds(1780000000000)
+            );
+            Scheduler = new(
+                Controller,
+                Bridge,
+                () => Now,
+                () => BppGameAuthSnapshot.ForSdk("tok-7")
+            );
+        }
+
+        public ValueTask<GhostPushRegistrationResult?> Tick() =>
+            Scheduler.TickAsync("100001", CancellationToken.None);
+
+        public void Dispose() => _session.Dispose();
+
+        public static HttpResponseMessage Conflict() =>
+            new(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent(
+                    """{"error":{"code":"push_device_conflict","message":"other device","retryable":false}}""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+
+        public static HttpResponseMessage Success() =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"generation":"gen_000000000000000007","expires_at_ms":1893456000000,"registration_version":13}""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+    }
+
     private sealed class FakeGhostPushBridge : IGhostPushPlatformBridge
     {
         public bool IsAvailable { get; set; }
@@ -1056,9 +1293,16 @@ public sealed class GhostInboxAndDeepLinkTests
 
         public GhostPushPermissionState GetPermissionState() => Permission;
 
-        public void RequestPermissionAndRegister() { }
+        public int Prompts,
+            TokenReads;
 
-        public string? TryGetApnsTokenHex() => ApnsTokenHex;
+        public void RequestPermissionAndRegister() => Prompts++;
+
+        public string? TryGetApnsTokenHex()
+        {
+            TokenReads++;
+            return ApnsTokenHex;
+        }
 
         public string? TryDequeuePendingLocator()
         {

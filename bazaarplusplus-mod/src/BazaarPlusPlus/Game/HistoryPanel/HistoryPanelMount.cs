@@ -105,7 +105,8 @@ internal sealed class HistoryPanelMount : IBppMountable
                     services.RunContext,
                     () => CombatReplayRuntime.Instance?.SavedReplays,
                     LobbyActive,
-                    PathConstants.CombatReplays(dataRoot)
+                    PathConstants.CombatReplays(dataRoot),
+                    () => _overlayHost()?.CloseOpenPanel()
                 );
                 _pushObserver = pushObserver;
             }

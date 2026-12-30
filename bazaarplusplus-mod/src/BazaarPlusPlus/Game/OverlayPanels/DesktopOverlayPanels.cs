@@ -30,6 +30,8 @@ internal sealed class DesktopOverlayPanels : MonoBehaviour
     private int _escapeFrame = -1;
     internal bool OwnsEscapeThisFrame => OpenPanelId != null || _escapeFrame == Time.frameCount;
 
+    public void CloseOpenPanel() => _host.CloseOpenPanel();
+
     public string? OpenPanelId => _host.OpenPanelId;
 
     public WalkthroughControl? Walkthrough { get; set; }

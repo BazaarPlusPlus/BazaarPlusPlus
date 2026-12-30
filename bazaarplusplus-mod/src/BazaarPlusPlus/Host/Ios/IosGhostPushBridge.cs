@@ -20,8 +20,11 @@ internal sealed class IosGhostPushBridge : IGhostPushPlatformBridge
     private readonly bool _isIosPlayer;
     private bool _nativeUnavailable;
     private bool _loggedUnavailable;
-    private bool _credentialsCacheLoaded;
-    private GhostPushStoredCredentials? _cachedCredentials;
+    private readonly byte[] _token = new byte[TokenBufferBytes];
+    private readonly byte[] _locator = new byte[LocatorBufferBytes];
+    private readonly byte[] _credentials = new byte[CredentialsBufferBytes];
+    private readonly IosPushCredentialCache _cache = new();
+    private string? _tokenText;
 
     public IosGhostPushBridge()
     {
@@ -35,7 +38,15 @@ internal sealed class IosGhostPushBridge : IGhostPushPlatformBridge
         {
             if (_nativeUnavailable || !_isIosPlayer)
                 return false;
-            return InvokeNative(() => bpp_ios_push_is_available() != 0, defaultValue: false);
+            try
+            {
+                return bpp_ios_push_is_available() != 0;
+            }
+            catch (Exception ex)
+            {
+                HandleNativeError(ex);
+                return false;
+            }
         }
     }
 
@@ -43,7 +54,16 @@ internal sealed class IosGhostPushBridge : IGhostPushPlatformBridge
     {
         if (!IsAvailable)
             return GhostPushPermissionState.Unknown;
-        var raw = InvokeNative(bpp_ios_push_get_permission_state, defaultValue: 0);
+        int raw;
+        try
+        {
+            raw = bpp_ios_push_get_permission_state();
+        }
+        catch (Exception ex)
+        {
+            HandleNativeError(ex);
+            return GhostPushPermissionState.Unknown;
+        }
         return raw switch
         {
             1 => GhostPushPermissionState.Denied,
@@ -56,83 +76,75 @@ internal sealed class IosGhostPushBridge : IGhostPushPlatformBridge
     {
         if (!IsAvailable)
             return;
-        InvokeNative(
-            () =>
-            {
-                bpp_ios_push_request_permission();
-                return true;
-            },
-            defaultValue: false
-        );
+        try
+        {
+            bpp_ios_push_request_permission();
+        }
+        catch (Exception ex)
+        {
+            HandleNativeError(ex);
+        }
     }
 
     public string? TryGetApnsTokenHex()
     {
         if (!IsAvailable)
             return null;
-        return ReadUtf8Buffer(TokenBufferBytes, bpp_ios_push_copy_device_token);
+        try
+        {
+            var written = bpp_ios_push_copy_device_token(_token, _token.Length);
+            if (written <= 0 || written > _token.Length)
+                return null;
+            // The APNs token is ASCII hex. Reuse its string on unchanged polls.
+            if (_tokenText?.Length == written)
+            {
+                var i = 0;
+                while (i < written && _tokenText[i] == _token[i])
+                    i++;
+                if (i == written)
+                    return _tokenText;
+            }
+            return _tokenText = Encoding.UTF8.GetString(_token, 0, written).Trim();
+        }
+        catch (Exception ex)
+        {
+            HandleNativeError(ex);
+            return null;
+        }
     }
 
     public string? TryDequeuePendingLocator()
     {
         if (!IsAvailable)
             return null;
-        return ReadUtf8Buffer(LocatorBufferBytes, bpp_ios_push_dequeue_locator);
+        try
+        {
+            var written = bpp_ios_push_dequeue_locator(_locator, _locator.Length);
+            return written > 0 && written <= _locator.Length
+                ? Encoding.UTF8.GetString(_locator, 0, written).Trim()
+                : null;
+        }
+        catch (Exception ex)
+        {
+            HandleNativeError(ex);
+            return null;
+        }
     }
 
     public GhostPushStoredCredentials? LoadStoredCredentials()
     {
         if (!IsAvailable)
             return null;
-        if (_credentialsCacheLoaded)
-            return _cachedCredentials;
-        var json = ReadUtf8Buffer(CredentialsBufferBytes, bpp_ios_push_load_credentials);
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            _cachedCredentials = null;
-            _credentialsCacheLoaded = true;
-            return null;
-        }
+        if (_cache.Loaded)
+            return _cache.Value;
         try
         {
-            var obj = JObject.Parse(json!);
-            var installationId = obj.Value<string>("installation_id");
-            var generation = obj.Value<string>("generation");
-            var revokeSecret = obj.Value<string>("revoke_secret");
-            var accountId = obj.Value<string>("account_id");
-            var tokenHash = obj.Value<string>("apns_token_hash");
-            var expiresAtMs = obj.Value<long?>("expires_at_ms");
-            var version = obj.Value<int?>("registration_version");
-            if (
-                string.IsNullOrWhiteSpace(installationId)
-                || string.IsNullOrWhiteSpace(generation)
-                || string.IsNullOrWhiteSpace(revokeSecret)
-                || string.IsNullOrWhiteSpace(accountId)
-                || string.IsNullOrWhiteSpace(tokenHash)
-                || !expiresAtMs.HasValue
-                || !version.HasValue
-            )
-            {
-                _cachedCredentials = null;
-                _credentialsCacheLoaded = true;
-                return null;
-            }
-            _cachedCredentials = new GhostPushStoredCredentials(
-                installationId!,
-                generation!,
-                revokeSecret!,
-                accountId!,
-                tokenHash!,
-                expiresAtMs.Value,
-                version.Value
-            );
-            _credentialsCacheLoaded = true;
-            return _cachedCredentials;
+            var written = bpp_ios_push_load_credentials(_credentials, _credentials.Length);
+            return _cache.ApplyRead(_credentials, written);
         }
-        catch
+        catch (Exception ex)
         {
-            _cachedCredentials = null;
-            _credentialsCacheLoaded = true;
+            HandleNativeError(ex);
             return null;
         }
     }
@@ -152,68 +164,42 @@ internal sealed class IosGhostPushBridge : IGhostPushPlatformBridge
             ["registration_version"] = credentials.RegistrationVersion,
         }.ToString(Formatting.None);
         var bytes = Encoding.UTF8.GetBytes(json);
-        var saved = InvokeNative(
-            () => bpp_ios_push_save_credentials(bytes, bytes.Length) != 0,
-            defaultValue: false
-        );
-        if (saved)
+        try
         {
-            _cachedCredentials = credentials;
-            _credentialsCacheLoaded = true;
+            if (bpp_ios_push_save_credentials(bytes, bytes.Length) == 0)
+                return false;
+            _cache.Store(credentials);
+            return true;
         }
-        return saved;
+        catch (Exception ex)
+        {
+            HandleNativeError(ex);
+            return false;
+        }
     }
 
     public bool ClearStoredCredentials()
     {
         if (!IsAvailable)
             return false;
-        var cleared = InvokeNative(
-            () => bpp_ios_push_clear_credentials() != 0,
-            defaultValue: false
-        );
-        if (cleared)
-        {
-            _cachedCredentials = null;
-            _credentialsCacheLoaded = true;
-        }
-        return cleared;
-    }
-
-    private string? ReadUtf8Buffer(int capacity, Func<byte[], int, int> reader)
-    {
-        var buffer = new byte[capacity];
-        var written = InvokeNative(() => reader(buffer, buffer.Length), defaultValue: 0);
-        if (written <= 0 || written > buffer.Length)
-            return null;
-        var text = Encoding.UTF8.GetString(buffer, 0, written).Trim();
-        return string.IsNullOrEmpty(text) ? null : text;
-    }
-
-    private T InvokeNative<T>(Func<T> call, T defaultValue)
-    {
         try
         {
-            return call();
+            if (bpp_ios_push_clear_credentials() == 0)
+                return false;
+            _cache.Store(null);
+            return true;
         }
-        catch (EntryPointNotFoundException)
+        catch (Exception ex)
         {
-            MarkUnavailable();
-            return defaultValue;
-        }
-        catch (DllNotFoundException)
-        {
-            MarkUnavailable();
-            return defaultValue;
-        }
-        catch (Exception)
-        {
-            return defaultValue;
+            HandleNativeError(ex);
+            return false;
         }
     }
 
-    private void MarkUnavailable()
+    private void HandleNativeError(Exception ex)
     {
+        if (ex is not (EntryPointNotFoundException or DllNotFoundException))
+            return;
         _nativeUnavailable = true;
         if (_loggedUnavailable)
             return;

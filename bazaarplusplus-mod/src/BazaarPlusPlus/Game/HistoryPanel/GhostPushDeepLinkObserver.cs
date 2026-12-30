@@ -24,20 +24,15 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
     private IRunContext? _runContext;
     private Func<ISavedReplayRuntime?>? _savedReplays;
     private Func<bool>? _lobbyActive;
-    private Func<BppGameAuthSnapshot?>? _gameAuthReader;
     private CancellationTokenSource? _cts;
     private float _nextPollAt;
     private float _nextReconcileAttemptAt;
     private int _reconcileFailureCount;
-    private float _nextRegistrationAttemptAt;
-    private int _registrationFailureCount;
+    private GhostPushRegistrationScheduler? _scheduler;
     private int _consecutiveCleanNullAccountReads;
     private string? _lastConfirmedAccount;
-    private bool _pendingEnable;
-    private bool _pendingEnableReplace;
     private bool _processingDeepLink;
     private bool _reconcilingAccount;
-    private bool _updatingRegistration;
 
     public void Initialize(
         IGhostPushPlatformBridge bridge,
@@ -47,6 +42,7 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         Func<ISavedReplayRuntime?> savedReplays,
         Func<bool> lobbyActive,
         string replayDirectoryPath,
+        Action closeOpenPanel,
         Func<BppGameAuthSnapshot?>? gameAuthReader = null
     )
     {
@@ -55,44 +51,28 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         _runContext = runContext ?? throw new ArgumentNullException(nameof(runContext));
         _savedReplays = savedReplays ?? throw new ArgumentNullException(nameof(savedReplays));
         _lobbyActive = lobbyActive ?? throw new ArgumentNullException(nameof(lobbyActive));
-        _gameAuthReader = gameAuthReader ?? BppGameAuthBridge.TryRead;
         _cts = new CancellationTokenSource();
         _registrationController = new GhostPushRegistrationController(modApiSession, bridge);
+        _scheduler = new GhostPushRegistrationScheduler(
+            _registrationController,
+            bridge,
+            () => Time.unscaledTime,
+            gameAuthReader ?? BppGameAuthBridge.TryRead
+        );
         _deepLinkController = new GhostDeepLinkReplayController(
             syncService,
             savedReplays,
             replayDirectoryPath,
-            ReadReadiness
+            ReadReadiness,
+            beforeReplay: closeOpenPanel
         );
         _nextPollAt = 0f;
     }
 
-    public bool RequestEnable(bool replaceExisting = false)
-    {
-        if (_bridge == null || !_bridge.IsAvailable)
-            return false;
-        _pendingEnable = true;
-        _pendingEnableReplace = replaceExisting;
-        _registrationFailureCount = 0;
-        _nextRegistrationAttemptAt = 0f;
-        if (_bridge.GetPermissionState() == GhostPushPermissionState.Unknown)
-            _bridge.RequestPermissionAndRegister();
-        return true;
-    }
+    public bool RequestEnable(bool replaceExisting = false) =>
+        _scheduler?.RequestEnable(replaceExisting) == true;
 
-    public bool RequestDisable()
-    {
-        if (_bridge == null || _registrationController == null || _cts == null)
-            return false;
-        _pendingEnable = false;
-        _pendingEnableReplace = false;
-        if (_updatingRegistration || !_bridge.IsAvailable)
-            return false;
-        TryReadAccountId(out var currentAccount);
-        var gameAuth = _gameAuthReader?.Invoke();
-        _ = DisablePushAsync(currentAccount, gameAuth, _cts.Token);
-        return true;
-    }
+    public bool RequestDisable() => _scheduler?.RequestDisable() == true;
 
     private void Update()
     {
@@ -126,6 +106,15 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         )
             return;
 
+        if (_scheduler == null || _reconcilingAccount)
+            return;
+        if (_scheduler.PendingDisable)
+        {
+            TryReadAccountId(out var disableAccount);
+            _ = DriveRegistrationAsync(_scheduler, disableAccount, _cts.Token);
+            return;
+        }
+
         // Ignore transient read exceptions so a temporary reflection hiccup never revokes a grant.
         if (!TryReadAccountId(out var currentAccount))
             return;
@@ -134,10 +123,13 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         {
             _consecutiveCleanNullAccountReads = 0;
             _lastConfirmedAccount = currentAccount;
+            _registrationController.ObserveAccount(currentAccount);
         }
         else if (_lastConfirmedAccount != null)
         {
             _consecutiveCleanNullAccountReads++;
+            if (_consecutiveCleanNullAccountReads >= SignOutConfirmationPolls)
+                _registrationController.ObserveAccount(null);
         }
 
         var stored = _bridge.LoadStoredCredentials();
@@ -153,7 +145,7 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
 
             if (accountMismatch || confirmedSignOut)
             {
-                if (!_reconcilingAccount && Time.unscaledTime >= _nextReconcileAttemptAt)
+                if (Time.unscaledTime >= _nextReconcileAttemptAt)
                     _ = ReconcileAccountChangeAsync(currentAccount, _cts.Token);
                 return;
             }
@@ -166,24 +158,7 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
             _lastConfirmedAccount = null;
         }
 
-        if (
-            string.IsNullOrEmpty(currentAccount)
-            || _reconcilingAccount
-            || _updatingRegistration
-            || Time.unscaledTime < _nextRegistrationAttemptAt
-        )
-            return;
-
-        var shouldRenew = _registrationController.NeedsRenewalOrTokenSync(currentAccount);
-        if (!_pendingEnable && !shouldRenew)
-            return;
-
-        var gameAuth = _gameAuthReader?.Invoke();
-        if (gameAuth == null || string.IsNullOrWhiteSpace(gameAuth.AccessToken))
-            return;
-
-        var replace = _pendingEnable && _pendingEnableReplace;
-        _ = DriveEnableOrRenewAsync(currentAccount!, gameAuth, replace, _cts.Token);
+        _ = DriveRegistrationAsync(_scheduler, currentAccount, _cts.Token);
     }
 
     private void OnDestroy() => DisposeController();
@@ -200,12 +175,9 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         _deepLinkController = null;
         _registrationController = null;
         _bridge = null;
-        _gameAuthReader = null;
         _processingDeepLink = false;
         _reconcilingAccount = false;
-        _updatingRegistration = false;
-        _pendingEnable = false;
-        _pendingEnableReplace = false;
+        _scheduler = null;
     }
 
     private async Task ReconcileAccountChangeAsync(string? accountId, CancellationToken ct)
@@ -258,113 +230,39 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         }
     }
 
-    private async Task DriveEnableOrRenewAsync(
-        string accountId,
-        BppGameAuthSnapshot gameAuth,
-        bool replaceExisting,
+    private static async Task DriveRegistrationAsync(
+        GhostPushRegistrationScheduler scheduler,
+        string? account,
         CancellationToken ct
     )
     {
-        if (_registrationController == null)
-            return;
-        _updatingRegistration = true;
+        var disabling = scheduler.PendingDisable;
         try
         {
-            var result = await _registrationController.EnableOrRenewAsync(
-                accountId,
-                gameAuth,
-                replaceExisting,
-                ct
-            );
-            switch (result.Outcome)
-            {
-                case GhostPushRegistrationOutcome.Registered:
-                case GhostPushRegistrationOutcome.AlreadyUpToDate:
-                    _pendingEnable = false;
-                    _pendingEnableReplace = false;
-                    _registrationFailureCount = 0;
-                    _nextRegistrationAttemptAt = 0f;
-                    break;
-                case GhostPushRegistrationOutcome.PermissionDenied:
-                case GhostPushRegistrationOutcome.ConflictRequiresReplace:
-                case GhostPushRegistrationOutcome.PlatformUnavailable:
-                    _pendingEnable = false;
-                    _pendingEnableReplace = false;
-                    ScheduleRegistrationBackoff(60);
-                    break;
-                case GhostPushRegistrationOutcome.TokenUnavailable:
-                    // Wait for iOS APNs token callback without escalating error count.
-                    _nextRegistrationAttemptAt = Time.unscaledTime + 2f;
-                    break;
-                case GhostPushRegistrationOutcome.Failed:
-                    ScheduleRegistrationBackoff(result.RetryAfterSeconds);
-                    BppLog.WarnEvent(
-                        new BppLogEvent(
-                            BppLogFeatureScope.HistoryPanel,
-                            "history_panel.ghost_push.register_failed"
-                        ),
-                        ("error", SanitizeLogToken(result.ErrorCode))
-                    );
-                    break;
-            }
+            var result = await scheduler.TickAsync(account, ct);
+            if (result is { Outcome: GhostPushRegistrationOutcome.Failed } failure)
+                BppLog.WarnEvent(
+                    RegistrationFailureEvent(disabling),
+                    ("error", SanitizeLogToken(failure.ErrorCode))
+                );
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            ScheduleRegistrationBackoff(null);
-            BppLog.WarnEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.HistoryPanel,
-                    "history_panel.ghost_push.register_failed"
-                ),
-                ("error", ex.GetType().Name)
-            );
-        }
-        finally
-        {
-            _updatingRegistration = false;
+            BppLog.WarnEvent(RegistrationFailureEvent(disabling), ("error", ex.GetType().Name));
         }
     }
 
-    private async Task DisablePushAsync(
-        string? accountId,
-        BppGameAuthSnapshot? gameAuth,
-        CancellationToken ct
-    )
-    {
-        if (_registrationController == null)
-            return;
-        _updatingRegistration = true;
-        try
-        {
-            var result = await _registrationController.DisableAsync(ct, accountId, gameAuth);
-            if (result.Outcome == GhostPushRegistrationOutcome.Failed)
-            {
-                BppLog.WarnEvent(
-                    new BppLogEvent(
-                        BppLogFeatureScope.HistoryPanel,
-                        "history_panel.ghost_push.disable_failed"
-                    ),
-                    ("error", SanitizeLogToken(result.ErrorCode))
-                );
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            BppLog.WarnEvent(
-                new BppLogEvent(
-                    BppLogFeatureScope.HistoryPanel,
-                    "history_panel.ghost_push.disable_failed"
-                ),
-                ("error", ex.GetType().Name)
+    private static BppLogEvent RegistrationFailureEvent(bool disabling) =>
+        disabling
+            ? new BppLogEvent(
+                BppLogFeatureScope.HistoryPanel,
+                "history_panel.ghost_push.disable_failed"
+            )
+            : new BppLogEvent(
+                BppLogFeatureScope.HistoryPanel,
+                "history_panel.ghost_push.register_failed"
             );
-        }
-        finally
-        {
-            _updatingRegistration = false;
-        }
-    }
 
     private void ScheduleReconcileBackoff(int? retryAfterSeconds)
     {
@@ -372,14 +270,6 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         _reconcileFailureCount++;
         var delay = Math.Max(BackoffSeconds[idx], retryAfterSeconds ?? 0);
         _nextReconcileAttemptAt = Time.unscaledTime + delay;
-    }
-
-    private void ScheduleRegistrationBackoff(int? retryAfterSeconds)
-    {
-        var idx = Math.Min(_registrationFailureCount, BackoffSeconds.Length - 1);
-        _registrationFailureCount++;
-        var delay = Math.Max(BackoffSeconds[idx], retryAfterSeconds ?? 0);
-        _nextRegistrationAttemptAt = Time.unscaledTime + delay;
     }
 
     private async Task ProcessPendingDeepLinkAsync(CancellationToken ct)
