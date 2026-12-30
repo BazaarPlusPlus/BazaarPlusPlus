@@ -22,6 +22,9 @@ public static class ReplayIdentity
         return parsed && Enum.IsDefined(typeof(THero), hero) && !hero.Equals(common);
     }
 
+    public static bool ShouldRestoreMenu<THero>(THero current, THero? replay)
+        where THero : struct, Enum => replay.HasValue && current.Equals(replay.Value);
+
     // OpponentRank also selects the portrait tier. Unknown ranks leave the native rank
     // unset and the portrait falls back to Bronze.
     public static T? ParseRank<T>(string? rank)

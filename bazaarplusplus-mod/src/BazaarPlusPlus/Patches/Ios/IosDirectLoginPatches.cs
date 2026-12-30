@@ -197,21 +197,27 @@ internal static class IosAccountOptionsFallbackPatch
     {
         if (__instance._view != null)
             return true;
-        var next =
-            __instance._login?.StateMachine?.PreviousState == __instance._emailState
-                ? ELoginState.Landing
-                : __instance._emailState;
-        __instance._login?.StateMachine?.GoToNextState(next);
+        var machine = __instance._login?.StateMachine;
+        if (machine != null)
+            machine.GoToNextState(Next(machine.PreviousState, __instance._emailState));
         return false;
     }
+
+    internal static ELoginState Next(ELoginState previous, ELoginState email) =>
+        previous == email ? ELoginState.Landing : email;
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(AccountOptionsState.OnExit))]
     private static bool OnExitPrefix(AccountOptionsState __instance)
     {
-        if (__instance._view != null)
+        return Exit(__instance._view != null, action => __instance._login?.SetBackAction(action));
+    }
+
+    internal static bool Exit(bool hasView, Action<Action?> setBackAction)
+    {
+        if (hasView)
             return true;
-        __instance._login?.SetBackAction(null);
+        setBackAction(null);
         return false;
     }
 }

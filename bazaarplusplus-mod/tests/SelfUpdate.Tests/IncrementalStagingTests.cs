@@ -121,6 +121,150 @@ public sealed class IncrementalStagingTests : IDisposable
         Assert.Equal("BepInEx/plugins/Sub File.dll", parsed.Files[2].Path);
     }
 
+    [Theory]
+    [InlineData("reference")]
+    [InlineData("sum")]
+    [InlineData("duplicate")]
+    [InlineData("late")]
+    [InlineData("base64")]
+    [InlineData("manifest")]
+    public void RejectsInconsistentChunkIndex(string fault)
+    {
+        var bundle = BuildReleaseBundle(
+            Version,
+            TestSigner.Default,
+            new FastCdcParameters(512, 2048, 8192),
+            ("A.dll", PrngBytes(1, 100))
+        );
+        var lines = Encoding.UTF8.GetString(bundle.IndexBytes).Split('\n').ToList();
+        switch (fault)
+        {
+            case "reference":
+                lines[8] = lines[8].Replace(" 0 BepInEx", " 1 BepInEx");
+                break;
+            case "sum":
+                lines[7] = lines[7].Replace(" 100 ", " 99 ");
+                break;
+            case "duplicate":
+                lines.Insert(7, lines[7]);
+                break;
+            case "late":
+                (lines[7], lines[8]) = (lines[8], lines[7]);
+                break;
+            case "base64":
+                // Nonzero padding bits decode to the same bytes as canonical YQ==.
+                lines[6] = "manifest-sig-base64 YR==";
+                break;
+            case "manifest":
+                lines[8] = lines[8].Replace("A.dll", "B.dll");
+                break;
+        }
+        var invalid = Encoding.UTF8.GetBytes(string.Join('\n', lines));
+        Assert.NotEqual(bundle.IndexBytes, invalid);
+        Assert.Throws<FormatException>(() => ManagedPayloadChunkIndex.Parse(invalid));
+    }
+
+    [Theory]
+    [InlineData(89)]
+    [InlineData(90)]
+    public async Task DownloadThresholdIsInclusive(int percent)
+    {
+        // A single stored deflate block adds five bytes. Pad the signed ZIP with a legal comment
+        // so the compressed chunk is exactly 89% or 90% of the actual fallback body.
+        var bundle = BuildReleaseBundle(
+            Version,
+            TestSigner.Default,
+            new FastCdcParameters(16384, 32768, 65536),
+            ("A.dll", PrngBytes(5, 16015))
+        );
+        int compressed = Assert.Single(bundle.Chunks).Value.Length;
+        int size = compressed * 100 / percent;
+        Assert.Equal(compressed * 100, size * percent);
+        byte[] zip = new byte[size];
+        bundle.ZipBytes.CopyTo(zip, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(
+            zip.AsSpan(bundle.ZipBytes.Length - 2),
+            checked((ushort)(size - bundle.ZipBytes.Length))
+        );
+        var release = bundle.Release with
+        {
+            Size = size,
+            Sha256 = Sha256Hex(zip),
+            Signature = TestSigner.Default.SignMinisign(zip),
+        };
+        var server = new MockCdnHandler(bundle with { Release = release, ZipBytes = zip });
+        var result = await Stager(InstallRoot).StageAsync(new HttpClient(server), release, default);
+        Assert.True(result.Succeeded, result.ReasonCode);
+        Assert.Equal(percent == 89 ? "incremental" : "full", result.Mode);
+        Assert.Equal(percent == 89 ? null : "threshold_exceeded", result.IncrementalFallbackReason);
+        Assert.Equal(percent == 90, server.RequestedUrls.Contains(release.Url.AbsoluteUri));
+        Assert.Equal(
+            percent == 89,
+            server.RequestedUrls.Any(u => u.EndsWith(".deflate", StringComparison.Ordinal))
+        );
+    }
+
+    [Theory]
+    [InlineData("chunk_inflate_failed")]
+    [InlineData("chunk_raw_sha256_mismatch")]
+    [InlineData("local_chunk_changed")]
+    public async Task VerifiedChunkFaultFallsBackWithoutPublishingPartialFiles(string reason)
+    {
+        var local = PrngBytes(6, 200);
+        var remote = PrngBytes(7, 300);
+        Install("6.0.0", ("Local.dll", local));
+        var bundle = BuildReleaseBundle(
+            Version,
+            TestSigner.Default,
+            new FastCdcParameters(512, 2048, 8192),
+            ("Local.dll", local),
+            ("Remote.dll", remote)
+        );
+        if (reason != "local_chunk_changed")
+        {
+            var compressed = DeflateRaw(
+                new byte[reason == "chunk_inflate_failed" ? 65536 : remote.Length]
+            );
+            var sha = Sha256Hex(compressed);
+            bundle.Chunks[sha] = compressed;
+            var lines = Encoding.UTF8.GetString(bundle.IndexBytes).Split('\n');
+            lines[8] = $"chunk {Sha256Hex(remote)} {remote.Length} {sha} {compressed.Length}";
+            var bytes = Encoding.UTF8.GetBytes(string.Join('\n', lines));
+            var index = bundle.Release.ChunkIndex! with
+            {
+                Size = bytes.Length,
+                Sha256 = Sha256Hex(bytes),
+                Signature = TestSigner.Default.SignMinisign(bytes),
+            };
+            bundle = bundle with
+            {
+                IndexBytes = bytes,
+                Release = bundle.Release with { ChunkIndex = index },
+            };
+        }
+        var server = new MockCdnHandler(bundle);
+        if (reason == "local_chunk_changed")
+            server.OnChunk = () =>
+                File.WriteAllBytes(
+                    InstallPath("BepInEx/plugins/Local.dll"),
+                    new byte[local.Length]
+                );
+        var result = await Stager(InstallRoot)
+            .StageAsync(new HttpClient(server), bundle.Release, default);
+        Assert.True(result.Succeeded, result.ReasonCode);
+        Assert.Equal("full", result.Mode);
+        Assert.Equal(reason, result.IncrementalFallbackReason);
+        Assert.Contains(bundle.Release.Url.AbsoluteUri, server.RequestedUrls);
+        Assert.Equal(new[] { Version }, Directory.GetDirectories(Updates).Select(Path.GetFileName));
+        foreach (var (name, expected) in new[] { ("Local.dll", local), ("Remote.dll", remote) })
+            Assert.Equal(
+                expected,
+                TestInputs.ScratchBytes(
+                    Path.Combine(Updates, Version, "files", "BepInEx", "plugins", name)
+                )
+            );
+    }
+
     [Fact]
     public async Task Incremental_cdc_stages_only_changed_chunks_and_the_updater_swaps_it_in()
     {
@@ -505,6 +649,7 @@ public sealed class IncrementalStagingTests : IDisposable
         public ConcurrentBag<string> RequestedUrls { get; } = new();
         public HttpStatusCode? FaultIndexStatus { get; set; }
         public HttpStatusCode? FaultChunkStatus { get; set; }
+        public Action? OnChunk { get; set; }
         public bool CorruptChunkBytes { get; set; }
 
         public MockCdnHandler(ReleaseBundle bundle)
@@ -541,6 +686,7 @@ public sealed class IncrementalStagingTests : IDisposable
             }
             if (uri.EndsWith(".deflate", StringComparison.Ordinal))
             {
+                OnChunk?.Invoke();
                 if (FaultChunkStatus is { } status)
                     return Task.FromResult(new HttpResponseMessage(status));
                 var fileName = uri.Substring(uri.LastIndexOf('/') + 1);

@@ -368,6 +368,14 @@ internal sealed class CompiledAssembly
         }
     }
 
+    // Share operand-free records across methods. Polarity and ownership checks need the
+    // intervening instructions as well as the metadata references.
+    private static readonly Dictionary<ushort, IlInstruction> Operations =
+        OpCodesByValue.ToDictionary(
+            pair => pair.Key,
+            pair => new IlInstruction(pair.Value.Name!, null, null, [], null)
+        );
+
     private static IEnumerable<IlInstruction> ReadIl(
         MetadataReader reader,
         MethodBodyBlock body,
@@ -385,6 +393,17 @@ internal sealed class CompiledAssembly
             if (!OpCodesByValue.TryGetValue(value, out var opCode))
                 throw new InvalidOperationException($"Unknown IL opcode 0x{value:X4}.");
 
+            if (
+                opCode.OperandType
+                is not (
+                    OperandType.InlineString
+                    or OperandType.InlineField
+                    or OperandType.InlineMethod
+                    or OperandType.InlineTok
+                    or OperandType.InlineType
+                )
+            )
+                result.Add(Operations[value]);
             switch (opCode.OperandType)
             {
                 case OperandType.InlineNone:

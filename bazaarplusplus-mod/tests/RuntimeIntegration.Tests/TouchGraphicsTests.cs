@@ -614,6 +614,53 @@ public sealed class TouchGraphicsTests : IDisposable
         }
     }
 
+    [Fact]
+    public void InstalledUniversalPipelineSupportsQualityAndSsaoRoundTrips()
+    {
+        var assembly = System.Reflection.Assembly.Load("Unity.RenderPipelines.Universal.Runtime");
+        object New(string name) =>
+            UnityFixture.Create(assembly.GetType("UnityEngine.Rendering.Universal." + name, true)!);
+        var asset = New("UniversalRenderPipelineAsset");
+        var renderer = New("UniversalRendererData");
+        var feature = New("ScreenSpaceAmbientOcclusion");
+        var data = HarmonyLib.AccessTools.Field(asset.GetType(), "m_RendererDataList");
+        var renderers = Array.CreateInstance(data.FieldType.GetElementType()!, 1);
+        renderers.SetValue(renderer, 0);
+        data.SetValue(asset, renderers);
+        var features = HarmonyLib.AccessTools.Field(renderer.GetType(), "m_RendererFeatures");
+        var list = (System.Collections.IList)Activator.CreateInstance(features.FieldType)!;
+        list.Add(feature);
+        features.SetValue(renderer, list);
+        var surface = ReflectedUrpQualitySurface.TryCreateUnchecked(
+            asset,
+            1,
+            () => true,
+            _ => 2,
+            _ => true
+        );
+        Assert.NotNull(surface);
+        var ssao = Assert.Single(surface.SsaoFeatures);
+        Assert.Equal(2, ssao.InstanceId);
+        void Set(int samples, int count, float distance, int size, bool active)
+        {
+            surface.MsaaSampleCount = samples;
+            surface.ShadowCascadeCount = count;
+            surface.ShadowDistance = distance;
+            surface.MainLightShadowmapResolution = size;
+            surface.SupportsSoftShadows = active;
+            ssao.SetActive(active);
+            Assert.Equal(samples, surface.MsaaSampleCount);
+            Assert.Equal(count, surface.ShadowCascadeCount);
+            Assert.Equal(distance, surface.ShadowDistance);
+            Assert.Equal(size, surface.MainLightShadowmapResolution);
+            Assert.Equal(active, surface.SupportsSoftShadows);
+            Assert.Equal(active, ssao.IsActive);
+        }
+        Set(4, 2, 40, 2048, true);
+        Set(1, 1, 10, 512, false);
+        Set(4, 2, 40, 2048, true);
+    }
+
     private sealed class FakeUrpAsset
     {
         public int msaaSampleCount { get; set; } = 4;
@@ -1654,6 +1701,25 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.True(host.Awake);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GraphicsForwardsSceneAndGovernorState(bool governed)
+    {
+        var host = new FakeTouchGraphicsHost();
+        using var graphics = new TouchGraphics(
+            new TouchGraphicsSettings(IniSettingsStore.Open(_path)),
+            host,
+            governed
+        );
+        host.Frame = host.Frame with { SceneLoaded = false };
+        graphics.Tick(1);
+        host.Frame = host.Frame with { SceneLoaded = true };
+        graphics.Tick(3);
+        Assert.Equal(new[] { false, true }, host.Loaded);
+        Assert.Equal(new[] { governed, governed }, host.Holds);
+    }
+
     private sealed class FakeTouchGraphicsHost : ITouchGraphicsHost
     {
         public TouchGraphicsFrameInput Frame = new(
@@ -1713,7 +1779,14 @@ public sealed class TouchGraphicsTests : IDisposable
         public void SetRenderFrameInterval(int interval) =>
             Frame = Frame with { CurrentRenderFrameInterval = interval };
 
-        public void ApplyFrameRate(int fps, bool holdDynamicScaleResolution) => Rates.Add(fps);
+        public List<bool> Holds = new();
+        public List<bool> Loaded = new();
+
+        public void ApplyFrameRate(int fps, bool holdDynamicScaleResolution)
+        {
+            Rates.Add(fps);
+            Holds.Add(holdDynamicScaleResolution);
+        }
 
         public void ApplyQualityAndScale(
             float? targetScale,
@@ -1721,6 +1794,7 @@ public sealed class TouchGraphicsTests : IDisposable
             bool sceneLoaded
         )
         {
+            Loaded.Add(sceneLoaded);
             QualityChecks++;
             Scale = targetScale;
             Filter = filter;

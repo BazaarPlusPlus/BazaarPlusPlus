@@ -140,25 +140,43 @@ public sealed class AndroidHostInteropRuleTests
     [Fact]
     public void The_font_copy_lets_go_of_the_shared_material_and_atlas_before_it_is_destroyed()
     {
-        var path = HostPath();
-        using var stream = File.OpenRead(path);
-        using var pe = new PEReader(stream);
-        var reader = pe.GetMetadataReader();
-        var names = new SignatureNames();
-
-        var setters = reader
-            .MemberReferences.Select(reader.GetMemberReference)
-            .Select(member =>
-                (
-                    Owner: OwnerName(reader, member.Parent, names),
-                    Name: reader.GetString(member.Name)
-                )
-            )
-            .ToHashSet();
-
-        Assert.Contains(("Il2CppTMPro.TMP_Asset", "set_material"), setters);
-        Assert.Contains(("Il2CppTMPro.TMP_FontAsset", "set_atlasTextures"), setters);
+        using var module = Cecil.ModuleDefinition.ReadModule(HostPath());
+        var body = module
+            .GetType("BazaarPlusPlus.Android.GameInterop.AndroidGameFont")
+            .Methods.Single(m => m.Name == "Dispose")
+            .Body.Instructions;
+        var destroy = body.First(op =>
+            op.Operand
+                is Cecil.MethodReference
+                {
+                    Name: "Destroy" or "DestroyImmediate",
+                    DeclaringType.FullName: "UnityEngine.Object"
+                }
+        );
+        foreach (
+            var (owner, setter) in new[]
+            {
+                ("Il2CppTMPro.TMP_Asset", "set_material"),
+                ("Il2CppTMPro.TMP_FontAsset", "set_atlasTextures"),
+            }
+        )
+        {
+            var write = body.Single(op =>
+                op.Operand is Cecil.MethodReference method
+                && method.Name == setter
+                && method.DeclaringType.FullName == owner
+            );
+            Assert.Equal(Code.Ldnull, write.Previous.OpCode.Code);
+            Assert.True(write.Offset < destroy.Offset);
+        }
     }
+
+    [Fact]
+    public void HostNeverMaterializesTheWholeCardMap() =>
+        Assert.DoesNotContain(
+            CompiledAssembly.Load(HostPath()).Types.SelectMany(t => t.Instructions),
+            op => op.TargetMember == "GetCardMap"
+        );
 
     // Verified against Android 13269 libunity.so: Unity IL2CPP strips these ICalls even though
     // Il2CppInterop exposes unstripped-stub wrappers that fail with MissingIl2CppInternalCallException.

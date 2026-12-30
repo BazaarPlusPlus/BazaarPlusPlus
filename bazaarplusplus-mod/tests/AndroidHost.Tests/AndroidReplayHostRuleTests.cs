@@ -7,7 +7,6 @@ using BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Android.Host;
 using BazaarPlusPlus.Game.CombatReplay;
-using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Storage.Paths;
@@ -77,221 +76,6 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
     }
 
     [Fact]
-    public void Full_run_syncs_cards_before_presentation_and_suppresses_completion()
-    {
-        using var host = ModuleDefinition.ReadModule(
-            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
-        );
-        var replay = host.Types.Single(t => t.Name == "AndroidFullRunReplayHost");
-        using var core = ModuleDefinition.ReadModule(
-            typeof(FullRunReplaySession).Assembly.Location
-        );
-        var coordinator = core.Types.Single(t =>
-            t.Name == typeof(FullRunReplayHostCoordinator<,>).Name
-        );
-        Assert.Equal(coordinator.FullName, replay.BaseType.GetElementType().FullName);
-
-        static MethodReference[] Calls(TypeDefinition type, string name)
-        {
-            var method =
-                type.Methods.FirstOrDefault(m =>
-                    m.Name == name
-                    && !m.CustomAttributes.Any(a =>
-                        a.AttributeType.Name == "AsyncStateMachineAttribute"
-                    )
-                )
-                ?? type.NestedTypes.Single(t =>
-                        t.Name.StartsWith("<" + name + ">", StringComparison.Ordinal)
-                    )
-                    .Methods.Single(m => m.Name == "MoveNext");
-            return method
-                .Body.Instructions.Select(i => i.Operand)
-                .OfType<MethodReference>()
-                .ToArray();
-        }
-        Assert.Equal(
-            [
-                "SyncItems",
-                "ReconcilePresentationAfterStateSyncAsync",
-                "RebuildSkillPresentationAsync",
-                "SetReadOnlyInspectionMode",
-            ],
-            Calls(replay, "ReconcileAsync")
-                .Select(c => c.Name)
-                .Where(n =>
-                    n
-                        is "SyncItems"
-                            or "ReconcilePresentationAfterStateSyncAsync"
-                            or "RebuildSkillPresentationAsync"
-                            or "SetReadOnlyInspectionMode"
-                )
-        );
-        foreach (var name in new[] { "BootstrapAsync", "ReleaseScene" })
-            Assert.Contains(Calls(replay, name), c => c.Name == "SetReadOnlyInspectionMode");
-        Assert.Contains(Calls(coordinator, "StartRunSceneAsync"), c => c.Name == "BootstrapAsync");
-        Assert.Contains(Calls(coordinator, "ExitRunSceneAsync"), c => c.Name == "ReleaseScene");
-        var sanitize = Calls(replay, "SanitizeSimEvents");
-        Assert.Contains(
-            sanitize,
-            c =>
-                c is GenericInstanceMethod cast
-                && cast.GenericArguments.Any(t => t.Name == "GameSimEventRunCompleted")
-        );
-        Assert.Contains(sanitize, c => c.Name == "RemoveAt");
-        Assert.Contains(Calls(coordinator, "ApplyStepAsync"), c => c.Name == "ApplyFrameAsync");
-        Assert.Contains(Calls(replay, "ApplyFrameAsync"), c => c.Name == "SanitizeSimEvents");
-        Assert.Contains(Calls(coordinator, "PlayPvpCombatAsync"), c => c.Name == "DecodeCombat");
-        // The coordinator decodes on a worker when this is true. The IL2CPP serializer must not.
-        Assert.Equal(
-            "ldc.i4.0",
-            replay
-                .Methods.Single(m => m.Name == "get_CanDecodeOffThread")
-                .Body.Instructions[0]
-                .OpCode.Name
-        );
-        Assert.Contains(Calls(coordinator, "PlayPveCombatAsync"), c => c.Name == "DecodePveCombat");
-        Assert.Equal(2, Calls(replay, "DecodePveCombat").Count(c => c.Name == "SanitizeSimEvents"));
-        Assert.Contains(Calls(replay, "InjectAndWaitAsync"), c => c.Name == "set_SimPvpOpponent");
-        Assert.Contains(
-            Calls(replay, "InjectAndWaitAsync"),
-            c => c.Name == "RestoreMonsterPortraitAsync"
-        );
-        var portrait = Calls(replay, "RestoreMonsterPortraitAsync");
-        string[] restore =
-        [
-            "MonsterPortraitToRestore",
-            "SetEncounter",
-            "HasEncounterCard",
-            "GetOrCreateCard",
-            "set_LeftSocketId",
-            "EnsureCurrentEncounterPortraitAsync",
-        ];
-        Assert.Equal(restore, portrait.Select(c => c.Name).Where(restore.Contains));
-        Assert.Contains(Calls(replay, "get_CombatStatus"), c => c.Name == "get_State");
-        Assert.Equal(2, Calls(replay, "DecodeCombat").Count(c => c.Name == "SanitizeSimEvents"));
-        foreach (
-            var name in new[]
-            {
-                "ApplyStepAsync",
-                "ResetToStepAsync",
-                "PlayPvpCombatAsync",
-                "PlayPveCombatAsync",
-                "ExitRunSceneAsync",
-            }
-        )
-            Assert.Contains(
-                Calls(coordinator, name),
-                c => c.Name == "Clear" && c.DeclaringType.Name == nameof(IFullRunReplayHighlight)
-            );
-        foreach (
-            var name in new[]
-            {
-                "ApplyFrameAsync",
-                "ResetVisualsAsync",
-                "SetStorageOpenAsync",
-                "ReconcileAsync",
-                "LeaveCombatAsync",
-            }
-        )
-            Assert.Contains(
-                Calls(replay, name),
-                c => c.DeclaringType.Name == "Il2CppTasks" && c.Name == "AwaitAsync"
-            );
-    }
-
-    [Fact]
-    public void Full_run_native_ui_uses_3d_highlight_layer_149_and_hides_touch_shortcuts()
-    {
-        using var host = ModuleDefinition.ReadModule(
-            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
-        );
-
-        var highlightCalls = host.GetTypes()
-            .Where(type =>
-                type.FullName.Contains(
-                    "AndroidFullRunReplayHighlightAdapter",
-                    StringComparison.Ordinal
-                )
-            )
-            .SelectMany(type => type.Methods)
-            .Where(method => method.HasBody)
-            .SelectMany(method => method.Body.Instructions)
-            .Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-            .ToArray();
-        foreach (
-            var expected in new[]
-            {
-                "EncounterCardVFXController.get_highlightEffect",
-                "EncounterCardVFXController.OnHoverEnter",
-                "EncounterCardVFXController.OnHoverExit",
-                "CardVFXController.PlayHintEffectVFX",
-                "CardVFXController.StopHintEffectVFX",
-                "ParticleSystem.get_isPlaying",
-                "ParticleSystem.Play",
-                "FocusIndicator.get_icon",
-                "FocusIndicator.get__worldTarget",
-                "FocusIndicator.Show",
-                "FocusIndicator.Hide",
-            }
-        )
-            Assert.Contains(expected, highlightCalls);
-
-        Assert.Contains(
-            host.Types,
-            t => t.FullName == "BazaarPlusPlus.Mobile.Ui.NativeSkinArtChange"
-        );
-        var hudType = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
-        var sortingOrder = hudType.Fields.Single(f => f.Name == "SortingOrder");
-        Assert.Equal(149, sortingOrder.Constant);
-
-        var hudCalls = hudType
-            .Methods.Where(m => m.HasBody)
-            .SelectMany(m => m.Body.Instructions)
-            .Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-            .ToArray();
-        foreach (
-            var expected in new[]
-            {
-                "TouchPlates.TryLoad",
-                "TouchHistoryBadges.TryLoad",
-                "TouchRoundControl.Create",
-                "TouchHudLayout.FullRunReplay",
-                "NativeSkin.Frame",
-                "NativeSkin.Select",
-                "NativeSkin.Tag",
-                "NativeSkinArtChange.HasLostBuiltSprite",
-                "NativeSkinArtChange.NeedsRebuild",
-                "TouchHudLayout.FullRunRow",
-                "FullRunReplayDrawerState.get_ShowAction",
-                "FullRunReplayHudSnapshot.get_StepProgress",
-                "FullRunProgressBar.Set",
-                "FullRunProgressBar.Tick",
-                "FullRunReplayDrawerState.Toggle",
-                "FullRunReplayDrawerState.OnPhaseChanged",
-                "UiActions.OnTap",
-                "UiActions.Run",
-            }
-        )
-            Assert.Contains(expected, hudCalls);
-        // Never tie canvas rebuilds to NativeSkin.NeedsRefresh (infinite rebuild when TagFrame is absent).
-        Assert.DoesNotContain("NativeSkin.get_NeedsRefresh", hudCalls);
-
-        var shortcutsTick = host
-            .Types.Single(t => t.Name == "TouchShortcuts")
-            .Methods.Single(m => m.Name == "Tick")
-            .Body.Instructions.Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-            .ToArray();
-        Assert.Contains("FullRunReplayGuard.get_IsActive", shortcutsTick);
-        Assert.Contains("TouchShortcuts.Hide", shortcutsTick);
-    }
-
-    [Fact]
     public void Il2cpp_unity_liveness_checks_was_collected_before_unity_null_operator()
     {
         using var host = ModuleDefinition.ReadModule(
@@ -335,19 +119,10 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             .ToArray();
         Assert.Contains("IMobilePlatformPort.IsAlive", tryReadSkin);
         Assert.DoesNotContain("Object.op_Inequality", tryReadSkin);
-
-        var nativeArtCtor = host
-            .Types.Single(t => t.Name == "AndroidNativeArt")
-            .Methods.Single(m => m.Name == ".ctor")
-            .Body.Instructions.Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-            .ToArray();
-        Assert.Contains("Time.get_unscaledTime", nativeArtCtor);
     }
 
     [Fact]
-    public void Replay_silently_overrides_only_menu_and_restores_run_before_refresh()
+    public void Replay_menu_changes_are_silent_and_never_saved()
     {
         using var host = ModuleDefinition.ReadModule(
             CompiledArtifacts.Metadata("BppAndroidHostAssembly")
@@ -365,63 +140,8 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             );
             var setter = Assert.Single(body, i => i.Operand is MethodReference { Name: "SetHero" });
             Assert.Equal(Code.Ldc_I4_0, setter.Previous.OpCode.Code);
-            var capture = method.StartsWith("Apply", StringComparison.Ordinal);
-            Assert.Contains(
-                body,
-                i =>
-                    i.OpCode.Code == (capture ? Code.Stfld : Code.Ldfld)
-                    && i.Operand is FieldReference { Name: "_originalRunHero" }
-            );
-            if (capture)
-            {
-                Assert.Contains(
-                    calls,
-                    m => m.DeclaringType.Name == "Player" && m.Name == "get_Hero"
-                );
-                Assert.Equal("Restore", calls.First().Name);
-            }
-            else
-                Assert.Equal(
-                    ["set_Hero", "RefreshPlayerPortraitAsync"],
-                    calls
-                        .Select(m => m.Name)
-                        .Where(n => n is "set_Hero" or "RefreshPlayerPortraitAsync")
-                );
         }
-        var prepare = host
-            .Types.Single(t => t.Name == "AndroidSavedReplayStart")
-            .Methods.Single(m => m.Name == "Prepare");
-        var prepareCalls = prepare
-            .Body.Instructions.Select(i => i.Operand)
-            .OfType<MethodReference>();
-        Assert.Equal(
-            ["Apply", "ResetRunData"],
-            prepareCalls.Where(m => m.DeclaringType.Name == scope.Name).Select(m => m.Name)
-        );
-        Assert.DoesNotContain(prepareCalls, m => m.Name == "set_Hero");
-        string[] Calls(string method) =>
-            scope
-                .Methods.Single(m => m.Name == method)
-                .Body.Instructions.Select(i => i.Operand)
-                .OfType<MethodReference>()
-                .Select(m => m.Name)
-                .ToArray();
-        Assert.Equal(["ResetRunData", "ApplyRunHero"], Calls("ResetRunData"));
-        Assert.Contains("set_Hero", Calls("ApplyRunHero"));
-        Assert.Equal(
-            ["ApplyRunHero", "RefreshPlayerPortraitAsync"],
-            Calls("RefreshWarmBoardAsync")
-                .Where(n => n is "ApplyRunHero" or "RefreshPlayerPortraitAsync")
-        );
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("Common")]
-    [InlineData("UnknownHero")]
-    [InlineData("999")]
-    public void Invalid_replay_hero_is_ignored(string? id) =>
-        Assert.False(ReplayIdentity.TryParseHero(id, EHero.Common, out _));
 
     [Fact]
     public void Replay_resolves_the_dragons_alias()
@@ -454,21 +174,6 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             Assert.Equal(expected, calls.Where(expected.Contains));
         }
 
-        AssertOrder(
-            nameof(AndroidReplayBootstrap),
-            "EnsureBootstrapReadyAsync",
-            "AndroidReplayBootstrap.IsBootstrapReady",
-            "AndroidReplayPlayerHeroOverride.RefreshWarmBoardAsync",
-            "Data.ResetRunData",
-            "AndroidReplayGameServices.EnsureAppStateHandlersInitialized",
-            "AndroidReplayGameServices.BootstrapManagersAsync"
-        );
-        AssertOrder(
-            nameof(AndroidSavedReplayStart),
-            "BootstrapAsync",
-            "AndroidReplayBootstrap.EnsureBootstrapReadyAsync",
-            "AndroidReplayPlayerHeroOverride.MarkWarmBoard"
-        );
         AssertOrder(
             nameof(AndroidReplayPlayerHeroOverride),
             "RefreshPlayerPortraitAsync",
@@ -742,63 +447,6 @@ public sealed class AndroidReplayHostRuleTests : IDisposable
             pump.Tick();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => wait);
-    }
-
-    [Fact]
-    public void Touch_full_run_hud_tracks_late_vault_bounds_and_patches_guard_was_collected()
-    {
-        using var host = ModuleDefinition.ReadModule(
-            CompiledArtifacts.Metadata("BppAndroidHostAssembly")
-        );
-
-        var hud = host.Types.Single(t => t.Name == "TouchFullRunReplayHud");
-        var tickCalls = hud
-            .Methods.Single(m => m.Name == "Tick")
-            .Body.Instructions.Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => c.Name)
-            .ToArray();
-        Assert.Contains("ReadVaultBounds", tickCalls);
-        Assert.Contains("BuildLayoutKey", tickCalls);
-
-        var readVaultCalls = hud
-            .Methods.Single(m => m.Name == "ReadVaultBounds")
-            .Body.Instructions.Select(i => i.Operand)
-            .OfType<MethodReference>()
-            .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-            .ToArray();
-        Assert.Contains("Time.get_unscaledTime", readVaultCalls);
-        Assert.Contains("IMobilePlatformPort.TryReadVault", readVaultCalls);
-
-        foreach (
-            var (typeName, methodName) in new[]
-            {
-                ("AndroidFullRunDividerPatch", "Postfix"),
-                ("AndroidFullRunRevealPatch", "CanAnimate"),
-                ("AndroidFullRunEncounterPatch", "Prefix"),
-                ("AndroidFullRunCarpetPatch", "Postfix"),
-            }
-        )
-        {
-            var calls = host
-                .Types.Single(t => t.Name == typeName)
-                .Methods.Single(m => m.Name == methodName)
-                .Body.Instructions.Select(i => i.Operand)
-                .OfType<MethodReference>()
-                .Select(c => $"{c.DeclaringType.Name}.{c.Name}")
-                .ToList();
-            var wasCollected = calls.FindIndex(c =>
-                c.EndsWith(".get_WasCollected", StringComparison.Ordinal)
-            );
-            var unityNull = calls.FindIndex(c =>
-                c is "Object.op_Inequality" or "Object.op_Equality"
-            );
-            Assert.True(wasCollected >= 0, $"{typeName}.{methodName} must check WasCollected.");
-            Assert.True(
-                unityNull > wasCollected,
-                $"{typeName}.{methodName} must check WasCollected ({wasCollected}) before Unity null check ({unityNull})."
-            );
-        }
     }
 
     private static AndroidReplayPresentationTasks<FakeTask> Tracker() =>

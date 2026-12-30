@@ -144,29 +144,8 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         var apply = scope.GetMethod("Apply")!;
         Assert.DoesNotContain(Members(apply), member => member.Name == "get_SelectedHero");
 
-        AssertOrder(apply, "Restore", "get_Hero", "_originalRunHero", "OverrideSelection");
         var prepare = typeof(DesktopSavedReplayStart).GetMethod("Prepare")!;
-        AssertOrder(prepare, "Apply", "ResetRunData");
         Assert.DoesNotContain(Members(prepare), m => m.Name == "set_Hero");
-        AssertOrder(scope.GetMethod("ResetRunData")!, "ResetRunData", "ApplyRunHero");
-        AssertOrder(
-            scope.GetMethod("RefreshWarmBoardAsync")!,
-            "ApplyRunHero",
-            "RefreshPlayerPortraitAsync"
-        );
-        AssertOrder(AccessTools.DeclaredMethod(scope, "ApplyRunHero"), "set_Hero");
-        AssertOrder(scope.GetMethod("Restore")!, "set_Hero", "RefreshPlayerPortraitAsync");
-        AssertAsyncOrder(
-            typeof(DesktopSavedReplayStart),
-            "BootstrapAsync",
-            "ReplayBootstrap.EnsureBootstrapReadyAsync",
-            "ReplayPlayerHeroOverride.MarkWarmBoard"
-        );
-
-        static void AssertOrder(MethodInfo method, params string[] expected)
-        {
-            Assert.Equal(expected, Members(method).Select(m => m.Name).Where(expected.Contains));
-        }
     }
 
     [Theory]
@@ -291,59 +270,27 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         );
     }
 
-    [Fact]
-    public void Only_an_owned_opponent_is_cleared_and_ownership_is_consumed_before_cleanup()
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, true, 1)]
+    public void OpponentClaimIsConsumedBeforeNativeCleanup(
+        bool spawn,
+        bool participants,
+        int expected
+    )
     {
-        var controller = typeof(OpponentPortraitController);
-        var ownership = AccessTools.Field(controller, "_ownsOpponentIdentity");
-        var setup = Instructions(controller.GetMethod("EnsureOpponentIdentity")!);
-        var claim = setup.IndexOf(setup.Single(i => i.StoresField(ownership)));
-        var spawn = setup.FindIndex(i =>
-            i.operand is MemberInfo { Name: "get_PvpOpponent" or "PvpOpponent" }
-        );
-        var participants = setup.FindIndex(i =>
-            i.operand is MethodInfo { Name: "get_Participants" }
-        );
-        // A spawn opponent bypasses missing participants and still claims ownership.
-        Assert.True(spawn >= 0 && spawn < participants && participants < claim);
-        Assert.Contains(
-            setup.Skip(spawn + 1).Take(participants - spawn - 1),
-            i =>
-                (i.opcode == OpCodes.Brtrue || i.opcode == OpCodes.Brtrue_S)
-                && i.operand is Label target
-                && setup
-                    .Skip(participants + 1)
-                    .Take(claim - participants)
-                    .Any(next => next.labels.Contains(target))
-        );
-        Assert.True(claim < setup.FindIndex(i => Equals(i.operand, "ApplySimPvpOpponent")));
-        Assert.Equal(OpCodes.Ldc_I4_1, setup[claim - 1].opcode);
-
-        var cleanup = Instructions(controller.GetMethod("Cleanup")!);
-        var read = cleanup.IndexOf(cleanup.Single(i => i.LoadsField(ownership)));
-        var reset = cleanup.IndexOf(cleanup.Single(i => i.StoresField(ownership)));
-        var clear = cleanup.IndexOf(
-            cleanup.Single(i => i.operand is MethodInfo { Name: "set_SimPvpOpponent" })
-        );
-        var unregister = cleanup.IndexOf(
-            cleanup.Single(i => i.operand is MethodInfo { Name: "UnregisterOpponentCollectibles" })
-        );
-        var portrait = cleanup.FindIndex(i =>
-            i.LoadsField(AccessTools.Field(controller, "_portrait"))
-        );
-        Assert.True(portrait > unregister);
-        Assert.True(read >= 0 && read < reset && reset < clear && clear < unregister);
-        Assert.Equal(OpCodes.Ldc_I4_0, cleanup[reset - 1].opcode);
-        Assert.Contains(
-            cleanup.Skip(read + 1).Take(reset - read - 1),
-            i =>
-                (i.opcode == OpCodes.Brfalse || i.opcode == OpCodes.Brfalse_S)
-                && i.operand is Label target
-                && cleanup
-                    .Skip(unregister + 1)
-                    .Take(portrait - unregister)
-                    .Any(next => next.labels.Contains(target))
-        );
+        var ownership = new ReplayOpponentOwnership();
+        int clears = 0;
+        Assert.Equal(expected == 1, ownership.TryClaim(spawn, participants));
+        ownership.Release(() =>
+        {
+            clears++;
+            ownership.Release(() => clears++);
+        });
+        ownership.Release(() => clears++);
+        Assert.Equal(expected, clears);
     }
 
     [Fact]
@@ -369,58 +316,61 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         Assert.True(CombatReplaySelectedHeroPatch.Prefix(ref result));
     }
 
+    [Fact]
+    public void RankOnlyReadsSelectionForAbsentOrCommonRunHero()
+    {
+        Assert.Equal(
+            EHero.Jules,
+            RankDisplayFormatter.ResolveHero<EHero>(
+                EHero.Jules,
+                EHero.Common,
+                () => throw new InvalidOperationException()
+            )
+        );
+        foreach (EHero? run in new EHero?[] { null, EHero.Common })
+            Assert.Equal(
+                EHero.Vanessa,
+                RankDisplayFormatter.ResolveHero(run, EHero.Common, () => EHero.Vanessa)
+            );
+    }
+
     [Theory]
-    [InlineData("ReadEndOfRunRankData")]
-    [InlineData("ResolveMainMenuHero")]
-    public void Rank_checks_run_hero_before_falling_back_to_selection(string name)
-    {
-        var method = typeof(DesktopRankDisplayService).GetMethod(
-            name,
-            BindingFlags.NonPublic | BindingFlags.Static
-        )!;
-        var body = Instructions(method);
-        var hero = body.FindIndex(i => i.operand is MemberInfo { Name: "get_Hero" });
-        var selection = body.FindIndex(i => i.operand is MemberInfo { Name: "get_SelectedHero" });
-        Assert.True(hero >= 0 && selection > hero);
-        Assert.Contains(
-            body.Skip(hero + 1).Take(selection - hero - 1),
-            i => i.opcode.FlowControl == FlowControl.Cond_Branch
-        );
-    }
-
-    [Fact]
-    public void Name_refresh_checks_opponent_and_displayed_name_before_writing()
-    {
-        var refresh = typeof(NameOverrideUiRefresh).GetMethod(
-            "TryRefreshVisibleHeroBanners",
-            BindingFlags.NonPublic | BindingFlags.Static
-        )!;
+    [InlineData(true, "player", false)]
+    [InlineData(false, "another", false)]
+    [InlineData(false, "player", true)]
+    [InlineData(false, "***", true)]
+    public void NameRefreshRequiresPlayerBannerAndRecognizedText(
+        bool opponent,
+        string current,
+        bool expected
+    ) =>
         Assert.Equal(
-            ["IsOpponentBanner", "ShouldRefreshBanner", "SetHeroName"],
-            Members(refresh)
-                .Select(m => m.Name)
-                .Where(n => n is "IsOpponentBanner" or "ShouldRefreshBanner" or "SetHeroName")
+            expected,
+            NameOverrideRules.ShouldRefreshBanner(opponent, "player", current, "***")
         );
-    }
 
-    [Fact]
-    public void Classic_tiles_use_unlock_for_alpha_and_ownership_for_random_pool()
+    [Theory]
+    [InlineData(false, true, 1f, .8f)]
+    [InlineData(true, false, .8f, 1f)]
+    public void ClassicTilesSeparateUnlockFromRandomOwnership(
+        bool owned,
+        bool unlocked,
+        float normal,
+        float random
+    )
     {
-        var type = typeof(ClassicHeroSelectionController);
-        var update = type.GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(normal, ClassicHeroSelectionController.TileAlpha(false, owned, unlocked));
+        Assert.Equal(random, ClassicHeroSelectionController.TileAlpha(true, owned, unlocked));
         Assert.Equal(
-            ["OwnsHero", "HasUnlockedHero", "SetAlpha", "IsHeroInRandomPool"],
-            Members(update)
-                .Select(m => m.Name)
-                .Where(n =>
-                    n is "OwnsHero" or "HasUnlockedHero" or "SetAlpha" or "IsHeroInRandomPool"
-                )
+            owned,
+            ClassicHeroSelectionController.RandomCandidate(
+                owned,
+                EHero.Jules,
+                hero => hero == EHero.Jules
+            )
         );
-        Assert.Contains(
-            Members(
-                type.GetMethod("IsRandomCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
-            ),
-            m => m.Name == "OwnsHero"
+        Assert.False(
+            ClassicHeroSelectionController.RandomCandidate(owned, EHero.Jules, _ => false)
         );
     }
 

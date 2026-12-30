@@ -11,14 +11,25 @@ public sealed class FontCopyOwnershipTests
         foreach (var build in CompiledArtifacts.Builds)
         {
             var typography = build.Type("BazaarPlusPlus.GameInterop.Fonts.NativeGameTypography");
-            Assert.Contains(
-                typography.Instructions,
-                instruction => instruction.Targets("TMPro.TMP_Asset", "set_material")
+            var body = typography
+                .Methods.Single(m => m.Name == "DestroyCopy")
+                .Instructions.ToList();
+            var destroy = body.FindIndex(op =>
+                op.Targets("UnityEngine.Object", "DestroyImmediate")
+                || op.Targets("UnityEngine.Object", "Destroy")
             );
-            Assert.Contains(
-                typography.Instructions,
-                instruction => instruction.Targets("TMPro.TMP_FontAsset", "set_atlasTextures")
-            );
+            foreach (
+                var (owner, setter) in new[]
+                {
+                    ("TMPro.TMP_Asset", "set_material"),
+                    ("TMPro.TMP_FontAsset", "set_atlasTextures"),
+                }
+            )
+            {
+                var index = body.FindIndex(op => op.Targets(owner, setter));
+                Assert.InRange(index, 1, destroy - 1);
+                Assert.Equal("ldnull", body[index - 1].OpCode);
+            }
         }
     }
 }

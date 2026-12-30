@@ -77,13 +77,28 @@ internal static class FullscreenResolutionIndexPatch
     private static bool Prepare() => !TouchPlatform.IsMobile;
 
     [HarmonyPrefix]
-    private static bool Prefix(OptionsDialogSettingsAsset __instance, ref int __result)
-    {
-        if (Screen.fullScreenMode != FullScreenMode.FullScreenWindow)
-            return true;
+    private static bool Prefix(OptionsDialogSettingsAsset __instance, ref int __result) =>
+        ResolveIndex(
+            Screen.fullScreenMode,
+            () =>
+                (
+                    PlayerPreferences.Data.WindowResolutionIndex,
+                    __instance.SupportedResolutions,
+                    Screen.width,
+                    Screen.height
+                ),
+            ref __result
+        );
 
-        var index = PlayerPreferences.Data.WindowResolutionIndex;
-        var resolutions = __instance.SupportedResolutions;
+    internal static bool ResolveIndex(
+        FullScreenMode mode,
+        Func<(int Index, IReadOnlyList<Vector2Int> Sizes, int Width, int Height)> read,
+        ref int __result
+    )
+    {
+        if (mode != FullScreenMode.FullScreenWindow)
+            return true;
+        var (index, resolutions, width, height) = read();
         if (index < 0 || index >= resolutions.Count)
             return true;
 
@@ -92,10 +107,7 @@ internal static class FullscreenResolutionIndexPatch
             return true;
 
         // Awake writes this index back to the preferences shared with windowed mode.
-        if (
-            FullscreenResolutionPatch.FitGameAspect(selected.x, selected.y)
-            != (Screen.width, Screen.height)
-        )
+        if (FullscreenResolutionPatch.FitGameAspect(selected.x, selected.y) != (width, height))
             return true;
 
         __result = index;

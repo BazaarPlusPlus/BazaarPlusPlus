@@ -20,7 +20,7 @@ internal sealed class OpponentPortraitController
 {
     private readonly Action<UnityEngine.Object> _destroyHandle;
     private EncounterController? _portrait;
-    private bool _ownsOpponentIdentity;
+    private readonly ReplayOpponentOwnership _ownership = new();
 
     public OpponentPortraitController(Action<UnityEngine.Object> destroyHandle)
     {
@@ -130,9 +130,8 @@ internal sealed class OpponentPortraitController
 
     public void Cleanup(string? battleId = null)
     {
-        if (_ownsOpponentIdentity)
+        _ownership.Release(static () =>
         {
-            _ownsOpponentIdentity = false;
             try
             {
                 Data.SimPvpOpponent = null;
@@ -149,7 +148,7 @@ internal sealed class OpponentPortraitController
                     () => [("stage", "opponent_identity")]
                 );
             }
-        }
+        });
 
         if (_portrait != null)
         {
@@ -193,10 +192,8 @@ internal sealed class OpponentPortraitController
     )
     {
         var pvpOpponent = spawnMessage?.Data?.CurrentState?.PvpOpponent;
-        if (pvpOpponent is null && manifest?.Participants == null)
+        if (!_ownership.TryClaim(pvpOpponent is not null, manifest?.Participants != null))
             return;
-
-        _ownsOpponentIdentity = true;
         if (pvpOpponent is not null)
         {
             // Older clients update the opponent inline during message injection.

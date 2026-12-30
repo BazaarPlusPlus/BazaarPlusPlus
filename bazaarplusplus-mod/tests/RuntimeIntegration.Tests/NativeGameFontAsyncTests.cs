@@ -271,6 +271,60 @@ public sealed class NativeGameFontAsyncTests
 
         alive = false;
         Assert.False(loader.TryGetLoaded("k1", out _));
+        alive = true;
+        Assert.Equal("font-1", Assert.Single(loader.Resolve(["k1"], true).Fonts));
+        Assert.Equal(2, handles.Count);
+        loader.Reset();
+        Assert.All(handles, h => Assert.Equal(1, h.ReleaseCount));
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("subscribe")]
+    [InlineData("wait")]
+    [InlineData("prepare")]
+    public void LoadExceptionsReleaseHandlesAndAllowRetry(string stage)
+    {
+        bool fail = true;
+        var handles = new List<FakeHandle>();
+        void Probe(string step)
+        {
+            if (fail && step == stage)
+                throw new IOException(stage);
+        }
+        var loader = new NativeGameFontAsyncLoader<string, FakeHandle>(
+            key =>
+            {
+                Probe("start");
+                var h = new FakeHandle(key);
+                handles.Add(h);
+                return h;
+            },
+            (h, cb) =>
+            {
+                Probe("subscribe");
+                h.Subscribe(cb);
+            },
+            h => h.IsDone,
+            h =>
+            {
+                Probe("wait");
+                return h.WaitForCompletion();
+            },
+            h => (h.Succeeded, h.Result),
+            h => h.ReleaseCount++,
+            retryCooldownSeconds: 0,
+            prepareFont: _ => Probe("prepare")
+        );
+        var result = loader.Resolve(["key"], stage != "subscribe");
+        Assert.Equal(NativeGameFontAsyncState.Failed, result.State);
+        Assert.Equal(stage, result.FirstException?.Message);
+        Assert.False(loader.HasPending);
+        Assert.All(handles, h => Assert.Equal(1, h.ReleaseCount));
+        fail = false;
+        Assert.Equal(NativeGameFontAsyncState.Ready, loader.Resolve(["key"], true).State);
+        loader.Reset();
+        Assert.All(handles, h => Assert.Equal(1, h.ReleaseCount));
     }
 
     [Fact]

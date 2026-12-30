@@ -19,7 +19,7 @@ namespace BazaarPlusPlus.Android.CombatReplay.PlaybackUi;
 internal sealed class AndroidReplayOpponent
 {
     private EncounterController? _portrait;
-    private bool _ownsOpponentIdentity;
+    private readonly ReplayOpponentOwnership _ownership = new();
 
     public async Task EnsureTemporaryPortraitAsync(
         PvpBattleManifest manifest,
@@ -117,9 +117,8 @@ internal sealed class AndroidReplayOpponent
 
     public void Cleanup(string? battleId)
     {
-        if (_ownsOpponentIdentity)
+        _ownership.Release(static () =>
         {
-            _ownsOpponentIdentity = false;
             try
             {
                 Data.SimPvpOpponent = null;
@@ -136,7 +135,7 @@ internal sealed class AndroidReplayOpponent
                     () => [("stage", "opponent_identity")]
                 );
             }
-        }
+        });
 
         var portrait = _portrait;
         _portrait = null;
@@ -180,10 +179,8 @@ internal sealed class AndroidReplayOpponent
     )
     {
         var pvpOpponent = spawnMessage?.Data?.CurrentState?.PvpOpponent;
-        if (pvpOpponent is null && manifest?.Participants == null)
+        if (!_ownership.TryClaim(pvpOpponent is not null, manifest?.Participants != null))
             return;
-
-        _ownsOpponentIdentity = true;
         if (pvpOpponent is not null)
         {
             Data.ApplySimPvpOpponent(pvpOpponent);

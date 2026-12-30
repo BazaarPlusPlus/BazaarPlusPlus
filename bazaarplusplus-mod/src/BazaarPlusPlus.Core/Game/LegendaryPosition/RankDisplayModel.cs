@@ -22,6 +22,10 @@ public sealed record DualEmblemPlaqueModel(
 
 public static class RankDisplayFormatter
 {
+    public static THero ResolveHero<THero>(THero? runHero, THero common, Func<THero> selected)
+        where THero : struct, Enum =>
+        runHero is { } hero && !hero.Equals(common) ? hero : selected();
+
     public const string EmptyValue = "—";
 
     public static string ToRoman(int division) =>

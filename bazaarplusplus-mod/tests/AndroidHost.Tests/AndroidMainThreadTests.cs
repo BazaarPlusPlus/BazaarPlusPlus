@@ -137,13 +137,16 @@ public sealed class AndroidMainThreadTests
     }
 
     [Fact]
-    public async Task Only_the_bound_thread_reads_as_the_main_thread()
+    public void Only_the_bound_thread_reads_as_the_main_thread()
     {
         var pump = new AndroidMainThread();
         Assert.False(pump.IsCurrentThread);
         pump.Capture();
         Assert.True(pump.IsCurrentThread);
-        Assert.False(await Task.Run(() => pump.IsCurrentThread));
+        using var other = new PumpThread();
+        bool? onBoundThread = null;
+        other.Run(() => onBoundThread = pump.IsCurrentThread);
+        Assert.False(onBoundThread);
     }
 
     private sealed class PumpThread : IDisposable

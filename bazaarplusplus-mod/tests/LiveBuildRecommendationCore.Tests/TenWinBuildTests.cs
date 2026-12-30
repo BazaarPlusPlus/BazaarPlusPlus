@@ -449,26 +449,63 @@ public sealed class TenWinBuildTests
     }
 
     [Fact]
-    public void TestLiveStateRankingOutranksScore()
+    public void LiveStateUsesStrongestLocationOnceAndBreaksScoreTiesByBuildId()
     {
+        var corpus = RequireCorpus(MainRecallPayload("Vanessa"));
+        foreach (
+            var (live, weight) in new[]
+            {
+                (LiveState([GuidB], [], []), 3),
+                (LiveState([], [GuidB], []), 2),
+                (LiveState([], [], [GuidB]), 1),
+                (LiveState([GuidB], [GuidB], [GuidB]), 3),
+            }
+        )
+        {
+            var ranked = corpus.FindBuilds("Vanessa", [Guid.Parse(GuidA)], live);
+            Xunit.Assert.Equal(
+                new[] { (0, weight), (1, 0) },
+                ranked.Select(m => (m.Build.BuildId, m.LiveStateScore))
+            );
+        }
+        var tie = RequireCorpus(MainRecallPayload("Vanessa", singleScore: 100));
+        Xunit.Assert.Equal(
+            new[] { 0, 1 },
+            tie.FindBuilds("Vanessa", [Guid.Parse(GuidA)], BuildLiveState.Empty)
+                .Select(m => m.Build.BuildId)
+        );
+    }
+
+    [Fact]
+    public void UnionFallbackPrioritizesSelectedMatchesOverLiveScore()
+    {
+        var corpus = RequireCorpus(TinyFilterPayload());
+        var ranked = corpus.FindBuilds(
+            "Vanessa",
+            [
+                Guid.Parse(GuidA),
+                Guid.Parse(GuidB),
+                Guid.Parse("11111111-2222-3333-4444-555555555555"),
+            ],
+            LiveState([GuidC], [], [])
+        );
+        Xunit.Assert.Equal(
+            new[] { (2, 3), (2, 0), (2, 0), (1, 3), (1, 3) },
+            ranked.Select(m => (m.MatchedSelectedCount, m.LiveStateScore))
+        );
+    }
+
+    [Fact]
+    public void PaddedHeroUsesTheSameRecommendations() =>
         WithCorpus(
             MainRecallPayload("Vanessa"),
             repository =>
             {
-                Assert(
-                    ScoresOf(Find(repository, "Vanessa", [GuidA])).First() == 200L,
-                    "Without live state the higher-score build ranks first."
-                );
-
-                var liveState = LiveState(board: [GuidB], stash: [], shop: []);
-                var ranked = ScoresOf(Find(repository, "Vanessa", [GuidA], liveState));
-                Assert(
-                    ranked.First() == 100L,
-                    $"A board match should outrank a higher analyzer score; got first={ranked.First()}."
-                );
+                var expected = ScoresOf(Find(repository, "Vanessa", [GuidA]));
+                Xunit.Assert.Equal(new long[] { 200, 100 }, expected);
+                Xunit.Assert.Equal(expected, ScoresOf(Find(repository, " Vanessa ", [GuidA])));
             }
         );
-    }
 
     [Fact]
     public void TestBoardContractMapsTierEnchantSize()
@@ -878,13 +915,13 @@ public sealed class TenWinBuildTests
     private static JArray ContractSchema(JObject root, string name) =>
         (JArray)((JObject)root["schemas"]!)[name]!;
 
-    private static string MainRecallPayload(string hero) =>
+    private static string MainRecallPayload(string hero, long singleScore = 200) =>
         Payload(
             cards: $"[\"{GuidA}\",\"{GuidB}\",\"{GuidC}\"]",
             enchantments: "[null,\"Fiery\"]",
             hero: hero,
             builds: $"[{Build("[0,1]", "[[0,0,1,0,1],[1,1,1,0,1]]", 100)},"
-                + $"{Build("[0]", "[[0,0,1,0,1]]", 200)},"
+                + $"{Build("[0]", "[[0,0,1,0,1]]", singleScore)},"
                 + $"{Build("[1]", "[[1,0,1,0,1]]", 150)}]",
             cardIndex: "[[0,[0,1]],[1,[0,2]]]"
         );

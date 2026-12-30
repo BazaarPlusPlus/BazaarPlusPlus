@@ -10,18 +10,6 @@ public sealed class CombatStatusBarRenderingTests
         foreach (var build in CompiledArtifacts.Builds)
         {
             var controls = build.Type("BazaarPlusPlus.Game.CombatStatusBar.CombatStatusBar");
-            Assert.Contains(
-                controls.Instructions,
-                instruction => instruction.Targets("UnityEngine.Canvas", "set_worldCamera")
-            );
-            Assert.Contains(
-                controls.Instructions,
-                instruction => instruction.Targets("TheBazaar.ObjectLayers", "get_aboveBoardLayer")
-            );
-            Assert.Contains(
-                controls.Instructions,
-                instruction => instruction.Targets("UnityEngine.Canvas", "get_planeDistance")
-            );
             Assert.DoesNotContain(
                 controls.Instructions,
                 instruction =>

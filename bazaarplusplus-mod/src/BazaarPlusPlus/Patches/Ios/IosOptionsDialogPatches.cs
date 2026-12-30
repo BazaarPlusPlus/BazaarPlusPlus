@@ -5,6 +5,7 @@ using HarmonyLib;
 using TheBazaar.AppFramework;
 using TheBazaar.Auth;
 using TheBazaar.UI.Components;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Patches.Ios;
@@ -57,26 +58,50 @@ internal static class IosSettingsAccountButtonPatch
         var altToggle = instance.AlternativeInputToggle;
         if (altToggle == null)
             return;
-        var alternative = PlayerPreferences.Data.AlternativeInput;
-        SyncSiblingGroupToggles(altToggle, alternative);
-        altToggle.SetIsOnWithoutNotify(alternative);
-        altToggle.gameObject.SetActive(true);
-        SyncSiblingGroupToggles(altToggle, alternative);
-        altToggle.SetIsOnWithoutNotify(alternative);
-        if (altToggle is BazaarToggleController altController)
-            altController.SetSelected(alternative);
-        altToggle.onValueChanged.RemoveListener(OnAlternativeInputChanged);
-        altToggle.onValueChanged.AddListener(OnAlternativeInputChanged);
+        Bind(
+            altToggle.onValueChanged,
+            value => SyncSiblingGroupToggles(altToggle, value),
+            altToggle.SetIsOnWithoutNotify,
+            () => altToggle.gameObject.SetActive(true),
+            value =>
+            {
+                if (altToggle is BazaarToggleController controller)
+                    controller.SetSelected(value);
+            }
+        );
     }
+
+    internal static void Bind(
+        UnityEvent<bool> changes,
+        Action<bool> siblings,
+        Action<bool> toggle,
+        Action activate,
+        Action<bool> select
+    )
+    {
+        var alternative = PlayerPreferences.Data.AlternativeInput;
+        // Activating the group may select its first member again.
+        siblings(!alternative);
+        toggle(alternative);
+        activate();
+        siblings(!alternative);
+        toggle(alternative);
+        select(alternative);
+        Detach(changes);
+        changes.AddListener(OnAlternativeInputChanged);
+    }
+
+    internal static void Detach(UnityEvent<bool> changes) =>
+        changes.RemoveListener(OnAlternativeInputChanged);
 
     internal static void DetachAlternativeInputToggle(OptionsDialogController instance)
     {
         var altToggle = instance.AlternativeInputToggle;
         if (altToggle != null)
-            altToggle.onValueChanged.RemoveListener(OnAlternativeInputChanged);
+            Detach(altToggle.onValueChanged);
     }
 
-    private static void SyncSiblingGroupToggles(Toggle altToggle, bool alternative)
+    private static void SyncSiblingGroupToggles(Toggle altToggle, bool selected)
     {
         var group = altToggle.group;
         if (group == null)
@@ -88,9 +113,9 @@ internal static class IosSettingsAccountButtonPatch
         {
             if (sibling == null || sibling == altToggle || sibling.group != group)
                 continue;
-            sibling.SetIsOnWithoutNotify(!alternative);
+            sibling.SetIsOnWithoutNotify(selected);
             if (sibling is BazaarToggleController controller)
-                controller.SetSelected(!alternative);
+                controller.SetSelected(selected);
         }
     }
 

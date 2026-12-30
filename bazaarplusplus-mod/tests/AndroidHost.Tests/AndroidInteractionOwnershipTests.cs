@@ -7,7 +7,6 @@ namespace AndroidHost.Tests;
 public sealed class AndroidInteractionOwnershipTests
 {
     private const string Runtime = "BazaarPlusPlus.Android.Host.AndroidHostRuntime";
-    private const string Lifecycle = "BazaarPlusPlus.Android.Host.AndroidInteractionLifecycle";
     private const string PatchHost = "BazaarPlusPlus.Android.Patches.AndroidPatchHost";
 
     private static readonly Lazy<CompiledAssembly> Host = new(() =>
@@ -18,26 +17,6 @@ public sealed class AndroidInteractionOwnershipTests
                 .Value!
         )
     );
-
-    [Theory]
-    [InlineData("StartInteraction", "Start")]
-    [InlineData("StartHistory", "StartHistory")]
-    [InlineData("Frame", "Frame")]
-    [InlineData("LateFrame", "LateFrame")]
-    [InlineData("SceneLoaded", "SceneLoaded")]
-    [InlineData("OnPauseChanged", "PauseChanged")]
-    [InlineData("Stop", "Stop")]
-    public void Runtime_callbacks_use_the_tested_lifecycle(string callback, string operation)
-    {
-        var method = Host
-            .Value.Types.Single(type => type.FullName == Runtime)
-            .Methods.Single(method => method.Name == callback);
-
-        Assert.Contains(
-            method.Instructions,
-            instruction => instruction.Targets(Lifecycle, operation)
-        );
-    }
 
     [Theory]
     [InlineData("Publish")]

@@ -1,7 +1,10 @@
 using Architecture.Tests;
 using BazaarPlusPlus.Android.FullRunReplay;
 using BazaarPlusPlus.Android.Host;
+using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.FullRunReplay;
+using BazaarPlusPlus.Game.LegendaryPosition;
+using Il2CppBazaarGameShared.Domain.Core.Types;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Xunit;
@@ -82,64 +85,18 @@ public sealed class AndroidGameStateTests
     }
 
     [Fact]
-    public void Only_an_owned_opponent_is_cleared_and_ownership_is_consumed_before_cleanup()
+    public void CleanupFailureNeverClearsAnotherOpponent()
     {
-        using var host = OpenHost();
-        var setup = Body(host, "AndroidReplayOpponent", "EnsureOpponentIdentity");
-        var claim = setup.Single(i =>
-            i.OpCode == OpCodes.Stfld
-            && i.Operand is FieldReference { Name: "_ownsOpponentIdentity" }
+        var ownership = new ReplayOpponentOwnership();
+        Assert.True(ownership.TryClaim(true, false));
+        Assert.Throws<InvalidOperationException>(() =>
+            ownership.Release(() => throw new InvalidOperationException())
         );
-        var spawn = setup.Single(i => i.Operand is MethodReference { Name: "get_PvpOpponent" });
-        var participants = setup.First(i =>
-            i.Operand is MethodReference { Name: "get_Participants" }
-        );
-        // A spawn opponent bypasses missing participants and still claims ownership.
-        Assert.Contains(
-            setup,
-            i =>
-                i.Offset > spawn.Offset
-                && i.Offset < participants.Offset
-                && i.OpCode.Code is Code.Brtrue or Code.Brtrue_S
-                && i.Operand is Instruction target
-                && target.Offset > participants.Offset
-                && target.Offset <= claim.Offset
-        );
-        Assert.Equal(OpCodes.Ldc_I4_1, claim.Previous.OpCode);
-        Assert.True(
-            claim.Offset
-                < setup
-                    .Single(i => i.Operand is MethodReference { Name: "ApplySimPvpOpponent" })
-                    .Offset
-        );
-
-        var cleanup = Body(host, "AndroidReplayOpponent", "Cleanup");
-        var read = cleanup.Single(i =>
-            i.OpCode == OpCodes.Ldfld
-            && i.Operand is FieldReference { Name: "_ownsOpponentIdentity" }
-        );
-        var reset = cleanup.Single(i => i.OpCode == OpCodes.Stfld && i.Operand == read.Operand);
-        var clear = cleanup.Single(i =>
-            i.Operand is MethodReference { Name: "set_SimPvpOpponent" }
-        );
-        var unregister = cleanup.Single(i =>
-            i.Operand is MethodReference { Name: "UnregisterOpponentCollectibles" }
-        );
-        var portrait = cleanup.First(i =>
-            i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference { Name: "_portrait" }
-        );
-        Assert.Equal(OpCodes.Ldc_I4_0, reset.Previous.OpCode);
-        Assert.True(reset.Offset < clear.Offset && clear.Offset < unregister.Offset);
-        Assert.Contains(
-            cleanup,
-            i =>
-                i.Offset > read.Offset
-                && i.Offset < reset.Offset
-                && i.OpCode.Code is Code.Brfalse or Code.Brfalse_S
-                && i.Operand is Instruction target
-                && target.Offset > unregister.Offset
-                && target.Offset <= portrait.Offset
-        );
+        ownership.Release(() => Assert.Fail("already released"));
+        Assert.True(ownership.TryClaim(false, true));
+        int clears = 0;
+        ownership.Release(() => clears++);
+        Assert.Equal(1, clears);
     }
 
     [Fact]
@@ -183,43 +140,27 @@ public sealed class AndroidGameStateTests
     }
 
     [Fact]
-    public void Menu_restore_compares_current_hero_with_captured_override_before_writing()
+    public void MenuRestoreOnlyOverwritesTheCapturedReplayHero()
     {
-        using var host = OpenHost();
-        var body = Body(host, "AndroidReplayPlayerHeroOverride", "Restore").ToArray();
-        var calls = body.Select(i => i.Operand).OfType<MethodReference>().Select(m => m.Name);
-        Assert.Equal(
-            ["get_ReplayHero", "set_ReplayHero", "get_Hero", "SetHero"],
-            calls.Where(n => n is "get_ReplayHero" or "set_ReplayHero" or "get_Hero" or "SetHero")
-        );
-        var read = body.Single(i => i.Operand is MethodReference { Name: "get_Hero" });
-        var write = body.Single(i => i.Operand is MethodReference { Name: "SetHero" });
-        Assert.Contains(
-            body,
-            i =>
-                i.Offset > read.Offset
-                && i.Offset < write.Offset
-                && i.OpCode.FlowControl == FlowControl.Cond_Branch
-                && i.Operand is Instruction target
-                && target.Offset > write.Offset
-        );
+        Assert.True(ReplayIdentity.ShouldRestoreMenu<EHero>(EHero.Jules, EHero.Jules));
+        Assert.False(ReplayIdentity.ShouldRestoreMenu<EHero>(EHero.Vanessa, EHero.Jules));
+        Assert.False(ReplayIdentity.ShouldRestoreMenu<EHero>(EHero.Common, null));
     }
 
-    [Theory]
-    [InlineData("ReadEndOfRunRankData")]
-    [InlineData("ResolveMainMenuHero")]
-    public void Common_run_hero_branches_to_selection(string method)
+    [Fact]
+    public void RankPrefersAPlayableRunHero()
     {
-        using var host = OpenHost();
-        var body = Body(host, "AndroidRankDisplay", method);
-        var hero = body.Single(i => i.Operand is MethodReference { Name: "get_Hero" });
-        var selected = body.Single(i => i.Operand is MethodReference { Name: "get_SelectedHero" });
-        Assert.Contains(
-            body,
-            i =>
-                i.Offset > hero.Offset
-                && i.Offset < selected.Offset
-                && i.OpCode.FlowControl == FlowControl.Cond_Branch
+        Assert.Equal(
+            EHero.Jules,
+            RankDisplayFormatter.ResolveHero<EHero>(
+                EHero.Jules,
+                EHero.Common,
+                () => throw new InvalidOperationException()
+            )
+        );
+        Assert.Equal(
+            EHero.Vanessa,
+            RankDisplayFormatter.ResolveHero<EHero>(EHero.Common, EHero.Common, () => EHero.Vanessa)
         );
     }
 

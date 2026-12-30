@@ -174,13 +174,13 @@ public final class ManagedPayloadIncremental {
             writeBytes(new File(download, ManagedPayloadStaging.MANIFEST), index.manifestBytes);
             writeBytes(new File(download, ManagedPayloadStaging.SIGNATURE), index.manifestSignatureBytes);
 
+            File staged = new File(updatesDir, version);
+            if (staged.exists()) AtomicFiles.deleteTree(staged);
+            if (!download.renameTo(staged)) return Outcome.fallback("publish_rename_failed");
             List<String> removed = List.of();
             if (removeInstalledOnPublish) {
                 removed = ManagedPayloadStaging.removeInstalled(externalFiles);
             }
-            File staged = new File(updatesDir, version);
-            if (staged.exists()) AtomicFiles.deleteTree(staged);
-            if (!download.renameTo(staged)) return Outcome.fallback("publish_rename_failed");
             return Outcome.ok(indexBytes.length + missingDownloadBytes, removed);
         } catch (IOException e) {
             return Outcome.fallback("incremental_io_error");

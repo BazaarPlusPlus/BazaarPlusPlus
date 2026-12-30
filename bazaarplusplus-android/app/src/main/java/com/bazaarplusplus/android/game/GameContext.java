@@ -31,6 +31,7 @@ final class GameContext extends ContextWrapper {
             info.deviceProtectedDataDir = app.deviceProtectedDataDir;
             info.uid = app.uid;
         }
+        info.sourceDir = game.info.sourceDir;
         info.nativeLibraryDir = libraryDir.getAbsolutePath();
         return info;
     }

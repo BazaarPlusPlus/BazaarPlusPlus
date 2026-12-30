@@ -30,32 +30,51 @@ public sealed class ScreenshotCodecTests : IDisposable
     [Theory]
     [InlineData(0, 1)]
     [InlineData(2, 3)]
-    [InlineData(3, 1)]
     [InlineData(4, 2)]
     [InlineData(6, 4)]
     public void ReadsAllFiltersAcrossSplitIdat(byte type, int channels)
     {
-        // Each row is [0, 1, 2] repeated per channel. The previous row is identical,
-        // so Paeth chooses above and Average predicts one less for nonzero samples.
+        // Precomputed filtered rows. The last row uses left, above and upper-left predictors.
+        byte[][] planes =
+        [
+            Convert.FromHexString("25ef97cd765bb528789e9f54a2c6f3ace2258bf2483bfcc7c0"),
+            Convert.FromHexString("07852f932015e61e8251fff6ff161ff229ec76e5822b041caa"),
+            Convert.FromHexString("aacf561101ebe30face6ed86c7e8e2cf3f55a0e6f5a9ef2b6d"),
+            Convert.FromHexString("7c6ecadb7192d0f0cef073a4c3b4afc1a8ab3143fe7374255b"),
+        ];
+        byte[][] deltas =
+        [
+            Convert.FromHexString("25ef97cd765b5a735026449f7a4e555d626316339c8fd7cbce"),
+            Convert.FromHexString("07852f932015d13864cfea10e194ce733558f59b9002181834"),
+            Convert.FromHexString("aacf561101ebf82c9d3a02a3b83cfc5995d20225266a463ccd"),
+            Convert.FromHexString("7c6ecadb71923e20de22e1d4d3e6bf88f6f682d33d7501f42a"),
+        ];
         using var rows = new MemoryStream();
-        foreach (byte filter in new byte[] { 0, 1, 2, 3, 4 })
+        using var expected = new MemoryStream();
+        for (byte filter = 0; filter < 5; filter++)
         {
             rows.WriteByte(filter);
-            for (byte x = 0; x < 3; x++)
-            for (int c = 0; c < channels; c++)
-                rows.WriteByte(
-                    filter switch
-                    {
-                        0 => x,
-                        1 or 3 when x > 0 => 1,
-                        _ => 0,
-                    }
-                );
+            for (int x = 0; x < 5; x++)
+            {
+                int i = filter * 5 + x;
+                for (int c = 0; c < channels; c++)
+                    rows.WriteByte(deltas[c][i]);
+                for (int c = 0; c < 3; c++)
+                    expected.WriteByte(planes[channels < 3 ? 0 : c][i]);
+            }
         }
-        File.WriteAllBytes(path, Png(3, 5, type, rows.ToArray()));
-        var result = ScreenshotPng.Read(path);
-        byte[] line = type == 3 ? [255, 0, 0, 0, 255, 0, 0, 0, 255] : [0, 0, 0, 1, 1, 1, 2, 2, 2];
-        Assert.Equal(Enumerable.Repeat(line, 5).SelectMany(x => x), result.Pixels);
+        File.WriteAllBytes(path, Png(5, 5, type, rows.ToArray()));
+        Assert.Equal(expected.ToArray(), ScreenshotPng.Read(path).Pixels);
+    }
+
+    [Fact]
+    public void PaletteIndicesExpandToRgb()
+    {
+        File.WriteAllBytes(path, Png(3, 1, 3, [0, 2, 0, 1]));
+        Assert.Equal(
+            new byte[] { 0, 0, 255, 255, 0, 0, 0, 255, 0 },
+            ScreenshotPng.Read(path).Pixels
+        );
     }
 
     [Fact]
@@ -92,16 +111,90 @@ public sealed class ScreenshotCodecTests : IDisposable
     [Fact]
     public async Task ResizesOddEdgesAndPreservesCaptureTime()
     {
-        ScreenshotPngWriter.WriteOpaquePngAtomically(path, new byte[2001 * 37 * 4], 2001, 37);
+        ScreenshotPngWriter.WriteOpaquePngAtomically(path, Pattern(2001, 37, 4), 2001, 37);
         var result = await new BundleScreenshotEncoder().EncodeAsync(path, 123, default);
         Assert.NotNull(result);
         var decoded = BaselineJpegReader.Decode(result.Bytes.ToArray());
         Assert.Equal((1920, 36), (decoded.Width, decoded.Height));
+        CheckPattern(decoded.Width, decoded.Height, (x, y) => decoded[x, y]);
         Assert.Equal(123, result.CapturedAtMs);
         Assert.Equal(90, result.Quality);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             new BundleScreenshotEncoder().EncodeAsync(path, 0, new CancellationToken(true))
         );
+    }
+
+    private static byte[] Pattern(int w, int h, int channels)
+    {
+        var pixels = new byte[w * h * channels];
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            int i = (y * w + x) * channels;
+            pixels[i] = (byte)(x < w / 2 ? 0 : 255);
+            pixels[i + 1] = (byte)(y < h / 2 ? 48 : 192);
+            pixels[i + 2] = (byte)(32 + 192 * x / w);
+        }
+        return pixels;
+    }
+
+    private static void CheckPattern(int w, int h, Func<int, int, (byte R, byte G, byte B)> pixel)
+    {
+        foreach (int y in new[] { h / 4, 3 * h / 4 })
+        {
+            int last = -1;
+            foreach (int x in new[] { w / 8, w / 4, 3 * w / 8, 5 * w / 8, 3 * w / 4, 7 * w / 8 })
+            {
+                var samples =
+                    from dx in Enumerable.Range(-2, 5)
+                    from dy in Enumerable.Range(-2, 5)
+                    select pixel(x + dx, y + dy);
+                var block = samples.ToArray();
+                Assert.InRange(
+                    Math.Abs(block.Average(p => (double)p.R) - (x < w / 2 ? 0 : 255)),
+                    0,
+                    8
+                );
+                Assert.InRange(
+                    Math.Abs(block.Average(p => (double)p.G) - (y < h / 2 ? 48 : 192)),
+                    0,
+                    8
+                );
+                Assert.InRange(
+                    Math.Abs(block.Average(p => (double)p.B) - (32 + 192 * x / w)),
+                    0,
+                    8
+                );
+                Assert.True(pixel(x, y).B > last);
+                last = pixel(x, y).B;
+            }
+        }
+    }
+
+    [Fact]
+    public void BicubicFitPreservesFieldsAndClampsBothSidesOfStep()
+    {
+        var image = BicubicResize.Fit(
+            new RgbImage(2560, 1440, Pattern(2560, 1440, 3)),
+            1920,
+            default
+        );
+        Assert.Equal((1920, 1080), (image.Width, image.Height));
+        CheckPattern(
+            1920,
+            1080,
+            (x, y) =>
+            {
+                int i = 3 * (y * 1920 + x);
+                return (image.Pixels[i], image.Pixels[i + 1], image.Pixels[i + 2]);
+            }
+        );
+        for (int x = 0; x < 1920; x++)
+        {
+            Assert.Equal(48, image.Pixels[x * 3 + 1]);
+            if (Math.Abs(x - 959.5) > 1)
+                Assert.Equal(x < 960 ? 0 : 255, image.Pixels[x * 3]);
+        }
     }
 
     [Fact]
@@ -150,6 +243,7 @@ public sealed class ScreenshotCodecTests : IDisposable
         using (var zlib = new ZLibStream(compressed, CompressionMode.Compress, true))
             zlib.Write(rows);
         var bytes = compressed.ToArray();
+        Chunk("tEXt", "Title\0Test"u8.ToArray());
         Chunk("IDAT", bytes[..3]);
         Chunk("IDAT", bytes[3..]);
         Chunk("IEND", []);

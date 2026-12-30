@@ -208,6 +208,30 @@ public sealed class EncounterRewardFilterParserTests
         Assert.False(pool.UsesDayTierDistribution);
     }
 
+    [Fact]
+    public void Pool_does_not_guarantee_either_side_of_a_disjunction()
+    {
+        var filter = JObject.Parse(
+            """
+            {"Constraints":{"$type":"ConstraintAnd","Constraints":[
+              {"$type":"ConstraintCardType","Types":["Item"],"IsNot":false},
+              {"$type":"ConstraintOr","Constraints":[
+                {"$type":"ConstraintTag","Tags":["Tool"],"IsNot":false},
+                {"$type":"ConstraintTag","Tags":["Weapon"],"IsNot":false}]}]}}
+            """
+        );
+        var pool = Parser.ParsePool(new JObject(), new JObject(), filter, 1);
+        Assert.NotNull(pool);
+        Assert.Equal(CardType.Item, pool.CardType);
+        Assert.Empty(pool.Tags);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"Constraints":null}""")]
+    public void Unconstrained_pool_has_no_filter(string filter) =>
+        Assert.Null(Parser.ParsePool(new JObject(), new JObject(), JObject.Parse(filter), null));
+
     private static readonly EncounterChoicePlanParser Choices = new((_, _) => null);
 
     private static JObject Package(string abilities) =>

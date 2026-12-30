@@ -84,7 +84,7 @@ internal sealed class AndroidReplayPlayerHeroOverride
             if (
                 menuHero is { } saved
                 && Data.MenuSelection is { WasCollected: false } menu
-                && menu.Hero == replayHero
+                && ReplayIdentity.ShouldRestoreMenu(menu.Hero, replayHero)
             )
                 menu.SetHero(saved, false);
         }

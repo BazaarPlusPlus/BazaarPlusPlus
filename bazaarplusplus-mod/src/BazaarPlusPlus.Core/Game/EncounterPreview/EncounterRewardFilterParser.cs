@@ -38,9 +38,7 @@ public sealed class EncounterRewardFilterParser(Func<string, string?, string?> n
         var constraints = new EncounterSpawnConstraints(normalize);
         AddBehaviors(constraints, context["Behaviors"]);
         AddBehaviors(constraints, group["Behaviors"]);
-        foreach (var obj in EnumerateObjects(filter["Constraints"]!))
-            if (LooksLikeConstraintObject(obj))
-                constraints.AddTokenConstraintObject(obj);
+        AddConstraints(constraints, filter["Constraints"]);
         return constraints.ToRewardFilter(quantity);
     }
 

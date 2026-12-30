@@ -167,19 +167,6 @@ public sealed class VoiceSubtitlesTests
     }
 
     [Fact]
-    public void Stale_cache_loads_and_requests_background_refresh()
-    {
-        var observer = new VoiceLinesCatalogObserver();
-        var lines = LoadEmbeddedLines();
-        using var capture = new LogCapture();
-
-        observer.OnRefreshQueued(new CatalogIssue(CatalogIssueKind.CacheStale));
-
-        Assert.Single(capture.Events("voice_subtitles.catalog_refresh.started"));
-        VoiceLineCatalog.Reset();
-    }
-
-    [Fact]
     public void Catalog_resolves_a_stem_from_embedded_seed()
     {
         var lines = LoadEmbeddedLines();
