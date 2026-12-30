@@ -369,7 +369,7 @@ impl History {
         scope: StorageCleanupScope,
         preset: StorageCleanupPreset,
     ) -> anyhow::Result<CleanupPlan> {
-        let now = chrono::Local::now();
+        let now = crate::history::instant::local_now();
         let cutoff = cleanup::CleanupCutoff::for_preset(preset, now);
         Ok(match scope {
             StorageCleanupScope::Screenshots => {
@@ -377,7 +377,7 @@ impl History {
                     &self.paths.database_path,
                     &self.paths.data_root,
                     cutoff.as_ref(),
-                    now.date_naive(),
+                    now.date(),
                 )?)
             }
             StorageCleanupScope::RunData => CleanupPlan::RunData(cleanup::plan_run_data_cleanup(

@@ -212,18 +212,23 @@ mod tests {
 
     #[test]
     fn relative_period_pagination_reuses_the_page_context_within_the_same_minute() {
+        use crate::history::instant::millis;
         use crate::history::{
             card_names::GameCardNames,
             filter::{HistoryPeriod, HistoryRunFilter},
             list_history_runs,
         };
-        use chrono::{Duration, TimeZone, Utc};
+        use time::{Duration, OffsetDateTime};
 
-        let base = Utc.with_ymd_and_hms(2026, 2, 10, 12, 34, 0).unwrap();
+        let base = OffsetDateTime::parse(
+            "2026-02-10T12:34:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
         let t0 = base + Duration::milliseconds(5_123);
         let t1 = base + Duration::milliseconds(48_987);
-        let run1_ms = (base - Duration::days(2)).timestamp_millis();
-        let run2_ms = (base - Duration::days(1)).timestamp_millis();
+        let run1_ms = millis(base - Duration::days(2));
+        let run2_ms = millis(base - Duration::days(1));
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history.db");

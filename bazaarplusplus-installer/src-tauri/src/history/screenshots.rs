@@ -1,8 +1,6 @@
 use anyhow::Context as _;
-use std::{collections::HashMap, path::Path};
-
-use chrono::DateTime;
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use std::{collections::HashMap, path::Path};
 
 use crate::history::instant::{local_text, utc_text};
 use crate::history::queries::{open_connection, sql_placeholders};
@@ -321,9 +319,7 @@ fn map_overlay_snapshot_row(row: &rusqlite::Row<'_>) -> anyhow::Result<OverlaySn
 /// The overlay's `from` bound as a stored instant. A value that is not RFC 3339
 /// matches no record rather than every record.
 fn overlay_from_ms(value: &str) -> i64 {
-    DateTime::parse_from_rfc3339(value.trim())
-        .map(|parsed| parsed.timestamp_millis())
-        .unwrap_or(i64::MAX)
+    crate::history::instant::parse_millis(value).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]

@@ -10,9 +10,9 @@ use super::{
     state::{StreamDbStatus, StreamServiceStatus},
     strip,
 };
+use crate::history::instant::{local_now, timestamp};
 use crate::services::paths;
 use anyhow::anyhow;
-use chrono::{Local, SecondsFormat};
 use std::path::Path;
 use tokio::{net::TcpListener, sync::oneshot};
 
@@ -118,7 +118,10 @@ async fn bind_listener(host: &str, port: u16) -> anyhow::Result<TcpListener> {
 }
 
 fn current_timestamp() -> String {
-    Local::now().to_rfc3339_opts(SecondsFormat::Secs, false)
+    timestamp(
+        local_now().replace_nanosecond(0).expect("zero nanoseconds"),
+        false,
+    )
 }
 
 #[cfg(test)]

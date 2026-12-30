@@ -1,5 +1,5 @@
 use super::history_thumbnails::{self, HistoryThumbnails};
-use super::http::{is_allowed_cors_origin, png_response, run_record_task};
+use super::http::{png_response, run_record_task, Cors};
 use super::overlay_settings::{validate_crop_settings, OverlayCropSettings, OverlaySettingsStore};
 use super::records::{NoRecordInstallation, OverlayRecordRepository};
 use super::runtime::StreamRuntime;
@@ -7,18 +7,16 @@ use super::strip::{render_strip, SourcePaths, StripRequest};
 use axum::http::StatusCode;
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderValue, Method},
+    http::{header, HeaderValue},
     response::{Html, IntoResponse, Response},
     routing::get,
     Json, Router,
 };
-use include_dir::{include_dir, Dir};
 use serde::Deserialize;
 use std::{
     borrow::Cow,
     path::{Path as FsPath, PathBuf},
 };
-use tower_http::cors::{AllowOrigin, CorsLayer};
 
 const OVERLAY_HTML: &str = include_str!("../../resources/stream/overlay.html");
 const OVERLAY_CSS: &str = include_str!("../../resources/stream/overlay.css");
@@ -26,7 +24,7 @@ const OVERLAY_JS: &str = include_str!("../../resources/stream/overlay.js");
 const SETTINGS_HTML: &str = include_str!("../../resources/stream/settings.html");
 const SETTINGS_CSS: &str = include_str!("../../resources/stream/settings.css");
 const SETTINGS_JS: &str = include_str!("../../resources/stream/settings.js");
-static BADGES_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/resources/stream/badges");
+include!(concat!(env!("OUT_DIR"), "/badges.rs"));
 const CINZEL_FONT: &[u8] = include_bytes!("../../resources/stream/fonts/cinzel-latin.woff2");
 const OVERLAY_V1_ROUTE: &str = "/overlay/v1";
 const SETTINGS_ROUTE: &str = "/settings";
@@ -87,12 +85,7 @@ pub(super) fn router(
     overlay_settings: OverlaySettingsStore,
     cache_directory: PathBuf,
 ) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(|origin, _| {
-            is_allowed_cors_origin(origin)
-        }))
-        .allow_methods([Method::GET, Method::POST])
-        .allow_headers([header::CONTENT_TYPE]);
+    let cors = axum::middleware::from_fn(|req, next| Cors::V1.handle(req, next));
 
     let history_thumbnails = history_thumbnails::router(
         history_thumbnails,
@@ -413,13 +406,13 @@ async fn badge_asset(Path((category, file_name)): Path<(String, String)>) -> Res
     }
 
     let relative = format!("{category}/{file_name}");
-    match BADGES_DIR.get_file(&relative) {
+    match lookup_badge(&relative) {
         Some(file) => (
             [(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("image/svg+xml; charset=utf-8"),
             )],
-            file.contents(),
+            file,
         )
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -433,7 +426,7 @@ mod tests {
         OverlaySettingsStore, StreamRuntime,
     };
     use super::{
-        BADGES_DIR, BADGE_ROUTE, CINZEL_FONT, CINZEL_FONT_ROUTE, CROP_CONFIG_ROUTE,
+        lookup_badge, BADGE_ROUTE, CINZEL_FONT, CINZEL_FONT_ROUTE, CROP_CONFIG_ROUTE,
         LATEST_RECORD_ROUTE, OVERLAY_CSS, OVERLAY_CSS_ROUTE, OVERLAY_JS_ROUTE, OVERLAY_V1_ROUTE,
         RECORD_IMAGE_ROUTE, RECORD_LIST_ROUTE, SETTINGS_CSS_ROUTE, SETTINGS_JS_ROUTE,
         SETTINGS_ROUTE, STRIP_IMAGE_ROUTE,
@@ -483,12 +476,12 @@ mod tests {
                 format!("heroes/hero-{hero_key}.svg"),
                 format!("herohalf/herohalf-{hero_key}.svg"),
             ] {
-                assert!(BADGES_DIR.get_file(&path).is_some(), "missing {path}");
+                assert!(lookup_badge(&path).is_some(), "missing {path}");
             }
 
             for battle_count in 0..=20 {
                 let path = format!("info/info-{hero_key}-{battle_count}.svg");
-                assert!(BADGES_DIR.get_file(&path).is_some(), "missing {path}");
+                assert!(lookup_badge(&path).is_some(), "missing {path}");
             }
         }
     }
@@ -547,9 +540,7 @@ mod tests {
     fn locked_screenshot_fixture(game_path: &std::path::Path) -> rusqlite::Connection {
         let screenshots = crate::services::paths::screenshots_dir(game_path);
         std::fs::create_dir_all(&screenshots).unwrap();
-        image::RgbaImage::from_pixel(64, 32, image::Rgba([20, 80, 160, 255]))
-            .save(screenshots.join("shot.png"))
-            .unwrap();
+        crate::test_support::write_test_png(screenshots.join("shot.png"), [20, 80, 160, 255]);
         // The default rollback journal lets an exclusive lock block readers, as a
         // game write or checkpoint can.
         let connection =
@@ -630,7 +621,7 @@ mod tests {
             );
             assert_eq!(headers["content-type"], "image/png");
             assert_eq!(headers["cache-control"], "no-store");
-            image::load_from_memory(&body).unwrap();
+            crate::test_support::decode_png(&body);
         }
     }
 

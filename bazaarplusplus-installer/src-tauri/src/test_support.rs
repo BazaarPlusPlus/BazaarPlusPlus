@@ -51,9 +51,7 @@ pub(crate) fn write_stored_path_targets(
     .into_iter()
     .map(|(label, path, color)| {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        image::RgbaImage::from_pixel(64, 32, image::Rgba(color))
-            .save(&path)
-            .unwrap();
+        crate::test_support::write_test_png(&path, color);
         (label, path)
     })
     .collect()
@@ -115,4 +113,39 @@ pub(crate) fn assert_stored_path_table(
         "{caller}:\n{}",
         mismatches.join("\n")
     );
+}
+
+pub(crate) fn rgba_png(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(pixels)
+        .unwrap();
+    bytes
+}
+
+pub(crate) fn write_test_png(path: impl AsRef<std::path::Path>, color: [u8; 4]) {
+    std::fs::write(path, rgba_png(64, 32, &color.repeat(64 * 32))).unwrap();
+}
+
+pub(crate) fn decode_png(bytes: &[u8]) -> (png::OutputInfo, Vec<u8>) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+    (info, pixels)
+}
+
+pub(crate) fn png_pixel(bytes: &[u8]) -> [u8; 4] {
+    let (info, pixels) = decode_png(bytes);
+    match info.color_type {
+        png::ColorType::Rgb => [pixels[0], pixels[1], pixels[2], 255],
+        png::ColorType::Rgba => pixels[..4].try_into().unwrap(),
+        other => panic!("unexpected test image type {other:?}"),
+    }
 }

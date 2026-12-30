@@ -22,6 +22,57 @@ pub(super) fn is_allowed_cors_origin(origin: &HeaderValue) -> bool {
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Cors {
+    V1,
+    V2,
+}
+
+impl Cors {
+    pub(super) async fn handle(
+        self,
+        request: axum::extract::Request,
+        next: axum::middleware::Next,
+    ) -> Response {
+        let origin = request
+            .headers()
+            .get(header::ORIGIN)
+            .filter(|v| is_allowed_cors_origin(v))
+            .cloned();
+        let preflight = request.method() == axum::http::Method::OPTIONS;
+        let mut response = if preflight {
+            ().into_response()
+        } else {
+            next.run(request).await
+        };
+        let headers = response.headers_mut();
+        headers.append(header::VARY, HeaderValue::from_static("Origin"));
+        if let Some(origin) = origin {
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            if preflight {
+                let (methods, allowed) = match self {
+                    Self::V1 => ("GET,POST", "content-type"),
+                    Self::V2 => ("GET", "if-none-match"),
+                };
+                headers.insert(
+                    header::ACCESS_CONTROL_ALLOW_METHODS,
+                    HeaderValue::from_static(methods),
+                );
+                headers.insert(
+                    header::ACCESS_CONTROL_ALLOW_HEADERS,
+                    HeaderValue::from_static(allowed),
+                );
+            } else if matches!(self, Self::V2) {
+                headers.insert(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    HeaderValue::from_static("etag"),
+                );
+            }
+        }
+        response
+    }
+}
+
 /// A rendered strip; `no-store` because the saved crop can change its pixels.
 pub(super) fn png_response(bytes: Vec<u8>) -> Response {
     (
@@ -71,6 +122,46 @@ mod tests {
                 !is_allowed_cors_origin(&origin),
                 "{denied} should be denied"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn v1_preflight_varies_by_origin() {
+        use axum::{
+            body::Body,
+            http::{header, Request},
+            middleware,
+            routing::get,
+            Router,
+        };
+        use tower::ServiceExt as _;
+        let app = Router::new()
+            .route("/", get(|| async {}))
+            .layer(middleware::from_fn(|req, next| {
+                super::Cors::V1.handle(req, next)
+            }));
+        for (origin, allowed) in [("tauri://localhost", true), ("https://example.com", false)] {
+            let request = Request::builder()
+                .method("OPTIONS")
+                .uri("/")
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let headers = response.headers();
+            assert_eq!(headers[header::VARY], "Origin");
+            if allowed {
+                assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+                assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_METHODS], "GET,POST");
+                assert_eq!(
+                    headers[header::ACCESS_CONTROL_ALLOW_HEADERS],
+                    "content-type"
+                );
+            } else {
+                assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+            }
         }
     }
 }

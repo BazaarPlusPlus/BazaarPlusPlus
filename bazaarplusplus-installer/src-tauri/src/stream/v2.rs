@@ -11,7 +11,6 @@ use crate::{
     services::paths,
 };
 use axum::body::Bytes;
-use chrono::DateTime;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -294,9 +293,7 @@ impl CombatPlayback {
 }
 
 fn from_millis(value: &str) -> i64 {
-    DateTime::parse_from_rfc3339(value.trim())
-        .map(|parsed| parsed.timestamp_millis())
-        .unwrap_or(i64::MAX)
+    crate::history::instant::parse_millis(value).unwrap_or(i64::MAX)
 }
 
 fn history_runs(conn: &Connection, from: Option<&str>) -> rusqlite::Result<Vec<HistoryRun>> {
@@ -640,7 +637,7 @@ fn snapshot(
         &mut SnapshotCache::default(),
         input,
         &mut input.key(),
-        chrono::Utc::now().timestamp_millis(),
+        crate::history::instant::now_millis(),
     )?
     .0)
 }
@@ -780,7 +777,7 @@ mod tests {
 
         db.execute(
             "update battles set recorded_at_ms=?1 where battle_id='pending'",
-            [chrono::Utc::now().timestamp_millis()],
+            [crate::history::instant::now_millis()],
         )
         .unwrap();
         live["inPvpCombat"] = false.into();
@@ -847,7 +844,7 @@ mod tests {
         let db = seed(game);
         db.execute(
             "update battles set recorded_at_ms=?1 where battle_id='pvp2'",
-            [chrono::Utc::now().timestamp_millis()],
+            [crate::history::instant::now_millis()],
         )
         .unwrap();
         assert_eq!(live_state(game).battles.len(), 1);

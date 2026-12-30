@@ -19,9 +19,7 @@ fn add_screenshot(game_path: &Path, id: &str, capture_source: &str, color: [u8; 
     std::fs::create_dir_all(&screenshots).unwrap();
     let file_name = format!("{id}.png");
     let path = screenshots.join(&file_name);
-    image::RgbaImage::from_pixel(64, 32, image::Rgba(color))
-        .save(&path)
-        .unwrap();
+    crate::test_support::write_test_png(&path, color);
     let database_path = crate::services::paths::database_path(game_path);
     let first_use = !database_path.exists();
     let connection = rusqlite::Connection::open(database_path).unwrap();
@@ -93,11 +91,7 @@ async fn image_pixel(router: axum::Router, uri: &str) -> [u8; 4] {
         "{}",
         String::from_utf8_lossy(&bytes)
     );
-    image::load_from_memory(&bytes)
-        .unwrap()
-        .to_rgba8()
-        .get_pixel(0, 0)
-        .0
+    crate::test_support::png_pixel(&bytes)
 }
 
 fn files_in(directory: &Path) -> Vec<PathBuf> {
@@ -546,11 +540,7 @@ impl StoredPathGames {
             .block_on(get(router, uri));
         match status {
             axum::http::StatusCode::OK => crate::test_support::stored_path_target_of_pixel(
-                image::load_from_memory(&bytes)
-                    .unwrap()
-                    .to_rgba8()
-                    .get_pixel(0, 0)
-                    .0,
+                crate::test_support::png_pixel(&bytes),
             )
             .to_string(),
             axum::http::StatusCode::NOT_FOUND => "none".to_string(),

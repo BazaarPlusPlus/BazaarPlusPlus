@@ -10,6 +10,8 @@ pub mod install;
 pub(crate) mod legacy_data;
 pub mod paths;
 pub mod process_snapshot;
+#[cfg(windows)]
+mod registry;
 pub mod selected_game_installation;
 pub mod startup;
 pub mod steam;

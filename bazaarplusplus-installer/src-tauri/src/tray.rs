@@ -7,9 +7,6 @@ use tauri::{
     Manager,
 };
 
-#[cfg(target_os = "macos")]
-const MACOS_TRAY_ICON: &[u8] = include_bytes!("../icons/tray-macos-template.png");
-
 pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let labels = tray_menu_labels(TrayLocale::Zh);
     let show_window = MenuItemBuilder::with_id("show_window", labels.show_window).build(app)?;
@@ -65,7 +62,7 @@ pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "macos")]
     {
-        let icon = tauri::image::Image::from_bytes(MACOS_TRAY_ICON)?;
+        let icon = tauri::include_image!("./icons/tray-macos-template.png");
         tray = tray.icon_templated(icon);
     }
 
