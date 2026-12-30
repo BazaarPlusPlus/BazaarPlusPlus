@@ -6,7 +6,6 @@ using BazaarPlusPlus.Game.LiveBuildPanel.Data;
 using BazaarPlusPlus.Game.LiveBuildPanel.Recommendations;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using BazaarPlusPlus.TestSupport;
-using Json.Schema;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -30,16 +29,12 @@ public sealed class TenWinBuildTests
                 .GetManifestResourceStream("LiveBuildRecommendationCore.Tests.builds.schema.json")
             ?? throw new InvalidOperationException("The analyzer-owned builds schema is missing.");
         using var schemaDocument = System.Text.Json.JsonDocument.Parse(schemaStream);
-        var schema = JsonSchema.Build(schemaDocument.RootElement);
+        var schema = new TestJsonSchemaValidator(schemaDocument.RootElement);
         using var fixture = System.Text.Json.JsonDocument.Parse(ContractJson());
-        var validation = schema.Evaluate(
-            fixture.RootElement,
-            new EvaluationOptions { OutputFormat = OutputFormat.List }
-        );
+        var error = schema.Validate(fixture.RootElement);
         Assert(
-            validation.IsValid,
-            "The contract fixture must satisfy the analyzer-owned builds schema: "
-                + System.Text.Json.JsonSerializer.Serialize(validation)
+            error is null,
+            "The contract fixture must satisfy the analyzer-owned builds schema: " + error
         );
         var corpus = RequireCorpus(ContractJson());
         Assert(corpus.HeroCount == 8, "The contract fixture should contain all eight heroes.");

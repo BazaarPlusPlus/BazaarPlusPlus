@@ -19,10 +19,6 @@
     <BppRequiresManagedPath>false</BppRequiresManagedPath>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
-    <PackageReference Include="NETStandard.Library" />
-  </ItemGroup>
-
   <!-- The CoreCLR host has no game copy to bind; the central version is pinned to the game's.
        Private, so the package never flows to a consumer: each host binds its own copy, and a
        net10.0 test that references the game's Newtonsoft.Json keeps only that one. -->

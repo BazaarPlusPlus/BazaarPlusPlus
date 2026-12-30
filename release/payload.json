@@ -99,8 +99,7 @@
       "path": "BepInEx/plugins/System.Memory.dll",
       "host": "bepinex",
       "ownership": "dependency",
-      "producer": "managed",
-      "optional": true
+      "producer": "retired"
     },
     {
       "path": "BepInEx/plugins/System.Numerics.Vectors.dll",

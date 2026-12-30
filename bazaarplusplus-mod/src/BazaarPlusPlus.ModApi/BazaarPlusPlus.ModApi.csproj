@@ -22,10 +22,6 @@
     <BppRequiresManagedPath>false</BppRequiresManagedPath>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
-    <PackageReference Include="NETStandard.Library" />
-  </ItemGroup>
-
   <!-- The CoreCLR host binds the packages pinned to the game's versions. Private, so each host
        supplies its own runtime copies (ADR-0013). -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">

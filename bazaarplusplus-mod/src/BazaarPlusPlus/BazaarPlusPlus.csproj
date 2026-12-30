@@ -19,6 +19,30 @@
     <BppReferenceGameLibraries>true</BppReferenceGameLibraries>
   </PropertyGroup>
 
+  <Target Name="GenerateMyPluginInfo" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <PluginInfoSource>
+        <![CDATA[namespace $(RootNamespace)%3B
+public static class MyPluginInfo
+{
+    public const string PLUGIN_GUID = "$(AssemblyName)"%3B
+    public const string PLUGIN_NAME = "$(Product)"%3B
+    public const string PLUGIN_VERSION = "$(Version)"%3B
+}]]>
+      </PluginInfoSource>
+    </PropertyGroup>
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)MyPluginInfo.cs" />
+      <FileWrites Include="$(IntermediateOutputPath)MyPluginInfo.cs" />
+    </ItemGroup>
+    <WriteLinesToFile
+      File="$(IntermediateOutputPath)MyPluginInfo.cs"
+      Lines="$(PluginInfoSource)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true"
+    />
+  </Target>
+
   <Import Project="RemoteEmbeddedData.targets" />
   <Target Name="ResolveBppUpdaterFile" BeforeTargets="CollectPayloadFiles">
     <MSBuild
@@ -129,15 +153,8 @@
   <ItemGroup>
     <PackageReference Include="BepInEx.Analyzers" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Core" />
-    <PackageReference Include="BepInEx.PluginInfoProps" />
     <PackageReference Include="Krafs.Publicizer" PrivateAssets="all" />
     <PackageReference Include="UnityEngine.Modules" IncludeAssets="compile" />
-    <PackageReference Include="NETStandard.Library" />
-    <PackageReference
-      Include="System.Runtime.CompilerServices.Unsafe"
-      PrivateAssets="all"
-      ExcludeAssets="runtime"
-    />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="SourceGear.sqlite3" GeneratePathProperty="true" />
   </ItemGroup>
@@ -239,9 +256,18 @@
     </Reference>
   </ItemGroup>
 
-  <PropertyGroup>
-    <PublicizeAll>true</PublicizeAll>
-  </PropertyGroup>
+  <!-- Krafs 2.3.2 processes even DoNotPublicize entries and warns about zero changes.
+       Apply the exclusions once here and pass only the selected references to the task. -->
+  <Target
+    Name="SelectPublicizedReferences"
+    BeforeTargets="PublicizeAssemblies"
+    DependsOnTargets="ResolveAssemblyReferences"
+  >
+    <ItemGroup>
+      <Publicize Include="@(ReferencePath->'%(Filename)')" Exclude="@(DoNotPublicize)" />
+      <DoNotPublicize Remove="@(DoNotPublicize)" />
+    </ItemGroup>
+  </Target>
   <!-- Core and ModApi are libraries with a public surface and no InternalsVisibleTo for a host
        (ADR-0012); publicizing them would hide that boundary. -->
   <ItemGroup>
