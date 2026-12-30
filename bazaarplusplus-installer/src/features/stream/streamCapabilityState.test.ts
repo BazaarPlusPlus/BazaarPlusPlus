@@ -208,26 +208,77 @@ describe('Stream capability state', () => {
   });
 });
 
-describe('Stream problem presentation', () => {
-  it.each([
-    ['stream_service_failed', { operation: 'restart' }],
-    ['stream_poll_failed', { operation: 'poll_status' }],
-    ['stream_window_failed', { operation: 'set_window' }],
-    ['stream_crop_failed', { operation: 'apply_code' }],
-    ['stream_copy_failed', { operation: 'copy_obs_url' }],
-    ['stream_open_failed', { operation: 'open_overlay' }],
-    ['stream_unexpected', {}]
-  ] as const)('localizes %s with recovery copy', (code, params) => {
-    const problem = { code, params, diagnostic: 'native detail' };
-    const zh = presentStreamProblem(problem, (key, values) =>
-      formatMessage('zh', key, values)
-    );
-    const en = presentStreamProblem(problem, (key, values) =>
-      formatMessage('en', key, values)
-    );
-
-    expect(zh).not.toContain('native detail');
-    expect(en).not.toContain('native detail');
-    expect(zh).not.toBe(en);
-  });
+it.each([
+  [
+    'stream_service_failed',
+    'start',
+    '直播服务未能启动。请确认端口 17654 可用后重试。',
+    'The stream service could not start. Make sure port 17654 is available, then retry.'
+  ],
+  [
+    'stream_service_failed',
+    'restart',
+    '直播服务重启失败。请确认端口 17654 可用后重试。',
+    'The stream service could not restart. Make sure port 17654 is available, then retry.'
+  ],
+  [
+    'stream_crop_failed',
+    'load',
+    '无法加载叠加层配置；其他直播控制仍可使用，请重新加载。',
+    'Overlay configuration could not be loaded. Other stream controls remain available; reload it.'
+  ],
+  [
+    'stream_crop_failed',
+    'apply_code',
+    '无法保存叠加层配置；请检查裁切代码并重试。',
+    'Overlay configuration could not be saved. Check the crop code and retry.'
+  ],
+  [
+    'stream_open_failed',
+    'open_settings',
+    '无法打开叠加层校准页，请重试。',
+    'The overlay calibration page could not be opened. Retry.'
+  ],
+  [
+    'stream_open_failed',
+    'open_overlay',
+    '无法打开叠加层预览，请重试。',
+    'The overlay preview could not be opened. Retry.'
+  ],
+  [
+    'stream_poll_failed',
+    'poll_status',
+    '暂时无法确认直播服务的最新状态；上次状态已标记为过期，请重新获取。',
+    'The latest stream service status could not be confirmed. The previous value is marked stale; refresh it.'
+  ],
+  [
+    'stream_window_failed',
+    'set_window',
+    '无法调整展示窗口，请重试。',
+    'The display window could not be changed. Retry.'
+  ],
+  [
+    'stream_copy_failed',
+    'copy_obs_url',
+    '复制失败，请手动选择文本复制',
+    'Copy failed. Select the text and copy manually.'
+  ],
+  [
+    'stream_unexpected',
+    'unknown',
+    '处理直播功能时发生意外错误，请重试。',
+    'Something unexpected happened while handling Stream. Try again.'
+  ]
+] as const)('%s presents the %s recovery action', (code, operation, zh, en) => {
+  const problem = { code, params: { operation }, diagnostic: 'native detail' };
+  expect(
+    presentStreamProblem(problem, (key, params) =>
+      formatMessage('zh', key, params)
+    )
+  ).toBe(zh);
+  expect(
+    presentStreamProblem(problem, (key, params) =>
+      formatMessage('en', key, params)
+    )
+  ).toBe(en);
 });
