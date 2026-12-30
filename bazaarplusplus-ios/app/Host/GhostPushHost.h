@@ -19,8 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)bppCopyDeviceTokenHex;
 - (nullable NSString *)bppDequeuePendingLocator;
 
-+ (BOOL)isDevelopmentProvisioningProfileData:(nullable NSData *)profileData;
-
 @end
 
 NS_ASSUME_NONNULL_END

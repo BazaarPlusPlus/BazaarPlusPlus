@@ -51,7 +51,7 @@ static int bpp_map_authorization_status(UNAuthorizationStatus status) {
     return self;
 }
 
-+ (BOOL)isDevelopmentProvisioningProfileData:(nullable NSData *)profileData {
++ (BOOL)supportsProfileData:(nullable NSData *)profileData allowDevelopment:(BOOL)allowDev {
     if (profileData == nil || profileData.length == 0) {
         return NO;
     }
@@ -83,7 +83,8 @@ static int bpp_map_authorization_status(UNAuthorizationStatus status) {
     }
     id apsEnv = ((NSDictionary *)entitlements)[@"aps-environment"];
     return [apsEnv isKindOfClass:[NSString class]] &&
-           [(NSString *)apsEnv isEqualToString:@"development"];
+           ([apsEnv isEqualToString:@"production"] ||
+            (allowDev && [apsEnv isEqualToString:@"development"]));
 }
 
 - (BOOL)bppIsPushEnvironmentSupported {
@@ -95,21 +96,16 @@ static int bpp_map_authorization_status(UNAuthorizationStatus status) {
     }
     os_unfair_lock_unlock(&_lock);
 
-    // Development-signed builds emit sandbox APNs tokens that fail against the production APNs
-    // topic unless explicitly opted into a dev server via BPP_ALLOW_DEV_APNS=1.
-    BOOL supported = YES;
-    NSString *allowDev = NSProcessInfo.processInfo.environment[@"BPP_ALLOW_DEV_APNS"];
-    if (![allowDev isEqualToString:@"1"]) {
-        NSString *profilePath = [NSBundle.mainBundle pathForResource:@"embedded"
-                                                              ofType:@"mobileprovision"];
-        if (profilePath != nil) {
-            NSData *profileData = [NSData dataWithContentsOfFile:profilePath];
-            if ([BPPGhostPushHost isDevelopmentProvisioningProfileData:profileData]) {
-                supported = NO;
-                NSLog(@"[BPPGhostPush] Disabled on development aps-environment unless BPP_ALLOW_DEV_APNS=1");
-            }
-        }
-    }
+    BOOL allowDev = [NSProcessInfo.processInfo.environment[@"BPP_ALLOW_DEV_APNS"] isEqualToString:@"1"];
+#if TARGET_OS_SIMULATOR
+    BOOL supported = allowDev;
+#else
+    NSString *profilePath = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    // App Store re-signing strips the profile. Any present profile must explicitly allow APNs.
+    BOOL supported = profilePath == nil ||
+        [BPPGhostPushHost supportsProfileData:[NSData dataWithContentsOfFile:profilePath]
+                            allowDevelopment:allowDev];
+#endif
 
     os_unfair_lock_lock(&_lock);
     _environmentChecked = YES;

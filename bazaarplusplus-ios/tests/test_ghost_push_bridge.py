@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -291,10 +292,17 @@ int main(void) {
         assert(g_update_calls == 1 && g_add_calls == 1);
 
         uint8_t out[4096];
+        memset(out, 0xA7, sizeof(out));
         int loaded = bpp_ios_push_load_credentials(out, sizeof(out));
         assert(loaded == (int)strlen(creds1));
         assert(memcmp(out, creds1, (size_t)loaded) == 0);
-        assert(bpp_ios_push_load_credentials(out, 4) == 0);
+        assert(out[loaded] == 0xA7);
+        assert(bpp_ios_push_load_credentials(NULL, sizeof(out)) == -1);
+        assert(bpp_ios_push_load_credentials(out, 0) == -1);
+        memset(out, 0xB3, sizeof(out));
+        assert(bpp_ios_push_load_credentials(out, loaded - 1) == -1);
+        assert(out[0] == 0xB3);
+        assert(bpp_ios_push_load_credentials(out, loaded) == loaded);
 
         const char *creds2 = "{\"installation_id\":\"inst-1\",\"revoke_secret\":\"sec-2\"}";
         assert(bpp_ios_push_save_credentials((const uint8_t *)creds2, (int)strlen(creds2)) == 1);
@@ -309,9 +317,9 @@ int main(void) {
         assert(bpp_ios_push_save_credentials(huge, 0) == 0);
         assert(bpp_ios_push_save_credentials(huge, 4097) == 0);
 
-        // Keychain copy failure returns 0 cleanly without crashing.
+        // A locked Keychain must not look like a missing record.
         g_fail_copy = YES;
-        assert(bpp_ios_push_load_credentials(out, sizeof(out)) == 0);
+        assert(bpp_ios_push_load_credentials(out, sizeof(out)) == -1);
         g_fail_copy = NO;
 
         // Keychain delete failure returns 0 (does NOT silently report success).
@@ -323,6 +331,15 @@ int main(void) {
         assert(bpp_ios_push_clear_credentials() == 1);
         assert(g_delete_calls == 3);
         assert(bpp_ios_push_load_credentials(out, sizeof(out)) == 0);
+
+        for (id invalid in @[@"not data", [NSData data], [NSMutableData dataWithLength:4097]]) {
+            g_keychain_store[@"data"] = invalid;
+            assert(bpp_ios_push_load_credentials(out, sizeof(out)) == -1);
+        }
+        g_keychain_store[@"data"] = [NSData dataWithBytes:huge length:4096];
+        assert(bpp_ios_push_load_credentials(out, sizeof(out)) == 4096);
+        assert(memcmp(out, huge, 4096) == 0);
+        [g_keychain_store removeAllObjects];
 
         // Concurrent first-write race (SecItemAdd -> errSecDuplicateItem) falls back to SecItemUpdate.
         g_simulate_duplicate_on_add = YES;
@@ -405,18 +422,13 @@ static NSString *const UIApplicationDidBecomeActiveNotification = @"UIApplicatio
 @implementation FakeResponse
 @end
 
-int main(void) {
+int main(int argc, const char **argv) {
     @autoreleasepool {
-        // 1. embedded.mobileprovision aps-environment parsing (CMS-wrapped plist).
-        NSString *devProfile = @"CMS_PREFIX<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>development</string></dict></dict></plist>CMS_SUFFIX";
-        NSString *prodProfile = @"CMS_PREFIX<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string></dict></dict></plist>CMS_SUFFIX";
-        assert([BPPGhostPushHost isDevelopmentProvisioningProfileData:[devProfile dataUsingEncoding:NSUTF8StringEncoding]]);
-        assert(![BPPGhostPushHost isDevelopmentProvisioningProfileData:[prodProfile dataUsingEncoding:NSUTF8StringEncoding]]);
-        assert(![BPPGhostPushHost isDevelopmentProvisioningProfileData:nil]);
-        assert(![BPPGhostPushHost isDevelopmentProvisioningProfileData:[@"not a plist" dataUsingEncoding:NSUTF8StringEncoding]]);
-
         BPPGhostPushHost *host = [BPPGhostPushHost shared];
-        assert([host bppIsPushEnvironmentSupported]);
+        if (argc == 2 && strcmp(argv[1], "environment") == 0) {
+            printf("%d", (int)[host bppIsPushEnvironmentSupported]);
+            return 0;
+        }
 
         // 2. Foreground presentation is strictly suppressed (options == 0).
         FakeContent *content = [FakeContent new];
@@ -476,16 +488,53 @@ int main(void) {
 }
 """
             )
-            subprocess.run(
-                [
-                    'xcrun', 'clang', '-fobjc-arc', '-Wall', '-Wextra', '-Werror',
-                    '-I', str(root), '-I', str(ROOT / 'app/Host'),
-                    '-framework', 'Foundation', '-framework', 'UserNotifications',
-                    str(ROOT / 'app/Host/GhostPushHost.m'), str(driver), '-o', str(binary),
-                ],
-                check=True,
-            )
+            compile_host = [
+                'xcrun', 'clang', '-fobjc-arc', '-Wall', '-Wextra', '-Werror',
+                '-I', str(root), '-I', str(ROOT / 'app/Host'),
+                '-framework', 'Foundation', '-framework', 'UserNotifications',
+                str(ROOT / 'app/Host/GhostPushHost.m'), str(driver), '-o', str(binary),
+            ]
+            subprocess.run(compile_host, check=True)
             subprocess.run([str(binary)], check=True)
+
+            # Each process gets a fresh singleton and a fresh main bundle resource lookup.
+            def check_environment(override, expected):
+                env = os.environ.copy()
+                env.pop('BPP_ALLOW_DEV_APNS', None)
+                if override is not None:
+                    env['BPP_ALLOW_DEV_APNS'] = override
+                actual = subprocess.check_output([str(binary), 'environment'], env=env)
+                self.assertEqual(actual, expected)
+
+            profile = root / 'embedded.mobileprovision'
+            check_environment(None, b'1')
+            for value, default, opted_in in [
+                ('production', b'1', b'1'),
+                ('development', b'0', b'1'),
+                (None, b'0', b'0'),
+                (42, b'0', b'0'),
+                ('unknown', b'0', b'0'),
+            ]:
+                with self.subTest(aps_environment=value):
+                    entitlements = {} if value is None else {'aps-environment': value}
+                    plist = plistlib.dumps({'Entitlements': entitlements})
+                    profile.write_bytes(b'CMS_PREFIX' + plist + b'CMS_SUFFIX')
+                    check_environment(None, default)
+                    check_environment('1', opted_in)
+            profile.write_bytes(b'<plist><dict></plist>')
+            check_environment(None, b'0')
+            check_environment('1', b'0')
+            profile.unlink()
+
+            # Exercise the simulator branch natively after importing the macOS SDK headers.
+            simulator = root / 'simulator.h'
+            simulator.write_text(
+                '#import <TargetConditionals.h>\n#undef TARGET_OS_SIMULATOR\n#define TARGET_OS_SIMULATOR 1\n'
+            )
+            subprocess.run(compile_host + ['-include', str(simulator)], check=True)
+            check_environment(None, b'0')
+            check_environment('true', b'0')
+            check_environment('1', b'1')
 
 
 if __name__ == '__main__':
