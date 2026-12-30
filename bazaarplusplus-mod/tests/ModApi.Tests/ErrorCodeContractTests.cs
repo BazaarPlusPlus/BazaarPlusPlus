@@ -8,7 +8,7 @@ using Xunit;
 public sealed class ErrorCodeContractTests
 {
     [Fact]
-    public void UploadClassifierHandlesEveryDeclaredCode()
+    public void EveryComparedUploadErrorCodeIsDeclared()
     {
         using var stream =
             Assembly
@@ -69,6 +69,56 @@ public sealed class ErrorCodeContractTests
                 "No compiled server error-code comparisons were checked."
             );
         Console.WriteLine($"ErrorCodeContractTests passed ({comparisons} compiled comparisons).");
+    }
+
+    [Theory]
+    [InlineData(409, false, "run_already_bundled", false, BundleUploadDisposition.Transient)]
+    [InlineData(409, true, "run_already_bundled", false, BundleUploadDisposition.Equivalent)]
+    [InlineData(409, false, "bundle_id_conflict", false, BundleUploadDisposition.Transient)]
+    [InlineData(409, true, "bundle_id_conflict", true, BundleUploadDisposition.Permanent)]
+    [InlineData(409, true, "unknown", false, BundleUploadDisposition.Transient)]
+    [InlineData(200, true, "duplicate", false, BundleUploadDisposition.Transient)]
+    [InlineData(201, true, "stored", false, BundleUploadDisposition.Transient)]
+    [InlineData(400, true, "unknown", true, BundleUploadDisposition.Permanent)]
+    [InlineData(411, true, "unknown", true, BundleUploadDisposition.Permanent)]
+    [InlineData(413, true, "unknown", true, BundleUploadDisposition.Permanent)]
+    [InlineData(415, true, "unknown", true, BundleUploadDisposition.Permanent)]
+    [InlineData(422, true, "unknown", true, BundleUploadDisposition.Permanent)]
+    [InlineData(408, true, "unknown", false, BundleUploadDisposition.EndpointUnavailable)]
+    [InlineData(429, true, "unknown", false, BundleUploadDisposition.EndpointUnavailable)]
+    [InlineData(500, true, "unknown", false, BundleUploadDisposition.EndpointUnavailable)]
+    [InlineData(503, true, "unknown", false, BundleUploadDisposition.EndpointUnavailable)]
+    [InlineData(403, true, "unknown", true, BundleUploadDisposition.Transient)]
+    public async Task ClassifiesParsedReceiptsAndErrors(
+        int status,
+        bool nested,
+        string code,
+        bool retryable,
+        BundleUploadDisposition expected
+    )
+    {
+        var body =
+            status is 200 or 201
+                ? JsonSerializer.Serialize(
+                    new
+                    {
+                        bundle_id = "wrong",
+                        run_id = "run",
+                        outcome = code,
+                    }
+                )
+            : nested ? JsonSerializer.Serialize(new { error = new { code, retryable } })
+            : JsonSerializer.Serialize(new { error = code, retryable });
+        using var message = new HttpResponseMessage((System.Net.HttpStatusCode)status)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        };
+        var response = await ModApiResponse.ReadAsync(message, ModApiBodyReadPolicy.Json);
+        var result = (BundleUploadResponse)
+            typeof(BundleUploadClient)
+                .GetMethod("Classify", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [response, "bundle", "run"])!;
+        Assert.Equal(expected, result.Disposition);
     }
 
     private static IEnumerable<(OpCode Code, object? Operand)> ReadInstructions(MethodInfo method)
