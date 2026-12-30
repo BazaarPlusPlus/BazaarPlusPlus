@@ -46,6 +46,8 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: bazaarplusplus-server
       - if: github.event_name != 'push'
         run: bun run playwright install --with-deps chromium
         working-directory: bazaarplusplus-ui-docs
@@ -60,7 +62,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ "$TARGET" = production ]; then
-            bun run wrangler deploy --env=""
+            ../bazaarplusplus-server/node_modules/.bin/wrangler deploy --env=""
           else
-            bun run wrangler deploy --env preview
+            ../bazaarplusplus-server/node_modules/.bin/wrangler deploy --env preview
           fi

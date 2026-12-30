@@ -148,6 +148,9 @@ jobs:
         working-directory: bazaarplusplus-${{ env.PROJECT }}
         run: bun run playwright install --with-deps chromium
       - if: env.PROJECT == 'site'
+        run: bun install --frozen-lockfile
+        working-directory: bazaarplusplus-server
+      - if: env.PROJECT == 'site'
         run: just site::ci
       - if: failure() && env.PROJECT == 'site'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

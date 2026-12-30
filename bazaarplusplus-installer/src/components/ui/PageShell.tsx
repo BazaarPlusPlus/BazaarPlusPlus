@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { PageHeader } from '@bazaarplusplus/ui';
 
@@ -18,7 +17,7 @@ export function PageShell({
   children: ReactNode;
 }) {
   return (
-    <div className={clsx('bpp-page', className)}>
+    <div className={className ? `bpp-page ${className}` : 'bpp-page'}>
       <PageHeader title={title} leading={leading} meta={meta} action={action} />
       {children}
     </div>
