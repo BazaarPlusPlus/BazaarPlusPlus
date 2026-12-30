@@ -127,10 +127,9 @@ mod tests {
             .unwrap_err();
         assert_eq!(error_diagnostic(&error), "Cannot write manifest: disk full");
 
-        let embedded = anyhow::anyhow!("zip error: disk full").context("Cannot read archive");
-        assert_eq!(
-            error_diagnostic(&embedded),
-            "Cannot read archive: zip error: disk full"
-        );
+        let embedded = Err::<(), _>(std::io::Error::other("disk full"))
+            .context("zip error: disk full")
+            .unwrap_err();
+        assert_eq!(error_diagnostic(&embedded), "zip error: disk full");
     }
 }

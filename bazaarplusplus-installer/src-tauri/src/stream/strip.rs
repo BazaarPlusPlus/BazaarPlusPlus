@@ -460,8 +460,8 @@ fn basis_points(fraction: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        basis_points, cache_namespace, cached_strip, crop_cache_path, crop_strip_image, sweep,
-        CacheLimits, HISTORY_THUMBNAIL_CACHE, OBS_STRIP_CACHE, TEMP_SUFFIX,
+        cache_namespace, cached_strip, crop_cache_path, crop_strip_image, sweep, CacheLimits,
+        HISTORY_THUMBNAIL_CACHE, OBS_STRIP_CACHE, TEMP_SUFFIX,
     };
     use crate::stream::overlay_settings::OverlayCropSettings;
 
@@ -678,10 +678,16 @@ mod tests {
         );
         assert!(!entries[0].to_string_lossy().ends_with(TEMP_SUFFIX));
         assert_eq!(std::fs::read(&entries[0]).unwrap(), bytes);
-    }
 
-    #[test]
-    fn strip_cache_key_resolves_crop_to_ten_thousandths() {
-        assert_eq!(basis_points(0.25), 2_500);
+        let shifted = OverlayCropSettings {
+            left: crop.left + 0.01,
+            ..crop
+        };
+        let shifted_path =
+            crop_cache_path(&cache_directory, "shot-1", &source_path, shifted).unwrap();
+        assert_ne!(entries[0], shifted_path);
+        cached_strip(&cache_directory, "shot-1", &source_path, shifted).unwrap();
+        assert!(shifted_path.is_file());
+        assert_eq!(std::fs::read(&entries[0]).unwrap(), bytes);
     }
 }
