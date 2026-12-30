@@ -6,6 +6,7 @@ using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Mobile.History;
@@ -19,6 +20,7 @@ namespace BazaarPlusPlus.Game.HistoryPanel;
 internal sealed class HistoryPanelMount : IBppMountable
 {
     private static TouchHistoryEntry? _touch;
+    private static GhostPushDeepLinkObserver? _pushObserver;
 
     private readonly Func<CombatReplayRuntime?> _combatReplayRuntime;
     private readonly Func<ModApiSession?> _modApiSession;
@@ -48,6 +50,12 @@ internal sealed class HistoryPanelMount : IBppMountable
     }
 
     internal static void RefreshTouchLocalization() => _touch?.RefreshLocalization();
+
+    internal static bool TryRequestEnableGhostPush(bool replaceExisting = false) =>
+        _pushObserver != null && _pushObserver.RequestEnable(replaceExisting);
+
+    internal static bool TryDisableGhostPush() =>
+        _pushObserver != null && _pushObserver.RequestDisable();
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -87,6 +95,21 @@ internal sealed class HistoryPanelMount : IBppMountable
         );
         if (TouchPlatform.IsMobile)
         {
+            if (dependencies.GhostSyncService != null && modApiSession != null)
+            {
+                var pushObserver = host.AddComponent<GhostPushDeepLinkObserver>();
+                pushObserver.Initialize(
+                    new IosGhostPushBridge(),
+                    dependencies.GhostSyncService,
+                    modApiSession,
+                    services.RunContext,
+                    () => CombatReplayRuntime.Instance?.SavedReplays,
+                    LobbyActive,
+                    PathConstants.CombatReplays(dataRoot),
+                    () => _overlayHost()?.CloseOpenPanel()
+                );
+                _pushObserver = pushObserver;
+            }
             _touch = new TouchHistoryEntry(
                 new TouchHistoryData(
                     dependencies,
@@ -123,6 +146,11 @@ internal sealed class HistoryPanelMount : IBppMountable
         _localeChangedSubscription = null;
         _touch?.Dispose();
         _touch = null;
+
+        _pushObserver = null;
+        var pushObserver = host.GetComponent<GhostPushDeepLinkObserver>();
+        if (pushObserver != null)
+            UnityEngine.Object.DestroyImmediate(pushObserver);
 
         var panel = host.GetComponent<HistoryPanel>();
         if (panel != null)

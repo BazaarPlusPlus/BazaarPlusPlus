@@ -16,6 +16,8 @@ namespace BazaarPlusPlus.Game.HistoryPanel.Ghost;
 public sealed class GhostBattleSyncService
 {
     private const int MaxSyncBattleLimit = 200;
+    private const int DefaultInboxLimit = 50;
+    private const int LocatorLength = 22;
     private readonly HistoryPanelRepository _repository;
     private readonly ModApiSession _modApiSession;
     private readonly Func<string?> _profileAccountId;
@@ -164,10 +166,10 @@ public sealed class GhostBattleSyncService
         var refreshed = false;
         if (reference.DownloadExpiresAtMs <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
         {
-            reference = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
+            var refresh = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
                 .ConfigureAwait(false);
             refreshed = true;
-            if (reference == null)
+            if (refresh.Kind == GhostRefreshOutcome.Expired)
             {
                 _repository.MarkGhostReplayUnavailable(
                     battleId,
@@ -176,6 +178,13 @@ public sealed class GhostBattleSyncService
                 );
                 return AvailabilityFailure(ReplayAvailability.Expired);
             }
+            if (refresh.Kind != GhostRefreshOutcome.Refreshed || refresh.Reference == null)
+                return Failure(
+                    refresh.Error ?? "ghost_refresh_failed",
+                    HistoryPanelReplayReasonCode.GhostDownloadFailed,
+                    refresh.Exception
+                );
+            reference = refresh.Reference;
         }
 
         var download = await _modApiSession
@@ -183,13 +192,24 @@ public sealed class GhostBattleSyncService
             .ConfigureAwait(false);
         if (!download.Succeeded && download.StatusCode is 403 or 404 && !refreshed)
         {
-            reference = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
+            var refresh = await RefreshReferenceAsync(reference, gameAuth, cancellationToken)
                 .ConfigureAwait(false);
             refreshed = true;
-            if (reference != null)
+            if (refresh.Kind == GhostRefreshOutcome.Refreshed && refresh.Reference != null)
+            {
+                reference = refresh.Reference;
                 download = await _modApiSession
                     .DownloadGhostBundleAsync(reference.DownloadUrl, cancellationToken)
                     .ConfigureAwait(false);
+            }
+            else if (refresh.Kind == GhostRefreshOutcome.TransientFailure)
+            {
+                return Failure(
+                    refresh.Error ?? "ghost_refresh_failed",
+                    HistoryPanelReplayReasonCode.GhostDownloadFailed,
+                    refresh.Exception
+                );
+            }
         }
 
         if (!download.Succeeded || download.Bytes == null)
@@ -233,6 +253,247 @@ public sealed class GhostBattleSyncService
             )
         );
         return GhostBattleReplayDownloadResult.Success(extraction.Payload, reference!);
+    }
+
+    public static bool IsValidLocator(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value!.Length != LocatorLength)
+            return false;
+        foreach (var ch in value)
+        {
+            var ok =
+                ch
+                is (>= 'A' and <= 'Z')
+                    or (>= 'a' and <= 'z')
+                    or (>= '0' and <= '9')
+                    or '-'
+                    or '_';
+            if (!ok)
+                return false;
+        }
+        return true;
+    }
+
+    public async Task<GhostInboxPollResult> PollInboxAsync(
+        string? afterCursor,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
+        var playerAccountId = ResolvePlayerAccountId();
+        if (string.IsNullOrWhiteSpace(playerAccountId))
+            return GhostInboxPollResult.Failure(
+                "player_account_id_unavailable",
+                HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+            );
+        if (DateTimeOffset.UtcNow.UtcTicks < Interlocked.Read(ref _cooldownUntilUtcTicks))
+            return GhostInboxPollResult.Failure(
+                "ghost_sync_rate_limited",
+                HistoryPanelGhostSyncReasonCode.QueryFailed,
+                statusCode: 429
+            );
+
+        var gameAuth = ResolveGameAuthSnapshot();
+        var session = await AcquireRequiredSessionAsync(
+                playerAccountId!,
+                gameAuth,
+                forceRefresh: false,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (!session.Succeeded)
+            return GhostInboxPollResult.Failure(
+                session.Failure.Error ?? "game_auth_unavailable",
+                session.Failure.ReasonCode,
+                session.StatusCode,
+                session.RetryAfterSeconds,
+                session.Failure.Exception
+            );
+
+        var effectiveLimit = limit <= 0 ? DefaultInboxLimit : limit;
+        var result = await _modApiSession
+            .QueryGhostInboxAsync(session.Token!, afterCursor, effectiveLimit, cancellationToken)
+            .ConfigureAwait(false);
+        // 409 indicates cursor-account mismatch, so only refresh and retry cached tokens on 401.
+        if (!result.Succeeded && session.UsedCached && result.StatusCode == 401)
+        {
+            var refreshed = await AcquireRequiredSessionAsync(
+                    playerAccountId!,
+                    gameAuth,
+                    forceRefresh: true,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (!refreshed.Succeeded)
+                return GhostInboxPollResult.Failure(
+                    refreshed.Failure.Error ?? "game_auth_unavailable",
+                    refreshed.Failure.ReasonCode,
+                    refreshed.StatusCode,
+                    refreshed.RetryAfterSeconds,
+                    refreshed.Failure.Exception
+                );
+            result = await _modApiSession
+                .QueryGhostInboxAsync(
+                    refreshed.Token!,
+                    afterCursor,
+                    effectiveLimit,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        if (!result.Succeeded)
+        {
+            if (result.StatusCode == 401)
+                ClearCachedSession(playerAccountId!);
+            if (result.StatusCode == 429)
+                RecordCooldown(result.RetryAfterSeconds);
+            return GhostInboxPollResult.Failure(
+                result.ErrorCode ?? "ghost_inbox_failed",
+                HistoryPanelGhostSyncReasonCode.QueryFailed,
+                result.StatusCode,
+                result.RetryAfterSeconds,
+                result.DiagnosticException
+            );
+        }
+
+        return GhostInboxPollResult.Success(
+            playerAccountId!,
+            result.Items,
+            result.NextCursor,
+            result.HasMore
+        );
+    }
+
+    public async Task<GhostBattleResolveImportResult> ResolveAndImportLocatorAsync(
+        string locator,
+        CancellationToken cancellationToken
+    )
+    {
+        var trimmed = locator?.Trim();
+        if (!IsValidLocator(trimmed))
+            return GhostBattleResolveImportResult.Failure(
+                "invalid_locator",
+                HistoryPanelGhostSyncReasonCode.QueryFailed,
+                statusCode: 400
+            );
+
+        var playerAccountId = ResolvePlayerAccountId();
+        if (string.IsNullOrWhiteSpace(playerAccountId))
+            return GhostBattleResolveImportResult.Failure(
+                "player_account_id_unavailable",
+                HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+            );
+        if (DateTimeOffset.UtcNow.UtcTicks < Interlocked.Read(ref _cooldownUntilUtcTicks))
+            return GhostBattleResolveImportResult.Failure(
+                "ghost_sync_rate_limited",
+                HistoryPanelGhostSyncReasonCode.QueryFailed,
+                statusCode: 429
+            );
+
+        var gameAuth = ResolveGameAuthSnapshot();
+        var session = await AcquireRequiredSessionAsync(
+                playerAccountId!,
+                gameAuth,
+                forceRefresh: false,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (!session.Succeeded)
+            return GhostBattleResolveImportResult.Failure(
+                session.Failure.Error ?? "game_auth_unavailable",
+                session.Failure.ReasonCode,
+                session.StatusCode,
+                session.RetryAfterSeconds,
+                session.Failure.Exception
+            );
+
+        var resolved = await _modApiSession
+            .ResolveGhostBattleAsync(session.Token!, trimmed!, cancellationToken)
+            .ConfigureAwait(false);
+        if (!resolved.Succeeded && session.UsedCached && resolved.StatusCode is 401 or 409)
+        {
+            var refreshed = await AcquireRequiredSessionAsync(
+                    playerAccountId!,
+                    gameAuth,
+                    forceRefresh: true,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (!refreshed.Succeeded)
+                return GhostBattleResolveImportResult.Failure(
+                    refreshed.Failure.Error ?? "game_auth_unavailable",
+                    refreshed.Failure.ReasonCode,
+                    refreshed.StatusCode,
+                    refreshed.RetryAfterSeconds,
+                    refreshed.Failure.Exception
+                );
+            resolved = await _modApiSession
+                .ResolveGhostBattleAsync(refreshed.Token!, trimmed!, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (!resolved.Succeeded || resolved.Battle == null)
+        {
+            if (resolved.StatusCode is 401 or 409)
+                ClearCachedSession(playerAccountId!);
+            if (resolved.StatusCode == 429)
+                RecordCooldown(resolved.RetryAfterSeconds);
+            return GhostBattleResolveImportResult.Failure(
+                resolved.ErrorCode ?? "ghost_resolve_failed",
+                HistoryPanelGhostSyncReasonCode.QueryFailed,
+                resolved.StatusCode,
+                resolved.RetryAfterSeconds,
+                resolved.DiagnosticException
+            );
+        }
+
+        var battle = resolved.Battle;
+        if (!string.Equals(battle.OpponentAccountId, playerAccountId, StringComparison.Ordinal))
+            return GhostBattleResolveImportResult.Failure(
+                "ghost_account_mismatch",
+                HistoryPanelGhostSyncReasonCode.IdentityUnavailable,
+                statusCode: 409
+            );
+
+        try
+        {
+            _repository.UpsertGhostBattles(playerAccountId!, [ToImportRow(battle)]);
+            var localBattleId = HistoryPanelRepository.BuildGhostLocalBattleId(
+                battle.PlayerAccountId ?? string.Empty,
+                battle.BattleId
+            );
+            return GhostBattleResolveImportResult.Success(localBattleId, battle);
+        }
+        catch (Exception ex)
+        {
+            return GhostBattleResolveImportResult.Failure(
+                "ghost_sync_repository_failed",
+                HistoryPanelGhostSyncReasonCode.RepositoryFailed,
+                exception: ex
+            );
+        }
+    }
+
+    public async Task<GhostBattleReplayDownloadResult> ResolveAndDownloadLocatorAsync(
+        string locator,
+        string replayDirectoryPath,
+        CancellationToken cancellationToken
+    )
+    {
+        // Preserve caller SynchronizationContext so DownloadReplayAsync reads game auth on the main thread.
+        var imported = await ResolveAndImportLocatorAsync(locator, cancellationToken);
+        if (!imported.Succeeded || string.IsNullOrEmpty(imported.LocalBattleId))
+            return Failure(
+                imported.Error ?? "ghost_resolve_failed",
+                HistoryPanelReplayReasonCode.GhostDownloadFailed,
+                imported.Exception
+            );
+        return await DownloadReplayAsync(
+            imported.LocalBattleId!,
+            replayDirectoryPath,
+            cancellationToken
+        );
     }
 
     private async Task<GhostBattleSyncResult> QueryAndPersistAsync(
@@ -366,7 +627,8 @@ public sealed class GhostBattleSyncService
                         GhostBattleSyncResult.Failure(
                             "account_mismatch",
                             HistoryPanelGhostSyncReasonCode.IdentityUnavailable
-                        )
+                        ),
+                        statusCode: 409
                     );
                 }
 
@@ -396,7 +658,9 @@ public sealed class GhostBattleSyncService
                     exchanged.ErrorCode ?? "ghost_session_failed",
                     HistoryPanelGhostSyncReasonCode.QueryFailed,
                     exchanged.DiagnosticException
-                )
+                ),
+                exchanged.StatusCode,
+                exchanged.RetryAfterSeconds
             );
         }
         finally
@@ -449,21 +713,156 @@ public sealed class GhostBattleSyncService
         );
     }
 
-    private async Task<GhostBundleReference?> RefreshReferenceAsync(
+    private async Task<GhostSessionAcquireResult> AcquireRequiredSessionAsync(
+        string playerAccountId,
+        BppGameAuthSnapshot? gameAuth,
+        bool forceRefresh,
+        CancellationToken cancellationToken
+    )
+    {
+        var session = await AcquireSessionAsync(
+                playerAccountId,
+                gameAuth,
+                forceRefresh,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (!session.Succeeded)
+            return session;
+        if (string.IsNullOrWhiteSpace(session.Token))
+            return GhostSessionAcquireResult.Failed(
+                GhostBattleSyncResult.Failure(
+                    "game_auth_unavailable",
+                    HistoryPanelGhostSyncReasonCode.IdentityUnavailable
+                )
+            );
+        return session;
+    }
+
+    private async Task<GhostRefreshResult> RefreshReferenceAsync(
         GhostBundleReference reference,
         BppGameAuthSnapshot? gameAuth,
         CancellationToken cancellationToken
     )
     {
+        if (
+            _gameAuthReader != null
+            && !string.IsNullOrWhiteSpace(reference.UploaderAccountId)
+            && !string.IsNullOrWhiteSpace(reference.RemoteBattleId)
+            && !string.IsNullOrWhiteSpace(reference.BundleId)
+        )
+        {
+            var session = await AcquireSessionAsync(
+                    reference.LocalPlayerAccountId,
+                    gameAuth,
+                    forceRefresh: false,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (!session.Succeeded)
+                return GhostRefreshResult.Transient(
+                    session.Failure.Error ?? "ghost_session_failed",
+                    session.Failure.Exception
+                );
+
+            if (!string.IsNullOrWhiteSpace(session.Token))
+            {
+                var resolved = await _modApiSession
+                    .ResolveGhostBattleAsync(
+                        session.Token!,
+                        reference.UploaderAccountId,
+                        reference.RemoteBattleId,
+                        reference.BundleId,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                if (!resolved.Succeeded && session.UsedCached && resolved.StatusCode is 401 or 409)
+                {
+                    var refreshed = await AcquireSessionAsync(
+                            reference.LocalPlayerAccountId,
+                            gameAuth,
+                            forceRefresh: true,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (!refreshed.Succeeded)
+                        return GhostRefreshResult.Transient(
+                            refreshed.Failure.Error ?? "ghost_session_failed",
+                            refreshed.Failure.Exception
+                        );
+                    if (!string.IsNullOrWhiteSpace(refreshed.Token))
+                        resolved = await _modApiSession
+                            .ResolveGhostBattleAsync(
+                                refreshed.Token!,
+                                reference.UploaderAccountId,
+                                reference.RemoteBattleId,
+                                reference.BundleId,
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false);
+                }
+
+                if (
+                    resolved.Succeeded
+                    && resolved.Battle != null
+                    && string.Equals(
+                        resolved.Battle.OpponentAccountId,
+                        reference.LocalPlayerAccountId,
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    _repository.UpsertGhostBattles(
+                        reference.LocalPlayerAccountId,
+                        [ToImportRow(resolved.Battle)]
+                    );
+                    var updated = _repository.TryGetGhostBundleReference(reference.LocalBattleId);
+                    return updated != null
+                        ? GhostRefreshResult.Refreshed(updated)
+                        : GhostRefreshResult.Expired();
+                }
+
+                if (resolved.StatusCode == 429)
+                {
+                    RecordCooldown(resolved.RetryAfterSeconds);
+                    return GhostRefreshResult.Transient(
+                        resolved.ErrorCode ?? "rate_limited",
+                        resolved.DiagnosticException
+                    );
+                }
+                if (resolved.StatusCode is 401 or 409)
+                {
+                    ClearCachedSession(reference.LocalPlayerAccountId);
+                    return GhostRefreshResult.Transient(
+                        resolved.ErrorCode ?? "unauthorized",
+                        resolved.DiagnosticException
+                    );
+                }
+                if (resolved.StatusCode == 404 && resolved.IsBattleNotFound)
+                    return GhostRefreshResult.Expired();
+                if (resolved.StatusCode != 404)
+                    return GhostRefreshResult.Transient(
+                        resolved.ErrorCode ?? "ghost_resolve_failed",
+                        resolved.DiagnosticException
+                    );
+            }
+        }
+
         var result = await QueryAndPersistAsync(
                 reference.LocalPlayerAccountId,
                 gameAuth,
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return result.Succeeded
-            ? _repository.TryGetGhostBundleReference(reference.LocalBattleId)
-            : null;
+        if (!result.Succeeded)
+            return GhostRefreshResult.Transient(
+                result.Error ?? "ghost_sync_failed",
+                result.Exception
+            );
+        var queried = _repository.TryGetGhostBundleReference(reference.LocalBattleId);
+        return queried != null
+            ? GhostRefreshResult.Refreshed(queried)
+            : GhostRefreshResult.Expired();
     }
 
     private static GhostPayloadExtraction ExtractPayload(
@@ -644,33 +1043,80 @@ public sealed class GhostBattleSyncService
         long ExpiresAtUtcTicks
     );
 
+    private enum GhostRefreshOutcome
+    {
+        Refreshed,
+        Expired,
+        TransientFailure,
+    }
+
+    private readonly struct GhostRefreshResult
+    {
+        private GhostRefreshResult(
+            GhostRefreshOutcome kind,
+            GhostBundleReference? reference,
+            string? error,
+            Exception? exception
+        )
+        {
+            Kind = kind;
+            Reference = reference;
+            Error = error;
+            Exception = exception;
+        }
+
+        public GhostRefreshOutcome Kind { get; }
+        public GhostBundleReference? Reference { get; }
+        public string? Error { get; }
+        public Exception? Exception { get; }
+
+        public static GhostRefreshResult Refreshed(GhostBundleReference reference) =>
+            new(GhostRefreshOutcome.Refreshed, reference, null, null);
+
+        public static GhostRefreshResult Expired() =>
+            new(GhostRefreshOutcome.Expired, null, "url_expired", null);
+
+        public static GhostRefreshResult Transient(string error, Exception? exception = null) =>
+            new(GhostRefreshOutcome.TransientFailure, null, error, exception);
+    }
+
     private readonly struct GhostSessionAcquireResult
     {
         private GhostSessionAcquireResult(
             bool succeeded,
             string? token,
             bool usedCached,
-            GhostBattleSyncResult failure
+            GhostBattleSyncResult failure,
+            int? statusCode,
+            int? retryAfterSeconds
         )
         {
             Succeeded = succeeded;
             Token = token;
             UsedCached = usedCached;
             Failure = failure;
+            StatusCode = statusCode;
+            RetryAfterSeconds = retryAfterSeconds;
         }
 
         public bool Succeeded { get; }
         public string? Token { get; }
         public bool UsedCached { get; }
         public GhostBattleSyncResult Failure { get; }
+        public int? StatusCode { get; }
+        public int? RetryAfterSeconds { get; }
 
-        public static GhostSessionAcquireResult NoAuth() => new(true, null, false, default);
+        public static GhostSessionAcquireResult NoAuth() =>
+            new(true, null, false, default, null, null);
 
         public static GhostSessionAcquireResult Authenticated(string token, bool usedCached) =>
-            new(true, token, usedCached, default);
+            new(true, token, usedCached, default, 200, null);
 
-        public static GhostSessionAcquireResult Failed(GhostBattleSyncResult failure) =>
-            new(false, null, false, failure);
+        public static GhostSessionAcquireResult Failed(
+            GhostBattleSyncResult failure,
+            int? statusCode = null,
+            int? retryAfterSeconds = null
+        ) => new(false, null, false, failure, statusCode, retryAfterSeconds);
     }
 
     private static GhostBattleReplayDownloadResult Failure(
@@ -816,4 +1262,138 @@ internal readonly struct GhostPayloadExtraction
         HistoryPanelReplayReasonCode reasonCode,
         Exception? exception = null
     ) => new(null, error, reasonCode, exception);
+}
+
+public readonly struct GhostInboxPollResult
+{
+    private GhostInboxPollResult(
+        bool succeeded,
+        string? accountId,
+        IReadOnlyList<GhostInboxItemRecord>? items,
+        string? nextCursor,
+        bool hasMore,
+        string? error,
+        HistoryPanelGhostSyncReasonCode reasonCode,
+        int? statusCode,
+        int? retryAfterSeconds,
+        Exception? exception
+    )
+    {
+        Succeeded = succeeded;
+        AccountId = accountId;
+        Items = items ?? Array.Empty<GhostInboxItemRecord>();
+        NextCursor = nextCursor;
+        HasMore = hasMore;
+        Error = error;
+        ReasonCode = reasonCode;
+        StatusCode = statusCode;
+        RetryAfterSeconds = retryAfterSeconds;
+        Exception = exception;
+    }
+
+    public bool Succeeded { get; }
+    public string? AccountId { get; }
+    public IReadOnlyList<GhostInboxItemRecord> Items { get; }
+    public string? NextCursor { get; }
+    public bool HasMore { get; }
+    public string? Error { get; }
+    public HistoryPanelGhostSyncReasonCode ReasonCode { get; }
+    public int? StatusCode { get; }
+    public int? RetryAfterSeconds { get; }
+    public Exception? Exception { get; }
+
+    public static GhostInboxPollResult Success(
+        string accountId,
+        IReadOnlyList<GhostInboxItemRecord> items,
+        string? nextCursor,
+        bool hasMore
+    ) =>
+        new(
+            true,
+            accountId,
+            items,
+            nextCursor,
+            hasMore,
+            null,
+            HistoryPanelGhostSyncReasonCode.Completed,
+            200,
+            null,
+            null
+        );
+
+    public static GhostInboxPollResult Failure(
+        string error,
+        HistoryPanelGhostSyncReasonCode reasonCode,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        Exception? exception = null
+    ) =>
+        new(
+            false,
+            null,
+            null,
+            null,
+            false,
+            error,
+            reasonCode,
+            statusCode,
+            retryAfterSeconds,
+            exception
+        );
+}
+
+public readonly struct GhostBattleResolveImportResult
+{
+    private GhostBattleResolveImportResult(
+        bool succeeded,
+        string? localBattleId,
+        GhostBattleImportRecord? battle,
+        string? error,
+        HistoryPanelGhostSyncReasonCode reasonCode,
+        int? statusCode,
+        int? retryAfterSeconds,
+        Exception? exception
+    )
+    {
+        Succeeded = succeeded;
+        LocalBattleId = localBattleId;
+        Battle = battle;
+        Error = error;
+        ReasonCode = reasonCode;
+        StatusCode = statusCode;
+        RetryAfterSeconds = retryAfterSeconds;
+        Exception = exception;
+    }
+
+    public bool Succeeded { get; }
+    public string? LocalBattleId { get; }
+    public GhostBattleImportRecord? Battle { get; }
+    public string? Error { get; }
+    public HistoryPanelGhostSyncReasonCode ReasonCode { get; }
+    public int? StatusCode { get; }
+    public int? RetryAfterSeconds { get; }
+    public Exception? Exception { get; }
+
+    public static GhostBattleResolveImportResult Success(
+        string localBattleId,
+        GhostBattleImportRecord battle
+    ) =>
+        new(
+            true,
+            localBattleId,
+            battle,
+            null,
+            HistoryPanelGhostSyncReasonCode.Completed,
+            200,
+            null,
+            null
+        );
+
+    public static GhostBattleResolveImportResult Failure(
+        string error,
+        HistoryPanelGhostSyncReasonCode reasonCode,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        Exception? exception = null
+    ) => new(false, null, null, error, reasonCode, statusCode, retryAfterSeconds, exception);
 }

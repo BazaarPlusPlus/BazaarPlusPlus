@@ -23,6 +23,12 @@ public sealed class OverlayPanelHost
         _releaseHostResources = releaseHostResources;
     }
 
+    public void CloseOpenPanel()
+    {
+        if (FindEntry(_core.OpenPanelId) is { } entry)
+            RequestClose(entry);
+    }
+
     public string? OpenPanelId => _core.OpenPanelId;
 
     public IOverlayPanelHandle Register(OverlayPanelRegistration registration)

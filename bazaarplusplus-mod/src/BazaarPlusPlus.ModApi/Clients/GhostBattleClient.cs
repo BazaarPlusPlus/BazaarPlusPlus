@@ -13,6 +13,7 @@ namespace BazaarPlusPlus.ModApi.Clients;
 internal sealed class GhostBattleClient
 {
     private static readonly TimeSpan SessionRequestTimeout = TimeSpan.FromSeconds(15);
+    private const int MaxInboxLimit = 100;
     private readonly HttpClient _httpClient;
     private readonly ModApiRoutes _routes;
 
@@ -168,6 +169,201 @@ internal sealed class GhostBattleClient
         }
     }
 
+    public async Task<GhostInboxQueryResult> QueryInboxAsync(
+        string sessionToken,
+        string? afterCursor,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.IsNullOrWhiteSpace(sessionToken))
+            return GhostInboxQueryResult.Failure("session_token_required");
+
+        try
+        {
+            var clampedLimit = Math.Clamp(limit, 1, MaxInboxLimit);
+            var query = string.IsNullOrWhiteSpace(afterCursor)
+                ? $"limit={clampedLimit}"
+                : $"after={Uri.EscapeDataString(afterCursor!.Trim())}&limit={clampedLimit}";
+            var endpoint = new UriBuilder(_routes.QueryGhostInbox) { Query = query }.Uri.ToString();
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                sessionToken.Trim()
+            );
+            using var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            var parsed = await ModApiResponse
+                .ReadAsync(response, ModApiBodyReadPolicy.Json, cancellationToken)
+                .ConfigureAwait(false);
+            if (!parsed.IsSuccess || parsed.StatusCode != 200)
+            {
+                return GhostInboxQueryResult.Failure(
+                    ResolveErrorCode(parsed),
+                    parsed.StatusCode,
+                    parsed.RetryAfterSeconds
+                );
+            }
+
+            try
+            {
+                var root = JObject.Parse(parsed.Body);
+                if (
+                    root["items"] is not JArray itemsArray
+                    || root["has_more"]?.Type != JTokenType.Boolean
+                )
+                    return GhostInboxQueryResult.Failure("invalid_response", parsed.StatusCode);
+
+                var items = new List<GhostInboxItemRecord>(itemsArray.Count);
+                foreach (var child in itemsArray)
+                {
+                    if (child is not JObject itemObj || !TryParseInboxItem(itemObj, out var item))
+                        return GhostInboxQueryResult.Failure("invalid_response", parsed.StatusCode);
+                    items.Add(item);
+                }
+
+                var nextCursorToken = root["next_cursor"];
+                string? nextCursor;
+                if (nextCursorToken == null || nextCursorToken.Type == JTokenType.Null)
+                    nextCursor = null;
+                else if (nextCursorToken.Type == JTokenType.String)
+                    nextCursor = ReadString(root, "next_cursor");
+                else
+                    return GhostInboxQueryResult.Failure("invalid_response", parsed.StatusCode);
+
+                return GhostInboxQueryResult.Success(
+                    items,
+                    nextCursor,
+                    root["has_more"]!.Value<bool>()
+                );
+            }
+            catch
+            {
+                return GhostInboxQueryResult.Failure("invalid_response", parsed.StatusCode);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return GhostInboxQueryResult.Failure("transport_error", diagnosticException: ex);
+        }
+    }
+
+    public Task<GhostBattleResolveResult> ResolveByLocatorAsync(
+        string sessionToken,
+        string locator,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.IsNullOrWhiteSpace(locator))
+            return Task.FromResult(GhostBattleResolveResult.Failure("locator_required"));
+        return ResolveCoreAsync(
+            sessionToken,
+            new JObject { ["id"] = locator.Trim() },
+            cancellationToken
+        );
+    }
+
+    public Task<GhostBattleResolveResult> ResolveByCompositeAsync(
+        string sessionToken,
+        string uploaderAccountId,
+        string battleId,
+        string bundleId,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(uploaderAccountId)
+            || string.IsNullOrWhiteSpace(battleId)
+            || string.IsNullOrWhiteSpace(bundleId)
+        )
+            return Task.FromResult(GhostBattleResolveResult.Failure("composite_key_required"));
+        return ResolveCoreAsync(
+            sessionToken,
+            new JObject
+            {
+                ["uploader_account_id"] = uploaderAccountId.Trim(),
+                ["battle_id"] = battleId.Trim(),
+                ["bundle_id"] = bundleId.Trim(),
+            },
+            cancellationToken
+        );
+    }
+
+    private async Task<GhostBattleResolveResult> ResolveCoreAsync(
+        string sessionToken,
+        JObject payload,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.IsNullOrWhiteSpace(sessionToken))
+            return GhostBattleResolveResult.Failure("session_token_required");
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, _routes.ResolveGhostBattle)
+            {
+                Content = new StringContent(
+                    payload.ToString(Formatting.None),
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                sessionToken.Trim()
+            );
+            using var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            var parsed = await ModApiResponse
+                .ReadAsync(response, ModApiBodyReadPolicy.Json, cancellationToken)
+                .ConfigureAwait(false);
+            if (!parsed.IsSuccess || parsed.StatusCode != 200)
+            {
+                // Server PR 1 returns nested not_found with a battle-specific message; older servers
+                // and bare 404 stubs return "Route not found" or a non-nested body.
+                var isBattleNotFound =
+                    parsed.StatusCode == 404
+                    && parsed.Error.Shape == ModApiEnvelopeShape.Nested
+                    && string.Equals(parsed.Error.Code, "not_found", StringComparison.Ordinal)
+                    && !string.Equals(
+                        parsed.Error.Message,
+                        "Route not found",
+                        StringComparison.OrdinalIgnoreCase
+                    );
+                return GhostBattleResolveResult.Failure(
+                    ResolveErrorCode(parsed),
+                    parsed.StatusCode,
+                    parsed.RetryAfterSeconds,
+                    isBattleNotFound: isBattleNotFound
+                );
+            }
+
+            try
+            {
+                var root = JObject.Parse(parsed.Body);
+                if (root["battle"] is JObject battle && TryParseBattle(battle, out var record))
+                    return GhostBattleResolveResult.Success(record);
+            }
+            catch { }
+
+            return GhostBattleResolveResult.Failure("invalid_response", parsed.StatusCode);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return GhostBattleResolveResult.Failure("transport_error", diagnosticException: ex);
+        }
+    }
+
     public async Task<GhostBundleDownloadResult> DownloadBundleAsync(
         string downloadUrl,
         CancellationToken cancellationToken
@@ -245,6 +441,39 @@ internal sealed class GhostBattleClient
                 throw new GhostDownloadLimitException();
             output.Write(buffer, 0, read);
         }
+    }
+
+    private static bool TryParseInboxItem(JObject item, out GhostInboxItemRecord record)
+    {
+        record = default;
+        var id = ReadString(item, "id");
+        if (
+            !IsValidUrlSafeToken22(id)
+            || !TryReadUnixMilliseconds(item["created_at_ms"], out var createdAt)
+            || !TryReadUnixMilliseconds(item["expires_at_ms"], out var expiresAt)
+        )
+            return false;
+        record = new GhostInboxItemRecord(id!, createdAt, expiresAt);
+        return true;
+    }
+
+    private static bool IsValidUrlSafeToken22(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value!.Length != 22)
+            return false;
+        foreach (var ch in value)
+        {
+            var ok =
+                ch
+                is (>= 'A' and <= 'Z')
+                    or (>= 'a' and <= 'z')
+                    or (>= '0' and <= '9')
+                    or '-'
+                    or '_';
+            if (!ok)
+                return false;
+        }
+        return true;
     }
 
     private static bool TryParseBattle(JObject battle, out GhostBattleImportRecord record)
@@ -494,5 +723,125 @@ public readonly struct GhostSessionResult
             statusCode,
             retryAfterSeconds,
             diagnosticException
+        );
+}
+
+public readonly struct GhostInboxItemRecord
+{
+    public GhostInboxItemRecord(string id, DateTimeOffset createdAtUtc, DateTimeOffset expiresAtUtc)
+    {
+        Id = id;
+        CreatedAtUtc = createdAtUtc;
+        ExpiresAtUtc = expiresAtUtc;
+    }
+
+    public string Id { get; }
+    public DateTimeOffset CreatedAtUtc { get; }
+    public DateTimeOffset ExpiresAtUtc { get; }
+}
+
+public readonly struct GhostInboxQueryResult
+{
+    private GhostInboxQueryResult(
+        bool succeeded,
+        IReadOnlyList<GhostInboxItemRecord>? items,
+        string? nextCursor,
+        bool hasMore,
+        string? errorCode,
+        int? statusCode,
+        int? retryAfterSeconds,
+        Exception? diagnosticException
+    )
+    {
+        Succeeded = succeeded;
+        Items = items ?? Array.Empty<GhostInboxItemRecord>();
+        NextCursor = nextCursor;
+        HasMore = hasMore;
+        ErrorCode = errorCode;
+        StatusCode = statusCode;
+        RetryAfterSeconds = retryAfterSeconds;
+        DiagnosticException = diagnosticException;
+    }
+
+    public bool Succeeded { get; }
+    public IReadOnlyList<GhostInboxItemRecord> Items { get; }
+    public string? NextCursor { get; }
+    public bool HasMore { get; }
+    public string? ErrorCode { get; }
+    public int? StatusCode { get; }
+    public int? RetryAfterSeconds { get; }
+    public Exception? DiagnosticException { get; }
+
+    public static GhostInboxQueryResult Success(
+        IReadOnlyList<GhostInboxItemRecord> items,
+        string? nextCursor,
+        bool hasMore
+    ) => new(true, items, nextCursor, hasMore, null, 200, null, null);
+
+    public static GhostInboxQueryResult Failure(
+        string errorCode,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        Exception? diagnosticException = null
+    ) =>
+        new(
+            false,
+            null,
+            null,
+            false,
+            errorCode,
+            statusCode,
+            retryAfterSeconds,
+            diagnosticException
+        );
+}
+
+public readonly struct GhostBattleResolveResult
+{
+    private GhostBattleResolveResult(
+        bool succeeded,
+        GhostBattleImportRecord? battle,
+        string? errorCode,
+        int? statusCode,
+        int? retryAfterSeconds,
+        Exception? diagnosticException,
+        bool isBattleNotFound
+    )
+    {
+        Succeeded = succeeded;
+        Battle = battle;
+        ErrorCode = errorCode;
+        StatusCode = statusCode;
+        RetryAfterSeconds = retryAfterSeconds;
+        DiagnosticException = diagnosticException;
+        IsBattleNotFound = isBattleNotFound;
+    }
+
+    public bool Succeeded { get; }
+    public GhostBattleImportRecord? Battle { get; }
+    public string? ErrorCode { get; }
+    public int? StatusCode { get; }
+    public int? RetryAfterSeconds { get; }
+    public Exception? DiagnosticException { get; }
+    public bool IsBattleNotFound { get; }
+
+    public static GhostBattleResolveResult Success(GhostBattleImportRecord battle) =>
+        new(true, battle, null, 200, null, null, false);
+
+    public static GhostBattleResolveResult Failure(
+        string errorCode,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        Exception? diagnosticException = null,
+        bool isBattleNotFound = false
+    ) =>
+        new(
+            false,
+            null,
+            errorCode,
+            statusCode,
+            retryAfterSeconds,
+            diagnosticException,
+            isBattleNotFound
         );
 }

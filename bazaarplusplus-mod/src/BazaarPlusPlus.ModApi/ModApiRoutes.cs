@@ -9,6 +9,9 @@ internal sealed class ModApiRoutes
         UploadBundle = BuildAbsolute("/bundles");
         QueryGhostBattles = BuildAbsolute("/ghost-battles");
         CreateGhostSession = BuildAbsolute("/ghost-battles/session");
+        QueryGhostInbox = BuildAbsolute("/ghost-battles/inbox");
+        ResolveGhostBattle = BuildAbsolute("/ghost-battles/resolve");
+        PushRegister = BuildAbsolute("/push/register");
         Health = BuildAbsolute("/health");
         AccountBind = BuildAbsolute("/account/bind");
     }
@@ -20,6 +23,12 @@ internal sealed class ModApiRoutes
     public string QueryGhostBattles { get; }
 
     public string CreateGhostSession { get; }
+
+    public string QueryGhostInbox { get; }
+
+    public string ResolveGhostBattle { get; }
+
+    public string PushRegister { get; }
 
     public string Health { get; }
 
