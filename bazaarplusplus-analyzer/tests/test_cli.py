@@ -76,3 +76,31 @@ def test_cli_status_text_shows_live_current_run_progress(tmp_path: Path, monkeyp
     assert (
         "current run: live-run phase=heal step=ingest hour=2026-08-07T00 hours=1/2" in result.output
     )
+
+
+def test_verify_day_deep(nine_sealed_days, monkeypatch):
+    from tests.pipeline_fixtures import CONTRACT_FIXTURES
+
+    monkeypatch.setattr(cli, "load_config", lambda **kw: _config(nine_sealed_days))
+    path = nine_sealed_days / "snapshots/heroes/latest.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes((CONTRACT_FIXTURES / "heroes.latest.json").read_bytes())
+    args = ["verify", "--day", "2026-08-10", "--deep"]
+    result = CliRunner().invoke(cli.main, args)
+    assert result.exit_code == 0 and "verified 24 hours" in result.output
+    assert "1 consumer snapshots" in result.output
+    path.write_text("{")
+    assert CliRunner().invoke(cli.main, args).exit_code == 1
+    path.write_text("{}")
+    result = CliRunner().invoke(cli.main, args)
+    assert result.exit_code == 1 and "heroes snapshot failed" in result.output
+
+
+def test_highlights_day(nine_sealed_days, monkeypatch):
+    monkeypatch.setattr(cli, "load_config", lambda **kw: _config(nine_sealed_days))
+    result = CliRunner().invoke(cli.main, ["highlights", "--day", "2026-08-10"])
+    assert result.exit_code == 0
+    data = json.loads(result.output)
+    assert data["day"] == "2026-08-10"
+    assert data["players"] == data["ten_win_runs"] == 1
+    assert data["hourly_runs"] == [1] + [0] * 23

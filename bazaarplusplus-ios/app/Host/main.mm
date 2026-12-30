@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <UnityFramework/UnityFramework.h>
 #import <mach-o/ldsyms.h>
+#include "../../runtime/engine/landscape_layout.h"
 
 static int savedArgc;
 static char **savedArgv;
@@ -56,22 +57,22 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
     [self.window makeKeyAndVisible];
 }
 
-- (void)syncLandscapeLayoutForScene:(UIScene *)scene resetRecovery:(BOOL)resetRecovery {
+- (void)syncLandscapeLayoutForScene:(UIScene *)scene event:(bpp::SceneEvent)event {
     if (!engine || ![scene isKindOfClass:[UIWindowScene class]]) return;
     id<BPPLandscapeSyncing> controller = (id<BPPLandscapeSyncing>)engine.appController;
     if ([controller respondsToSelector:@selector(bppSyncLandscapeLayoutForScene:resetRecovery:)]) {
-        [controller bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:resetRecovery];
+        [controller bppSyncLandscapeLayoutForScene:(UIWindowScene *)scene resetRecovery:bpp::resetsPortraitRecovery(event)];
     }
 }
 
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
-    [self syncLandscapeLayoutForScene:windowScene resetRecovery:NO];
+    [self syncLandscapeLayoutForScene:windowScene event:bpp::SceneEvent::GeometryChanged];
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     if (engine) {
         [(id)engine.appController applicationDidBecomeActive:UIApplication.sharedApplication];
-        [self syncLandscapeLayoutForScene:scene resetRecovery:YES];
+        [self syncLandscapeLayoutForScene:scene event:bpp::SceneEvent::BecameActive];
         return;
     }
     // Allow UIKit to present the spinner before Unity loads its first scene synchronously.
@@ -110,7 +111,7 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
     self.foldGuard = [(id<BPPFoldGuarding>)[NSClassFromString(@"BPPFoldGuard") alloc]
         initWithScene:self.window.windowScene hingeView:hingeView
         pause:^(BOOL paused) { [engine pause:paused]; }];
-    [self syncLandscapeLayoutForScene:self.window.windowScene resetRecovery:NO];
+    [self syncLandscapeLayoutForScene:self.window.windowScene event:bpp::SceneEvent::Started];
 }
 - (void)sceneDidEnterBackground:(UIScene *)scene {
     id<BPPLandscapeSyncing> controller = (id<BPPLandscapeSyncing>)engine.appController;
@@ -121,7 +122,7 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
 }
 - (void)sceneWillEnterForeground:(UIScene *)scene {
     [(id)engine.appController applicationWillEnterForeground:UIApplication.sharedApplication];
-    [self syncLandscapeLayoutForScene:scene resetRecovery:YES];
+    [self syncLandscapeLayoutForScene:scene event:bpp::SceneEvent::EnteringForeground];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [(id)engine.appController applicationWillResignActive:UIApplication.sharedApplication]; }
 @end

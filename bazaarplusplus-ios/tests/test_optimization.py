@@ -1,6 +1,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -233,9 +234,10 @@ class OptimizationTests(unittest.TestCase):
         self.assertIsNone(astc.downsample_mode(missing_fields, 'card_vanessa_assets_all.bundle', material_slots={'_MainTex'}))
 
     def test_parse_workers(self):
-        default = min(os.cpu_count() or 1, 16)
-        for raw in ('', '   ', '0', '00', '+0', '-0'):
-            self.assertEqual(unity_assets.parse_workers(raw), default)
+        for cores, expected in ((32, 16), (4, 4), (None, 1)):
+            with patch('os.cpu_count', return_value=cores):
+                for raw in ('', '   ', '0', '00', '+0', '-0'):
+                    self.assertEqual(unity_assets.parse_workers(raw), expected)
         self.assertEqual(unity_assets.parse_workers('6'), 6)
         for bad in ('-3', 'abc', '1.5'):
             with self.assertRaises(ValueError):
@@ -890,6 +892,29 @@ for mip, (w, h) in enumerate(((4, 4), (2, 2), (1, 1))):
                     ipa.package(app, archive)
             self.assertEqual(archive.read_bytes(), b'previous')
             self.assertEqual(set(Path(tmp).iterdir()), {app, archive})
+
+    def test_ipa_preserves_framework_and_dangling_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'Test.app'
+            frameworks = app / 'Frameworks'
+            real = frameworks / 'Real.framework'
+            real.mkdir(parents=True)
+            (real / 'Foo').write_bytes(b'binary')
+            (frameworks / 'Foo.framework').symlink_to('Real.framework')
+            (real / 'Current').symlink_to('Foo')
+            (real / 'Missing').symlink_to('absent')
+            archive = app.with_suffix('.ipa')
+            ipa.package(app, archive)
+            with zipfile.ZipFile(archive) as z:
+                prefix = 'Payload/Test.app/Frameworks/'
+                for name, target in [('Foo.framework', b'Real.framework'),
+                                     ('Real.framework/Current', b'Foo'),
+                                     ('Real.framework/Missing', b'absent')]:
+                    info = z.getinfo(prefix + name)
+                    self.assertTrue(stat.S_ISLNK(info.external_attr >> 16))
+                    self.assertEqual(z.read(info), target)
+                self.assertNotIn(prefix + 'Foo.framework/Foo', z.namelist())
+                self.assertEqual(z.read(prefix + 'Real.framework/Foo'), b'binary')
 
     def test_ipa_deflate(self):
         with tempfile.TemporaryDirectory() as tmp:

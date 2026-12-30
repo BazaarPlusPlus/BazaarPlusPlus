@@ -66,8 +66,10 @@ class AppMetadataTests(unittest.TestCase):
         self.assertIn('supportedInterfaceOrientationsForWindow:', src)
         self.assertIn('root.supportedInterfaceOrientations', src)
         self.assertIn('[controller bppHandleDidEnterBackground]', src)
-        self.assertIn('syncLandscapeLayoutForScene:windowScene resetRecovery:NO', src)
-        self.assertEqual(src.count('syncLandscapeLayoutForScene:scene resetRecovery:YES'), 2)
+        for selector, event in [('didUpdateEffectiveGeometry', 'GeometryChanged'),
+                                ('sceneDidBecomeActive', 'BecameActive'),
+                                ('sceneWillEnterForeground', 'EnteringForeground')]:
+            self.assertRegex(src, rf'{selector}:[^}}]*SceneEvent::{event}\b')
 
     def test_info_plist_app_store_metadata(self):
         info = plistlib.loads((ROOT / 'app/Resources/Info.plist').read_bytes())

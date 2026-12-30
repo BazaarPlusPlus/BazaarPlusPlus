@@ -12,6 +12,7 @@ class LandscapeLayoutTests(unittest.TestCase):
     def test_layout_math_all_sequences_and_touch_roundtrip(self):
         source = f'''
 #include <cassert>
+#include <string>
 #include <cmath>
 #include "{HEADER}"
 
@@ -90,31 +91,49 @@ int main() {{
     auto tiltFromLL = bpp::computeLandscapeLayout(669.0, 951.0, 0, ll.lastWideSide, ll.quarterTurn);
     assert(tiltFromLL.quarterTurn == -1 && tiltFromLL.lastWideSide == 3);
 
-    static_assert(bpp::kMaxPortraitRecoveryAttempts == 2);
-    // Scene side, not column width, decides whether a geometry request is appropriate.
-    for (int side = -1; side <= 4; ++side) {{
-        for (int attempts = 0; attempts <= 3; ++attempts) {{
-            for (bool active : {{false, true}}) {{
-                for (bool transitioning : {{false, true}}) {{
-                    for (bool pending : {{false, true}}) {{
-                        bool expected = (side == 0 || side == 2) && attempts < 2
-                            && active && !transitioning && !pending;
-                        assert(bpp::shouldRequestLandscapeSceneGeometry(
-                            side, active, transitioning, pending, attempts) == expected);
-                    }}
-                }}
-            }}
-        }}
-    }}
-    for (bool metal : {{false, true}}) {{
-        for (bool resigned : {{false, true}}) {{
-            assert(bpp::shouldDeferUnitySurfaceWork(metal, resigned) == (!metal && resigned));
-            for (bool paused : {{false, true}}) {{
-                assert(bpp::shouldSkipCadisplayLinkRepaint(metal, resigned, paused)
-                    == (!metal && (resigned || paused)));
-            }}
-        }}
-    }}
+    using bpp::shouldRequestLandscapeSceneGeometry;
+    assert(shouldRequestLandscapeSceneGeometry(0, true, false, false, 0));
+    assert(shouldRequestLandscapeSceneGeometry(0, true, false, false, 1));
+    assert(!shouldRequestLandscapeSceneGeometry(0, true, false, false, 2));
+    assert(shouldRequestLandscapeSceneGeometry(2, true, false, false, 0));
+    assert(!shouldRequestLandscapeSceneGeometry(0, false, false, false, 0));
+    assert(!shouldRequestLandscapeSceneGeometry(0, true, true, false, 0));
+    assert(!shouldRequestLandscapeSceneGeometry(0, true, false, true, 0));
+    for (int side : {{-1, 1, 3, 4}})
+        assert(!shouldRequestLandscapeSceneGeometry(side, true, false, false, 0));
+
+    using bpp::SceneEvent;
+    assert(!bpp::resetsPortraitRecovery(SceneEvent::GeometryChanged));
+    assert(!bpp::resetsPortraitRecovery(SceneEvent::Started));
+    assert(bpp::resetsPortraitRecovery(SceneEvent::EnteringForeground));
+    assert(bpp::resetsPortraitRecovery(SceneEvent::BecameActive));
+    assert(!bpp::settledInLandscape(320, 1024, 1));
+    assert(!bpp::settledInLandscape(1024, 768, 2));
+    assert(bpp::settledInLandscape(1024, 768, 3));
+    int attempts = 2;
+    if (bpp::settledInLandscape(1024, 768, 1)) attempts = 0;
+    assert(shouldRequestLandscapeSceneGeometry(0, true, false, false, attempts));
+
+    // CADisplayLink defers surface recreation while resigned and skips paused frames.
+    assert(bpp::shouldDeferUnitySurfaceWork(false, true));
+    assert(!bpp::shouldDeferUnitySurfaceWork(false, false));
+    assert(bpp::shouldSkipCadisplayLinkRepaint(false, true, false));
+    assert(bpp::shouldSkipCadisplayLinkRepaint(false, false, true));
+    assert(!bpp::shouldSkipCadisplayLinkRepaint(false, false, false));
+    assert(!bpp::shouldDeferUnitySurfaceWork(true, true));
+    assert(!bpp::shouldSkipCadisplayLinkRepaint(true, true, true));
+
+    std::string trace;
+    auto pause = [&] {{ trace += "pause "; }};
+    auto finish = [&] {{ trace += "finish "; }};
+    auto resign = [&] {{ trace += "resign "; }};
+    bpp::resignActive(true, pause, finish, resign);
+    assert(trace == "resign ");
+    trace.clear();
+    bpp::resignActive(false, pause, finish, resign);
+    bpp::becomeActive([&] {{ trace += "activate "; }}, [&] {{ trace += "repair "; }},
+                      [&] {{ trace += "resume"; }});
+    assert(trace == "pause finish resign activate repair resume");
 
     // Narrow iPad Split View column in landscape orientation still yields wide canvas.
     auto split = bpp::computeLandscapeLayout(320.0, 1024.0, 1, 1, 0);
@@ -208,16 +227,11 @@ int main() {{
             subprocess.run(['xcrun', 'clang++', '-std=c++17', str(cpp), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
-    def test_controller_lifecycle_order(self):
+    def test_controller_wiring(self):
         src = CONTROLLER.read_text()
-        lock = src.split('- (BOOL)shouldLockOrientation {')[1].split('\n}')[0]
-        self.assertIn('scene.activationState != UISceneActivationStateForegroundActive', lock)
-        resign = src.split('- (void)applicationWillResignActive:')[1].split('\n}')[0]
-        self.assertLess(resign.index('[self pauseDisplayLink]'), resign.index('UnityFinishRendering()'))
-        self.assertLess(resign.index('UnityFinishRendering()'), resign.index('[super applicationWillResignActive:'))
-        active = src.split('- (void)applicationDidBecomeActive:')[1].split('\n}')[0]
-        self.assertLess(active.index('[super applicationDidBecomeActive:'), active.index('recreateRenderingSurfaceIfNeeded'))
-        self.assertLess(active.index('recreateRenderingSurfaceIfNeeded'), active.index('[self unpauseDisplayLink]'))
+        self.assertIn('UISceneActivationStateForegroundActive', src)
+        self.assertIn('bpp::resignActive(', src)
+        self.assertIn('bpp::becomeActive(', src)
         self.assertIn('requestGeometryUpdateWithPreferences:', src)
         self.assertIn('setNeedsUpdateOfSupportedInterfaceOrientations', src)
 

@@ -7,6 +7,34 @@ namespace bpp {
 
 constexpr double kMaxBackbufferPixels = 2560000.0;
 
+enum class SceneEvent { GeometryChanged, Started, EnteringForeground, BecameActive };
+
+constexpr bool resetsPortraitRecovery(SceneEvent event) {
+    return event == SceneEvent::EnteringForeground || event == SceneEvent::BecameActive;
+}
+
+constexpr bool settledInLandscape(double width, double height, int side) {
+    return width >= height && (side == 1 || side == 3);
+}
+
+// Unity's activation callback may change the view and engine load state.
+// Evaluate surface and display-link work only after that callback returns.
+template<class Activate, class RepairSurface, class Resume>
+void becomeActive(Activate activate, RepairSurface repairSurface, Resume resume) {
+    activate();
+    repairSurface();
+    resume();
+}
+
+template<class Pause, class Finish, class Resign>
+void resignActive(bool metal, Pause pause, Finish finish, Resign resign) {
+    if (!metal) {
+        pause();
+        finish();
+    }
+    resign();
+}
+
 constexpr int kMaxPortraitRecoveryAttempts = 2;
 
 constexpr bool shouldRequestLandscapeSceneGeometry(

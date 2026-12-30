@@ -427,7 +427,7 @@ float bpp_ios_backbuffer_scale_ratio(void) {
             _flipTargetSide = -1;
         }
         [self refreshOrientationLockPreferenceIfNeeded];
-        if (size.width >= size.height && (sceneSide == 1 || sceneSide == 3)) {
+        if (bpp::settledInLandscape(size.width, size.height, sceneSide)) {
             [self resetPortraitRecoveryBudget];
         } else {
             [self maybeRequestLandscapeGeometryForScene:self.window.windowScene];
@@ -594,25 +594,31 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 @implementation BPPUnityAppController
 
 - (void)applicationWillResignActive:(UIApplication *)application {
-    if (!self.unityUsesMetalDisplayLink) {
+    bpp::resignActive(self.unityUsesMetalDisplayLink, ^{
         [self pauseDisplayLink];
         NSLog(@"[BppOrient] applicationWillResignActive paused CADisplayLink");
+    }, ^{
         if (self.engineLoadState >= kUnityEngineLoadStateAppReady) UnityFinishRendering();
-    }
-    [super applicationWillResignActive:application];
+    }, ^{
+        [super applicationWillResignActive:application];
+    });
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {
-    [super applicationDidBecomeActive:application];
-    if ([_unityView isKindOfClass:[BPPLandscapeUnityView class]]
-            && ((BPPLandscapeUnityView *)_unityView).needsSurfaceRecreateOnActive) {
-        [_unityView recreateRenderingSurfaceIfNeeded];
-    }
-    // Dismissing Notification Center skips applicationWillEnterForeground.
-    if (!self.unityUsesMetalDisplayLink && self.engineLoadState >= kUnityEngineLoadStateAppReady) {
-        [self unpauseDisplayLink];
-        NSLog(@"[BppOrient] applicationDidBecomeActive resumed CADisplayLink");
-    }
+    bpp::becomeActive(^{
+        [super applicationDidBecomeActive:application];
+    }, ^{
+        if ([_unityView isKindOfClass:[BPPLandscapeUnityView class]]
+                && ((BPPLandscapeUnityView *)_unityView).needsSurfaceRecreateOnActive) {
+            [_unityView recreateRenderingSurfaceIfNeeded];
+        }
+    }, ^{
+        // Dismissing Notification Center skips applicationWillEnterForeground.
+        if (!self.unityUsesMetalDisplayLink && self.engineLoadState >= kUnityEngineLoadStateAppReady) {
+            [self unpauseDisplayLink];
+            NSLog(@"[BppOrient] applicationDidBecomeActive resumed CADisplayLink");
+        }
+    });
 }
 
 - (void)repaint {

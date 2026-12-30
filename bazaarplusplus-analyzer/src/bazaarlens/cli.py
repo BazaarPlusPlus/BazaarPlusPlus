@@ -121,10 +121,10 @@ def verify_command(day: str | None, deep: bool) -> None:
         config = load_config(require_source=False)
         report = FactStore(config.data_root).verify(day, deep=deep)
         snapshots = _validate_local_snapshots(config.data_root) if deep else 0
+    except (FactStoreError, ContractViolation, json.JSONDecodeError) as error:
+        raise click.ClickException(str(error)) from None
     except (ConfigurationError, ValueError) as error:
         raise click.UsageError(str(error)) from None
-    except (FactStoreError, ContractViolation) as error:
-        raise click.ClickException(str(error)) from None
     suffix = f" and {snapshots} consumer snapshots" if deep else ""
     click.echo(
         f"verified {report.hours_verified} hours and {report.files_verified} Parquet files{suffix}"

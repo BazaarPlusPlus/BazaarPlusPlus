@@ -185,7 +185,9 @@ def build_highlights(store: FactStore, day: str, resources: AnalysisResources) -
                 connection, "count(*) FILTER (WHERE lower(trim(tier))='diamond')", "DESC"
             ),
             "enchanted_items": _board_record(
-                connection, "count(*) FILTER (WHERE coalesce(enchantment, '') <> '')", "DESC"
+                connection,
+                "count(*) FILTER (WHERE lower(trim(enchantment)) NOT IN ('', 'none'))",
+                "DESC",
             ),
         }
         hero_picks = _hero_picks(connection)

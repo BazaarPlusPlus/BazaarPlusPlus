@@ -5,17 +5,24 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from bazaarlens.analysis import AnalysisResources, AnalysisWindowError, select_analysis_window
 from bazaarlens.facts.store import DaySeal, FactStore
 from bazaarlens.locking import LockOwnershipLost, MaximumRunTimeExceeded
 from bazaarlens.object_store import ObjectStoreError
 from bazaarlens.products import BUILDS, HEROES
-from bazaarlens.products.base import ContractViolation, ProductData
-from bazaarlens.products.builds import BuildRank, select_build_identities
-from bazaarlens.snapshots import LATEST_CACHE_CONTROL, SnapshotRunner
+from bazaarlens.products.base import BuiltSnapshot, ContractViolation, ProductData
+from bazaarlens.products.builds import BuildRank, _validate_builds, select_build_identities
+from bazaarlens.products.heroes import _validate_heroes
+from bazaarlens.snapshots import (
+    LATEST_CACHE_CONTROL,
+    LatestPublisher,
+    PublicationError,
+    SnapshotRunner,
+    validate_snapshot,
+)
 from tests.fakes import MemoryObjectStore
+from tests.pipeline_fixtures import CONTRACT_FIXTURES
 
 
 def test_metrics_cache_control_matches_governance_registry() -> None:
@@ -80,41 +87,96 @@ def test_analysis_window_never_considers_seals_before_the_source_epoch() -> None
     )
 
 
-def test_heroes_schema_requires_days_length_to_equal_window_days(
-    canonical_fact_store,
-) -> None:
-    _root, store = canonical_fact_store
-    window = select_analysis_window(store.seals())
-    assert window is not None
-    payload = json.loads(_runner(store).build(HEROES, window).content)
-    payload["window"]["days"] = 6
-    schema = json.loads(Path("contracts/v6/heroes.schema.json").read_bytes())
+@pytest.mark.parametrize("product", [HEROES, BUILDS])
+def test_snapshot_window(product):
+    payload = json.loads((CONTRACT_FIXTURES / f"{product.name}.latest.json").read_bytes())
+    validate_snapshot(product, payload)
+    payload["window"]["days"] = 2
+    with pytest.raises(ContractViolation):
+        validate_snapshot(product, payload)
+    payload["window"]["days"] = 1
+    payload["window"]["start"] = "2026-08-09"
+    with pytest.raises(ContractViolation, match="Analysis Window"):
+        validate_snapshot(product, payload)
 
-    assert list(Draft202012Validator(schema).iter_errors(payload))
+
+@pytest.mark.parametrize(
+    ("path", "value", "reason"),
+    [
+        (("day",), "2026-08-09", "newest-first"),
+        (("rows",), [], "canonical"),
+        (("rows", 0, "outcomes", "perfect"), 1, "perfect plus gold"),
+        (("rows", 0, "runs", "scored"), 13, "denominators"),
+        (("rows", 0, "ten_win_days", "known_count"), 12, "Known Ten-Win"),
+        (("rows", 0, "matchups", 0, "wins"), 0, "decided"),
+    ],
+)
+def test_hero_invariants(path, value, reason):
+    payload = json.loads((CONTRACT_FIXTURES / "heroes.latest.json").read_bytes())
+    day = date(2026, 8, 10)
+    _validate_heroes(payload, day, day, 1)
+    node = payload["days"][0]
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = value
+    with pytest.raises(ContractViolation, match=reason):
+        _validate_heroes(payload, day, day, 1)
 
 
-def test_heroes_schema_accepts_a_partial_roster(
-    canonical_fact_store,
-) -> None:
-    _root, store = canonical_fact_store
-    window = select_analysis_window(store.seals())
-    assert window is not None
-    payload = json.loads(_runner(store).build(HEROES, window).content)
-    payload["days"][0]["rows"] = [
-        {
-            **payload["days"][0]["rows"][0],
-            "hero": "Vanessa",
-            "matchups": [
-                {
-                    **payload["days"][0]["rows"][0]["matchups"][0],
-                    "opponent_hero": "Vanessa",
-                }
-            ],
-        }
-    ]
-    schema = json.loads(Path("contracts/v6/heroes.schema.json").read_bytes())
+def test_partial_roster_passes_schema_but_fails_publication_contract():
+    payload = json.loads((CONTRACT_FIXTURES / "heroes.latest.json").read_bytes())
+    payload["days"][0]["rows"].pop()
+    with pytest.raises(ContractViolation, match="canonical"):
+        validate_snapshot(HEROES, payload)
 
-    assert list(Draft202012Validator(schema).iter_errors(payload)) == []
+
+@pytest.mark.parametrize(
+    ("mutation", "reason"),
+    [
+        (lambda p: p["heroes"].pop("Mak"), "canonical"),
+        (lambda p: p["cards"].reverse(), "Card table"),
+        (lambda p: p["enchantments"].pop(0), "Enchantment"),
+        (lambda p: p["heroes"]["Dooley"]["builds"][0][0].append(999), "unknown card"),
+        (lambda p: p["heroes"]["Dooley"]["builds"][0][1].pop(), "layout disagree"),
+        (lambda p: p["heroes"]["Dooley"]["builds"][0][1][0].__setitem__(3, 999), "unknown table"),
+        (lambda p: p["heroes"]["Dooley"]["card_index"].clear(), "card_index"),
+    ],
+)
+def test_build_invariants(mutation, reason):
+    payload = json.loads((CONTRACT_FIXTURES / "builds.latest.json").read_bytes())
+    day = date(2026, 8, 10)
+    _validate_builds(payload, day, day, 1)
+    mutation(payload)
+    with pytest.raises(ContractViolation, match=reason):
+        _validate_builds(payload, day, day, 1)
+
+
+@pytest.mark.parametrize(
+    ("cache", "mime", "upload"),
+    [
+        (LATEST_CACHE_CONTROL, "application/json", False),
+        ("no-store", "application/json", True),
+        (LATEST_CACHE_CONTROL, "text/plain", True),
+    ],
+)
+def test_latest_metadata(cache, mime, upload):
+    store = MemoryObjectStore()
+    key = HEROES.public_key
+    snap = BuiltSnapshot("heroes", key, b"new", {})
+    store.put(key, snap.content, cache_control=cache, content_type=mime)
+    store.requests.clear()
+    assert LatestPublisher(store).replace(HEROES, snap) is upload
+    assert store.requests == [("stat", key)] + ([("put", key), ("get", key)] if upload else [])
+    assert store.objects[key].stat.cache_control == LATEST_CACHE_CONTROL
+    assert store.objects[key].stat.content_type == "application/json"
+
+
+def test_latest_rejects_stale_readback(monkeypatch):
+    store = MemoryObjectStore()
+    key = HEROES.public_key
+    monkeypatch.setattr(store, "get", lambda k: replace(store.objects[k], body=b"old"))
+    with pytest.raises(PublicationError, match="did not confirm"):
+        LatestPublisher(store).replace(HEROES, BuiltSnapshot("heroes", key, b"new", {}))
 
 
 def test_product_validation_failure_preserves_old_object_and_does_not_block_other_product(
@@ -222,18 +284,23 @@ def test_observer_failure_after_publication_is_fatal_and_preserves_completed_wri
 
 
 def test_top_500_then_coverage_appends_only_highest_ranked_uncovered_build() -> None:
-    common = tuple(f"10000000-0000-0000-0000-{number:012d}" for number in range(500))
-    rare = "ffffffff-ffff-ffff-ffff-ffffffffffff"
-    candidates = [BuildRank((card_id,), score=100, ten_win=1, p75=10) for card_id in common]
-    candidates.append(BuildRank((rare,), score=100, ten_win=1, p75=10))
-    candidates.append(BuildRank((rare, rare), score=100, ten_win=1, p75=10))
-
-    selected = select_build_identities(candidates)
-
-    assert len(candidates) == 502
-    assert len(selected) == 501
-    containing = [identity for identity in selected if rare in identity]
-    assert containing == [(rare,)]
+    leaders = [
+        BuildRank(("zzzz",), 104, 1, None),
+        BuildRank(("yyyy",), 103, 4, None),
+        BuildRank(("xxxx",), 103, 3, 8),
+        BuildRank(("bbbb",), 103, 3, 9),
+        BuildRank(("cccc",), 103, 3, 9),
+        BuildRank(("aaaa",), 103, 3, None),
+    ]
+    core = leaders + [BuildRank((f"m{i:03}",), 100, 1, 10) for i in range(494)]
+    winner = ("zzzz", "rare", "rare2")
+    tail = [
+        BuildRank(("aaaa", "rare"), 80, 5, 1),
+        BuildRank(winner, 90, 1, None),
+        # Best for rare2 alone, but processing rare first already covered both cards.
+        BuildRank(("bbbb", "rare2"), 95, 6, 2),
+    ]
+    assert select_build_identities(tail + core[::-1]) == (*(r.identity for r in core), winner)
 
 
 @pytest.mark.parametrize("product", [HEROES, BUILDS], ids=lambda product: product.name)

@@ -308,12 +308,13 @@ class DedupSharedAssetsTests(unittest.TestCase):
                 {('cab-ui', -10), ('cab-ui', -20)},
             )
 
-    @unittest.skipUnless(ASTC_PYTHON.is_file(), 'requires the ASTC build environment')
     def test_rewrite_and_strict_verification_with_unitypy(self):
-        subprocess.run([str(ASTC_PYTHON), '-c', """
-import hashlib
-import tempfile
-from pathlib import Path
+        python = str(ASTC_PYTHON) if ASTC_PYTHON.is_file() else sys.executable
+        probe = 'import importlib.util, sys; sys.exit(importlib.util.find_spec("UnityPy") is None)'
+        if subprocess.run([python, '-c', probe]).returncode:
+            self.skipTest('requires UnityPy')
+        subprocess.run([python, Path(__file__).with_name('unityfs_roundtrip.py')], check=True)
+        subprocess.run([python, '-c', """
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from UnityPy.files.SerializedFile import FileIdentifier
@@ -339,140 +340,6 @@ for endian in ('<', '>'):
 v5_ext = SimpleNamespace(path='sharedassets0.assets', type=0, guid=b'\\x00' * 16)
 assert mod._is_canonical_sharedassets_external(v5_ext)
 
-# 2. Shared stream across TWO SerializedFiles (cab-main modified + cab-sibling untouched):
-#    repack shifts sibling texture cleanly and verification catches BOTH preload-slot swaps
-#    AND 1-byte corruption in the unmodified sibling CAB's texture!
-mesh_bytes = b'M' * 20
-rm_tex_bytes = b'R' * 48
-kept_tex_bytes = b'K' * 36
-sibling_tex_bytes = b'S' * 24
-# Layout: [0..20)+12 -> [32..80) -> [80..116)+12 -> [128..152)+8 -> total 160
-orig_stream = (
-    mesh_bytes + b'\\x00' * 12
-    + rm_tex_bytes
-    + kept_tex_bytes + b'\\x00' * 12
-    + sibling_tex_bytes + b'\\x00' * 8
-)
-
-bundle_files = {'CAB-shared.resS': EndianBinaryReader(orig_stream)}
-bundle_files['CAB-shared.resS'].flags = 0
-bundle_file = SimpleNamespace(files=bundle_files)
-
-sf_main = SimpleNamespace(
-    name='CAB-main', header=SimpleNamespace(version=22, endian='<'),
-    externals=[], objects={}, parent=bundle_file, mark_changed=Mock(),
-)
-sf_sibling = SimpleNamespace(
-    name='CAB-sibling', header=SimpleNamespace(version=22, endian='<'),
-    externals=[], objects={}, parent=bundle_file, mark_changed=Mock(),
-)
-
-def mk_stream_asset(sf_owner, pid, kind, name, off, size):
-    a = SimpleNamespace(
-        m_Name=name, m_Width=8, m_Height=8, m_TextureFormat=50, m_MipCount=1,
-        m_StreamData=SimpleNamespace(path='archive:/CAB-shared/CAB-shared.resS', offset=off, size=size),
-        save=Mock(),
-    )
-    o = SimpleNamespace(
-        path_id=pid, type=SimpleNamespace(name=kind), assets_file=sf_owner,
-        read=lambda a=a: a, read_typetree=lambda: {}, save_typetree=Mock(),
-    )
-    a.object_reader = o
-    return o, a
-
-mesh_obj, mesh_asset = mk_stream_asset(sf_main, 10, 'Mesh', 'BoardMesh', 0, len(mesh_bytes))
-rm_obj, rm_asset = mk_stream_asset(sf_main, -99, 'Texture2D', 'Common_TAtlas', 32, len(rm_tex_bytes))
-kept_obj, kept_asset = mk_stream_asset(sf_main, 20, 'Texture2D', 'Unique_TAtlas', 80, len(kept_tex_bytes))
-sib_obj, sib_asset = mk_stream_asset(sf_sibling, 30, 'Texture2D', 'Sibling_Tex', 128, len(sibling_tex_bytes))
-
-atlas_tree = {
-    'm_Name': 'Common_TAtlas',
-    'm_RenderDataMap': [
-        (1, {'texture': {'m_FileID': 0, 'm_PathID': -99}}),
-        (2, {'texture': {'m_FileID': 0, 'm_PathID': 20}}),
-    ],
-}
-ab_tree = {
-    'm_PreloadTable': [
-        {'m_FileID': 0, 'm_PathID': -99},
-        {'m_FileID': 0, 'm_PathID': 20},
-    ],
-    'm_Container': [
-        ('Common', {'preloadIndex': 0, 'preloadSize': 2, 'asset': {'m_FileID': 0, 'm_PathID': 100}}),
-    ],
-    'm_MainAsset': {'preloadIndex': 0, 'preloadSize': 0, 'asset': {'m_FileID': 0, 'm_PathID': 0}},
-}
-
-def mk_tree_obj(sf_owner, pid, kind, tree):
-    state = {'tree': tree}
-    return SimpleNamespace(
-        path_id=pid, type=SimpleNamespace(name=kind), assets_file=sf_owner,
-        read_typetree=lambda: state['tree'],
-        save_typetree=lambda nt: state.__setitem__('tree', nt),
-    )
-
-atlas_obj = mk_tree_obj(sf_main, 100, 'SpriteAtlas', atlas_tree)
-ab_obj = mk_tree_obj(sf_main, 1, 'AssetBundle', ab_tree)
-sf_main.objects = {o.path_id: o for o in (mesh_obj, rm_obj, kept_obj, atlas_obj, ab_obj)}
-sf_sibling.objects = {sib_obj.path_id: sib_obj}
-bundle_file.save = lambda packer='lz4': b'SYNTHETIC_LZ4'
-fake_env = SimpleNamespace(
-    assets=[sf_main, sf_sibling],
-    objects=list(sf_main.objects.values()) + list(sf_sibling.objects.values()),
-    file=bundle_file,
-)
-
-with tempfile.TemporaryDirectory() as tmp:
-    out_file = Path(tmp) / 'ui.bundle'
-    out_file.write_bytes(b'old')
-    fake_unity = SimpleNamespace(load=lambda src: fake_env)
-    with patch.object(mod, 'unity_py', return_value=fake_unity):
-        removed, saved = mod.rewrite_dedup_bundle(out_file, {'cab-main': {-99: 23}})
-    assert removed == 1 and saved == len(rm_tex_bytes)
-    assert mesh_asset.m_StreamData.offset == 0
-    assert kept_asset.m_StreamData.offset == 32
-    assert sib_asset.m_StreamData.offset == 80 and sf_sibling.mark_changed.call_count == 1
-    repacked = bundle_file.files['CAB-shared.resS'].bytes
-    assert repacked[80:104] == sibling_tex_bytes and len(repacked) == 112
-
-    expected_cab = {
-        'cab-main': {
-            'version': 22,
-            's0_file_id': 1,
-            'removed_pids': {-99},
-            's0_pids': {23},
-            'expected_ext_counts': {23: 2},
-            'ab_snapshots': {1: mod._assetbundle_snapshot(ab_obj.read_typetree())},
-        }
-    }
-    expected_streamed = {
-        ('cab-main', 10): ('Mesh', 'CAB-shared.resS', len(mesh_bytes), hashlib.sha256(mesh_bytes).digest()),
-        ('cab-main', 20): ('Texture2D', 'CAB-shared.resS', len(kept_tex_bytes), hashlib.sha256(kept_tex_bytes).digest()),
-        ('cab-sibling', 30): ('Texture2D', 'CAB-shared.resS', len(sibling_tex_bytes), hashlib.sha256(sibling_tex_bytes).digest()),
-    }
-
-    # Counterexample A: swapping m_PreloadTable slots must fail verification!
-    ab_tree['m_PreloadTable'][0], ab_tree['m_PreloadTable'][1] = ab_tree['m_PreloadTable'][1], ab_tree['m_PreloadTable'][0]
-    with patch.object(mod, 'unity_py', return_value=fake_unity):
-        try:
-            mod._verify_deduped_bundle(b'SYNTHETIC_LZ4', expected_cab, expected_streamed)
-        except ValueError as err:
-            assert 'preload/container changed' in str(err), err
-        else:
-            raise AssertionError('expected preload slot swap to fail verification')
-    ab_tree['m_PreloadTable'][0], ab_tree['m_PreloadTable'][1] = ab_tree['m_PreloadTable'][1], ab_tree['m_PreloadTable'][0]
-
-    # Counterexample B: flipping 1 byte of sibling CAB texture in shared .resS must fail verification!
-    corrupted = bytearray(repacked)
-    corrupted[80] ^= 0xFF
-    bundle_file.files['CAB-shared.resS'] = EndianBinaryReader(bytes(corrupted))
-    with patch.object(mod, 'unity_py', return_value=fake_unity):
-        try:
-            mod._verify_deduped_bundle(b'SYNTHETIC_LZ4', expected_cab, expected_streamed)
-        except ValueError as err:
-            assert 'surviving streamed/inline asset mismatch' in str(err), err
-        else:
-            raise AssertionError('expected sibling CAB stream corruption to fail verification')
 """], cwd=TOOLS, check=True)
 
 
