@@ -635,6 +635,25 @@ public sealed class AndroidSettingsDockTests
         Assert.Null(AndroidVersionCheck.DevManifest(android.DevReleaseManifestPort.Value));
     }
 
+    [Fact]
+    public void Frame_stats_run_only_when_the_developer_setting_is_on()
+    {
+        Assert.Null(AndroidFrameStats.Create(null));
+
+        var store = new MemoryStore();
+        Assert.False(AndroidFrameStats.Bind(store).Value);
+        var path = Path.Combine(Path.GetTempPath(), $"bpp-frame-stats-{Guid.NewGuid():N}.cfg");
+        try
+        {
+            File.WriteAllText(path, "[AndroidDev]\nFrameStats = true\n");
+            Assert.NotNull(AndroidFrameStats.Create(IniSettingsStore.Open(path)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private sealed class Dock
     {
         public Dock()

@@ -474,6 +474,11 @@
 - With adb reverse, loopback-only `[Dev] ReleaseManifestPort` serves root,
   `[AndroidDev] BuildCorpusPort` serves `/metrics/v6/builds/latest.json`.
   Both default off (0) and log overrides.
+- `[AndroidDev] FrameStats` (default off, read at startup) logs
+  `android.frame.stats` every 5 s in every patch mode: loop and rendered FPS,
+  p50/p95/p99/worst frame time, frames over 35 ms and hitches over 100 ms.
+  Percentiles cover player-loop frames, so idle pacing lowers `rendered_fps`
+  alone. App suspension is excluded.
 - Run `just mod::android-build` and `just mod::test-core` for both BppAndroidSource
   values (publisher, play) as in mod-android CI.
   `tests/AndroidHost.Tests` checks compiled namespaces, desktop/BepInEx
