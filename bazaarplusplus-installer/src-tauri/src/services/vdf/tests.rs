@@ -206,3 +206,33 @@ fn clear_rewrites_only_the_bazaar_and_pins_the_written_bytes() {
         SteamLaunchOptionsState::Empty
     );
 }
+
+#[test]
+fn only_steam_apps_launch_options_are_inspected_and_cleared() {
+    let with_decoy = |value| {
+        fixture_vdf(value)
+            .replace("LaunchOptions", "launchoptions")
+            .replace(
+                r#""Software""#,
+                r#""WebStorage"
+    {
+        "apps"
+        {
+            "1617400"
+            {
+            }
+        }
+    }
+    "Software""#,
+            )
+    };
+    let input = with_decoy(Some("--foo"));
+    assert_eq!(
+        launch_options_empty_in_content(&input).unwrap(),
+        Some(false)
+    );
+    assert_eq!(
+        clear_launch_options(&input).unwrap(),
+        Some(with_decoy(None))
+    );
+}

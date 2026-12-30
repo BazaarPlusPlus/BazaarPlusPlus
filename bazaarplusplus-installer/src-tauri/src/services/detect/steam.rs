@@ -261,7 +261,7 @@ mod tests {
     }
     "1"
     {
-        "path"      "D:\SteamLibrary"
+        "path"      "D:\\SteamLibrary"
         "apps"
         {
             "1617400"   "1"
