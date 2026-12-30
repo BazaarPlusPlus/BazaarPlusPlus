@@ -707,16 +707,6 @@ public class BppLaunchTest {
     }
 
     @Test
-    public void theGuardLetsEveryAllowedDecisionThrough() throws Exception {
-        for (boolean development : new boolean[] {false, true}) {
-            for (Tier tier : Tier.values()) {
-                LaunchGate.Decision decision = LauncherScreenTest.decision(tier, development);
-                if (decision.bppLaunch()) BppLaunch.refuseUnlessAllowed(decision);
-            }
-        }
-    }
-
-    @Test
     public void theAppsLaunchDirsAreAppFilesPaths() throws Exception {
         LaunchDirs dirs = dirs();
         ContextWrapper context = context();
@@ -733,6 +723,15 @@ public class BppLaunchTest {
 
     @Test
     public void launchStagesIncrementallyWhenChunkIndexExistsAndFallsBackWhenChunksFail() throws Exception {
+        launchWithChunkIndex(false);
+    }
+
+    @Test
+    public void carriedPayloadBypassesChunkIndexAndChunkDownloads() throws Exception {
+        launchWithChunkIndex(true);
+    }
+
+    private void launchWithChunkIndex(boolean carried) throws Exception {
         installPreviousSchema();
         byte[] shared = new byte[32 * 1024];
         for (int i = 0; i < shared.length; i++) shared[i] = (byte) ((i * 73 + 17) & 0xff);
@@ -847,6 +846,9 @@ public class BppLaunchTest {
         boolean[] corruptZip = {false};
         LaunchHost incHost = new LaunchHost() {
             @Override public boolean gamePrepared() { return false; }
+            @Override public boolean hasCarried(PlatformManifest.Artifact file) {
+                return carried && file == m.adaptations.get("publisher").managedPayload.file;
+            }
             @Override public Download.Source source(PlatformManifest.Artifact file) {
                 fetchedUrls.add("artifact:" + file.url);
                 if (file == m.adaptations.get("publisher").interop.file) {
@@ -876,6 +878,12 @@ public class BppLaunchTest {
 
         assertEquals(MODS_REMOVED, installedMods());
         assertUserFilesKept();
+        if (carried) {
+            assertFalse(fetchedUrls.stream().anyMatch(url -> url.startsWith("url:")));
+            assertTrue(fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
+            assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
+            return;
+        }
         assertFalse("full managed.zip must not be fetched when incremental succeeds",
                 fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
         assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));

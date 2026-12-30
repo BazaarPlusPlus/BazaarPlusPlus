@@ -264,6 +264,56 @@ public class ManagedPayloadIncrementalTest {
 
     private static FixtureRelease buildBundle(String version, Map<String, byte[]> files, long fullZipSize)
             throws Exception {
+        return buildBundle(version, files, fullZipSize, text -> text);
+    }
+
+    @Test
+    public void blockedRenamePreservesEveryInstalledFile() throws Exception {
+        File external = tmp.newFolder();
+        File updates = tmp.newFolder();
+        Map<String, byte[]> installed = Map.of("MelonLoader/Mods/Old.dll", prngBytes(8, 100),
+                "MelonLoader/UserLibs/Lib.dll", prngBytes(9, 200));
+        writeInstalled(external, "6.4.4", installed);
+        File manifest = new File(external, ManagedPayloadStaging.INSTALLED_MANIFEST);
+        byte[] before = Files.readAllBytes(manifest.toPath());
+        FixtureRelease bundle = buildBundle("6.4.5", installed, 4096);
+        File blocked = new File(updates, "6.4.5");
+        assertTrue(blocked.mkdir());
+        assertTrue(new File(blocked, "busy").createNewFile());
+        assertTrue(blocked.setWritable(false, false));
+        try {
+            ManagedPayloadIncremental.Outcome result = ManagedPayloadIncremental.tryStage(
+                    bundle.managedPayload, "6.4.5", external, updates, true, (url, id) -> bundle.open(url), null);
+            assertEquals("publish_rename_failed", result.fallbackReason);
+            for (Map.Entry<String, byte[]> file : installed.entrySet()) {
+                assertArrayEquals(file.getValue(), Files.readAllBytes(new File(external, file.getKey()).toPath()));
+            }
+            assertArrayEquals(before, Files.readAllBytes(manifest.toPath()));
+        } finally {
+            assertTrue(blocked.setWritable(true));
+        }
+    }
+
+    @Test
+    public void inconsistentManifestFailsBeforeChunkDownloadsOrPublish() throws Exception {
+        for (java.util.function.UnaryOperator<String> edit : List.<java.util.function.UnaryOperator<String>>of(
+                text -> text.replace("6.4.5", "6.4.4"), text -> text.replace("New.dll", "Other.dll"),
+                text -> text.replaceFirst("file [a-f0-9]{64}", "file " + "0".repeat(64)))) {
+            File updates = tmp.newFolder();
+            FixtureRelease bundle = buildBundle("6.4.5", Map.of("MelonLoader/Mods/New.dll", prngBytes(4, 80)),
+                    4096, edit);
+            ManagedPayloadIncremental.Outcome result = ManagedPayloadIncremental.tryStage(
+                    bundle.managedPayload, "6.4.5", tmp.newFolder(), updates, true, (url, id) -> {
+                        assertEquals(bundle.indexUrl, url);
+                        return bundle.open(url);
+                    }, null);
+            assertEquals("chunk_index_invalid", result.fallbackReason);
+            assertArrayEquals(new String[0], updates.list());
+        }
+    }
+
+    private static FixtureRelease buildBundle(String version, Map<String, byte[]> files, long fullZipSize,
+            java.util.function.UnaryOperator<String> edit) throws Exception {
         Map<String, byte[]> sorted = new TreeMap<>(files);
         StringBuilder manifest = new StringBuilder("bpp-managed-payload-manifest 1\nversion ").append(version)
                 .append("\nplatform android-aarch64\nhistory-database-user-version 1\nnon-managed-payload-digest ")
@@ -272,7 +322,7 @@ public class ManagedPayloadIncrementalTest {
             manifest.append("file ").append(Sha256.of(entry.getValue())).append(' ')
                     .append(entry.getValue().length).append(' ').append(entry.getKey()).append('\n');
         }
-        byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] manifestBytes = edit.apply(manifest.toString()).getBytes(StandardCharsets.UTF_8);
         byte[] sigBytes = "untrusted comment: test\nRW...\n".getBytes(StandardCharsets.UTF_8);
 
         FastCdcChunker.Params params = new FastCdcChunker.Params(512, 2048, 8192);
