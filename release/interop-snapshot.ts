@@ -65,11 +65,15 @@ export const LOADER_MARKER = '.bpp-loader-sha256';
 // copying a multi-gigabyte APK under game-libs/. Never uploaded.
 const SOURCES_FILE = 'sources.json';
 
+export function snapshotModRoot(workspaceRoot: string): string {
+  return path.join(workspaceRoot, 'bazaarplusplus-mod');
+}
+
 export function loaderDirectory(modRoot: string, tag: string): string {
   return path.join(modRoot, 'game-libs', `loader-${tag}`);
 }
 
-function androidInputFile(
+export function androidInputFile(
   modRoot: string,
   kind: AndroidInputKind,
   sha256: string
@@ -327,6 +331,23 @@ function verifiedLoader(modRoot: string, loader: LoaderPin): string | null {
   return isLockedLoader(directory, loader) ? directory : null;
 }
 
+export function unpackLoader(
+  archive: string,
+  staging: string,
+  loader: LoaderPin
+): void {
+  unzipInto(archive, staging);
+  if (
+    !fs.existsSync(
+      path.join(staging, LOADER_MANAGED_DIRECTORY, 'MelonLoader.dll')
+    )
+  )
+    throw new Error(
+      `Loader Release ${loader.tag} has no ${LOADER_MANAGED_DIRECTORY}/MelonLoader.dll`
+    );
+  fs.writeFileSync(path.join(staging, LOADER_MARKER), `${loader.sha256}\n`);
+}
+
 interface EnsureLoaderOptions {
   modRoot: string;
   entry: InteropLockEntry;
@@ -357,19 +378,7 @@ async function ensureLoader({
   const staging = `${directory}.unpack-${process.pid}`;
   fs.rmSync(staging, { recursive: true, force: true });
   try {
-    unzipInto(archive, staging);
-    if (
-      !fs.existsSync(
-        path.join(staging, LOADER_MANAGED_DIRECTORY, 'MelonLoader.dll')
-      )
-    )
-      throw new Error(
-        `Loader Release ${entry.loader.tag} has no ${LOADER_MANAGED_DIRECTORY}/MelonLoader.dll`
-      );
-    fs.writeFileSync(
-      path.join(staging, LOADER_MARKER),
-      `${entry.loader.sha256}\n`
-    );
+    unpackLoader(archive, staging, entry.loader);
     fs.rmSync(directory, { recursive: true, force: true });
     fs.renameSync(staging, directory);
   } finally {
@@ -567,7 +576,7 @@ async function captureToolchain({
     };
   } else {
     const locked = need(
-      '--loader <LemonLoader-Android-arm64.zip> --loader-tag <tag>'
+      '--loader <bpp-android-loader-arm64.zip> --loader-tag <tag>'
     );
     loader = {
       file: await pinned('loader', locked),
@@ -587,7 +596,7 @@ async function captureToolchain({
     };
   } else {
     const locked = need(
-      '--patcher <LemonLoader.Patcher.CLI-linux-x64.tar.gz> --patcher-tag <tag>'
+      '--patcher <bpp-android-patcher-linux-x64.tar.gz> --patcher-tag <tag>'
     );
     patcher = {
       file: await pinned('patcher', locked),
@@ -687,7 +696,7 @@ export interface CapturedInteropSnapshot {
 
 export async function captureInteropSnapshot({
   workspaceRoot = WORKSPACE_ROOT,
-  modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod'),
+  modRoot = snapshotModRoot(workspaceRoot),
   apks,
   apkEtag = null,
   interop = '',
@@ -902,7 +911,7 @@ type InteropSources = Partial<Record<AndroidInputKind, string | string[]>>;
 
 export async function publishInteropSnapshot({
   workspaceRoot = WORKSPACE_ROOT,
-  modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod'),
+  modRoot = snapshotModRoot(workspaceRoot),
   source,
   store,
   log = () => {}
@@ -1021,7 +1030,7 @@ export interface FetchedInteropSnapshot {
 
 export async function fetchInteropSnapshot({
   workspaceRoot = WORKSPACE_ROOT,
-  modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod'),
+  modRoot = snapshotModRoot(workspaceRoot),
   source: androidSource,
   storeFactory = gameLibsStoreFromEnvironment,
   log = () => {}
@@ -1107,7 +1116,7 @@ export interface FetchLockedAndroidInputOptions {
 
 export async function fetchLockedAndroidInput({
   workspaceRoot = WORKSPACE_ROOT,
-  modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod'),
+  modRoot = snapshotModRoot(workspaceRoot),
   source,
   kind,
   storeFactory = gameLibsStoreFromEnvironment,
@@ -1137,7 +1146,7 @@ export interface GameLibsLockCheck {
 
 export function checkGameLibsLock({
   workspaceRoot = WORKSPACE_ROOT,
-  modRoot = path.join(workspaceRoot, 'bazaarplusplus-mod'),
+  modRoot = snapshotModRoot(workspaceRoot),
   managedPath = '',
   now = new Date()
 }: CheckGameLibsLockOptions): GameLibsLockCheck {

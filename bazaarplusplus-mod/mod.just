@@ -125,6 +125,14 @@ snapshot:
 snapshot-android apk *args:
     bun scripts/game.ts snapshot-android "$@"
 
+# Verify and mirror an Android toolchain release, then update all locked Android sources.
+bump-android-toolchain tag *args:
+    bun ../scripts/workspace.ts run release -- bun scripts/game.ts bump-android-toolchain "$@"
+
+# List unreferenced local snapshots and inputs, or remove them with --apply.
+clean-game-libs *args:
+    bun scripts/game.ts clean-game-libs "$@"
+
 # Sign in to Steam at the terminal and save the login the Steam capture recipes use; the operator runs this.
 steam-login:
     bun scripts/game.ts steam-login
