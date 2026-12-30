@@ -1,6 +1,5 @@
 using BazaarPlusPlus.Android.Collection;
 using BazaarPlusPlus.Android.Game;
-using BazaarPlusPlus.Android.Host;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -255,16 +254,11 @@ public sealed class AndroidPowerGovernorTests
     }
 
     [Fact]
-    public void Warmup_accepts_normal_frames_and_suppression_survives_until_open()
+    public void Slow_frame_budget_scales_with_target_frame_rate()
     {
         Assert.Equal(0.02f, AndroidCollectionCatalog.SlowFrameSeconds(120));
         Assert.Equal(1.25f / 30, AndroidCollectionCatalog.SlowFrameSeconds(30));
         Assert.True(1f / 30 < AndroidCollectionCatalog.SlowFrameSeconds(-1));
-        var suppressed = true;
-        Assert.False(AndroidTouchUi.CanWarm(false, false, ref suppressed));
-        Assert.False(AndroidTouchUi.CanWarm(true, true, ref suppressed));
-        Assert.False(AndroidTouchUi.CanWarm(false, true, ref suppressed));
-        Assert.True(AndroidTouchUi.CanWarm(false, false, ref suppressed));
     }
 
     [Theory]

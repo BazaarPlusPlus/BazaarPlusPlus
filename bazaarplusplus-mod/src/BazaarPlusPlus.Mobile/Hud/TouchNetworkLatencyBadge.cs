@@ -84,7 +84,8 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
     public void Tick(
         bool panelOpen,
         TouchRect? avoid = null,
-        TouchWallClockAnchor? sharedWallClock = null
+        TouchWallClockAnchor? sharedWallClock = null,
+        string? sharedScreenKey = null
     )
     {
         var enabled = _enabled();
@@ -95,7 +96,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         }
 
         var fullRunReplay = FullRunReplayGuard.IsActive;
-        var screen = TouchScreen.Key();
+        var screen = sharedScreenKey ?? TouchScreen.Key();
         var anchor = !fullRunReplay ? _readAnchor(screen) : null;
         var anchorAvailable = anchor != null;
 

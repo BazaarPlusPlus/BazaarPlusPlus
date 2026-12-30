@@ -30,7 +30,13 @@ internal sealed class TouchDayChangeOverlay
         var overlay = Find();
         if (overlay == null)
             return;
-        if (overlay != _overlay)
+        if (!overlay.gameObject.activeInHierarchy)
+        {
+            if (overlay == _overlay)
+                Restore();
+            return;
+        }
+        if (overlay != _overlay || !_adjusted)
         {
             _overlay = overlay;
             _originalPosition = _writtenPosition = overlay.localPosition;
@@ -50,8 +56,6 @@ internal sealed class TouchDayChangeOverlay
         _adjusted = false;
         _writtenPosition = _originalPosition;
         _writtenScale = _originalScale;
-        if (!overlay.gameObject.activeInHierarchy)
-            return;
         // Scaled about the camera's axis, not its eye: a uniform scale about the eye draws the
         // same picture.
         var view = camera.transform;

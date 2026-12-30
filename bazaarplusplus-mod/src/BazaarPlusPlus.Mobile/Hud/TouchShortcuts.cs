@@ -67,7 +67,8 @@ internal sealed class TouchShortcuts : IDisposable
     public void Tick(
         bool panelOpen,
         TouchWallClockAnchor? wallClock = null,
-        TouchRect? avoid = null
+        TouchRect? avoid = null,
+        TouchScreenSnapshot? sharedScreen = null
     )
     {
         var fullRunReplay = FullRunReplayGuard.IsActive;
@@ -112,16 +113,22 @@ internal sealed class TouchShortcuts : IDisposable
         SetActive(_shortcuts?.gameObject, visible);
         if (!visible)
             return;
-        Layout(port, wallClock, avoid);
+        Layout(port, wallClock, avoid, sharedScreen);
         foreach (var entry in _entries)
             SetActive(entry.Root, !entry.InRunOnly || _inRun);
     }
 
-    private void Layout(IMobilePlatformPort port, TouchWallClockAnchor? wallClock, TouchRect? avoid)
+    private void Layout(
+        IMobilePlatformPort port,
+        TouchWallClockAnchor? wallClock,
+        TouchRect? avoid,
+        TouchScreenSnapshot? sharedScreen
+    )
     {
         var gear = port.ScreenBounds(_anchorRect!, _anchorCanvas!, UiKit.ReferenceResolution.y);
-        var screen = TouchScreen.Key();
-        var metrics = TouchScreen.Read();
+        var snapshot = sharedScreen ?? TouchScreen.ReadSnapshot();
+        var screen = snapshot.Key;
+        var metrics = snapshot.Metrics;
         var shortcutCount = _inRun ? (_openLiveBuild != null ? 2 : 1) : 1;
         float? rowRightEdge = null;
         if (

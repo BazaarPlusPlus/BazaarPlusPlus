@@ -178,7 +178,6 @@ internal sealed class AndroidTouchUi
         }
     }
 
-    private bool _suppressWarmup;
     private bool CollectionOpen => _panels.OpenPanelId == TouchCollectionEntry.PanelId;
 
     public void LowMemory()
@@ -186,29 +185,14 @@ internal sealed class AndroidTouchUi
         if (CollectionOpen)
             return;
         _collectionCatalog.ReleaseForLowMemory();
-        _suppressWarmup = true;
     }
 
-    internal static bool CanWarm(bool open, bool defer, ref bool suppressed)
-    {
-        if (open)
-            suppressed = false;
-        return !open && !defer && !suppressed;
-    }
-
-    public void Tick(bool defer)
+    public void Tick()
     {
         if (_root == null)
             return;
-        var playing = MobilePlatform.Port.PlayState().IsPlaying;
         if (_liveBuild != null && !_liveBuildData!.Warmed)
             _liveBuildData.Warm("touch_ui");
-        if (
-            CanWarm(CollectionOpen, defer, ref _suppressWarmup)
-            && !playing
-            && _collectionCatalog.IsBuilding
-        )
-            _collectionCatalog.Advance(AndroidCollectionCatalogPace.Warm);
         _historyMenu?.Tick();
         _historyFightMenu?.Tick();
         var keyboard = UnityEngine.InputSystem.Keyboard.current;

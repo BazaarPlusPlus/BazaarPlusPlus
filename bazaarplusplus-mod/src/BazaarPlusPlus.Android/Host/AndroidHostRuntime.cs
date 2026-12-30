@@ -78,7 +78,7 @@ internal sealed class AndroidHostRuntime
         _flushHaptics = () => _haptics?.FlushFrame();
         _tickTouchUi = () =>
         {
-            _touchUi?.Tick(ShouldDeferBackgroundWork);
+            _touchUi?.Tick();
             Guarded("haptics_flush", _flushHaptics);
             // The game re-docks the card column on every layout pass; this keeps it where the
             // player asked for when the native detours are not the last writer of the frame.

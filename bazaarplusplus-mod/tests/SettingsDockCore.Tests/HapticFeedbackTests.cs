@@ -1034,6 +1034,185 @@ public sealed class HapticFeedbackTests
         Assert.Equal(2, sink.Triggered.Count);
     }
 
+    [Fact]
+    public void Idle_frame_fast_path_tracks_pending_and_cancellable_work_without_dropping_edges()
+    {
+        var clock = new FakeClock(1_000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+        Assert.False(controller.HasCancellableWork);
+
+        clock.Advance(16);
+        controller.TickIdleFrame();
+        Assert.Empty(sink.Triggered);
+
+        controller.OnCardDragStarted(
+            new HapticCardSlot("c1", IsPlayerOwned: true, Section: 0, LeftSocketId: 1),
+            liveInteractive: true
+        );
+        Assert.Equal(new[] { HapticCue.SoftTick }, sink.Triggered);
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.True(controller.HasCancellableWork);
+        controller.OnDragEnded();
+        Assert.False(controller.HasCancellableWork);
+
+        // Encounter slam clamps below 100ms to 100ms; use 120ms and verify pending before/after.
+        controller.OnEncounterClickPresentationStarted(
+            liveGameplayAllowed: true,
+            slamDelayMs: 120,
+            currentFrame: 10
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+        Assert.True(controller.HasCancellableWork);
+
+        clock.Advance(60);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 60,
+            isCombatActive: false,
+            currentFrame: 11
+        );
+        Assert.Equal(new[] { HapticCue.SoftTick }, sink.Triggered);
+        Assert.True(controller.HasPendingFrameWork);
+
+        clock.Advance(70);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 70,
+            isCombatActive: false,
+            currentFrame: 12
+        );
+        Assert.Equal(new[] { HapticCue.SoftTick, HapticCue.BoardSlam }, sink.Triggered);
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasCancellableWork);
+
+        // Pre-existing isBannerAnimating=true on the death frame after idle ticks must not false-fire
+        // VictoryBanner on the same frame it is armed; only a genuine false->true transition fires it.
+        clock.Advance(500);
+        controller.TickIdleFrame();
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
+            liveCombatAllowed: true
+        );
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: true,
+            isGamePaused: false,
+            deltaGameMs: 16,
+            isCombatActive: true,
+            currentFrame: 20
+        );
+        Assert.Equal(
+            new[] { HapticCue.SoftTick, HapticCue.BoardSlam, HapticCue.CombatImpactWin },
+            sink.Triggered
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 21
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: true,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 22
+        );
+        Assert.Contains(HapticCue.VictoryBanner, sink.Triggered);
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 23
+        );
+        Assert.False(controller.HasPendingFrameWork);
+        Assert.False(controller.HasPendingBannerWork);
+    }
+
+    [Fact]
+    public void Unmatched_board_suppression_expires_on_next_frame_while_fusion_suppression_persists()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-board",
+            suppressedByBoardAnim: true,
+            currentFrame: 10
+        );
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 10);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 11);
+        Assert.False(controller.HasCancellableWork);
+
+        controller.OnSkillPurchaseFlyStarted(
+            skillTier: 2,
+            liveNonCombatAllowed: true,
+            slamDelayMs: 120,
+            isFusion: true,
+            skillTemplateId: "skill-fusion",
+            currentFrame: 12
+        );
+        clock.Advance(130);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 130,
+            isCombatActive: false,
+            currentFrame: 13
+        );
+        Assert.Single(sink.Triggered, HapticCue.SkillSlam);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.TickIdleFrame(currentFrame: 14);
+        Assert.True(controller.HasCancellableWork);
+
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-fusion",
+            suppressedByBoardAnim: false,
+            currentFrame: 15
+        );
+        Assert.Single(sink.Triggered);
+        Assert.False(controller.HasCancellableWork);
+    }
+
     private sealed class FakeClock(long startMs)
     {
         private long _now = startMs;

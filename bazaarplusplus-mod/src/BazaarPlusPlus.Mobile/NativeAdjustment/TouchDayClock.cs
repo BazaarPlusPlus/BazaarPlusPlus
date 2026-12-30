@@ -17,14 +17,36 @@ internal sealed class TouchDayClock
     private Vector3 _originalScale;
     private Vector3 _writtenPosition;
     private Vector3 _writtenScale;
+    private Quaternion _writtenRotation;
     private MeshRenderer[] _clock = [];
+    private Bounds[] _cachedBounds = [];
+    private int _cachedBoundsCount;
     private bool _adjusted;
+    private bool _hasPlacementCache;
+    private PlacementCacheKey _placementKey;
+
+    private readonly record struct PlacementCacheKey(
+        int CameraId,
+        Matrix4x4 WorldToCameraMatrix,
+        Matrix4x4 ProjectionMatrix,
+        Rect PixelRect,
+        int ScreenWidth,
+        int ScreenHeight,
+        float SafeXMin,
+        float SafeYMax,
+        Vector2 BoardCorner,
+        int ParentId,
+        Vector3 ParentPosition,
+        Quaternion ParentRotation,
+        Vector3 ParentLossyScale,
+        ulong VisibleMeshMask
+    );
 
     public TouchDayClock(IScreenFillHost host) => _host = host;
 
     public void Place(Camera camera, Vector2? board)
     {
-        if (board == null)
+        if (board is not { } corner)
         {
             Restore();
             return;
@@ -32,40 +54,100 @@ internal sealed class TouchDayClock
         var anchor = Find();
         if (anchor == null)
             return;
-        if (anchor != _anchor)
+        var sameAnchor = anchor == _anchor;
+        if (!sameAnchor)
         {
             _anchor = anchor;
             _originalPosition = _writtenPosition = anchor.localPosition;
             _originalScale = _writtenScale = anchor.localScale;
+            _writtenRotation = anchor.localRotation;
             _clock = anchor.GetComponentsInChildren<MeshRenderer>(false);
+            _adjusted = false;
+            _hasPlacementCache = false;
+            _cachedBoundsCount = 0;
         }
-        else
+        var active = anchor.gameObject.activeInHierarchy;
+        if (!active)
         {
-            if (anchor.localPosition != _writtenPosition)
-                _originalPosition = anchor.localPosition;
-            if (anchor.localScale != _writtenScale)
-                _originalScale = anchor.localScale;
+            if (_adjusted)
+            {
+                if (
+                    anchor.localPosition == _writtenPosition
+                    && _writtenPosition != _originalPosition
+                )
+                    anchor.localPosition = _originalPosition;
+                if (anchor.localScale == _writtenScale && _writtenScale != _originalScale)
+                    anchor.localScale = _originalScale;
+                _adjusted = false;
+                _writtenPosition = _originalPosition;
+                _writtenScale = _originalScale;
+            }
+            _hasPlacementCache = false;
+            _cachedBoundsCount = 0;
+            return;
         }
-        if (anchor.localPosition != _originalPosition)
+
+        var localPos = anchor.localPosition;
+        var localScale = anchor.localScale;
+        var localRot = anchor.localRotation;
+        var safe = Screen.safeArea;
+        var parent = anchor.parent;
+        var hasParent = MobilePlatform.Port.IsAlive(parent);
+        var visibleMask = ComputeVisibleMask(_clock);
+        var cacheKey = new PlacementCacheKey(
+            camera.GetInstanceID(),
+            camera.worldToCameraMatrix,
+            camera.projectionMatrix,
+            camera.pixelRect,
+            Screen.width,
+            Screen.height,
+            safe.xMin,
+            safe.yMax,
+            corner,
+            hasParent ? parent!.GetInstanceID() : 0,
+            hasParent ? parent!.position : Vector3.zero,
+            hasParent ? parent!.rotation : Quaternion.identity,
+            hasParent ? parent!.lossyScale : Vector3.one,
+            visibleMask
+        );
+
+        if (
+            sameAnchor
+            && _adjusted
+            && _hasPlacementCache
+            && _clock.Length <= 64
+            && localPos == _writtenPosition
+            && localScale == _writtenScale
+            && localRot == _writtenRotation
+            && cacheKey == _placementKey
+            && MatchesVisibleBounds(_clock, _cachedBounds, _cachedBoundsCount)
+        )
+            return;
+
+        if (sameAnchor)
+        {
+            if (localPos != _writtenPosition)
+                _originalPosition = localPos;
+            if (localScale != _writtenScale)
+                _originalScale = localScale;
+        }
+        if (localPos != _originalPosition)
             anchor.localPosition = _originalPosition;
-        if (anchor.localScale != _originalScale)
+        if (localScale != _originalScale)
             anchor.localScale = _originalScale;
         _adjusted = false;
+        _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         _writtenPosition = _originalPosition;
         _writtenScale = _originalScale;
-        if (
-            board is not { } corner
-            || !anchor.gameObject.activeInHierarchy
-            || !TryScreenBox(_clock, camera, out var clock)
-        )
+        if (!TryScreenBox(_clock, camera, out var clock))
             return;
         var pivot = camera.WorldToScreenPoint(anchor.position);
         if (pivot.z <= 0f)
             return;
-        var safe = Screen.safeArea;
         if (
             ScreenFill.PlaceDayClock(
-                Screen.height,
+                cacheKey.ScreenHeight,
                 safe.xMin,
                 safe.yMax,
                 corner.x,
@@ -83,11 +165,91 @@ internal sealed class TouchDayClock
         anchor.localScale = _originalScale * (placement.Scale * ScreenFill.ClockNearer);
         _writtenPosition = anchor.localPosition;
         _writtenScale = anchor.localScale;
+        _writtenRotation = anchor.localRotation;
         _adjusted = true;
+        if (_clock.Length <= 64)
+        {
+            SnapshotVisibleBounds(_clock, ref _cachedBounds, out _cachedBoundsCount);
+            _placementKey = cacheKey;
+            _hasPlacementCache = true;
+        }
     }
+
+    private static ulong ComputeVisibleMask(MeshRenderer[] renderers)
+    {
+        if (renderers.Length > 64)
+            return ulong.MaxValue;
+        ulong mask = 0;
+        for (var i = 0; i < renderers.Length; i++)
+        {
+            var renderer = renderers[i];
+            if (
+                MobilePlatform.Port.IsAlive(renderer)
+                && renderer.enabled
+                && renderer.gameObject.activeInHierarchy
+            )
+                mask |= 1UL << i;
+        }
+        return mask;
+    }
+
+    private static void SnapshotVisibleBounds(
+        MeshRenderer[] renderers,
+        ref Bounds[] buffer,
+        out int count
+    )
+    {
+        if (buffer.Length < renderers.Length)
+            buffer = new Bounds[renderers.Length];
+        count = 0;
+        for (var i = 0; i < renderers.Length; i++)
+        {
+            var renderer = renderers[i];
+            if (
+                !MobilePlatform.Port.IsAlive(renderer)
+                || !renderer.enabled
+                || !renderer.gameObject.activeInHierarchy
+            )
+                continue;
+            buffer[count++] = renderer.bounds;
+        }
+    }
+
+    private static bool MatchesVisibleBounds(
+        MeshRenderer[] renderers,
+        Bounds[] snapshot,
+        int expectedCount
+    )
+    {
+        var index = 0;
+        for (var i = 0; i < renderers.Length; i++)
+        {
+            var renderer = renderers[i];
+            if (
+                !MobilePlatform.Port.IsAlive(renderer)
+                || !renderer.enabled
+                || !renderer.gameObject.activeInHierarchy
+            )
+                continue;
+            if (index >= expectedCount)
+                return false;
+            var current = renderer.bounds;
+            var saved = snapshot[index++];
+            if (
+                !SameVector(current.center, saved.center)
+                || !SameVector(current.extents, saved.extents)
+            )
+                return false;
+        }
+        return index == expectedCount;
+    }
+
+    private static bool SameVector(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
     private void Restore()
     {
+        _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         if (!_adjusted)
             return;
         if (MobilePlatform.Port.IsAlive(_anchor))
@@ -107,6 +269,8 @@ internal sealed class TouchDayClock
             return _found;
         _found = null;
         _anchor = null;
+        _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         if (_searchCooldown-- > 0)
             return null;
         _searchCooldown = SearchEvery;

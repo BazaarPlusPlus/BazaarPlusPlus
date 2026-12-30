@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Mobile.Ui;
 
+internal readonly record struct TouchScreenSnapshot(string Key, TouchMetrics Metrics);
+
 internal static class TouchScreen
 {
     private static int _keyWidth;
@@ -13,6 +15,8 @@ internal static class TouchScreen
     private static float _keySafeWidth;
     private static float _keySafeHeight;
     private static string? _key;
+    private static TouchMetrics _metrics;
+    private static bool _hasMetrics;
 
     public static float EffectiveDpi() =>
         EffectiveDpi(Screen.dpi, MobilePlatform.BackbufferScaleRatio);
@@ -29,8 +33,8 @@ internal static class TouchScreen
         return TouchMetrics.EffectiveDpi(rawDpi) * ratio;
     }
 
-    // Checked every frame, so format the layout key only when its inputs change.
-    public static string Key()
+    // Checked every frame, so read Screen.* once and reuse both key and metrics when unchanged.
+    public static TouchScreenSnapshot ReadSnapshot()
     {
         var width = Screen.width;
         var height = Screen.height;
@@ -38,6 +42,7 @@ internal static class TouchScreen
         var safe = Screen.safeArea;
         if (
             _key != null
+            && _hasMetrics
             && width == _keyWidth
             && height == _keyHeight
             && dpi == _keyDpi
@@ -46,7 +51,7 @@ internal static class TouchScreen
             && safe.width == _keySafeWidth
             && safe.height == _keySafeHeight
         )
-            return _key;
+            return new TouchScreenSnapshot(_key, _metrics);
         _keyWidth = width;
         _keyHeight = height;
         _keyDpi = dpi;
@@ -54,24 +59,24 @@ internal static class TouchScreen
         _keySafeY = safe.y;
         _keySafeWidth = safe.width;
         _keySafeHeight = safe.height;
-        return _key =
-            $"{width}x{height}@{dpi:0.#}|{safe.x:0},{safe.y:0},{safe.width:0},{safe.height:0}";
-    }
-
-    public static TouchMetrics Read()
-    {
-        var safe = Screen.safeArea;
-        return TouchMetrics.From(
-            Math.Max(1, Screen.width),
-            Math.Max(1, Screen.height),
-            EffectiveDpi(),
+        _key = $"{width}x{height}@{dpi:0.#}|{safe.x:0},{safe.y:0},{safe.width:0},{safe.height:0}";
+        _metrics = TouchMetrics.From(
+            Math.Max(1, width),
+            Math.Max(1, height),
+            dpi,
             UiKit.ReferenceResolution.y,
             safe.x,
             safe.y,
             safe.width,
             safe.height
         );
+        _hasMetrics = true;
+        return new TouchScreenSnapshot(_key, _metrics);
     }
+
+    public static string Key() => ReadSnapshot().Key;
+
+    public static TouchMetrics Read() => ReadSnapshot().Metrics;
 
     // The rect uses top-down coordinates from the parent's top-left corner.
     public static RectTransform Place(RectTransform rect, TouchRect area)

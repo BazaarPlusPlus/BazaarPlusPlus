@@ -12,10 +12,27 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
     {
         try
         {
-            if (AppState.CurrentState?.TryCast<StartTournamentSpectateAppState>() != null)
+            return IsSpectating(AppState.CurrentState);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsSpectating(AppState? current)
+    {
+        try
+        {
+            if (
+                current is { WasCollected: false }
+                && current.TryCast<StartTournamentSpectateAppState>() != null
+            )
                 return true;
             var spectator = Services.TryGet<TournamentSpectatorService>(out _);
-            return spectator != null && spectator.IsSpectating;
+            return spectator is { WasCollected: false }
+                && spectator != null
+                && spectator.IsSpectating;
         }
         catch
         {
@@ -25,13 +42,13 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
 
     public bool ComputeIsInGameRun()
     {
-        if (IsSpectating())
+        var current = AppState.CurrentState;
+        if (IsSpectating(current))
             return false;
         if (Data.IsInCombat)
             return true;
 
-        var current = AppState.CurrentState;
-        if (current == null)
+        if (current == null || current.WasCollected)
             return false;
         if (current.TryCast<RunAppState>() != null)
             return !DataExtensions.IsEndOfRunState(current);

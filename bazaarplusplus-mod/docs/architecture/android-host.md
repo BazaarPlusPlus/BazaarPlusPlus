@@ -224,8 +224,9 @@
   even for identical names. Match _heroName.text to profile username, mask
   or Anonymous. All UpdatePlayer overloads call SetHeroName. Skip the struct
   overload and take only name and ID in the other prefixes (nullable position).
-- `AndroidTouchUi` warms catalogs and ticks menu entries. Panels have
-  no hotkey or switch. Clone a lobby MENU tile after native tiles and a fight
+- `AndroidTouchUi` warms Ten-Win Builds and ticks menu entries, while deferring
+  closed-panel Collection catalog warmup until Collection opens (matching iOS #1558).
+  Panels have no hotkey or switch. Clone a lobby MENU tile after native tiles and a fight
   row after Resume, tightening spacing. Strip native behaviours, close menu
   before opening History. Dim in combat and the fight row also during replay.
 - `AndroidNativeHud` finds lobby, hero-select or fight gear every 0.5 s only
@@ -285,18 +286,19 @@
 - Wake, input and playback renew the 150 s screen-awake grace (60 s in
   saver). State changes alone reset render activity. After grace allow
   system sleep unless downloading or KeepScreenAwake is enabled.
-  Saver, heat or playback defer Collection warmup and automatic upload
-  attempts. Pending attempts stay armed, explicit flushes bypass deferral
-  and active uploads continue. Continuous saver pauses automatic attempts
-  until disabled, as on iOS in Low Power Mode.
+  Saver, heat or playback defer automatic upload attempts (closed-panel
+  Collection catalog warmup is always deferred until Collection opens,
+  matching iOS #1558). Pending attempts stay armed, explicit flushes bypass
+  deferral and active uploads continue. Continuous saver pauses automatic
+  attempts until disabled, as on iOS in Low Power Mode.
 - On startup in Enabled mode, cap `Shader.maximumChunksOverride` to 2
   (when uncapped or higher) under a guarded step to bound decompressed
   shader chunk memory (`android.graphics.shader_chunks`).
 - The low-memory callback only signals the main thread. Release the closed
-  Collection catalog on receipt and retry before a deferred unload. Suppress
-  warmup until Collection opens. Coalesce requests through playback,
-  End-of-Run, open panels and the 30 s cooldown. Clear the request after
-  calling Resources.UnloadUnusedAssets on the first eligible frame.
+  Collection catalog on receipt and retry before a deferred unload.
+  Coalesce requests through playback, End-of-Run, open panels and the 30 s
+  cooldown. Clear the request after calling Resources.UnloadUnusedAssets on
+  the first eligible frame.
 - `[Graphics] RenderScale` caps URP scale per axis (80/67/50%), subject to
   a monotonic 2.07M-pixel (1920×1080) 3D render budget cap on high-res and
   foldable displays (floor 0.5, leaving 1080p phones at their native 0.75)
