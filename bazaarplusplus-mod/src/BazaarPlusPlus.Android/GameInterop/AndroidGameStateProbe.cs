@@ -8,9 +8,17 @@ namespace BazaarPlusPlus.Android.GameInterop;
 // IL2CPP proxies require TryCast for game type tests.
 internal sealed class AndroidGameStateProbe : IGameStateProbe
 {
-    private static TournamentSpectatorService? _spectator;
-
-    public static bool IsSpectating() => IsSpectating(AppState.CurrentState);
+    public static bool IsSpectating()
+    {
+        try
+        {
+            return IsSpectating(AppState.CurrentState);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     internal static bool IsSpectating(AppState? current)
     {
@@ -21,17 +29,11 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
                 && current.TryCast<StartTournamentSpectateAppState>() != null
             )
                 return true;
-            var spectator = _spectator;
-            if (spectator == null || spectator.WasCollected)
-            {
-                spectator = Services.TryGet<TournamentSpectatorService>(out _);
-                _spectator = spectator is { WasCollected: false } ? spectator : null;
-            }
+            var spectator = Services.TryGet<TournamentSpectatorService>(out _);
             return spectator is { WasCollected: false } && spectator.IsSpectating;
         }
         catch
         {
-            _spectator = null;
             return false;
         }
     }

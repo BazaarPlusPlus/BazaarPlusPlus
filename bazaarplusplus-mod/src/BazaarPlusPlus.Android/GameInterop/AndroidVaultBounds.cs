@@ -16,12 +16,9 @@ internal sealed class AndroidVaultBounds
 
     private readonly record struct VaultCacheKey(
         int CameraId,
-        Vector3 CameraPosition,
-        Quaternion CameraRotation,
-        float FieldOfView,
-        float Aspect,
+        Matrix4x4 WorldToCameraMatrix,
+        Matrix4x4 ProjectionMatrix,
         Rect PixelRect,
-        int ScreenWidth,
         int ScreenHeight,
         float ReferenceHeight,
         int PlatformId,
@@ -79,15 +76,11 @@ internal sealed class AndroidVaultBounds
         if (usePlatform)
         {
             platformBounds = platform!.bounds;
-            var camTransform = camera.transform;
             key = new VaultCacheKey(
                 camera.GetInstanceID(),
-                camTransform.position,
-                camTransform.rotation,
-                camera.fieldOfView,
-                camera.aspect,
+                camera.worldToCameraMatrix,
+                camera.projectionMatrix,
                 camera.pixelRect,
-                Screen.width,
                 screenHeight,
                 referenceHeight,
                 platform.GetInstanceID(),

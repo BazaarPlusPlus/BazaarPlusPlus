@@ -31,10 +31,9 @@ internal sealed class TouchScreenFill
 
     private readonly record struct BoardTopCacheKey(
         int CameraId,
-        Vector3 CameraPosition,
-        Quaternion CameraRotation,
-        float FieldOfView,
-        float Aspect,
+        Matrix4x4 WorldToCameraMatrix,
+        Matrix4x4 ProjectionMatrix,
+        Rect PixelRect,
         int Width,
         int Height,
         float SafeBottom,
@@ -245,10 +244,9 @@ internal sealed class TouchScreenFill
 
         var topKey = new BoardTopCacheKey(
             key,
-            camPosition,
-            transform.rotation,
-            camera.fieldOfView,
-            camera.aspect,
+            camera.worldToCameraMatrix,
+            camera.projectionMatrix,
+            camera.pixelRect,
             width,
             height,
             safeBottom,

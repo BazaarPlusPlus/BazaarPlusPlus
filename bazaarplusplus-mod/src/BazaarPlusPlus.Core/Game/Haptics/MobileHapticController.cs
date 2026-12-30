@@ -779,7 +779,7 @@ public sealed class MobileHapticController
                 _pendingBannerCue = null;
                 _pendingBannerRemainingMs = 0;
             }
-            else if (bannerJustStarted && canEmit && IsReady)
+            else if (!armedBannerThisFrame && bannerJustStarted && canEmit && IsReady)
             {
                 _pendingBannerCue = null;
                 _pendingBannerRemainingMs = 0;

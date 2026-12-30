@@ -187,17 +187,7 @@ internal sealed class AndroidTouchUi
         _collectionCatalog.ReleaseForLowMemory();
     }
 
-    // Match iOS (#1558): defer closed-panel Collection catalog warmup until the panel opens so
-    // main menu and board idle frames avoid background SQLite reads, IL2CPP card projection, and
-    // unused catalog memory.
-    internal static bool CanWarm(bool open, bool defer, ref bool suppressed)
-    {
-        if (open)
-            suppressed = false;
-        return false;
-    }
-
-    public void Tick(bool defer)
+    public void Tick()
     {
         if (_root == null)
             return;

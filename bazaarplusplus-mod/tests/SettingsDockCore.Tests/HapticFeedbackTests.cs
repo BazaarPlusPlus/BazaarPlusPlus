@@ -1053,14 +1053,16 @@ public sealed class HapticFeedbackTests
             new HapticCardSlot("c1", IsPlayerOwned: true, Section: 0, LeftSocketId: 1),
             liveInteractive: true
         );
+        Assert.Equal(new[] { HapticCue.SoftTick }, sink.Triggered);
         Assert.False(controller.HasPendingFrameWork);
         Assert.True(controller.HasCancellableWork);
         controller.OnDragEnded();
         Assert.False(controller.HasCancellableWork);
 
+        // Encounter slam clamps below 100ms to 100ms; use 120ms and verify pending before/after.
         controller.OnEncounterClickPresentationStarted(
             liveGameplayAllowed: true,
-            slamDelayMs: 60,
+            slamDelayMs: 120,
             currentFrame: 10
         );
         Assert.True(controller.HasPendingFrameWork);
@@ -1076,24 +1078,24 @@ public sealed class HapticFeedbackTests
             isCombatActive: false,
             currentFrame: 11
         );
-        Assert.Single(sink.Triggered);
-        // Rebound settle impact is still scheduled (+83ms after primary slam).
+        Assert.Equal(new[] { HapticCue.SoftTick }, sink.Triggered);
         Assert.True(controller.HasPendingFrameWork);
 
-        clock.Advance(100);
+        clock.Advance(70);
         controller.FlushFrame(
             canEmit: true,
             isBannerAnimating: false,
             isGamePaused: false,
-            deltaGameMs: 100,
+            deltaGameMs: 70,
             isCombatActive: false,
             currentFrame: 12
         );
-        Assert.Equal(2, sink.Triggered.Count);
+        Assert.Equal(new[] { HapticCue.SoftTick, HapticCue.BoardSlam }, sink.Triggered);
         Assert.False(controller.HasPendingFrameWork);
         Assert.False(controller.HasCancellableWork);
 
-        // Banner window keeps HasPendingFrameWork and HasPendingBannerWork active after death until triggered or expired.
+        // Pre-existing isBannerAnimating=true on the death frame after idle ticks must not false-fire
+        // VictoryBanner on the same frame it is armed; only a genuine false->true transition fires it.
         clock.Advance(500);
         controller.TickIdleFrame();
         controller.OnCombatSimReceived(
@@ -1106,11 +1108,27 @@ public sealed class HapticFeedbackTests
 
         controller.FlushFrame(
             canEmit: true,
-            isBannerAnimating: false,
+            isBannerAnimating: true,
             isGamePaused: false,
             deltaGameMs: 16,
             isCombatActive: true,
             currentFrame: 20
+        );
+        Assert.Equal(
+            new[] { HapticCue.SoftTick, HapticCue.BoardSlam, HapticCue.CombatImpactWin },
+            sink.Triggered
+        );
+        Assert.True(controller.HasPendingFrameWork);
+        Assert.True(controller.HasPendingBannerWork);
+
+        clock.Advance(100);
+        controller.FlushFrame(
+            canEmit: true,
+            isBannerAnimating: false,
+            isGamePaused: false,
+            deltaGameMs: 100,
+            isCombatActive: false,
+            currentFrame: 21
         );
         Assert.True(controller.HasPendingFrameWork);
         Assert.True(controller.HasPendingBannerWork);
@@ -1122,10 +1140,9 @@ public sealed class HapticFeedbackTests
             isGamePaused: false,
             deltaGameMs: 100,
             isCombatActive: false,
-            currentFrame: 21
+            currentFrame: 22
         );
         Assert.Contains(HapticCue.VictoryBanner, sink.Triggered);
-        // _wasBannerAnimating stays true until banner stops animating.
         Assert.True(controller.HasPendingFrameWork);
         Assert.True(controller.HasPendingBannerWork);
 
@@ -1136,7 +1153,7 @@ public sealed class HapticFeedbackTests
             isGamePaused: false,
             deltaGameMs: 100,
             isCombatActive: false,
-            currentFrame: 22
+            currentFrame: 23
         );
         Assert.False(controller.HasPendingFrameWork);
         Assert.False(controller.HasPendingBannerWork);

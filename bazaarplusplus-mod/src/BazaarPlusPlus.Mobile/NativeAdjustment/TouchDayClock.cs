@@ -19,16 +19,17 @@ internal sealed class TouchDayClock
     private Vector3 _writtenScale;
     private Quaternion _writtenRotation;
     private MeshRenderer[] _clock = [];
+    private Bounds[] _cachedBounds = [];
+    private int _cachedBoundsCount;
     private bool _adjusted;
     private bool _hasPlacementCache;
     private PlacementCacheKey _placementKey;
 
     private readonly record struct PlacementCacheKey(
         int CameraId,
-        Vector3 CameraPosition,
-        Quaternion CameraRotation,
-        float FieldOfView,
-        float Aspect,
+        Matrix4x4 WorldToCameraMatrix,
+        Matrix4x4 ProjectionMatrix,
+        Rect PixelRect,
         int ScreenWidth,
         int ScreenHeight,
         float SafeXMin,
@@ -63,6 +64,7 @@ internal sealed class TouchDayClock
             _clock = anchor.GetComponentsInChildren<MeshRenderer>(false);
             _adjusted = false;
             _hasPlacementCache = false;
+            _cachedBoundsCount = 0;
         }
         var active = anchor.gameObject.activeInHierarchy;
         if (!active)
@@ -81,23 +83,22 @@ internal sealed class TouchDayClock
                 _writtenScale = _originalScale;
             }
             _hasPlacementCache = false;
+            _cachedBoundsCount = 0;
             return;
         }
 
         var localPos = anchor.localPosition;
         var localScale = anchor.localScale;
         var localRot = anchor.localRotation;
-        var camTransform = camera.transform;
         var safe = Screen.safeArea;
         var parent = anchor.parent;
         var hasParent = MobilePlatform.Port.IsAlive(parent);
         var visibleMask = ComputeVisibleMask(_clock);
         var cacheKey = new PlacementCacheKey(
             camera.GetInstanceID(),
-            camTransform.position,
-            camTransform.rotation,
-            camera.fieldOfView,
-            camera.aspect,
+            camera.worldToCameraMatrix,
+            camera.projectionMatrix,
+            camera.pixelRect,
             Screen.width,
             Screen.height,
             safe.xMin,
@@ -119,6 +120,7 @@ internal sealed class TouchDayClock
             && localScale == _writtenScale
             && localRot == _writtenRotation
             && cacheKey == _placementKey
+            && MatchesVisibleBounds(_clock, _cachedBounds, _cachedBoundsCount)
         )
             return;
 
@@ -135,6 +137,7 @@ internal sealed class TouchDayClock
             anchor.localScale = _originalScale;
         _adjusted = false;
         _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         _writtenPosition = _originalPosition;
         _writtenScale = _originalScale;
         if (!TryScreenBox(_clock, camera, out var clock))
@@ -164,8 +167,12 @@ internal sealed class TouchDayClock
         _writtenScale = anchor.localScale;
         _writtenRotation = anchor.localRotation;
         _adjusted = true;
-        _placementKey = cacheKey;
-        _hasPlacementCache = _clock.Length <= 64;
+        if (_clock.Length <= 64)
+        {
+            SnapshotVisibleBounds(_clock, ref _cachedBounds, out _cachedBoundsCount);
+            _placementKey = cacheKey;
+            _hasPlacementCache = true;
+        }
     }
 
     private static ulong ComputeVisibleMask(MeshRenderer[] renderers)
@@ -186,9 +193,58 @@ internal sealed class TouchDayClock
         return mask;
     }
 
+    private static void SnapshotVisibleBounds(
+        MeshRenderer[] renderers,
+        ref Bounds[] buffer,
+        out int count
+    )
+    {
+        if (buffer.Length < renderers.Length)
+            buffer = new Bounds[renderers.Length];
+        count = 0;
+        for (var i = 0; i < renderers.Length; i++)
+        {
+            var renderer = renderers[i];
+            if (
+                !MobilePlatform.Port.IsAlive(renderer)
+                || !renderer.enabled
+                || !renderer.gameObject.activeInHierarchy
+            )
+                continue;
+            buffer[count++] = renderer.bounds;
+        }
+    }
+
+    private static bool MatchesVisibleBounds(
+        MeshRenderer[] renderers,
+        Bounds[] snapshot,
+        int expectedCount
+    )
+    {
+        var index = 0;
+        for (var i = 0; i < renderers.Length; i++)
+        {
+            var renderer = renderers[i];
+            if (
+                !MobilePlatform.Port.IsAlive(renderer)
+                || !renderer.enabled
+                || !renderer.gameObject.activeInHierarchy
+            )
+                continue;
+            if (index >= expectedCount)
+                return false;
+            var current = renderer.bounds;
+            var saved = snapshot[index++];
+            if (current.center != saved.center || current.extents != saved.extents)
+                return false;
+        }
+        return index == expectedCount;
+    }
+
     private void Restore()
     {
         _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         if (!_adjusted)
             return;
         if (MobilePlatform.Port.IsAlive(_anchor))
@@ -209,6 +265,7 @@ internal sealed class TouchDayClock
         _found = null;
         _anchor = null;
         _hasPlacementCache = false;
+        _cachedBoundsCount = 0;
         if (_searchCooldown-- > 0)
             return null;
         _searchCooldown = SearchEvery;

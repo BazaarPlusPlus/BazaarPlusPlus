@@ -79,7 +79,10 @@ internal sealed class AndroidCollectionCatalog : ICollectionCardCatalog
     public void Advance(AndroidCollectionCatalogPace pace)
     {
         if (
-            Status == AndroidCollectionCatalogStatus.Ready
+            Status
+                is AndroidCollectionCatalogStatus.Ready
+                    or AndroidCollectionCatalogStatus.Preparing
+                    or AndroidCollectionCatalogStatus.Projecting
             && !string.Equals(_language, L.CurrentLanguageCode, StringComparison.Ordinal)
         )
             Reset();
