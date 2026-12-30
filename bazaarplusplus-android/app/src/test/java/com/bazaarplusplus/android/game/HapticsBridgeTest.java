@@ -129,8 +129,8 @@ public final class HapticsBridgeTest {
     public void manifest_declares_game_mode_and_vibrate_permission() throws Exception {
         Path manifestPath = Paths.get("src/main/AndroidManifest.xml");
         Path configPath = Paths.get("src/main/res/xml/game_mode_config.xml");
-        String manifest = Files.readString(manifestPath, StandardCharsets.UTF_8);
-        String config = Files.readString(configPath, StandardCharsets.UTF_8);
+        String manifest = new String(Files.readAllBytes(manifestPath), StandardCharsets.UTF_8);
+        String config = new String(Files.readAllBytes(configPath), StandardCharsets.UTF_8);
 
         assertTrue(manifest.contains("android.permission.VIBRATE"));
         assertTrue(manifest.contains("android:appCategory=\"game\""));
