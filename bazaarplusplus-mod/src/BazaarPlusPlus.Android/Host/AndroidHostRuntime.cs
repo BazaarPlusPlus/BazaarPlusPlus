@@ -47,6 +47,8 @@ internal sealed class AndroidHostRuntime
     private BppLogField[]? _lastSummary;
     private readonly Action _tickTouchUi;
     private readonly Action _flushHaptics;
+    private Action? _tickFrameStats;
+    private AndroidFrameStats? _frameStats;
     private readonly AndroidInteractionLifecycle _interaction;
     private AndroidComposition? _composition;
     private AndroidTouchUi? _touchUi;
@@ -178,6 +180,15 @@ internal sealed class AndroidHostRuntime
         BppLog.Install(new MelonLogSink(logger));
         var settings = OpenSettings();
         var mode = ReadPatchMode(settings);
+        Guarded(
+            "frame_stats_start",
+            () =>
+            {
+                _frameStats = AndroidFrameStats.Create(settings);
+                // Cached once, as the constructor's delegates are.
+                _tickFrameStats = _frameStats == null ? null : _frameStats.Tick;
+            }
+        );
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Android, "android.plugin.loaded"),
             ("version", version),
@@ -235,6 +246,8 @@ internal sealed class AndroidHostRuntime
 
     public void Frame()
     {
+        if (_tickFrameStats != null)
+            Guarded("frame_stats", _tickFrameStats);
         _interaction.Frame();
         LogHooksSummary();
     }
@@ -317,7 +330,11 @@ internal sealed class AndroidHostRuntime
         );
     }
 
-    private void OnPauseChanged(bool paused) => _interaction.PauseChanged(paused);
+    private void OnPauseChanged(bool paused)
+    {
+        _frameStats?.Discard();
+        _interaction.PauseChanged(paused);
+    }
 
     private void OnFocusChanged(bool focused)
     {
