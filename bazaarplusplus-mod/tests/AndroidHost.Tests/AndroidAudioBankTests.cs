@@ -41,7 +41,7 @@ public sealed class AndroidAudioBankTests
     }
 
     [Fact]
-    public void SoundtrackRegistryPreventsStaleSequenceAndM1M2M1HandleReleaseAndGatesActivation()
+    public async Task SoundtrackRegistryPreventsStaleSequenceAndM1M2M1HandleReleaseAndGatesActivation()
     {
         var registry = new AndroidSoundtrackSessionRegistry();
         AndroidSoundtrackPatchGate.Disable();
@@ -168,6 +168,83 @@ public sealed class AndroidAudioBankTests
             Assert.False(registry.TryClaimActiveAnyPlaylistHandleRelease(m1First));
             Assert.Equal(1, m1HandleReleases);
 
+            // Stale M1 reconcile merges active M1's pending/preloaded backup track C (both while
+            // pending and after promotion to preloaded), while still allowing unowned banks to unload.
+            var trackA = new BankPair("TrackA", "TrackA.assets");
+            var trackB = new BankPair("TrackB", "TrackB.assets");
+            var trackC = new BankPair("TrackC", "TrackC.assets");
+            var staleLoaded = new[]
+            {
+                new LoadedBankSnapshot("TrackA", BankCategory.Music),
+                new LoadedBankSnapshot("TrackA.assets", BankCategory.Music),
+                new LoadedBankSnapshot("TrackC", BankCategory.Music),
+                new LoadedBankSnapshot("TrackC.assets", BankCategory.Music),
+            };
+            var (_, m1WindowGen2) = m1Reentered.Ownership.BeginMusicWindow();
+            var preloadGate = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            var preloadTask = SoundtrackWindowPolicy.PreloadNextTrackWithFallbackAsync(
+                m1Reentered.Ownership,
+                m1Session2,
+                m1WindowGen2,
+                [new PreloadCandidate(2, trackC)],
+                new StubPreloadAdapter(preloadGate.Task)
+            );
+            var pendingMergedBefore =
+                AndroidSoundtrackWindowController.CollectReconcilePendingBanks(
+                    m1First.Ownership,
+                    m1Reentered.Ownership
+                );
+            var keepBefore = SoundtrackWindowPolicy.BuildMusicKeepSet(
+                [trackA, trackB, trackC],
+                0,
+                m1Reentered.Ownership.GetPreloadedTrackPair()
+            );
+            Assert.Empty(
+                SoundtrackWindowPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    trackC,
+                    staleLoaded,
+                    keepBefore,
+                    pendingMergedBefore,
+                    []
+                )
+            );
+            preloadGate.SetResult(true);
+            await preloadTask;
+            var pendingMergedAfter = AndroidSoundtrackWindowController.CollectReconcilePendingBanks(
+                m1First.Ownership,
+                m1Reentered.Ownership
+            );
+            var keepAfter = SoundtrackWindowPolicy.BuildMusicKeepSet(
+                [trackA, trackB, trackC],
+                0,
+                m1Reentered.Ownership.GetPreloadedTrackPair()
+            );
+            Assert.Empty(
+                SoundtrackWindowPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    trackC,
+                    staleLoaded,
+                    keepAfter,
+                    pendingMergedAfter,
+                    []
+                )
+            );
+            var trackD = new BankPair("TrackD", "TrackD.assets");
+            Assert.Equal(
+                ["TrackD", "TrackD.assets"],
+                SoundtrackWindowPolicy.SelectHalfBanksToUnloadOnReconcile(
+                    trackD,
+                    [
+                        new LoadedBankSnapshot("TrackD", BankCategory.Music),
+                        new LoadedBankSnapshot("TrackD.assets", BankCategory.Music),
+                    ],
+                    keepAfter,
+                    pendingMergedAfter,
+                    []
+                )
+            );
+
             // External PvE music bank leases are isolated per manager and preserve ownership
             // across both FIFO and LIFO releases without leaking unload authority across managers.
             registry.ProtectExternalMusicBankPair(managerA, "PvE", "PvE.assets");
@@ -261,5 +338,18 @@ public sealed class AndroidAudioBankTests
         {
             AndroidSoundtrackPatchGate.Disable();
         }
+    }
+
+    private sealed class StubPreloadAdapter(Task<bool> loadTask) : ISoundtrackPreloadAdapter
+    {
+        public Task<bool> LoadBankPairAsync(BankPair pair) => loadTask;
+
+        public void ReconcileMusicPair(BankPair pair) { }
+
+        public bool IsWindowStillValid() => true;
+
+        public void OnPreloaded(PreloadCandidate candidate, long elapsedMs) { }
+
+        public void LogException(Exception exception) { }
     }
 }

@@ -1240,14 +1240,15 @@ internal static class AndroidSoundtrackWindowController
         if (banks == null)
             return;
 
+        var activeOwnership = Registry.TryGetState(manager.Pointer)?.Ownership;
         var protectedBanks = CollectManagerProtectedBanks(manager);
         var loaded = SnapshotLoadedBanks(manager);
-        var pending = ownership.SnapshotPendingMusicBanks();
+        var pending = CollectReconcilePendingBanks(ownership, activeOwnership);
         var soundtrack = manager.PlayingSoundTrackSO;
         var keepBanks = SoundtrackWindowPolicy.BuildMusicKeepSet(
             IsAlive(soundtrack) ? ExtractTrackPairs(soundtrack!) : null,
             (int)manager.TrackIndex,
-            ownership.GetPreloadedTrackPair()
+            (activeOwnership ?? ownership).GetPreloadedTrackPair()
         );
         var toUnload = SoundtrackWindowPolicy.SelectHalfBanksToUnloadOnReconcile(
             pair,
@@ -1262,6 +1263,20 @@ internal static class AndroidSoundtrackWindowController
             if (banks.ContainsKey(bankName))
                 manager.UnloadRegisteredBank(bankName, banks);
         }
+    }
+
+    internal static HashSet<string> CollectReconcilePendingBanks(
+        MusicBankOwnershipState callerOwnership,
+        MusicBankOwnershipState? activeOwnership
+    )
+    {
+        var pending = callerOwnership.SnapshotPendingMusicBanks();
+        if (activeOwnership != null && !ReferenceEquals(activeOwnership, callerOwnership))
+        {
+            foreach (var bank in activeOwnership.SnapshotPendingMusicBanks())
+                pending.Add(bank);
+        }
+        return pending;
     }
 
     internal static List<string> CollectManagerProtectedBanks(SoundManager manager)
