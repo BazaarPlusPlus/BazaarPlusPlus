@@ -25,10 +25,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
- * UI-thread haptic bridge for the Android mod. Uses Android 12+ (API 31+) VibrationEffect.Composition
- * primitives calibrated against Vibrator.getPrimitiveDurations (via the host Application Context so
- * VIBRATE checks match this app's package) with quantized modulation aligned to CoreHaptics, and
- * falls back to View.performHapticFeedback on API 29-30 or non-primitive motors.
+ * UI-thread haptic bridge for the Android mod. Uses a three-tier linear-motor ladder on Android 12+
+ * (API 31+, via the host Application Context so VIBRATE checks match this app's package):
+ * 1) VibrationEffect.Composition primitives calibrated against Vibrator.getPrimitiveDurations;
+ * 2) VibrationEffect.createWaveform amplitude-controlled multi-beat envelopes for LRA motors that
+ *    expose AMPLITUDE_CONTROL without AOSP composition primitives (e.g. ColorOS / O-Haptics);
+ * 3) View.performHapticFeedback fallback on API 29-30 or motors without amplitude control.
  */
 public final class HapticsBridge {
     static final int CUE_SOFT_TICK = 0;
@@ -76,6 +78,10 @@ public final class HapticsBridge {
     static final int LEGACY_TOUCH_ENABLED = 1;
     static final int LEGACY_TOUCH_UNREADABLE = -1;
 
+    static final int TIER_FALLBACK = 0;
+    static final int TIER_AMPLITUDE_WAVEFORM = 1;
+    static final int TIER_COMPOSITION = 2;
+
     static final int MOD_CACHE_SIZE = 32;
 
     static final class PrimitiveStep {
@@ -88,6 +94,21 @@ public final class HapticsBridge {
             this.scale = scale;
             this.delayMs = delayMs;
         }
+    }
+
+    static final class WaveformSpec {
+        final long[] timingsMs;
+        final int[] amplitudes;
+
+        WaveformSpec(long[] timingsMs, int[] amplitudes) {
+            this.timingsMs = timingsMs;
+            this.amplitudes = amplitudes;
+        }
+    }
+
+    @FunctionalInterface
+    interface ModulatedBuilder<T> {
+        T build(float scale, float bias);
     }
 
     @FunctionalInterface
@@ -123,6 +144,18 @@ public final class HapticsBridge {
                 float sharpnessBias,
                 Function<PrimitiveStep[], T> composer
         ) {
+            return getOrBuild(cue, intensityScale, sharpnessBias, (s, b) -> {
+                PrimitiveStep[] steps = resolvePrimitives(cue, supportedCaps, durationsMs, s, b);
+                return steps == null ? null : composer.apply(steps);
+            });
+        }
+
+        T getOrBuild(
+                int cue,
+                float intensityScale,
+                float sharpnessBias,
+                ModulatedBuilder<T> builder
+        ) {
             if (cue < 0 || cue >= CUE_COUNT) return null;
 
             float normScale = isFixedCue(cue) ? 1.0f : clampScale(intensityScale);
@@ -133,10 +166,7 @@ public final class HapticsBridge {
             if (scaleQ == 100 && biasQ == 0) {
                 T cached = defaults[cue];
                 if (cached != null) return cached;
-                PrimitiveStep[] steps =
-                        resolvePrimitives(cue, supportedCaps, durationsMs, 1.0f, 0.0f);
-                if (steps == null) return null;
-                T built = composer.apply(steps);
+                T built = builder.build(1.0f, 0.0f);
                 if (built != null) defaults[cue] = built;
                 return built;
             }
@@ -151,15 +181,7 @@ public final class HapticsBridge {
                 }
             }
 
-            PrimitiveStep[] steps = resolvePrimitives(
-                    cue,
-                    supportedCaps,
-                    durationsMs,
-                    scaleQ / 100.0f,
-                    biasQ / 100.0f
-            );
-            if (steps == null) return null;
-            T built = composer.apply(steps);
+            T built = builder.build(scaleQ / 100.0f, biasQ / 100.0f);
             if (built == null) return null;
 
             Entry<T> slot = modulated[nextSlot];
@@ -169,6 +191,33 @@ public final class HapticsBridge {
             slot.biasQ = biasQ;
             slot.value = built;
             return built;
+        }
+    }
+
+    private static final class WaveformBuilder {
+        private final long[] timings = new long[8];
+        private final int[] amplitudes = new int[8];
+        private int count;
+
+        void pulse(int durationMs, float intensity) {
+            timings[count] = durationMs;
+            amplitudes[count] = toWaveformAmplitude(intensity);
+            count++;
+        }
+
+        void pause(int durationMs) {
+            if (durationMs <= 0) return;
+            timings[count] = durationMs;
+            amplitudes[count] = 0;
+            count++;
+        }
+
+        WaveformSpec build() {
+            long[] t = new long[count];
+            int[] a = new int[count];
+            System.arraycopy(timings, 0, t, 0, count);
+            System.arraycopy(amplitudes, 0, a, 0, count);
+            return new WaveformSpec(t, a);
         }
     }
 
@@ -212,6 +261,7 @@ public final class HapticsBridge {
 
     private static boolean vibratorProbed;
     private static volatile Vibrator cachedVibrator;
+    private static int cachedMotorTier = TIER_FALLBACK;
     private static int cachedSupportedCaps;
     private static int[] cachedDurationsMs = FALLBACK_DURATIONS_MS;
     private static final EffectCache<VibrationEffect> EFFECT_CACHE = new EffectCache<>();
@@ -655,6 +705,143 @@ public final class HapticsBridge {
         }
     }
 
+    static int selectMotorTier(int supportedCaps, boolean hasAmplitudeControl) {
+        if ((supportedCaps & (CAP_TICK | CAP_CLICK)) != 0) return TIER_COMPOSITION;
+        return hasAmplitudeControl ? TIER_AMPLITUDE_WAVEFORM : TIER_FALLBACK;
+    }
+
+    static int toWaveformAmplitude(float intensity) {
+        float clamped = clampUnit(intensity, 0.05f);
+        int amp = roundHalfAwayFromZero(50.0f + 205.0f * (float) Math.pow(clamped, 1.2));
+        if (amp < 1) return 1;
+        if (amp > 255) return 255;
+        return amp;
+    }
+
+    static WaveformSpec resolveWaveform(int cue) {
+        return resolveWaveform(cue, 1.0f, 0.0f);
+    }
+
+    /**
+     * Synthesizes an amplitude-controlled waveform aligned to haptics_ios.m for LRA motors without
+     * AOSP composition primitives. Pulse widths span crisp ticks (10ms), balanced clicks (14-24ms),
+     * and resonant heavy impacts (52-54ms), matching iOS impact+body envelopes and ColorOS O-Haptics
+     * short/medium/heavy prebaked duration buckets with clean inter-beat silent gaps.
+     */
+    static WaveformSpec resolveWaveform(int cue, float intensityScale, float sharpnessBias) {
+        float scale = isFixedCue(cue) ? 1.0f : clampScale(intensityScale);
+        float bias = isFixedCue(cue) ? 0.0f : clampBias(sharpnessBias);
+
+        WaveformBuilder wf = new WaveformBuilder();
+        switch (cue) {
+            case CUE_SOFT_TICK:
+                wf.pulse(10, mod(0.58f, scale));
+                return wf.build();
+            case CUE_BUTTON_TAP:
+                wf.pulse(10, mod(0.72f, scale));
+                return wf.build();
+            case CUE_EVENT_SELECT:
+                wf.pulse(16, mod(0.84f, scale));
+                wf.pause(28);
+                wf.pulse(10, mod(0.44f, scale));
+                return wf.build();
+            case CUE_CARD_DROP: {
+                int dur = bias >= 0.16f ? 10 : (bias >= 0.05f ? 18 : 52);
+                wf.pulse(dur, mod(0.94f, scale));
+                return wf.build();
+            }
+            case CUE_COIN_CLINK:
+                wf.pulse(10, mod(0.76f, scale));
+                wf.pause(50);
+                wf.pulse(10, mod(0.58f, scale));
+                return wf.build();
+            case CUE_REROLL:
+                wf.pulse(10, mod(0.56f, scale));
+                wf.pause(40);
+                wf.pulse(10, mod(0.72f, scale));
+                wf.pause(44);
+                wf.pulse(16, mod(0.90f, scale));
+                return wf.build();
+            case CUE_UPGRADE_SPARK:
+                wf.pulse(10, 0.36f);
+                wf.pause(36);
+                wf.pulse(10, 0.64f);
+                wf.pause(46);
+                wf.pulse(18, 0.96f);
+                return wf.build();
+            case CUE_SOFT_REJECT:
+                wf.pulse(22, mod(0.68f, scale));
+                wf.pause(58);
+                wf.pulse(18, mod(0.52f, scale));
+                return wf.build();
+            case CUE_COMBAT_IMPACT_WIN:
+                wf.pulse(54, 1.00f);
+                wf.pause(24);
+                wf.pulse(10, 0.54f);
+                return wf.build();
+            case CUE_COMBAT_IMPACT_LOSS:
+                wf.pulse(54, 0.88f);
+                wf.pause(26);
+                wf.pulse(10, 0.38f);
+                return wf.build();
+            case CUE_VICTORY_BANNER:
+                wf.pulse(10, 0.62f);
+                wf.pause(75);
+                wf.pulse(16, 0.82f);
+                wf.pause(74);
+                wf.pulse(18, 1.00f);
+                wf.pause(28);
+                wf.pulse(10, 0.38f);
+                return wf.build();
+            case CUE_DEFEAT_BANNER:
+                wf.pause(183);
+                wf.pulse(54, 0.92f);
+                wf.pause(96);
+                wf.pulse(18, 0.46f);
+                return wf.build();
+            case CUE_STORAGE_OPEN:
+                wf.pulse(10, mod(0.60f, scale));
+                wf.pause(236);
+                wf.pulse(24, mod(0.78f, scale));
+                return wf.build();
+            case CUE_STORAGE_CLOSE:
+                wf.pulse(10, mod(0.54f, scale));
+                wf.pause(157);
+                wf.pulse(22, mod(0.84f, scale));
+                wf.pause(24);
+                wf.pulse(10, mod(0.46f, scale));
+                return wf.build();
+            case CUE_CARD_LAND: {
+                int dur = bias >= 0.20f ? 10 : (bias >= 0.08f ? 14 : 24);
+                wf.pulse(dur, mod(0.74f, scale));
+                return wf.build();
+            }
+            case CUE_BOARD_SLAM: {
+                int primaryDur = bias >= 0.08f ? 18 : 54;
+                wf.pulse(primaryDur, mod(0.98f, scale));
+                wf.pause(36);
+                wf.pulse(10, mod(0.42f, scale));
+                return wf.build();
+            }
+            case CUE_SKILL_SLAM:
+                wf.pulse(10, mod(0.92f, scale));
+                wf.pause(24);
+                wf.pulse(10, mod(0.30f, scale));
+                wf.pause(140);
+                wf.pulse(10, mod(0.42f, scale));
+                return wf.build();
+            case CUE_COMBAT_HEAVY_HIT: {
+                int primaryDur = bias >= 0.06f ? 18 : 54;
+                wf.pulse(primaryDur, mod(0.96f, scale));
+                wf.pause(24);
+                wf.pulse(10, mod(0.46f, scale));
+                return wf.build();
+            }
+            default:
+                return null;
+        }
+    }
+
     static boolean isFresh(long nowUptimeMs, long enqueuedUptimeMs) {
         long age = nowUptimeMs - enqueuedUptimeMs;
         return age >= 0L && age <= MAX_DISPATCH_AGE_MS;
@@ -739,14 +926,26 @@ public final class HapticsBridge {
         try {
             Vibrator vibrator = ensureVibratorOnUiThread(context);
             if (vibrator == null) return false;
-            VibrationEffect effect = EFFECT_CACHE.getOrBuild(
-                    cue,
-                    cachedSupportedCaps,
-                    cachedDurationsMs,
-                    normScale,
-                    normBias,
-                    Api31::compose
-            );
+            VibrationEffect effect;
+            if (cachedMotorTier == TIER_COMPOSITION) {
+                effect = EFFECT_CACHE.getOrBuild(
+                        cue,
+                        cachedSupportedCaps,
+                        cachedDurationsMs,
+                        normScale,
+                        normBias,
+                        Api31::compose
+                );
+            } else if (cachedMotorTier == TIER_AMPLITUDE_WAVEFORM) {
+                effect = EFFECT_CACHE.getOrBuild(
+                        cue,
+                        normScale,
+                        normBias,
+                        (s, b) -> Api31.composeWaveform(resolveWaveform(cue, s, b))
+                );
+            } else {
+                return false;
+            }
             if (effect == null) return false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Api33.vibrateTouch(vibrator, effect);
@@ -770,11 +969,20 @@ public final class HapticsBridge {
 
         int caps = Api31.querySupportedCaps(vibrator);
         if (caps < 0) return null;
-        int[] durations = sanitizeDurations(Api31.queryPrimitiveDurations(vibrator));
+        boolean hasAmplitude =
+                (caps & (CAP_TICK | CAP_CLICK)) == 0 && vibrator.hasAmplitudeControl();
+        int tier = selectMotorTier(caps, hasAmplitude);
+        if (tier == TIER_FALLBACK) {
+            vibratorProbed = true;
+            return null;
+        }
+        int[] durations = tier == TIER_COMPOSITION
+                ? sanitizeDurations(Api31.queryPrimitiveDurations(vibrator))
+                : FALLBACK_DURATIONS_MS;
         vibratorProbed = true;
-        if (caps == 0) return null;
         cachedVibrator = vibrator;
-        cachedSupportedCaps = caps;
+        cachedMotorTier = tier;
+        cachedSupportedCaps = tier == TIER_COMPOSITION ? caps : 0;
         cachedDurationsMs = durations;
         return vibrator;
     }
@@ -856,6 +1064,11 @@ public final class HapticsBridge {
                 composition.addPrimitive(step.primitiveId, step.scale, step.delayMs);
             }
             return composition.compose();
+        }
+
+        static VibrationEffect composeWaveform(WaveformSpec spec) {
+            if (spec == null || spec.timingsMs.length == 0) return null;
+            return VibrationEffect.createWaveform(spec.timingsMs, spec.amplitudes, -1);
         }
 
         @SuppressWarnings("deprecation")

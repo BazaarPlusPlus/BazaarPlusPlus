@@ -471,6 +471,99 @@ public final class HapticsBridgeTest {
         assertFalse(HapticsBridge.isFresh(999L, 1000L));
     }
 
+    @Test
+    public void selectMotorTier_promotesAmplitudeControlWhenCompositionUnavailable() {
+        assertEquals(
+                HapticsBridge.TIER_COMPOSITION,
+                HapticsBridge.selectMotorTier(HapticsBridge.CAP_API_31_ALL, true));
+        assertEquals(
+                HapticsBridge.TIER_COMPOSITION,
+                HapticsBridge.selectMotorTier(HapticsBridge.CAP_TICK, false));
+        assertEquals(
+                HapticsBridge.TIER_AMPLITUDE_WAVEFORM,
+                HapticsBridge.selectMotorTier(0, true));
+        assertEquals(
+                HapticsBridge.TIER_AMPLITUDE_WAVEFORM,
+                HapticsBridge.selectMotorTier(HapticsBridge.CAP_THUD, true));
+        assertEquals(
+                HapticsBridge.TIER_FALLBACK,
+                HapticsBridge.selectMotorTier(0, false));
+        assertEquals(
+                HapticsBridge.TIER_FALLBACK,
+                HapticsBridge.selectMotorTier(HapticsBridge.CAP_THUD, false));
+    }
+
+    @Test
+    public void resolveWaveform_producesValidAmplitudesAndMultiBeatEnvelopesForAll18Cues() {
+        for (int cue = 0; cue < HapticsBridge.CUE_COUNT; cue++) {
+            HapticsBridge.WaveformSpec spec = HapticsBridge.resolveWaveform(cue);
+            assertNotNull("cue " + cue, spec);
+            assertEquals("cue " + cue, spec.timingsMs.length, spec.amplitudes.length);
+            assertTrue("cue " + cue, spec.timingsMs.length > 0);
+            boolean hasActive = false;
+            for (int i = 0; i < spec.timingsMs.length; i++) {
+                assertTrue("cue " + cue + " timing " + i, spec.timingsMs[i] > 0);
+                assertTrue("cue " + cue + " amp " + i, spec.amplitudes[i] >= 0 && spec.amplitudes[i] <= 255);
+                if (spec.amplitudes[i] > 0) hasActive = true;
+            }
+            assertTrue("cue " + cue + " active pulse", hasActive);
+        }
+        assertNull(HapticsBridge.resolveWaveform(-1));
+        assertNull(HapticsBridge.resolveWaveform(HapticsBridge.CUE_COUNT));
+
+        HapticsBridge.WaveformSpec coin = HapticsBridge.resolveWaveform(HapticsBridge.CUE_COIN_CLINK);
+        assertEquals(3, coin.timingsMs.length);
+        assertEquals(0, coin.amplitudes[1]);
+        assertTrue(coin.amplitudes[0] > coin.amplitudes[2]);
+
+        HapticsBridge.WaveformSpec reroll = HapticsBridge.resolveWaveform(HapticsBridge.CUE_REROLL);
+        assertEquals(5, reroll.timingsMs.length);
+        assertTrue(reroll.amplitudes[0] < reroll.amplitudes[2] && reroll.amplitudes[2] < reroll.amplitudes[4]);
+
+        HapticsBridge.WaveformSpec defeat = HapticsBridge.resolveWaveform(HapticsBridge.CUE_DEFEAT_BANNER);
+        assertEquals(4, defeat.timingsMs.length);
+        assertEquals(183L, defeat.timingsMs[0]);
+        assertEquals(0, defeat.amplitudes[0]);
+        assertTrue(defeat.amplitudes[1] > defeat.amplitudes[3]);
+    }
+
+    @Test
+    public void resolveWaveform_modulatesScaleAndCardSizeTextureAndLocksFixedCues() {
+        HapticsBridge.WaveformSpec smallDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.72f, 0.22f);
+        HapticsBridge.WaveformSpec stashDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.76f, 0.18f);
+        HapticsBridge.WaveformSpec medDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.84f, 0.10f);
+        HapticsBridge.WaveformSpec largeDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 1.00f, 0.00f);
+        assertEquals(10L, smallDrop.timingsMs[0]);
+        assertEquals(10L, stashDrop.timingsMs[0]);
+        assertEquals(18L, medDrop.timingsMs[0]);
+        assertEquals(52L, largeDrop.timingsMs[0]);
+        assertTrue(smallDrop.amplitudes[0] < medDrop.amplitudes[0] && medDrop.amplitudes[0] < largeDrop.amplitudes[0]);
+
+        HapticsBridge.WaveformSpec smallLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.64f, 0.24f);
+        HapticsBridge.WaveformSpec medLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.78f, 0.12f);
+        HapticsBridge.WaveformSpec largeLand = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_LAND, 0.90f, 0.02f);
+        assertEquals(10L, smallLand.timingsMs[0]);
+        assertEquals(14L, medLand.timingsMs[0]);
+        assertEquals(24L, largeLand.timingsMs[0]);
+        assertTrue(smallLand.amplitudes[0] < medLand.amplitudes[0] && medLand.amplitudes[0] < largeLand.amplitudes[0]);
+
+        HapticsBridge.WaveformSpec winDefault = HapticsBridge.resolveWaveform(HapticsBridge.CUE_COMBAT_IMPACT_WIN, 1.0f, 0.0f);
+        HapticsBridge.WaveformSpec winMod = HapticsBridge.resolveWaveform(HapticsBridge.CUE_COMBAT_IMPACT_WIN, 0.25f, 0.40f);
+        assertArrayEquals(winDefault.timingsMs, winMod.timingsMs);
+        assertArrayEquals(winDefault.amplitudes, winMod.amplitudes);
+
+        HapticsBridge.EffectCache<HapticsBridge.WaveformSpec> cache = new HapticsBridge.EffectCache<>();
+        AtomicInteger builds = new AtomicInteger();
+        HapticsBridge.WaveformSpec a = cache.getOrBuild(
+                HapticsBridge.CUE_CARD_DROP, 0.841f, 0.101f,
+                (s, b) -> { builds.incrementAndGet(); return HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, s, b); });
+        HapticsBridge.WaveformSpec b = cache.getOrBuild(
+                HapticsBridge.CUE_CARD_DROP, 0.844f, 0.104f,
+                (s, bi) -> { builds.incrementAndGet(); return HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, s, bi); });
+        assertSame(a, b);
+        assertEquals(1, builds.get());
+    }
+
     private static int[] startTimes(int cue, int[] profile) {
         HapticsBridge.PrimitiveStep[] steps = HapticsBridge.resolvePrimitives(
                 cue, HapticsBridge.CAP_API_31_ALL, profile);
